@@ -672,7 +672,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 walletId: env.walletId, operationId: operation.id,
                 recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient),
                 minimumLockDuffs: confirmation.estimatedLockDuffs)
-        }, succeeded: { $0.drainVerdict != .notSent })
+        }, succeeded: { $0.drainVerdict == .completed })
         if let outpoint = result.outpoint {
             lastAssetLockOutPoint = .init(txidWire: outpoint.txidWire, vout: outpoint.vout)
         }
