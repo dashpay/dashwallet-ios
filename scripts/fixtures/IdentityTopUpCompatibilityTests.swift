@@ -15,7 +15,8 @@ import XCTest
     func topUp() async throws -> UInt64 {
         try await IdentityTopUpViewModel().topUpFromShielded(
             identityId: Data([2]), amountDuffs: 100,
-            wallet: host.wallet!, modelContainer: host.modelContainer!)
+            wallet: host.wallet!, modelContainer: host.modelContainer!,
+            proofTiming: ShieldedProverWarmup.shared.beginProofOperation(.shieldedToIdentity))
     }
 
     func testAmbiguousSecondLegRetainsUnknownOutcome() async {
