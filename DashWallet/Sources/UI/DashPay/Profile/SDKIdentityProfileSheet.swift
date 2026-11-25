@@ -748,10 +748,15 @@ struct IdentityCreditsTopUp {
         // The SDK wrapper hands the FFI a non-owning handle to the signer, so
         // it must outlive the awaited call (dashpay/platform#5939).
         defer { withExtendedLifetime(signer) {} }
-        return try await wallet.topUpIdentityFromAddresses(
-            identityId: identityId,
-            inputs: inputs,
-            addressSigner: signer)
+        let send = CreditSend(
+            source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
+            amountDuffs: amountDuffs)
+        return try await CreditSendLedger.recording(send) {
+            try await wallet.topUpIdentityFromAddresses(
+                identityId: identityId,
+                inputs: inputs,
+                addressSigner: signer)
+        }
     }
 
     /// The privacy-default two-step: Shielded → own Platform address →
