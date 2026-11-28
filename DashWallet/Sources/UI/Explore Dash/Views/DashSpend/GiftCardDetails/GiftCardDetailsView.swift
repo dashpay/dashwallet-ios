@@ -224,7 +224,8 @@ struct GiftCardDetailsView: View {
         let opensInApp = RedeemLinkPolicy.shouldOpenInApp(
             link,
             ctxBaseURL: ctxBaseURL,
-            canRefuseUploads: GiftCardRedeemWebViewModel.canRefuseUploads
+            canRefuseUploads: GiftCardRedeemWebViewModel.canRefuseUploads,
+            canRefuseLocation: GiftCardRedeemWebViewModel.canRefuseLocation
         )
 
         if opensInApp {

@@ -14,6 +14,7 @@
 //  limitations under the License.
 //
 
+import CoreLocation
 import Foundation
 
 /// Rules for opening a gift card's redeem link: in the in-app browser, in the system browser, or not at all.
@@ -45,10 +46,18 @@ enum RedeemLinkPolicy {
         inAppURL(link, ctxBaseURL: ctxBaseURL) != nil
     }
 
-    /// Whether the redeem screen is used for the link. It is not where the OS cannot refuse a page's
-    /// file upload panel; the link then goes to the system browser.
-    static func shouldOpenInApp(_ link: String?, ctxBaseURL: String, canRefuseUploads: Bool) -> Bool {
-        canRefuseUploads && canOpenInApp(link, ctxBaseURL: ctxBaseURL)
+    /// Whether no page can get a position from the app: WebKit asks the user only when the app itself may use location.
+    static func canRefuseLocation(_ status: CLAuthorizationStatus) -> Bool {
+        status == .denied || status == .restricted
+    }
+
+    /// Whether the redeem screen is used for the link. It is not where the wallet cannot refuse a page's
+    /// file upload panel or its location request; the link then goes to the system browser.
+    static func shouldOpenInApp(_ link: String?,
+                                ctxBaseURL: String,
+                                canRefuseUploads: Bool,
+                                canRefuseLocation: Bool) -> Bool {
+        canRefuseUploads && canRefuseLocation && canOpenInApp(link, ctxBaseURL: ctxBaseURL)
     }
 
     static func isAllowedNavigation(_ url: String?, isMainFrame: Bool) -> Bool {

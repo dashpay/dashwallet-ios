@@ -14,6 +14,7 @@
 //  limitations under the License.
 //
 
+import CoreLocation
 import XCTest
 @testable import dashpay
 
@@ -293,15 +294,32 @@ final class RedeemLinkPolicyTests: XCTestCase {
         XCTAssertFalse(canLeave("https://www.spend.ctx.com./gift-cards/abc/redeem?token=a b"))
     }
 
-    func testRedeemLinkOpensInAppOnlyWhereUploadsCanBeRefused() {
-        let link = "https://spend.ctx.com/gift-cards/abc/redeem"
-        let supplierLink = "https://piggy.cards/claim/abc"
+    private func opensInApp(_ link: String?, canRefuseUploads: Bool = true, canRefuseLocation: Bool = true) -> Bool {
+        RedeemLinkPolicy.shouldOpenInApp(
+            link,
+            ctxBaseURL: prodBase,
+            canRefuseUploads: canRefuseUploads,
+            canRefuseLocation: canRefuseLocation
+        )
+    }
 
-        XCTAssertTrue(RedeemLinkPolicy.shouldOpenInApp(link, ctxBaseURL: prodBase, canRefuseUploads: true))
-        XCTAssertFalse(RedeemLinkPolicy.shouldOpenInApp(link, ctxBaseURL: prodBase, canRefuseUploads: false))
+    func testRedeemLinkOpensInAppOnlyWhereUploadsAndLocationCanBeRefused() {
+        let link = "https://spend.ctx.com/gift-cards/abc/redeem"
+
+        XCTAssertTrue(opensInApp(link))
+        XCTAssertFalse(opensInApp(link, canRefuseUploads: false))
+        XCTAssertFalse(opensInApp(link, canRefuseLocation: false))
         XCTAssertTrue(RedeemLinkPolicy.canOpenExternally(link, ctxBaseURL: prodBase))
-        XCTAssertFalse(RedeemLinkPolicy.shouldOpenInApp(supplierLink, ctxBaseURL: prodBase, canRefuseUploads: true))
-        XCTAssertFalse(RedeemLinkPolicy.shouldOpenInApp(nil, ctxBaseURL: prodBase, canRefuseUploads: true))
+        XCTAssertFalse(opensInApp("https://piggy.cards/claim/abc"))
+        XCTAssertFalse(opensInApp(nil))
+    }
+
+    func testLocationCanBeRefusedOnlyWhileTheWalletMayNotUseIt() {
+        XCTAssertTrue(RedeemLinkPolicy.canRefuseLocation(.denied))
+        XCTAssertTrue(RedeemLinkPolicy.canRefuseLocation(.restricted))
+        XCTAssertFalse(RedeemLinkPolicy.canRefuseLocation(.notDetermined))
+        XCTAssertFalse(RedeemLinkPolicy.canRefuseLocation(.authorizedWhenInUse))
+        XCTAssertFalse(RedeemLinkPolicy.canRefuseLocation(.authorizedAlways))
     }
 
     func testOtherAppLinksAreNeverANavigation() {

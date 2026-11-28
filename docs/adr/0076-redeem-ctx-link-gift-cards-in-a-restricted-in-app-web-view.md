@@ -37,8 +37,8 @@ not control that content and cannot review it.
 
 ## Decision outcome
 
-**Chosen:** option 3, for CTX redeem links only, on iOS 18.4 and later; every other case uses the
-system browser. It is the only option that keeps the challenge code above the page.
+**Chosen:** option 3, for CTX redeem links only, on iOS 18.4 and later, and only while the wallet
+itself may not use location; every other case uses the system browser. It is the only option that keeps the challenge code above the page.
 
 ### Trust boundary
 
@@ -67,6 +67,7 @@ These use public WebKit configuration and delegate calls, so page script cannot 
 | No camera or microphone capture | `requestMediaCapturePermissionFor` answers deny | iOS 18.0 |
 | No device orientation or motion access | `requestDeviceOrientationAndMotionPermissionFor` answers deny | iOS 18.0 |
 | No file upload panel (camera, photo library, files) | `runOpenPanelWith` answers nil | iOS 18.4 |
+| No location | the web view is used only while the wallet's own location authorization is denied or restricted; WebKit then refuses a page's request without asking | iOS 18.0 |
 | Script dialogs are the wallet's own, titled with the asking frame's host, at most three per touch; `prompt()` is refused | JavaScript panel delegate calls | iOS 18.0 |
 | An invalid server certificate ends the load | default challenge handling | iOS 18.0 |
 | Cookies and site storage do not outlive the screen and are not shared with Safari | a new non-persistent data store for every load | iOS 18.0 |
@@ -74,12 +75,16 @@ These use public WebKit configuration and delegate calls, so page script cannot 
 The deployment target is iOS 18.0. The upload panel cannot be refused on 18.0 to 18.3, so on those
 versions the web view is not used.
 
+WebKit has no public delegate call to refuse a page's location request. It asks the user only when
+the app is authorized for location, and makes the app's own system prompt appear when that is
+undecided. A user script that replaces the page's geolocation functions does not close this: WebKit
+does not run user scripts in a frame's initial empty document, so a page reaches the untouched
+functions through a new frame. The wallet's location text promises the position is never shared, so
+with location allowed or undecided the link opens in the system browser. The state cannot change
+under an open page: changing it means leaving the app, which closes the screen.
+
 ### Limits that are best effort
 
-- **Location.** WebKit has no public delegate call to refuse a page's location request. The wallet
-  replaces the page's geolocation functions with a user script that reports "denied". WebKit does
-  not run user scripts in a frame's initial empty document (observed on iOS 18.6), so a page can
-  still reach WebKit's own location prompt. A position is given only if the user allows it there.
 - **The host shown is the top-level page's.** Frames from any `https` origin are allowed, because
   claim pages embed third-party captchas and claim forms and the wallet keeps no list of them. A
   form inside a frame can belong to a different site than the host shown. The host is shown whole;
@@ -115,6 +120,7 @@ versions the web view is not used.
 
 - The link is not a CTX redeem link (for example a supplier's own claim link).
 - The device runs iOS below 18.4.
+- The wallet is allowed to use location, or has not asked yet.
 - The user taps "Open in browser", in the header or in the error state.
 
 The system browser gets any `http` or `https` link with a plainly written host; on the CTX domain,
@@ -131,7 +137,7 @@ where the link carries a token, only an `https` link that is opened unchanged
 **Negative**
 - The wallet owns a browser surface: each WebKit release can add a capability that needs a new
   refusal here.
-- A page can still raise WebKit's location prompt.
+- Users who allow the wallet to use location, as Explore asks them to, do not get the web view.
 - A claim that needs the user to leave the wallet (a code sent by email, a password manager app)
   restarts from the redeem link on return.
 - Claim pages that rely on a file upload, a download, a contact link or a pop-up window do not work
@@ -140,7 +146,7 @@ where the link carries a token, only an `https` link that is opened unchanged
 
 **Neutral**
 - Users on iOS 18.0 to 18.3 keep the system-browser flow, with the code on the gift card sheet.
-- If WebKit gains a public call to refuse location requests, the user script is replaced by it.
+- If WebKit gains a public call to refuse location requests, the location condition is replaced by it.
 
 ## Links
 

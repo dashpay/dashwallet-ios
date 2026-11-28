@@ -47,6 +47,12 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
         return false
     }
 
+    /// WebKit has no public call to refuse a page's location request; it refuses by itself only while
+    /// the wallet may not use location. Otherwise the link opens in the system browser.
+    static var canRefuseLocation: Bool {
+        RedeemLinkPolicy.canRefuseLocation(DWLocationManager.shared.authorizationStatus)
+    }
+
     init(link: String, ctxBaseURL: String) {
         self.link = link
         self.ctxBaseURL = ctxBaseURL
@@ -67,7 +73,8 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
         blockedNoticeShown = false
         progress = 0
 
-        guard let url = RedeemLinkPolicy.inAppURL(link, ctxBaseURL: ctxBaseURL) else {
+        guard Self.canRefuseLocation,
+              let url = RedeemLinkPolicy.inAppURL(link, ctxBaseURL: ctxBaseURL) else {
             hasError = true
             return
         }
@@ -115,9 +122,6 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        configuration.userContentController.addUserScript(
-            WKUserScript(source: Self.denyGeolocationScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-        )
 
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsLinkPreview = false
@@ -126,29 +130,6 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
         view.uiDelegate = self
         return view
     }
-
-    // WKUIDelegate has no public hook to deny a page's location request, so the page API is replaced.
-    // WebKit does not run user scripts in a frame's initial empty document, so this is best effort.
-    private static let denyGeolocationScript = """
-    (function () {
-        var proto = window.Geolocation && window.Geolocation.prototype;
-        if (!proto) { return; }
-        function deny(success, failure) {
-            if (typeof failure !== 'function') { return; }
-            setTimeout(function () {
-                failure({ code: 1, message: 'Location is not available', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
-            }, 0);
-        }
-        function replace(name, value) {
-            try {
-                Object.defineProperty(proto, name, { value: value, writable: false, configurable: false });
-            } catch (e) {}
-        }
-        replace('getCurrentPosition', function (success, failure) { deny(success, failure); });
-        replace('watchPosition', function (success, failure) { deny(success, failure); return 0; });
-        replace('clearWatch', function () {});
-    })();
-    """
 
     /// Answers a showing page dialog as declined and takes it down.
     func dismissScriptDialog() {
