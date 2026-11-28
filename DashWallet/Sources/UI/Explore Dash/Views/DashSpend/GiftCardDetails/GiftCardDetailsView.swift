@@ -136,7 +136,7 @@ struct GiftCardDetailsView: View {
             loadingError: viewModel.uiState.loadingError,
             onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
             copiesCodeOnRedeem: RedeemLinkPolicy.codeToCopy(
-                route: route(for: selectedCard?.redeemLink),
+                route: linkRoute(for: selectedCard?.redeemLink),
                 challenge: selectedCard?.challengeCode
             ) != nil,
             onRedeemLink: redeem,
@@ -222,7 +222,7 @@ struct GiftCardDetailsView: View {
         return dateFormatter.string(from: date)
     }
 
-    private func redeemRoute(for link: String?) -> RedeemLinkPolicy.Route {
+    private func linkRoute(for link: String?) -> RedeemLinkPolicy.Route {
         RedeemLinkPolicy.route(
             link,
             ctxBaseURL: CTXConstants.baseURI,
@@ -232,7 +232,7 @@ struct GiftCardDetailsView: View {
     }
 
     private func redeem(_ link: String) {
-        let destination = route(for: link)
+        let destination = linkRoute(for: link)
         let challenge = selectedCard?.challengeCode
 
         switch destination {
