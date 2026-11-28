@@ -60,6 +60,35 @@ enum RedeemLinkPolicy {
         canRefuseUploads && canRefuseLocation && canOpenInApp(link, ctxBaseURL: ctxBaseURL)
     }
 
+    enum Route: Equatable {
+        case inApp
+        case browser(URL)
+        case blocked
+    }
+
+    /// Where a tap on the redeem button takes the link.
+    static func route(_ link: String?,
+                      ctxBaseURL: String,
+                      canRefuseUploads: Bool,
+                      canRefuseLocation: Bool) -> Route {
+        if shouldOpenInApp(link,
+                           ctxBaseURL: ctxBaseURL,
+                           canRefuseUploads: canRefuseUploads,
+                           canRefuseLocation: canRefuseLocation) {
+            return .inApp
+        }
+        if let url = externalURL(link, ctxBaseURL: ctxBaseURL) {
+            return .browser(url)
+        }
+        return .blocked
+    }
+
+    /// The challenge code to copy as the link leaves for the system browser, where the wallet cannot show it.
+    static func codeToCopy(route: Route, challenge: String?) -> String? {
+        guard case .browser = route else { return nil }
+        return GiftCardDetailsCardItem.trimmedOrNil(challenge)
+    }
+
     static func isAllowedNavigation(_ url: String?, isMainFrame: Bool) -> Bool {
         guard let url else { return false }
 

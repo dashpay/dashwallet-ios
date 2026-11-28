@@ -314,6 +314,39 @@ final class RedeemLinkPolicyTests: XCTestCase {
         XCTAssertFalse(opensInApp(nil))
     }
 
+    private func route(_ link: String?, canRefuseLocation: Bool) -> RedeemLinkPolicy.Route {
+        RedeemLinkPolicy.route(
+            link,
+            ctxBaseURL: prodBase,
+            canRefuseUploads: true,
+            canRefuseLocation: canRefuseLocation
+        )
+    }
+
+    func testRedeemRouteIsInAppBrowserOrBlocked() throws {
+        let link = "https://spend.ctx.com/gift-cards/abc/redeem"
+        let supplierLink = "https://piggy.cards/claim/abc"
+
+        XCTAssertEqual(route(link, canRefuseLocation: true), .inApp)
+        XCTAssertEqual(route(link, canRefuseLocation: false), .browser(try XCTUnwrap(URL(string: link))))
+        XCTAssertEqual(route(supplierLink, canRefuseLocation: true), .browser(try XCTUnwrap(URL(string: supplierLink))))
+        XCTAssertEqual(route("tel:+18005550100", canRefuseLocation: false), .blocked)
+        XCTAssertEqual(route(nil, canRefuseLocation: false), .blocked)
+    }
+
+    func testChallengeIsCopiedOnlyAsTheLinkLeavesForTheBrowser() {
+        let link = "https://spend.ctx.com/gift-cards/abc/redeem"
+        let browser = route(link, canRefuseLocation: false)
+
+        XCTAssertEqual(RedeemLinkPolicy.codeToCopy(route: browser, challenge: "ABC1-2345"), "ABC1-2345")
+        XCTAssertEqual(RedeemLinkPolicy.codeToCopy(route: browser, challenge: " ABC1-2345\n"), "ABC1-2345")
+        XCTAssertNil(RedeemLinkPolicy.codeToCopy(route: browser, challenge: nil))
+        XCTAssertNil(RedeemLinkPolicy.codeToCopy(route: browser, challenge: ""))
+        XCTAssertNil(RedeemLinkPolicy.codeToCopy(route: browser, challenge: " \n"))
+        XCTAssertNil(RedeemLinkPolicy.codeToCopy(route: route(link, canRefuseLocation: true), challenge: "ABC1-2345"))
+        XCTAssertNil(RedeemLinkPolicy.codeToCopy(route: .blocked, challenge: "ABC1-2345"))
+    }
+
     func testLocationCanBeRefusedOnlyWhileTheWalletMayNotUseIt() {
         XCTAssertTrue(RedeemLinkPolicy.canRefuseLocation(.denied))
         XCTAssertTrue(RedeemLinkPolicy.canRefuseLocation(.restricted))

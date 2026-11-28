@@ -139567,6 +139567,9 @@
     "Copy challenge code" : {
       "comment" : "DashSpend"
     },
+    "Copy code and open link" : {
+      "comment" : "DashSpend"
+    },
     "Copy Logs" : {
       "comment" : "Log export",
       "localizations" : {

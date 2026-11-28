@@ -26,6 +26,7 @@ struct GiftCardDetailsInfoCard: View {
     let loadingError: Error?
     /// Offered when the poller gave up on a run of failures; nil hides the affordance.
     var onRetryLoading: (() -> Void)? = nil
+    var copiesCodeOnRedeem = false
     let onRedeemLink: (String) -> Void
     let onCopy: (String) -> Void
 
@@ -110,7 +111,9 @@ struct GiftCardDetailsInfoCard: View {
 
                 if let redeemLink = card?.redeemLink {
                     DashButton(
-                        text: String(localized: "Redeem gift card", comment: "DashSpend"),
+                        text: copiesCodeOnRedeem
+                            ? String(localized: "Copy code and open link", comment: "DashSpend")
+                            : String(localized: "Redeem gift card", comment: "DashSpend"),
                         style: .filledBlue,
                         action: { onRedeemLink(redeemLink) }
                     )

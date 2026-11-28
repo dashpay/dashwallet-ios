@@ -135,6 +135,10 @@ struct GiftCardDetailsView: View {
             hasBeenPollingForLongTime: viewModel.uiState.hasBeenPollingForLongTime,
             loadingError: viewModel.uiState.loadingError,
             onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
+            copiesCodeOnRedeem: RedeemLinkPolicy.codeToCopy(
+                route: route(for: selectedCard?.redeemLink),
+                challenge: selectedCard?.challengeCode
+            ) != nil,
             onRedeemLink: redeem,
             onCopy: { GiftCardSheetFeedback.copySensitive($0) }
         )
@@ -218,22 +222,29 @@ struct GiftCardDetailsView: View {
         return dateFormatter.string(from: date)
     }
 
-    private func redeem(_ link: String) {
-        let ctxBaseURL = CTXConstants.baseURI
-
-        let opensInApp = RedeemLinkPolicy.shouldOpenInApp(
+    private func redeemRoute(for link: String?) -> RedeemLinkPolicy.Route {
+        RedeemLinkPolicy.route(
             link,
-            ctxBaseURL: ctxBaseURL,
+            ctxBaseURL: CTXConstants.baseURI,
             canRefuseUploads: GiftCardRedeemWebViewModel.canRefuseUploads,
             canRefuseLocation: GiftCardRedeemWebViewModel.canRefuseLocation
         )
+    }
 
-        if opensInApp {
+    private func redeem(_ link: String) {
+        let destination = route(for: link)
+        let challenge = selectedCard?.challengeCode
+
+        switch destination {
+        case .inApp:
             setMaxBrightness(false)
-            redeemRoute = RedeemLinkRoute(link: link, challenge: selectedCard?.challengeCode)
-        } else if let url = RedeemLinkPolicy.externalURL(link, ctxBaseURL: ctxBaseURL) {
+            redeemRoute = RedeemLinkRoute(link: link, challenge: challenge)
+        case .browser(let url):
+            if let code = RedeemLinkPolicy.codeToCopy(route: destination, challenge: challenge) {
+                GiftCardSheetFeedback.copySensitive(code)
+            }
             UIApplication.shared.open(url)
-        } else {
+        case .blocked:
             GiftCardSheetFeedback.showBlockedLinkNotice()
         }
     }

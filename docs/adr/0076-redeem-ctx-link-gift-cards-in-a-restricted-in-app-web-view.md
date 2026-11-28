@@ -123,6 +123,11 @@ under an open page: changing it means leaving the app, which closes the screen.
 - The wallet is allowed to use location, or has not asked yet.
 - The user taps "Open in browser", in the header or in the error state.
 
+When the gift card sheet sends a link to the system browser and the card has a challenge code, its
+button reads "Copy code and open link": one tap copies the code (this device only, cleared after two
+minutes) and opens the link. The route is decided again at the tap, so the code is copied only when
+the link does leave for the browser.
+
 The system browser gets any `http` or `https` link with a plainly written host; on the CTX domain,
 where the link carries a token, only an `https` link that is opened unchanged
 (`RedeemLinkPolicy.externalURL`). A link that fails both checks is not opened.
