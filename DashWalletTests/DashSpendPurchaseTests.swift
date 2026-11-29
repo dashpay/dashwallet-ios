@@ -933,6 +933,30 @@ final class DashSpendPurchaseTests: XCTestCase {
 
     // MARK: CTX, a change of the rate
 
+    func testConfirmIsRefusedWhenTheBalanceFellWhileTheSheetWasOpen() async throws {
+        let rates = Rates(Self.rates)
+        let viewModel = ctxViewModel(live: rates)
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP"))
+        await viewModel.updateMerchantInfo()
+        rates.prices["GBP"] = 100
+        viewModel.sendableDuffs = 150_000_000
+        viewModel.input = "100"
+        try viewModel.beginPurchase(price: 100)
+        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else { return XCTFail("the Confirm sheet did not open") }
+
+        viewModel.sendableDuffs = 1
+        do {
+            _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
+            XCTFail("the purchase went on")
+        } catch {
+            XCTAssertEqual(error as? SendAmountError, .insufficientFunds)
+        }
+
+        XCTAssertTrue(ctx.orders.isEmpty)
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+    }
+
     /// Invariant: no order is created for a Dash amount the wallet cannot send. The rate can
     /// fall while the screen shows no error, and nothing judges the funds again until Pay.
     func testPayIsRefusedWhenTheRateFellBelowWhatTheWalletCanSend() async throws {

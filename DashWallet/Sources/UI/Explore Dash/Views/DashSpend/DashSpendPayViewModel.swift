@@ -488,6 +488,12 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// Throws the funds verdict, and shows it, when the wallet cannot send the Dash amount
     /// the sheet would hold: the order is created on Confirm, so it is refused before that.
     func beginPurchase(price: Decimal, quantities: [Decimal: Int] = [:]) throws {
+        // A wallet still restoring cannot be judged for funds; its notice comes before any other.
+        guard !Self.isResyncingWallet else {
+            DWLogger.log("Gift card purchase not opened: the wallet is syncing")
+            error = SendAmountError.syncingChain
+            throw SendAmountError.syncingChain
+        }
         let discount = displaySavingsFraction
         let currency: String
         let approval: GiftCardPaymentGuard.Approval
@@ -503,12 +509,6 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         } catch {
             DWLogger.log("Gift card purchase not opened: \(error)")
             throw error
-        }
-        // A wallet still restoring cannot be judged for funds; its notice stays.
-        guard !Self.isResyncingWallet else {
-            DWLogger.log("Gift card purchase not opened: the wallet is syncing")
-            error = SendAmountError.syncingChain
-            throw SendAmountError.syncingChain
         }
         // PiggyCards keeps its check on the card's face value.
         if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
@@ -691,6 +691,14 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             DWLogger.log("Gift card purchase stopped: the card currency is no longer the one confirmed")
             purchaseSheet = nil
             throw Self.currencyUnconfirmedError
+        }
+
+        // The balance can have fallen while the sheet was open, and the order is created next.
+        if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
+            DWLogger.log("Gift card purchase stopped: \(refusal). Nothing was ordered")
+            purchaseSheet = nil
+            error = refusal
+            throw refusal
         }
 
         isProcessingPayment = true

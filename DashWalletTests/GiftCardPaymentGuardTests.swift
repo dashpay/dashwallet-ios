@@ -451,8 +451,8 @@ final class DashSpendPayApprovalTests: XCTestCase {
         // Retrieved at the view model's own clock: a rate stamped by the real clock can be a
         // second ahead of a clock the test froze earlier, and a rate from the future is stale.
         let rate = rate ?? GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(now().timeIntervalSince1970))
-        let viewModel = DashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: Self.usdTerms,
-                                              exchangeRate: { _ in rate }, now: now)
+        let viewModel = FundedDashSpendPayViewModel(merchant: merchant, provider: provider, confirmedTerms: Self.usdTerms,
+                                                    exchangeRate: { _ in rate }, now: now)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
         viewModel.sheetDismissalWait = 0.01
         return viewModel
@@ -576,7 +576,7 @@ final class DashSpendPayApprovalTests: XCTestCase {
     func testPurchaseStopsBeforeTheProviderWhenTheConfirmedRateWentStale() async throws {
         var clock = Date()
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(clock.timeIntervalSince1970))
-        let viewModel = DashSpendPayViewModel(merchant: merchant, provider: .ctx, confirmedTerms: Self.usdTerms,
+        let viewModel = FundedDashSpendPayViewModel(merchant: merchant, provider: .ctx, confirmedTerms: Self.usdTerms,
                                               exchangeRate: { _ in rate }, now: { clock })
         try viewModel.beginPurchase(price: 25)
         guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
@@ -1039,4 +1039,10 @@ final class DashSpendPurchaseSheetLayoutTests: XCTestCase {
         XCTAssertEqual(confirm(maxHeight: Self.shortScreenLimit, quantities: nil),
                        confirm(maxHeight: nil, quantities: nil), accuracy: 0.5)
     }
+}
+
+/// The pay view model with a wallet that can send any amount: the wallet of a test run is empty.
+@MainActor
+private final class FundedDashSpendPayViewModel: DashSpendPayViewModel {
+    override func fundsRefusal(requestedDuffs: UInt64) -> SendAmountError? { nil }
 }
