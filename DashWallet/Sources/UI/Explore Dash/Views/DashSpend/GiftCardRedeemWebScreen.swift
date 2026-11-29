@@ -143,7 +143,7 @@ struct GiftCardRedeemWebScreen: View {
                 .accessibilityHidden(viewModel.host == nil)
 
             Text(String(
-                localized: "External website. Never enter your recovery phrase here.",
+                localized: "External website. Never enter your PIN or recovery phrase here.",
                 comment: "DashSpend"
             ))
             .font(.footnote)
@@ -165,8 +165,7 @@ struct GiftCardRedeemWebScreen: View {
             Text(challenge)
                 .font(.system(.callout, design: .monospaced).weight(.semibold))
                 .foregroundColor(.dash.primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: { onCopyChallenge(challenge) }) {
