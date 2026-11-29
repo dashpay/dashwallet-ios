@@ -157,8 +157,9 @@ private final class StubPurchaseRecorder: GiftCardPurchaseRecording {
 /// depend on the reachability of the machine the tests run on.
 @MainActor
 private final class OnlineDashSpendPayViewModel: DashSpendPayViewModel {
-    /// The most the wallet can send; `nil` to ask the wallet.
-    var sendableDuffs: UInt64?
+    /// The most the wallet can send; `nil` to ask the wallet. Any amount unless a test sets it:
+    /// the wallet of a test run is empty.
+    var sendableDuffs: UInt64? = .max
 
     override var isNetworkAvailable: Bool { true }
 
@@ -269,7 +270,7 @@ final class DashSpendPurchaseTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
-        let viewModel = DashSpendPayViewModel(
+        let viewModel = OnlineDashSpendPayViewModel(
             merchant: merchant, provider: provider,
             confirmedTerms: CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"]),
             exchangeRate: { _ in rate },
@@ -931,6 +932,34 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     // MARK: CTX, a change of the rate
+
+    /// Invariant: no order is created for a Dash amount the wallet cannot send. The rate can
+    /// fall while the screen shows no error, and nothing judges the funds again until Pay.
+    func testPayIsRefusedWhenTheRateFellBelowWhatTheWalletCanSend() async throws {
+        let rates = Rates(Self.rates)
+        let viewModel = ctxViewModel(live: rates)
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP"))
+        await viewModel.updateMerchantInfo()
+        rates.prices["GBP"] = 100
+        viewModel.sendableDuffs = 150_000_000
+        viewModel.input = "100"
+        XCTAssertNil(viewModel.error)
+
+        rates.prices["GBP"] = 50
+        viewModel.exchangeRatesDidChange()
+        XCTAssertNil(viewModel.error)
+
+        XCTAssertThrowsError(try viewModel.beginPurchase(price: 100)) { thrown in
+            XCTAssertEqual(thrown as? SendAmountError, .insufficientFunds)
+        }
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+        XCTAssertTrue(ctx.orders.isEmpty)
+
+        viewModel.sendableDuffs = 200_000_000
+        try viewModel.beginPurchase(price: 100)
+        guard case .confirm? = viewModel.purchaseSheet else { return XCTFail("the Confirm sheet did not open") }
+    }
 
     func testAFundsVerdictIsJudgedAgainWhenTheRateChanges() async {
         let rates = Rates(Self.rates)

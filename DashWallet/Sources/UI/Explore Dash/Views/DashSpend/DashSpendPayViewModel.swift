@@ -485,6 +485,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// for the card currency: the sheet could not show a Dash amount, and a provider's quote
     /// could not be compared. For CTX it also throws when the merchant's currency is not
     /// confirmed, and when the selection is not one card of an amount the currency can hold.
+    /// Throws the funds verdict, and shows it, when the wallet cannot send the Dash amount
+    /// the sheet would hold: the order is created on Confirm, so it is refused before that.
     func beginPurchase(price: Decimal, quantities: [Decimal: Int] = [:]) throws {
         let discount = displaySavingsFraction
         let currency: String
@@ -501,6 +503,12 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         } catch {
             DWLogger.log("Gift card purchase not opened: \(error)")
             throw error
+        }
+        // PiggyCards keeps its check on the card's face value.
+        if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
+            DWLogger.log("Gift card purchase not opened: \(refusal)")
+            error = refusal
+            throw refusal
         }
         // Pay was tapped on the screen, so the screen is there, whatever was last reported.
         isScreenGone = false

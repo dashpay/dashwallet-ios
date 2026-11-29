@@ -235,6 +235,8 @@ struct DashSpendPayScreen: View {
             try viewModel.beginPurchase(
                 price: snapshotQuantities.isEmpty ? snapshotSingleAmount : snapshotTotal,
                 quantities: snapshotQuantities)
+        } catch let refusal as SendAmountError where refusal.isFundsVerdict {
+            // The view model shows it beside the amount, as for an amount typed too high.
         } catch {
             showPurchaseError(error)
         }
