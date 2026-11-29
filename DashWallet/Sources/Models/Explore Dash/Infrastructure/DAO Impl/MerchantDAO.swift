@@ -81,7 +81,8 @@ class MerchantDAO: PointOfUseDAO {
             let merchantTable = Table("merchant")
             let name = ExplorePointOfUse.name
             let hasCountryColumn = wSelf.hasCountryColumn()
-            ExploreCountry.listsSeveralCountries = hasCountryColumn && wSelf.hasSeveralCountries()
+            let listsSeveralCountries = hasCountryColumn && wSelf.hasSeveralCountries()
+            DispatchQueue.main.async { ExploreCountry.listsSeveralCountries = listsSeveralCountries }
             let queryFilter = wSelf.merchantQueryFilter(query: query, bounds: bounds, types: types,
                                                         paymentMethods: paymentMethods,
                                                         denominationType: denominationType,

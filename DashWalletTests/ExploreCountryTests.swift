@@ -165,13 +165,23 @@ final class ExploreCountryTests: XCTestCase {
 
     func testRowsNameTheirCountryOnlyWhenTheDatabaseHoldsSeveral() throws {
         _ = online(try makeDAO(withCountryColumns: true), country: nil)
+        drainMainQueue()
         XCTAssertTrue(ExploreCountry.listsSeveralCountries)
 
         _ = online(try makeDAO(withCountryColumns: true, onlyUS: true), country: nil)
+        drainMainQueue()
         XCTAssertFalse(ExploreCountry.listsSeveralCountries)
 
+        _ = online(try makeDAO(withCountryColumns: true), country: nil)
         _ = online(try makeDAO(withCountryColumns: false), country: nil)
+        drainMainQueue()
         XCTAssertFalse(ExploreCountry.listsSeveralCountries)
+    }
+
+    private func drainMainQueue() {
+        let drained = expectation(description: "main queue")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 5)
     }
 
     // MARK: - Country shared between tabs

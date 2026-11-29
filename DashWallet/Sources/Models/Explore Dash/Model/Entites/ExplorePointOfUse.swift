@@ -351,7 +351,7 @@ enum ExploreCountry {
     private static let savedKey = "kExploreSelectedCountryKey"
 
     /// Whether the database holds more than one country. Rows name their country only
-    /// then, so a US-only database lists exactly as it did before schema 5.
+    /// then, so a US-only database lists exactly as it did before schema 5. Main queue only.
     static var listsSeveralCountries = false
 
     /// A row PiggyCards may sell: US or unlabelled, priced in USD or unlabelled.
