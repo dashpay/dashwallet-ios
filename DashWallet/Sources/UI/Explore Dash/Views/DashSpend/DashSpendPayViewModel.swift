@@ -504,6 +504,12 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             DWLogger.log("Gift card purchase not opened: \(error)")
             throw error
         }
+        // A wallet still restoring cannot be judged for funds; its notice stays.
+        guard !Self.isResyncingWallet else {
+            DWLogger.log("Gift card purchase not opened: the wallet is syncing")
+            error = SendAmountError.syncingChain
+            throw SendAmountError.syncingChain
+        }
         // PiggyCards keeps its check on the card's face value.
         if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
             DWLogger.log("Gift card purchase not opened: \(refusal)")
