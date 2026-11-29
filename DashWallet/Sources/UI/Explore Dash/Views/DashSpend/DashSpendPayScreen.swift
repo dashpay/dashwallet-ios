@@ -117,6 +117,9 @@ struct DashSpendPayScreen: View {
         .onDisappear {
             viewModel.unsubscribeFromAll()
         }
+        .onChange(of: viewModel.selectionResets) { _ in
+            quantities.removeAll()
+        }
         .onChange(of: viewModel.isUserSignedIn) { isSignedIn in
             if !isSignedIn {
                 presentationMode.wrappedValue.dismiss()
@@ -232,6 +235,8 @@ struct DashSpendPayScreen: View {
             try viewModel.beginPurchase(
                 price: snapshotQuantities.isEmpty ? snapshotSingleAmount : snapshotTotal,
                 quantities: snapshotQuantities)
+        } catch let refusal as SendAmountError where refusal.isFundsVerdict || refusal == .syncingChain {
+            // The view model shows it beside the amount, as for an amount typed too high.
         } catch {
             showPurchaseError(error)
         }
@@ -243,6 +248,8 @@ struct DashSpendPayScreen: View {
                 let txId = try await viewModel.purchaseGiftCardAndPay(snapshot)
                 presentationMode.wrappedValue.dismiss()
                 onPurchaseSuccess?(txId)
+            } catch let refusal as SendAmountError where refusal.isFundsVerdict {
+                // Nothing was ordered; the view model shows it beside the amount.
             } catch DashSpendError.purchaseCancelled {
                 // A higher price was declined or could not be shown, or this was a second
                 // tap on Confirm. Nothing was sent and there is nothing to report; the view
@@ -374,7 +381,9 @@ private struct DashSpendPurchaseSheet: View {
                 merchantName: viewModel.merchantTitle,
                 merchantIconUrl: viewModel.merchantIconUrl,
                 originalPrice: snapshot.price,
+                currency: snapshot.currency,
                 discount: snapshot.discount,
+                payable: snapshot.approval.fiatAmount,
                 dashAmount: snapshot.approval.amount,
                 quantities: snapshot.quantities.isEmpty ? nil : snapshot.quantities,
                 isWaiting: isWaiting,
@@ -385,6 +394,7 @@ private struct DashSpendPurchaseSheet: View {
         case .priceUpdated(let change):
             DashSpendPriceUpdatedDialog(
                 change: change,
+                currency: viewModel.purchaseCurrency,
                 maxHeight: contentHeightLimit,
                 onPay: { viewModel.resolvePriceChange(pay: true) },
                 onCancel: { viewModel.resolvePriceChange(pay: false) }
