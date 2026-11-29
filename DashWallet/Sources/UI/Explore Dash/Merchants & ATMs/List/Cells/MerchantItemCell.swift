@@ -33,7 +33,9 @@ class MerchantItemCell: PointOfUseItemCell {
 
         guard let merchant = pointOfUse.merchant else { return }
 
-        let countryName = ExploreCountry.code(merchant.country).map { ExploreCountry.displayName(for: $0) }
+        let countryName = ExploreCountry.listsSeveralCountries
+            ? ExploreCountry.code(merchant.country).map { ExploreCountry.displayName(for: $0) }
+            : nil
 
         if merchant.type == .online {
             subLabel.text = countryName

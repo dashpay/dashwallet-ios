@@ -81,11 +81,13 @@ class MerchantDAO: PointOfUseDAO {
             let merchantTable = Table("merchant")
             let name = ExplorePointOfUse.name
             let hasCountryColumn = wSelf.hasCountryColumn()
+            ExploreCountry.listsSeveralCountries = hasCountryColumn && wSelf.hasSeveralCountries()
             let queryFilter = wSelf.merchantQueryFilter(query: query, bounds: bounds, types: types,
                                                         paymentMethods: paymentMethods,
                                                         denominationType: denominationType,
                                                         territory: territory,
-                                                        country: hasCountryColumn ? country : nil)
+                                                        country: country,
+                                                        hasCountryColumn: hasCountryColumn)
 
             var query = merchantTable
                 .select(merchantTable[*])
@@ -193,7 +195,8 @@ class MerchantDAO: PointOfUseDAO {
                                      paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
                                      denominationType: PointOfUseListFilters.DenominationType?,
                                      territory: Territory?,
-                                     country: String? = nil) -> Expression<Bool> {
+                                     country: String? = nil,
+                                     hasCountryColumn: Bool = false) -> Expression<Bool> {
         let name = ExplorePointOfUse.name
         let typeColumn = ExplorePointOfUse.type
         let paymentMethodColumn = ExplorePointOfUse.paymentMethod
@@ -243,6 +246,9 @@ class MerchantDAO: PointOfUseDAO {
 
                 let providerString = providerList.joined(separator: ", ")
                 queryFilter = queryFilter && Expression<Bool>(literal: "merchantId IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider IN (\(providerString)))")
+                if hasCountryColumn && hasPiggy {
+                    queryFilter = queryFilter && Expression<Bool>(literal: ExploreCountry.piggyCardsRowSQL)
+                }
             }
         }
 
@@ -276,8 +282,13 @@ class MerchantDAO: PointOfUseDAO {
             }
         }
 
-        if let country, let countryFilter = ExploreCountry.filterSQL(for: country) {
-            queryFilter = queryFilter && Expression<Bool>(literal: countryFilter)
+        if hasCountryColumn {
+            if let country, let countryFilter = ExploreCountry.filterSQL(for: country) {
+                queryFilter = queryFilter && Expression<Bool>(literal: countryFilter)
+            }
+
+            // PiggyCards is never offered outside US/USD, so a row it alone sells has no provider there.
+            queryFilter = queryFilter && Expression<Bool>(literal: "(\(ExploreCountry.piggyCardsRowSQL) OR merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider = 'PiggyCards' AND merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider != 'PiggyCards')))")
         }
 
         if let territory {
@@ -568,7 +579,8 @@ extension MerchantDAO {
                                                         paymentMethods: paymentMethods,
                                                         denominationType: denominationType,
                                                         territory: nil,
-                                                        country: wSelf.hasCountryColumn() ? country : nil)
+                                                        country: country,
+                                                        hasCountryColumn: wSelf.hasCountryColumn())
 
             let metersPerLatitudeDegree = 111_111.0
             let metersPerLongitudeDegree = 111_111.0 * cos(center.latitude * .pi / 180)
@@ -686,6 +698,13 @@ extension MerchantDAO {
 
         let count = try? db.scalar("SELECT COUNT(*) FROM pragma_table_info('merchant') WHERE name = 'country'") as? Int64
         return (count ?? 0) > 0
+    }
+
+    private func hasSeveralCountries() -> Bool {
+        let query = "SELECT COUNT(*) FROM (SELECT DISTINCT UPPER(TRIM(country)) FROM merchant " +
+            "WHERE country IS NOT NULL AND TRIM(country) != '' LIMIT 2)"
+        let count = try? connection.db?.scalar(query) as? Int64
+        return (count ?? 0) > 1
     }
 
     /// Country codes present in the database. Empty for a file without the column.

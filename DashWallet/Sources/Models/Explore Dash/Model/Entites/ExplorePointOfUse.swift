@@ -350,6 +350,14 @@ enum ExploreCountry {
 
     private static let savedKey = "kExploreSelectedCountryKey"
 
+    /// Whether the database holds more than one country. Rows name their country only
+    /// then, so a US-only database lists exactly as it did before schema 5.
+    static var listsSeveralCountries = false
+
+    /// A row PiggyCards may sell: US or unlabelled, priced in USD or unlabelled.
+    static let piggyCardsRowSQL = "((country IS NULL OR TRIM(country) = '' OR UPPER(TRIM(country)) = 'US') " +
+        "AND (currency IS NULL OR TRIM(currency) = '' OR UPPER(TRIM(currency)) = 'USD'))"
+
     /// The two-letter upper-case code in `raw`, or `nil` when it is not one. Every code
     /// that reaches SQL goes through here, so it can only be two ASCII letters.
     static func code(_ raw: String?) -> String? {

@@ -247,16 +247,12 @@ final class PointOfUseListModel {
         setCountry(country)
     }
 
+    /// A tab not shown yet has no filters; it picks the saved country up with its defaults.
     private func setCountry(_ country: String?) {
         for segment in segments where segment.filterGroups.contains(.country) {
-            var filters = segmentFilters[segment]
-            guard filters?.country != country else { continue }
+            guard var filters = segmentFilters[segment], filters.country != country else { continue }
 
-            if filters == nil {
-                let sortBy = segment.sortOptions.contains(.name) ? PointOfUseListFilters.SortBy.name : segment.sortOptions.first
-                filters = sortBy.map { .defaults(sortBy: $0) } ?? PointOfUseListFilters()
-            }
-            filters?.country = country
+            filters.country = country
             segmentFilters[segment] = filters
         }
     }

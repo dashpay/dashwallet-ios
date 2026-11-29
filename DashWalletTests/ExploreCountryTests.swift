@@ -156,12 +156,78 @@ final class ExploreCountryTests: XCTestCase {
         XCTAssertEqual(books?.merchant?.giftCardProviders.map(\.providerId), ["CTX"])
     }
 
+    func testNonUSRowSoldOnlyByPiggyCardsIsNotListed() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+
+        XCTAssertFalse(names(online(dao, country: nil)).contains("Toys"))
+        XCTAssertFalse(names(online(dao, country: "GB")).contains("Toys"))
+    }
+
+    func testRowsNameTheirCountryOnlyWhenTheDatabaseHoldsSeveral() throws {
+        _ = online(try makeDAO(withCountryColumns: true), country: nil)
+        XCTAssertTrue(ExploreCountry.listsSeveralCountries)
+
+        _ = online(try makeDAO(withCountryColumns: true, onlyUS: true), country: nil)
+        XCTAssertFalse(ExploreCountry.listsSeveralCountries)
+
+        _ = online(try makeDAO(withCountryColumns: false), country: nil)
+        XCTAssertFalse(ExploreCountry.listsSeveralCountries)
+    }
+
+    // MARK: - Country shared between tabs
+
+    func testPickedCountryIsSavedAndSharedWithTabsThatOfferIt() {
+        let online = segment(tag: 0, offersCountry: true)
+        let nearby = segment(tag: 1, offersCountry: false)
+        let all = segment(tag: 2, offersCountry: true)
+        let model = PointOfUseListModel(segments: [online, nearby, all], initialFilters: .defaults(sortBy: .name))
+        model.setFilters(.defaults(sortBy: .distance), for: nearby)
+        model.setFilters(.defaults(sortBy: .name), for: all)
+
+        var picked = PointOfUseListFilters.defaults(sortBy: .name)
+        picked.country = "GB"
+        model.apply(filters: picked)
+
+        XCTAssertEqual(ExploreCountry.saved, "GB")
+        XCTAssertEqual(model.filters(for: all)?.country, "GB")
+        XCTAssertNil(model.filters(for: nearby)?.country)
+
+        model.resetFilters()
+
+        XCTAssertNil(ExploreCountry.saved)
+        XCTAssertNil(model.filters(for: all)?.country)
+    }
+
+    func testTabWithoutTheCountryFilterNeverSavesOne() {
+        ExploreCountry.saved = "CA"
+        let nearby = segment(tag: 1, offersCountry: false)
+        let model = PointOfUseListModel(segments: [nearby], initialFilters: .defaults(sortBy: .distance))
+        XCTAssertNil(model.filters?.country)
+
+        var filters = PointOfUseListFilters.defaults(sortBy: .distance)
+        filters.country = "GB"
+        model.apply(filters: filters)
+        XCTAssertEqual(ExploreCountry.saved, "CA")
+
+        model.resetFilters()
+        XCTAssertEqual(ExploreCountry.saved, "CA")
+    }
+
+    func testSavedCountryIsRestoredWhenTheListOpens() {
+        ExploreCountry.saved = "GB"
+        let model = PointOfUseListModel(segments: [segment(tag: 0, offersCountry: true)],
+                                        initialFilters: .defaults(sortBy: .name))
+
+        XCTAssertEqual(model.filters?.country, "GB")
+    }
+
     // MARK: - Queries on a schema 4 file
 
     func testFileWithoutCountryColumnIgnoresThePickedCountry() throws {
         let dao = try makeDAO(withCountryColumns: false)
 
-        XCTAssertEqual(names(online(dao, country: "GB")).sorted(), ["Bakery", "Books (GB)", "Books (US)", "Coffee"])
+        XCTAssertEqual(names(online(dao, country: "GB")).filter { $0 != "Toys" }.sorted(),
+                       ["Bakery", "Books (GB)", "Books (US)", "Coffee"])
         XCTAssertEqual(countries(dao), [])
         XCTAssertNil(online(dao, country: nil).first?.merchant?.country)
     }
@@ -226,6 +292,13 @@ final class ExploreCountryTests: XCTestCase {
                                  sortOptions: [.name, .discount])
     }
 
+    private func segment(tag: Int, offersCountry: Bool) -> PointOfUseListSegment {
+        PointOfUseListSegment(tag: tag, title: "Segment \(tag)", showMap: false, showLocationServiceSettings: false,
+                              showReversedLocation: false, dataProvider: PointOfUseDataProvider(),
+                              filterGroups: offersCountry ? [.sortBy, .country] : [.sortBy, .territory],
+                              territoriesDataSource: nil, sortOptions: [.name, .distance])
+    }
+
     private func names(_ items: [ExplorePointOfUse]) -> [String] {
         items.map { item in
             switch item.merchant?.merchantId {
@@ -274,7 +347,7 @@ final class ExploreCountryTests: XCTestCase {
         return result
     }
 
-    private func makeDAO(withCountryColumns: Bool) throws -> MerchantDAO {
+    private func makeDAO(withCountryColumns: Bool, onlyUS: Bool = false) throws -> MerchantDAO {
         let connection = ExploreDatabaseConnection()
         let db = try Connection(.inMemory)
         let countryColumns = withCountryColumns ? ", `country` TEXT, `currency` TEXT" : ""
@@ -296,7 +369,8 @@ final class ExploreCountryTests: XCTestCase {
             ("books-gb", "Books", "gift card", "GB", "GBP"),
             ("coffee", "Coffee", "dash", nil, nil),
             ("bakery", "Bakery", "gift card", " ", nil),
-        ]
+            ("toys-gb", "Toys", "gift card", "GB", "GBP"),
+        ].filter { !onlyUS || $0.country != "GB" }
 
         for row in rows {
             if withCountryColumns {
@@ -315,7 +389,7 @@ final class ExploreCountryTests: XCTestCase {
 
             guard row.payment == "gift card" else { continue }
 
-            for provider in ["CTX", "PiggyCards"] {
+            for provider in row.id == "toys-gb" ? ["PiggyCards"] : ["CTX", "PiggyCards"] {
                 try db.run("""
                     INSERT INTO gift_card_providers (merchantId, provider, redeemType, savingsPercentage, active,
                         denominationsType, sourceId)
