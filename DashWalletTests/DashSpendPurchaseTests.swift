@@ -61,7 +61,11 @@ private final class StubCTXRepository: CTXGiftCardOrdering {
         return try JSONDecoder().decode(MerchantResponse.self, from: Data(json.utf8))
     }
 
-    func answerMerchantCall(_ index: Int, with json: String) {
+    func answerMerchantCall(_ index: Int, with json: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard heldMerchantCalls.indices.contains(index) else {
+            XCTFail("merchant call \(index) never arrived", file: file, line: line)
+            return
+        }
         heldMerchantCalls[index].resume(returning: json)
     }
 
