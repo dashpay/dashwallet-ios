@@ -65,7 +65,9 @@ enum MerchantsListSegment: Int {
             sortOptions = [.name, .discount]
         }
 
-        return .init(tag: rawValue, title: title, showMap: showMap, showLocationServiceSettings: showLocationServiceSettings, showReversedLocation: showReversedLocation, dataProvider: dataProvider, filterGroups: filterGroups, territoriesDataSource: territories, sortOptions: sortOptions)
+        return .init(tag: rawValue, title: title, showMap: showMap, showLocationServiceSettings: showLocationServiceSettings, showReversedLocation: showReversedLocation, dataProvider: dataProvider, filterGroups: filterGroups, territoriesDataSource: territories,
+                     countriesDataSource: filterGroups.contains(.country) ? ExploreDash.shared.fetchCountriesForMerchants : nil,
+                     sortOptions: sortOptions)
     }
 }
 
@@ -84,11 +86,11 @@ extension MerchantsListSegment {
     var filterGroups: [PointOfUseListFiltersGroup] {
         switch self {
         case .online:
-            return [.sortBy, .paymentType, .denominationType]
+            return [.sortBy, .paymentType, .denominationType, .country]
         case .nearby:
             return [.sortBy, .paymentType, .denominationType, .territory, .radius, .locationService]
         case .all:
-            return [.sortBy, .paymentType, .denominationType]
+            return [.sortBy, .paymentType, .denominationType, .country]
         }
     }
 

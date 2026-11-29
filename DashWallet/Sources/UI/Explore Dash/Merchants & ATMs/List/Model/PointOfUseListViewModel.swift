@@ -422,7 +422,8 @@ final class PointOfUseListViewModel: ObservableObject {
 
         ExploreDash.shared.merchantPhysicalLocations(in: bounds, center: center,
                                                      paymentMethods: model.filters?.merchantPaymentTypes,
-                                                     denominationType: model.filters?.denominationType) { [weak self] result in
+                                                     denominationType: model.filters?.denominationType,
+                                                     country: model.filters?.country) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.model.showMap, request == self.merchantLocationsGeneration else { return }
 

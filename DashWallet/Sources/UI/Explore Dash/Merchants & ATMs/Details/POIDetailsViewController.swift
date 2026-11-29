@@ -493,7 +493,9 @@ extension ExplorePointOfUse {
             denominationsType: denominationsType,
             denominations: denominations,
             redeemType: currentMerchant.redeemType,
-            giftCardProviders: currentMerchant.giftCardProviders
+            giftCardProviders: currentMerchant.giftCardProviders,
+            country: currentMerchant.country,
+            currency: currentMerchant.currency
         )
         
         return ExplorePointOfUse(

@@ -984,6 +984,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		7A11E5E70000000000000012 /* ResetWalletInfoWipeForwardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E5E70000000000000011 /* ResetWalletInfoWipeForwardingTests.swift */; };
 		C0FFEE012E0A000100A10024 /* AtmSegmentTypesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE012E0A000100A10023 /* AtmSegmentTypesTests.swift */; };
 		C0FFEE012E0A000100A10022 /* ExploreListNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE012E0A000100A10021 /* ExploreListNavigationTests.swift */; };
+		C0FFEE012E0A000100A10052 /* ExploreCountryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE012E0A000100A10051 /* ExploreCountryTests.swift */; };
 		C0FFEE012E0A000100A10012 /* BaseNavigationControllerTabBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE012E0A000100A10011 /* BaseNavigationControllerTabBarTests.swift */; };
 		7B18F4580CB3D24E417435DE /* StorageRecordDetailViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DCBA057E553F81F54ACE6E1 /* StorageRecordDetailViews.swift */; };
 		7B4F28EE00BA451DA8675B06 /* SwapCoinIconLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F0351CAD174EEB8E64012A /* SwapCoinIconLoader.swift */; };
@@ -3112,6 +3113,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		7A11E5E70000000000000011 /* ResetWalletInfoWipeForwardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResetWalletInfoWipeForwardingTests.swift; sourceTree = "<group>"; };
 		C0FFEE012E0A000100A10023 /* AtmSegmentTypesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtmSegmentTypesTests.swift; sourceTree = "<group>"; };
 		C0FFEE012E0A000100A10021 /* ExploreListNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreListNavigationTests.swift; sourceTree = "<group>"; };
+		C0FFEE012E0A000100A10051 /* ExploreCountryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExploreCountryTests.swift; sourceTree = "<group>"; };
 		C0FFEE012E0A000100A10011 /* BaseNavigationControllerTabBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseNavigationControllerTabBarTests.swift; sourceTree = "<group>"; };
 		7B56B94951BA51EAC9E0A6E1 /* libPods-DashWalletScreenshotsUITests.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-DashWalletScreenshotsUITests.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B94B3697D7742BFA991B5CC /* BuySellPortalScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuySellPortalScreen.swift; sourceTree = "<group>"; };
@@ -7216,6 +7218,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0FFEE012E0A000100A10011 /* BaseNavigationControllerTabBarTests.swift */,
 				C0FFEE012E0A000100A10023 /* AtmSegmentTypesTests.swift */,
 				C0FFEE012E0A000100A10021 /* ExploreListNavigationTests.swift */,
+				C0FFEE012E0A000100A10051 /* ExploreCountryTests.swift */,
 				CB9200012FE3000000000001 /* PassiveWalletStateUITailTests.swift */,
 				AA0003032CA0F58E00A1B402 /* SwapAddressValidatorTests.swift */,
 				C5A11E0000000000000000F6 /* SelectCoinViewModelTests.swift */,
@@ -10362,6 +10365,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0FFEE012E0A000100A10012 /* BaseNavigationControllerTabBarTests.swift in Sources */,
 				C0FFEE012E0A000100A10024 /* AtmSegmentTypesTests.swift in Sources */,
 				C0FFEE012E0A000100A10022 /* ExploreListNavigationTests.swift in Sources */,
+				C0FFEE012E0A000100A10052 /* ExploreCountryTests.swift in Sources */,
 				CB9200022FE3000000000002 /* PassiveWalletStateUITailTests.swift in Sources */,
 				AA0003042CA0F58E00A1B402 /* SwapAddressValidatorTests.swift in Sources */,
 				C5A11E0000000000000000F7 /* SelectCoinViewModelTests.swift in Sources */,

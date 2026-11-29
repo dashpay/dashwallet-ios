@@ -61958,6 +61958,9 @@
         }
       }
     },
+    "All countries" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "All eligible Core funds available when you confirm will be moved to Shielded. The amount, total and fees shown are estimates. CoinJoin funds are excluded." : {
       "comment" : "Core drain confirmation",
       "localizations" : {
@@ -156395,6 +156398,9 @@
           }
         }
       }
+    },
+    "Country" : {
+      "comment" : "Explore Dash: Filters"
     },
     "Create" : {
       "comment" : "DashPay Invitations",
@@ -455617,6 +455623,9 @@
         }
       }
     },
+    "Search countries" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "Search for a User" : {
       "comment" : "DashPay Contacts",
       "localizations" : {
@@ -569296,6 +569305,9 @@
           }
         }
       }
+    },
+    "This card works only in: %@" : {
+      "comment" : "DashSpend: country name"
     },
     "This connection already exists." : {
       "comment" : "DashConnect re-login",

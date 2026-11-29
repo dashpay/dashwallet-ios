@@ -1,0 +1,330 @@
+//
+//  Created for Dash Wallet.
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+import SQLite
+import XCTest
+@testable import dashpay
+
+final class ExploreCountryTests: XCTestCase {
+    private let savedCountryKey = "kExploreSelectedCountryKey"
+
+    override func setUp() {
+        super.setUp()
+        UserDefaults.standard.removeObject(forKey: savedCountryKey)
+    }
+
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: savedCountryKey)
+        super.tearDown()
+    }
+
+    // MARK: - Codes
+
+    func testCodeAcceptsOnlyTwoLetters() {
+        XCTAssertEqual(ExploreCountry.code(" gb "), "GB")
+        XCTAssertEqual(ExploreCountry.code("US"), "US")
+        XCTAssertNil(ExploreCountry.code(nil))
+        XCTAssertNil(ExploreCountry.code(""))
+        XCTAssertNil(ExploreCountry.code("USA"))
+        XCTAssertNil(ExploreCountry.code("U1"))
+        XCTAssertNil(ExploreCountry.code("U'"))
+        XCTAssertNil(ExploreCountry.code("ÅÄ"))
+    }
+
+    func testFilterSQLIsBuiltOnlyFromAValidCode() {
+        XCTAssertEqual(ExploreCountry.filterSQL(for: "gb"),
+                       "(country IS NULL OR TRIM(country) = '' OR UPPER(TRIM(country)) = 'GB')")
+        XCTAssertNil(ExploreCountry.filterSQL(for: "GB' OR '1'='1"))
+        XCTAssertNil(ExploreCountry.filterSQL(for: ""))
+    }
+
+    func testSavedCountryRoundTripsAndRejectsGarbage() {
+        XCTAssertNil(ExploreCountry.saved)
+
+        ExploreCountry.saved = "ca"
+        XCTAssertEqual(ExploreCountry.saved, "CA")
+
+        ExploreCountry.saved = "not a country"
+        XCTAssertNil(ExploreCountry.saved)
+    }
+
+    // MARK: - PiggyCards
+
+    func testPiggyCardsIsOfferedOnlyForUSDollarCards() {
+        XCTAssertTrue(merchant(country: nil, currency: nil).allowsPiggyCards)
+        XCTAssertTrue(merchant(country: "US", currency: "USD").allowsPiggyCards)
+        XCTAssertTrue(merchant(country: "us", currency: " usd ").allowsPiggyCards)
+        XCTAssertFalse(merchant(country: "GB", currency: "GBP").allowsPiggyCards)
+        XCTAssertFalse(merchant(country: "US", currency: "CAD").allowsPiggyCards)
+        XCTAssertFalse(merchant(country: "CA", currency: "USD").allowsPiggyCards)
+    }
+
+    func testProvidersCopyKeepsCountryAndCurrency() {
+        let copy = merchant(country: "GB", currency: "GBP").with(giftCardProviders: [])
+
+        XCTAssertEqual(copy.country, "GB")
+        XCTAssertEqual(copy.currency, "GBP")
+    }
+
+    // MARK: - Details note
+
+    func testDetailsNoteKeepsTheUSSentenceForUSAndUnlabelledCards() {
+        let usText = POIDetailsView.countryRestrictionText(for: "US")
+
+        XCTAssertEqual(POIDetailsView.countryRestrictionText(for: nil), usText)
+        XCTAssertEqual(POIDetailsView.countryRestrictionText(for: ""), usText)
+        XCTAssertNotEqual(POIDetailsView.countryRestrictionText(for: "GB"), usText)
+        XCTAssertTrue(POIDetailsView.countryRestrictionText(for: "GB")
+            .contains(ExploreCountry.displayName(for: "GB")))
+    }
+
+    // MARK: - Queries on a schema 5 file
+
+    func testWithNoCountryPickedEveryCountryIsListed() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+
+        XCTAssertEqual(names(online(dao, country: nil)).sorted(), ["Bakery", "Books (GB)", "Books (US)", "Coffee"])
+    }
+
+    func testSameNamedMerchantsAreOrderedByPreferredCountryThenUS() throws {
+        XCTAssertEqual(try booksOrder(preferred: nil), ["books-us", "books-ca", "books-gb"])
+        XCTAssertEqual(try booksOrder(preferred: "US"), ["books-us", "books-ca", "books-gb"])
+        XCTAssertEqual(try booksOrder(preferred: "gb"), ["books-gb", "books-us", "books-ca"])
+        XCTAssertEqual(try booksOrder(preferred: "x'; DROP TABLE merchant; --"), ["books-us", "books-ca", "books-gb"])
+    }
+
+    func testPickedCountryListsItsMerchantsAndThoseWithoutACountry() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+
+        XCTAssertEqual(names(online(dao, country: "GB")), ["Bakery", "Books (GB)", "Coffee"])
+        XCTAssertEqual(names(online(dao, country: "US")), ["Bakery", "Books (US)", "Coffee"])
+    }
+
+    func testCountryWithoutMerchantsStillListsRowsWithoutACountry() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+
+        XCTAssertEqual(names(online(dao, country: "FR")), ["Bakery", "Coffee"])
+    }
+
+    func testAllTabAppliesTheSameCountryFilter() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+        let done = expectation(description: "all")
+        var result: [ExplorePointOfUse] = []
+
+        dao.allMerchants(by: nil, in: nil, userPoint: nil, paymentMethods: nil, sortBy: .name, territory: nil,
+                         country: "GB", denominationType: nil) { response in
+            result = (try? response.get().items) ?? []
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+
+        XCTAssertEqual(names(result), ["Bakery", "Books (GB)", "Coffee"])
+    }
+
+    func testCountriesListsDistinctCodes() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+
+        XCTAssertEqual(countries(dao), ["GB", "US"])
+    }
+
+    func testRowsCarryCountryAndCurrency() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+        let books = online(dao, country: "GB").first { $0.merchant?.merchantId == "books-gb" }
+
+        XCTAssertEqual(books?.merchant?.country, "GB")
+        XCTAssertEqual(books?.merchant?.currency, "GBP")
+    }
+
+    func testPiggyCardsIsNotOfferedForANonUSRow() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+        let books = online(dao, country: "GB").first { $0.merchant?.merchantId == "books-gb" }
+
+        XCTAssertEqual(books?.merchant?.giftCardProviders.map(\.providerId), ["CTX"])
+    }
+
+    // MARK: - Queries on a schema 4 file
+
+    func testFileWithoutCountryColumnIgnoresThePickedCountry() throws {
+        let dao = try makeDAO(withCountryColumns: false)
+
+        XCTAssertEqual(names(online(dao, country: "GB")).sorted(), ["Bakery", "Books (GB)", "Books (US)", "Coffee"])
+        XCTAssertEqual(countries(dao), [])
+        XCTAssertNil(online(dao, country: nil).first?.merchant?.country)
+    }
+
+    // MARK: - Filters screen
+
+    @MainActor
+    func testPickerIsHiddenUntilTheDatabaseHoldsTwoCountries() {
+        let one = filtersViewModel(countries: ["US"])
+        let two = filtersViewModel(countries: ["GB", "US"])
+        let loaded = expectation(description: "countries loaded")
+        DispatchQueue.main.async { loaded.fulfill() }
+        wait(for: [loaded], timeout: 5)
+
+        XCTAssertFalse(one.showCountry)
+        XCTAssertTrue(two.showCountry)
+    }
+
+    @MainActor
+    func testPickedCountryReachesTheBuiltFilters() {
+        let viewModel = filtersViewModel(countries: ["GB", "US"])
+        XCTAssertNil(viewModel.buildFilters()?.country)
+
+        viewModel.selectedCountry = "GB"
+        XCTAssertEqual(viewModel.buildFilters()?.country, "GB")
+        XCTAssertTrue(viewModel.canReset)
+
+        viewModel.resetFilters()
+        XCTAssertNil(viewModel.buildFilters()?.country)
+    }
+
+    @MainActor
+    func testTabWithoutTheCountryGroupNeverFiltersByCountry() {
+        var filters = PointOfUseListFilters.defaults(sortBy: .distance)
+        filters.country = "GB"
+        let viewModel = MerchantFiltersViewModel(filters: filters, filterGroups: [.sortBy, .territory])
+
+        XCTAssertFalse(viewModel.showCountry)
+        XCTAssertNil(viewModel.buildFilters()?.country)
+    }
+
+    func testAppliedFiltersTextNamesTheCountry() {
+        var filters = PointOfUseListFilters()
+        filters.country = "GB"
+
+        XCTAssertEqual(filters.appliedFiltersLocalizedString, ExploreCountry.displayName(for: "GB"))
+    }
+
+    // MARK: - Helpers
+
+    private func merchant(country: String?, currency: String?) -> ExplorePointOfUse.Merchant {
+        ExplorePointOfUse.Merchant(merchantId: "m", paymentMethod: .giftCard, type: .online, deeplink: nil,
+                                   savingsBasisPoints: 0, denominationsType: "fixed", redeemType: "barcode",
+                                   country: country, currency: currency)
+    }
+
+    @MainActor
+    private func filtersViewModel(countries: [String]) -> MerchantFiltersViewModel {
+        MerchantFiltersViewModel(filters: .defaults(sortBy: .name),
+                                 filterGroups: [.sortBy, .paymentType, .denominationType, .country],
+                                 countriesDataSource: { completion in completion(.success(countries)) },
+                                 sortOptions: [.name, .discount])
+    }
+
+    private func names(_ items: [ExplorePointOfUse]) -> [String] {
+        items.map { item in
+            switch item.merchant?.merchantId {
+            case "books-gb": return "Books (GB)"
+            case "books-us": return "Books (US)"
+            default: return item.name
+            }
+        }
+    }
+
+    private func booksOrder(preferred: String?) throws -> [String] {
+        let db = try Connection(.inMemory)
+        try db.execute("""
+            CREATE TABLE merchant (merchantId TEXT, country TEXT);
+            INSERT INTO merchant VALUES ('books-gb', 'GB'), ('books-ca', ' ca '), ('books-us', 'US');
+            """)
+
+        return try db.prepare("SELECT merchantId FROM merchant ORDER BY \(ExploreCountry.orderSQL(preferred: preferred))")
+            .compactMap { $0[0] as? String }
+    }
+
+    private func online(_ dao: MerchantDAO, country: String?) -> [ExplorePointOfUse] {
+        let done = expectation(description: "online")
+        var result: [ExplorePointOfUse] = []
+
+        dao.onlineMerchants(query: nil, onlineOnly: true, userPoint: nil, sortBy: .name, paymentMethods: nil,
+                            country: country, denominationType: nil) { response in
+            result = (try? response.get().items) ?? []
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+
+        return result
+    }
+
+    private func countries(_ dao: MerchantDAO) -> [String] {
+        let done = expectation(description: "countries")
+        var result: [String] = []
+
+        dao.countries { response in
+            result = (try? response.get()) ?? ["failed"]
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+
+        return result
+    }
+
+    private func makeDAO(withCountryColumns: Bool) throws -> MerchantDAO {
+        let connection = ExploreDatabaseConnection()
+        let db = try Connection(.inMemory)
+        let countryColumns = withCountryColumns ? ", `country` TEXT, `currency` TEXT" : ""
+
+        try db.execute("""
+            CREATE TABLE `merchant` (`deeplink` TEXT, `plusCode` TEXT, `addDate` TEXT, `updateDate` TEXT,
+                `paymentMethod` TEXT, `merchantId` TEXT, `redeemType` TEXT, `savingsPercentage` INTEGER,
+                `denominationsType` TEXT, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `active` INTEGER DEFAULT 1,
+                `name` TEXT, `address1` TEXT, `address2` TEXT, `address3` TEXT, `address4` TEXT, `latitude` REAL,
+                `longitude` REAL, `website` TEXT, `phone` TEXT, `territory` TEXT, `city` TEXT, `source` TEXT,
+                `sourceId` TEXT, `logoLocation` TEXT, `googleMaps` TEXT, `coverImage` TEXT, `type` TEXT\(countryColumns));
+            CREATE TABLE `gift_card_providers` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `merchantId` TEXT NOT NULL,
+                `provider` TEXT NOT NULL, `redeemType` TEXT NOT NULL, `savingsPercentage` INTEGER NOT NULL,
+                `active` INTEGER NOT NULL, `denominationsType` TEXT NOT NULL, `sourceId` TEXT NOT NULL);
+            """)
+
+        let rows: [(id: String, name: String, payment: String, country: String?, currency: String?)] = [
+            ("books-us", "Books", "gift card", "US", "USD"),
+            ("books-gb", "Books", "gift card", "GB", "GBP"),
+            ("coffee", "Coffee", "dash", nil, nil),
+            ("bakery", "Bakery", "gift card", " ", nil),
+        ]
+
+        for row in rows {
+            if withCountryColumns {
+                try db.run("""
+                    INSERT INTO merchant (merchantId, name, paymentMethod, type, redeemType, savingsPercentage,
+                        denominationsType, source, country, currency)
+                    VALUES (?, ?, ?, 'online', 'barcode', 100, 'fixed', 'CTX', ?, ?)
+                    """, row.id, row.name, row.payment, row.country, row.currency)
+            } else {
+                try db.run("""
+                    INSERT INTO merchant (merchantId, name, paymentMethod, type, redeemType, savingsPercentage,
+                        denominationsType, source)
+                    VALUES (?, ?, ?, 'online', 'barcode', 100, 'fixed', 'CTX')
+                    """, row.id, row.name, row.payment)
+            }
+
+            guard row.payment == "gift card" else { continue }
+
+            for provider in ["CTX", "PiggyCards"] {
+                try db.run("""
+                    INSERT INTO gift_card_providers (merchantId, provider, redeemType, savingsPercentage, active,
+                        denominationsType, sourceId)
+                    VALUES (?, ?, 'barcode', 100, 1, 'fixed', ?)
+                    """, row.id, provider, row.id)
+            }
+        }
+
+        connection.db = db
+        return MerchantDAO(dbConnection: connection)
+    }
+}

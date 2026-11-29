@@ -111,6 +111,7 @@ struct PointOfUseListSegment: Hashable {
     var dataProvider: PointOfUseDataProvider
     var filterGroups: [PointOfUseListFiltersGroup]
     var territoriesDataSource: TerritoryDataSource?
+    var countriesDataSource: TerritoryDataSource?
     var sortOptions: [PointOfUseListFilters.SortBy]
 }
 
@@ -222,17 +223,42 @@ final class PointOfUseListModel {
 
         currentSegment = initialSegment ?? segments.first!
         setFilters(initialFilters, for: currentSegment)
+        setCountry(ExploreCountry.saved)
         segmentDidUpdate()
     }
 
     func apply(filters: PointOfUseListFilters?) {
         self.filters = filters
+        saveCountry(filters?.country)
         refreshItems()
     }
 
     func resetFilters() {
         filters = nil
+        saveCountry(nil)
         refreshItems()
+    }
+
+    /// The country is one choice for every tab that offers it, and outlives the screen.
+    private func saveCountry(_ country: String?) {
+        guard currentSegment.filterGroups.contains(.country) else { return }
+
+        ExploreCountry.saved = country
+        setCountry(country)
+    }
+
+    private func setCountry(_ country: String?) {
+        for segment in segments where segment.filterGroups.contains(.country) {
+            var filters = segmentFilters[segment]
+            guard filters?.country != country else { continue }
+
+            if filters == nil {
+                let sortBy = segment.sortOptions.contains(.name) ? PointOfUseListFilters.SortBy.name : segment.sortOptions.first
+                filters = sortBy.map { .defaults(sortBy: $0) } ?? PointOfUseListFilters()
+            }
+            filters?.country = country
+            segmentFilters[segment] = filters
+        }
     }
 
     func segmentDidUpdate() {

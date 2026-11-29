@@ -112,6 +112,8 @@ struct PointOfUseListFilters: Equatable {
     var radius: Radius?
     var territory: Territory?
     var denominationType: DenominationType?
+    /// Country code picked for the Online and All tabs. `nil` lists every country.
+    var country: String?
 
     // In meters
     var currentRadius: Double {
@@ -142,6 +144,10 @@ struct PointOfUseListFilters: Equatable {
 
         if let value = territory {
             string.append(value)
+        }
+
+        if let value = country {
+            string.append(ExploreCountry.displayName(for: value))
         }
 
         if let value = sortBy {

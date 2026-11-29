@@ -186,9 +186,10 @@ public class ExploreDash {
 
 extension ExploreDash {
     func onlineMerchants(query: String?, onlineOnly: Bool, paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
-                         sortBy: PointOfUseListFilters.SortBy?, userPoint: CLLocationCoordinate2D?, denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
+                         sortBy: PointOfUseListFilters.SortBy?, userPoint: CLLocationCoordinate2D?, country: String? = nil,
+                         denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
                          completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
-        merchantDAO.onlineMerchants(query: query, onlineOnly: onlineOnly, userPoint: userPoint, sortBy: sortBy, paymentMethods: paymentMethods, denominationType: denominationType, offset: offset, completion: completion)
+        merchantDAO.onlineMerchants(query: query, onlineOnly: onlineOnly, userPoint: userPoint, sortBy: sortBy, paymentMethods: paymentMethods, country: country, denominationType: denominationType, offset: offset, completion: completion)
     }
 
     func nearbyMerchants(by query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,
@@ -200,17 +201,19 @@ extension ExploreDash {
     func allMerchants(by query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,
                       paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
                       sortBy: PointOfUseListFilters.SortBy?,
-                      territory: Territory?, denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
+                      territory: Territory?, country: String? = nil,
+                      denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
                       completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
-        merchantDAO.allMerchants(by: query, in: bounds, userPoint: userPoint, paymentMethods: paymentMethods, sortBy: sortBy, territory: territory, denominationType: denominationType, offset: offset, completion: completion)
+        merchantDAO.allMerchants(by: query, in: bounds, userPoint: userPoint, paymentMethods: paymentMethods, sortBy: sortBy, territory: territory, country: country, denominationType: denominationType, offset: offset, completion: completion)
     }
 
     func merchantPhysicalLocations(in bounds: ExploreMapBounds, center: CLLocationCoordinate2D,
                                    paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
                                    denominationType: PointOfUseListFilters.DenominationType?,
+                                   country: String? = nil,
                                    completion: @escaping (Swift.Result<[ExplorePointOfUse], Error>) -> Void) {
         merchantDAO.physicalLocations(in: bounds, center: center, paymentMethods: paymentMethods,
-                                      denominationType: denominationType, completion: completion)
+                                      denominationType: denominationType, country: country, completion: completion)
     }
 
     func allLocations(for merchantId: String, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?, offset: Int = 0,
@@ -221,6 +224,10 @@ extension ExploreDash {
     func allLocationsCount(for merchantId: String, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,
                            completion: @escaping (Swift.Result<Int, Error>) -> Void) {
         merchantDAO.allLocationsCount(for: merchantId, in: bounds, userPoint: userPoint, completion: completion)
+    }
+
+    func fetchCountriesForMerchants(completion: @escaping (Swift.Result<[String], Error>) -> Void) {
+        merchantDAO.countries(completion: completion)
     }
 
     func fetchTerritoriesForMerchants(completion: @escaping (Swift.Result<[Territory], Error>) -> Void) {

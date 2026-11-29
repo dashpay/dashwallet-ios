@@ -377,10 +377,20 @@ struct POIDetailsView: View {
 
     // MARK: - Country Restriction View
 
+    /// US and unlabelled cards keep the translated US sentence; other countries are named.
+    static func countryRestrictionText(for country: String?) -> String {
+        guard let code = ExploreCountry.code(country), code != ExploreCountry.unitedStates else {
+            return String(localized: "This card works only in the United States.", comment: "DashSpend")
+        }
+
+        return String(format: String(localized: "This card works only in: %@", comment: "DashSpend: country name"),
+                      ExploreCountry.displayName(for: code))
+    }
+
     @ViewBuilder
     private var countryRestrictionView: some View {
         if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard {
-            Text(String(localized: "This card works only in the United States.", comment: "DashSpend"))
+            Text(Self.countryRestrictionText(for: m.country))
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)

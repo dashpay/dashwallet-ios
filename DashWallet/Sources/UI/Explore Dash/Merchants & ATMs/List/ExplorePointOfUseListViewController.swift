@@ -48,6 +48,7 @@ public enum PointOfUseListFiltersGroup {
     case denominationType
 
     case territory
+    case country
     case radius
     case locationService
 }
@@ -591,6 +592,7 @@ extension ExplorePointOfUseListViewController {
             currentFilters: effectiveFilters,
             filterGroups: currentSegment.filterGroups,
             territoriesDataSource: currentSegment.territoriesDataSource,
+            countriesDataSource: currentSegment.countriesDataSource,
             sortOptions: currentSegment.sortOptions,
             currentSegment: currentSegment
         ) { [weak self] filters in

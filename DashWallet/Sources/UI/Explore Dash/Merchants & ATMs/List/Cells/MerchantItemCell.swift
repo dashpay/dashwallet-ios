@@ -33,8 +33,11 @@ class MerchantItemCell: PointOfUseItemCell {
 
         guard let merchant = pointOfUse.merchant else { return }
 
+        let countryName = ExploreCountry.code(merchant.country).map { ExploreCountry.displayName(for: $0) }
+
         if merchant.type == .online {
-            subLabel.isHidden = true
+            subLabel.text = countryName
+            subLabel.isHidden = countryName == nil
         } else {
             // Use search center coordinate if available (when map is panned), otherwise use GPS
             let locationForDistance: CLLocation?
@@ -52,9 +55,10 @@ class MerchantItemCell: PointOfUseItemCell {
                     .distance(from: currentLocation)
                 let distanceText: String = ExploreDash.distanceFormatter
                     .string(from: Measurement(value: floor(distance), unit: UnitLength.meters))
-                subLabel.text = distanceText
+                subLabel.text = [distanceText, countryName].compactMap { $0 }.joined(separator: " • ")
             } else {
-                subLabel.isHidden = true
+                subLabel.text = countryName
+                subLabel.isHidden = countryName == nil
             }
         }
 
