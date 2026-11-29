@@ -215,6 +215,7 @@ struct GiftCardDetailsView: View {
 
     private var poweredBySection: some View {
         GiftCardDetailsPoweredBySection(provider: viewModel.uiState.provider)
+            .padding(.bottom, 8)
     }
 
     private var purchaseDateText: String? {
