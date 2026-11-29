@@ -235,6 +235,7 @@ extension ExploreDatabaseSyncManager {
                         self?.exploreDatabaseLastVersion = timeIntervalMillesecond / 1000
                         self?.installedDatabaseNetwork = network
                         UserDefaults.standard.set(exploreDatabaseSchemaVersion, forKey: kExploreDatabaseInstalledSchemaKey)
+                        ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
                         self?.syncState = .synced(date)
 
                         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
@@ -300,10 +301,22 @@ extension ExploreDatabaseSyncManager {
         return isMainnet ? "kExploreDatabaseLastSyncTimestampKey_Mainnet" : "kExploreDatabaseLastSyncTimestampKey_Testnet"
     }
 
+    // Kept apart from the keys a build reading schema 4 uses, so its bookkeeping never
+    // vouches for a schema 5 file.
     private var versionKey: String {
         let isMainnet = WalletEnvironment.isMainnet
-        return isMainnet ? "kExploreDatabaseLastVersion_Mainnet" : "kExploreDatabaseLastVersion_Testnet"
+        return isMainnet ? "kExploreDatabaseLastVersionV5_Mainnet" : "kExploreDatabaseLastVersionV5_Testnet"
     }
+
+    /// An older build installed over this one reads schema 4 and takes every gift card for a
+    /// US one. Without its version it finds the published schema 4 file newer and fetches it.
+    static func forgetLegacyDatabaseVersions() {
+        for key in legacyVersionKeys {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    static let legacyVersionKeys = ["kExploreDatabaseLastVersion_Mainnet", "kExploreDatabaseLastVersion_Testnet"]
 
     var exploreDatabaseLastSyncTimestamp: TimeInterval {
         set {

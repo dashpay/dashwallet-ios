@@ -275,8 +275,8 @@ class MerchantDAO: PointOfUseDAO {
                 // Include all dash merchants OR gift card merchants with "fixed" denomination
                 queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType = 'fixed'"))
             case .flexible:
-                // Include all dash merchants OR gift card merchants with "min-max" denomination
-                queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType = 'min-max'"))
+                // Include all dash merchants OR gift card merchants sold over a range
+                queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType IN ('min-max', 'min-max-major')"))
             case .both:
                 // No additional filter needed - include all
                 break

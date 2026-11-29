@@ -71,6 +71,9 @@ final class ExploreCountryTests: XCTestCase {
         XCTAssertFalse(merchant(country: "GB", currency: "GBP").allowsPiggyCards)
         XCTAssertFalse(merchant(country: "US", currency: "CAD").allowsPiggyCards)
         XCTAssertFalse(merchant(country: "CA", currency: "USD").allowsPiggyCards)
+        XCTAssertTrue(merchant(country: "  ", currency: "USD").allowsPiggyCards)
+        XCTAssertFalse(merchant(country: "GBR", currency: "USD").allowsPiggyCards)
+        XCTAssertFalse(merchant(country: "GB!", currency: nil).allowsPiggyCards)
     }
 
     func testProvidersCopyKeepsCountryAndCurrency() {
@@ -88,8 +91,9 @@ final class ExploreCountryTests: XCTestCase {
         XCTAssertEqual(POIDetailsView.countryRestrictionText(for: nil), usText)
         XCTAssertEqual(POIDetailsView.countryRestrictionText(for: ""), usText)
         XCTAssertNotEqual(POIDetailsView.countryRestrictionText(for: "GB"), usText)
-        XCTAssertTrue(POIDetailsView.countryRestrictionText(for: "GB")
-            .contains(ExploreCountry.displayName(for: "GB")))
+        XCTAssertEqual(POIDetailsView.countryRestrictionText(for: "GB")?
+            .contains(ExploreCountry.displayName(for: "GB")), true)
+        XCTAssertNil(POIDetailsView.countryRestrictionText(for: "GBR"))
     }
 
     // MARK: - Queries on a schema 5 file
@@ -229,6 +233,33 @@ final class ExploreCountryTests: XCTestCase {
                                         initialFilters: .defaults(sortBy: .name))
 
         XCTAssertEqual(model.filters?.country, "GB")
+    }
+
+    func testFlexibleAmountsFilterKeepsWholeNumberRanges() throws {
+        let dao = try makeDAO(withCountryColumns: true)
+        let done = expectation(description: "flexible")
+        var result: [ExplorePointOfUse] = []
+
+        dao.onlineMerchants(query: nil, onlineOnly: true, userPoint: nil, sortBy: .name, paymentMethods: nil,
+                            country: nil, denominationType: .flexible) { response in
+            result = (try? response.get().items) ?? []
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+
+        XCTAssertEqual(names(result).sorted(), ["Bakery", "Coffee"])
+    }
+
+    func testInstallingSchema5ForgetsTheSchema4Versions() {
+        for key in ExploreDatabaseSyncManager.legacyVersionKeys {
+            UserDefaults.standard.set(1_700_000_000.0, forKey: key)
+        }
+
+        ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
+
+        for key in ExploreDatabaseSyncManager.legacyVersionKeys {
+            XCTAssertNil(UserDefaults.standard.object(forKey: key), key)
+        }
     }
 
     // MARK: - Queries on a schema 4 file
@@ -387,8 +418,9 @@ final class ExploreCountryTests: XCTestCase {
                 try db.run("""
                     INSERT INTO merchant (merchantId, name, paymentMethod, type, redeemType, savingsPercentage,
                         denominationsType, source, country, currency)
-                    VALUES (?, ?, ?, 'online', 'barcode', 100, 'fixed', 'CTX', ?, ?)
-                    """, row.id, row.name, row.payment, row.country, row.currency)
+                    VALUES (?, ?, ?, 'online', 'barcode', 100, ?, 'CTX', ?, ?)
+                    """, row.id, row.name, row.payment, row.id == "bakery" ? "min-max-major" : "fixed",
+                           row.country, row.currency)
             } else {
                 try db.run("""
                     INSERT INTO merchant (merchantId, name, paymentMethod, type, redeemType, savingsPercentage,

@@ -110,11 +110,11 @@ extension ExplorePointOfUse {
         }
 
         /// PiggyCards sells US cards priced in USD only. A row without a country or
-        /// currency predates schema 5, where every gift card was US/USD.
+        /// currency predates schema 5, where every gift card was US/USD. A country that is
+        /// there but cannot be read is not taken for the US.
         var allowsPiggyCards: Bool {
             let currencyCode = currency?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
-            return (ExploreCountry.code(country) ?? ExploreCountry.unitedStates) == ExploreCountry.unitedStates &&
-                (currencyCode.isEmpty || currencyCode == "USD")
+            return ExploreCountry.isUnitedStatesOrUnlabelled(country) && (currencyCode.isEmpty || currencyCode == "USD")
         }
 
         func with(giftCardProviders: [GiftCardProviderInfo]) -> Merchant {
@@ -367,6 +367,13 @@ enum ExploreCountry {
         guard trimmed.count == 2, trimmed.unicodeScalars.allSatisfy({ ("A"..."Z").contains($0) }) else { return nil }
 
         return trimmed
+    }
+
+    /// `true` for the US and for a row with no country at all; `false` for any other
+    /// country and for a value that is not a country code.
+    static func isUnitedStatesOrUnlabelled(_ raw: String?) -> Bool {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty || code(trimmed) == unitedStates
     }
 
     static func displayName(for code: String, locale: Locale = .current) -> String {
