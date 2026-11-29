@@ -109277,9 +109277,6 @@
         }
       }
     },
-    "Challenge code" : {
-      "comment" : "DashSpend"
-    },
     "Change" : {
       "comment" : "DashConnect approve sheet\nMasternode unban",
       "localizations" : {
@@ -118481,6 +118478,9 @@
           }
         }
       }
+    },
+    "Code:" : {
+      "comment" : "DashSpend"
     },
     "Coinbase" : {
       "comment" : "Buy Sell Dash\nDash Portal\nTranslate it as short as possible! (24 symbols max)",
@@ -208497,7 +208497,7 @@
         }
       }
     },
-    "External website. Parts of this page may come from other sites. Dash will never ask for your wallet PIN or recovery phrase here." : {
+    "External website. Never enter your recovery phrase here." : {
       "comment" : "DashSpend"
     },
     "Face ID limit" : {

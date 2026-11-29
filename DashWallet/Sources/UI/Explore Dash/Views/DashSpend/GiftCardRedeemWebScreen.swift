@@ -143,7 +143,7 @@ struct GiftCardRedeemWebScreen: View {
                 .accessibilityHidden(viewModel.host == nil)
 
             Text(String(
-                localized: "External website. Parts of this page may come from other sites. Dash will never ask for your wallet PIN or recovery phrase here.",
+                localized: "External website. Never enter your recovery phrase here.",
                 comment: "DashSpend"
             ))
             .font(.footnote)
@@ -157,30 +157,30 @@ struct GiftCardRedeemWebScreen: View {
     }
 
     private func challengeBanner(_ challenge: String) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Challenge code", comment: "DashSpend"))
-                    .font(.caption)
-                    .foregroundColor(.dash.tertiaryText)
+        HStack(spacing: 6) {
+            Text(String(localized: "Code:", comment: "DashSpend"))
+                .font(.footnote)
+                .foregroundColor(.dash.secondaryText)
 
-                Text(challenge)
-                    .font(.system(.title3, design: .monospaced).weight(.semibold))
-                    .foregroundColor(.dash.primaryText)
+            Text(challenge)
+                .font(.system(.callout, design: .monospaced).weight(.semibold))
+                .foregroundColor(.dash.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: { onCopyChallenge(challenge) }) {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.dash.blue)
+                    .frame(width: 44, height: 36)
+                    .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            DashButton(
-                text: String(localized: "Copy", comment: ""),
-                style: .tintedBlue,
-                size: .small,
-                stretch: false,
-                action: { onCopyChallenge(challenge) }
-            )
             .accessibilityLabel(String(localized: "Copy challenge code", comment: "DashSpend"))
         }
         .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
+        .padding(.trailing, 4)
+        .padding(.vertical, 2)
         .background(Color.dash.secondaryBackground)
         .clipShape(.rect(cornerRadius: 12))
         .padding(.horizontal, 20)
