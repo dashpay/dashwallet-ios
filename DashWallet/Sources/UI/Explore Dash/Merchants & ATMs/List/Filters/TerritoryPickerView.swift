@@ -22,6 +22,29 @@ import UIKit
 typealias Territory = String
 
 struct TerritoryPickerView: View {
+    /// What the list holds: US states for the Nearby tab, or country codes.
+    struct Style {
+        let title: String
+        let searchPlaceholder: String
+        let noneTitle: String
+        let noneIcon: String
+        let displayName: (Territory) -> String
+
+        static let territory = Style(
+            title: String(localized: "Location", comment: ""),
+            searchPlaceholder: String(localized: "Search territories", comment: ""),
+            noneTitle: String(localized: "Current location", comment: "Explore Dash: Filters"),
+            noneIcon: "location.circle",
+            displayName: { $0 })
+
+        static let country = Style(
+            title: String(localized: "Country", comment: "Explore Dash: Filters"),
+            searchPlaceholder: String(localized: "Search countries", comment: "Explore Dash: Filters"),
+            noneTitle: String(localized: "All countries", comment: "Explore Dash: Filters"),
+            noneIcon: "globe",
+            displayName: { ExploreCountry.displayName(for: $0) })
+    }
+
     @Environment(\.presentationMode) private var presentationMode
     @State private var territories: [Territory] = []
     @State private var isLoading = true
@@ -29,6 +52,7 @@ struct TerritoryPickerView: View {
     
     let selectedTerritory: Territory?
     let territoriesDataSource: TerritoryDataSource?
+    var style: Style = .territory
     let onTerritorySelected: (Territory?) -> Void
     
     private var filteredTerritories: [Territory] {
@@ -36,7 +60,7 @@ struct TerritoryPickerView: View {
             return territories
         }
         return territories.filter { territory in
-            territory.localizedCaseInsensitiveContains(searchText)
+            style.displayName(territory).localizedCaseInsensitiveContains(searchText)
         }
     }
     
@@ -44,7 +68,7 @@ struct TerritoryPickerView: View {
         VStack(spacing: 0) {
                 DashUIKit.NavigationBar(
                     central: {
-                        Text(String(localized: "Location", comment: ""))
+                        Text(style.title)
                             .dashFont(.subheadMedium)
                             .foregroundColor(.dash.primaryText)
                     },
@@ -59,7 +83,7 @@ struct TerritoryPickerView: View {
                     Image(systemName: "magnifyingglass")
                         .foregroundColor(Color.dash.tertiaryText)
                     
-                    TextField(String(localized: "Search territories", comment: ""), text: $searchText)
+                    TextField(style.searchPlaceholder, text: $searchText)
                         .textFieldStyle(PlainTextFieldStyle())
                 }
                 .padding(.horizontal, 16)
@@ -80,8 +104,8 @@ struct TerritoryPickerView: View {
                             VStack(spacing: 0) {
                                 // Current Location Option
                                 RadioButtonRow(
-                                    title: String(localized: "Current location", comment: "Explore Dash: Filters"),
-                                    icon: .system("location.circle"),
+                                    title: style.noneTitle,
+                                    icon: .system(style.noneIcon),
                                     isSelected: selectedTerritory == nil
                                 ) {
                                     onTerritorySelected(nil)
@@ -97,7 +121,7 @@ struct TerritoryPickerView: View {
                                 VStack(spacing: 0) {
                                     ForEach(filteredTerritories, id: \.self) { territory in
                                         RadioButtonRow(
-                                            title: territory,
+                                            title: style.displayName(territory),
                                             isSelected: selectedTerritory == territory
                                         ) {
                                             onTerritorySelected(territory)
@@ -144,7 +168,9 @@ struct TerritoryPickerView: View {
                 isLoading = false
                 switch result {
                 case .success(let territories):
-                    self.territories = territories.sorted()
+                    self.territories = territories.sorted {
+                        style.displayName($0).localizedStandardCompare(style.displayName($1)) == .orderedAscending
+                    }
                 case .failure:
                     self.territories = []
                 }

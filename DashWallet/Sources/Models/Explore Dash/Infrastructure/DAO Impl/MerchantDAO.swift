@@ -71,6 +71,7 @@ class MerchantDAO: PointOfUseDAO {
                paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
                sortBy: PointOfUseListFilters.SortBy?,
                territory: Territory?,
+               country: String? = nil,
                denominationType: PointOfUseListFilters.DenominationType?,
                offset: Int,
                completion: @escaping (Swift.Result<PaginationResult<Item>, Error>) -> Void) {
@@ -79,10 +80,15 @@ class MerchantDAO: PointOfUseDAO {
 
             let merchantTable = Table("merchant")
             let name = ExplorePointOfUse.name
+            let hasCountryColumn = wSelf.hasCountryColumn()
+            let listsSeveralCountries = hasCountryColumn && wSelf.hasSeveralCountries()
+            DispatchQueue.main.async { ExploreCountry.listsSeveralCountries = listsSeveralCountries }
             let queryFilter = wSelf.merchantQueryFilter(query: query, bounds: bounds, types: types,
                                                         paymentMethods: paymentMethods,
                                                         denominationType: denominationType,
-                                                        territory: territory)
+                                                        territory: territory,
+                                                        country: country,
+                                                        hasCountryColumn: hasCountryColumn)
 
             var query = merchantTable
                 .select(merchantTable[*])
@@ -127,7 +133,11 @@ class MerchantDAO: PointOfUseDAO {
 
             // Closest locations first; merchants without coordinates (online) go last.
             let distanceOrdering = Expression<Bool>(literal: "minDistanceSq IS NULL, minDistanceSq ASC")
-            let nameOrdering = name.collate(.nocase).asc
+            // The same merchant name can exist once per country; keep those rows in a stable order.
+            var nameOrdering: [Expressible] = [name.collate(.nocase).asc]
+            if hasCountryColumn {
+                nameOrdering.append(Expression<Void>(literal: ExploreCountry.orderSQL(preferred: ExploreCountry.deviceCountry())))
+            }
             let discountOrdering = ExplorePointOfUse.savingPercentage.desc
 
             if let sortBy {
@@ -136,12 +146,12 @@ class MerchantDAO: PointOfUseDAO {
                     query = query.order(nameOrdering)
                 case .distance:
                     if hasDistanceColumn {
-                        query = query.order([distanceOrdering, nameOrdering])
+                        query = query.order([distanceOrdering] + nameOrdering)
                     } else {
                         query = query.order(nameOrdering)
                     }
                 case .discount:
-                    query = query.order([discountOrdering, nameOrdering])
+                    query = query.order([discountOrdering] + nameOrdering)
                 }
             } else if bounds == nil && types.count == 3 {
                 // "All" tab default: online merchants first, then mixed, then physical — by name.
@@ -155,9 +165,9 @@ class MerchantDAO: PointOfUseDAO {
                     ASC
                     """)
 
-                query = query.order([typeOrdering, nameOrdering])
+                query = query.order([typeOrdering] + nameOrdering)
             } else if hasDistanceColumn {
-                query = query.order([distanceOrdering, nameOrdering])
+                query = query.order([distanceOrdering] + nameOrdering)
             } else {
                 query = query.order(nameOrdering)
             }
@@ -185,7 +195,9 @@ class MerchantDAO: PointOfUseDAO {
                                      types: [ExplorePointOfUse.Merchant.`Type`],
                                      paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
                                      denominationType: PointOfUseListFilters.DenominationType?,
-                                     territory: Territory?) -> Expression<Bool> {
+                                     territory: Territory?,
+                                     country: String? = nil,
+                                     hasCountryColumn: Bool = false) -> Expression<Bool> {
         let name = ExplorePointOfUse.name
         let typeColumn = ExplorePointOfUse.type
         let paymentMethodColumn = ExplorePointOfUse.paymentMethod
@@ -235,6 +247,9 @@ class MerchantDAO: PointOfUseDAO {
 
                 let providerString = providerList.joined(separator: ", ")
                 queryFilter = queryFilter && Expression<Bool>(literal: "merchantId IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider IN (\(providerString)))")
+                if hasCountryColumn && hasPiggy {
+                    queryFilter = queryFilter && Expression<Bool>(literal: ExploreCountry.piggyCardsRowSQL)
+                }
             }
         }
 
@@ -260,12 +275,21 @@ class MerchantDAO: PointOfUseDAO {
                 // Include all dash merchants OR gift card merchants with "fixed" denomination
                 queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType = 'fixed'"))
             case .flexible:
-                // Include all dash merchants OR gift card merchants with "min-max" denomination
-                queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType = 'min-max'"))
+                // Include all dash merchants OR gift card merchants sold over a range
+                queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType IN ('min-max', 'min-max-major')"))
             case .both:
                 // No additional filter needed - include all
                 break
             }
+        }
+
+        if hasCountryColumn {
+            if let country, let countryFilter = ExploreCountry.filterSQL(for: country) {
+                queryFilter = queryFilter && Expression<Bool>(literal: countryFilter)
+            }
+
+            // PiggyCards is never offered outside US/USD, so a row it alone sells has no provider there.
+            queryFilter = queryFilter && Expression<Bool>(literal: "(\(ExploreCountry.piggyCardsRowSQL) OR merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider = 'PiggyCards' AND merchantId NOT IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE provider != 'PiggyCards')))")
         }
 
         if let territory {
@@ -341,6 +365,8 @@ class MerchantDAO: PointOfUseDAO {
                     var providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo] = []
                     var rowCount = 0
 
+                    let allowsPiggyCards = merchant.allowsPiggyCards
+
                     for row in statement {
                         rowCount += 1
                         // Access columns by index
@@ -350,7 +376,8 @@ class MerchantDAO: PointOfUseDAO {
 
                         if let providerId = providerId,
                            let savingsPercentage = savingsPercentage,
-                           let denominationsType = denominationsType {
+                           let denominationsType = denominationsType,
+                           allowsPiggyCards || providerId != "PiggyCards" {
 
                             providers.append(ExplorePointOfUse.Merchant.GiftCardProviderInfo(
                                 providerId: providerId,
@@ -364,17 +391,7 @@ class MerchantDAO: PointOfUseDAO {
 
                     if !providers.isEmpty {
                         // Create updated merchant with providers
-                        let updatedMerchant = ExplorePointOfUse.Merchant(
-                            merchantId: merchant.merchantId,
-                            paymentMethod: merchant.paymentMethod,
-                            type: merchant.type,
-                            deeplink: merchant.deeplink,
-                            savingsBasisPoints: merchant.savingsBasisPoints,
-                            denominationsType: merchant.denominationsType,
-                            denominations: merchant.denominations,
-                            redeemType: merchant.redeemType,
-                            giftCardProviders: providers
-                        )
+                        let updatedMerchant = merchant.with(giftCardProviders: providers)
 
                         // Create updated ExplorePointOfUse
                         let updatedItem = ExplorePointOfUse(
@@ -449,14 +466,16 @@ extension MerchantDAO {
     }
 
     func onlineMerchants(query: String?, onlineOnly: Bool, userPoint: CLLocationCoordinate2D?, sortBy: PointOfUseListFilters.SortBy?,
-                         paymentMethods: [PointOfUseListFilters.SpendingOptions]?, denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
+                         paymentMethods: [PointOfUseListFilters.SpendingOptions]?, country: String? = nil,
+                         denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
                          completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
         // When onlineOnly is true, only include pure online merchants
         // When onlineOnly is false, include both online and onlineAndPhysical merchants
         let types: [ExplorePointOfUse.Merchant.`Type`] = onlineOnly ? [.online] : [.online, .onlineAndPhysical]
 
         items(query: query, bounds: nil, userLocation: userPoint, types: types,
-              paymentMethods: paymentMethods, sortBy: sortBy, territory: nil, denominationType: denominationType, offset: offset, completion: completion)
+              paymentMethods: paymentMethods, sortBy: sortBy, territory: nil, country: country,
+              denominationType: denominationType, offset: offset, completion: completion)
     }
 
     func nearbyMerchants(by query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,
@@ -467,9 +486,10 @@ extension MerchantDAO {
     }
 
     func allMerchants(by query: String?, in bounds: ExploreMapBounds?, userPoint: CLLocationCoordinate2D?,
-                      paymentMethods: [PointOfUseListFilters.SpendingOptions]?, sortBy: PointOfUseListFilters.SortBy?, territory: Territory?, denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
+                      paymentMethods: [PointOfUseListFilters.SpendingOptions]?, sortBy: PointOfUseListFilters.SortBy?, territory: Territory?, country: String? = nil,
+                      denominationType: PointOfUseListFilters.DenominationType?, offset: Int = 0,
                       completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
-        items(query: query, bounds: bounds, userLocation: userPoint, types: [.online, .onlineAndPhysical, .physical], paymentMethods: paymentMethods, sortBy: sortBy, territory: territory, denominationType: denominationType, offset: offset,
+        items(query: query, bounds: bounds, userLocation: userPoint, types: [.online, .onlineAndPhysical, .physical], paymentMethods: paymentMethods, sortBy: sortBy, territory: territory, country: country, denominationType: denominationType, offset: offset,
               completion: completion)
     }
 
@@ -548,6 +568,7 @@ extension MerchantDAO {
                            center: CLLocationCoordinate2D,
                            paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
                            denominationType: PointOfUseListFilters.DenominationType?,
+                           country: String? = nil,
                            limit: Int = 100,
                            completion: @escaping (Swift.Result<[ExplorePointOfUse], Error>) -> Void) {
         serialQueue.async { [weak self] in
@@ -558,7 +579,9 @@ extension MerchantDAO {
                                                         types: [.physical, .onlineAndPhysical],
                                                         paymentMethods: paymentMethods,
                                                         denominationType: denominationType,
-                                                        territory: nil)
+                                                        territory: nil,
+                                                        country: country,
+                                                        hasCountryColumn: wSelf.hasCountryColumn())
 
             let metersPerLatitudeDegree = 111_111.0
             let metersPerLongitudeDegree = 111_111.0 * cos(center.latitude * .pi / 180)
@@ -664,6 +687,39 @@ extension MerchantDAO {
                     let count = Int((rows.makeIterator().next()?[0] as? Int64) ?? 0)
                     completion(.success(count))
                 }
+            } catch {
+                completion(.failure(error))
+            }
+        }
+    }
+
+    /// The `country` column arrives with schema 5; an older file on disk has none.
+    private func hasCountryColumn() -> Bool {
+        guard let db = connection.db else { return false }
+
+        let count = try? db.scalar("SELECT COUNT(*) FROM pragma_table_info('merchant') WHERE name = 'country'") as? Int64
+        return (count ?? 0) > 0
+    }
+
+    private func hasSeveralCountries() -> Bool {
+        let query = "SELECT COUNT(*) FROM (SELECT DISTINCT UPPER(TRIM(country)) FROM merchant " +
+            "WHERE country IS NOT NULL AND TRIM(country) != '' LIMIT 2)"
+        let count = try? connection.db?.scalar(query) as? Int64
+        return (count ?? 0) > 1
+    }
+
+    /// Country codes present in the database. Empty for a file without the column.
+    func countries(completion: @escaping (Swift.Result<[String], Error>) -> Void) {
+        serialQueue.async { [weak self] in
+            guard let wSelf = self, wSelf.hasCountryColumn(), let db = wSelf.connection.db else {
+                completion(.success([]))
+                return
+            }
+
+            do {
+                let query = "SELECT DISTINCT UPPER(TRIM(country)) FROM merchant WHERE country IS NOT NULL AND TRIM(country) != ''"
+                let codes = try db.prepare(query).compactMap { ExploreCountry.code($0[0] as? String) }
+                completion(.success(Array(Set(codes)).sorted()))
             } catch {
                 completion(.failure(error))
             }

@@ -90,8 +90,12 @@ extension ExplorePointOfUse {
         let denominations: [Int]
         let redeemType: String?
         let giftCardProviders: [GiftCardProviderInfo]
-        
-        init(merchantId: String, paymentMethod: PaymentMethod, type: `Type`?, deeplink: String?, savingsBasisPoints: Int, denominationsType: String?, denominations: [Int] = [], redeemType: String?, giftCardProviders: [GiftCardProviderInfo] = []) {
+        /// ISO 3166-1 alpha-2 code of the country the gift card works in. `nil` for
+        /// pay-with-Dash merchants and for databases older than schema 5.
+        let country: String?
+        let currency: String?
+
+        init(merchantId: String, paymentMethod: PaymentMethod, type: `Type`?, deeplink: String?, savingsBasisPoints: Int, denominationsType: String?, denominations: [Int] = [], redeemType: String?, giftCardProviders: [GiftCardProviderInfo] = [], country: String? = nil, currency: String? = nil) {
             self.merchantId = merchantId
             self.paymentMethod = paymentMethod
             self.type = type
@@ -101,6 +105,23 @@ extension ExplorePointOfUse {
             self.denominations = denominations
             self.redeemType = redeemType
             self.giftCardProviders = giftCardProviders
+            self.country = country
+            self.currency = currency
+        }
+
+        /// PiggyCards sells US cards priced in USD only. A row without a country or
+        /// currency predates schema 5, where every gift card was US/USD. A country that is
+        /// there but cannot be read is not taken for the US.
+        var allowsPiggyCards: Bool {
+            let currencyCode = currency?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+            return ExploreCountry.isUnitedStatesOrUnlabelled(country) && (currencyCode.isEmpty || currencyCode == "USD")
+        }
+
+        func with(giftCardProviders: [GiftCardProviderInfo]) -> Merchant {
+            Merchant(merchantId: merchantId, paymentMethod: paymentMethod, type: type, deeplink: deeplink,
+                     savingsBasisPoints: savingsBasisPoints, denominationsType: denominationsType,
+                     denominations: denominations, redeemType: redeemType, giftCardProviders: giftCardProviders,
+                     country: country, currency: currency)
         }
         
         func toSavingPercentages() -> Double {
@@ -250,6 +271,8 @@ extension ExplorePointOfUse: RowDecodable {
     static let savingPercentage = Expression<Int>("savingsPercentage")
     static let denominationsType = Expression<String?>("denominationsType")
     static let redeemType = Expression<String?>("redeemType")
+    static let country = Expression<String?>("country")
+    static let currency = Expression<String?>("currency")
 
     init(row: Row) {
         // The explore database is generated server-side and none of its text
@@ -299,8 +322,12 @@ extension ExplorePointOfUse: RowDecodable {
             let savingsPercentage = (try? row.get(ExplorePointOfUse.savingPercentage)) ?? 0
             let denominationsType = row[ExplorePointOfUse.denominationsType]
             let redeemType = row[ExplorePointOfUse.redeemType]
+            // Absent before schema 5, where `row.get` throws for the missing column.
+            let country = try? row.get(ExplorePointOfUse.country)
+            let currency = try? row.get(ExplorePointOfUse.currency)
             category = .merchant(Merchant(merchantId: merchantId, paymentMethod: Merchant.PaymentMethod(rawValue: paymentMethodRaw)!,
-                                          type: type, deeplink: deeplink, savingsBasisPoints: savingsPercentage, denominationsType: denominationsType, denominations: [], redeemType: redeemType, giftCardProviders: []))
+                                          type: type, deeplink: deeplink, savingsBasisPoints: savingsPercentage, denominationsType: denominationsType, denominations: [], redeemType: redeemType, giftCardProviders: [],
+                                          country: country, currency: currency))
         } else if let manufacturer = try? row.get(ExplorePointOfUse.manufacturer) {
             let type: Atm.`Type`? = (try? row.get(ExplorePointOfUse.type)).flatMap { .init(rawValue: $0) }
             category = .atm(Atm(manufacturer: manufacturer, type: type))
@@ -314,3 +341,81 @@ extension ExplorePointOfUse: RowDecodable {
     }
 }
 
+
+// MARK: - ExploreCountry
+
+/// Country codes of gift card merchants, as the explore database stores them.
+enum ExploreCountry {
+    static let unitedStates = "US"
+
+    private static let savedKey = "kExploreSelectedCountryKey"
+
+    /// Whether the database holds more than one country. Rows name their country only
+    /// then, so a US-only database lists exactly as it did before schema 5. Main queue only.
+    static var listsSeveralCountries = false
+
+    /// A row PiggyCards may sell: US or unlabelled, priced in USD or unlabelled.
+    static let piggyCardsRowSQL = "((country IS NULL OR TRIM(country) = '' OR UPPER(TRIM(country)) = 'US') " +
+        "AND (currency IS NULL OR TRIM(currency) = '' OR UPPER(TRIM(currency)) = 'USD'))"
+
+    /// The two-letter upper-case code in `raw`, or `nil` when it is not one. Every code
+    /// that reaches SQL goes through here, so it can only be two ASCII letters.
+    static func code(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard trimmed.count == 2, trimmed.unicodeScalars.allSatisfy({ ("A"..."Z").contains($0) }) else { return nil }
+
+        return trimmed
+    }
+
+    /// `true` for the US and for a row with no country at all; `false` for any other
+    /// country and for a value that is not a country code.
+    static func isUnitedStatesOrUnlabelled(_ raw: String?) -> Bool {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty || code(trimmed) == unitedStates
+    }
+
+    static func displayName(for code: String, locale: Locale = .current) -> String {
+        locale.localizedString(forRegionCode: code) ?? code
+    }
+
+    /// The country of the device's region setting. It never filters; it only decides which
+    /// of several same-named merchants is listed first.
+    static func deviceCountry(locale: Locale = .current) -> String? {
+        if #available(iOS 16, *) {
+            return code(locale.region?.identifier)
+        }
+        return code(locale.regionCode)
+    }
+
+    /// The country picked in the filters, kept across launches.
+    static var saved: String? {
+        get { code(UserDefaults.standard.string(forKey: savedKey)) }
+        set {
+            if let value = code(newValue) {
+                UserDefaults.standard.set(value, forKey: savedKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: savedKey)
+            }
+        }
+    }
+
+    /// Rows of `country` plus rows without a country, which belong to every country.
+    static func filterSQL(for country: String) -> String? {
+        guard let country = code(country) else { return nil }
+
+        return "(country IS NULL OR TRIM(country) = '' OR UPPER(TRIM(country)) = '\(country)')"
+    }
+
+    /// Orders same-named merchants: `preferred` first, then US, then by country code.
+    static func orderSQL(preferred: String?) -> String {
+        var cases = ""
+        if let preferred = code(preferred), preferred != unitedStates {
+            cases += "WHEN UPPER(TRIM(country)) = '\(preferred)' THEN 0 "
+        }
+        cases += "WHEN UPPER(TRIM(country)) = '\(unitedStates)' THEN 1 "
+
+        return "CASE \(cases)ELSE 2 END ASC, UPPER(TRIM(IFNULL(country, ''))) ASC, merchantId ASC"
+    }
+}

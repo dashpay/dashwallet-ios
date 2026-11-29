@@ -47,6 +47,9 @@ class MerchantFiltersViewModel: ObservableObject {
 
     @Published var selectedRadius: PointOfUseListFilters.Radius?
     @Published var selectedTerritory: Territory?
+    @Published var selectedCountry: String?
+    /// Countries the database holds. The picker is offered once there is a choice to make.
+    @Published private(set) var countries: [String] = []
 
     @Published var isLocationServiceEnabled = DWLocationManager.shared.isAuthorized
 
@@ -89,7 +92,8 @@ class MerchantFiltersViewModel: ObservableObject {
             denominationFixed == defaultDenominationFixed &&
             denominationFlexible == defaultDenominationFlexible &&
             selectedRadius == defaultRadius &&
-            selectedTerritory == defaultTerritory
+            selectedTerritory == defaultTerritory &&
+            selectedCountry == nil
 
         #if PIGGYCARDS_ENABLED
         let defaultPiggyGiftCards = true
@@ -108,7 +112,8 @@ class MerchantFiltersViewModel: ObservableObject {
             denominationFixed != initialDenominationFixed ||
             denominationFlexible != initialDenominationFlexible ||
             selectedRadius != initialRadius ||
-            selectedTerritory != initialTerritory
+            selectedTerritory != initialTerritory ||
+            selectedCountry != initialCountry
 
         #if PIGGYCARDS_ENABLED
         return baseChanges || piggyGiftCards != initialPiggyGiftCard
@@ -144,6 +149,7 @@ class MerchantFiltersViewModel: ObservableObject {
     private let initialDenominationFlexible: Bool
     private let initialRadius: PointOfUseListFilters.Radius?
     private let initialTerritory: Territory?
+    private let initialCountry: String?
     private let initialSortOptions: [PointOfUseListFilters.SortBy]
     
     // MARK: - Available Options
@@ -155,12 +161,18 @@ class MerchantFiltersViewModel: ObservableObject {
     let showLocationSettings: Bool
     let showRadius: Bool
     let showTerritory: Bool
+    private let offersCountry: Bool
+    /// A saved country stays reachable even if the database no longer lists several.
+    var showCountry: Bool {
+        offersCountry && (countries.count > 1 || selectedCountry != nil)
+    }
     let showPaymentTypes: Bool
     let showGiftCardTypes: Bool
     
     // MARK: - Data Sources
     
     var territoriesDataSource: TerritoryDataSource?
+    var countriesDataSource: TerritoryDataSource?
     
     // MARK: - Initialization
     
@@ -170,10 +182,14 @@ class MerchantFiltersViewModel: ObservableObject {
         filters: PointOfUseListFilters?,
         filterGroups: [PointOfUseListFiltersGroup],
         territoriesDataSource: TerritoryDataSource? = nil,
+        countriesDataSource: TerritoryDataSource? = nil,
         sortOptions: [PointOfUseListFilters.SortBy] = [.name, .distance],
         currentSegment: PointOfUseListSegment? = nil
     ) {
         self.currentSegment = currentSegment
+        self.offersCountry = filterGroups.contains(.country)
+        self.countriesDataSource = countriesDataSource
+        self.initialCountry = filterGroups.contains(.country) ? filters?.country : nil
         self.showLocationSettings = filterGroups.contains(.locationService)
         self.showRadius = filterGroups.contains(.radius) && DWLocationManager.shared.isAuthorized
         self.showTerritory = filterGroups.contains(.territory)
@@ -224,6 +240,7 @@ class MerchantFiltersViewModel: ObservableObject {
             self.denominationFlexible = initialDenominationFlexible
             self.selectedRadius = initialRadius
             self.selectedTerritory = initialTerritory
+            self.selectedCountry = initialCountry
         } else {
             self.initialSortByDistance = false
             self.initialSortByName = true
@@ -243,6 +260,17 @@ class MerchantFiltersViewModel: ObservableObject {
 
         // Ensure sort options are refreshed based on current gift card settings
         refreshSortOptions()
+        loadCountries()
+    }
+
+    private func loadCountries() {
+        guard offersCountry, let countriesDataSource else { return }
+
+        countriesDataSource { [weak self] result in
+            DispatchQueue.main.async {
+                self?.countries = (try? result.get()) ?? []
+            }
+        }
     }
     
     // MARK: - Actions
@@ -263,6 +291,7 @@ class MerchantFiltersViewModel: ObservableObject {
         denominationFlexible = true
         selectedRadius = .twenty
         selectedTerritory = nil
+        selectedCountry = nil
     }
     
     func toggleSortBy(_ option: PointOfUseListFilters.SortBy) {
@@ -425,6 +454,11 @@ class MerchantFiltersViewModel: ObservableObject {
         // Territory
         if let territory = selectedTerritory {
             filters.territory = territory
+            hasAnyFilters = true
+        }
+
+        if offersCountry, let country = selectedCountry {
+            filters.country = country
             hasAnyFilters = true
         }
         

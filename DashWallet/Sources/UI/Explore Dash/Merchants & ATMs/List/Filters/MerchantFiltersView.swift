@@ -22,6 +22,7 @@ struct MerchantFiltersView: View {
     @StateObject private var viewModel: MerchantFiltersViewModel
     @Environment(\.presentationMode) private var presentationMode
     @State private var showTerritories: Bool = false
+    @State private var showCountries: Bool = false
     
     let onApplyFilters: (PointOfUseListFilters?) -> Void
     
@@ -29,6 +30,7 @@ struct MerchantFiltersView: View {
         currentFilters: PointOfUseListFilters?,
         filterGroups: [PointOfUseListFiltersGroup],
         territoriesDataSource: TerritoryDataSource? = nil,
+        countriesDataSource: TerritoryDataSource? = nil,
         sortOptions: [PointOfUseListFilters.SortBy] = [.name, .distance],
         currentSegment: PointOfUseListSegment? = nil,
         onApplyFilters: @escaping (PointOfUseListFilters?) -> Void
@@ -37,6 +39,7 @@ struct MerchantFiltersView: View {
             filters: currentFilters,
             filterGroups: filterGroups,
             territoriesDataSource: territoriesDataSource,
+            countriesDataSource: countriesDataSource,
             sortOptions: sortOptions,
             currentSegment: currentSegment
         ))
@@ -189,6 +192,18 @@ struct MerchantFiltersView: View {
                         }
                     }
                     
+                    if viewModel.showCountry {
+                        FilterSection(title: String(localized: "Country", comment: "Explore Dash: Filters")) {
+                            FilterDisclosureItem(
+                                title: viewModel.selectedCountry.map { ExploreCountry.displayName(for: $0) }
+                                    ?? String(localized: "All countries", comment: "Explore Dash: Filters"),
+                                action: {
+                                    showCountries = true
+                                }
+                            )
+                        }
+                    }
+
                     // Radius Section
                     if viewModel.showRadius {
                         FilterSection(title: String(localized: "Radius", comment: "Explore Dash/Merchants/Filters")) {
@@ -242,6 +257,16 @@ struct MerchantFiltersView: View {
             ) { territory in
                 viewModel.selectedTerritory = territory
             }, isActive: $showTerritories) {
+                EmptyView()
+            }
+
+            NavigationLink(destination: TerritoryPickerView(
+                selectedTerritory: viewModel.selectedCountry,
+                territoriesDataSource: viewModel.countriesDataSource,
+                style: .country
+            ) { country in
+                viewModel.selectedCountry = country
+            }, isActive: $showCountries) {
                 EmptyView()
             }
         }

@@ -143,7 +143,11 @@ final class PointOfUseListViewModel: ObservableObject {
         // would otherwise run unfiltered and could land after the filtered one.
         let appliesDefaults = model.filters(for: segment) == nil
         if appliesDefaults {
-            model.setFilters(.defaults(sortBy: defaultSortBy(for: segment)), for: segment)
+            var defaults = PointOfUseListFilters.defaults(sortBy: defaultSortBy(for: segment))
+            if segment.filterGroups.contains(.country) {
+                defaults.country = ExploreCountry.saved
+            }
+            model.setFilters(defaults, for: segment)
         }
 
         // The previous segment's area may have another radius, or be unset.
@@ -422,7 +426,8 @@ final class PointOfUseListViewModel: ObservableObject {
 
         ExploreDash.shared.merchantPhysicalLocations(in: bounds, center: center,
                                                      paymentMethods: model.filters?.merchantPaymentTypes,
-                                                     denominationType: model.filters?.denominationType) { [weak self] result in
+                                                     denominationType: model.filters?.denominationType,
+                                                     country: model.filters?.country) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.model.showMap, request == self.merchantLocationsGeneration else { return }
 

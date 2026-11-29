@@ -74,8 +74,8 @@ class AllMerchantsDataProvider: NearbyMerchantsDataProvider {
                         with filters: PointOfUseListFilters?, offset: Int,
                         completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
         dataSource.allMerchants(by: query, in: bounds, userPoint: userPoint, paymentMethods: filters?.merchantPaymentTypes,
-                                sortBy: filters?.sortBy, territory: filters?.territory, denominationType: filters?.denominationType,
-                                offset: offset) { result in
+                                sortBy: filters?.sortBy, territory: filters?.territory, country: filters?.country,
+                                denominationType: filters?.denominationType, offset: offset) { result in
             completion(result)
         }
     }
@@ -157,7 +157,8 @@ class OnlineMerchantsDataProvider: PointOfUseDataProvider {
                        with filters: PointOfUseListFilters?, offset: Int,
                        completion: @escaping (Swift.Result<PaginationResult<ExplorePointOfUse>, Error>) -> Void) {
         dataSource.onlineMerchants(query: query, onlineOnly: onlineOnly, paymentMethods: filters?.merchantPaymentTypes,
-                                   sortBy: filters?.sortBy, userPoint: userPoint, denominationType: filters?.denominationType, offset: offset) { result in
+                                   sortBy: filters?.sortBy, userPoint: userPoint, country: filters?.country,
+                                   denominationType: filters?.denominationType, offset: offset) { result in
             completion(result)
         }
     }
