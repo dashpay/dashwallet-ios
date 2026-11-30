@@ -70,9 +70,15 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// tab's pasteboard reads: unlike the receive session, a pushed step is
     /// not "still here" for the clipboard, so this one tracks plain
     /// appearance and ignores `isPushingReceiveStep`.
-    private var isSurfaceOnScreen = false
+    private(set) var isSurfaceOnScreen = false
     /// The specify-amount sheet while it is up, so a receipt can dismiss it.
     private weak var requestAmountController: RequestAmountHostingController?
+    /// The destination the Specify-amount step was opened for.
+    private var specifyAmountDestination: AmountRequestDestination?
+    /// The typed amount was dropped because its destination changed. Shown as
+    /// a toast once the landing is back on screen: the toast hides itself on a
+    /// timer, which must not run out behind the step being closed.
+    private var destinationChangedToastPending = false
     /// Kept apart from `cancellables`: these live exactly as long as that sheet
     /// does, and are dropped with it rather than for the screen's lifetime.
     private var requestAmountObservers = Set<AnyCancellable>()
@@ -113,6 +119,9 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// pins it as the From card (destination picked on the To rows). Without
     /// it, the Send tab still embeds the form, just un-pinned (full From
     /// picker).
+    ///
+    /// `viewModel` replaces the one built from the other arguments; the
+    /// controller tests pass a preview model.
     init(activeTab: PaymentsLandingTab,
          receiveNetwork: ChainNetwork = .core,
          visibleTabs: [PaymentsLandingTab] = PaymentsLandingTab.allCases,
@@ -120,8 +129,9 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
          sendNetwork: ChainNetwork? = nil,
          showsHeader: Bool = true,
          allowsTransactionDetails: Bool = true,
-         isQuickReceive: Bool = false) {
-        self.viewModel = PaymentsLandingViewModel(
+         isQuickReceive: Bool = false,
+         viewModel: PaymentsLandingViewModel? = nil) {
+        self.viewModel = viewModel ?? PaymentsLandingViewModel(
             activeTab: activeTab,
             network: ReceiveOption(receiveNetwork),
             visibleTabs: visibleTabs,
@@ -267,6 +277,11 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
         isPushingReceiveStep = false
         receiveStepObservers.removeAll()
         viewModel.setReceiveSurfaceVisible(true)
+        if destinationChangedToastPending {
+            destinationChangedToastPending = false
+            // Says nothing to someone sent to another tab meanwhile.
+            viewModel.showsDestinationChangedToast = viewModel.activeTab == .receive
+        }
         if timingSheetPendingAppearance {
             timingSheetPendingAppearance = false
             presentTransferTimingSheetIfNeeded()
@@ -278,6 +293,9 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
         // Set before the receive-step exemption below: for the clipboard,
         // every way of leaving this screen counts, pushed step included.
         isSurfaceOnScreen = false
+        // Going off screen cancels the toast's timer, which would leave it up
+        // for the next visit.
+        viewModel.showsDestinationChangedToast = false
         // Stepping deeper into the receive flow is not leaving it. Everything
         // else — a tab change, a dismissal, a pop — still puts the session to
         // sleep.
@@ -312,7 +330,9 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
             })
     }
 
-    private func pushSpecifyAmount() {
+    func pushSpecifyAmount() {
+        specifyAmountDestination = viewModel.amountRequestDestination
+        destinationChangedToastPending = false
         let specify = SpecifyAmountViewController.controller()
         specify.delegate = self
         isPushingReceiveStep = true
@@ -336,21 +356,58 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.receiveStepObservers.removeAll()
-
-                guard let sheet = self.requestAmountController else {
-                    self.returnToLandingFromReceiveStep()
-                    return
-                }
-                // The sheet first, then the step under it — dismissing and
-                // popping in the same turn runs the two animations over each
-                // other.
-                self.requestAmountObservers.removeAll()
-                self.requestAmountController = nil
-                sheet.dismiss(animated: true) { [weak self] in
-                    self?.returnToLandingFromReceiveStep()
-                }
+                self.leaveReceiveStep()
             }
             .store(in: &receiveStepObservers)
+
+        // The step and its request sheet are for the destination captured on
+        // the push. When the option or its address changes under them (a
+        // wallet, network or identity change, or a Platform address rotation
+        // without a session), they leave too: the sheet's QR would still show
+        // the old address while the watch follows the new one, so a payment to
+        // it could raise no Receipt. The toast says why the amount is gone.
+        viewModel.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.specifyAmountDestination != self.viewModel.amountRequestDestination else { return }
+                self.receiveStepObservers.removeAll()
+                self.destinationChangedToastPending = true
+                self.leaveReceiveStep()
+            }
+            .store(in: &receiveStepObservers)
+    }
+
+    /// Close the request sheet or the step's currency list, if one is up, then pop back to the landing.
+    ///
+    /// A push or presentation still running is waited out first: UIKit drops a
+    /// pop or dismissal sent during one, and nothing would send it again.
+    private func leaveReceiveStep() {
+        // Asked of the step: it finds the list whether the step or a container
+        // above it ended up presenting it.
+        let stepModal: UIViewController? = requestAmountController
+            ?? navigationController?.topViewController?.presentedViewController as? LocalCurrencyModalController
+        if let transition = stepModal?.transitionCoordinator ?? navigationController?.transitionCoordinator,
+           transition.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.leaveReceiveStep() }) {
+            return
+        }
+        guard let stepModal else {
+            returnToLandingFromReceiveStep()
+            return
+        }
+        // The modal first, then the step under it — dismissing and popping in
+        // the same turn runs the two animations over each other.
+        requestAmountObservers.removeAll()
+        requestAmountController = nil
+        dismissStepModal(stepModal) { [weak self] in
+            self?.returnToLandingFromReceiveStep()
+        }
+    }
+
+    /// Dismissed from its presenter, not from the modal itself: when the request
+    /// sheet has presented Share, `sheet.dismiss` closes only Share and leaves the
+    /// request's QR on screen.
+    private func dismissStepModal(_ modal: UIViewController, completion: @escaping () -> Void) {
+        (modal.presentingViewController ?? modal).dismiss(animated: true, completion: completion)
     }
 
     /// The base class routes a scanned payment straight into the payment
@@ -678,9 +735,36 @@ extension PaymentsLandingHostingController: SpecifyAmountViewControllerDelegate 
         // for. Nothing is lost either way — the session's baseline survives a
         // suspend — but the sheet could not say it was watching, and could not
         // get out of the way when the payment landed.
+        //
+        // Core's request follows the next unused address and carries fiat and
+        // username; the other options put the amount on the address or ID the
+        // card shows.
+        //
+        // The request goes only to the destination the amount was typed for.
+        // If the option or its address changed while the step was open, the
+        // user is taken back to the card, which shows the current one, and a
+        // toast says why the typed amount is gone.
+        guard let destination = specifyAmountDestination,
+              destination == viewModel.amountRequestDestination else {
+            destinationChangedToastPending = true
+            leaveReceiveStep()
+            return
+        }
+        let model: DWReceiveModelProtocol
+        let addressCaption: String?
+        switch destination {
+        case .core:
+            model = DWReceiveModel(amount: amount)
+            addressCaption = nil
+        case let .option(option, address):
+            let optionRequest = OptionAmountRequestModel(address: address, amount: amount, option: option)
+            model = optionRequest
+            addressCaption = optionRequest.addressCaption
+        }
         let requestController = RequestAmountHostingController.present(
             from: self,
-            model: DWReceiveModel(amount: amount),
+            model: model,
+            addressCaption: addressCaption,
             delegate: self)
         requestAmountController = requestController
         requestController.setWatchingForReceipt(viewModel.isWatchingForReceipt)
@@ -705,7 +789,7 @@ extension PaymentsLandingHostingController: RequestAmountHostingControllerDelega
         _ controller: RequestAmountHostingController,
         didReceiveAmountWithInfo info: String
     ) {
-        controller.dismiss(animated: true) {
+        dismissStepModal(controller) {
             // No un-obscuring: this sheet never suspended the session. What
             // does end here is the sheet's own mirroring of it.
             self.requestAmountObservers.removeAll()
