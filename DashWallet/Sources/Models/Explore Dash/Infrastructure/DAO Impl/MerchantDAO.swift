@@ -348,7 +348,7 @@ class MerchantDAO: PointOfUseDAO {
                     var providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo] = []
                     var rowCount = 0
 
-                    for row in statement {
+                    while let row = try statement.failableNext() {
                         rowCount += 1
                         // Access columns by index
                         let providerId = row[0] as? String
@@ -635,7 +635,7 @@ extension MerchantDAO {
                     )
 
                     var count = 0
-                    for row in rows {
+                    while let row = try rows.failableNext() {
                         guard let latitude = self.coordinateValue(from: row[0]),
                               let longitude = self.coordinateValue(from: row[1]) else {
                             continue
@@ -672,12 +672,12 @@ extension MerchantDAO {
                         expandedBounds.neLon
                     )
 
-                    let count = Int((rows.makeIterator().next()?[0] as? Int64) ?? 0)
+                    let count = Int((try rows.failableNext()?[0] as? Int64) ?? 0)
                     completion(.success(count))
                 } else {
                     let query = "SELECT COUNT(*) FROM merchant WHERE merchantId = ?"
                     let rows = try db.prepare(query, merchantId)
-                    let count = Int((rows.makeIterator().next()?[0] as? Int64) ?? 0)
+                    let count = Int((try rows.failableNext()?[0] as? Int64) ?? 0)
                     completion(.success(count))
                 }
             } catch {

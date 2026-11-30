@@ -59,7 +59,7 @@ class AddressUserInfoDAOImpl: NSObject, AddressUserInfoDAO {
         var userInfos: [AddressUserInfo] = []
 
         do {
-            for txInfo in try db.prepare(txUserInfos) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfos)) {
                 let userInfo = AddressUserInfo(row: txInfo)
                 cache[userInfo.address] = userInfo
                 userInfos.append(userInfo)
@@ -80,7 +80,7 @@ class AddressUserInfoDAOImpl: NSObject, AddressUserInfoDAO {
         let userInfo = AddressUserInfo.table.filter(AddressUserInfo.addressColumn == address)
 
         do {
-            for txInfo in try db.prepare(userInfo) {
+            for txInfo in try Array(db.prepareRowIterator(userInfo)) {
                 let userInfo = AddressUserInfo(row: txInfo)
                 cache[address] = userInfo
                 return userInfo

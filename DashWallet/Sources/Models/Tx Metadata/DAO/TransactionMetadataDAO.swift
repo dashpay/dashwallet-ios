@@ -89,7 +89,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         var userInfos: [TransactionMetadata] = []
 
         do {
-            for txInfo in try db.prepare(txUserInfos) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfos)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 userInfos.append(userInfo)
             }
@@ -108,7 +108,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         let txUserInfo = TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == hash)
 
         do {
-            for txInfo in try db.prepare(txUserInfo) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfo)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 queue.async(flags: .barrier) { [weak self] in
                     self?.cache[hash] = userInfo
@@ -127,7 +127,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         var userInfos: [TransactionMetadata] = []
 
         do {
-            for txInfo in try db.prepare(customIconsQuery) {
+            for txInfo in try Array(db.prepareRowIterator(customIconsQuery)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 userInfos.append(userInfo)
             }

@@ -182,7 +182,7 @@ extension IconBitmapDAOImpl {
                 var result: [T] = []
                 
                 do {
-                    for row in try db.prepare(query) {
+                    for row in try Array(db.prepareRowIterator(query)) {
                         let rowItem = T(row: row)
                         result.append(rowItem)
                     }
@@ -203,7 +203,7 @@ extension IconBitmapDAOImpl {
                 var result: [T] = []
                 
                 do {
-                    for row in try db.prepare(query) {
+                    for row in try Array(db.prepareRowIterator(query)) {
                         let rowItem = T(row: row)
                         result.append(rowItem)
                     }

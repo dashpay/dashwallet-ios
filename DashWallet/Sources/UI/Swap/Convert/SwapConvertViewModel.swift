@@ -245,6 +245,7 @@ final class SwapConvertViewModel: ObservableObject {
 
             scheduleQuoteFetch()
         } catch {
+            logger.warning("Swap: rate not loaded on the amount screen for \(coin.code, privacy: .public): \(error)")
             // Crypto input mode remains unavailable until rates can be fetched.
         }
     }
@@ -430,6 +431,7 @@ final class SwapConvertViewModel: ObservableObject {
             receiveAmount = snapshot.selectedCurrency.isReceiveTargetMode && !snapshot.isMaxFromBalance
                 ? fixedTargetReceiveAmount
                 : nil
+            logger.warning("Swap: quote request failed on the amount screen for \(coin.code, privacy: .public): \(error)")
             errorMessage = String(localized: "Amount too small to cover fees", comment: "Swap")
         }
     }

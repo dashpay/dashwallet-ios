@@ -397,7 +397,7 @@ final class SwapKitSwapProvider: SwapProvider {
         let check = Self.addressCheck(response, requested: requested)
         if check != .pass {
             logger.info(
-                "SwapKit: address check for \(toAsset, privacy: .public) → \(check, privacy: .public) — \(SwapKitErrorCopy.logCode(of: response.error ?? SwapKitErrorCopy.providerErrorMessage(response.providerErrors?.first)), privacy: .public)")
+                "SwapKit: address check for \(toAsset, privacy: .public) → \(check, privacy: .public) — \(SwapKitErrorCopy.logCode(of: response.error ?? response.providerErrors?.first?.errorCode), privacy: .public)")
         }
         let coin = SwapCryptoCurrency.knownCoin(for: toAsset)
 

@@ -79,7 +79,7 @@ class ExploreDatabaseConnection {
             // Query the sqlite_master table to get the schema
             let query = "SELECT sql FROM sqlite_master WHERE type='table' AND name='merchant'"
             
-            if let row = try db.prepare(query).makeIterator().next(),
+            if let row = try db.prepare(query).failableNext(),
                let sql = row[0] as? String {
                 // Check if merchantId is defined as INTEGER (old schema)
                 // New schema should have it as TEXT
@@ -138,15 +138,7 @@ class ExploreDatabaseConnection {
         guard db != nil else { return [] }
         
         do {
-            let items = try db.prepare(query)
-
-            var resultItems: [Item] = []
-
-            for item in items {
-                resultItems.append(Item(row: item))
-            }
-
-            return resultItems
+            return try db.prepareRowIterator(query).map { Item(row: $0) }
         } catch {
             // If query fails (e.g., table doesn't exist in in-memory db), return empty array
             logQueryFailure(error, operation: operation)

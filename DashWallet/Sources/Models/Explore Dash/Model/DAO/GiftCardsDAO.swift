@@ -322,7 +322,7 @@ extension GiftCardsDAOImpl {
                 var result: [T] = []
                 
                 do {
-                    for row in try db.prepare(statement) {
+                    for row in try Array(db.prepareRowIterator(statement)) {
                         let rowItem = T(row: row)
                         result.append(rowItem)
                     }

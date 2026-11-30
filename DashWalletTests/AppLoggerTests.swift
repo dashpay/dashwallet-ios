@@ -1253,6 +1253,13 @@ final class AppLoggerTests: XCTestCase {
         return code
     }
 
+    func testTheAddressCheckLineNeverCarriesAProvidersMessage() throws {
+        let line = try XCTUnwrap(sourceText("DashWallet/Sources/Models/SwapKit/SwapKitSwapProvider.swift")
+            .components(separatedBy: "\n").first { $0.contains("\"SwapKit: address check for") })
+        XCTAssertTrue(line.contains("logCode(of: response.error ?? response.providerErrors?.first?.errorCode)"), line)
+        XCTAssertFalse(line.contains("providerErrorMessage"), line)
+    }
+
     // Server or system text reaches these lines only as a code, a summary or
     // the outcome's case.
     func testServerAndSystemTextIsWrittenAsCodes() throws {
@@ -1792,7 +1799,15 @@ final class AppLoggerTests: XCTestCase {
             // Best-effort seeding of test merchants, in Debug and TestFlight builds only.
             (sources + "Models/Explore Dash/Infrastructure/Database Connection/ExploreDatabaseConnection.swift",
              "Error adding PiggyCards test merchants", warning),
+            // A swap failure shown on screen writes a line whatever its code: the copy logs only unmapped ones.
+            (sources + "UI/Swap/Buy/EnterAmount/BuyEnterAmountViewModel.swift", "Swap: buy validation failed for ", error),
+            (sources + "UI/Swap/Buy/RefundAddress/RefundAddressViewModel.swift", "Swap: buy order failed for ", error),
+            (sources + "UI/Swap/Buy/RefundAddress/RefundAddressViewModel.swift", "Swap: buy order not created for ", error),
             // C: repeating, background and best-effort failures.
+            (sources + "UI/Swap/Buy/EnterAmount/BuyEnterAmountViewModel.swift", "Swap: buy rate not loaded for ", warning),
+            (sources + "UI/Swap/Convert/SwapConvertViewModel.swift", "Swap: quote request failed on the amount screen", warning),
+            (sources + "UI/Swap/Convert/SwapConvertViewModel.swift", "Swap: rate not loaded on the amount screen", warning),
+            (sources + "Models/Maya/MayaAPIService.swift", "Maya: address check for ", "logger.info("),
             (sources + "Models/Explore Dash/Services/DashSpend/CTX/CTXSpendTokenService.swift", "CTXSpend: Token refresh failed", warning),
             (sources + "Models/Uphold/Topper.swift", "Failed to get supported assets from Topper", warning),
             (sources + "Models/Uphold/Topper.swift", "Failed to decode supported assets from Topper", warning),

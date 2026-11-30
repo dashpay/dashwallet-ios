@@ -69,6 +69,53 @@ final class ExploreQueryFailureLogTests: XCTestCase {
         XCTAssertFalse(lines.first?.contains("no such table") ?? true)
     }
 
+    /// `abs` of the smallest integer fails when the row is read, after the statement was prepared.
+    func testAFailureWhileReadingRowsIsTheFailureLineNotATrap() throws {
+        let connection = ExploreDatabaseConnection()
+        connection.db = try Connection(databaseURL.path)
+        try connection.db.execute("""
+            CREATE TABLE numbers (n INTEGER);
+            INSERT INTO numbers VALUES (1), (-9223372036854775808);
+            CREATE VIEW failing AS SELECT abs(n) AS value FROM numbers;
+            """)
+        attachFileLogger(level: .info)
+
+        let typed: [AtmTestRow] = try connection.execute(query: Table("failing"), operation: "typed rows")
+        let text: [AtmTestRow] = try connection.execute(query: "SELECT * FROM failing", operation: "text rows")
+
+        XCTAssertEqual(typed.count + text.count, 0)
+        let lines = try logLines().filter { $0.contains("ExploreDatabaseConnection: query failed") }
+        XCTAssertEqual(lines.count, 2, "\(lines)")
+        XCTAssertTrue(lines.first?.contains("ERROR ExploreDatabaseConnection: query failed (typed rows): Result.error") ?? false, "\(lines)")
+        XCTAssertTrue(lines.last?.contains("ERROR ExploreDatabaseConnection: query failed (text rows): Result.error") ?? false, "\(lines)")
+    }
+
+    /// The rows of every query behind a failure line are read with the throwing iterator:
+    /// `Statement`'s and `AnySequence<Row>`'s own iteration traps on a read error, so its line
+    /// is never written.
+    func testNoDAOReadsRowsWithATrappingIterator() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DashWallet/Sources/Models")
+        let files = [
+            "Explore Dash/Infrastructure/Database Connection/ExploreDatabaseConnection.swift",
+            "Explore Dash/Infrastructure/DAO Impl/MerchantDAO.swift",
+            "Explore Dash/Infrastructure/DAO Impl/AtmDAO.swift",
+            "Explore Dash/Model/DAO/GiftCardsDAO.swift",
+            "Tx Metadata/DAO/IconBitmapDAO.swift",
+            "Tx Metadata/DAO/TransactionMetadataDAO.swift",
+            "Taxes/Address/DAO/AddressUserInfoDAO.swift",
+            "Swap/DAO/SwapOrdersDAO.swift",
+            "Voting/VoteHistoryDAO.swift",
+        ]
+        let trapping = try NSRegularExpression(pattern:
+            #"in (try )?(db|connection|self\.db)\.prepare\(|\.prepare\([^\n]*\)\.(map|compactMap|forEach|makeIterator)|in (rows|statement|items) \{|\.makeIterator\(\)"#)
+        for file in files {
+            let text = try String(contentsOf: sources.appendingPathComponent(file), encoding: .utf8)
+            let hit = trapping.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+            XCTAssertNil(hit, "\(file): \(hit.flatMap { Range($0.range, in: text) }.map { String(text[$0]) } ?? "")")
+        }
+    }
+
     /// Through a DAO: the failed query gives one failure line, naming the operation.
     func testAFailedDAOQueryWritesExactlyOneFailureLineNamingTheOperation() throws {
         let connection = ExploreDatabaseConnection()

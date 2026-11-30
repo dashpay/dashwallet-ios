@@ -276,6 +276,6 @@ extension SwapOrdersDAOImpl {
 
     private func read<T: RowDecodable>(_ statement: QueryType) throws -> [T] {
         let db: Connection = DatabaseConnection.shared.db
-        return try db.prepare(statement).map { T(row: $0) }
+        return try db.prepareRowIterator(statement).map { T(row: $0) }
     }
 }

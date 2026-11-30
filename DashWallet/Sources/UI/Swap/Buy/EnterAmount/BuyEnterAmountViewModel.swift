@@ -21,6 +21,8 @@ import Combine
 import DashUIKit
 import Foundation
 
+private let logger = AppLogger(category: "buy-enter-amount-view-model")
+
 @MainActor
 final class BuyEnterAmountViewModel: ObservableObject {
     let coin: SwapCryptoCurrency
@@ -141,6 +143,8 @@ final class BuyEnterAmountViewModel: ObservableObject {
         } catch {
             guard requestID == validationRequestID else { return }
             isValidating = false
+            logger.error(
+                "Swap: buy validation failed for \(coin.code, privacy: .public): \(error) — code: \(SwapKitErrorCopy.logCode(of: (error as NSError).localizedDescription), privacy: .public)")
             validationErrorMessage = validationMessage(from: error)
         }
     }
@@ -199,6 +203,7 @@ final class BuyEnterAmountViewModel: ObservableObject {
             }
         } catch {
             guard requestID == rateRequestID else { return }
+            logger.warning("Swap: buy rate not loaded for \(coin.code, privacy: .public): \(error)")
             rateErrorMessage = String(
                 localized: "Unable to load rate data",
                 comment: "Dash DEX"
