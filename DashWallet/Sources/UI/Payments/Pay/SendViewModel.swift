@@ -363,19 +363,26 @@ final class SendViewModel: ObservableObject {
     /// falls back to the balance envelope alone.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
-    /// Live result of `preflightWithdrawal()` for the Platform → Core route —
-    /// same semantics as the internal transfer's: `nil` while unknown,
-    /// affordability fails closed.
+    /// Live result of the full-balance `preflightWithdrawal()` for the
+    /// Platform → Core route — same semantics as the internal transfer's:
+    /// Max reads its net payout, `nil` while unknown.
     @Published private(set) var withdrawalPreflight: ManagedPlatformAddressWallet.WithdrawalPreflight?
-    /// True when the last withdrawal preflight ATTEMPT failed (threw), as
-    /// opposed to still resolving — the same distinction
-    /// `shieldPreflightFailed` draws below, and for the same reason: a
-    /// permanently failed preflight left the amount screen silent, so a
-    /// disabled Continue had nothing explaining it. An empty Platform
-    /// balance is the ordinary way to get there (`preflightWithdrawal`
-    /// throws `noFundedAddress` when no address holds credits).
-    @Published private(set) var withdrawalPreflightFailed = false
     private var preflightTask: Task<Void, Never>?
+
+    /// The SDK's answer about withdrawing the amount on screen (Platform →
+    /// Core) — same semantics as the internal transfer's: anything but a
+    /// positive answer for exactly this amount keeps Continue closed.
+    @Published private(set) var withdrawalAmountState: PlatformWithdrawalAmountCheckState = .idle
+    private lazy var withdrawalAmountChecker = PlatformWithdrawalAmountChecker(
+        preflight: { amountCredits in
+            let preflight = try await PlatformAddressSyncCoordinator.shared
+                .preflightWithdrawal(amountCredits: amountCredits)
+            return PlatformWithdrawalAmountCheck(amountCredits: amountCredits, preflight: preflight)
+        },
+        onChange: { [weak self] state in
+            guard let self, self.withdrawalAmountState != state else { return }
+            self.withdrawalAmountState = state
+        })
 
     /// Live result of `preflightShield()` for the Platform → Shielded route —
     /// the SDK's account/address-aware capacity (the aggregate Platform
@@ -431,6 +438,13 @@ final class SendViewModel: ObservableObject {
         // A nested `ObservableObject` does not announce through its owner.
         coreDrainMaxCancellable = coreDrainMax.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
+
+        // `objectWillChange` fires before the change; the hop to the run loop
+        // reads the state after it.
+        objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncWithdrawalAmountCheck() }
+            .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: RunLoop.main)
@@ -1074,12 +1088,10 @@ final class SendViewModel: ObservableObject {
             return
         }
         guard preflightTask == nil else { return }
-        withdrawalPreflightFailed = false
         preflightTask = Task { [weak self] in
             let result = try? await PlatformAddressSyncCoordinator.shared.preflightWithdrawal()
             guard let self, !Task.isCancelled else { return }
             self.withdrawalPreflight = result
-            self.withdrawalPreflightFailed = result == nil
             self.preflightTask = nil
         }
     }
@@ -1402,17 +1414,33 @@ final class SendViewModel: ObservableObject {
         return preflight.netWithdrawable / 1000
     }
 
-    /// Upper bound (credits) for a PARTIAL Platform → Core withdrawal —
-    /// mirrors the internal transfer's single-input cap.
-    var partialWithdrawCapCredits: UInt64 {
-        guard let preflight = withdrawalPreflight, preflight.canWithdraw else { return 0 }
-        let largest = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.map(\.balance).max() ?? 0
-        return largest > preflight.estimatedFee ? largest - preflight.estimatedFee : 0
+    /// The transition fee the SDK reported for the amount on screen. `nil`
+    /// until it confirmed that amount.
+    var platformWithdrawalFeeCredits: UInt64? {
+        PlatformWithdrawalAmountPolicy.feeCredits(
+            requestedCredits: creditsPreview, state: withdrawalAmountState)
+    }
+
+    /// Tells the amount checker what is on screen. Runs after every published
+    /// change, so the amount, the unit, the fiat rate, the route and the
+    /// Platform balance all reach it; an unchanged request is left alone.
+    private func syncWithdrawalAmountCheck() {
+        #if DEBUG
+        if isPreviewInstance { return }
+        #endif
+        let credits = creditsPreview
+        // An amount the balance cannot cover is refused without asking.
+        guard route == .platformToCore, credits > 0, credits <= platformCredits else {
+            withdrawalAmountChecker.update(nil)
+            return
+        }
+        withdrawalAmountChecker.update(
+            .init(amountCredits: credits, balanceCredits: platformCredits))
     }
 
     /// True when the typed amount is exactly the full-balance net payout —
-    /// confirm then runs the AUTO (all-addresses) withdrawal.
+    /// the confirm sheet then says the whole balance leaves. The withdrawal
+    /// itself is the same SDK call as for any other amount.
     var isFullPlatformWithdrawal: Bool {
         route == .platformToCore
             && platformWithdrawableDuffs != nil
@@ -1614,30 +1642,13 @@ final class SendViewModel: ObservableObject {
                 feeReserveCredits: 0) {
                 return message
             }
-            // Stay quiet while the preflight is still RESOLVING: Continue is
-            // disabled, but the amount is not yet known to be unaffordable.
-            // An attempt that already failed is named instead — the same
-            // rule the shield branch below follows.
-            guard let preflight = withdrawalPreflight else {
-                return withdrawalPreflightFailed
-                    ? InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage
-                    : nil
-            }
-            guard preflight.canWithdraw else {
-                return String(localized: "Your \(balanceName) balance is too low to cover the withdrawal fee.", comment: "Platform withdrawal cannot fund its own fee")
-            }
-            if isFullPlatformWithdrawal { return nil }
-            guard creditsPreview > partialWithdrawCapCredits else { return nil }
-
-            let formattedCap =
-                "\((partialWithdrawCapCredits / 1000).formattedDashAmountWithoutCurrencySymbol) DASH"
-            if let fullDuffs = platformWithdrawableDuffs, dashDuffsUnsigned <= fullDuffs {
-                return String(localized: "A partial withdrawal is limited to \(formattedCap). Tap Max to withdraw the full balance.", comment: "Platform partial withdrawal cap")
-            }
-            return TransferSpendAmountPolicy.insufficientBalanceMessage(
-                balanceName: balanceName,
-                requestedDuffs: dashDuffsUnsigned,
-                spendableDuffs: platformWithdrawableDuffs ?? partialWithdrawCapCredits / 1000)
+            // The SDK's answer for this amount: quiet while it is still
+            // being asked, the SDK's limits or reason when it refuses, and a
+            // failed attempt named rather than waited on forever.
+            return PlatformWithdrawalAmountPolicy.validationMessage(
+                requestedCredits: creditsPreview,
+                state: withdrawalAmountState,
+                unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
         }
     }
 
@@ -1728,9 +1739,9 @@ final class SendViewModel: ObservableObject {
                 requestedCredits: creditsPreview,
                 capacity: platformShieldCapacity)
         case .platformToCore:
-            guard withdrawalPreflight?.canWithdraw == true else { return false }
-            if isFullPlatformWithdrawal { return true }
-            return creditsPreview <= partialWithdrawCapCredits
+            // The SDK planned exactly this amount; anything else fails closed.
+            return PlatformWithdrawalAmountPolicy.canSubmit(
+                requestedCredits: creditsPreview, state: withdrawalAmountState)
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             if isFullShieldedSweep {
                 return shieldedSweepAmountCredits != nil
@@ -1792,6 +1803,7 @@ final class SendViewModel: ObservableObject {
                     InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
         case .platformToCore:
+            if case .failed = withdrawalAmountState { withdrawalAmountChecker.retry() }
             sourceDuffs = platformWithdrawableDuffs ?? 0
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // All three spend the pool, so all three plan Max against the real

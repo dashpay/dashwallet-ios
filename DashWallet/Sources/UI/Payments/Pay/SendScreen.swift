@@ -558,7 +558,7 @@ struct ExternalSendAmountScreen: View {
                     dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs ?? viewModel.dashDuffs,
                     creditsAmount: viewModel.creditsPreview,
                     fiatText: viewModel.frozenCoreDrainSubmission?.fiatText ?? viewModel.fiatAmountString,
-                    withdrawalFeeCredits: viewModel.withdrawalPreflight?.estimatedFee,
+                    withdrawalFeeCredits: viewModel.platformWithdrawalFeeCredits,
                     isFullPlatformWithdrawal: viewModel.isFullPlatformWithdrawal,
                     isFullShieldedSweep: viewModel.isFullShieldedSweep,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
@@ -1187,7 +1187,8 @@ struct SendConfirmSheet: View {
     let dashDuffs: Int64
     let creditsAmount: UInt64
     let fiatText: String
-    /// Preflighted withdrawal fee — only meaningful for `.platformToCore`.
+    /// The fee the SDK reported for this amount, shown on the sheet — only
+    /// meaningful for `.platformToCore`.
     var withdrawalFeeCredits: UInt64? = nil
     var isFullPlatformWithdrawal: Bool = false
     var isFullShieldedSweep: Bool = false
@@ -1666,8 +1667,6 @@ struct SendConfirmSheet: View {
             case .platformToCore:
                 await coordinator.performPlatformWithdraw(
                     amountCredits: creditsAmount,
-                    fullBalance: isFullPlatformWithdrawal,
-                    feeHeadroomCredits: withdrawalFeeCredits,
                     toCoreAddress: destinationAddress)
             case .shieldedToCore:
                 await coordinator.performWithdraw(

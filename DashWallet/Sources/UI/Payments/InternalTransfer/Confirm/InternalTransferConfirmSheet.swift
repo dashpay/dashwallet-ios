@@ -48,7 +48,6 @@ struct InternalTransferConfirmSheet: View {
         networkFeeCredits: UInt64? = nil,
         totalDuffs: Int64? = nil,
         coreToPlatformLockDuffs: UInt64? = nil,
-        withdrawalFeeCredits: UInt64? = nil,
         isFullPlatformWithdrawal: Bool = false,
         isFullShieldedSweep: Bool = false,
         platformShieldAmountWasMax: Bool = false,
@@ -70,7 +69,6 @@ struct InternalTransferConfirmSheet: View {
             networkFeeCredits: networkFeeCredits,
             totalDuffs: totalDuffs,
             coreToPlatformLockDuffs: coreToPlatformLockDuffs,
-            withdrawalFeeCredits: withdrawalFeeCredits,
             isFullPlatformWithdrawal: isFullPlatformWithdrawal,
             isFullShieldedSweep: isFullShieldedSweep,
             platformShieldAmountWasMax: platformShieldAmountWasMax,
@@ -191,7 +189,6 @@ private func confirmSheetSample(
     route: InternalTransferRoute?,
     dash: Decimal = 0.5,
     feeDuffs: Int64 = 56_000,
-    withdrawalFeeCredits: UInt64? = nil,
     isFullPlatformWithdrawal: Bool = false,
     isFullShieldedSweep: Bool = false,
     identityTopUp: IdentityTopUpTransfer? = nil,
@@ -212,7 +209,6 @@ private func confirmSheetSample(
         totalDuffs: isRoute ? (chargesFeeOnTop ? duffs + feeDuffs : duffs) : nil,
         coreToPlatformLockDuffs: route == .coreToPlatform
             ? UInt64(duffs + feeDuffs) : nil,
-        withdrawalFeeCredits: withdrawalFeeCredits,
         isFullPlatformWithdrawal: isFullPlatformWithdrawal,
         isFullShieldedSweep: isFullShieldedSweep,
         platformShieldAmountWasMax: false,
@@ -249,13 +245,11 @@ private func identityConfirmSheetSample(source: ChainNetwork) -> some View {
     confirmSheetSample(route: .shieldedToCore, isFullShieldedSweep: true)
 }
 
-/// Full-balance withdrawal: the fee is already netted out of the payout, so the
-/// figure the screen freezes into the fee row is the preflight's.
+/// Full-balance withdrawal: the tip says the whole Platform balance leaves.
 @available(iOS 17, *)
 #Preview("Platform → Core · full") {
     confirmSheetSample(
         route: .platformToCore,
-        withdrawalFeeCredits: 1_240_000,
         isFullPlatformWithdrawal: true)
 }
 

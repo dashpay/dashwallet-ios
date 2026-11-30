@@ -44535,6 +44535,7 @@
     },
     "A partial withdrawal is limited to %@. Tap Max to withdraw the full balance." : {
       "comment" : "Platform partial withdrawal cap",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -537926,6 +537927,9 @@
         }
       }
     },
+    "The most you can withdraw is %@." : {
+      "comment" : "Platform to Core withdrawal: amount above the maximum the wallet reported"
+    },
     "The name is registered directly on your identity. Registration is a network transaction paid from your identity balance." : {
       "comment" : "Username marketplace: register sheet body",
       "localizations" : {
@@ -548755,6 +548759,9 @@
           }
         }
       }
+    },
+    "The smallest amount you can withdraw is %@." : {
+      "comment" : "Platform to Core withdrawal: amount below the minimum the wallet reported"
     },
     "The status of your %@ swap could not be confirmed" : {
       "comment" : "Dash DEX",
@@ -566385,6 +566392,9 @@
           }
         }
       }
+    },
+    "This amount cannot be withdrawn right now." : {
+      "comment" : "Platform to Core withdrawal refused without a reason"
     },
     "This amount is below the minimum for this swap. Please enter a larger amount." : {
       "comment" : "Dash DEX / dex_error_amount_too_small",
@@ -697049,6 +697059,7 @@
     },
     "Your %@ balance is too low to cover the withdrawal fee." : {
       "comment" : "Platform withdrawal cannot fund its own fee",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

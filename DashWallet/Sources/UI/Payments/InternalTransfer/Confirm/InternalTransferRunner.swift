@@ -38,9 +38,8 @@ struct InternalTransferRequest: Equatable {
     /// never recomputes the reserve, so the Total the user confirmed is
     /// exactly the lock that is broadcast. `nil` fails the transfer closed.
     let coreToPlatformLockDuffs: UInt64?
-    /// `.platformToCore` only: the preflighted transition fee.
-    let withdrawalFeeCredits: UInt64?
-    /// `.platformToCore` only: run the AUTO all-addresses withdrawal.
+    /// `.platformToCore` only: the amount is the whole withdrawable balance.
+    /// Wording only; every withdrawal runs the same SDK call.
     let isFullPlatformWithdrawal: Bool
     /// Shielded reverse routes only: execute the note-aware Max plan.
     let isFullShieldedSweep: Bool
@@ -454,9 +453,7 @@ final class InternalTransferRunner: ObservableObject {
                 lockValueDuffs: request.coreToPlatformLockDuffs)
         case .platformToCore:
             await coordinator.performPlatformWithdraw(
-                amountCredits: request.creditsAmount,
-                fullBalance: request.isFullPlatformWithdrawal,
-                feeHeadroomCredits: request.withdrawalFeeCredits)
+                amountCredits: request.creditsAmount)
         }
     }
 

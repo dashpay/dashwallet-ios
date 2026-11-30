@@ -453,7 +453,7 @@ final class ShieldedAssetLocksInFlightTests: XCTestCase {
         let runner = InternalTransferRunner.shared
         let request = InternalTransferRequest(
             kind: .route(.coreToShielded), amountDuffsUnsigned: 100_000, creditsAmount: 0,
-            coreToPlatformLockDuffs: nil, withdrawalFeeCredits: nil, isFullPlatformWithdrawal: false,
+            coreToPlatformLockDuffs: nil, isFullPlatformWithdrawal: false,
             isFullShieldedSweep: false, platformShieldAmountWasMax: false)
 
         // Not awaited: a transfer let through would stop at the PIN prompt and

@@ -1,0 +1,207 @@
+import Foundation
+import XCTest
+@testable import dashpay
+
+/// Platform → Core amount screen: the limits, the refusal reason and the
+/// Continue gate all come from the SDK's answer for the amount on screen.
+@MainActor
+final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
+    private let unavailable = "unavailable"
+    private enum Failure: Error { case preflight }
+
+    private func accepted(_ amount: UInt64, fee: UInt64 = 1_240_000) -> PlatformWithdrawalAmountCheck {
+        PlatformWithdrawalAmountCheck(
+            amountCredits: amount, canWithdraw: true, estimatedFeeCredits: fee, reason: nil,
+            minWithdrawableCredits: 190_000, maxWithdrawableCredits: 799_998_760_000)
+    }
+
+    private func refused(
+        _ amount: UInt64,
+        reason: String? = "refused by the wallet",
+        min: UInt64? = nil,
+        max: UInt64? = nil
+    ) -> PlatformWithdrawalAmountCheck {
+        PlatformWithdrawalAmountCheck(
+            amountCredits: amount, canWithdraw: false, estimatedFeeCredits: 0, reason: reason,
+            minWithdrawableCredits: min, maxWithdrawableCredits: max)
+    }
+
+    private func message(_ requested: UInt64, _ state: PlatformWithdrawalAmountCheckState) -> String? {
+        PlatformWithdrawalAmountPolicy.validationMessage(
+            requestedCredits: requested, state: state, unavailableMessage: unavailable)
+    }
+
+    // MARK: Continue gate
+
+    /// 4, 3 and 1 DASH on three addresses: 5 DASH is more than any one address
+    /// holds. The app has no cap of its own, so the SDK's yes is enough.
+    func testAmountAboveTheLargestAddressSubmitsWhenTheSDKAcceptsIt() {
+        let fiveDash: UInt64 = 500_000_000_000
+        XCTAssertTrue(PlatformWithdrawalAmountPolicy.canSubmit(
+            requestedCredits: fiveDash, state: .resolved(accepted(fiveDash))))
+    }
+
+    func testOnlyAPositiveAnswerForTheAmountOnScreenSubmits() {
+        let amount: UInt64 = 100_000_000
+        let policy = PlatformWithdrawalAmountPolicy.self
+        XCTAssertFalse(policy.canSubmit(requestedCredits: amount, state: .idle))
+        XCTAssertFalse(policy.canSubmit(requestedCredits: amount, state: .checking(amountCredits: amount)))
+        XCTAssertFalse(policy.canSubmit(requestedCredits: amount, state: .failed(amountCredits: amount)))
+        XCTAssertFalse(policy.canSubmit(requestedCredits: amount, state: .resolved(refused(amount))))
+        // An answer about an earlier amount says nothing about this one.
+        XCTAssertFalse(policy.canSubmit(requestedCredits: amount, state: .resolved(accepted(amount + 1000))))
+        XCTAssertFalse(policy.canSubmit(requestedCredits: 0, state: .resolved(accepted(0))))
+    }
+
+    func testFeeIsTheSDKsFigureForTheAmountOnScreen() {
+        let amount: UInt64 = 100_000_000
+        let policy = PlatformWithdrawalAmountPolicy.self
+        XCTAssertEqual(
+            policy.feeCredits(requestedCredits: amount, state: .resolved(accepted(amount, fee: 77))), 77)
+        XCTAssertNil(policy.feeCredits(requestedCredits: amount, state: .resolved(accepted(amount + 1000))))
+        XCTAssertNil(policy.feeCredits(requestedCredits: amount, state: .resolved(refused(amount))))
+        XCTAssertNil(policy.feeCredits(requestedCredits: amount, state: .checking(amountCredits: amount)))
+    }
+
+    // MARK: Message under the amount
+
+    func testQuietWhileCheckingAndWhenAccepted() {
+        let amount: UInt64 = 100_000_000
+        XCTAssertNil(message(amount, .idle))
+        XCTAssertNil(message(amount, .checking(amountCredits: amount)))
+        XCTAssertNil(message(amount, .resolved(accepted(amount))))
+    }
+
+    func testAmountAboveTheSDKMaximumNamesThatMaximumRoundedDown() throws {
+        let maximum: UInt64 = 799_998_760_999
+        let requested: UInt64 = 800_000_000_000
+        let text = try XCTUnwrap(message(requested, .resolved(refused(requested, min: 190_000, max: maximum))))
+        let shown = UInt64(799_998_760).formattedDashAmountWithoutCurrencySymbol
+        XCTAssertTrue(text.contains(shown), text)
+        XCTAssertFalse(text.contains("refused by the wallet"))
+    }
+
+    func testAmountBelowTheSDKMinimumNamesThatMinimumRoundedUp() throws {
+        let minimum: UInt64 = 190_001
+        let requested: UInt64 = 100_000
+        let text = try XCTUnwrap(message(requested, .resolved(refused(requested, min: minimum, max: 5_000_000))))
+        XCTAssertTrue(text.contains(UInt64(191).formattedDashAmountWithoutCurrencySymbol), text)
+    }
+
+    /// The SDK reports no range when it could not tell (the balances could
+    /// not be read, or no withdrawal can be funded): its reason is shown.
+    func testRefusalWithoutLimitsShowsTheSDKReason() {
+        let amount: UInt64 = 100_000_000
+        XCTAssertEqual(
+            message(amount, .resolved(refused(amount, reason: "Cannot reserve the withdrawal fee"))),
+            "Cannot reserve the withdrawal fee")
+    }
+
+    /// Inside the range and still refused: the limits do not explain it.
+    func testRefusalInsideTheRangeShowsTheSDKReason() {
+        let amount: UInt64 = 100_000_000
+        XCTAssertEqual(
+            message(amount, .resolved(refused(amount, reason: "each must give more", min: 190_000, max: 500_000_000))),
+            "each must give more")
+    }
+
+    func testRefusalWithoutAReasonStillSaysSomething() throws {
+        let amount: UInt64 = 100_000_000
+        let text = try XCTUnwrap(message(amount, .resolved(refused(amount, reason: nil))))
+        XCTAssertFalse(text.isEmpty)
+    }
+
+    func testFailedCheckIsNamedAndAStaleAnswerIsNot() {
+        let amount: UInt64 = 100_000_000
+        XCTAssertEqual(message(amount, .failed(amountCredits: amount)), unavailable)
+        XCTAssertNil(message(amount, .failed(amountCredits: amount + 1000)))
+        XCTAssertNil(message(amount, .resolved(refused(amount + 1000))))
+    }
+
+    func testDuffRounding() {
+        XCTAssertEqual(PlatformWithdrawalAmountPolicy.maximumDuffs(1_999), 1)
+        XCTAssertEqual(PlatformWithdrawalAmountPolicy.minimumDuffs(1_000), 1)
+        XCTAssertEqual(PlatformWithdrawalAmountPolicy.minimumDuffs(1_001), 2)
+    }
+
+    // MARK: Checker
+
+    private final class Recorder {
+        var asked: [UInt64] = []
+        var states: [PlatformWithdrawalAmountCheckState] = []
+        var onSettled: (() -> Void)?
+        var fail = false
+    }
+
+    private func makeChecker(_ recorder: Recorder) -> PlatformWithdrawalAmountChecker {
+        PlatformWithdrawalAmountChecker(
+            debounce: .milliseconds(20),
+            preflight: { [self] amount in
+                recorder.asked.append(amount)
+                if recorder.fail { throw Failure.preflight }
+                return self.accepted(amount)
+            },
+            onChange: { state in
+                recorder.states.append(state)
+                switch state {
+                case .resolved, .failed: recorder.onSettled?()
+                case .idle, .checking: break
+                }
+            })
+    }
+
+    private func settle(_ recorder: Recorder, _ action: () -> Void) async {
+        let settled = expectation(description: "settled")
+        recorder.onSettled = { settled.fulfill() }
+        action()
+        await fulfillment(of: [settled], timeout: 5)
+        recorder.onSettled = nil
+    }
+
+    func testOnlyTheLastTypedAmountIsAsked() async {
+        let recorder = Recorder()
+        let checker = makeChecker(recorder)
+        await settle(recorder) {
+            checker.update(.init(amountCredits: 1_000, balanceCredits: 9_000))
+            checker.update(.init(amountCredits: 2_000, balanceCredits: 9_000))
+        }
+        XCTAssertEqual(recorder.asked, [2_000])
+        XCTAssertEqual(recorder.states, [
+            .checking(amountCredits: 1_000),
+            .checking(amountCredits: 2_000),
+            .resolved(accepted(2_000)),
+        ])
+    }
+
+    func testUnchangedRequestIsNotAskedAgainButAChangedBalanceIs() async {
+        let recorder = Recorder()
+        let checker = makeChecker(recorder)
+        await settle(recorder) { checker.update(.init(amountCredits: 1_000, balanceCredits: 9_000)) }
+        checker.update(.init(amountCredits: 1_000, balanceCredits: 9_000))
+        XCTAssertEqual(recorder.states.count, 2)
+        await settle(recorder) { checker.update(.init(amountCredits: 1_000, balanceCredits: 8_000)) }
+        XCTAssertEqual(recorder.asked, [1_000, 1_000])
+    }
+
+    func testNothingToCheckGoesIdleAndDropsTheRunningCheck() async throws {
+        let recorder = Recorder()
+        let checker = makeChecker(recorder)
+        checker.update(.init(amountCredits: 1_000, balanceCredits: 9_000))
+        checker.update(nil)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(recorder.asked, [])
+        XCTAssertEqual(recorder.states, [.checking(amountCredits: 1_000), .idle])
+    }
+
+    func testThrownPreflightFailsAndRetryAsksAgain() async {
+        let recorder = Recorder()
+        recorder.fail = true
+        let checker = makeChecker(recorder)
+        await settle(recorder) { checker.update(.init(amountCredits: 1_000, balanceCredits: 9_000)) }
+        XCTAssertEqual(recorder.states.last, .failed(amountCredits: 1_000))
+        recorder.fail = false
+        await settle(recorder) { checker.retry() }
+        XCTAssertEqual(recorder.asked, [1_000, 1_000])
+        XCTAssertEqual(recorder.states.last, .resolved(accepted(1_000)))
+    }
+}
