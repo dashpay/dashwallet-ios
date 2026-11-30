@@ -223,9 +223,29 @@ final class InvitationValidationPolicyTests: XCTestCase {
     }
 
     func testStillConfirmingKeepsTheInvitation() {
-        let failure = InvitationClaimFailure.classify(wrapped(PlatformWalletError.walletOperation(
-            "invitation islock proof was rejected … the funding transaction is not yet chain-locked")))
-        XCTAssertEqual(failure, .stillConfirming)
+        // The SDK's typed retry-later error decides, whatever its message:
+        // a missing ChainLock and a funding transaction the node has not
+        // seen yet both arrive as it.
+        let messages = [
+            "invitation islock proof was rejected … the funding transaction is not yet chain-locked",
+            "invitation funding transaction not found … retry shortly",
+            ""
+        ]
+        for message in messages {
+            let typed = PlatformWalletError.assetLockNotChainLocked(message)
+            XCTAssertEqual(InvitationClaimFailure.classify(wrapped(typed)), .stillConfirming, message)
+            XCTAssertEqual(InvitationClaimFailure.classify(typed), .stillConfirming, message)
+            // Not a repeated claim: the coordinator does not go looking for
+            // an identity.
+            XCTAssertNil(InvitationClaimFailure.earlierClaim(typed), message)
+        }
+    }
+
+    func testChainLockWordingWithoutTheTypedErrorSaysNothing() {
+        // Only the typed error is read: the same words on another error are
+        // one attempt's diagnostic and keep the generic wording.
+        XCTAssertNil(InvitationClaimFailure.classify(wrapped(PlatformWalletError.walletOperation(
+            "the funding transaction is not yet chain-locked"))))
     }
 
     // MARK: - The wallet's state is read again after the status query

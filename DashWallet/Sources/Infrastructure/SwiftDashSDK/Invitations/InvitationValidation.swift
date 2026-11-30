@@ -254,8 +254,11 @@ enum InvitationClaimFailure: Equatable {
     ///   identity keys as well as for the link, so they say nothing certain
     ///   about the invitation.
     case refused
-    /// The InstantSend proof went stale before the funding block was
-    /// chain-locked; the same invitation claims fine a few minutes later.
+    /// The SDK's typed "retry later" (`assetLockNotChainLocked`): the claim
+    /// needs a ChainLock proof — the link has no InstantSend lock, or
+    /// Platform refused it as stale — and the funding block is not
+    /// chain-locked yet, or the queried node has not seen the funding
+    /// transaction. The same invitation claims fine a few minutes later.
     case stillConfirming
 
     /// nil for a failure that says nothing about the invitation (network,
@@ -267,6 +270,8 @@ enum InvitationClaimFailure: Equatable {
              PlatformWalletError.invalidParameter,
              PlatformWalletError.invalidNetwork:
             return .refused
+        case PlatformWalletError.assetLockNotChainLocked:
+            return .stillConfirming
         default:
             break
         }
@@ -278,16 +283,12 @@ enum InvitationClaimFailure: Equatable {
         // An error without a typed case or a consensus code: only its text
         // names the cause.
         // TODO(platform-error-codes): a spent report that reaches Swift with
-        // neither is matched by the consensus error's own wording, and the
-        // SDK's "not yet chain-locked" refusal has no result code of its own.
+        // neither is matched by the consensus error's own wording.
         let text = String(describing: underlying).lowercased()
         // An unconfirmed result's text is one attempt's diagnostic: it does
         // not report the invitation spent.
         if PlatformRefusal.textMayNameRefusal(underlying), text.contains("already completely used") {
             return .refused
-        }
-        if text.contains("not yet chain-locked") {
-            return .stillConfirming
         }
         return nil
     }
