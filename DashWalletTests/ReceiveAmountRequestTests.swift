@@ -17,6 +17,7 @@
 //  limitations under the License.
 //
 
+import Combine
 import SwiftDashSDK
 import XCTest
 @testable import dashpay
@@ -293,6 +294,34 @@ final class ReceiveAmountRequestTests: XCTestCase {
         }
     }
 
+    /// Whether the landing was on screen each time the toast was raised. The
+    /// toast clears its own flag, so the raise is recorded, not sampled.
+    private final class ToastLog {
+        var landingOnScreen: [Bool] = []
+        var subscription: AnyCancellable?
+    }
+
+    private func recordToasts(
+        _ landing: PaymentsLandingHostingController,
+        _ model: PaymentsLandingViewModel
+    ) -> ToastLog {
+        let log = ToastLog()
+        log.subscription = model.$showsDestinationChangedToast
+            .filter { $0 }
+            .sink { [weak log, weak landing] _ in log?.landingOnScreen.append(landing?.isSurfaceOnScreen == true) }
+        return log
+    }
+
+    private func assertOneToast(
+        _ log: ToastLog,
+        _ message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        try await waitUntil("toast, \(message)", file: file, line: line) { !log.landingOnScreen.isEmpty }
+        XCTAssertEqual(log.landingOnScreen, [true], message, file: file, line: line)
+    }
+
     func testAReceiptClosesTheRequestSheetAndTheAmountStepOnEveryNewOption() async throws {
         for option in [ReceiveOption.shielded, .platform, .identity] {
             let (landing, navigation, model, window) = try landing(on: option)
@@ -324,17 +353,84 @@ final class ReceiveAmountRequestTests: XCTestCase {
 
         let onStep = try landing(on: .shielded)
         try await pushAmountStep(onStep.0, onStep.1)
+        let onStepToasts = recordToasts(onStep.0, onStep.2)
         onStep.2.network = .platform
         try await waitUntilBackOnLanding(onStep.0, onStep.1, "changed on the amount step")
-        XCTAssertTrue(onStep.2.showsDestinationChangedToast)
+        try await assertOneToast(onStepToasts, "changed on the amount step")
         onStep.3.isHidden = true
 
         let onSheet = try landing(on: .shielded)
         try await openRequest(onSheet.0, onSheet.1)
+        let onSheetToasts = recordToasts(onSheet.0, onSheet.2)
         onSheet.2.network = .platform
         try await waitUntilBackOnLanding(onSheet.0, onSheet.1, "changed under the request sheet")
-        XCTAssertTrue(onSheet.2.showsDestinationChangedToast)
+        try await assertOneToast(onSheetToasts, "changed under the request sheet")
         onSheet.3.isHidden = true
+    }
+
+    /// Continue tapped before the change is delivered drops the amount itself.
+    func testAnAmountSubmittedAfterTheDestinationChangedShowsTheToastOnTheLanding() async throws {
+        let (landing, navigation, model, window) = try landing(on: .shielded)
+        try await pushAmountStep(landing, navigation)
+        let step = try XCTUnwrap(navigation.topViewController as? SpecifyAmountViewController)
+        let toasts = recordToasts(landing, model)
+        model.network = .platform
+        landing.specifyAmountViewController(step, didInput: 100_000_000)
+        try await waitUntilBackOnLanding(landing, navigation, "changed before Continue")
+        try await assertOneToast(toasts, "changed before Continue")
+        window.isHidden = true
+    }
+
+    /// The currency list opened from the amount step closes with the step.
+    func testTheCurrencyListClosesWithTheAmountStep() async throws {
+        for trigger in ["receipt", "destination"] {
+            let (landing, navigation, model, window) = try landing(on: .shielded)
+            try await pushAmountStep(landing, navigation)
+            let step = try XCTUnwrap(navigation.topViewController)
+            let list = LocalCurrencyModalController(currencyCode: "USD", changesAppCurrency: false, onSelect: { _ in })
+            step.present(list, animated: true)
+            try await waitUntil("currency list, \(trigger)") {
+                navigation.presentedViewController === list && !list.isBeingPresented && list.transitionCoordinator == nil
+            }
+            let toasts = recordToasts(landing, model)
+
+            if trigger == "receipt" {
+                model.acceptReceipt(receipt(on: .shielded))
+            } else {
+                model.network = .platform
+            }
+            try await waitUntilBackOnLanding(landing, navigation, "currency list open, \(trigger)")
+            if trigger == "receipt" {
+                XCTAssertEqual(toasts.landingOnScreen, [], "a receipt is not a dropped amount")
+            } else {
+                try await assertOneToast(toasts, "currency list open")
+            }
+            window.isHidden = true
+        }
+    }
+
+    /// The notice is about Receive: it does not appear over another tab.
+    func testTheToastDoesNotAppearOverAnotherTab() async throws {
+        let (landing, navigation, model, window) = try landing(on: .shielded)
+        try await pushAmountStep(landing, navigation)
+        let toasts = recordToasts(landing, model)
+        model.network = .platform
+        landing.select(tab: .send)
+        try await waitUntilBackOnLanding(landing, navigation, "sent to another tab")
+        try await waitUntil("landing on screen") { landing.isSurfaceOnScreen }
+        XCTAssertEqual(toasts.landingOnScreen, [])
+        window.isHidden = true
+    }
+
+    /// A toast still up when the landing goes off screen is not left for the
+    /// next visit.
+    func testTheToastDoesNotOutliveTheVisit() async throws {
+        let (landing, navigation, model, window) = try landing(on: .shielded)
+        try await waitUntil("landing on screen") { landing.isSurfaceOnScreen }
+        model.showsDestinationChangedToast = true
+        try await pushAmountStep(landing, navigation)
+        XCTAssertFalse(model.showsDestinationChangedToast)
+        window.isHidden = true
     }
 
     /// Share presented over the request closes with it: a receipt or a changed
@@ -365,13 +461,13 @@ final class ReceiveAmountRequestTests: XCTestCase {
     func testADestinationChangedDuringTheOpeningAnimationStillReturnsToTheLanding() async throws {
         let duringPush = try landing(on: .shielded)
         // A push sent before the landing has appeared is not animated.
-        try await waitUntil("landing on screen") { duringPush.0.view.window != nil }
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await waitUntil("landing on screen") { duringPush.0.isSurfaceOnScreen }
         duringPush.0.pushSpecifyAmount()
         XCTAssertNotNil(duringPush.1.transitionCoordinator, "the change has to land mid-push")
+        let duringPushToasts = recordToasts(duringPush.0, duringPush.2)
         duringPush.2.network = .platform
         try await waitUntilBackOnLanding(duringPush.0, duringPush.1, "changed during the push")
-        XCTAssertTrue(duringPush.2.showsDestinationChangedToast)
+        try await assertOneToast(duringPushToasts, "changed during the push")
         duringPush.3.isHidden = true
 
         let duringPresent = try landing(on: .shielded)
@@ -380,9 +476,10 @@ final class ReceiveAmountRequestTests: XCTestCase {
         duringPresent.0.specifyAmountViewController(step, didInput: 100_000_000)
         let sheet = try XCTUnwrap(duringPresent.1.presentedViewController as? RequestAmountHostingController)
         XCTAssertTrue(sheet.isBeingPresented)
+        let duringPresentToasts = recordToasts(duringPresent.0, duringPresent.2)
         duringPresent.2.network = .platform
         try await waitUntilBackOnLanding(duringPresent.0, duringPresent.1, "changed during the presentation")
-        XCTAssertTrue(duringPresent.2.showsDestinationChangedToast)
+        try await assertOneToast(duringPresentToasts, "changed during the presentation")
         duringPresent.3.isHidden = true
     }
 
