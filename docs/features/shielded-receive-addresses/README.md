@@ -17,6 +17,8 @@ it gains two exports in dashpay/platform#5888.
   screen, back from the background, the Share sheet closed, switching back to Shielded, back from
   a pushed step, and on «Receive another». The SDK draws a random 88-bit diversifier index and
   never returns the default one; nothing is stored.
+  Back from the Specify amount step, the new address comes once the return is complete, so the
+  step and its request keep the address the amount was typed for.
   [ADR-0047](../../adr/0047-draw-the-random-diversifier-index-inside-the-sdk.md).
 - **The address holds while Receive keeps focus.** Sync, balance and pool updates never replace
   it, and Copy, Share and the QR code always carry the address on screen.

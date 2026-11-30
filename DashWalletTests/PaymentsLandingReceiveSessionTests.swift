@@ -80,7 +80,7 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
 
     private func makeViewModel(
         activeTab: PaymentsLandingTab = .receive,
-        network: ChainNetwork = .shielded,
+        network: ReceiveOption = .shielded,
         source: ControlledShieldedAddressSource,
         walletId: Data? = PaymentsLandingReceiveSessionTests.walletId,
         receiptSources: ReceiptWatchingSources = .live,
