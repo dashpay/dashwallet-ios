@@ -701,14 +701,14 @@ final class ConnectionsViewModel: ObservableObject {
             approveError = text
             return
         }
+        // Like any newer code, it supersedes a request still resolving,
+        // whose sheet or error would take the refusal's place.
+        requestGeneration &+= 1
+        isResolvingRequest = false
         if pendingReturn != nil {
             returnStepNote = text
             return
         }
-        // Like any newer code, it supersedes a request still resolving,
-        // whose sheet could not show over the alert.
-        requestGeneration &+= 1
-        isResolvingRequest = false
         let note = ConnectionsScreenMessage(kind: .error, text: text)
         if shownConnection != nil {
             connectionSheetMessage = note

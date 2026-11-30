@@ -2465,6 +2465,32 @@ extension ConnectionsViewModelPurchaseTests {
         XCTAssertNil(viewModel.message)
     }
 
+    /// A newer link still resolving neither replaces the return step nor
+    /// says it did not read over it, once a legacy code was refused there.
+    func testALegacyCodeOverTheReturnStepSupersedesALinkStillResolving() async throws {
+        for failure in [nil, DashConnectPlatformError.noIdentity] as [DashConnectPlatformError?] {
+            var request = MockDashConnectDataSource.sampleLoginRequest
+            request.appConnect = try DashConnectUri.parseConnectRequest(Self.callbackUri)
+            let spy = LoginApprovalSpy(shown: [Self.consent(identityId: "identity-a")], loginRequest: request)
+            let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, openURL: { _ in })
+            viewModel.onURIReceived("login")
+            await waitUntil { viewModel.pendingRequest != nil }
+            viewModel.denyPendingRequest(asksToReturn: true)
+            let asked = try XCTUnwrap(viewModel.pendingReturn)
+
+            spy.parseFailure = failure
+            viewModel.onURIReceived("login")
+            viewModel.onURIReceived("dash-key:abc?n=t&v=2")
+            await waitUntil { spy.parseCount == 2 }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+
+            XCTAssertEqual(viewModel.pendingReturn, asked)
+            XCTAssertEqual(viewModel.returnStepNote, Self.refusal)
+            XCTAssertNil(viewModel.pendingRequest)
+            XCTAssertNil(viewModel.message)
+        }
+    }
+
     func testALegacyCodeOverAConnectionSheetIsRefusedOnItAlsoDuringADisconnect() async throws {
         let spy = ConnectionStatusSpy(rows: [Self.connection])
         spy.disconnectSucceeds = true
