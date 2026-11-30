@@ -543,8 +543,8 @@ extension MainTabbarController {
         homeController?.performPay(to: url)
     }
 
-    /// Opens the Connections screen for a `dash-key:`, `dash-st:` or
-    /// `dashpay://connect` link.
+    /// Opens the Connections screen for a `dashpay://connect` link, or for a
+    /// `dash-key:` or `dash-st:` one, which it refuses.
     @objc
     public func openDashConnect(_ uri: String) {
         openDashConnect(uri, scanned: false)

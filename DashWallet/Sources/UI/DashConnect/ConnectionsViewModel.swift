@@ -220,15 +220,10 @@ final class ConnectionsViewModel: ObservableObject {
     /// cannot pay to register the keys or to publish the response; the
     /// sheet offers a top-up.
     @Published private(set) var approveNeedsTopUp = false
-    @Published var pendingTokenPurchase: DashConnectTokenPurchaseRequest?
     @Published var isApproving = false
-    @Published var isApprovingPurchase = false
-    @Published var isProcessingStateTransition = false
     /// A disconnect in progress, from the tap until it has ended and the
     /// local history shows its result, whether or not it signs an identity
-    /// update. Its own flag, not
-    /// `isProcessingStateTransition`: a `dash-st:` task clears that one when
-    /// it finishes, which would lift the guard while a disconnect is still out.
+    /// update.
     @Published private(set) var isDisconnecting = false
     @Published var message: ConnectionsScreenMessage?
     /// Failure of the last approve attempt, rendered **inside** the approve sheet.
@@ -246,9 +241,6 @@ final class ConnectionsViewModel: ObservableObject {
     }
 
     private var approveErrorSubject = ApproveErrorSubject.request
-    /// Failure of the last token-purchase approve attempt, rendered inside
-    /// the purchase sheet for the same reason as `approveError`.
-    @Published var purchaseApproveError: String?
 
     private let dataSource: any DashConnectDataSource
     private let usernameState: @MainActor () -> UsernameState
@@ -269,7 +261,7 @@ final class ConnectionsViewModel: ObservableObject {
     /// Serializes inbound requests.
     ///
     /// A QR scan arrives one at a time, but a deep link does not: any installed
-    /// app can open `dash-key:` / `dash-st:` whenever it likes, and each one used
+    /// app can open `dashpay://connect` whenever it likes, and each one used
     /// to start its own untracked task. `pendingLoginRequest` was published
     /// BEFORE the Platform metadata lookup that builds the sheet's contents, so
     /// a second request landing inside that await replaced it while the first
@@ -383,7 +375,7 @@ final class ConnectionsViewModel: ObservableObject {
     /// With `asksToDisconnect`, the sheet asks about a disconnect as it
     /// opens: a row's Disconnect goes through the same question.
     func showConnection(_ item: ConnectionSheetItem, asksToDisconnect: Bool = false) {
-        guard !isResolvingRequest, pendingRequest == nil, pendingReturn == nil, pendingTokenPurchase == nil else { return }
+        guard !isResolvingRequest, pendingRequest == nil, pendingReturn == nil else { return }
         isConnectionSheetOnScreen = true
         sheetDismissalNumber &+= 1
         shownConnection = item
@@ -424,8 +416,7 @@ final class ConnectionsViewModel: ObservableObject {
     /// Something signs, or an approval is on screen. A request still
     /// resolving is not counted here: a newer scan supersedes it.
     private var isBusySigning: Bool {
-        isDisconnecting || isProcessingStateTransition || isApproving || isApprovingPurchase
-            || pendingRequest != nil || pendingReturn != nil || pendingTokenPurchase != nil
+        isDisconnecting || isApproving || pendingRequest != nil || pendingReturn != nil
     }
 
     /// Whether a scan may start now; otherwise the page says why.
@@ -522,8 +513,7 @@ final class ConnectionsViewModel: ObservableObject {
         sheetDismissalNumber &+= 1
         // A request on its way owns the screen: the page cannot show an
         // alert and its sheet at once.
-        if let waiting = messageAfterSheet, !isResolvingRequest, pendingRequest == nil, pendingReturn == nil,
-           pendingTokenPurchase == nil {
+        if let waiting = messageAfterSheet, !isResolvingRequest, pendingRequest == nil, pendingReturn == nil {
             message = waiting
         }
         messageAfterSheet = nil
@@ -607,26 +597,23 @@ final class ConnectionsViewModel: ObservableObject {
 
     private func receive(_ content: String, byLink: Bool) {
         guard !featureUnavailable else { return }
+        // Before the username and the busy checks: an older code gets the
+        // same answer whatever the wallet is doing.
+        guard !DashConnectUri.isLegacyUri(content.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            refuseLegacyCode()
+            return
+        }
         // Read before the request: the page shows whether to create a
-        // username, and a request needs one unless it is a state transition.
+        // username, and a request needs one.
         refreshUsername()
-        // Without a username only a `dash-st:` request goes on. A key
-        // registration runs: it completes a two-QR login this wallet
-        // approved already, and fails without that approved row
-        // (`pendingApprovedConnectionForKeyRegistration`). A token purchase
-        // is refused once parsed, before the network is read for it
-        // (`handleStateTransition`). Any other request is not approved
-        // (`answerWithoutUsername`).
-        if needsUsername || usernameUnknown,
-           !DashConnectUri.isStUri(content.trimmingCharacters(in: .whitespacesAndNewlines)) {
+        if needsUsername || usernameUnknown {
             answerWithoutUsername()
             return
         }
 
         // A request the user is already looking at owns the screen until they
-        // answer it. Both sheets count: `pendingRequest` presents the connection
-        // approval (and stays set while an approval is in flight), and
-        // `pendingTokenPurchase` presents a purchase waiting to be authorized.
+        // answer it: `pendingRequest` presents the connection approval, and
+        // stays set while an approval is in flight.
         // Refusing the newcomer beats replacing a request mid-read — and beats
         // what replacing used to cost, since resolving the newcomer starts by
         // clearing the sheet, so an unparseable link could dismiss a legitimate
@@ -634,22 +621,13 @@ final class ConnectionsViewModel: ObservableObject {
         //
         // The refusal has to appear where the user is looking: the sheet
         // covers the screen, and a screen-level `.alert` cannot show over it.
-        guard pendingRequest == nil, pendingTokenPurchase == nil else {
-            let refusal = String(localized: "Another DashConnect request arrived. Finish this one first, then try again.",
-                                            comment: "DashConnect: a second request arrived while one was on screen")
-            // Onto the sheet that is actually up: the purchase sheet reads
-            // `purchaseApproveError` alone, so a refusal parked in
-            // `approveError` while a purchase is on screen is invisible — the
-            // request would look silently dropped.
-            if pendingTokenPurchase != nil {
-                purchaseApproveError = refusal
-            } else {
-                approveError = refusal
-            }
+        guard pendingRequest == nil else {
+            approveError = String(localized: "Another DashConnect request arrived. Finish this one first, then try again.",
+                                  comment: "DashConnect: a second request arrived while one was on screen")
             return
         }
 
-        guard !isProcessingStateTransition, !isDisconnecting else {
+        guard !isDisconnecting else {
             let refusal = ConnectionsScreenMessage(
                 kind: .error,
                 text: String(localized: "Finish the current DashConnect request first, then try again.",
@@ -675,63 +653,29 @@ final class ConnectionsViewModel: ObservableObject {
                 // Nothing to clear: the guard above refuses a request while one
                 // is on screen, and bumping the generation stops any request
                 // still resolving from publishing one.
-                let parsed = try await dataSource.parseQR(content)
+                let request = try await dataSource.parseQR(content)
                 guard generation == requestGeneration else { return }
                 // A request that reads ends the return step of the one
                 // before: its return is not opened. One that does not read
                 // leaves that choice on screen.
                 pendingReturn = nil
-                switch parsed {
-                case let .login(request):
-                    // Resolve first, publish second, and publish the pair
-                    // together. Between these two lines a newer request may
-                    // have arrived; if it has, this one is stale and must
-                    // publish nothing — the sheet and the key it authorizes
-                    // have to describe the same request.
-                    let connectionRequest = await dataSource.makeConnectionRequest(from: request)
-                    guard generation == requestGeneration else { return }
-                    // The approval cannot show over a connection's sheet, up
-                    // now: it closes first.
-                    await closeConnectionSheet()
-                    guard generation == requestGeneration else { return }
-                    pendingLoginRequest = request
-                    pendingRequestArrivedByLink = byLink
-                    // What an earlier approval left unsaid is about another request.
-                    messageAfterApproveSheet = nil
-                    pendingFailureStatus = nil
-                    pendingRequest = connectionRequest
-                case let .stateTransition(request):
-                    guard generation == requestGeneration else { return }
-                    await closeConnectionSheet()
-                    guard generation == requestGeneration else { return }
-                    isProcessingStateTransition = true
-                    defer { isProcessingStateTransition = false }
-
-                    let action: DashConnectStAction
-                    do {
-                        action = try await dataSource.handleStateTransition(
-                            request, refusesTokenPurchase: needsUsername || usernameUnknown)
-                    } catch let error as DashConnectPlatformError
-                        where error == .tokenPurchaseNeedsUsername || (needsUsername && error == .noIdentity) {
-                        // Said on every page, the create-username one too:
-                        // the request goes no further. A wallet without a
-                        // username usually has no identity either, which
-                        // stops the request before its kind is read, so that
-                        // one is told to create a username for apps at all.
-                        message = ConnectionsScreenMessage(
-                            kind: .error,
-                            text: usernameUnknown
-                                ? Self.usernameUnreadText
-                                : error == .tokenPurchaseNeedsUsername
-                                ? DashConnectPlatformError.tokenPurchaseNeedsUsername.localizedDescription
-                                : Self.usernameNeededText)
-                        return
-                    }
-                    switch action {
-                    case let .tokenPurchaseApprovalRequired(purchase):
-                        pendingTokenPurchase = purchase
-                    }
-                }
+                // Resolve first, publish second, and publish the pair
+                // together. Between these two lines a newer request may
+                // have arrived; if it has, this one is stale and must
+                // publish nothing — the sheet and the key it authorizes
+                // have to describe the same request.
+                let connectionRequest = await dataSource.makeConnectionRequest(from: request)
+                guard generation == requestGeneration else { return }
+                // The approval cannot show over a connection's sheet, up
+                // now: it closes first.
+                await closeConnectionSheet()
+                guard generation == requestGeneration else { return }
+                pendingLoginRequest = request
+                pendingRequestArrivedByLink = byLink
+                // What an earlier approval left unsaid is about another request.
+                messageAfterApproveSheet = nil
+                pendingFailureStatus = nil
+                pendingRequest = connectionRequest
             } catch {
                 guard generation == requestGeneration else { return }
                 let failure = ConnectionsScreenMessage(
@@ -746,6 +690,32 @@ final class ConnectionsViewModel: ObservableObject {
                     message = failure
                 }
             }
+        }
+    }
+
+    /// Says why a `dash-key:` or `dash-st:` code is not taken, where the user
+    /// is looking: the page's alert cannot show over a sheet.
+    private func refuseLegacyCode() {
+        let text = AppConnect.legacyCodeRefusal.localizedDescription
+        if pendingRequest != nil {
+            approveError = text
+            return
+        }
+        if pendingReturn != nil {
+            returnStepNote = text
+            return
+        }
+        // Like any newer code, it supersedes a request still resolving,
+        // whose sheet could not show over the alert.
+        requestGeneration &+= 1
+        isResolvingRequest = false
+        let note = ConnectionsScreenMessage(kind: .error, text: text)
+        if shownConnection != nil {
+            connectionSheetMessage = note
+        } else if isConnectionSheetOnScreen {
+            holdForAfterSheet(note)
+        } else {
+            message = note
         }
     }
 
@@ -786,7 +756,7 @@ final class ConnectionsViewModel: ObservableObject {
             comment: "DashConnect: a request arrived before the wallet read the identity's usernames")
     }
 
-    /// A `dash-key:` / `dash-st:` link opened by an app running on this phone.
+    /// A DashConnect link opened by an app running on this phone.
     /// It carries exactly what the QR code encodes, so it takes the same path,
     /// except that only a link's callback is opened.
     func onURIReceived(_ uri: String) {
@@ -1286,52 +1256,6 @@ final class ConnectionsViewModel: ObservableObject {
         pendingReturn = nil
     }
 
-    func approvePendingTokenPurchase() {
-        guard let purchase = pendingTokenPurchase, !isApprovingPurchase else { return }
-
-        isApprovingPurchase = true
-        purchaseApproveError = nil
-
-        Task {
-            defer { isApprovingPurchase = false }
-
-            do {
-                try await dataSource.approveTokenPurchase(purchase)
-                self.pendingTokenPurchase = nil
-                self.purchaseApproveError = nil
-                message = ConnectionsScreenMessage(
-                    kind: .success,
-                    text: String(localized: "Token purchase completed.", comment: "DashConnect")
-                )
-            } catch DashConnectTokenPurchaseFailure.outcomeUnknown(let underlying) {
-                // The transition was signed and submitted, and only the wait
-                // for its outcome failed — Platform may well have accepted it.
-                // Approving again would build a second purchase on the next
-                // nonce and could buy the tokens twice, so the sheet closes
-                // rather than offering a retry, and the user is told what to
-                // check before starting over.
-                self.pendingTokenPurchase = nil
-                self.purchaseApproveError = nil
-                message = ConnectionsScreenMessage(
-                    kind: .error,
-                    text: String(localized: "The purchase was submitted but its result is unknown: \(underlying.localizedDescription). Check this identity's tokens and credit balance before buying again — approving a second time would pay twice.", comment: "DashConnect token purchase")
-                )
-            } catch {
-                // Refused before anything was signed or sent (a cancelled
-                // authentication, a wrong identity, "the identity has no
-                // CRITICAL key"): nothing was charged, so keep the sheet up
-                // and let the user retry without rescanning the QR.
-                self.purchaseApproveError = String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
-            }
-        }
-    }
-
-    func denyPendingTokenPurchase() {
-        guard !isApprovingPurchase else { return }
-        pendingTokenPurchase = nil
-        purchaseApproveError = nil
-    }
-
     /// The shown sheet's row, while its status still offers a disconnect
     /// (`StateActions`): a row that turned Refused or Disconnected while the
     /// sheet asked no longer does.
@@ -1355,8 +1279,7 @@ final class ConnectionsViewModel: ObservableObject {
         // Disconnecting an App Connect connection signs an identity update,
         // which takes seconds. It must not overlap anything else that signs
         // one or touches the same records: a second tap, an approval on
-        // screen or in flight, a request still resolving, a `dash-st:` in
-        // progress.
+        // screen or in flight, a request still resolving.
         guard !isBusyWithAnotherRequest else {
             // The user confirmed it; say why nothing ran.
             show(Self.anotherRequestMessage, from: connection)
@@ -1441,8 +1364,7 @@ final class ConnectionsViewModel: ObservableObject {
     /// connection whose update landed or was turned off elsewhere shows as it
     /// is. Skipped while anything else is running.
     func refreshConnections() async {
-        guard !featureUnavailable, !isDisconnecting, !isApproving, !isApprovingPurchase,
-              !isProcessingStateTransition else { return }
+        guard !featureUnavailable, !isDisconnecting, !isApproving else { return }
         await dataSource.refreshConnections()
     }
 

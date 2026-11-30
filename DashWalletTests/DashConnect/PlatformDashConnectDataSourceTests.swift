@@ -162,17 +162,22 @@ final class PlatformDashConnectDataSourceTests: XCTestCase {
         XCTAssertNil(details)
     }
 
-    func testAVersion1LoginQRIsRefusedWhenScanned() async {
-        let dataSource = PlatformDashConnectDataSource(
-            supportedNetwork: .testnet,
-            store: TestDashConnectStore(initialConnections: []),
-            activeWalletIdHex: { "wallet" }
-        )
-        do {
-            _ = try await dataSource.parseQR(MockDashConnectDataSource.sampleLoginQRCode)
-            XCTFail("a v1 login QR was taken")
-        } catch {
-            XCTAssertEqual(error as? AppConnect.Refusal, AppConnect.v1Refusal)
+    /// On every network, before the body, the version or the network is read.
+    func testEveryLegacyUriIsRefusedOnEveryNetwork() async {
+        for network in [DashConnectNetwork.mainnet, .testnet, .devnet] {
+            let dataSource = PlatformDashConnectDataSource(
+                supportedNetwork: network,
+                store: TestDashConnectStore(initialConnections: []),
+                activeWalletIdHex: { "wallet" }
+            )
+            for uri in DashConnectUriTests.legacyUris {
+                do {
+                    _ = try await dataSource.parseQR(" \(uri)\n")
+                    XCTFail("\(uri) was taken on \(network)")
+                } catch {
+                    XCTAssertEqual(error as? AppConnect.Refusal, AppConnect.legacyCodeRefusal, "\(uri) on \(network)")
+                }
+            }
         }
     }
 
@@ -211,7 +216,7 @@ final class PlatformDashConnectDataSourceTests: XCTestCase {
 
         let qr = try await dataSource.parseQR(uri)
 
-        guard case let .login(request) = qr else { return XCTFail("expected a login, got \(qr)") }
+        let request = qr
         XCTAssertEqual(request.network, .devnet)
         XCTAssertEqual(request.appConnect, try DashConnectUri.parseConnectRequest(uri))
     }
@@ -249,228 +254,6 @@ final class PlatformDashConnectDataSourceTests: XCTestCase {
         }
     }
 
-    func testParserRefusesAnIdentityUpdate() throws {
-        let wallet = ManagedPlatformWallet(handle: 0, walletId: Data(repeating: 0x00, count: 32))
-        let bytes = try XCTUnwrap(Data(base64Encoded: Self.taggedIdentityUpdateFixtureBase64))
-        let appParser = PlatformWalletDashConnectStateTransitionParser { bytes in
-            Self.parsed(.identityUpdate(try wallet.parseIdentityUpdateTransition(bytes)))
-        }
-        XCTAssertThrowsError(try appParser.parse(bytes)) { error in
-            guard case DashConnectPlatformError.unsupportedStateTransition = error else {
-                return XCTFail("Expected an unsupported state transition, got \(error)")
-            }
-        }
-    }
-
-    func testParserMapsATokenPurchaseTransition() throws {
-        let ownerId = Data(repeating: 0x21, count: 32)
-        let contractId = Data(repeating: 0x22, count: 32)
-        let tokenId = Data(repeating: 0x23, count: 32)
-        let parser = PlatformWalletDashConnectStateTransitionParser { _ in
-            Self.parsed(.batch(.init(ownerId: ownerId, transitions: [
-                Self.tokenRow(contractId: contractId, tokenId: tokenId)
-            ])))
-        }
-
-        guard case let .tokenPurchase(purchase) = try parser.parse(Data([0x00])) else {
-            return XCTFail("Expected a token purchase")
-        }
-        XCTAssertEqual(purchase.ownerId, ownerId)
-        XCTAssertEqual(purchase.dataContractId, contractId)
-        XCTAssertEqual(purchase.tokenId, tokenId)
-        XCTAssertEqual(purchase.tokenContractPosition, 3)
-        XCTAssertEqual(purchase.tokenCount, 100)
-        XCTAssertEqual(purchase.totalAgreedPrice, 100_000_000)
-    }
-
-    func testParserRefusesABatchThatIsNotALoneCompleteTokenPurchase() {
-        let ownerId = Data(repeating: 0x21, count: 32)
-        let contractId = Data(repeating: 0x22, count: 32)
-        let tokenId = Data(repeating: 0x23, count: 32)
-        let purchase = Self.tokenRow(contractId: contractId, tokenId: tokenId)
-        let refused: [(String, ManagedPlatformWallet.ParsedStateTransition)] = [
-            ("two rows", Self.parsed(.batch(.init(ownerId: ownerId, transitions: [purchase, purchase])))),
-            ("no rows", Self.parsed(.batch(.init(ownerId: ownerId, transitions: [])))),
-            ("another token action", Self.parsed(.batch(.init(ownerId: ownerId, transitions: [
-                Self.tokenRow(contractId: contractId, tokenId: tokenId, action: "Transfer")
-            ])))),
-            ("an incomplete row", Self.parsed(.batch(.init(ownerId: ownerId, transitions: [
-                Self.tokenRow(contractId: contractId, tokenId: tokenId, complete: false)
-            ])))),
-            ("an incomplete transition", Self.parsed(
-                .batch(.init(ownerId: ownerId, transitions: [purchase])), complete: false)),
-            ("a missing price", Self.parsed(.batch(.init(ownerId: ownerId, transitions: [
-                Self.tokenRow(contractId: contractId, tokenId: tokenId, amount: nil)
-            ])))),
-            ("a document row", Self.parsed(.batch(.init(ownerId: ownerId, transitions: [
-                .document(.init(
-                    dataContractId: contractId, documentType: "note",
-                    documentId: Data(repeating: 0x24, count: 32), action: "Delete",
-                    amount: nil, recipientId: nil, complete: true, details: nil))
-            ])))),
-            ("another kind", Self.parsed(.other)),
-        ]
-        for (name, transition) in refused {
-            let parser = PlatformWalletDashConnectStateTransitionParser { _ in transition }
-            XCTAssertThrowsError(try parser.parse(Data([0])), name) {
-                XCTAssertEqual(
-                    $0 as? DashConnectPlatformError,
-                    .unsupportedStateTransition("TestKind"),
-                    name)
-            }
-        }
-    }
-
-    private static func parsed(
-        _ kind: ManagedPlatformWallet.ParsedStateTransitionKind,
-        complete: Bool = true
-    ) -> ManagedPlatformWallet.ParsedStateTransition {
-        .init(
-            kindName: "TestKind", ownerId: nil, isSigned: false, userFeeIncrease: 0,
-            complete: complete, serialized: Data(), details: nil, kind: kind)
-    }
-
-    private static func tokenRow(
-        contractId: Data,
-        tokenId: Data,
-        action: String = "DirectPurchase",
-        amount: UInt64? = 100_000_000,
-        complete: Bool = true
-    ) -> ManagedPlatformWallet.ParsedBatchedTransition {
-        .token(.init(
-            dataContractId: contractId, tokenId: tokenId, tokenContractPosition: 3,
-            action: action, amount: amount, recipientId: nil, tokenCount: 100,
-            complete: complete, details: complete ? nil : "note"))
-    }
-
-    func testTokenPurchasePriceConvertsCreditsToDash() {
-        // 1e11 credits = 1 DASH; 1e3 credits = 1 duff.
-        XCTAssertEqual(Self.purchaseRequest(credits: 0).totalPriceDash, 0)
-        XCTAssertEqual(Self.purchaseRequest(credits: 100_000_000_000).totalPriceDash, 1)
-        XCTAssertEqual(
-            Self.purchaseRequest(credits: 100_000).totalPriceDash,
-            Decimal(string: "0.000001"))
-        // Sub-duff precision survives: 1 credit is a thousandth of a duff,
-        // which an eight-decimal rendering would round away even though it
-        // is charged.
-        XCTAssertEqual(
-            Self.purchaseRequest(credits: 1).totalPriceDash,
-            Decimal(string: "0.00000000001"))
-    }
-
-    // MARK: - Approval-sheet price text
-
-    private static let enUS = Locale(identifier: "en_US")
-
-    func testPriceTextRendersWholeAndSubDuffAmounts() {
-        XCTAssertEqual(Self.purchaseRequest(credits: 0).totalPriceDashText(locale: Self.enUS), "0 DASH")
-        XCTAssertEqual(Self.purchaseRequest(credits: 100_000_000_000).totalPriceDashText(locale: Self.enUS), "1 DASH")
-        XCTAssertEqual(Self.purchaseRequest(credits: 1).totalPriceDashText(locale: Self.enUS), "0.00000000001 DASH")
-        XCTAssertEqual(Self.purchaseRequest(credits: 150_000_000_000).totalPriceDashText(locale: Self.enUS), "1.5 DASH")
-    }
-
-    func testPriceTextKeepsFullPrecisionAboveTwoToTheFiftyThird() {
-        // Values a `Double` cannot represent exactly: the text must name the
-        // same integer that is passed as `expectedTotalCost`.
-        XCTAssertEqual(
-            Self.purchaseRequest(credits: 10_000_000_000_000_001).totalPriceDashText(locale: Self.enUS),
-            "100000.00000000001 DASH")
-        XCTAssertEqual(
-            Self.purchaseRequest(credits: 9_007_199_254_740_993).totalPriceDashText(locale: Self.enUS),
-            "90071.99254740993 DASH")
-    }
-
-    func testPriceTextUsesTheLocalesDecimalSeparatorWithoutGrouping() {
-        XCTAssertEqual(
-            Self.purchaseRequest(credits: 123_456_700_000_000).totalPriceDashText(locale: Locale(identifier: "uk_UA")),
-            "1234,567 DASH")
-    }
-
-    fileprivate static func purchaseRequest(
-        credits: UInt64,
-        tokenCount: UInt64 = 1,
-        tokenDecimals: Int? = nil
-    ) -> DashConnectTokenPurchaseRequest {
-        DashConnectTokenPurchaseRequest(
-            appName: nil,
-            ownerId: Data(repeating: 0x21, count: 32),
-            dataContractId: Data(repeating: 0x22, count: 32),
-            tokenId: Data(repeating: 0x23, count: 32),
-            tokenContractPosition: 0,
-            tokenCount: tokenCount,
-            tokenDecimals: tokenDecimals,
-            tokenName: nil,
-            totalAgreedPriceCredits: credits,
-            walletUsername: nil,
-            walletIdentityId: "identity"
-        )
-    }
-
-    // MARK: - Token quantity denomination
-
-    func testAQuantityIsScaledByTheContractsDecimals() {
-        // 100,000,000 base units of an eight-decimal token is one token — the
-        // number the user is authorizing.
-        let request = Self.purchaseRequest(credits: 1, tokenCount: 100_000_000, tokenDecimals: 8)
-        XCTAssertEqual(request.tokenQuantity(locale: Self.enUS).text, "1")
-        XCTAssertFalse(request.tokenQuantity(locale: Self.enUS).isBaseUnits)
-    }
-
-    func testAZeroDecimalTokenReadsAsAWholeCount() {
-        let request = Self.purchaseRequest(credits: 1, tokenCount: 250, tokenDecimals: 0)
-        XCTAssertEqual(request.tokenQuantity(locale: Self.enUS).text, "250")
-        XCTAssertFalse(request.tokenQuantity(locale: Self.enUS).isBaseUnits)
-    }
-
-    func testAnUnknownDenominationIsReportedAsBaseUnits() {
-        // The wallet does not hold the contract, so it cannot scale. Assuming
-        // zero decimals here would overstate an eight-decimal token by 1e8 on
-        // a money-authorization screen.
-        let request = Self.purchaseRequest(credits: 1, tokenCount: 100_000_000, tokenDecimals: nil)
-        // Ungrouped in a grouping locale too: every branch renders the same way.
-        XCTAssertEqual(request.tokenQuantity(locale: Self.enUS).text, "100000000")
-        XCTAssertTrue(request.tokenQuantity(locale: Self.enUS).isBaseUnits)
-    }
-
-    func testAWholeCountIsUngroupedInAGroupingLocale() {
-        let request = Self.purchaseRequest(credits: 1, tokenCount: 1_000_000, tokenDecimals: 0)
-        XCTAssertEqual(request.tokenQuantity(locale: Self.enUS).text, "1000000")
-    }
-
-    func testAFractionalQuantityKeepsItsDeclaredPrecision() {
-        let request = Self.purchaseRequest(credits: 1, tokenCount: 150_000_000, tokenDecimals: 8)
-        XCTAssertEqual(request.tokenQuantity(locale: Self.enUS).text, "1.5")
-        XCTAssertEqual(request.tokenQuantity(locale: Locale(identifier: "uk_UA")).text, "1,5")
-        XCTAssertFalse(request.tokenQuantity(locale: Self.enUS).isBaseUnits)
-    }
-
-    /// The quantity on the sheet must be the quantity `tokenPurchase` submits.
-    /// A `NumberFormatter` rendering keeps ~15 significant digits, so this
-    /// 16-decimal amount came out as 0.900719925474099 — three base units
-    /// short of what the user would have been charged for.
-    func testAQuantityKeepsEveryDeclaredDigitAboveTwoToTheFiftyThird() {
-        let request = Self.purchaseRequest(
-            credits: 1,
-            tokenCount: 9_007_199_254_740_993,
-            tokenDecimals: 16
-        )
-
-        XCTAssertEqual(request.tokenQuantity(locale: Self.enUS).text, "0.9007199254740993")
-        XCTAssertEqual(
-            request.tokenQuantity(locale: Locale(identifier: "uk_UA")).text,
-            "0,9007199254740993"
-        )
-        XCTAssertFalse(request.tokenQuantity(locale: Self.enUS).isBaseUnits)
-    }
-
-    /// Fewer base units than the scale: the leading zero and every declared
-    /// place survive.
-    func testAQuantitySmallerThanOneTokenKeepsItsLeadingZeros() {
-        let request = Self.purchaseRequest(credits: 1, tokenCount: 1, tokenDecimals: 18)
-
-        XCTAssertEqual(request.tokenQuantity(locale: Self.enUS).text, "0.000000000000000001")
-    }
-
     private func makeLoginRequest(contractId: Data, label: String) throws -> DashKeyRequest {
         DashKeyRequest(
             appEphemeralPubKey: try Secp256k1.compressedPublicKey(privateKey: Data(repeating: 0x01, count: 32)),
@@ -479,10 +262,6 @@ final class PlatformDashConnectDataSourceTests: XCTestCase {
             network: .testnet
         )
     }
-
-    private static let taggedIdentityUpdateFixtureBase64 =
-        "BgAREREREREREREREREREREREREREREREREREREREREREQcJAgARAAACAAAhAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICQaqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqABIAAQIBAUREREREREREREREREREREREREREREREREREREREREREB3Byb2ZpbGUBIQMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA0G7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7uwIECAIDQZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZ"
-
 
 }
 
@@ -512,77 +291,13 @@ private final class TestDashConnectStore: DashConnectStore {
     func pinned(toWalletIdHex walletIdHex: String) -> any DashConnectStore { self }
 }
 
-/// What the approval sheet may offer after a failed token purchase.
-///
-/// A purchase is not idempotent, so the rule under test is a money rule: a
-/// failure that never reached Platform stays retryable, an unknown outcome
-/// does not, and a second tap while the first is in flight buys nothing.
+/// What a disconnect and an approval say, and what they may not overlap.
 @MainActor
 final class ConnectionsViewModelPurchaseTests: XCTestCase {
-    func testAFailureBeforeSubmissionKeepsThePurchasePendingForRetry() async {
-        let spy = PurchaseApprovalSpy()
-        spy.failure = DashConnectTokenPurchaseFailure.beforeSubmission(PurchaseSpyError.refused)
-        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false)
-        let purchase = PlatformDashConnectDataSourceTests.purchaseRequest(credits: 1)
-        viewModel.pendingTokenPurchase = purchase
-
-        viewModel.approvePendingTokenPurchase()
-        await waitUntil { !viewModel.isApprovingPurchase }
-
-        // Nothing was signed or sent, so the sheet stays up carrying the
-        // reason, and approving again costs no second rescan.
-        XCTAssertEqual(viewModel.pendingTokenPurchase, purchase)
-        XCTAssertEqual(viewModel.purchaseApproveError?.contains("spy refused"), true)
-        XCTAssertNil(viewModel.message)
-        XCTAssertEqual(spy.approveCallCount, 1)
-    }
-
-    func testAnUnknownOutcomeClosesTheSheetAndWarnsInsteadOfOfferingRetry() async {
-        let spy = PurchaseApprovalSpy()
-        spy.failure = DashConnectTokenPurchaseFailure.outcomeUnknown(PurchaseSpyError.refused)
-        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false)
-        viewModel.pendingTokenPurchase = PlatformDashConnectDataSourceTests.purchaseRequest(credits: 1)
-
-        viewModel.approvePendingTokenPurchase()
-        await waitUntil { !viewModel.isApprovingPurchase }
-
-        // The transition may already be on Platform: no retry is offered, and
-        // the warning names what to check before buying again.
-        XCTAssertNil(viewModel.pendingTokenPurchase)
-        XCTAssertNil(viewModel.purchaseApproveError)
-        XCTAssertEqual(viewModel.message?.kind, .error)
-        XCTAssertEqual(viewModel.message?.text.contains("spy refused"), true)
-        XCTAssertEqual(spy.approveCallCount, 1)
-    }
-
-    func testASecondApproveWhileTheFirstIsInFlightSubmitsOnlyOnce() async {
-        let spy = PurchaseApprovalSpy()
-        spy.suspendsUntilReleased = true
-        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false)
-        viewModel.pendingTokenPurchase = PlatformDashConnectDataSourceTests.purchaseRequest(credits: 1)
-
-        viewModel.approvePendingTokenPurchase()
-        await waitUntil { spy.isSuspended }
-        XCTAssertTrue(spy.isSuspended, "the first approval never reached the data source")
-
-        // The double tap the in-flight guard exists for: a second signed
-        // purchase on the next nonce would debit the identity twice.
-        viewModel.approvePendingTokenPurchase()
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(spy.approveCallCount, 1)
-
-        spy.release()
-        await waitUntil { !viewModel.isApprovingPurchase }
-
-        XCTAssertEqual(spy.approveCallCount, 1)
-        XCTAssertNil(viewModel.pendingTokenPurchase)
-        XCTAssertEqual(viewModel.message?.kind, .success)
-    }
-
     /// Polls `condition` until it holds or `timeout` elapses.
     ///
-    /// `approvePendingTokenPurchase` works in an unstructured `Task` and the
-    /// data source runs off the main actor, so there is no handle to await.
+    /// The view model works in unstructured `Task`s and the data source runs
+    /// off the main actor, so there is no handle to await.
     func testAFailedDisconnectIsReportedInsteadOfLookingLikeASuccess() async {
         let spy = PurchaseApprovalSpy()
         spy.disconnectFailure = PurchaseSpyError.refused
@@ -665,7 +380,7 @@ final class ConnectionsViewModelPurchaseTests: XCTestCase {
     /// A confirmed disconnect that cannot run now says why.
     func testADisconnectThatCannotRunNowSaysWhy() {
         let viewModel = ConnectionsViewModel(dataSource: PurchaseApprovalSpy(), featureUnavailable: false)
-        viewModel.isProcessingStateTransition = true
+        viewModel.isApproving = true
         viewModel.disconnect(Self.connection)
         XCTAssertFalse(viewModel.isDisconnecting)
         XCTAssertEqual(viewModel.message?.kind, .error)
@@ -914,9 +629,9 @@ final class ConnectionsViewModelPurchaseTests: XCTestCase {
         withCallback: Bool = true
     ) async throws -> (opened: [URL], asked: URL?, message: ConnectionsScreenMessage?) {
         // The same v2 request either way; only the `cb` parameter is left out.
-        let uri = "dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62"
+        let uri = "dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62"
         var request = MockDashConnectDataSource.sampleLoginRequest
-        request.appConnect = try DashConnectUri.parseAppConnectRequest(
+        request.appConnect = try DashConnectUri.parseConnectRequest(
             withCallback ? uri : uri.components(separatedBy: "&cb=")[0])
         let spy = LoginApprovalSpy(shown: [Self.consent(identityId: "identity-a")], loginRequest: request)
         let opened = OpenedURLs()
@@ -999,8 +714,8 @@ final class ConnectionsViewModelPurchaseTests: XCTestCase {
     /// a decline, not the earlier failure.
     func testClosingTheSheetAfterACancelledRetryReportsADecline() async throws {
         var request = MockDashConnectDataSource.sampleLoginRequest
-        request.appConnect = try DashConnectUri.parseAppConnectRequest(
-            "dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62")
+        request.appConnect = try DashConnectUri.parseConnectRequest(
+            "dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62")
         let spy = LoginApprovalSpy(shown: [Self.consent(identityId: "identity-a")], loginRequest: request)
         spy.approveFailures = [DashConnectPlatformError.noIdentity, DashConnectPlatformError.authorizationCancelled]
         let opened = OpenedURLs()
@@ -1022,8 +737,8 @@ final class ConnectionsViewModelPurchaseTests: XCTestCase {
     /// had shown where it returns: closing the sheet tells the app why.
     func testClosingTheSheetAfterARefusalAtApprovalReportsTheRefusal() async throws {
         var request = MockDashConnectDataSource.sampleLoginRequest
-        request.appConnect = try DashConnectUri.parseAppConnectRequest(
-            "dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62")
+        request.appConnect = try DashConnectUri.parseConnectRequest(
+            "dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62")
         let spy = LoginApprovalSpy(shown: [Self.consent(identityId: "identity-a")], loginRequest: request)
         spy.approveFailures = [AppConnect.Refusal(.stale, "The request is too old.")]
         let opened = OpenedURLs()
@@ -1119,89 +834,26 @@ final class ConnectionsViewModelPurchaseTests: XCTestCase {
     }
 }
 
-/// A `DashConnectDataSource` that counts approvals and can hold one suspended.
-///
-/// `MockDashConnectDataSource` cannot stand in: it always fails before
-/// submission, counts nothing, and has no suspension point to tap through.
+/// A `DashConnectDataSource` that records disconnects.
 private final class PurchaseApprovalSpy: DashConnectDataSource {
     /// Guards every stored property: the protocol's methods are nonisolated,
     /// so they run off the main actor the test asserts from.
     private let lock = NSLock()
-    private var storedFailure: Error?
-    private var storedSuspendsUntilReleased = false
-    private var storedApproveCallCount = 0
-    private var storedIsSuspended = false
-    private var gate: CheckedContinuation<Void, Never>?
-
-    /// Thrown once the call proceeds. `nil` completes the purchase.
-    var failure: Error? {
-        get { lock.withLock { storedFailure } }
-        set { lock.withLock { storedFailure = newValue } }
-    }
-
-    /// When true, `approveTokenPurchase` suspends until `release()`.
-    var suspendsUntilReleased: Bool {
-        get { lock.withLock { storedSuspendsUntilReleased } }
-        set { lock.withLock { storedSuspendsUntilReleased = newValue } }
-    }
-
-    var approveCallCount: Int {
-        lock.withLock { storedApproveCallCount }
-    }
-
-    var isSuspended: Bool {
-        lock.withLock { storedIsSuspended }
-    }
 
     var listing: AnyPublisher<DashConnectListing, Never> {
         Just(DashConnectListing(scope: nil, rows: [], disconnected: [])).eraseToAnyPublisher()
     }
 
-    /// Lets a suspended `approveTokenPurchase` finish.
-    func release() {
-        let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
-            let waiting = gate
-            gate = nil
-            storedIsSuspended = false
-            return waiting
-        }
-        waiting?.resume()
-    }
-
-    func approveTokenPurchase(_ request: DashConnectTokenPurchaseRequest) async throws {
-        let suspends = lock.withLock { () -> Bool in
-            storedApproveCallCount += 1
-            return storedSuspendsUntilReleased
-        }
-
-        if suspends {
-            await withCheckedContinuation { continuation in
-                lock.withLock {
-                    gate = continuation
-                    storedIsSuspended = true
-                }
-            }
-        }
-
-        if let failure {
-            throw failure
-        }
-    }
-
-    func parseQR(_ content: String) async throws -> DashConnectQr {
+    func parseQR(_ content: String) async throws -> DashKeyRequest {
         throw PurchaseSpyError.unsupported
     }
 
     func makeConnectionRequest(from loginRequest: DashKeyRequest) async -> ConnectionRequest {
-        XCTFail("makeConnectionRequest is not part of the purchase approval flow")
+        XCTFail("makeConnectionRequest is not part of the disconnect flow")
         return ConnectionRequest(loginRequest: loginRequest)
     }
 
     func approveLogin(_ request: DashKeyRequest, consent: ConnectionRequest) async throws -> DAppConnection {
-        throw PurchaseSpyError.unsupported
-    }
-
-    func handleStateTransition(_ request: DashStRequest, refusesTokenPurchase: Bool) async throws -> DashConnectStAction {
         throw PurchaseSpyError.unsupported
     }
 
@@ -1241,7 +893,7 @@ private final class PurchaseApprovalSpy: DashConnectDataSource {
     }
 
     func remove(id: String, scope: String?) async {
-        XCTFail("remove is not part of the purchase approval flow")
+        XCTFail("remove is not part of the disconnect flow")
     }
 }
 
@@ -1308,36 +960,6 @@ private final class LoginApprovalSpy: DashConnectDataSource {
         Just(DashConnectListing(scope: nil, rows: rows, disconnected: history)).eraseToAnyPublisher()
     }
 
-    private var storedParsed: DashConnectQr?
-    private var storedHandledStateTransitions = 0
-
-    /// What every scanned code reads as; the sample login when `nil`.
-    var parsed: DashConnectQr? {
-        get { lock.withLock { storedParsed } }
-        set { lock.withLock { storedParsed = newValue } }
-    }
-
-    private var storedStateTransitionAction: DashConnectStAction?
-
-    /// What every state transition comes to; refused when `nil`.
-    var stateTransitionAction: DashConnectStAction? {
-        get { lock.withLock { storedStateTransitionAction } }
-        set { lock.withLock { storedStateTransitionAction = newValue } }
-    }
-
-    private var storedStateTransitionFailure: Error?
-
-    /// Thrown by every state transition when set.
-    var stateTransitionFailure: Error? {
-        get { lock.withLock { storedStateTransitionFailure } }
-        set { lock.withLock { storedStateTransitionFailure = newValue } }
-    }
-
-    /// How many state transitions ran.
-    var handledStateTransitions: Int {
-        lock.withLock { storedHandledStateTransitions }
-    }
-
     private var storedParseCount = 0
     private var storedHoldsVersionRead = false
     private var versionGate: CheckedContinuation<UInt32, Error>?
@@ -1379,13 +1001,13 @@ private final class LoginApprovalSpy: DashConnectDataSource {
         set { lock.withLock { storedParseFailure = newValue } }
     }
 
-    func parseQR(_ content: String) async throws -> DashConnectQr {
+    func parseQR(_ content: String) async throws -> DashKeyRequest {
         let failure = lock.withLock { () -> Error? in
             storedParseCount += 1
             return storedParseFailure
         }
         if let failure { throw failure }
-        return parsed ?? .login(loginRequest)
+        return loginRequest
     }
 
     func makeConnectionRequest(from loginRequest: DashKeyRequest) async -> ConnectionRequest {
@@ -1407,32 +1029,6 @@ private final class LoginApprovalSpy: DashConnectDataSource {
         }
         if let failure { throw failure }
         return MockDashConnectDataSource.sample(.active)
-    }
-
-    private var storedLastRefusesTokenPurchase: Bool?
-
-    /// Whether the last state transition was asked to refuse a token
-    /// purchase.
-    var lastRefusesTokenPurchase: Bool? {
-        lock.withLock { storedLastRefusesTokenPurchase }
-    }
-
-    func handleStateTransition(_ request: DashStRequest, refusesTokenPurchase: Bool) async throws -> DashConnectStAction {
-        let (stored, failure) = lock.withLock { () -> (DashConnectStAction?, Error?) in
-            storedHandledStateTransitions += 1
-            storedLastRefusesTokenPurchase = refusesTokenPurchase
-            return (storedStateTransitionAction, storedStateTransitionFailure)
-        }
-        if let failure { throw failure }
-        guard let action = stored else { throw PurchaseSpyError.unsupported }
-        if refusesTokenPurchase, case .tokenPurchaseApprovalRequired = action {
-            throw DashConnectPlatformError.tokenPurchaseNeedsUsername
-        }
-        return action
-    }
-
-    func approveTokenPurchase(_ request: DashConnectTokenPurchaseRequest) async throws {
-        throw PurchaseSpyError.unsupported
     }
 
     private var storedDisconnectCalls = 0
@@ -1478,7 +1074,7 @@ final class ConnectionsViewModelStatusTests: XCTestCase {
         let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false)
         await waitUntil { !viewModel.connections.isEmpty }
         viewModel.showConnection(viewModel.rows(for: .active)[0])
-        viewModel.onURIReceived("dash-key:anything")
+        viewModel.onURIReceived("dashpay://connect?unparseable")
         await waitUntil { viewModel.connectionSheetMessage != nil }
         XCTAssertEqual(viewModel.shownConnection?.id, "app", "a request that does not read closes nothing")
         XCTAssertEqual(viewModel.connectionSheetMessage?.kind, .error, "and says so on the sheet")
@@ -1533,7 +1129,7 @@ final class ConnectionsViewModelStatusTests: XCTestCase {
         await waitUntil { !viewModel.connections.isEmpty }
         XCTAssertTrue(viewModel.mayScan())
 
-        viewModel.onQRScanned("dash-key:unparseable")
+        viewModel.onQRScanned("dashpay://connect?unparseable")
         XCTAssertTrue(viewModel.mayScan(), "a newer scan supersedes a request still resolving")
         // The unparseable request ends in its error.
         await waitUntil { viewModel.message != nil }
@@ -1569,7 +1165,7 @@ final class ConnectionsViewModelStatusTests: XCTestCase {
         viewModel.showConnection(item)
         viewModel.disconnect(try XCTUnwrap(item.connection))
         await waitUntil { viewModel.isDisconnecting }
-        viewModel.onURIReceived("dash-key:anything")
+        viewModel.onURIReceived("dashpay://connect?unparseable")
         XCTAssertEqual(viewModel.connectionSheetMessage?.kind, .error, "the page's alert cannot show over the sheet")
         XCTAssertNil(viewModel.message)
         await waitUntil { !viewModel.isDisconnecting }
@@ -1954,17 +1550,11 @@ private final class ConnectionStatusSpy: DashConnectDataSource {
         published.send(DashConnectListing(scope: scope, rows: rows, disconnected: history))
     }
 
-    func parseQR(_ content: String) async throws -> DashConnectQr { throw PurchaseSpyError.unsupported }
+    func parseQR(_ content: String) async throws -> DashKeyRequest { throw PurchaseSpyError.unsupported }
     func makeConnectionRequest(from loginRequest: DashKeyRequest) async -> ConnectionRequest {
         ConnectionRequest(loginRequest: loginRequest)
     }
     func approveLogin(_ request: DashKeyRequest, consent: ConnectionRequest) async throws -> DAppConnection {
-        throw PurchaseSpyError.unsupported
-    }
-    func handleStateTransition(_ request: DashStRequest, refusesTokenPurchase: Bool) async throws -> DashConnectStAction {
-        throw PurchaseSpyError.unsupported
-    }
-    func approveTokenPurchase(_ request: DashConnectTokenPurchaseRequest) async throws {
         throw PurchaseSpyError.unsupported
     }
     func disconnect(id: String, scope: String?) async throws -> DashConnectDisconnectResult {
@@ -2809,77 +2399,6 @@ final class AppConnectAnsweredTests: XCTestCase {
     }
 }
 
-// MARK: - Mainnet entry rules (AC-12, AC-24, AC-25, AC-26)
-
-/// `AppConnect.intakeRefusal(forCode:network:)` is the pure decision request
-/// intake takes before it parses a code: which codes the wallet refuses on
-/// which network. Codes are classified by scheme and `v=` only; whether the
-/// rest parses is `parseQR`'s business.
-extension PlatformDashConnectDataSourceTests {
-    private static let allNetworks: [DashConnectNetwork] = [.mainnet, .testnet, .devnet]
-
-    private static func dashKeyV2(on network: DashConnectNetwork) -> String { "dash-key:abc?n=\(network.rawValue)&v=2" }
-    private static func dashKeyV1(on network: DashConnectNetwork) -> String { "dash-key:abc?n=\(network.rawValue)&v=1" }
-    private static func connectLink(on network: DashConnectNetwork) -> String { "dashpay://connect?v=2&n=\(network.rawValue)&r=abc" }
-    private static func tokenPurchase(on network: DashConnectNetwork) -> String { "dash-st:abc?n=\(network.rawValue)&v=1" }
-
-    /// AC-25: a dash-key request on mainnet is refused, and the reason says
-    /// this kind of code is not accepted on mainnet.
-    func testADashKeyCodeIsRefusedOnMainnetWithATypedReason() throws {
-        let refusal = try XCTUnwrap(
-            AppConnect.intakeRefusal(forCode: Self.dashKeyV2(on: .mainnet), network: .mainnet),
-            "a dash-key code was taken on mainnet")
-        XCTAssertTrue(refusal.reason.localizedCaseInsensitiveContains("mainnet"), "reason: \(refusal.reason)")
-        XCTAssertNotEqual(refusal, AppConnect.v1Refusal, "a v2 dash-key code is not told to be a v1 code")
-    }
-
-    /// AC-25: on testnet (and devnet) a dash-key code is still answered.
-    func testADashKeyCodeIsNotRefusedOnTestnetOrDevnet() {
-        for network in [DashConnectNetwork.testnet, .devnet] {
-            XCTAssertNil(
-                AppConnect.intakeRefusal(forCode: Self.dashKeyV2(on: network), network: network),
-                "a dash-key code was refused on \(network)")
-        }
-    }
-
-    /// AC-26: a DashPay connect link works on every network, mainnet included.
-    func testADashpayConnectLinkIsNotRefusedOnAnyNetwork() {
-        for network in Self.allNetworks {
-            XCTAssertNil(
-                AppConnect.intakeRefusal(forCode: Self.connectLink(on: network), network: network),
-                "a dashpay://connect link was refused on \(network)")
-        }
-    }
-
-    /// AC-12: a v1 code is refused on every network, with the ask for a new code.
-    func testAVersion1CodeIsRefusedOnEveryNetwork() {
-        for network in Self.allNetworks {
-            XCTAssertEqual(
-                AppConnect.intakeRefusal(forCode: Self.dashKeyV1(on: network), network: network),
-                AppConnect.v1Refusal, "a v1 code on \(network)")
-        }
-    }
-
-    /// AC-12: a token purchase code is still a purchase, so intake refuses
-    /// nothing on any network. (Whether the wallet has a username is judged
-    /// later, when the purchase is built: AC-05.)
-    func testATokenPurchaseCodeIsNotRefusedOnAnyNetwork() {
-        for network in Self.allNetworks {
-            XCTAssertNil(
-                AppConnect.intakeRefusal(forCode: Self.tokenPurchase(on: network), network: network),
-                "a token purchase code was refused on \(network)")
-        }
-    }
-
-    /// A code that is none of the above is no concern of this decision: the
-    /// parser answers it.
-    func testAnUnrelatedCodeIsNotRefusedByTheIntakeDecision() {
-        for network in Self.allNetworks {
-            XCTAssertNil(AppConnect.intakeRefusal(forCode: "https://example.com", network: network))
-        }
-    }
-}
-
 // MARK: - Connections page availability (AC-24, AC-26)
 
 /// `ConnectionsViewModel.availability(protocolVersion:)` is the pure rule the
@@ -2889,6 +2408,93 @@ extension PlatformDashConnectDataSourceTests {
 extension ConnectionsViewModelPurchaseTests {
     private struct VersionReadFailed: Error {}
 
+}
+
+// MARK: - Legacy codes
+
+/// A `dash-key:` / `dash-st:` code gets one answer, whatever the wallet is
+/// doing, and it shows where the user is looking.
+extension ConnectionsViewModelPurchaseTests {
+    private static var refusal: String { AppConnect.legacyCodeRefusal.localizedDescription }
+
+    func testEveryLegacyCodeIsRefusedOnThePageAndNeverParsed() {
+        for uri in DashConnectUriTests.legacyUris {
+            let spy = LoginApprovalSpy(shown: [])
+            let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false)
+            viewModel.onURIReceived(uri)
+            XCTAssertEqual(viewModel.message?.text, Self.refusal, "link \(uri)")
+            viewModel.message = nil
+            viewModel.onQRScanned(" \(uri)\n")
+            XCTAssertEqual(viewModel.message?.text, Self.refusal, "code \(uri)")
+            XCTAssertEqual(spy.parseCount, 0)
+        }
+    }
+
+    func testALegacyCodeIsRefusedBeforeTheUsernameIsAskedFor() {
+        for state in [ConnectionsViewModel.UsernameState.missing, .unknown] {
+            let viewModel = ConnectionsViewModel(
+                dataSource: LoginApprovalSpy(shown: []), featureUnavailable: false, usernameState: { state })
+            viewModel.onQRScanned("dash-st:abc?n=t&v=1")
+            XCTAssertEqual(viewModel.message?.text, Self.refusal, "\(state)")
+        }
+    }
+
+    func testALegacyCodeOverAnApprovalIsRefusedOnItsSheet() async {
+        let shown = Self.consent(identityId: "identity-a")
+        let viewModel = ConnectionsViewModel(dataSource: LoginApprovalSpy(shown: [shown]), featureUnavailable: false)
+        viewModel.onQRScanned("login")
+        await waitUntil { viewModel.pendingRequest != nil }
+        viewModel.onURIReceived("dash-key:abc?n=t&v=2")
+        XCTAssertEqual(viewModel.approveError, Self.refusal)
+        XCTAssertEqual(viewModel.pendingRequest, shown)
+        XCTAssertNil(viewModel.message)
+    }
+
+    func testALegacyCodeOverTheReturnStepIsRefusedOnItAndKeepsIt() async throws {
+        var request = MockDashConnectDataSource.sampleLoginRequest
+        request.appConnect = try DashConnectUri.parseConnectRequest(Self.callbackUri)
+        let spy = LoginApprovalSpy(shown: [Self.consent(identityId: "identity-a")], loginRequest: request)
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, openURL: { _ in })
+        viewModel.onURIReceived("login")
+        await waitUntil { viewModel.pendingRequest != nil }
+        viewModel.denyPendingRequest(asksToReturn: true)
+        let asked = try XCTUnwrap(viewModel.pendingReturn)
+        viewModel.onURIReceived("dash-key:abc?n=t&v=2")
+        XCTAssertEqual(viewModel.returnStepNote, Self.refusal)
+        XCTAssertEqual(viewModel.pendingReturn, asked)
+        XCTAssertNil(viewModel.message)
+    }
+
+    func testALegacyCodeOverAConnectionSheetIsRefusedOnItAlsoDuringADisconnect() async throws {
+        let spy = ConnectionStatusSpy(rows: [Self.connection])
+        spy.disconnectSucceeds = true
+        spy.disconnectDelay = 300_000_000
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false)
+        await waitUntil { !viewModel.connections.isEmpty }
+        let item = viewModel.rows(for: .active)[0]
+        viewModel.showConnection(item)
+        viewModel.onURIReceived("dash-key:abc?n=t&v=2")
+        XCTAssertEqual(viewModel.connectionSheetMessage?.text, Self.refusal)
+        viewModel.disconnect(try XCTUnwrap(item.connection))
+        viewModel.onURIReceived("dash-st:abc?n=t&v=1")
+        XCTAssertEqual(viewModel.connectionSheetMessage?.text, Self.refusal)
+        XCTAssertNil(viewModel.message)
+        await waitUntil { !viewModel.isDisconnecting }
+    }
+
+    /// The page's alert and a sheet cannot both show: a request still
+    /// resolving publishes nothing once the refusal is up.
+    func testALegacyCodeSupersedesARequestStillResolving() async {
+        let spy = LoginApprovalSpy(shown: [Self.consent(identityId: "identity-a")])
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false)
+        viewModel.onQRScanned("login")
+        viewModel.onURIReceived("dash-key:abc?n=t&v=2")
+        XCTAssertEqual(viewModel.message?.text, Self.refusal)
+        await waitUntil { spy.parseCount == 1 }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertNil(viewModel.pendingRequest)
+        XCTAssertTrue(viewModel.mayScan())
+    }
 }
 
 // MARK: - Connections page on mainnet (ADR-0053)
@@ -2940,12 +2546,7 @@ extension ConnectionsViewModelPurchaseTests {
 /// called or throws, nothing is added to the connections, and the same request
 /// opened again can be approved.
 extension ConnectionsViewModelPurchaseTests {
-    private static let callbackUri = [
-        "dash-key:",
-        "2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg",
-        "6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuM",
-        "nH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62",
-    ].joined()
+    private static let callbackUri = "dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62"
 
     func testDenyingTheApproveSheetWritesNothingAndTheRequestCanBeApprovedWhenOpenedAgain() async {
         let shown = Self.consent(identityId: "identity-a")
@@ -2978,7 +2579,7 @@ extension ConnectionsViewModelPurchaseTests {
     /// answered on the other screen.
     func testDenyingALinkRequestTellsTheAppTheUserDeclinedAndAScannedOneOpensNothing() async throws {
         var request = MockDashConnectDataSource.sampleLoginRequest
-        request.appConnect = try DashConnectUri.parseAppConnectRequest(Self.callbackUri)
+        request.appConnect = try DashConnectUri.parseConnectRequest(Self.callbackUri)
         let shown = Self.consent(identityId: "identity-a")
 
         let linkSpy = LoginApprovalSpy(shown: [shown], loginRequest: request)
@@ -3995,32 +3596,6 @@ final class AppConnectDataSourceWriteTests: XCTestCase {
 // MARK: - T23 (review R5, R12a)
 
 extension PlatformDashConnectDataSourceTests {
-    /// R5 / AC-05: a token purchase code opened by a wallet with no username
-    /// is refused before any sheet is built.
-    func testATokenPurchaseWithoutAResolvedUsernameIsRefused() {
-        for resolved in [nil, "", "   "] as [String?] {
-            XCTAssertThrowsError(
-                try PlatformDashConnectDataSource.requireTokenPurchaseUsername(resolved, lookupFailed: false),
-                "\(String(describing: resolved))") {
-                XCTAssertEqual($0 as? DashConnectPlatformError, .tokenPurchaseNeedsUsername)
-            }
-        }
-    }
-
-    /// A failed DPNS read with no stored name does not tell the user to
-    /// create a name they may already have.
-    func testATokenPurchaseWhoseUsernameLookupFailedIsNotToldToCreateOne() {
-        XCTAssertThrowsError(try PlatformDashConnectDataSource.requireTokenPurchaseUsername(nil, lookupFailed: true)) {
-            XCTAssertEqual($0 as? DashConnectPlatformError, .tokenPurchaseUsernameUncheckable)
-        }
-    }
-
-    func testATokenPurchaseWithAResolvedUsernameCarriesItToTheSheet() throws {
-        XCTAssertEqual(try PlatformDashConnectDataSource.requireTokenPurchaseUsername("dashuser", lookupFailed: false), "dashuser")
-        XCTAssertEqual(try PlatformDashConnectDataSource.requireTokenPurchaseUsername("dashuser", lookupFailed: true), "dashuser",
-                       "a stored name stands in when the DPNS read fails")
-    }
-
     /// R12a / AC-09: after the PIN, a request dated in the future is not
     /// reported as expired, and the stale case keeps its own text.
     func testAFutureDatedRequestAfterThePinIsNotReportedAsExpired() {
@@ -7076,7 +6651,7 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
 
     func testALinkThatDoesNotReadKeepsTheReturnStep() async throws {
         var request = MockDashConnectDataSource.sampleLoginRequest
-        request.appConnect = try DashConnectUri.parseAppConnectRequest("dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62")
+        request.appConnect = try DashConnectUri.parseConnectRequest("dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62")
         let shown = Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)
         let spy = LoginApprovalSpy(shown: [shown], loginRequest: request)
         let viewModel = ConnectionsViewModel(
