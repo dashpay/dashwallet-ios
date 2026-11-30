@@ -257,9 +257,14 @@ final class ReceiveAmountRequestTests: XCTestCase {
         _ landing: PaymentsLandingHostingController,
         _ navigation: UINavigationController
     ) async throws {
+        // A push sent before the landing has appeared leaves the step out of
+        // the window, and nothing presented from it would open.
+        try await waitUntil("landing on screen") { landing.isSurfaceOnScreen }
         landing.pushSpecifyAmount()
         try await waitUntil("amount step") {
-            navigation.topViewController is SpecifyAmountViewController && navigation.transitionCoordinator == nil
+            navigation.topViewController is SpecifyAmountViewController
+                && navigation.topViewController?.viewIfLoaded?.window != nil
+                && navigation.transitionCoordinator == nil
         }
     }
 
@@ -383,15 +388,22 @@ final class ReceiveAmountRequestTests: XCTestCase {
 
     /// The currency list opened from the amount step closes with the step.
     func testTheCurrencyListClosesWithTheAmountStep() async throws {
-        for trigger in ["receipt", "destination"] {
+        // UIKit may give the list to a container above the step, or leave it
+        // to the step itself.
+        for (trigger, presentedByStep) in [("receipt", false), ("destination", false), ("receipt", true), ("destination", true)] {
             let (landing, navigation, model, window) = try landing(on: .shielded)
             try await pushAmountStep(landing, navigation)
             let step = try XCTUnwrap(navigation.topViewController)
             let list = LocalCurrencyModalController(currencyCode: "USD", changesAppCurrency: false, onSelect: { _ in })
+            if presentedByStep {
+                step.definesPresentationContext = true
+                list.modalPresentationStyle = .overCurrentContext
+            }
             step.present(list, animated: true)
             try await waitUntil("currency list, \(trigger)") {
-                navigation.presentedViewController === list && !list.isBeingPresented && list.transitionCoordinator == nil
+                list.presentingViewController != nil && !list.isBeingPresented && list.transitionCoordinator == nil
             }
+            XCTAssertEqual(list.presentingViewController === step, presentedByStep)
             let toasts = recordToasts(landing, model)
 
             if trigger == "receipt" {
@@ -400,6 +412,7 @@ final class ReceiveAmountRequestTests: XCTestCase {
                 model.network = .platform
             }
             try await waitUntilBackOnLanding(landing, navigation, "currency list open, \(trigger)")
+            try await waitUntil("currency list closed, \(trigger), \(presentedByStep)") { list.presentingViewController == nil }
             if trigger == "receipt" {
                 XCTAssertEqual(toasts.landingOnScreen, [], "a receipt is not a dropped amount")
             } else {
@@ -420,6 +433,23 @@ final class ReceiveAmountRequestTests: XCTestCase {
         try await waitUntil("landing on screen") { landing.isSurfaceOnScreen }
         XCTAssertEqual(toasts.landingOnScreen, [])
         window.isHidden = true
+    }
+
+    /// A toast already up goes when the landing's tab changes in place, and
+    /// does not come back with Receive.
+    func testTheToastGoesWhenTheTabChanges() async throws {
+        for tab in PaymentsLandingTab.allCases where tab != .receive {
+            let (landing, _, model, window) = try landing(on: .shielded)
+            try await waitUntil("landing on screen") { landing.isSurfaceOnScreen }
+            model.showsDestinationChangedToast = true
+            landing.select(tab: .receive)
+            XCTAssertTrue(model.showsDestinationChangedToast)
+            landing.select(tab: tab)
+            XCTAssertFalse(model.showsDestinationChangedToast, "\(tab)")
+            landing.select(tab: .receive)
+            XCTAssertFalse(model.showsDestinationChangedToast, "back from \(tab)")
+            window.isHidden = true
+        }
     }
 
     /// A toast still up when the landing goes off screen is not left for the

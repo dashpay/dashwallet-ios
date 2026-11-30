@@ -1112,6 +1112,10 @@ final class PaymentsLandingViewModel: ObservableObject {
     /// closes, so credits that land meanwhile raise a Receipt on return and an
     /// own top-up meanwhile still moves the Starting balance (AC-08).
     private func activeTabDidChange() {
+        // The toast is drawn over every tab, but it is about Receive.
+        if activeTab != .receive {
+            showsDestinationChangedToast = false
+        }
         if network == .identity, receipt == nil {
             reconcileReceiptWatching()
         } else {

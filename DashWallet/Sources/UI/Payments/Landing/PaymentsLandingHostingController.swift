@@ -382,8 +382,10 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// A push or presentation still running is waited out first: UIKit drops a
     /// pop or dismissal sent during one, and nothing would send it again.
     private func leaveReceiveStep() {
+        // Asked of the step: it finds the list whether the step or a container
+        // above it ended up presenting it.
         let stepModal: UIViewController? = requestAmountController
-            ?? navigationController?.presentedViewController as? LocalCurrencyModalController
+            ?? navigationController?.topViewController?.presentedViewController as? LocalCurrencyModalController
         if let transition = stepModal?.transitionCoordinator ?? navigationController?.transitionCoordinator,
            transition.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.leaveReceiveStep() }) {
             return
