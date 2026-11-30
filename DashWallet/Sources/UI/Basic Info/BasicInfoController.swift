@@ -78,10 +78,6 @@ extension BasicInfoController {
     private func configureHierarchy() {
         view.backgroundColor = .dw_background()
 
-        installNavigationBar(NavigationBarModel(trailing: .init(element: .close) { [weak self] in
-            self?.closeAction()
-        }), background: .dw_background())
-
         scrollView = UIScrollView(frame: .zero)
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
@@ -164,6 +160,11 @@ extension BasicInfoController {
             actionButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -15),
             actionButton.heightAnchor.constraint(equalToConstant: 58),
         ])
+
+        // Last: the scroll view covers the whole screen, bar included.
+        installNavigationBar(NavigationBarModel(trailing: .init(element: .close) { [weak self] in
+            self?.closeAction()
+        }), background: .dw_background())
     }
 
     private func getLines(for label: UILabel) -> Int {

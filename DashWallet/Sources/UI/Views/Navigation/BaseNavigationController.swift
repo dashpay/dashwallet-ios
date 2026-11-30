@@ -332,6 +332,10 @@ extension UIViewController {
     /// The bar's height is added to `additionalSafeAreaInsets.top`, so
     /// content laid out against the safe area, and scroll views that adjust
     /// their insets to it, start below the bar without new constraints.
+    ///
+    /// Call it after adding views that reach under the bar, such as a
+    /// full-screen scroll view: the bar is drawn above them either way, but
+    /// touches go to the subview added last.
     func installNavigationBar(_ model: NavigationBarModel, background: UIColor = .dw_secondaryBackground()) {
         let host = UIHostingController(rootView: UIKitNavigationBar(model: model))
         host.sizingOptions = .intrinsicContentSize
@@ -344,7 +348,8 @@ extension UIViewController {
         let container = NavigationBarContainerView(owner: self)
         container.translatesAutoresizingMaskIntoConstraints = false
         container.backgroundColor = background
-        // Above content the screen adds later, which scrolls under the bar.
+        // Drawn above content that scrolls under the bar. Drawing only:
+        // touches still go to whichever subview was added last.
         container.layer.zPosition = 1
 
         addChild(host)
