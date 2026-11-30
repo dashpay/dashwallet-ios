@@ -370,7 +370,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                 + "redeemUrl: \(response.redeemUrl?.isEmpty == false), "
                 + "barcodeUrl: \(response.barcodeUrl?.isEmpty == false)")
 
-            switch response.status {
+            switch response.status.lowercased() {
             case "fulfilled":
                 if let cardNumber = response.cardNumber, !cardNumber.isEmpty {
                     await giftCardsDAO.updateCardDetails(
