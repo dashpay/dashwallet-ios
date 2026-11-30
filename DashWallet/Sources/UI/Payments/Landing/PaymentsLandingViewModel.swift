@@ -168,9 +168,10 @@ final class PaymentsLandingViewModel: ObservableObject {
     @Published private(set) var receiveIdentity: ReceiveIdentity?
 
     /// The username every Receive card shows and copies, whichever option is
-    /// selected and whether Advanced Mode is on; nil without one (AC-15).
+    /// selected and whether Advanced Mode is on; nil without one, and on Quick
+    /// Receive, which runs before unlock (AC-15).
     var shownUsername: String? {
-        receiveIdentity?.username
+        isQuickReceive ? nil : receiveIdentity?.username
     }
 
     /// The lock screen's Quick Receive, which never offers Identity.

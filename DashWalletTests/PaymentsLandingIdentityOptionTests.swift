@@ -167,6 +167,23 @@ final class PaymentsLandingIdentityOptionTests: XCTestCase {
         }
     }
 
+    /// Quick Receive runs before unlock: no card shows the username there, and
+    /// Copy leaves the pasteboard.
+    func testQuickReceiveNeverShowsOrCopiesTheUsername() throws {
+        for isAdvancedMode in [false, true] {
+            let model = PaymentsLandingViewModel.makeForPreview(activeTab: .receive, isQuickReceive: true)
+            model.updateReceiveState(isAdvancedMode: isAdvancedMode, identity: try identity)
+            XCTAssertNotNil(model.receiveIdentity)
+            for option in model.receiveOptions {
+                model.network = option
+                XCTAssertNil(model.shownUsername, "\(option), advanced \(isAdvancedMode)")
+                UIPasteboard.general.string = "untouched"
+                model.copyUsernameToPasteboard()
+                XCTAssertEqual(UIPasteboard.general.string, "untouched", "\(option), advanced \(isAdvancedMode)")
+            }
+        }
+    }
+
     /// Without a username no card shows the row and Copy leaves the pasteboard.
     func testNoUsernameShowsNoRowOnAnyOption() {
         for isAdvancedMode in [false, true] {

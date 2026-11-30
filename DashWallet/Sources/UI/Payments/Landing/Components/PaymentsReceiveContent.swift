@@ -222,7 +222,8 @@ struct PaymentsReceiveContent: View {
 
                     VStack(spacing: 12) {
                         // The same Username row as the Identity card, on every
-                        // option, whenever the Current identity has a username.
+                        // option, whenever the Current identity has a username
+                        // (never on Quick Receive).
                         if let username = viewModel.shownUsername {
                             copyRow(
                                 label: String(localized: "Username", comment: ""),

@@ -21,7 +21,8 @@ where a Payer is pointed to, and gave no feedback when credits landed.
 - **Specify amount on Identity:** the request is `dash:<Identity ID>?amount=<DASH>`, the same
   shape as Shielded and Platform, with no fiat or username parameters.
 - **The username on every option:** Core, Shielded and Platform show the same Username row as
-  the Identity card, above the address, whenever the Current identity has a username.
+  the Identity card, above the address, whenever the Current identity has a username. The lock
+  screen's Quick Receive, which runs before unlock, does not show it.
 - **A Receipt when credits arrive:** while the card is on screen and the app is in the foreground,
   the wallet reads the identity's credits every 5 s, starting from a fresh read made on opening.
   A rise shows a Receipt (amount in Dash and local currency, «Identity», «Received»).
@@ -59,7 +60,8 @@ where a Payer is pointed to, and gave no feedback when credits landed.
 - **AC-14** When the username is lost the option disappears; when it changes the card shows the
   new one.
 - **AC-15** Core, Shielded and Platform show the username above the address, with its own copy
-  button, whenever the Current identity has one, with Advanced Mode on or off.
+  button, whenever the Current identity has one, with Advanced Mode on or off. The lock screen's
+  Quick Receive shows no username row on any option and has nothing to copy it with.
 
 ## Known limits
 
