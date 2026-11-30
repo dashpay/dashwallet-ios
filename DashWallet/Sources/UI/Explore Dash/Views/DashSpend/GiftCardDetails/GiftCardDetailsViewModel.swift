@@ -404,7 +404,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                 endOrder(message: String(localized: "Gift card purchase was rejected", comment: ""))
 
             case "expired":
-                endOrder(message: String(localized: "Gift card order expired. Please contact support.", comment: ""))
+                endOrder(message: String(localized: "Gift card order expired. Please contact support.", comment: "DashSpend"))
 
             default:
                 break
