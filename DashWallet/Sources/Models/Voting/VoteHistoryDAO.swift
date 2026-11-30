@@ -20,6 +20,8 @@
 import Foundation
 @preconcurrency import SQLite
 
+private let logger = AppLogger(category: "vote-history-dao")
+
 // MARK: - CastVoteRecord
 
 /// A vote this device cast with one of the wallet's masternodes.
@@ -109,7 +111,7 @@ actor VoteHistoryDAOImpl: VoteHistoryDAO {
         do {
             return try db.prepare(query, [normalizedLabel, network]).compactMap(Self.record(from:))
         } catch {
-            DWLogger.log("VoteHistoryDAO: votes(forContest:) failed: \(error)")
+            logger.error("VoteHistoryDAO: votes(forContest:) failed: \(error)")
             return nil
         }
     }
@@ -129,7 +131,7 @@ actor VoteHistoryDAOImpl: VoteHistoryDAO {
         do {
             return try db.prepare(query, bindings).compactMap(Self.record(from:))
         } catch {
-            DWLogger.log("VoteHistoryDAO: votes(forContests:) failed: \(error)")
+            logger.error("VoteHistoryDAO: votes(forContests:) failed: \(error)")
             return nil
         }
     }
@@ -157,7 +159,7 @@ actor VoteHistoryDAOImpl: VoteHistoryDAO {
         do {
             try db.run("DELETE FROM masternode_vote_history")
         } catch {
-            DWLogger.log("VoteHistoryDAO: deleteAll failed: \(error)")
+            logger.error("VoteHistoryDAO: deleteAll failed: \(error)")
         }
     }
 }

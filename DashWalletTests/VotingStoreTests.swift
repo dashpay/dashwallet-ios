@@ -735,6 +735,28 @@ final class VotingStoreTests: XCTestCase {
         XCTAssertFalse(store.isSendingAny)
     }
 
+    /// A cancelled PIN is the user's choice (info); any other refusal before sending is an error.
+    func testOnlyACancelledPromptWritesTheStoppedRunAsInfo() async {
+        let capture = CapturingLogger(marker: "Voting: Quick voting stopped before sending: ")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        for refusal in [MasternodeVoteCaster.CastError.authenticationCancelled, .authenticationFailed] {
+            let caster = RunCaster()
+            caster.refusal = refusal
+            let store = await makeRunStore(caster)
+            await store.runQuickVoting(store.quickVotePlan(for: store.contests))
+        }
+        DDLog.flushLog()
+
+        XCTAssertEqual(capture.flags, [.info, .error], "\(capture.texts)")
+        // The error field is the error's summary, not the sentence the screen shows.
+        let summaries = [MasternodeVoteCaster.CastError.authenticationCancelled, .authenticationFailed].map { AppLogMessage.errorSummary($0) }
+        for (text, summary) in zip(capture.texts, summaries) {
+            XCTAssertTrue(text.hasSuffix("before sending: \(summary)"), text)
+        }
+    }
+
     func testARunTheAuthenticationRefusesShowsNoProgress() async {
         let caster = RunCaster()
         caster.refusal = MasternodeVoteCaster.CastError.authenticationCancelled

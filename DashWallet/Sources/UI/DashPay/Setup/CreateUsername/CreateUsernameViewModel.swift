@@ -18,6 +18,8 @@
 import Combine
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "create-username-view-model")
+
 struct CreateUsernameUIState {
     var lengthRule: UsernameValidationRuleResult
     var allowedCharactersRule: UsernameValidationRuleResult
@@ -1037,7 +1039,7 @@ class CreateUsernameViewModel: ObservableObject {
                 }
                 if let verdict, verdict.isDefinitive {
                     // The case only: the verdict carries the inviter's name.
-                    DWLogger.log("CreateUsername: invitation refused before the claim")
+                    logger.error("CreateUsername: invitation refused before the claim")
                     PendingInvitationViewModel.shared.recheck()
                     return .failure(InvitationClaimFailure.refused.message)
                 }
@@ -1095,7 +1097,7 @@ class CreateUsernameViewModel: ObservableObject {
                 // The registration-activity sink of the Home card re-checks
                 // the invitation once this attempt has ended.
                 if let failure = InvitationClaimFailure.classify(error) {
-                    DWLogger.log("CreateUsername: invitation claim refused (\(failure)): \(AppLogMessage.errorSummary(error))")
+                    logger.error("CreateUsername: invitation claim refused (\(failure, privacy: .public)): \(error)")
                     return .failure(failure.message)
                 }
                 return .failure(
@@ -1126,7 +1128,7 @@ class CreateUsernameViewModel: ObservableObject {
                     if error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError {
                         continuation.resume(returning: .cancelled)
                     } else if let check = AssetLockInputLimit.check(for: error) {
-                        DWLogger.log("CreateUsername: registration refused over the asset-lock input limit")
+                        logger.error("CreateUsername: registration refused over the asset-lock input limit")
                         continuation.resume(returning: .needsCoinConsolidation(check))
                     } else {
                         continuation.resume(
@@ -1179,7 +1181,7 @@ class CreateUsernameViewModel: ObservableObject {
             purchaseSubmissionUnconfirmed = true
             return .submittedUnconfirmed(error.localizedDescription)
         }
-        DWLogger.log("CreateUsername: purchase failed: \(AppLogMessage.errorSummary(error))")
+        logger.error("CreateUsername: purchase failed: \(error)")
         if let check = AssetLockInputLimit.check(for: error) {
             return .needsCoinConsolidation(check)
         }
@@ -1194,7 +1196,7 @@ class CreateUsernameViewModel: ObservableObject {
         username: String
     ) -> String {
         let raw = error.localizedDescription
-        DWLogger.log("CreateUsername: registration failed: \(AppLogMessage.errorSummary(error))")
+        logger.error("CreateUsername: registration failed: \(error)")
         return UsernameRegistrationFailureWording.message(forRaw: raw, username: username)
     }
 

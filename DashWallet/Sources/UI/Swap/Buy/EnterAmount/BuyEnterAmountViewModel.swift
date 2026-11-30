@@ -345,7 +345,7 @@ final class BuyEnterAmountViewModel: ObservableObject {
 
     private func validationMessage(from error: Error) -> String {
         let raw = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        return SwapKitErrorCopy.message(for: raw, coin: coin)
+        return SwapKitErrorCopy.message(for: raw, coin: coin, origin: .userAction)
     }
 
     private enum RateError: Error {
