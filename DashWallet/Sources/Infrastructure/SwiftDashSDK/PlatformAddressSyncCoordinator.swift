@@ -28,7 +28,6 @@
 
 import Combine
 import Foundation
-import OSLog
 import SwiftDashSDK
 import SwiftData
 import UIKit
@@ -105,9 +104,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     // MARK: - Logging
 
-    fileprivate static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.platform-address-sync-coordinator")
+    fileprivate static let logger = AppLogger(category: "swift-sdk-migration.platform-address-sync-coordinator")
 
     // MARK: - Published state
 
@@ -122,6 +119,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     @Published public private(set) var isClearing: Bool = false
     @Published public private(set) var lastSyncTime: Date? = nil
     @Published public private(set) var lastError: String? = nil
+    /// English reason for `lastError`, for the exported log: `lastError` is shown on screen, so it is localized.
+    public private(set) var lastErrorLogReason: String?
 
     /// Startup failure of `platformAddressWallet()`, held apart from
     /// `lastError` because it outlives the events that clear it.
@@ -136,6 +135,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// and network-switch preparation — every path that invalidates the wallet
     /// this error was recorded against — and overwritten by the next start.
     private var addressWalletStartupError: String?
+    /// English reason for `addressWalletStartupError`, see `lastErrorLogReason`.
+    private var addressWalletStartupLogReason: String?
     @Published private(set) var platformAccountAvailability: PlatformAccountAvailability = .unknown
 
     @Published public private(set) var platformBalance: UInt64 = 0
@@ -605,11 +606,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             logger.error("🛡️ SHIELD :: stop timed out; the pass in flight keeps running")
         } catch {
             result = "error"
-            logger.error("🛡️ SHIELD :: stopShieldedSync threw: \(String(describing: error), privacy: .public)")
+            logger.error("🛡️ SHIELD :: stopShieldedSync threw: \(error)")
         }
         let milliseconds = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
-        // DWLogger on purpose: os_log doesn't reach diagnostic exports, and
-        // the host's shutdown line no longer includes this wait.
+        // The host's shutdown line does not include this wait.
         DWLogger.log("🛡️ SHIELD stop result=\(result) in \(milliseconds)ms")
     }
 
@@ -619,7 +619,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .failed(let message):
-                return "BLAST start failed: \(message)"
+                return String(localized: "BLAST start failed: \(message)", comment: "Platform Sync Status error")
             }
         }
     }
@@ -631,7 +631,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             isRunning: isRunning,
             hasWalletManager: walletManager != nil
         ) {
-            lastError = nil
+            setLastError(nil, log: nil)
             await SwiftDashSDKWalletRuntime.shared.rearmPlatformSync()
         }
 
@@ -643,9 +643,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             // account is handled by `platformAccountAvailability`.
             if !WalletEnvironment.hasSDKWallet {
                 platformAccountAvailability = .unavailable
-                lastError = nil
+                setLastError(nil, log: nil)
             } else if platformAccountAvailability != .unavailable && lastError == nil {
-                lastError = "Platform sync could not be started"
+                setLastError(String(localized: "Platform sync could not be started", comment: "Sync diagnostics"),
+                             log: "Platform sync could not be started")
             }
             return
         }
@@ -660,12 +661,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 try manager.startPlatformAddressSync()
             }
             isSyncing = true
-            lastError = addressWalletStartupError
+            setLastError(addressWalletStartupError, log: addressWalletStartupLogReason)
             try await manager.syncPlatformAddressNow()
         } catch {
             isSyncing = false
-            lastError = error.localizedDescription
-            Self.logger.error("🛰️ PLATFORM-ADDR :: syncPlatformAddressNow threw: \(String(describing: error), privacy: .public)")
+            setLastError(error.localizedDescription, log: "syncPlatformAddressNow threw: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: syncPlatformAddressNow threw: \(error)")
         }
     }
 
@@ -710,7 +711,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             network: network)
 
         Self.logger.info(
-            "🛰️ PLATFORM-SEND :: → \(destination, privacy: .public) :: amount=\(amount) account=\(senderAccountIndex)")
+            "🛰️ PLATFORM-SEND :: → \(destination) :: amount=\(amount, privacy: .private) account=\(senderAccountIndex)")
 
         // No change routing since the SDK's credit-balance transfer model:
         // the Rust auto-selector partially consumes the last input and the
@@ -869,7 +870,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             credits: amountCredits)
 
         Self.logger.info(
-            "🛰️ PLATFORM-WITHDRAW :: partial amount=\(amountCredits) account=\(senderRow.accountIndex)")
+            "🛰️ PLATFORM-WITHDRAW :: partial amount=\(amountCredits, privacy: .private) account=\(senderRow.accountIndex)")
 
         let updated = try await addressWallet.withdraw(
             accountIndex: senderRow.accountIndex,
@@ -888,20 +889,22 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// is returned to a second own Platform address.
     public func fundFromCore(
         recipientAmountDuffs: UInt64,
-        lockValueDuffs: UInt64
+        lockValueDuffs: UInt64,
+        onAssetLockBuilt: AssetLockBuiltHandler? = nil
     ) async throws {
         let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
         let signer = KeychainSigner(modelContainer: env.container, network: env.network)
 
         Self.logger.info(
-            "🛰️ PLATFORM-FUND :: core → platform recipient=\(recipientAmountDuffs) lock=\(lockValueDuffs) account=\(env.accountIndex)")
+            "🛰️ PLATFORM-FUND :: core → platform recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockValueDuffs, privacy: .private) account=\(env.accountIndex)")
 
         let updated = try await env.addressWallet.fundFromAssetLock(
             amountDuffs: lockValueDuffs,
             fundingAccountIndex: 0,
             platformAccountIndex: env.accountIndex,
             recipients: env.recipients,
-            signer: signer)
+            signer: signer,
+            onAssetLockBuilt: onAssetLockBuilt)
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-completed")
@@ -1009,7 +1012,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               isSelectedWalletScope(walletId: session.scope.walletId, network: network) else {
             // Local restoration can precede BLAST. A display-only clear here
             // would resurrect the untouched cache as soon as BLAST starts.
-            lastError = NSLocalizedString("Start Platform sync before clearing its local state", comment: "Platform Clear requires a bound wallet")
+            setLastError(String(localized: "Start Platform sync before clearing its local state", comment: "Platform Clear requires a bound wallet"),
+                         log: "clear requested before Platform sync bound a wallet")
             return
         }
         isClearing = true
@@ -1018,8 +1022,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         do {
             try await manager.resetPlatformAddressSyncState()
         } catch {
-            lastError = "Failed to reset platform-address sync state: \(error.localizedDescription)"
-            Self.logger.error("🛰️ PLATFORM-ADDR :: clear reset failed: \(String(describing: error), privacy: .public)")
+            setLastError(
+                String(localized: "Failed to reset platform-address sync state: \(error.localizedDescription)", comment: "Sync diagnostics"),
+                log: "resetPlatformAddressSyncState failed: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: clear reset failed: \(error)")
             return
         }
 
@@ -1054,8 +1060,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             try context.save()
         } catch {
-            lastError = "Failed to clear persisted platform-address state: \(error.localizedDescription)"
-            Self.logger.error("🛰️ PLATFORM-ADDR :: clear persist failed: \(String(describing: error), privacy: .public)")
+            setLastError(
+                String(localized: "Failed to clear persisted platform-address state: \(error.localizedDescription)", comment: "Sync diagnostics"),
+                log: "clear persisted platform-address state failed: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: clear persist failed: \(error)")
             return
         }
 
@@ -1075,8 +1083,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             isRunning = true
         } catch {
             isRunning = false
-            lastError = "startPlatformAddressSync failed after clear: \(error.localizedDescription)"
-            Self.logger.error("🛰️ PLATFORM-ADDR :: post-clear restart failed: \(String(describing: error), privacy: .public)")
+            setLastError(
+                String(localized: "startPlatformAddressSync failed after clear: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error"),
+                log: "startPlatformAddressSync failed after clear: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: post-clear restart failed: \(error)")
         }
     }
 
@@ -1144,8 +1154,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         lastKnownRecentBlock = 0
         lastSyncBlockTime = nil
         lastSyncTime = nil
-        lastError = nil
+        setLastError(nil, log: nil)
         addressWalletStartupError = nil
+        addressWalletStartupLogReason = nil
         syncCountSinceLaunch = 0
         totalTrunkQueries = 0
         totalBranchQueries = 0
@@ -1174,10 +1185,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             do {
                 if try !manager.isPlatformAddressSyncRunning() { try manager.startPlatformAddressSync() }
                 isRunning = true
-                lastError = addressWalletStartupError
+                setLastError(addressWalletStartupError, log: addressWalletStartupLogReason)
             } catch {
                 isRunning = false
-                lastError = "startPlatformAddressSync failed: \(error.localizedDescription)"
+                setLastError(
+                    String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error"),
+                    log: "startPlatformAddressSync failed: \(AppLogMessage.errorSummary(error))")
             }
             shieldedRecovery.request(forceSync: false)
             return
@@ -1211,8 +1224,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             (manager, resolvedWallet) = try await SwiftDashSDKHost.shared.start(network: network)
         } catch {
             guard lifecycleGeneration == generation else { return }
-            Self.logger.error("🛰️ PLATFORM-ADDR :: host.start failed: \(String(describing: error), privacy: .public)")
-            lastError = error.localizedDescription
+            Self.logger.error("🛰️ PLATFORM-ADDR :: host.start failed: \(error)")
+            setLastError(error.localizedDescription, log: "host.start failed: \(AppLogMessage.errorSummary(error))")
             return
         }
 
@@ -1224,6 +1237,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let addressWallet: ManagedPlatformAddressWallet?
         // Carried to the end rather than returned on: see below.
         var addressWalletError: String?
+        var addressWalletLogReason: String?
         do {
             addressWallet = try resolvedWallet.platformAddressWallet()
         } catch {
@@ -1245,8 +1259,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 // the rest of this method handles (the branch above sets it to
                 // nil and continues), so the only difference here is that
                 // `lastError` explains why the address surfaces are empty.
-                Self.logger.error("🛰️ PLATFORM-ADDR :: platformAddressWallet() failed: \(String(describing: error), privacy: .public)")
-                addressWalletError = "platformAddressWallet failed: \(error.localizedDescription)"
+                Self.logger.error("🛰️ PLATFORM-ADDR :: platformAddressWallet() failed: \(error)")
+                addressWalletLogReason = "platformAddressWallet failed: \(AppLogMessage.errorSummary(error))"
+                addressWalletError = String(localized: "platformAddressWallet failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error")
             }
         }
 
@@ -1260,13 +1275,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               isSelectedWalletScope(walletId: resolvedWallet.walletId, network: network) else { return }
 
         var platformLoopError: String?
+        var platformLoopLogReason: String?
         do {
             if try !manager.isPlatformAddressSyncRunning() {
                 try manager.startPlatformAddressSync()
             }
         } catch {
-            Self.logger.error("🛰️ PLATFORM-ADDR :: startPlatformAddressSync failed: \(String(describing: error), privacy: .public)")
-            platformLoopError = "startPlatformAddressSync failed: \(error.localizedDescription)"
+            Self.logger.error("🛰️ PLATFORM-ADDR :: startPlatformAddressSync failed: \(error)")
+            platformLoopLogReason = "startPlatformAddressSync failed: \(AppLogMessage.errorSummary(error))"
+            platformLoopError = String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error")
         }
 
         // Shielded ownership only gates its own loop. A missing selection or
@@ -1279,7 +1296,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 shieldedBalances.recordSyncStarted()
             } catch {
                 shieldedBalances.recordSyncStartFailure(error.localizedDescription)
-                Self.logger.error("Shielded sync start failed: \(String(describing: error), privacy: .public)")
+                Self.logger.error("Shielded sync start failed: \(error)")
             }
         }
 
@@ -1300,7 +1317,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             Self.logger.info("👥 DASHPAY-SYNC :: started for \(network.rawValue, privacy: .public)")
         } catch {
-            Self.logger.error("👥 DASHPAY-SYNC :: startDashPaySync failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 DASHPAY-SYNC :: startDashPaySync failed: \(error)")
         }
 
         // Start the recurring DPNS username-marketplace sync (tracks the
@@ -1315,7 +1332,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             Self.logger.info("🏷️ DPNS-SYNC :: started for \(network.rawValue, privacy: .public)")
         } catch {
-            Self.logger.error("🏷️ DPNS-SYNC :: startDpnsSync failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🏷️ DPNS-SYNC :: startDpnsSync failed: \(error)")
         }
 #endif
 
@@ -1330,7 +1347,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // started Shielded/DashPay services retain their manager.
         self.isRunning = platformLoopError == nil
         self.addressWalletStartupError = addressWalletError
-        self.lastError = platformLoopError ?? addressWalletError
+        self.addressWalletStartupLogReason = addressWalletLogReason
+        setLastError(platformLoopError ?? addressWalletError,
+                     log: platformLoopError != nil ? platformLoopLogReason : addressWalletLogReason)
 
         startShieldedRecoveryMonitoring()
         await subscribeToManager(manager: manager, walletId: resolvedWallet.walletId)
@@ -1432,7 +1451,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
                 Self.logger.info("🛰️ PLATFORM-ADDR :: stopped")
             } catch {
-                Self.logger.error("🛰️ PLATFORM-ADDR :: stopPlatformAddressSync threw: \(String(describing: error), privacy: .public)")
+                Self.logger.error("🛰️ PLATFORM-ADDR :: stopPlatformAddressSync threw: \(error)")
             }
             // Stop the shielded sync loop alongside BLAST so it doesn't outlive
             // the manager. This only starts the stop, so the teardown still
@@ -1455,7 +1474,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
                 Self.logger.info("👥 DASHPAY-SYNC :: stopped")
             } catch {
-                Self.logger.error("👥 DASHPAY-SYNC :: stopDashPaySync threw: \(String(describing: error), privacy: .public)")
+                Self.logger.error("👥 DASHPAY-SYNC :: stopDashPaySync threw: \(error)")
             }
 #endif
         }
@@ -1490,7 +1509,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     "🛰️ PLATFORM-ADDR :: deleted \(rows.count) PersistentWallet row(s) before stop")
             } catch {
                 Self.logger.error(
-                    "🛰️ PLATFORM-ADDR :: PersistentWallet cleanup threw: \(String(describing: error), privacy: .public)")
+                    "🛰️ PLATFORM-ADDR :: PersistentWallet cleanup threw: \(error)")
             }
         }
 
@@ -1513,7 +1532,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     "🛰️ PLATFORM-ADDR :: deleted \(rows.count) PersistentPlatformAddressesSyncState row(s) for network \(netRaw, privacy: .public)")
             } catch {
                 Self.logger.error(
-                    "🛰️ PLATFORM-ADDR :: PersistentPlatformAddressesSyncState cleanup threw: \(String(describing: error), privacy: .public)")
+                    "🛰️ PLATFORM-ADDR :: PersistentPlatformAddressesSyncState cleanup threw: \(error)")
             }
         }
 
@@ -1521,7 +1540,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             try context.save()
         } catch {
             Self.logger.error(
-                "🛰️ PLATFORM-ADDR :: wipe-cleanup save threw: \(String(describing: error), privacy: .public)")
+                "🛰️ PLATFORM-ADDR :: wipe-cleanup save threw: \(error)")
         }
     }
 
@@ -1664,7 +1683,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 try await manager.syncShieldedNow()
             } catch {
                 Self.logger.warning(
-                    "🛡️ SHIELD :: post-spend sync failed: \(String(describing: error), privacy: .public)")
+                    "🛡️ SHIELD :: post-spend sync failed: \(error)")
             }
         }
     }
@@ -1714,7 +1733,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     try await manager.syncShieldedNow()
                 } catch {
                     Self.logger.warning(
-                        "🛡️ SHIELD :: reconciliation sync failed: \(String(describing: error), privacy: .public)")
+                        "🛡️ SHIELD :: reconciliation sync failed: \(error)")
                 }
             }
 
@@ -1741,7 +1760,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         if result.success {
             // A healthy address-sync pass says nothing about the address
             // wallet, which failed to resolve at start and stays broken.
-            lastError = addressWalletStartupError
+            setLastError(addressWalletStartupError, log: addressWalletStartupLogReason)
             if result.checkpointHeight > 0 {
                 checkpointHeight = result.checkpointHeight
             }
@@ -1767,8 +1786,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             // Already on MainActor; avoid a queued read outliving this session.
             refreshDerivedAddresses()
         } else {
-            lastError = result.errorMessage ?? "Platform address sync failed"
+            setLastError(result.errorMessage ?? String(localized: "Platform address sync failed", comment: "Sync diagnostics"),
+                         log: "Platform address sync failed")
         }
+    }
+
+    private func setLastError(_ shown: String?, log: String?) {
+        lastError = shown
+        lastErrorLogReason = log
     }
 
     private func refreshDerivedAddresses() {
@@ -1866,7 +1891,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 hasPlatformPaymentAccount: walletRow.accounts.contains { $0.accountType == 14 })
         } catch {
             Self.logger.warning(
-                "🛰️ PLATFORM-ADDR :: platform-account availability lookup failed: \(String(describing: error), privacy: .public)")
+                "🛰️ PLATFORM-ADDR :: platform-account availability lookup failed: \(error)")
             return .unknown
         }
     }
@@ -1982,37 +2007,35 @@ extension PlatformAddressSyncCoordinator {
         public var errorDescription: String? {
             switch self {
             case .coordinatorNotReady:
-                return NSLocalizedString(
-                    "Platform sync is not running. Open Sync Info → Platform Sync Status to start it.",
+                return String(
+                    localized: "Platform sync is not running. Open Sync Info → Platform Sync Status to start it.",
                     comment: "")
             case .noFundedAddress:
-                return NSLocalizedString(
-                    "No funded Platform address has enough balance to cover this amount plus fees.",
+                return String(
+                    localized: "No funded Platform address has enough balance to cover this amount plus fees.",
                     comment: "")
             case .invalidDestination:
-                return NSLocalizedString(
-                    "Destination address is not a valid Platform bech32m address.",
+                return String(
+                    localized: "Destination address is not a valid Platform bech32m address.",
                     comment: "")
             case .p2shNotSupported:
-                return NSLocalizedString(
-                    "P2SH platform addresses aren't supported yet. Use a P2PKH recipient.",
+                return String(
+                    localized: "P2SH platform addresses aren't supported yet. Use a P2PKH recipient.",
                     comment: "")
             case .noPlatformReceiveAddress:
-                return NSLocalizedString(
-                    "Could not resolve a destination Platform Payment address",
+                return String(
+                    localized: "Could not resolve a destination Platform Payment address",
                     comment: "InternalTransfer")
             case .invalidAmount:
-                return NSLocalizedString(
-                    "The amount is too large to transfer.",
+                return String(
+                    localized: "The amount is too large to transfer.",
                     comment: "InternalTransfer")
             case .mnemonicUnavailable:
-                return NSLocalizedString(
-                    "Wallet mnemonic is unavailable. Unlock the wallet and try again.",
+                return String(
+                    localized: "Wallet mnemonic is unavailable. Unlock the wallet and try again.",
                     comment: "")
             case .keyDecodeFailed(let reason):
-                return String(
-                    format: NSLocalizedString("Private key could not be decoded: %@", comment: ""),
-                    reason)
+                return String(localized: "Private key could not be decoded: \(reason)", comment: "")
             }
         }
     }
@@ -2056,9 +2079,7 @@ final class ShieldedTxLookup {
     /// 2 = IdentityTopUpNotBound, 3 = IdentityInvitation.
     private static let identityFundingTypes = 0...3
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.shielded-tx-lookup")
+    private static let logger = AppLogger(category: "swift-sdk-migration.shielded-tx-lookup")
 
     /// Snapshot value for one shielded funding tx: the locked amount plus the
     /// asset lock's current status and funding output index. `statusRaw`
@@ -2068,7 +2089,7 @@ final class ShieldedTxLookup {
     /// reconstructed during restore or reconciled from an unauthenticated
     /// already-consumed report; neither pending nor done); `vout` + the txid
     /// form the outpoint a recovery resume needs.
-    struct ShieldedLockInfo: Sendable {
+    struct ShieldedLockInfo: Sendable, Equatable {
         let amountDuffs: UInt64
         let statusRaw: Int
         let vout: UInt32
@@ -2079,12 +2100,17 @@ final class ShieldedTxLookup {
         /// ENUMERATES locks must filter, or it hands another wallet's outpoints
         /// to the SDK, which rightly answers "not tracked by this wallet".
         let walletId: Data
+        /// The Max drain that built this lock, by the operation id on its
+        /// row; nil for a lock no drain built (or a malformed id). Lets
+        /// `ShieldedAssetLocksInFlight` treat the lock of a drain that holds its claim as in
+        /// flight before the drain's SDK call reports its outpoint.
+        let drainOperation: UUID?
     }
 
     /// Value-only result crossing from the detached SwiftData reader back to
     /// the main actor. Persistent models and `ModelContext` never cross that
     /// boundary.
-    private struct SnapshotBuildResult: Sendable {
+    struct SnapshotBuildResult: Sendable {
         let map: [String: ShieldedLockInfo]?
         let assetLockCount: Int
         let typesSeen: [Int]
@@ -2096,12 +2122,38 @@ final class ShieldedTxLookup {
     private let lock = NSLock()
     /// txid (display-order hex, lowercased) → locked amount + status + vout.
     private var infoByTxid: [String: ShieldedLockInfo] = [:]
+    /// Locks a transfer reported consumed that the published snapshot does
+    /// not show as consumed (4) yet. Reads report them as consumed until a
+    /// snapshot does.
+    private var consumedOverlay: Set<String> = []
 
     /// Main-actor generation prevents a slow read from an old container (or
     /// an earlier refresh of the same container) from replacing newer state.
     @MainActor private var refreshGeneration: UInt64 = 0
 
-    private init() {}
+    /// Where `refresh` reads from: the active model container, and the
+    /// snapshot built from it off the main actor.
+    struct RefreshSource: Sendable {
+        let activeContainer: @MainActor @Sendable () -> ModelContainer?
+        let buildSnapshot: @Sendable (ModelContainer) async -> SnapshotBuildResult
+
+        /// The running wallet's container, read through SwiftData in a
+        /// detached task.
+        static let live = RefreshSource(
+            activeContainer: { SwiftDashSDKHost.shared.modelContainer },
+            buildSnapshot: { container in
+                await Task.detached(priority: .utility) {
+                    ShieldedTxLookup.buildSnapshot(in: container)
+                }.value
+            })
+    }
+
+    private let source: RefreshSource
+
+    /// Production code uses `shared`; tests build their own lookups.
+    init(source: RefreshSource = .live) {
+        self.source = source
+    }
 
     /// Locked shielded amount (duffs) for an L1 funding txid, or `nil` if the
     /// txid is not a tracked shielded asset lock. `txidHex` must be
@@ -2136,7 +2188,7 @@ final class ShieldedTxLookup {
         defer { lock.unlock() }
         guard let entry = infoByTxid[key],
               Self.identityFundingTypes.contains(entry.fundingTypeRaw) else { return nil }
-        return entry
+        return overlaid(entry, key: key)
     }
 
     /// The whole snapshot as (display-order hex txid, info) pairs. The caller
@@ -2145,7 +2197,7 @@ final class ShieldedTxLookup {
     func allEntries() -> [(txidHex: String, info: ShieldedLockInfo)] {
         lock.lock()
         defer { lock.unlock() }
-        return infoByTxid.map { (txidHex: $0.key, info: $0.value) }
+        return infoByTxid.map { (txidHex: $0.key, info: overlaid($0.value, key: $0.key)) }
     }
 
     private func entry(forTxidHex txidHex: String, fundingType: Int) -> ShieldedLockInfo? {
@@ -2153,7 +2205,35 @@ final class ShieldedTxLookup {
         lock.lock()
         defer { lock.unlock() }
         guard let entry = infoByTxid[key], entry.fundingTypeRaw == fundingType else { return nil }
-        return entry
+        return overlaid(entry, key: key)
+    }
+
+    /// Caller holds `lock`.
+    private func overlaid(_ entry: ShieldedLockInfo, key: String) -> ShieldedLockInfo {
+        guard consumedOverlay.contains(key) else { return entry }
+        return ShieldedLockInfo(
+            amountDuffs: entry.amountDuffs,
+            statusRaw: AssetLockRecoveryService.consumedStatus,
+            vout: entry.vout,
+            fundingTypeRaw: entry.fundingTypeRaw,
+            walletId: entry.walletId,
+            drainOperation: entry.drainOperation)
+    }
+
+    /// Records that a transfer consumed the asset lock funded by `txidWire`,
+    /// before the store and the next snapshot show it: the SDK can flush the
+    /// lock's final status after its call returns, and a refresh can be
+    /// superseded or fail. Reads report the lock as consumed until a
+    /// published snapshot does.
+    @MainActor
+    func markConsumed(txidWire: Data) {
+        let key = Transaction.displayHex(txidWire).lowercased()
+        lock.lock()
+        let inserted = consumedOverlay.insert(key).inserted
+        lock.unlock()
+        if inserted {
+            NotificationCenter.default.post(name: .shieldedTxLookupDidChange, object: self)
+        }
     }
 
     /// Rebuild the snapshot from the active container's shielded asset-lock
@@ -2167,7 +2247,7 @@ final class ShieldedTxLookup {
         let generation = refreshGeneration
         let refreshID = String(UUID().uuidString.prefix(8))
 
-        guard let container = SwiftDashSDKHost.shared.modelContainer else {
+        guard let container = source.activeContainer() else {
             store([:])
             DWLogger.log(
                 "🛡️ SHIELD-TX-REFRESH [\(refreshID)] skipped reason=\(reason) — no model container")
@@ -2178,21 +2258,17 @@ final class ShieldedTxLookup {
         DWLogger.log(
             "🛡️ SHIELD-TX-REFRESH [\(refreshID)] start reason=\(reason) generation=\(generation)")
 
-        let result = await Task.detached(priority: .utility) {
-            Self.buildSnapshot(in: container)
-        }.value
+        let result = await source.buildSnapshot(container)
         let elapsedMS = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
 
         guard generation == refreshGeneration,
-              SwiftDashSDKHost.shared.modelContainer === container else {
+              source.activeContainer() === container else {
             DWLogger.log(
                 "🛡️ SHIELD-TX-REFRESH [\(refreshID)] stale after \(elapsedMS)ms reason=\(reason) offMain=\(result.workerRanOffMain)")
             return
         }
 
         if let errorDescription = result.errorDescription {
-            Self.logger.error(
-                "🛡️ SHIELD-TX :: refresh failed: \(errorDescription, privacy: .public)")
             DWLogger.log(
                 "🛡️ SHIELD-TX-REFRESH [\(refreshID)] failed in \(elapsedMS)ms reason=\(reason) offMain=\(result.workerRanOffMain): \(errorDescription)")
             return
@@ -2200,8 +2276,6 @@ final class ShieldedTxLookup {
 
         guard let map = result.map else { return }
         store(map)
-        Self.logger.info(
-            "🛡️ SHIELD-TX :: snapshot \(map.count, privacy: .public) funding tx(s) (shielded + platform)")
         DWLogger.log(
             "🛡️ SHIELD-TX-REFRESH [\(refreshID)] finish in \(elapsedMS)ms reason=\(reason) offMain=\(result.workerRanOffMain) rows=\(result.assetLockCount) snapshot=\(map.count) uncovered=\(result.uncoveredTxids.count)")
 
@@ -2243,8 +2317,11 @@ final class ShieldedTxLookup {
                     statusRaw: row.statusRaw,
                     vout: vout,
                     fundingTypeRaw: row.fundingTypeRaw,
-                    walletId: row.walletId)
-                func rank(_ statusRaw: Int) -> Int { statusRaw == 4 ? .max : statusRaw }
+                    walletId: row.walletId,
+                    drainOperation: CoreShieldedDrainRowIdentity(operationIdBytes: row.operationId).operation)
+                func rank(_ statusRaw: Int) -> Int {
+                    statusRaw == AssetLockRecoveryService.consumedStatus ? .max : statusRaw
+                }
                 if let existing = map[txid], rank(existing.statusRaw) >= rank(info.statusRaw) { continue }
                 map[txid] = info
             }
@@ -2273,16 +2350,37 @@ final class ShieldedTxLookup {
                 assetLockCount: 0,
                 typesSeen: [],
                 uncoveredTxids: [],
-                errorDescription: String(describing: error),
+                errorDescription: AppLogMessage.errorSummary(error),
                 workerRanOffMain: workerRanOffMain)
         }
     }
 
-    private func store(_ map: [String: ShieldedLockInfo]) {
+    /// Publishes `map` as the snapshot. `refresh` is its only production
+    /// caller; tests publish snapshots through it directly.
+    @MainActor
+    func store(_ map: [String: ShieldedLockInfo]) {
         lock.lock()
+        let changed = infoByTxid != map
         infoByTxid = map
+        // A snapshot that shows a lock consumed speaks for it itself. A lock
+        // missing from the snapshot keeps its mark: an empty snapshot is also
+        // what a refresh without a model container stores.
+        consumedOverlay = consumedOverlay.filter {
+            map[$0]?.statusRaw != AssetLockRecoveryService.consumedStatus
+        }
         lock.unlock()
+        if changed {
+            NotificationCenter.default.post(name: .shieldedTxLookupDidChange, object: self)
+        }
     }
+}
+
+extension Notification.Name {
+    /// Posted on the main actor when what `ShieldedTxLookup` reports changes:
+    /// a published snapshot that differs from the previous one, or a lock a
+    /// transfer marked consumed. A superseded refresh posts nothing. The
+    /// notification's object is the posting lookup.
+    static let shieldedTxLookupDidChange = Notification.Name("ShieldedTxLookupDidChange")
 }
 
 // MARK: - DerivedPlatformAddress selection

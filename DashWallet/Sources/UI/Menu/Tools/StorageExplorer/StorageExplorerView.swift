@@ -96,12 +96,9 @@ struct StorageExplorerView: View {
                 WalletManagerMetadataStorageListView()
             }
         }
-        .navigationTitle("Storage Explorer")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button(action: { loadCounts() }) {
-                    Image(systemName: "arrow.clockwise")
-                }
+        .storageExplorerPage("Storage Explorer") {
+            StorageExplorerRefreshButton(accessibilityLabel: "Refresh counts", isRefreshing: false) {
+                loadCounts()
             }
         }
         .onAppear { loadCounts() }
@@ -113,11 +110,11 @@ struct StorageExplorerView: View {
         type: T.Type,
         @ViewBuilder destination: @escaping () -> D
     ) -> some View {
-        NavigationLink(destination: destination()) {
+        StorageExplorerLink(destination: destination()) {
             HStack {
                 Label(name, systemImage: icon)
                 Spacer()
-                Text("\(counts[String(describing: type)] ?? 0)")
+                Text(verbatim: "\((counts[String(describing: type)] ?? 0).formatted())")
                     .foregroundColor(Color.dash.secondaryText)
                     .font(.callout)
             }
@@ -134,11 +131,11 @@ struct StorageExplorerView: View {
         countKey: String,
         @ViewBuilder destination: @escaping () -> D
     ) -> some View {
-        NavigationLink(destination: destination()) {
+        StorageExplorerLink(destination: destination()) {
             HStack {
                 Label(name, systemImage: icon)
                 Spacer()
-                Text("\(counts[countKey] ?? 0)")
+                Text(verbatim: "\((counts[countKey] ?? 0).formatted())")
                     .foregroundColor(Color.dash.secondaryText)
                     .font(.callout)
             }

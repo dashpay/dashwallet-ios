@@ -25,7 +25,6 @@
 
 import Combine
 import Foundation
-import OSLog
 import SwiftDashSDK
 import SwiftData
 
@@ -183,9 +182,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
 
     // MARK: - Logging
 
-    fileprivate static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.spv-coordinator")
+    fileprivate static let logger = AppLogger(category: "swift-sdk-migration.spv-coordinator")
 
     // MARK: - Published state
 
@@ -194,6 +191,9 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     @Published public private(set) var tipHeight: UInt32 = 0
     @Published public private(set) var bestPeerHeight: UInt32 = 0
     @Published public private(set) var lastError: String? = nil
+    /// English reason for `lastError`, for the exported log: `lastError` is shown on screen, so it is localized.
+    /// When a stop records the caller's error, this is `String(describing:)` of that error.
+    public private(set) var lastErrorLogReason: String?
     @Published public private(set) var syncProgress: SPVSyncProgress = .default()
     @Published public private(set) var isRestarting = false
     @Published public private(set) var isApplyingChainResync = false
@@ -310,11 +310,11 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     }
 
     @MainActor
-    func stopAsync(lastError: String?) async {
+    func stopAsync(lastError: Error?) async {
         do {
             try await performStop(lastError: lastError, clearBalance: true)
         } catch {
-            Self.logger.error("🛰️ SPVCOORD :: stop failed during full reset: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🛰️ SPVCOORD :: stop failed during full reset: \(error)")
         }
     }
 
@@ -324,7 +324,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         do {
             try await performStop(lastError: nil, clearBalance: false)
         } catch {
-            Self.logger.error("🛰️ SPVCOORD :: Core-only stop failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🛰️ SPVCOORD :: Core-only stop failed: \(error)")
         }
     }
 
@@ -338,7 +338,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
               host.wallet != nil,
               let network = host.runningNetwork else {
             let error = StartError.runtimeNotRunning
-            lastError = error.localizedDescription
+            setLastError(error.localizedDescription, log: AppLogMessage.errorSummary(error))
             throw error
         }
 
@@ -360,8 +360,8 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                     }
                 })
         } catch {
-            lastError = error.localizedDescription
-            Self.logger.error("🛰️ SPVCOORD :: restart failed: \(String(describing: error), privacy: .public)")
+            setLastError(error.localizedDescription, log: "restart failed: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ SPVCOORD :: restart failed: \(error)")
             throw error
         }
     }
@@ -507,7 +507,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         do {
             (manager, wallet) = try await host.start(network: network)
         } catch {
-            Self.logger.error("🛰️ SPVCOORD :: host.start failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🛰️ SPVCOORD :: host.start failed: \(error)")
             return .failure(StartError.walletImport(error))
         }
 
@@ -584,7 +584,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         do {
             dataDir = try makeSPVDataDirectory(for: network).path
         } catch {
-            Self.logger.error("🛰️ SPVCOORD :: SPV dataDir failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🛰️ SPVCOORD :: SPV dataDir failed: \(error)")
             return .failure(StartError.dataDirectory(error))
         }
 
@@ -695,7 +695,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                 try await manager.startSpv(config: config)
             })
         } catch {
-            Self.logger.error("🛰️ SPVCOORD :: startSpv failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🛰️ SPVCOORD :: startSpv failed: \(error)")
             return .failure(StartError.spvClient(error))
         }
 
@@ -729,7 +729,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
             return .failure(StartError.superseded)
         }
 
-        lastError = nil
+        setLastError(nil, log: nil)
         subscribeToManagerProgress(manager: manager)
         refreshBalanceBridge()
 
@@ -791,7 +791,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     /// that wait, and the runtime's lifecycle queue keeps any start behind
     /// this stop.
     @MainActor
-    private func performStop(lastError: String?, clearBalance: Bool) async throws {
+    private func performStop(lastError: Error?, clearBalance: Bool) async throws {
         detachManagerSubscriptions()
 
         if let manager = SwiftDashSDKHost.shared.manager {
@@ -806,14 +806,14 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                 }
                 Self.logger.info("🛰️ SPVCOORD :: stopped")
             } catch {
-                Self.logger.error("🛰️ SPVCOORD :: stopSpv threw: \(String(describing: error), privacy: .public)")
+                Self.logger.error("🛰️ SPVCOORD :: stopSpv threw: \(error)")
                 // A network switch prepared before or during this stop
                 // detached the outgoing manager's subscriptions; re-attaching
                 // them would publish that network's progress and balance again.
                 if switchPreparation.allowsReattachingAfterFailedStop {
                     subscribeToManagerProgress(manager: manager)
                 }
-                self.lastError = error.localizedDescription
+                setLastError(error.localizedDescription, log: "stopSpv threw: \(AppLogMessage.errorSummary(error))")
                 state = .error
                 // A failed `isSpvRunning()` query leaves no client behind.
                 // Any throw from `stopSpv()` counts, including one the SDK
@@ -839,7 +839,12 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         coinJoinRecoveryWalletIds = []
         coinJoinRecoveryScanTip = nil
         resetPublishedState()
-        self.lastError = lastError
+        setLastError(lastError?.localizedDescription, log: lastError.map { AppLogMessage.errorSummary($0) })
+    }
+
+    private func setLastError(_ shown: String?, log: String?) {
+        lastError = shown
+        lastErrorLogReason = log
     }
 
     // MARK: - CoinJoin recovery (one-time wide gap)
@@ -904,7 +909,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
             // intent stay, and the next launch widens and rewinds every
             // wallet again.
             Self.logger.error(
-                "🛰️ SPVCOORD :: coinjoin recovery widen/rewind failed: \(String(describing: error), privacy: .public)")
+                "🛰️ SPVCOORD :: coinjoin recovery widen/rewind failed: \(error)")
         }
     }
 
@@ -945,7 +950,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         } catch {
             // The wallet may have been wiped since arming (nothing left to
             // rescan; the store delete was the safe direction regardless).
-            Self.logger.error("🛰️ SPVCOORD :: chain resync rescan arm failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🛰️ SPVCOORD :: chain resync rescan arm failed: \(error)")
         }
 
         Self.logger.info("🛰️ SPVCOORD :: chain store cleared for resync from height \(pending.fromHeight, privacy: .public)")
@@ -993,7 +998,6 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                     _ = try self.rewindToImportFloor(walletIds: [walletId], network: network, manager: manager)
                     return true
                 } catch {
-                    Self.logger.error("🛰️ SPVCOORD :: chain store rebuild rewind failed: \(String(describing: error), privacy: .public)")
                     DWLogger.log(
                         "SPVCOORD chain store rebuild FAILED scope=\(scope) step=rewind codes=\(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
                     return false
@@ -1006,7 +1010,6 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
             })
         guard !imported.isEmpty else { return [] }
 
-        Self.logger.info("🛰️ SPVCOORD :: chain store rebuilt for \(imported.count, privacy: .public) imported or recovered wallet(s) on \(network.rawValue, privacy: .public)")
         let stillPending = (SPVChainStoreRebuild.pendingWalletIds(scope: scope)?.count ?? 0) - imported.count
         DWLogger.log("SPVCOORD chain store rebuilt scope=\(scope) wallets=\(imported.count) stillPending=\(stillPending) floor=\(floor)")
         return imported
@@ -1058,12 +1061,10 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                 try await Self.resetSPVStore(atPath: dataDir)
             }
             if !cleared {
-                Self.logger.error("🛰️ SPVCOORD :: \(reason, privacy: .public) deferred to next launch — an SPV stop failed this session")
                 DWLogger.log("SPVCOORD \(reason) deferred scope=\(scope) reason=stop-failed")
             }
             return cleared
         } catch {
-            Self.logger.error("🛰️ SPVCOORD :: \(reason, privacy: .public) store delete failed: \(String(describing: error), privacy: .public)")
             DWLogger.log(
                 "SPVCOORD \(reason) FAILED scope=\(scope) step=delete codes=\(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
             return false
@@ -1246,7 +1247,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         tipHeight = headersCurrent
         bestPeerHeight = max(headersTarget, headersCurrent)
         if mappedState != .error {
-            lastError = nil
+            setLastError(nil, log: nil)
         }
 
         // Piggyback on the deduped 1Hz progress tick to refresh the live
@@ -1309,7 +1310,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
             SwiftDashSDKWalletState.shared.applyBalanceOnMainActor(mapped)
         } catch {
             Self.logger.warning(
-                "🛰️ SPVCOORD :: balance bridge fetch failed: \(String(describing: error), privacy: .public)")
+                "🛰️ SPVCOORD :: balance bridge fetch failed: \(error)")
         }
     }
 
@@ -1373,32 +1374,34 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .dataDirectory(let error):
-                return "Failed to create SPV data directory: \(error.localizedDescription)"
+                return String(localized: "Failed to create SPV data directory: \(error.localizedDescription)", comment: "Core sync (SPV) error")
             case .spvClient(let error):
-                return "Failed to start SPV client: \(error.localizedDescription)"
+                return String(localized: "Failed to start SPV client: \(error.localizedDescription)", comment: "Core sync (SPV) error")
             case .stopSpv(let error):
-                return "Failed to stop SPV client: \(error.localizedDescription)"
+                return String(localized: "Failed to stop SPV client: \(error.localizedDescription)", comment: "Core sync (SPV) error")
             case .walletImport(let error):
-                return "Failed to import wallet: \(error.localizedDescription)"
+                return String(localized: "Failed to import wallet: \(error.localizedDescription)", comment: "Core sync (SPV) error")
             case .walletIdMismatch:
-                return "Imported wallet ID mismatch"
+                return String(localized: "Imported wallet ID mismatch", comment: "Core sync (SPV) error")
             case .runtimeNotRunning:
-                return "Core SPV cannot restart because the wallet runtime is not running"
+                return String(localized: "Core SPV cannot restart because the wallet runtime is not running", comment: "Core sync (SPV) error")
             case .devnetNotConfigured:
-                return "Devnet is not configured. Set the Quorum URL and Devnet Name in Settings → Devnet Settings."
+                return String(localized: "Devnet is not configured. Set the Quorum URL and Devnet Name in Settings → Devnet Settings.", comment: "Core sync (SPV) error")
             case .devnetPeerDiscoveryFailed(let quorumURL):
-                return "No devnet peers could be discovered from \(quorumURL)/masternodes. Check the Quorum URL and that the devnet is reachable."
+                return String(localized: "No devnet peers could be discovered from \(quorumURL)/masternodes. Check the Quorum URL and that the devnet is reachable.", comment: "Core sync (SPV) error: the devnet Quorum URL")
             case .superseded:
-                return "The network changed while Core SPV was starting."
+                return String(localized: "The network changed while Core SPV was starting.", comment: "Core sync (SPV) error")
             case .networkSwitchPending:
-                return "Core SPV was not restarted because a network switch is in progress."
+                return String(localized: "Core SPV was not restarted because a network switch is in progress.", comment: "Core sync (SPV) error")
             }
         }
     }
 
     private struct HostUnsupportedNetwork: LocalizedError {
         let network: Network
-        var errorDescription: String? { "Platform SDK does not support \(network.rawValue)" }
+        var errorDescription: String? {
+            String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
+        }
     }
 }
 
@@ -1451,9 +1454,7 @@ extension SwiftDashSDKSPVCoordinator {
 /// producer.
 enum SPVChainResyncMarker {
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.spv-chain-resync")
+    private static let logger = AppLogger(category: "swift-sdk-migration.spv-chain-resync")
 
     /// Stable for the lifetime of this process. A marker armed by this
     /// process is only applied by a later one (see type doc).

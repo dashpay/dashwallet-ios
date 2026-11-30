@@ -24,6 +24,8 @@ struct GiftCardDetailsInfoCard: View {
     let isLoadingCardDetails: Bool
     let hasBeenPollingForLongTime: Bool
     let loadingError: Error?
+    /// Shown instead of the generic failure text when the order ended without a card.
+    var orderEndedMessage: String? = nil
     /// Offered when the poller gave up on a run of failures; nil hides the affordance.
     var onRetryLoading: (() -> Void)? = nil
     let onOpenClaimLink: (String) -> Void
@@ -64,7 +66,7 @@ struct GiftCardDetailsInfoCard: View {
 
                 if isLoadingCardDetails {
                     if hasBeenPollingForLongTime {
-                        Text(NSLocalizedString("As soon as your code is generated, it will be displayed here", comment: "DashSpend"))
+                        Text(String(localized: "As soon as your code is generated, it will be displayed here", comment: "DashSpend"))
                             .font(.footnote)
                             .foregroundColor(.dash.tertiaryText)
                             .multilineTextAlignment(.center)
@@ -76,13 +78,15 @@ struct GiftCardDetailsInfoCard: View {
                     }
                 } else if loadingError != nil {
                     VStack(spacing: 6) {
-                        Text(NSLocalizedString("Failed to load barcode", comment: "DashSpend"))
+                        Text(orderEndedMessage ?? String(localized: "Failed to load barcode", comment: "DashSpend"))
                             .font(.footnote)
                             .foregroundColor(.dash.red)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
 
                         if let onRetryLoading {
                             Button(action: onRetryLoading) {
-                                Text(NSLocalizedString("Retry", comment: "DashSpend"))
+                                Text(String(localized: "Retry", comment: "DashSpend"))
                                     .font(.footnote.weight(.medium))
                                     .foregroundColor(.dash.blue)
                             }
@@ -102,21 +106,21 @@ struct GiftCardDetailsInfoCard: View {
                 guard let claimLink = card?.cardNumber else { return nil }
 
                 return (
-                    actionName: NSLocalizedString("See card details", comment: "DashSpend"),
+                    actionName: String(localized: "See card details", comment: "DashSpend"),
                     action: { onOpenClaimLink(claimLink) }
                 )
             }()
 
             VStack(spacing: 20) {
                 textValueRow(
-                    title: NSLocalizedString("Original Price", comment: "DashSpend"),
+                    title: String(localized: "Original Price", comment: "DashSpend"),
                     value: formattedPrice,
                     actionConfig: actionConfig
                 )
 
                 if let redeemUrlChallenge = card?.redeemUrlChallenge, !redeemUrlChallenge.isEmpty {
                     cardValueRow(
-                        title: NSLocalizedString("Challenge", comment: "DashSpend"),
+                        title: String(localized: "Challenge", comment: "DashSpend"),
                         value: redeemUrlChallenge,
                         onCopy: {
                             onCopy(redeemUrlChallenge)
@@ -130,13 +134,13 @@ struct GiftCardDetailsInfoCard: View {
         } else {
             VStack(spacing: 2) {
                 textValueRow(
-                    title: NSLocalizedString("Original Price", comment: "DashSpend"),
+                    title: String(localized: "Original Price", comment: "DashSpend"),
                     value: formattedPrice
                 )
 
                 if let cardNumber = card?.cardNumber {
                     cardValueRow(
-                        title: NSLocalizedString("Card number", comment: "DashSpend"),
+                        title: String(localized: "Card number", comment: "DashSpend"),
                         value: cardNumber,
                         onCopy: {
                             onCopy(cardNumber)
@@ -146,7 +150,7 @@ struct GiftCardDetailsInfoCard: View {
 
                 if let cardPin = card?.cardPin {
                     cardValueRow(
-                        title: NSLocalizedString("Card PIN", comment: "DashSpend"),
+                        title: String(localized: "Card PIN", comment: "DashSpend"),
                         value: cardPin,
                         onCopy: {
                             onCopy(cardPin)
@@ -155,9 +159,9 @@ struct GiftCardDetailsInfoCard: View {
                 }
 
                 multilineValueRow(
-                    title: NSLocalizedString("Cashier instructions", comment: "DashSpend"),
-                    value: NSLocalizedString(
-                        "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
+                    title: String(localized: "Cashier instructions", comment: "DashSpend"),
+                    value: String(
+                        localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
                         comment: "DashSpend"
                     )
                 )
@@ -289,6 +293,36 @@ struct GiftCardDetailsInfoCard: View {
         isLoadingCardDetails: true,
         hasBeenPollingForLongTime: true,
         loadingError: nil,
+        onOpenClaimLink: { _ in },
+        onCopy: { _ in }
+    )
+    .padding()
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("Order ended") {
+    GiftCardDetailsInfoCard(
+        formattedPrice: "$100.00",
+        card: nil,
+        isLoadingCardDetails: false,
+        hasBeenPollingForLongTime: false,
+        loadingError: DashSpendError.customError("Gift card order expired. Please contact support."),
+        orderEndedMessage: "Gift card order expired. Please contact support.",
+        onOpenClaimLink: { _ in },
+        onCopy: { _ in }
+    )
+    .padding()
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("Failed with retry") {
+    GiftCardDetailsInfoCard(
+        formattedPrice: "$100.00",
+        card: nil,
+        isLoadingCardDetails: false,
+        hasBeenPollingForLongTime: false,
+        loadingError: DashSpendError.networkError,
+        onRetryLoading: {},
         onOpenClaimLink: { _ in },
         onCopy: { _ in }
     )

@@ -24,10 +24,7 @@ protocol SendAmountFlowSupporting: ErrorPresentable where Self: UIViewController
 extension SendAmountFlowSupporting {
     func validateInputAmount() -> Bool {
         if sendAmountSupportModel.isEnteredAmountLessThenMinimumOutputAmount {
-            let message = String.localizedStringWithFormat(
-                NSLocalizedString("Dash payments can't be less than %@", comment: "Send Dash"),
-                sendAmountSupportModel.minimumOutputAmountFormattedString
-            )
+            let message = String(localized: "Dash payments can't be less than \(sendAmountSupportModel.minimumOutputAmountFormattedString)", comment: "Send Dash")
             present(message: message, level: .error)
             return false
         }
@@ -41,7 +38,7 @@ extension SendAmountFlowSupporting {
 class SendAmountViewController: BaseAmountViewController, SendAmountFlowSupporting {
     override var isMaxButtonHidden: Bool { false }
 
-    override var actionButtonTitle: String? { NSLocalizedString("Send", comment: "Send Dash") }
+    override var actionButtonTitle: String? { String(localized: "Send", comment: "Send Dash") }
 
     internal var sendAmountModel: SendAmountModel {
         model as! SendAmountModel
@@ -62,36 +59,5 @@ class SendAmountViewController: BaseAmountViewController, SendAmountFlowSupporti
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    internal func checkLeftoverBalance(isCrowdNodeTransfer: Bool = false, completion: @escaping ((Bool) -> Void)) {
-        if CrowdNodeDefaults.shared.lastKnownBalance <= 0 && !isCrowdNodeTransfer {
-            // If CrowdNode balance is 0, then there is no need to check the leftover balance
-            completion(true)
-            return
-        }
-
-        // If CrowdNode balance isn't empty and the user sends DASH somewhere,
-        // or if the user is making a CrowdNode deposit, then we need to check the leftover balance
-
-        let allAvailableFunds = SwiftDashSDKWalletState.shared.balance?.spendable ?? 0
-
-        if model.amount.plainAmount + CrowdNode.minimumLeftoverBalance > allAvailableFunds {
-            let title = NSLocalizedString("Looks like you are emptying your Dash Wallet", comment: "Leftover balance warning")
-            let message = String
-                .localizedStringWithFormat(NSLocalizedString("Please note, you will not be able to withdraw your funds from CowdNode to this wallet until you increase your balance to %@ Dash.",
-                                                             comment: "Leftover balance warning"),
-                                            CrowdNode.minimumLeftoverBalance.formattedDashAmountWithoutCurrencySymbol)
-            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: NSLocalizedString("Continue", comment: "Leftover balance warning"), style: .default, handler: { _ in
-                completion(true)
-            }))
-            alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Leftover balance warning"), style: .cancel, handler: { _ in
-                completion(false)
-            }))
-            present(alert, animated: true, completion: nil)
-        } else {
-            completion(true)
-        }
     }
 }

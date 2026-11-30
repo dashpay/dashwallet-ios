@@ -122,7 +122,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// does not prove the lock consumed, so only `.success` or
     /// `.submittedUnconfirmed` (the shield was submitted) clears it; until
     /// then every retry resumes it, never a fresh drain.
-    private var unresumedLock: (txidWire: Data, vout: UInt32)?
+    private var unresumedLock: ShieldedAssetLocksInFlight.OutPoint?
 
     /// Wire-order txids of this sheet's consolidations whose broadcast outcome
     /// was unknown (they may have reached peers). No new attempt plans until
@@ -146,7 +146,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// The committed asset lock a retry resumes: the coordinator's, or the
     /// one kept across its resets. After a terminal `.success` it still names
     /// the lock that was spent; only the stages before it read this.
-    private var committedLock: (txidWire: Data, vout: UInt32)? {
+    private var committedLock: ShieldedAssetLocksInFlight.OutPoint? {
         coordinator.lastAssetLockOutPoint ?? unresumedLock
     }
 
@@ -380,7 +380,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         }
 
         var description: String {
-            "CoinJoin UTXOs n=\(state?.count ?? -1) final=\(state?.finalCount ?? -1) total=\(state?.totalDuffs ?? 0) duffs, "
+            "CoinJoin UTXOs n=\(state?.count ?? -1) final=\(state?.finalCount ?? -1), "
                 + "plan=\(step.map { String(describing: $0) } ?? "unknown")"
         }
     }
@@ -687,34 +687,34 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     }
 
     private static var partialPreparationMessage: String {
-        NSLocalizedString(
-            "Some of your mixed coins were prepared. Please try again to move them to your Shielded balance.",
+        String(
+            localized: "Some of your mixed coins were prepared. Please try again to move them to your Shielded balance.",
             comment: "CoinJoin")
     }
 
     private static var preparingMessage: String {
-        NSLocalizedString(
-            "Your mixed coins are being prepared for the Shielded balance. Please try again in a few minutes.",
+        String(
+            localized: "Your mixed coins are being prepared for the Shielded balance. Please try again in a few minutes.",
             comment: "CoinJoin")
     }
 
     nonisolated private static var unresumedLockMessage: String {
-        NSLocalizedString(
-            "Your mixed coins are locked for the Shielded balance. Please try again to finish moving them.",
+        String(
+            localized: "Your mixed coins are locked for the Shielded balance. Please try again to finish moving them.",
             comment: "CoinJoin")
     }
 
     private static var unconfirmedMessage: String {
-        NSLocalizedString(
-            "Not all of your mixed coins are confirmed yet. Please try again in a few minutes.",
+        String(
+            localized: "Not all of your mixed coins are confirmed yet. Please try again in a few minutes.",
             comment: "CoinJoin")
     }
 
     private static var genericFailureMessage: String {
-        NSLocalizedString("Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
+        String(localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
     }
 
-    /// Exported-log line (DWLogger reaches "Share logs"; os.Logger does not).
+    /// Exported-log line.
     private static func log(_ message: String) {
         DWLogger.log("🛡️ COINJOIN-SHIELD :: \(message)", className: "CoinJoinMoveFundsViewModel")
     }
@@ -736,7 +736,8 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             resetCoordinator()
             // Resume re-authorizes on its own (fresh user action).
             await coordinator.resumeAssetLock(
-                outPointTxidWire: op.txidWire, outPointVout: op.vout, expecting: binding)
+                outPointTxidWire: op.txidWire, outPointVout: op.vout, expecting: binding,
+                retryUnverifiedConsumption: true)
             switch coordinator.phase {
             case .success, .submittedUnconfirmed:
                 unresumedLock = nil

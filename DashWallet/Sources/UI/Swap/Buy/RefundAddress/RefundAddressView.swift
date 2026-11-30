@@ -40,15 +40,15 @@ struct RefundAddressView: View {
 
                 VStack(spacing: 20) {
                     TopIntroView(
-                        title: NSLocalizedString("Enter refund address", comment: "Dash DEX"),
+                        title: String(localized: "Enter refund address", comment: "Dash DEX"),
                         mainDescription: viewModel.subtitle
                     )
 
                     addressContent
 
                     SystemMessageView(
-                        title: NSLocalizedString("The refund address is required", comment: "Dash DEX"),
-                        subtitle: NSLocalizedString("Your swap can NOT be processed without a refund address", comment: "Dash DEX"),
+                        title: String(localized: "The refund address is required", comment: "Dash DEX"),
+                        subtitle: String(localized: "Your swap can NOT be processed without a refund address", comment: "Dash DEX"),
                         icon: DashIcon.SystemMessage.infoRectSmall.source,
                         backgroundColor: colorScheme == .dark ? Color.dash.blueAlpha10 : Color.dash.blueAlpha5,
                         onClose: {}
@@ -101,7 +101,7 @@ struct RefundAddressView: View {
 
     private var continueButton: some View {
         DashUIKit.DashButton(
-            text: NSLocalizedString("Continue", comment: ""),
+            text: String(localized: "Continue", comment: ""),
             isEnabled: viewModel.isContinueEnabled && viewModel.isOnline && !viewModel.isSubmitting,
             isLoading: viewModel.isSubmitting,
             fillsWidth: true,
@@ -134,13 +134,12 @@ private final class RefundAddressPreviewSwapProvider: SwapProvider {
     var displayName: String { "Preview" }
     var usesGenericFeeLabel: Bool { true }
     var buildsSwapKitDeposit: Bool { true }
-    var onBuyRoutabilityChanged: (() -> Void)?
 
     func fetchPools() async throws -> [SwapPool] { [] }
     func fetchInboundAddresses() async throws -> [SwapInboundAddress] { [] }
     func fetchPools(direction: SwapDirection) async throws -> [SwapPool] { [] }
-    func networkLabels(for pools: [SwapPool]) async -> [String: String] { [:] }
-    func haltedAssets(from inboundAddresses: [SwapInboundAddress], pools: [SwapPool]) async -> Set<String> { [] }
+    func networkLabels(for pools: [SwapPool], direction: SwapDirection) async -> [String: String] { [:] }
+    func haltedAssets(from inboundAddresses: [SwapInboundAddress], pools: [SwapPool], direction: SwapDirection) async -> Set<String> { [] }
     func validateAddress(destination: String, toAsset: String) async -> String? { nil }
     func fetchQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
         SwapQuoteResult(error: nil, expectedAmountOut: "1000000", fees: nil, inboundAddress: nil, memo: nil, executionNetwork: nil)

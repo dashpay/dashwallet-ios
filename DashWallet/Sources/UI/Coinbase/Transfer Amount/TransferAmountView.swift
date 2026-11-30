@@ -37,7 +37,7 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
             )
 
             VStack(alignment: .leading, spacing: 20) {
-                TopIntro(title: NSLocalizedString("Transfer DASH", comment: "Coinbase"))
+                TopIntro(title: String(localized: "Transfer DASH", comment: "Coinbase"))
 
                 DashUIKit.EnterAmountView(
                     value: $viewModel.inputValue,
@@ -58,7 +58,7 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
                 // does not reduce this. An error (e.g. insufficient balance) supersedes it.
                 ReceiveEstimateView(
                     isVisible: !viewModel.inputValue.isEmpty,
-                    title: NSLocalizedString("You will receive", comment: "Coinbase"),
+                    title: String(localized: "You will receive", comment: "Coinbase"),
                     amount: viewModel.receiveAmount,
                     fiat: viewModel.receiveFiat,
                     errorMessage: viewModel.errorMessage,
@@ -82,7 +82,12 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
         }
         .sheet(isPresented: $showLocalCurrency) {
             let dialog = DashUIKit.BottomSheet(showBackButton: Binding<Bool>.constant(false)) {
-                LocalCurrencyView { code in
+                // The pick is for this transfer only, like the amount
+                // screens: it must not change the app-wide currency.
+                LocalCurrencyView(
+                    currencyCode: viewModel.fiatCurrencyCode,
+                    changesAppCurrency: false
+                ) { code in
                     viewModel.selectFiatCurrency(code)
                     showLocalCurrency = false
                 }
@@ -104,7 +109,7 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
                 set: { viewModel.setInput($0) }
             ),
             showDecimalSeparator: true,
-            actionButtonText: NSLocalizedString("Transfer", comment: "Coinbase"),
+            actionButtonText: String(localized: "Transfer", comment: "Coinbase"),
             actionEnabled: viewModel.canContinue,
             inProgress: viewModel.isProcessing,
             actionHandler: { viewModel.transfer() }
@@ -148,6 +153,7 @@ final class MockTransferAmountViewModel: TransferAmountViewModelProtocol {
     @Published private(set) var receiveFiat: String?
 
     var currencyOptions: [DashUIKit.CurrencyOption] { [.dash, .fiat("USD")] }
+    var fiatCurrencyCode: String { "USD" }
 
     init(
         inputValue: String = "0.5",
@@ -200,7 +206,7 @@ final class MockTransferAmountViewModel: TransferAmountViewModelProtocol {
     TransferAmountView(
         viewModel: MockTransferAmountViewModel(
             canContinue: false,
-            errorMessage: NSLocalizedString("Amount too low", comment: "")
+            errorMessage: String(localized: "Amount too low", comment: "")
         )
     )
     .background(Color.dash.primaryBackground)

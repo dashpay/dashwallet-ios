@@ -18,7 +18,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 
 // MARK: - ContestedNamesService
@@ -36,9 +35,7 @@ import SwiftDashSDK
 @MainActor
 final class ContestedNamesService {
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.voting")
+    private static let logger = AppLogger(category: "swift-sdk-migration.voting")
 
     /// Ceiling on the active-contest listing. The FFI exposes no cursor on
     /// this query, so this is a hard cap rather than a page size. DPNS
@@ -55,13 +52,11 @@ final class ContestedNamesService {
         var errorDescription: String? {
             switch self {
             case .sdkUnavailable:
-                return NSLocalizedString(
-                    "Dash Platform is not connected yet. Wait for syncing to finish and try again.",
+                return String(
+                    localized: "Dash Platform is not connected yet. Wait for syncing to finish and try again.",
                     comment: "Voting")
             case .labelNotNormalizable(let label):
-                return String(format: NSLocalizedString(
-                    "“%@” could not be read as a Dash username.",
-                    comment: "Voting"), label)
+                return String(localized: "“\(label)” could not be read as a Dash username.", comment: "Voting")
             }
         }
     }
@@ -110,15 +105,9 @@ final class ContestedNamesService {
     ///   never contested, or the poll has been pruned since it resolved.
     func voteState(normalizedLabel: String) async throws -> DPNSContestVoteState? {
         let sdk = try requireSDK()
-        // FIXME(sdk): this blocks the main thread. `SDK.dpnsContestVoteState`
-        // is a synchronous `@MainActor` method around a blocking FFI call that
-        // goes to an evonode, so the round-trip runs on the main thread and the
-        // UI freezes until it answers — opening "Request details" hangs the app
-        // for seconds. It cannot be fixed here: the method's isolation forbids
-        // calling it off the main actor. The fix belongs in swift-sdk, where
-        // `dpnsActiveContests` in the same file already shows the shape
-        // (continuation + a dedicated GCD queue).
-        return try sdk.dpnsContestVoteState(normalizedLabel: normalizedLabel)
+        // The off-main read runs the FFI round trip on the SDK's Platform
+        // query queue, so the main thread only awaits it.
+        return try await sdk.dpnsContestVoteStateOffMain(normalizedLabel: normalizedLabel)
     }
 
     /// Whether a vote cast right now on `normalizedLabel` can still be
@@ -126,8 +115,7 @@ final class ContestedNamesService {
     /// instead of after a long broadcast retry.
     func contestIsOpen(normalizedLabel: String) async throws -> Bool {
         let sdk = try requireSDK()
-        // Same main-thread problem as `voteState`, same place to fix it.
-        return try sdk.dpnsContestIsOpen(normalizedLabel: normalizedLabel)
+        return try await sdk.dpnsContestIsOpenOffMain(normalizedLabel: normalizedLabel)
     }
 
     /// Homograph-normalize a user-typed label into the form Platform indexes
@@ -191,7 +179,7 @@ extension DPNSContest {
     var displayTitle: String {
         let labels = requestedLabels
         guard !labels.isEmpty else { return normalizedLabel }
-        return labels.joined(separator: NSLocalizedString(" or ", comment: "Voting"))
+        return labels.joined(separator: String(localized: " or ", comment: "Voting"))
     }
 
     /// `true` when ``displayTitle`` differs from ``normalizedLabel``, so the
