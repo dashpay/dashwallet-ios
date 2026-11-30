@@ -871,7 +871,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 group.addTask { try await contenderIds(name).contains(wanted) }
                 return true
             }
-            for _ in 0..<contestReadConcurrency where !addNext() { break }
+            for _ in 0..<contestReadConcurrency {
+                guard addNext() else { break }
+            }
             while let contends = try await group.next() {
                 if contends {
                     group.cancelAll()
@@ -892,7 +894,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         await Self.invitationIdentityStillUnnamed(
             identityId,
             readNamesFromPlatform: {
-                try await DWCurrentUserIdentityInfo.shared.refreshNames(
+                try await DWCurrentUserIdentityInfo.shared.refreshNamesMarkingLoaded(
                     wallet: wallet, network: network, container: modelContainer, identityId: identityId)
             },
             hasNameRequestOnPlatform: {

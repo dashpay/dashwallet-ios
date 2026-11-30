@@ -74,6 +74,20 @@ final class UsernameRegistrationRecoveryTests: XCTestCase {
         XCTAssertTrue(readiness.isLoaded(scope))
     }
 
+    /// A direct read (the invitation check's) establishes the names for its
+    /// own scope only, and a scheduled read that fails afterwards keeps it.
+    func testADirectReadMarksOnlyItsScopeLoaded() throws {
+        let readiness = IdentityNameReadiness()
+        let scope = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([2]))
+        let other = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([3]))
+        let scheduled = try XCTUnwrap(readiness.begin(scope))
+        readiness.markLoaded(scope)
+        XCTAssertTrue(readiness.isLoaded(scope))
+        XCTAssertFalse(readiness.isLoaded(other))
+        readiness.finish(scope, generation: scheduled, succeeded: false)
+        XCTAssertTrue(readiness.isLoaded(scope), "A failed scheduled read must not undo the direct one")
+    }
+
     func testRetryReplacesStuckReadAndIgnoresItsLateCompletion() throws {
         let readiness = IdentityNameReadiness()
         let scope = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([2]))

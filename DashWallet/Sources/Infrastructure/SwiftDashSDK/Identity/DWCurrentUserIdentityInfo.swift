@@ -490,6 +490,20 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         }
     }
 
+    /// `refreshNames`, then the identity's names count as loaded on the same
+    /// condition as after a scheduled refresh, so the next snapshot answers
+    /// instead of reporting loading.
+    @nonobjc func refreshNamesMarkingLoaded(
+        wallet: ManagedPlatformWallet, network: Network, container: ModelContainer, identityId: Data
+    ) async throws {
+        try await refreshNames(wallet: wallet, network: network, container: container, identityId: identityId)
+        if DWContestedNameStatusService.shared.unattributedLabels(for: network, walletId: wallet.walletId).isEmpty {
+            nameReadiness.markLoaded(UsernameRegistrationDraftStore.Scope(
+                network: network.persistenceScope, walletId: wallet.walletId, identityId: identityId))
+        }
+        invalidate()
+    }
+
     /// Shared by startup and the retryable UI read. All writes retain the captured scope.
     @nonobjc func refreshNames(
         wallet: ManagedPlatformWallet, network: Network, container: ModelContainer, identityId: Data

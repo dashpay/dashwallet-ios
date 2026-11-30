@@ -127,12 +127,7 @@ enum IdentityRegistrationLocks {
             // A status this build does not know is not assumed spent.
             return true
         }
-        switch status {
-        case .consumed, .drainCompleted:
-            return false
-        case .built, .broadcast, .instantSendLocked, .chainLocked, .recoveredFromChain:
-            return true
-        }
+        return !status.isComplete
     }
 
     /// The oldest unfinished registration lock for `identityIndex`. The

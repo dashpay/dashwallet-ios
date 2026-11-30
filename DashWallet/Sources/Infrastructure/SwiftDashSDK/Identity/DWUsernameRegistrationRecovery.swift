@@ -178,6 +178,9 @@ final class IdentityNameReadiness {
     }
 
     func isLoaded(_ scope: UsernameRegistrationDraftStore.Scope) -> Bool { loaded.contains(scope) }
+    /// A read made outside `begin`/`finish` succeeded. It leaves any
+    /// in-flight attempt alone: that one's failure cannot undo it.
+    func markLoaded(_ scope: UsernameRegistrationDraftStore.Scope) { loaded.insert(scope) }
     // Invalidating generations lets a user replace a hung read; late completion
     // cannot overwrite the replacement. Keep previously established knowledge.
     func retry() { attempts.removeAll() }
