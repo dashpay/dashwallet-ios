@@ -432,7 +432,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// lifecycle invokes it.
     @nonobjc
     func resetForWalletRemoval() {
-        nameReadiness.retry()
+        nameReadiness.reset()
         currentRevision &+= 1
         cachedSnapshot = .empty
         cachedRevision = currentRevision
@@ -496,10 +496,11 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     @nonobjc func refreshNamesMarkingLoaded(
         wallet: ManagedPlatformWallet, network: Network, container: ModelContainer, identityId: Data
     ) async throws {
+        let epoch = nameReadiness.epoch
         try await refreshNames(wallet: wallet, network: network, container: container, identityId: identityId)
         if DWContestedNameStatusService.shared.unattributedLabels(for: network, walletId: wallet.walletId).isEmpty {
             nameReadiness.markLoaded(UsernameRegistrationDraftStore.Scope(
-                network: network.persistenceScope, walletId: wallet.walletId, identityId: identityId))
+                network: network.persistenceScope, walletId: wallet.walletId, identityId: identityId), epoch: epoch)
         }
         invalidate()
     }

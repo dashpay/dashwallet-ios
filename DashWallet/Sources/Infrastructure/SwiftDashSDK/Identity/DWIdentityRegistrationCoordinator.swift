@@ -840,8 +840,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         localFacts: () -> InvitationClaimFacts?
     ) async -> Bool {
         do {
-            try await readNamesFromPlatform()
+            // Requests before names: a contest won between the two reads is
+            // then found as a name. The other way round neither read has it.
             if try await hasNameRequestOnPlatform() { return false }
+            try await readNamesFromPlatform()
         } catch {
             Self.logger.warning("🪪 IDENT-COORD :: invitation name check — Platform read failed (\(String(describing: type(of: error)), privacy: .public))")
             return false

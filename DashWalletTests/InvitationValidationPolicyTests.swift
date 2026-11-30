@@ -384,6 +384,17 @@ final class InvitationValidationPolicyTests: XCTestCase {
             other, readNamesFromPlatform: {}, hasNameRequestOnPlatform: { false },
             localFacts: { facts(needsUsername: true) })
         XCTAssertFalse(stillUnnamed, "not the invitation's identity")
+
+        // The identity's contest is won after the first read, whichever it
+        // is: from then on it is a name and no longer a request.
+        var won = false
+        var namesShowIt = false
+        stillUnnamed = await C.invitationIdentityStillUnnamed(
+            own,
+            readNamesFromPlatform: { namesShowIt = won; won = true },
+            hasNameRequestOnPlatform: { defer { won = true }; return !won },
+            localFacts: { facts(needsUsername: !namesShowIt) })
+        XCTAssertFalse(stillUnnamed, "a contest won between the two reads")
     }
 
     /// The invitation check's blocking contest-list read runs off the main

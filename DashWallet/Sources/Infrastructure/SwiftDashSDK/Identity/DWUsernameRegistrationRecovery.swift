@@ -160,6 +160,7 @@ enum UsernamePurchaseCompletion {
 final class IdentityNameReadiness {
     private var loaded: Set<UsernameRegistrationDraftStore.Scope> = []
     private var attempts: [UsernameRegistrationDraftStore.Scope: UUID] = [:]
+    private(set) var epoch = UUID()
 
     func begin(_ scope: UsernameRegistrationDraftStore.Scope, refresh: Bool = false) -> UUID? {
         guard attempts[scope] == nil, refresh || !loaded.contains(scope) else { return nil }
@@ -180,7 +181,19 @@ final class IdentityNameReadiness {
     func isLoaded(_ scope: UsernameRegistrationDraftStore.Scope) -> Bool { loaded.contains(scope) }
     /// A read made outside `begin`/`finish` succeeded. It leaves any
     /// in-flight attempt alone: that one's failure cannot undo it.
-    func markLoaded(_ scope: UsernameRegistrationDraftStore.Scope) { loaded.insert(scope) }
+    /// `epoch` is the value from before the read: a read that a reset
+    /// overtook establishes nothing.
+    func markLoaded(_ scope: UsernameRegistrationDraftStore.Scope, epoch: UUID) {
+        guard epoch == self.epoch else { return }
+        loaded.insert(scope)
+    }
+    /// The wallet or its store is gone: forget what was read, and drop every
+    /// read still in flight.
+    func reset() {
+        epoch = UUID()
+        attempts.removeAll()
+        loaded.removeAll()
+    }
     // Invalidating generations lets a user replace a hung read; late completion
     // cannot overwrite the replacement. Keep previously established knowledge.
     func retry() { attempts.removeAll() }

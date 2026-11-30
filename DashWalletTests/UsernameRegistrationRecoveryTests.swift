@@ -81,11 +81,33 @@ final class UsernameRegistrationRecoveryTests: XCTestCase {
         let scope = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([2]))
         let other = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([3]))
         let scheduled = try XCTUnwrap(readiness.begin(scope))
-        readiness.markLoaded(scope)
+        readiness.markLoaded(scope, epoch: readiness.epoch)
         XCTAssertTrue(readiness.isLoaded(scope))
         XCTAssertFalse(readiness.isLoaded(other))
         readiness.finish(scope, generation: scheduled, succeeded: false)
         XCTAssertTrue(readiness.isLoaded(scope), "A failed scheduled read must not undo the direct one")
+    }
+
+    /// A wipe or a store reset forgets every read, and neither kind of read
+    /// it overtook, scheduled or direct, may mark the names loaded again.
+    func testAResetForgetsLoadedNamesAndDropsReadsInFlight() throws {
+        let readiness = IdentityNameReadiness()
+        let loaded = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([2]))
+        let reading = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([3]))
+        readiness.markLoaded(loaded, epoch: readiness.epoch)
+        let epoch = readiness.epoch
+        let scheduled = try XCTUnwrap(readiness.begin(reading))
+
+        readiness.reset()
+        XCTAssertFalse(readiness.isLoaded(loaded), "a reset forgets what was read before it")
+        readiness.markLoaded(loaded, epoch: epoch)
+        XCTAssertFalse(readiness.isLoaded(loaded), "a direct read the reset overtook")
+        readiness.finish(reading, generation: scheduled, succeeded: true)
+        XCTAssertFalse(readiness.isLoaded(reading), "a scheduled read the reset overtook")
+
+        XCTAssertNotNil(readiness.begin(reading), "a new read can start after the reset")
+        readiness.markLoaded(loaded, epoch: readiness.epoch)
+        XCTAssertTrue(readiness.isLoaded(loaded))
     }
 
     func testRetryReplacesStuckReadAndIgnoresItsLateCompletion() throws {
