@@ -221,11 +221,20 @@ class ExplorePointOfUseListViewController: UIViewController, NavigationBarDispla
         // The request may finish after a filter, search or location update
         // has replaced the data source. Reconcile from the current rows rather
         // than applying stale pager indexes in a batch update.
-        tableView.reloadSections([ExplorePointOfUseSections.items.rawValue, ExplorePointOfUseSections.nextPage.rawValue],
-                                 with: .none)
+        reloadItemSections()
 
         if update == .replaced {
             updateEmptyResultsForFilters()
+        }
+    }
+
+    /// Redraws the rows at once. Even with `.none` the table animates the old
+    /// rows collapsing, which leaves them visible under the empty results view
+    /// for a moment.
+    internal func reloadItemSections() {
+        UIView.performWithoutAnimation {
+            tableView.reloadSections([ExplorePointOfUseSections.items.rawValue, ExplorePointOfUseSections.nextPage.rawValue],
+                                     with: .none)
         }
     }
 
@@ -574,11 +583,15 @@ extension ExplorePointOfUseListViewController {
             return
         }
 
+        // A list scrolled to its top stays there when the inset grows, as
+        // when the map closes; otherwise its first rows go under the bar.
+        let wasAtTop = tableView.contentOffset.y <= -tableView.contentInset.top + 1
+
         tableView.contentInset.top = topInset
         tableView.verticalScrollIndicatorInsets.top = topInset
         tableView.contentInset.bottom = bottomInset
 
-        if tableView.contentOffset.y < -topInset {
+        if wasAtTop || tableView.contentOffset.y < -topInset {
             tableView.contentOffset.y = -topInset
         }
     }
