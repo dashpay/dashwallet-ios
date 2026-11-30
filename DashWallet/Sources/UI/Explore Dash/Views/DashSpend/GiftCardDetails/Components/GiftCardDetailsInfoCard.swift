@@ -92,6 +92,12 @@ struct GiftCardDetailsInfoCard: View {
                             }
                         }
                     }
+                } else if card?.needsNumberAtCashier == true {
+                    Text(String(localized: "Show the card number to the cashier", comment: "DashSpend"))
+                        .font(.footnote)
+                        .foregroundColor(.dash.tertiaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                 }
             }
             .padding(.horizontal, 6)
@@ -252,6 +258,28 @@ struct GiftCardDetailsInfoCard: View {
             cardPin: "7890",
             redeemUrlChallenge: nil,
             barcodeImage: UIImage(systemName: "barcode.viewfinder"),
+            isClaimLink: false
+        ),
+        isLoadingCardDetails: false,
+        hasBeenPollingForLongTime: false,
+        loadingError: nil,
+        onOpenClaimLink: { _ in },
+        onCopy: { _ in }
+    )
+    .padding()
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("Barcode cannot be drawn") {
+    GiftCardDetailsInfoCard(
+        formattedPrice: "$75.00",
+        card: GiftCardDetailsCardItem(
+            id: "preview-no-barcode",
+            formattedPrice: "$75.00",
+            cardNumber: "1234 5678 9012",
+            cardPin: "7890",
+            redeemUrlChallenge: nil,
+            barcodeImage: nil,
             isClaimLink: false
         ),
         isLoadingCardDetails: false,

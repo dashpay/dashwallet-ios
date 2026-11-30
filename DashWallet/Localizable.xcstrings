@@ -484542,6 +484542,9 @@
         }
       }
     },
+    "Show the card number to the cashier" : {
+      "comment" : "DashSpend"
+    },
     "Sign in required" : {
       "comment" : "Alert title",
       "localizations" : {

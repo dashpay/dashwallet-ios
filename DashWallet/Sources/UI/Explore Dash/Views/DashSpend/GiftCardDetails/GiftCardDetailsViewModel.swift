@@ -27,6 +27,11 @@ struct GiftCardDetailsCardItem: Identifiable {
     let redeemUrlChallenge: String?
     let barcodeImage: UIImage?
     let isClaimLink: Bool
+
+    /// The card has a number to show at the till and no barcode to scan.
+    var needsNumberAtCashier: Bool {
+        !isClaimLink && barcodeImage == nil && !(cardNumber ?? "").isEmpty
+    }
 }
 
 struct GiftCardDetailsUIState {
@@ -382,11 +387,14 @@ class GiftCardDetailsViewModel: ObservableObject {
                     let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
                         .replacingOccurrences(of: "-", with: "")
                     let barcodeValue = response.barcodeContent.flatMap { $0.isEmpty ? nil : $0 } ?? cleanNumber
+                    let barcodeFormat = BarcodeFormat.normalized(response.barcodeType).rawValue
                     await giftCardsDAO.updateBarcode(
                         txId: txId,
                         value: barcodeValue,
-                        format: BarcodeFormat.normalized(response.barcodeType).rawValue
+                        format: barcodeFormat
                     )
+                    DWLogger.log("DashSpend: CTX barcode format: \(barcodeFormat), "
+                        + "content: \(response.barcodeContent?.isEmpty == false)")
                     stopTicker()
                     DWLogger.log("DashSpend: Gift card details fetched successfully")
                 } else if let redeemUrl = response.redeemUrl, !redeemUrl.isEmpty {
@@ -536,15 +544,18 @@ class GiftCardDetailsViewModel: ObservableObject {
 
                 var barcodeValue = cleanCode
                 var barcodeFormat = BarcodeFormat.code128.rawValue
+                var barcodeSource = "card number"
 
                 if let barcodeLink = card.barcodeLink, !barcodeLink.isEmpty {
-                    if let parsed = parseBarcodePayload(from: barcodeLink) {
+                    if let parsed = Self.parseBarcodePayload(from: barcodeLink) {
                         barcodeValue = parsed.value
                         barcodeFormat = parsed.format
+                        barcodeSource = "link"
                     } else if let result = await BarcodeScanner.downloadAndScan(from: barcodeLink) {
                         barcodeValue = result.value.replacingOccurrences(of: " ", with: "")
                             .replacingOccurrences(of: "-", with: "")
                         barcodeFormat = result.format.rawValue
+                        barcodeSource = "image"
                     }
                 }
 
@@ -559,6 +570,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                         isClaimLink: false
                     )
                 )
+                DWLogger.log("DashSpend: PiggyCards barcode source: \(barcodeSource), format: \(barcodeFormat)")
             } else if let claimLink = card.claimLink, !claimLink.isEmpty {
                 entries.append(
                     GiftCardPayloadEntry(
@@ -632,7 +644,7 @@ class GiftCardDetailsViewModel: ObservableObject {
         return currencyFormatter.string(from: amount as NSDecimalNumber) ?? fallbackFormattedPrice
     }
 
-    private func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
+    nonisolated static func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
         guard let components = URLComponents(string: link),
               let queryItems = components.queryItems,
               !queryItems.isEmpty else { return nil }
@@ -647,11 +659,10 @@ class GiftCardDetailsViewModel: ObservableObject {
             return nil
         }
 
-        let formatCandidate = loweredItems["format"] ?? loweredItems["type"] ?? loweredItems["symbology"]
         let normalizedValue = rawValue
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "-", with: "")
-        return (normalizedValue, BarcodeFormat.normalized(formatCandidate).rawValue)
+        return (normalizedValue, BarcodeFormat.named(inLinkParameters: loweredItems).rawValue)
     }
 
 
