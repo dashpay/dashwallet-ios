@@ -32,16 +32,18 @@ func lookup(_ locale: String, _ key: String) -> String {
 func inferArgs(_ format: String) -> [Any] {
     // %[n$][flags][width][.precision][length]conversion; %% and %#@var@ are not arguments.
     // No space flag: "100% sure" is prose.
-    let pattern = "%(?:(\\d+)\\$)?[-+0#']*(?:\\d+|\\*)?(?:\\.\\d+)?(hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGxXoOcCsSp])"
+    let pattern = "%(?:([0-9]+)\\$)?[-+0#']*(?:[0-9]+|\\*)?(?:\\.[0-9]+)?(hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGxXoOcCsSp])"
     guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
     let ns = format as NSString
     var sequential = 0
     var byPosition: [Int: Any] = [:]
     for match in regex.matches(in: format, range: NSRange(location: 0, length: ns.length)) {
-        sequential += 1
-        var position = sequential
+        let position: Int
         if match.range(at: 1).location != NSNotFound, let explicit = Int(ns.substring(with: match.range(at: 1))) {
             position = explicit
+        } else {
+            sequential += 1  // only unnumbered codes count, as in Foundation
+            position = sequential
         }
         let code = ns.substring(with: match.range(at: 3))
         switch code {

@@ -328,7 +328,7 @@ class BaselineDefectTests(ZeroLossCase):
         import foundation_format
         import zero_loss_check as z
         texts = [
-            "%d shops in %@", "%2$@ at %1$.1f", "%1$ld of %2$lld", "%3$@ then %1$@",
+            "%d shops in %@", "%2$@ at %1$.1f", "%1$ld of %2$lld", "%3$@ then %1$@", "%1$@ %@", "%2$lld %@", "%@ %2$lld %@",
             "%u %hd %hhd %qd %zd %td %jd %Lf", "%x %X %o %O %D %U %i %c %p",
             "%f %F %e %E %g %G", "%'d %+d %-5d %05d %#x %.2f %10.3e",
             "Prices moved more than 50% since the update.", "50%% off %d", "%#@places@ and %d",
@@ -345,6 +345,15 @@ class BaselineDefectTests(ZeroLossCase):
             swift = re.search(r'let pattern = "(.*)"', f.read()).group(1).replace("\\\\", "\\")
         self.assertEqual(swift.replace("(hh|h|ll|l|q|z|t|j|L)?", "(?:hh|h|ll|l|q|z|t|j|L)?"), z._SWIFT_CODE.pattern)
 
+    def test_a_counted_phrase_numbers_unnumbered_codes_apart(self):
+        import zero_loss_check as z
+        rule = {"NSStringFormatSpecTypeKey": "NSStringPluralRuleType", "NSStringFormatValueTypeKey": "d"}
+        spec = {"NSStringLocalizedFormatKey": "%2$@: %#@n@", "n": dict(rule, other="%d")}
+        self.assertEqual(z.counted_samples(spec)[0][1:], ["‹a2›"])
+        spec = {"NSStringLocalizedFormatKey": "%#@n@", "n": dict(rule, other="%2$@ %d %@")}
+        self.assertEqual(z.counted_samples(spec)[0][1:], ["‹a2›"])
+        self.assertEqual(z.counted_samples(spec)[0][0], z.COUNTS[0])
+
     def test_wrong_type_rule(self):
         import zero_loss_check as z
         args = [1001, "‹a2›"]
@@ -353,6 +362,8 @@ class BaselineDefectTests(ZeroLossCase):
         self.assertFalse(z.takes_wrong_type("%d shops in %@", args))
         self.assertFalse(z.takes_wrong_type("%2$@ in %1$d Läden", args))
         self.assertFalse(z.takes_wrong_type("%d Läden", args))
+        self.assertTrue(z.takes_wrong_type("%1$d Läden in %@", args))  # `%@` reads argument 1
+        self.assertFalse(z.takes_wrong_type("%2$@: %d", args))
         self.assertFalse(z.takes_wrong_type("100%% sicher", []))
         self.assertTrue(z.takes_wrong_type("%d", ["‹a1›"]))
         self.assertTrue(z.takes_wrong_type("%f", [1001]))
@@ -539,6 +550,7 @@ class FindingTests(ZeroLossCase):
 
     def test_watch_file_differing_from_the_baseline(self):
         self.write("WatchApp/de.lproj/Interface.strings", '"title" = "Uhr 2";\n')
+        self.commit("later change")  # a check that reads HEAD instead of the Baseline finds nothing
         res = self.run_cli()
         self.assert_fails_with(res, 1)
         self.assertEqual(self.findings(res)[0], "FAIL watch WatchApp/de.lproj/Interface.strings")

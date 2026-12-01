@@ -15,8 +15,8 @@ SPEC_TYPE_KEY = "NSStringFormatSpecTypeKey"
 VALUE_TYPE_KEY = "NSStringFormatValueTypeKey"
 PLURAL_RULE = "NSStringPluralRuleType"
 
-WHOLE_VARIABLE = re.compile(r"%(?:\d+\$)?#@(\w+)@")
-NUMERIC_SPEC = re.compile(r"%(?:\d+\$)?l{0,2}[du]")
+WHOLE_VARIABLE = re.compile(r"%(?:[0-9]+\$)?#@(\w+)@")
+NUMERIC_SPEC = re.compile(r"%(?:[0-9]+\$)?l{0,2}[du]")
 
 
 class GenerateError(Exception):
@@ -53,6 +53,15 @@ def parse_strings(text, where):
             else:
                 break
 
+    def hex_escape(esc):
+        """The code of the \\u / \\U escape whose letter is at pos; pos moves past its four digits."""
+        nonlocal pos
+        digits = text[pos + 1:pos + 5]
+        if len(digits) != 4 or any(c not in HEX for c in digits):
+            fail("bad \\%s escape" % esc)
+        pos += 5
+        return int(digits, 16)
+
     def read_string():
         nonlocal pos
         if pos >= length or text[pos] != '"':
@@ -66,6 +75,8 @@ def parse_strings(text, where):
             if ch == '"':
                 pos += 1
                 return "".join(out)
+            if "\ud800" <= ch <= "\udfff":  # a list read as text holds none; a Catalog value can
+                fail("a character is half of a surrogate pair")
             if ch != "\\":
                 out.append(ch)
                 pos += 1
@@ -75,11 +86,16 @@ def parse_strings(text, where):
                 fail("unterminated string")
             esc = text[pos]
             if esc in "uU":
-                digits = text[pos + 1:pos + 5]
-                if len(digits) != 4 or any(c not in HEX for c in digits):
-                    fail("bad \\%s escape" % esc)
-                out.append(chr(int(digits, 16)))
-                pos += 5
+                code = hex_escape(esc)
+                if 0xD800 <= code <= 0xDBFF and text[pos:pos + 2] in ("\\u", "\\U"):  # a pair: two escapes
+                    pos += 1
+                    low = hex_escape(text[pos])
+                    if not 0xDC00 <= low <= 0xDFFF:
+                        fail("a \\%s escape is half of a surrogate pair" % esc)
+                    code = 0x10000 + (code - 0xD800) * 0x400 + (low - 0xDC00)
+                if 0xD800 <= code <= 0xDFFF:
+                    fail("a \\%s escape is half of a surrogate pair" % esc)
+                out.append(chr(code))
             elif esc in SIMPLE_ESCAPES:
                 out.append(SIMPLE_ESCAPES[esc])
                 pos += 1
@@ -96,7 +112,7 @@ def parse_strings(text, where):
     while True:
         skip_space()
         if pos >= length:
-            return merge_surrogates(entries)
+            return entries
         key = read_string()
         skip_space()
         if pos >= length or text[pos] != "=":
@@ -109,13 +125,6 @@ def parse_strings(text, where):
             fail('expected ";" after key "%s"' % key)
         pos += 1
         entries.append((key, value))
-
-
-def merge_surrogates(entries):
-    """\\UD83D\\UDE00 decodes to two surrogate halves; join them into one character."""
-    def merge(s):
-        return s.encode("utf-16", "surrogatepass").decode("utf-16") if re.search("[\ud800-\udfff]", s) else s
-    return [(merge(k), merge(v)) for k, v in entries]
 
 
 # --- Baseline access ------------------------------------------------------------
@@ -190,7 +199,7 @@ def plural_localization(key, spec, where):
 
     substitutions = {}
     for ordinal, (name, (specifier, forms)) in enumerate(variables.items(), start=1):
-        found = re.search(r"%(\d+)\$#@" + re.escape(name) + "@", fmt)
+        found = re.search(r"%([0-9]+)\$#@" + re.escape(name) + "@", fmt)
         substitutions[name] = {
             "argNum": int(found.group(1)) if found else ordinal,
             "formatSpecifier": specifier,

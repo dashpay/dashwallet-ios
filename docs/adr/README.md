@@ -65,6 +65,10 @@ where they disagree, ADR-0001 wins.
 | [0073](0073-make-the-sync-phase-write-the-same-catalog-as-the-xcode-app.md) | Make the sync phase write the same Catalog as the Xcode app, and compile only the shipped locales | l10n | Accepted | |
 | [0074](0074-report-a-kept-response-from-the-write-point-or-from-a-failed-lookup.md) | Report a kept response from the write point, or from the same predicate when the lookup fails | platform | Accepted | |
 | [0075](0075-turn-off-unattributed-dashpay-profile-keys-except-keys-that-cannot-be-checked.md) | Turn off unattributed DashPay profile keys with any disconnect, except keys that cannot be checked | keys | Accepted | |
+| [0076](0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md) | Feed the existing .strings and .stringsdict resources from the Catalog | l10n | Proposed | |
+| [0077](0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md) | Take the wording checks' reference from the Catalog of the last translation pull | l10n | Proposed | |
+| [0078](0078-push-additively-until-the-first-translation-pull-is-recorded.md) | Push additively until the first translation pull is recorded | l10n | Proposed | |
+| [0079](0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) | Drive the service through the tx client with a per-run configuration | l10n | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

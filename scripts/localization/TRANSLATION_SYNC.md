@@ -1,0 +1,419 @@
+# Translation sync
+
+> **ADRs:** [ADR-0076](../../docs/adr/0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md), [ADR-0077](../../docs/adr/0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md), [ADR-0078](../../docs/adr/0078-push-additively-until-the-first-translation-pull-is-recorded.md), [ADR-0079](../../docs/adr/0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) · **Feature:** [Translation sync of the String Catalog](../../docs/features/translation-sync/README.md)
+
+`translation_sync.py` moves the main app's texts between the String Catalog
+(`DashWallet/Localizable.xcstrings`) and the translation service (Transifex project
+`dash-mobile-wallets`). A Developer runs it by hand before a release; CI never contacts the service.
+Only English source texts, with the developer comments of the plain ones in use, ever leave the repository. This file fixes the commands, exit codes, errors,
+reports and the pull record; the tests assert against it.
+
+## 1. Invocation
+
+```
+python3 scripts/localization/translation_sync.py pull
+python3 scripts/localization/translation_sync.py push
+python3 scripts/localization/translation_sync.py -h | --help
+```
+
+Runs on macOS from any folder of the repository checkout, with `python3` (standard library only),
+`xcrun xcstringstool`, `swift` and the Transifex client `tx` on `PATH`, and the Developer's own
+`~/.transifexrc`. The project and the two resources (`app-localizable-strings`,
+`app-localizable-strings-dict`) are fixed in the script; the repository's `.tx/config` is neither read
+nor changed and keeps only the Watch and App Store resources (ADR-0079). Each run works in a fresh
+throwaway folder outside the repository, whose `.tx/config` holds no token, and deletes it at the end,
+also on exit 2; only the saved old bytes of a stopped pull may stay (§5, `translation-sync-before-pull-…`). `tx` runs with its input closed, so without a token for the repository's host it cannot
+ask for one: the run stops with `tx has no token for <host>`. A `tx` call that takes longer than
+15 minutes is stopped: a download stopped so counts as failed; an upload stopped so, or by Ctrl-C,
+may or may not have reached the service, and the push says so.
+
+## 2. The routine before a release
+
+1. **Update the branch**: `git fetch origin`, and work on a fresh branch from `origin/develop`, with the Catalog,
+   the pull record and the plural fixture as they are at `HEAD` (`git status`): `pull` stops otherwise, and so does `push` for the Catalog (§5).
+2. **Back up the service** from the repository root; step 6 repeats this immediately before the push. Every `.lproj` folder then holds the two
+   lists, `en.lproj` the source; `onlytranslated` is meant to leave an untranslated text empty instead of the English:
+
+   ```
+   (
+     set -e
+     repo="$PWD"; backup="$HOME/dash-translation-backups/$(date +%Y-%m-%d-%H%M%S)"
+     mkdir -p "$backup/.tx"
+     PYTHONPATH="$repo/scripts/localization" python3 -c 'import service_tx; print(service_tx._config(), end="")' > "$backup/.tx/config"
+     cd "$backup"
+     tx pull --source --force dash-mobile-wallets.app-localizable-strings dash-mobile-wallets.app-localizable-strings-dict
+     tx pull --all --mode onlytranslated --force dash-mobile-wallets.app-localizable-strings dash-mobile-wallets.app-localizable-strings-dict
+   )
+   ```
+
+   Before the first real pull, look through that backup once: an untranslated text is missing or empty, never the
+   English. Whether a key keeps its translations when its English changes can only be seen after a push: after the
+   first one that changes the English of an existing key, repeat the backup and look (ADR-0079).
+   Look also whether the service returns the sentence around the plural variable translated for the three phrases
+   "Added %lld of %lld masternodes …", "The shared privacy pool …" and "Your device time is …" (ADR-0076), and after the
+   pull judge their `format-in-english` rows: where the service never offers that sentence, they stay Local translations.
+3. **`python3 scripts/localization/zero_loss_check.py --release`**, and judge its findings. Run it before the
+   pull: a pull moves the check's reference, so a wording change no pull brought would be absorbed. A deliberate local
+   change of a plural translation, merged into `develop`, makes the plural-form test red until a pull: `pull` then rewrites the record and the
+   fixture, also when it takes nothing, and its pull request accepts the change.
+4. **`pull`**, then review the pull record (§6.3) like any wording change.
+5. **Commit** `DashWallet/Localizable.xcstrings`, `scripts/localization/LAST_TRANSLATION_PULL.md` and
+   `DashWalletTests/Localization/BaselinePluralForms.json` together, in their own pull request. A rejected
+   translation is fixed on the service; then run steps 3 and 4 again on a **fresh branch from `origin/develop`** and
+   replace the old pull request: a second pull on top of the first would leave a record without the first one's changes.
+   **Before the push, look at the REFUSED rows whose translation the push of step 6 removes from the service**; only the
+   backup keeps them. They are the rows that carry `service_key=` (the old key leaves), and the rows without it of a key
+   the service holds in the list the Catalog's shape is not in: `plural-form-missing` rows that miss every form of a
+   counted phrase (as `%d used`, whose plain copy in `Localizable.strings` of the backup leaves), and every `english-changed`
+   row of a key that the backup's English holds in both lists or in the list the Catalog's shape is not in. A row that misses only some forms or a variable loses
+   nothing. Fix them on the service and pull again as above, or accept their loss.
+   **Immediately before the merge, merge `origin/develop` into the branch (do not rebase it), run
+   `zero_loss_check.py --release` again and judge its findings**: the branch's reference is still the pull's commit. The squash commit
+   on `develop` becomes the reference next, so a plain text changed there while the pull request was open is not found after it.
+6. **`push`**, after that pull request is merged, on an up-to-date `develop` (`git fetch origin`, then
+   `git switch --detach origin/develop`). **Immediately before it, run the backup of step 2 again**: this push removes
+   the old keys of Moved keys, the Unused entries' texts and the copy of a key in the resource its shape no longer belongs
+   to (the plain copies of counted phrases), and work Translators did since the first backup is in neither
+   that backup nor the Catalog.
+   **Before every push, run steps 3 and 4 once more on a fresh branch from `origin/develop`**: the release check, then `pull`.
+   When the pull changes none of its three files, push. When it changes one, steps 4 and 5 follow for it too (the review, a pull request of
+   its own, the check before its merge), and then this step begins again. Until the push the service shows Translators the old English, and a
+   translation saved then would look current after it (§6.3); and a translation made for an English that changed after the last pull would be held back.
+   **Before the first push**, look in the service's documentation and editor at how it treats a changed `.strings` comment:
+   the push sends the Catalog's of every plain text in use, the backup's `en.lproj/Localizable.strings` holds the service's. If a changed comment
+   could cost a text its translations, do not push. **After it**, check that a sample of unchanged keys in several locales
+   kept their translations and review state, `%d ATM(s) in %@`, `%d merchant(s) in %@` and `%ld used` among them.
+   The Catalog must be the one at `HEAD`: an uncommitted edit of it survives that switch, and `push` stops on it.
+   Never push from anywhere else (ADR-0078). From a branch whose own pull is not in `origin/develop` the push removes
+   nothing, but it updates the English, and until the first pull is merged no other branch can then tell that a
+   translation was made for the old English (§6.3). From any other branch whose newest pull is merged the push is
+   exact, with that branch's own Catalog: one behind `develop`, a hotfix branch or one with Catalog changes of its own
+   would remove texts, with their translations. The pull compares each Service translation with
+   the English the service holds now, before a push changes it. After an English change always pull first: otherwise
+   a translation made for the new English before the next pull is held back (§6.3) until it is edited again.
+
+## 3. Commands
+
+| Command | Reads | Writes | Talks to the service |
+|---|---|---|---|
+| `pull` | Catalog, pull record, plural fixture and key map on disk and at `HEAD`, the shipped locales of the project file at `HEAD` | Catalog, pull record, plural fixture — each whose bytes change, all or none (§6.1 step 6) | downloads only: every locale of both resources with `--mode onlytranslated`, and the English source |
+| `push` | Catalog on disk and at `HEAD`, the pull record's commit at `HEAD` and whether `origin/develop` has it | nothing in the repository | downloads the English source, uploads the English source of both resources, downloads it again |
+
+The commands take no flag but `-h` / `--help`; anything else is a usage error (exit 2).
+
+## 4. Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Done. A pull published those of the Catalog, the pull record and the plural fixture whose bytes changed (§6.1 step 6), or found nothing new and left all three byte-identical. Refused translations are listed in the record, not failures. A push brought the service to the upload set. |
+| `2` | Cannot run, or stopped. The reason is one line on stderr (§5) and no report is printed. A pull that exits 2 leaves the Catalog, the pull record and the plural fixture unchanged, except a file the stderr line names as not as it was before the pull, with the copy of its old bytes (§5), or as missing or to be checked. A push that exits 2 before its upload changed nothing on the service; one that exits 2 after it names what reached the service, and what may or may not have when an upload timed out or was interrupted, and running `push` again completes it. |
+
+There is no exit 1 (a Ctrl-C while nothing is being uploaded or published ends the run with Python's own traceback). A report or message that its stream cannot take (closed, a pipe nobody reads) is lost and changes no exit code; a character it cannot encode is written escaped.
+
+## 5. Errors
+
+One line on stderr, `error: <message>`. No message carries a credential, a token, the `~/.transifexrc`
+content or the service's own error text.
+
+| Command | When | Message |
+|---|---|---|
+| all | a command other than `pull` / `push`, or another argument | `usage: python3 scripts/localization/translation_sync.py {pull,push}` |
+| all | not inside a git checkout, or the Catalog is missing with no moved-aside file next to it | `not inside a dashwallet-ios checkout` |
+| all | `tx`, `xcrun xcstringstool` or `swift` not found | `<tool> not found on PATH` |
+| all | the service refuses the credentials, the project or a resource (a resource `tx` reports missing included) before anything reached it | `the service refused access; nothing changed` |
+| all | `~/.transifexrc` has no section named exactly as the repository's `tx` host (`.tx/config`); the service was not asked | `tx has no token for https://www.transifex.com in ~/.transifexrc; nothing changed` |
+| all | the Catalog, the pull record, the plural fixture or the key map (`pull`), or the Catalog (`push`, in both modes), is not byte for byte the one at `HEAD`: an edit, a Debug build's sync, a removal of the record or the fixture, a pull not committed, staged changes included. Checked before any download; the next record would lose the earlier pull's list, an exact push would remove texts, and a key map of another version would pair a Moved key with another old key or with none | `not as at HEAD: <path>[, <path>…] (see git status and git diff HEAD); set your own edits aside or merge them into develop first, discard only what an earlier pull wrote, then run <command> again; nothing was written` (`push`: `nothing was sent`) |
+| all | the Catalog, the pull record, the plural fixture or (`pull`) the key map is missing and a moved-aside file of an interrupted publication is next to it | `<aside file> was left by an interrupted publication of <path> and may hold its only copy; compare it with <path>, keep what is needed, delete it, then run again` |
+| all | any other error reading or writing a local file (the Catalog or the key map cannot be parsed, the Catalog writer fails, a disk error), or any other error a step of the run raises (a Catalog of a shape it cannot read, a Catalog key or text that holds a NUL character, another control character than tab, newline and carriage return, U+FFFE or U+FFFF (`a noncharacter (U+FFFE or U+FFFF)`), or half of a surrogate pair, which push (English of the entries it sends) stops on before the upload and pull (the key and texts of every entry and locale) before the download with `ListsError: key "<key>": the key holds <what>` or `ListsError: key "<key>": a text holds <what>`, or a carriage return in a counted key or text, which an XML list would read back as a newline and both stop on with `ListsError: key "<key>": a counted key holds a carriage return` or `ListsError: key "<key>": a counted text holds a carriage return`, or a comment that holds a NUL character or half of a surrogate pair, which pull stops on with `ListsError: key "<key>": the comment holds <what>`, a tool the pull runs that fails) | `<error type>: <message>`, `scripts/localization/zero_loss_key_map.json is missing` or `DashWallet.xcodeproj/project.pbxproj is missing at HEAD` (`pull`, before the download), or the message of a check the plural fixture builder shares with its own command (`baseline_plural_forms.py`) |
+| `pull` | a download fails, or a locale, a resource or the English source is missing after `tx` returned | `these did not arrive: <resource>/<locale>, …; the Catalog is unchanged` |
+| `pull` | a downloaded list cannot be read (text that is not valid, a malformed list, a `.strings` escape that is half of a surrogate pair, a `.stringsdict` whose root is not a dictionary, with a value or a key that is not text, or with dictionaries nested deeper than 8 levels under a key, or a key or text with a NUL character, which the Catalog compile refuses, or with another control character than tab, newline and carriage return, or U+FFFE or U+FFFF, which an XML list cannot hold, or, in a `.stringsdict`, a carriage return, which an XML list reads back as a newline: `key "<key>" holds <what>`, or `key "<key>" holds a key with <what>` for a key inside a counted phrase, where `<what>` is `a NUL character`, `a control character`, `a noncharacter (U+FFFE or U+FFFF)` or `a carriage return`) | `the service sent a list that cannot be read: <where>: <reason>; the Catalog is unchanged`, where `<where>` is the list, with its line for a `.strings` parse error |
+| `pull` | the merge would change a Local translation without a Service translation in its place (a defect of the routine) | `the merge would lose Local translations (<locale>/<key>, …); nothing was written` |
+| `pull` | the Catalog changed between the read at the start and the check under the folder lock | `the Catalog changed during the run; nothing was written, run pull again` (the record, the fixture or the key map: `<path> changed during the run; …`) |
+| `pull` | writing the three files fails or is interrupted part-way; the files already written are put back | `<why>; nothing was written, run pull again` when every file holds its old bytes and the publication left no file. Before it publishes, the pull saves the old bytes of the files it changes in a fresh folder outside the checkout, `translation-sync-before-pull-…` in the system's temporary folder (when it cannot: `could not save the files as they were before the pull (<why>); nothing was written, run pull again`); the folder is removed unless a file that existed before the pull does not hold its old bytes at the end, and then the system may delete it (a restart, a few days): take the copy out of it at once. Otherwise the line is `<why>[; <state>…][; <paths> were put back to how they were before the pull]: <action>, …, then run pull again`; a file kept other than at `HEAD` stops that pull before it downloads (above). `<why>` is the error that stopped the publication, with the action it names: `merge <conflict file> into <path>` (a write made meanwhile is kept there), `merge <aside file> into <path>, delete <aside file>[, delete <conflict file>]` (that write could not be renamed), `check <path>` (`a write into <path> made while it was published was in <aside file>, which is gone`), `compare <aside file> with <path>, keep what is needed, delete <aside file>` (an interrupted publication left it: `<aside file> was left by an interrupted publication of <path> and may hold its only copy`; or `<what stopped>; <aside file> may hold the only copy of <path> and could not be read (<why>)`), `move <aside file> back to <path>` (`<path> could not be put back (<why>)`, with what is known of the moved-aside file), `delete <file>` (a staged, probe or moved-aside file that could not be removed), or, when the moved-aside file is gone, `restore <path>` (`<path> is missing, and <aside file>, the file it was moved to while it was published, is gone`) or `check <path>` (`<path> holds another program's save, and …` / `<path> could not be read, and …`). The states: a file a put-back left is `<file> was left beside <path>`, action `check <file>, keep what is needed, delete it`; a file that does not hold its old bytes is `<path> is not as it was before the pull (<what>)`, where `<what>` is `it is missing`, `it could not be read: <why>`, `it holds this pull's result[: <why>]` or `another program changed it`, action `compare <path> with <its copy in that folder>, keep what is needed`, or `keep or delete <path>` for a file that did not exist before the pull. No action restores a file with git |
+| `push` | the service's English source cannot be downloaded or read before the upload | `could not read the service's English source[ (<why>)]; nothing was sent`, where a `<why>` about a list starts with that list, `en.lproj/Localizable.strings` or `en.lproj/Localizable.stringsdict` |
+| `push` | the upload folder holds a file other than `en.lproj/Localizable.strings` and `en.lproj/Localizable.stringsdict` | `the upload set carries locale <code>; nothing was sent` |
+| `push` | an upload failed: the first one (nothing reached the service: `reached the service: none; did not reach it: <both>`), or the second after the first was accepted | `reached the service: <resource>; did not reach it: <resource>; run push again` |
+| `push` | an upload took longer than 15 minutes and was stopped, or was stopped by Ctrl-C | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; run push again`, where `<cause>` is `tx timed out` or `interrupted` |
+| `push` | one resource's upload was accepted and the service refused access to the other | `the service refused access to <resource>; reached the service: <resource>; did not reach it: <resource>; run push again` |
+| `push` | the upload went through, but the English source cannot be downloaded again or read (a failed call, a list that cannot be read, a disk error) | `the upload reached the service, but its English source could not be read back; run push again` |
+| `push` | the upload went through, and Ctrl-C stopped the run before the service was compared with the upload set | `the upload reached the service, but the run was interrupted before the service was checked against the upload set; run push again` |
+| `push` | the upload went through, and the service refused access when its English source was downloaded again | `the upload reached the service, but the service refused access when its English source was read back; run push again` |
+| `push` | after the upload, the service's English source differs from the upload set | `the upload reached the service, but the service differs from the upload set in <n> keys`, then one `DIFFER` line per key (§7.2) |
+| `push` | a commit at `HEAD` holds the pull record but a shallow clone cut that commit off | `shallow clone, the last translation pull's commit cannot be found; fetch the full history` |
+
+After `the service differs …`, running `push` again may not help: the service parsed a text differently,
+and the `DIFFER` lines name what to fix in the converter.
+
+A source text a project member edited in the service's own editor stays there: the service protects it from
+a push, so every push ends with that key among the `DIFFER` lines. Revert the edit on the service, or merge the same
+change of the Catalog into `develop`, then go on with step 6 of §2.
+
+## 6. `pull`
+
+### 6.1 What it does
+
+1. Reads the Catalog, the pull record, the plural fixture and the key map (`scripts/localization/zero_loss_key_map.json`)
+   on disk, once, and stops unless each is the one at `HEAD` (§5). Reads the shipped locales
+   (`XCSTRINGS_LANGUAGES_TO_COMPILE`) from the project file at `HEAD`. The merge and the plural fixture use these reads.
+2. Downloads every locale of both resources (`tx pull --all --mode onlytranslated`) and the English
+   source (`tx pull --source`). Anything missing → exit 2.
+3. Reads the lists into Catalog form (ADR-0076) and pairs locales one to one by code: `zh-Hans` takes
+   nothing from `zh`. A locale on one side only is listed and left alone.
+4. Decides each text in use × each shared locale by the merge rule (§6.2). The service key is the
+   Catalog key; a Moved key takes the translation under its current key, and only when that key has
+   none, the one under its old key from the key map.
+5. Checks that no Local translation changed without a Service translation in its place.
+6. Under the folder lock of the Catalog, the record, the fixture and the key map, checks all four still hold the
+   bytes it read (also when there is nothing to write: the push may follow that report), saves the old bytes of the files it changes in a folder outside the checkout, then publishes the merged Catalog (in the Xcode app's byte layout, through
+   `catalog_io`), the pull record (§6.3) and the plural fixture (§8.2). A pull writes each of the three whose bytes change, all or none: with something taken, the
+   Catalog, the record and, where it changes, the fixture. A pull that takes nothing while a record is
+   on disk, and finds what that record lists (its «Refused», «English differences», «Locales not
+   shared», «Pending re-translation», «English seen» and «Plural fixture» sections render the same) and the fixture as built from the Catalog, writes none of the
+   three, so the wording checks' reference does not move. A pull that takes nothing but finds something
+   new (a new refusal, English difference or unshared locale, a local change of a plural translation, or a fixture that differs), or finds no record on disk, rewrites the
+   record, and the plural fixture where it differs from the one built from the Catalog (a counted
+   phrase added since the last pull, or the fixture's `baseline` moving to the record); the Catalog
+   stays unchanged. A publication that stops part-way puts back what it wrote and names each file that is not as
+   before, with its saved copy (§5); the saved folder is removed otherwise. Committing the files moves the wording checks' reference to that Catalog.
+7. Prints the report (§6.4).
+
+What a taken translation becomes in the Catalog:
+- `stringUnit.value` — the Service translation, each placeholder spelled as the current English spells
+  that argument (`%d` → `%lld`).
+- `stringUnit.state` — always `"translated"`; the routine sees no review state through `tx`.
+- A counted phrase gets exactly the plural categories the locale needs — the ones Foundation selects for
+  the locale at the zero-loss check's counts, plus `other` — each from the service's form of the same
+  category; all of them or none. Where CLDR defines a `zero` category (Arabic among the app's
+  locales), the service's `zero` form is kept too: Foundation shows it for 0. Elsewhere a `zero` form is dropped, and 0 reads
+  like the form the locale selects for 0.
+- The English (`localizations.en`), Unused entries (`extractionState: stale`), the entry set and the
+  locale set are never written.
+
+### 6.2 Outcomes per text and locale
+
+Every text in use × every shared locale lands in exactly one column. A counted phrase counts once.
+Unused entries and `en` are not counted.
+
+| Outcome | When | Catalog |
+|---|---|---|
+| `added` | a Service translation took the place of an English copy (in any shape and however its codes are numbered and spelled: each of its texts, or each sentence it shows, is empty, an English one, or the key) or an empty value | written |
+| `replaced` | a Service translation took the place of a different Local translation | written |
+| `same` | the Service translation as it would be taken (respelled, a `zero` form the pull drops left out) shows what the Catalog's value shows: the same text, argument and spelling of every code, for every form the locale needs, and for 0 where either offers a `zero` form: a side without one shows the form its locale selects for 0. A plain value stands for every form; how the codes are numbered and a form the locale does not need are not compared; a needed form the Catalog lacks is a difference | unchanged |
+| `kept` | the service has no translation (missing, or empty); the Catalog keeps its value | unchanged |
+| `refused` | a Service translation not taken, with a reason below | unchanged |
+
+Refusal reasons, checked in this order:
+
+| Reason | When | Detail |
+|---|---|---|
+| `english-changed` | the service's English for that key (text or shape) differs from the Catalog's; or the key's English moved since the last pull (§6.3, «Pending re-translation») | — (the English pair is in «English differences», a Moved key's under its old key; when only the last pull's English differs, the translation is in «Pending re-translation»; a key with no English on the service has no pair) |
+| `placeholder-mismatch` | an argument missing, extra, or of another kind (whole number, decimal number, text/object), matched by number and kind; a plural form other than `other` may leave out the count; or a substitution variable read from another argument than the English's (in the format or the substitution); or a counted translation of a plain English text; or a counted translation whose format is not the English's kind (text around the one variable, or several variables). Unnumbered codes are numbered apart from numbered ones, as Foundation reads them; in a substitution's form they count from its argument. Also a form or plain text that names a plural variable its English does not, and, where the English takes an argument, a percent that is no `%%`, format code or count (`50 % de`, `%a`, `%*d`), which the app would format, and, whatever the English takes, a code spelled with a digit other than 0-9 (`%１$@`); a code with `*` is never respelled, and a service English with one is another English | `argument <n> missing` / `argument <n> extra` / `argument <n> is <kind>, English has <kind>` / `%arg extra` / `variable <name> takes argument <n>, English has <n>` / `plural forms, English has none` / `its plural format differs from the English` / `extra variable <name>` / `a percent that is no format code: "<percent>"` |
+| `plural-form-missing` | a counted phrase lacks a plural category the locale needs (a plain translation of a counted phrase lacks them all), or its substitution variables (in the format or the substitutions) differ from the English's | `missing <category>[, <category>]` / `missing variable <name>` / `extra variable <name>` |
+| `format-in-english` | a counted phrase with substitutions whose words around the variables are still the English ones, its forms translated or not: taken, it would show an English sentence with translated words in it. Codes, spaces, punctuation and letter case are not compared; a format without words is taken | `the text around the plural variable is English` |
+
+### 6.3 Pull record — `scripts/localization/LAST_TRANSLATION_PULL.md`
+
+Written only with a pull that exits 0. The newest commit at `HEAD` that changed it being in `origin/develop` makes the push exact (ADR-0078); the newest commit that changed it is the wording checks' reference (ADR-0077). It holds
+no date, time, run id or credential. UTF-8, no BOM, `\n` line ends; texts are JSON strings, so every
+line stays one line; a counted phrase's value is a JSON object of category → text, keys sorted
+(substitutions: `{"format": …, "substitutions": {<variable>: {<category>: …}}}`).
+
+````
+# Last translation pull
+
+Written by `python3 scripts/localization/translation_sync.py pull`; see TRANSLATION_SYNC.md.
+Commit it together with DashWallet/Localizable.xcstrings and DashWalletTests/Localization/BaselinePluralForms.json.
+
+## Counts per locale
+
+| locale | added | replaced | same | kept | refused |
+|---|---|---|---|---|---|
+| <locale> | <n> | <n> | <n> | <n> | <n> |
+
+## Refused
+
+```
+REFUSED locale=<locale> key=<json>[ service_key=<json>] reason=<reason>[ detail=<json>]
+```
+
+## Replaced
+
+```
+REPLACED locale=<locale> key=<json>[ service_key=<json>] old=<json> new=<json>
+```
+
+## Added
+
+```
+ADDED locale=<locale> key=<json>[ service_key=<json>] old=<json> new=<json>
+```
+
+## English differences
+
+```
+ENGLISH key=<json>[ service_key=<json>] catalog=<json> service=<json>
+```
+
+## Locales not shared
+
+```
+SERVICE-ONLY <locale>
+CATALOG-ONLY <locale>
+```
+
+## Pending re-translation
+
+```
+PENDING locale=<locale> key=<json> translation=<json>
+```
+
+## English seen
+
+```
+SEEN key=<json> english=<json>
+```
+
+## Plural fixture
+
+```
+FIXTURE sha256=<hex>
+```
+````
+
+| Section | Order | Notes |
+|---|---|---|
+| Counts per locale | by locale | one row per shared locale |
+| Refused | locale, then key | |
+| Replaced | locale, then key | listed apart from Added |
+| Added | locale, then key | `old` is the English copy or `""` |
+| English differences | key | every key in use whose service English differs, under the key or, with `service_key`, under a Moved key's old key; the Catalog's English stays |
+| Locales not shared | kind, then locale | |
+| Pending re-translation | locale, then key | a Service translation refused as `english-changed`, held back until re-translated; `translation` is the service's text then |
+| English seen | key | the Catalog's English of every text in use at this pull |
+| Plural fixture | one line | the SHA-256 of the plural fixture built from this pull's Catalog: a local change of a plural translation changes the record, so the next pull moves the reference and the fixture |
+
+`service_key` appears only when the service holds the text under a Moved key's old key; «Pending re-translation» names
+the Catalog's key, whose «Refused» row in the pull that held the translation names the old one. An empty section keeps
+its heading and an empty code block, so the layout never shifts.
+
+**When a key's English changes.** The service may keep a translation after its English changed, and
+nothing a `tx` download shows says so. The next pull therefore reads «English seen» and «Pending
+re-translation» from the record on disk, the newest pull this branch holds: a key whose English
+differs from what that pull saw refuses each Service translation as `english-changed` and holds it as
+pending; a pending translation is refused while the service still holds that same text, and taken by
+the merge rule once a Translator changed it. Every `english-changed` refusal holds its translation as pending, the
+first pull's included, so the push that follows its merge cannot make it look current. All this is in the record,
+so a branch without it, such as one from `develop` before the first pull is merged, does not have it. It cannot see a
+translation saved for the old English after the last pull and before the push: the next pull takes that one, so the pull
+directly before every push (§2 step 6) keeps that time short. A pending translation the
+service does not hold in a pull, or whose locale or entry that pull leaves out, stays pending.
+
+### 6.4 Report (stdout)
+
+```
+translation pull — project: dash-mobile-wallets
+locale       added  replaced  same  kept  refused
+<locale>     <n>    <n>       <n>   <n>   <n>
+english differences: <n>
+locales not shared: service only <n>, catalog only <n>
+record: scripts/localization/LAST_TRANSLATION_PULL.md
+RESULT: DONE (<n> taken, <n> refused)
+```
+
+`taken` = added + replaced, summed over locales. The details are in the record only.
+
+## 7. `push`
+
+### 7.1 Modes (ADR-0078)
+
+| Mode | When | Upload set |
+|---|---|---|
+| `additive` | the newest commit at `HEAD` that changed the pull record is not in `origin/develop` as this clone knows it, or no commit at `HEAD` holds the record (a record written but not committed does not count; after a pull that also wrote the Catalog, the push stops instead); an unknown `origin/develop` counts as without it | the Catalog's English texts other than Unused entries, plus, in each resource, every service key that resource's upload lacks, with the service's English unchanged (a key the service holds in both resources stays in both) |
+| `exact` | that commit is in `origin/develop`, whatever else the branch holds: a branch cut after the merge sends its own Catalog | exactly the Catalog's English texts other than Unused entries |
+
+The upload set is `en.lproj/Localizable.strings` (plain texts) and `en.lproj/Localizable.stringsdict`
+(entries with plural variations or substitutions in English): plural variations as `%#@count@` with the
+whole sentence in each form, substitutions with their format and each argument numbered (ADR-0076). A
+phrase with plural variations whose English the service already holds (equal apart from the name of its plural
+variable and how the format numbers it) is sent as the service holds it, in both modes, so its translations stay attached; it counts as `same`.
+Substitutions are sent as the Catalog spells them, because the pull reads their names and their format.
+The push checks the upload folder holds those two files only before it calls `tx`, and never passes
+`--translation` to `tx`, and its configuration sets `keep_translations`, so the service is asked to keep the
+translations of a key whose English changes (ADR-0079). After the upload it downloads the English source again and compares
+it with the upload set, key by key: the texts, not the comments.
+Each plain text in use goes with the Catalog's developer comment. A kept key (additive mode) goes with the service's
+English and no comment, also where the Catalog has one; an entry of a `.stringsdict` has none.
+
+### 7.2 Report (stdout)
+
+```
+source push — project: dash-mobile-wallets
+mode: <additive (no pull record at HEAD)|additive (pull record <12-hex> is not in origin/develop)|exact (pull record <12-hex>)>
+resource                      added  updated  same  kept  removed
+app-localizable-strings       <n>    <n>      <n>   <n>   <n>
+app-localizable-strings-dict  <n>    <n>      <n>   <n>   <n>
+after upload: <n> keys on the service, <n> in the upload set, 0 differ
+RESULT: DONE
+```
+
+Per resource, against the service's English source read before the upload: `added` — keys the service
+lacked; `updated` — keys whose English changed; `same` — keys with the same English; `kept` — service
+keys the Catalog does not send in that resource, kept with the service's English (additive mode only); `removed` —
+service keys the upload set lacks (exact mode only).
+
+`DIFFER` line (stderr, sorted by resource, then key; a counted phrase as its `.stringsdict` entry):
+
+```
+DIFFER resource=<resource> key=<json> upload=<json|absent> service=<json|absent>
+```
+
+## 8. The wording checks after a pull
+
+### 8.1 Zero-loss check, release mode (ADR-0077)
+
+Once a commit at `HEAD` holds the pull record, `python3 scripts/localization/zero_loss_check.py --release`
+compares with the Catalog at that record's newest commit (on `develop`, the squash commit, with whatever else it merged: step 5), key by key, and its header reads
+`baseline: <12-hex> (last translation pull)`. Without a record it works as before. See
+[ZERO_LOSS_CHECK.md](ZERO_LOSS_CHECK.md).
+
+### 8.2 Plural-form fixture
+
+`DashWalletTests/Localization/BaselinePluralForms.json` keeps its shape. `pull` writes it from the
+pulled Catalog (identity mapping: `baseline_key` = `key`), and its `baseline` field then names
+`scripts/localization/LAST_TRANSLATION_PULL.md`, whose newest commit is the reference. The standalone
+`python3 scripts/localization/baseline_plural_forms.py` reads the Baseline through the key map while no
+commit at `HEAD` holds the record, and the Catalog at the record's commit after it, so never run it between a
+`pull` and its commit: it would replace the pulled fixture, and commit what it writes before a `pull`, which stops otherwise; a shallow clone that
+cut that commit off stops with exit 2 and the shallow-clone message.
+
+## 9. Example
+
+Placeholder keys and wording only.
+
+```
+$ python3 scripts/localization/translation_sync.py pull
+translation pull — project: dash-mobile-wallets
+locale       added  replaced  same  kept  refused
+de           180    12        1400  600   2
+uk           210    9         1380  590   1
+english differences: 3
+locales not shared: service only 1, catalog only 2
+record: scripts/localization/LAST_TRANSLATION_PULL.md
+RESULT: DONE (411 taken, 3 refused)
+
+# after the pull request is merged, the pull of step 6 changed nothing, the backup repeated, on origin/develop
+$ python3 scripts/localization/translation_sync.py push
+source push — project: dash-mobile-wallets
+mode: exact (pull record 3f2a9c0d1e4b)
+resource                      added  updated  same  kept  removed
+app-localizable-strings       3      5        2600  0     80
+app-localizable-strings-dict  0      0        62    0     0
+after upload: 2670 keys on the service, 2670 in the upload set, 0 differ
+RESULT: DONE
+```
+
+## 10. Tests
+
+`python3 -m unittest discover -s scripts/localization/tests -p 'test_translation_sync_*.py'` runs the
+routine against a fake `tx` (`scripts/localization/fixtures/translation_sync/fake_tx/`); no test reaches
+the service.
