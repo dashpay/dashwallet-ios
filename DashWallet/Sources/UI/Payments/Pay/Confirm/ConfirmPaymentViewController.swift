@@ -15,7 +15,6 @@
 //  limitations under the License.
 //
 
-import Combine
 import DashUIKit
 import SwiftUI
 import UIKit
@@ -38,6 +37,13 @@ protocol ConfirmPaymentViewControllerDelegate: AnyObject {
 /// button turns into "Sending…". This controller only presents the sheet (a
 /// `SheetViewController`, with the detent measured from the content), and
 /// reports the two buttons through `ConfirmPaymentViewControllerDelegate`.
+///
+/// The height comes from the laid-out SwiftUI content, at the sheet's real
+/// width, through `BottomSheetHeightPreferenceKey` — the same route
+/// `RequestAmountHostingController` takes. The hosting view's intrinsic size is
+/// not used: UIKit asks for it without a width, so a merchant memo measured as
+/// one wide line came out shorter than the wrapped text, and the buttons fell
+/// outside the view's hit-test bounds.
 class ConfirmPaymentViewController: SheetViewController {
     public var delegate: ConfirmPaymentViewControllerDelegate?
 
@@ -54,7 +60,11 @@ class ConfirmPaymentViewController: SheetViewController {
 
     internal let model: ConfirmPaymentModel
 
-    private var itemsObserver: AnyCancellable?
+    /// The content's height as last laid out, at the sheet's width. Seeded by
+    /// `sizeThatFits` before the first layout; both the detent and the hosting
+    /// view's height read it.
+    private var measuredHeight: CGFloat = 0
+    private var hostingHeightConstraint: NSLayoutConstraint?
 
     /// Kept so the detent can be measured against it.
     private lazy var hostingController: UIHostingController<AnyView> = {
@@ -73,14 +83,17 @@ class ConfirmPaymentViewController: SheetViewController {
                 onCancel: { self?.cancel() },
                 onConfirm: { self?.confirm() })
         }
+        // SwiftUI hands preference updates to a `@Sendable` closure, so the hop
+        // back to the main actor is explicit.
+        .onPreferenceChange(DashUIKit.BottomSheetHeightPreferenceKey.self) { [weak self] height in
+            Task { @MainActor [weak self] in
+                self?.contentHeightDidChange(height)
+            }
+        }
         let hosting = UIHostingController(rootView: AnyView(sheet))
         // Left on, the sheet's safe areas are counted into `sizeThatFits`, so
         // the detent came out taller than the content.
         hosting.safeAreaRegions = []
-        // Its own height, pinned to the top (see `configureHierarchy`):
-        // stretched to the sheet, a fixed-height `BottomSheet` centres in any
-        // slack, which put ~40pt of empty space above the grabber.
-        hosting.sizingOptions = .intrinsicContentSize
         return hosting
     }()
 
@@ -107,12 +120,15 @@ class ConfirmPaymentViewController: SheetViewController {
     /// is `selfSizing`, and the row count is not the only thing that moves its
     /// height — a wrapped address or Dynamic Type does too.
     override func contentViewHeight() -> CGFloat {
-        let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         // No home-indicator inset added: a custom detent's height already
         // excludes the bottom safe area, and UIKit adds it on top.
-        return hostingController
-            .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-            .height
+        if measuredHeight <= 0 {
+            let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+            measuredHeight = hostingController
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+                .height
+        }
+        return measuredHeight
     }
 
     override func viewDidLoad() {
@@ -123,27 +139,23 @@ class ConfirmPaymentViewController: SheetViewController {
         sheetPresentationController?.prefersGrabberVisible = false
         presentationController?.delegate = self
 
-        observeRows()
         configureHierarchy()
     }
 }
 
 extension ConfirmPaymentViewController {
-    /// Re-resolve the detent when the rows change: an updated payment output
-    /// can add or drop one. Only then — the model also changes on every
-    /// exchange-rate tick, which moves the fiat line but never the height, and
-    /// re-resolving the detent measures the whole SwiftUI tree.
-    private func observeRows() {
-        itemsObserver = model.$items
-            .dropFirst()
-            .removeDuplicates { $0.elementsEqual($1) { $0 === $1 } }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let sheet = self?.sheetPresentationController else { return }
-                if #available(iOS 16.0, *) {
-                    sheet.animateChanges { sheet.invalidateDetents() }
-                }
-            }
+    /// Follows the height that just came out of layout — a row added or
+    /// dropped by an updated payment output, a memo wrapping, Dynamic Type —
+    /// into the hosting view's height and the detent. Sub-point changes are
+    /// ignored: the detent rounds to the same height anyway, and re-entering
+    /// `animateChanges` on every pass makes the sheet twitch.
+    private func contentHeightDidChange(_ height: CGFloat) {
+        guard height > 0, abs(height - measuredHeight) > 0.5 else { return }
+        measuredHeight = height
+        hostingHeightConstraint?.constant = height
+
+        guard let sheet = sheetPresentationController else { return }
+        sheet.animateChanges { sheet.invalidateDetents() }
     }
 
     private func configureHierarchy() {
@@ -154,9 +166,18 @@ extension ConfirmPaymentViewController {
         hostingController.view.backgroundColor = .clear
         view.addSubview(hostingController.view)
 
+        // Pinned to the top at the content's own height: stretched to the
+        // sheet, a fixed-height `BottomSheet` centres in any slack, which put
+        // ~40pt of empty space above the grabber. The safe-area bound wins
+        // over the measured height when the detent is capped.
+        let height = hostingController.view.heightAnchor.constraint(equalToConstant: contentViewHeight())
+        height.priority = .defaultHigh + 1
+        hostingHeightConstraint = height
+
         NSLayoutConstraint.activate([
             hostingController.view.topAnchor.constraint(equalTo: view.topAnchor),
             hostingController.view.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor),
+            height,
             hostingController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
