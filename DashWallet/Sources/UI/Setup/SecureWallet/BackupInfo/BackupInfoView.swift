@@ -32,6 +32,9 @@ final class BackupInfoViewModel: ObservableObject {
     /// be created.
     @Published var phraseLength: RecoveryPhraseLengthPickerModel?
 
+    /// The new wallet is being stored: the buttons wait for the result.
+    @Published var isCreatingWallet = false
+
     var onShowPhrase: () -> Void = { }
     var onSkip: () -> Void = { }
 }
@@ -85,11 +88,13 @@ struct BackupInfoView: View {
                     Button(String(localized: "Show Recovery Phrase", comment: "Back up wallet"),
                            action: viewModel.onShowPhrase)
                         .buttonStyle(SetupActionButtonStyle())
+                        .accessibilityIdentifier("show_recovery_button")
                     if !viewModel.isSkipButtonHidden {
                         Button(String(localized: "Skip", comment: "Back up wallet"), action: viewModel.onSkip)
                             .buttonStyle(SetupTextButtonStyle())
                     }
                 }
+                .disabled(viewModel.isCreatingWallet)
                 .padding(.horizontal, 15)
                 .padding(.bottom, 4)
             }

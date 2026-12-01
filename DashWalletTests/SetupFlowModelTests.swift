@@ -20,10 +20,13 @@ import XCTest
 
 @MainActor
 final class SetupFlowModelTests: XCTestCase {
+    private struct RestoreFailed: Error { }
+
     private var hasPin = false
     private var offersBiometrics = false
     private var walletNeedsBackup: Bool?
     private var recoveries = 0
+    private var failingRecoveries = 0
 
     private func makeFlow() -> SetupFlowModel {
         SetupFlowModel(environment: .init(
@@ -34,13 +37,17 @@ final class SetupFlowModelTests: XCTestCase {
         ))
     }
 
-    private func recover() {
+    /// Counts restores; the first `failingRecoveries` of them throw.
+    private func recover() async throws {
         recoveries += 1
+        if recoveries <= failingRecoveries {
+            throw RestoreFailed()
+        }
     }
 
     // MARK: Create
 
-    func testCreateAsksForPinThenBiometricsThenBackup() {
+    func testCreateAsksForPinThenBiometricsThenBackup() async throws {
         offersBiometrics = true
         let flow = makeFlow()
 
@@ -48,7 +55,8 @@ final class SetupFlowModelTests: XCTestCase {
         XCTAssertEqual(walletNeedsBackup, true)
 
         hasPin = true
-        XCTAssertEqual(flow.didSetPin(), .biometrics)
+        let afterPin = try await flow.didSetPin()
+        XCTAssertEqual(afterPin, .biometrics)
 
         offersBiometrics = false
         XCTAssertEqual(flow.nextStep(), .backup)
@@ -56,61 +64,121 @@ final class SetupFlowModelTests: XCTestCase {
 
     // MARK: Recover
 
-    func testRecoverWaitsForThePinBeforeRestoring() {
+    func testRecoverWaitsForThePinBeforeRestoring() async throws {
+        walletNeedsBackup = true
         let flow = makeFlow()
         flow.startRecovering()
 
-        XCTAssertEqual(flow.didEnterRecoveryPhrase(recover: recover), .setPin)
+        let afterPhrase = try await flow.didEnterRecoveryPhrase(recover: recover)
+        XCTAssertEqual(afterPhrase, .setPin)
         XCTAssertEqual(recoveries, 0, "The wallet is restored only once a PIN protects it")
-        XCTAssertEqual(walletNeedsBackup, false)
 
         hasPin = true
-        XCTAssertNil(flow.didSetPin())
+        let afterPin = try await flow.didSetPin()
+        XCTAssertNil(afterPin)
         XCTAssertEqual(recoveries, 1)
+        XCTAssertEqual(walletNeedsBackup, false)
     }
 
-    func testRecoverWithAPinAlreadySetRestoresAtOnce() {
+    func testRecoverWithAPinAlreadySetRestoresAtOnce() async throws {
         // Setup was left after Set PIN: there is no PIN step to wait for.
         hasPin = true
+        walletNeedsBackup = true
         let flow = makeFlow()
         flow.startRecovering()
 
-        XCTAssertNil(flow.didEnterRecoveryPhrase(recover: recover))
+        let afterPhrase = try await flow.didEnterRecoveryPhrase(recover: recover)
+        XCTAssertNil(afterPhrase)
+        XCTAssertEqual(recoveries, 1)
+        XCTAssertEqual(walletNeedsBackup, false)
+    }
+
+    func testAFailedRestoreAfterSettingThePinDoesNotFinishSetup() async throws {
+        failingRecoveries = 1
+        walletNeedsBackup = true
+        let flow = makeFlow()
+        flow.startRecovering()
+        _ = try await flow.didEnterRecoveryPhrase(recover: recover)
+        hasPin = true
+
+        do {
+            _ = try await flow.didSetPin()
+            XCTFail("A failed restore must not move setup on")
+        } catch is RestoreFailed { }
+        XCTAssertEqual(walletNeedsBackup, true, "Nothing was restored, so the backup flag stays")
+
+        let afterRetry = try await flow.retryRecovery()
+        XCTAssertNil(afterRetry)
+        XCTAssertEqual(recoveries, 2)
+        XCTAssertEqual(walletNeedsBackup, false)
+    }
+
+    func testAFailedRestoreWithAPinAlreadySetDoesNotFinishSetup() async throws {
+        hasPin = true
+        failingRecoveries = 2
+        let flow = makeFlow()
+        flow.startRecovering()
+
+        do {
+            _ = try await flow.didEnterRecoveryPhrase(recover: recover)
+            XCTFail("A failed restore must not move setup on")
+        } catch is RestoreFailed { }
+        do {
+            _ = try await flow.retryRecovery()
+            XCTFail("A failed retry must not move setup on")
+        } catch is RestoreFailed { }
+
+        let afterRetry = try await flow.retryRecovery()
+        XCTAssertNil(afterRetry)
+        XCTAssertEqual(recoveries, 3)
+    }
+
+    func testCancellingAFailedRestoreDropsIt() async throws {
+        hasPin = true
+        failingRecoveries = 1
+        let flow = makeFlow()
+        flow.startRecovering()
+        _ = try? await flow.didEnterRecoveryPhrase(recover: recover)
+
+        flow.cancelRecovery()
+        _ = try await flow.retryRecovery()
+
         XCTAssertEqual(recoveries, 1)
     }
 
-    func testCancellingThePinDropsThePendingRecovery() {
+    func testCancellingThePinDropsThePendingRecovery() async throws {
         let flow = makeFlow()
         flow.startRecovering()
-        _ = flow.didEnterRecoveryPhrase(recover: recover)
+        _ = try await flow.didEnterRecoveryPhrase(recover: recover)
 
         flow.didCancelPin()
         hasPin = true
-        _ = flow.didSetPin()
+        _ = try await flow.didSetPin()
 
         XCTAssertEqual(recoveries, 0)
     }
 
-    func testCreatingAfterRecoveringDropsThePendingRecovery() {
+    func testCreatingAfterRecoveringDropsThePendingRecovery() async throws {
         let flow = makeFlow()
         flow.startRecovering()
-        _ = flow.didEnterRecoveryPhrase(recover: recover)
+        _ = try await flow.didEnterRecoveryPhrase(recover: recover)
 
         XCTAssertEqual(flow.createWallet(), .setPin)
         XCTAssertEqual(walletNeedsBackup, true)
         hasPin = true
-        _ = flow.didSetPin()
+        _ = try await flow.didSetPin()
 
         XCTAssertEqual(recoveries, 0)
+        XCTAssertEqual(walletNeedsBackup, true)
     }
 
-    func testTheRecoveryRunsOnlyOnce() {
+    func testTheRecoveryRunsOnlyOnce() async throws {
         let flow = makeFlow()
-        _ = flow.didEnterRecoveryPhrase(recover: recover)
+        _ = try await flow.didEnterRecoveryPhrase(recover: recover)
         hasPin = true
 
-        _ = flow.didSetPin()
-        _ = flow.didSetPin()
+        _ = try await flow.didSetPin()
+        _ = try await flow.didSetPin()
 
         XCTAssertEqual(recoveries, 1)
     }
