@@ -114,7 +114,12 @@ final class SwapKitSwapProvider: SwapProvider {
         }
 
         // 2. Batch price fetch — one call for all assets (AC#3).
-        let priceItems = (try? await api.prices(identifiers: identifiers)) ?? []
+        var priceItems: [SwapKitPriceResponse] = []
+        do {
+            priceItems = try await api.prices(identifiers: identifiers)
+        } catch {
+            logger.warning("SwapKit: prices not loaded: \(error)")
+        }
         let priceMap = Dictionary(
             priceItems.compactMap { item -> (String, Double)? in
                 guard let price = item.priceUsd, price > 0 else { return nil }
@@ -377,13 +382,14 @@ final class SwapKitSwapProvider: SwapProvider {
         let request = addressCheckRequest(destination: destination, toAsset: toAsset)
 
         let response: SwapKitQuoteResponse
+        var failed = false
         do {
             response = try await api.quote(request)
         } catch {
+            failed = !HTTPClientError.isVerdictOnTheRequest(error)
             // A non-2xx carrying a SwapKit body (404 `noRoutesFound`, 400 `validation_error`) is an
             // answer, not a connection problem.
-            guard let decoded = Self.decodedQuoteResponse(from: error) else {
-                logger.error("SwapKit: address validation request failed: \(error)")
+            guard let decoded = Self.addressCheckAnswer(from: error, asset: toAsset) else {
                 return Self.addressCheckFailureMessage(for: error)
             }
             response = decoded
@@ -395,7 +401,7 @@ final class SwapKitSwapProvider: SwapProvider {
         )
 
         let check = Self.addressCheck(response, requested: requested)
-        if check != .pass {
+        if check != .pass, !failed {
             logger.info(
                 "SwapKit: address check for \(toAsset, privacy: .public) → \(check, privacy: .public) — \(SwapKitErrorCopy.logCode(of: response.error ?? response.providerErrors?.first?.errorCode), privacy: .public)")
         }
@@ -462,8 +468,19 @@ final class SwapKitSwapProvider: SwapProvider {
         do {
             return try await SwapKitAPIService.shared.quote(request)
         } catch {
-            return decodedQuoteResponse(from: error)
+            return addressCheckAnswer(from: error, asset: request.buyAsset)
         }
+    }
+
+    /// The SwapKit body of a failed address request, if it has one. Only a verdict on the request
+    /// is left for its caller to log; any other failure is logged here, with its status.
+    static func addressCheckAnswer(from error: Error, asset: String) -> SwapKitQuoteResponse? {
+        let answer = decodedQuoteResponse(from: error)
+        if answer == nil || !HTTPClientError.isVerdictOnTheRequest(error) {
+            let code = SwapKitErrorCopy.logCode(of: answer?.error ?? answer?.providerErrors?.first?.errorCode)
+            logger.error("SwapKit: address validation request failed for \(asset, privacy: .public) — code: \(code, privacy: .public): \(error)")
+        }
+        return answer
     }
 
     /// What a re-check answer says about the address: a route → `.available`; a below-minimum is

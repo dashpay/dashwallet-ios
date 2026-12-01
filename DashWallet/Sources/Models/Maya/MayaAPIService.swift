@@ -73,7 +73,12 @@ final class MayaAPIService: HTTPClient<MayaEndpoint> {
             // Non-200 responses may still carry a structured error body with the validation message.
             if case HTTPClientError.statusCode(let response) = error,
                let body = try? JSONDecoder().decode(MayaSwapQuote.self, from: response.data) {
-                logRefusal(body.error, toAsset: toAsset)
+                if body.error != nil, HTTPClientError.isVerdictOnTheRequest(error) {
+                    logRefusal(body.error, toAsset: toAsset)
+                } else {
+                    logger.error(
+                        "Maya: address check failed for \(toAsset, privacy: .public) — code: \(SwapKitErrorCopy.logCode(of: body.error), privacy: .public): \(error)")
+                }
                 return body.error
             }
             logger.error("Maya: Address validation request failed: \(error)")

@@ -3,6 +3,7 @@
 //  DashWalletTests
 //
 
+import MapKit
 import SQLite
 import SQLite3
 import XCTest
@@ -88,6 +89,51 @@ final class ExploreQueryFailureLogTests: XCTestCase {
         XCTAssertEqual(lines.count, 2, "\(lines)")
         XCTAssertTrue(lines.first?.contains("ERROR ExploreDatabaseConnection: query failed (typed rows): Result.error") ?? false, "\(lines)")
         XCTAssertTrue(lines.last?.contains("ERROR ExploreDatabaseConnection: query failed (text rows): Result.error") ?? false, "\(lines)")
+    }
+
+    /// Reads that forward their failure or fall back still leave a line: the count in each of its
+    /// branches, the schema check and a missing connection.
+    func testAFailedCountSchemaCheckOrMissingConnectionLeavesALine() throws {
+        let connection = ExploreDatabaseConnection()
+        connection.db = try Connection(databaseURL.path)
+        attachFileLogger(level: .info)
+        let dao = MerchantDAO(dbConnection: connection)
+        let corner = CLLocationCoordinate2D(latitude: 1, longitude: 1)
+        let bounds = ExploreMapBounds(rect: MKMapRect(origin: MKMapPoint(corner), size: MKMapSize(width: 1000, height: 1000)))
+        func count(_ bounds: ExploreMapBounds?, _ point: CLLocationCoordinate2D?) {
+            let done = expectation(description: "count")
+            dao.allLocationsCount(for: "m", in: bounds, userPoint: point) { result in
+                if case .success = result { XCTFail("the count succeeded") }
+                done.fulfill()
+            }
+            wait(for: [done], timeout: 5)
+        }
+
+        count(nil, nil)
+        count(bounds, nil)
+        count(bounds, corner)
+        let failed = try logLines().filter {
+            $0.contains("ERROR ExploreDatabaseConnection: query failed (merchant location count): Result.error")
+        }
+        XCTAssertEqual(failed.count, 3, "\(failed)")
+
+        connection.db = nil
+        count(nil, nil)
+        let typed: [AtmTestRow] = try connection.execute(query: Table("t"), operation: "typed rows")
+        let text: [AtmTestRow] = try connection.execute(query: "SELECT 1", operation: "text rows")
+        XCTAssertEqual(typed.count + text.count, 0)
+
+        let unreadable = databaseURL.appendingPathExtension("bad")
+        try Data(repeating: 0x41, count: 4096).write(to: unreadable)
+        defer { try? FileManager.default.removeItem(at: unreadable) }
+        XCTAssertTrue(ExploreDatabaseConnection.hasOldMerchantIdSchema(at: unreadable))
+        DDLog.flushLog()
+
+        let lines = try logLines()
+        for operation in ["merchant location count", "typed rows", "text rows"] {
+            XCTAssertEqual(lines.filter { $0.contains("WARNING ExploreDatabaseConnection: no connection (\(operation))") }.count, 1, operation)
+        }
+        XCTAssertEqual(lines.filter { $0.contains("WARNING ExploreDatabaseConnection: schema not read: Result.error") }.count, 1)
     }
 
     /// The rows of every query behind a failure line are read with the throwing iterator:

@@ -35,6 +35,10 @@ final class SwapConvertViewModel: ObservableObject {
 
     // MARK: - Private Types
 
+    private enum RateError: Error {
+        case unavailable
+    }
+
     private enum ValidationResult {
         case empty
         case insufficientBalance
@@ -229,7 +233,9 @@ final class SwapConvertViewModel: ObservableObject {
             let pools = try await swapProvider.fetchPools()
             guard let pool = pools.first(where: { $0.asset.uppercased() == coin.swapAsset.uppercased() }),
                   let cryptoUsdPrice = pool.priceUSD,
-                  cryptoUsdPrice > 0 else { return }
+                  cryptoUsdPrice > 0 else {
+                throw RateError.unavailable
+            }
 
             let fiatCurrency = currentFiatCurrency
             let freshDashFiatRate = (try? CurrencyExchanger.shared.rate(for: fiatCurrency)) ?? amount.dashFiatRate
@@ -288,6 +294,7 @@ final class SwapConvertViewModel: ObservableObject {
 
     private func applySuccessfulQuote(_ quote: SwapQuoteResult) {
         guard let raw = quote.expectedAmountOut, let expectedOut = decimalFromBaseUnits(raw) else {
+            logger.warning("Swap: quote without an output amount on the amount screen for \(coin.code, privacy: .public)")
             latestQuote = nil
             errorMessage = nil
             receiveAmount = selectedCurrency.isReceiveTargetMode && !isMaxFromBalance ? fixedTargetReceiveAmount : nil

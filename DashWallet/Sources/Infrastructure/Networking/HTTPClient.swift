@@ -220,6 +220,17 @@ extension HTTPClient {
     }
 }
 
+// MARK: - Answers about the request
+
+extension HTTPClientError {
+    /// A non-2xx that is the server's verdict on what was sent (400, 404, 422). Any other status is
+    /// a failure of the service or the session, whatever its body says.
+    static func isVerdictOnTheRequest(_ error: Error) -> Bool {
+        guard case HTTPClientError.statusCode(let response) = error else { return false }
+        return [400, 404, 422].contains(response.statusCode)
+    }
+}
+
 // MARK: - Cancelled requests
 
 private extension MoyaError {

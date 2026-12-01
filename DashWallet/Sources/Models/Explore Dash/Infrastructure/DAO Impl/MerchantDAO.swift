@@ -604,6 +604,7 @@ extension MerchantDAO {
         serialQueue.async { [weak self] in
             guard let self else { return }
             guard let db = self.connection.db else {
+                self.connection.logNoConnection(operation: "merchant location count")
                 completion(.failure(NSError(domain: "MerchantDAO", code: 1, userInfo: [
                     NSLocalizedDescriptionKey: String(localized: "Database connection is unavailable.", comment: "Explore: merchant list error"),
                 ])))
@@ -681,6 +682,7 @@ extension MerchantDAO {
                     completion(.success(count))
                 }
             } catch {
+                self.connection.logQueryFailure(error, operation: "merchant location count")
                 completion(.failure(error))
             }
         }

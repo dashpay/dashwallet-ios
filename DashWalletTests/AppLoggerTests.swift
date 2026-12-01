@@ -74,13 +74,14 @@ private enum ClientError: Error {
 private final class FailingQuoteProvider: SwapProvider {
     private(set) var origins: [SwapActionOrigin] = []
     /// The code the quote fails with.
-    var code = "noRoutesFound"
+    var code: String? = "noRoutesFound"
+    var priceUSD = "2"
 
     var displayName: String { "Failing" }
     var routeAvailabilityChanges: AnyPublisher<SwapDirection, Never> { Empty().eraseToAnyPublisher() }
 
     func fetchPools() async throws -> [SwapPool] {
-        SwapCryptoCurrency.supportedCoins.map { SwapPool(asset: $0.swapAsset, status: "available", assetPriceUSD: "2") }
+        SwapCryptoCurrency.supportedCoins.map { SwapPool(asset: $0.swapAsset, status: "available", assetPriceUSD: priceUSD) }
     }
     func fetchInboundAddresses() async throws -> [SwapInboundAddress] { [] }
     func validateAddress(destination: String, toAsset: String) async -> String? { nil }
@@ -1808,6 +1809,8 @@ final class AppLoggerTests: XCTestCase {
             (sources + "UI/Swap/Convert/SwapConvertViewModel.swift", "Swap: quote request failed on the amount screen", warning),
             (sources + "UI/Swap/Convert/SwapConvertViewModel.swift", "Swap: rate not loaded on the amount screen", warning),
             (sources + "Models/Maya/MayaAPIService.swift", "Maya: address check for ", "logger.info("),
+            (sources + "UI/Swap/Convert/SwapConvertViewModel.swift", "Swap: quote without an output amount", warning),
+            (sources + "Models/SwapKit/SwapKitSwapProvider.swift", "SwapKit: prices not loaded", warning),
             (sources + "Models/Explore Dash/Services/DashSpend/CTX/CTXSpendTokenService.swift", "CTXSpend: Token refresh failed", warning),
             (sources + "Models/Uphold/Topper.swift", "Failed to get supported assets from Topper", warning),
             (sources + "Models/Uphold/Topper.swift", "Failed to decode supported assets from Topper", warning),
@@ -2098,6 +2101,104 @@ final class AppLoggerTests: XCTestCase {
 
         XCTAssertNotNil(message)
         XCTAssertEqual(capture.flags, [.error], "\(capture.texts)")
+    }
+
+    private func stub<T: TargetType>(_ status: Int, _ body: String) -> MoyaProvider<T> {
+        MoyaProvider<T>(
+            endpointClosure: { target in
+                Endpoint(
+                    url: target.baseURL.appendingPathComponent(target.path).absoluteString,
+                    sampleResponseClosure: { .networkResponse(status, Data(body.utf8)) },
+                    method: target.method, task: target.task, httpHeaderFields: target.headers)
+            },
+            stubClosure: MoyaProvider.immediatelyStub)
+    }
+
+    /// Only 400, 404 and 422 are a verdict on the address. Any other status is an error with its
+    /// status, even when its body is a decodable refusal or has no error at all.
+    @MainActor
+    func testAnAddressCheckTheServerFailedIsAnErrorWithItsStatusNotARefusal() async {
+        let refusal = #"{"error":"invalidDestinationAddress"}"#
+        for (status, body) in [(400, refusal), (404, refusal), (422, refusal),
+                               (401, refusal), (429, refusal), (500, refusal), (503, "{}")] {
+            let verdict = [400, 404, 422].contains(status)
+            let maya = CapturingLogger(marker: "Maya: address check")
+            let swapKit = CapturingLogger(marker: "SwapKit: address")
+            DDLog.add(maya, with: .all)
+            DDLog.add(swapKit, with: .all)
+            let mayaAnswer = await MayaAPIService(provider: stub(status, body)).validateAddress(destination: "x", toAsset: "BTC.BTC")
+            _ = await SwapKitSwapProvider(api: SwapKitAPIService(provider: stub(status, body)))
+                .validateAddress(destination: "x", toAsset: "BTC.BTC")
+            DDLog.flushLog()
+            DDLog.remove(maya)
+            DDLog.remove(swapKit)
+
+            XCTAssertEqual(mayaAnswer, body == "{}" ? nil : "invalidDestinationAddress", "the screen's answer is unchanged")
+            for lines in [maya, swapKit] {
+                XCTAssertEqual(lines.flags, [verdict ? .info : .error], "\(status) \(lines.texts)")
+                if !verdict {
+                    XCTAssertTrue(lines.texts.first?.contains("statusCode=\(status)") ?? false, "\(lines.texts)")
+                    XCTAssertFalse(lines.texts.first?.contains("refused") ?? true, "\(lines.texts)")
+                }
+            }
+        }
+    }
+
+    /// The re-check of a no-route goes through the same line as the first check.
+    func testTheAddressReCheckLogsThroughTheSameFailureLine() throws {
+        let text = try sourceText("DashWallet/Sources/Models/SwapKit/SwapKitSwapProvider.swift")
+        XCTAssertEqual(text.components(separatedBy: "addressCheckAnswer(from: error").count - 1, 2)
+        XCTAssertFalse(text.contains("return decodedQuoteResponse(from: error)"))
+    }
+
+    /// A pool without a price leaves the same line as pools that did not load.
+    @MainActor
+    func testAnAmountScreenRateWithoutAPriceIsAWarning() async {
+        let capture = CapturingLogger(marker: "Swap: rate not loaded on the amount screen")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+        let provider = FailingQuoteProvider()
+        provider.priceUSD = "0"
+
+        let model = SwapConvertViewModel(
+            coin: SwapCryptoCurrency.supportedCoins[0], address: "x", swapProvider: provider, networkStatus: OnlineStatus())
+        for _ in 0 ..< 100 where capture.flags.isEmpty {
+            try? await _Concurrency.Task.sleep(for: .milliseconds(10))
+            DDLog.flushLog()
+        }
+
+        withExtendedLifetime(model) {
+            XCTAssertEqual(capture.flags, [.warning], "\(capture.texts)")
+            XCTAssertTrue(capture.texts.first?.contains("RateError.unavailable") ?? false, "\(capture.texts)")
+        }
+    }
+
+    /// A price request that fails leaves its cause: the pools come back without prices.
+    @MainActor
+    func testAFailedPriceRequestIsAWarningWithItsStatus() async throws {
+        let prices = MoyaProvider<SwapKitEndpoint>(
+            endpointClosure: { target in
+                let response: EndpointSampleResponse
+                if case .getPrices = target {
+                    response = .networkResponse(429, Data())
+                } else {
+                    response = .networkResponse(200, Data(#"["BTC.BTC"]"#.utf8))
+                }
+                return Endpoint(
+                    url: target.baseURL.appendingPathComponent(target.path).absoluteString,
+                    sampleResponseClosure: { response },
+                    method: target.method, task: target.task, httpHeaderFields: target.headers)
+            },
+            stubClosure: MoyaProvider.immediatelyStub)
+        let capture = CapturingLogger(marker: "SwapKit: prices not loaded")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        _ = try? await SwapKitSwapProvider(api: SwapKitAPIService(provider: prices)).fetchPools()
+        DDLog.flushLog()
+
+        XCTAssertEqual(capture.flags, [.warning], "\(capture.texts)")
+        XCTAssertTrue(capture.texts.first?.contains("statusCode=429") ?? false, "\(capture.texts)")
     }
 
     /// SwapKit's quote failure line takes the level of the request's origin.

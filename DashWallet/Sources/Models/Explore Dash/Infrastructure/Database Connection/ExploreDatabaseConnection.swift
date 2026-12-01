@@ -86,6 +86,7 @@ class ExploreDatabaseConnection {
                 return sql.contains("merchantId` INTEGER") || sql.contains("merchantId INTEGER")
             }
         } catch {
+            logger.warning("ExploreDatabaseConnection: schema not read: \(error)")
             // If we can't check, assume it might be old to be safe
             return true
         }
@@ -135,7 +136,10 @@ class ExploreDatabaseConnection {
 
     /// `operation` names the failed query on the failure line, e.g. "atm items".
     func execute<Item: RowDecodable>(query: QueryType, operation: String) throws -> [Item] {
-        guard db != nil else { return [] }
+        guard db != nil else {
+            logNoConnection(operation: operation)
+            return []
+        }
         
         do {
             return try db.prepareRowIterator(query).map { Item(row: $0) }
@@ -147,7 +151,10 @@ class ExploreDatabaseConnection {
     }
 
     func execute<Item: RowDecodable>(query: String, operation: String) throws -> [Item] {
-        guard db != nil else { return [] }
+        guard db != nil else {
+            logNoConnection(operation: operation)
+            return []
+        }
 
         do {
             return try db.prepareRowIterator(query).map { Item(row: $0) }
@@ -160,13 +167,18 @@ class ExploreDatabaseConnection {
 
     /// A failure on the in-memory stand-in is Transient (the database swap
     /// ends it), so it is a warning; on the downloaded database it is an error.
-    private func logQueryFailure(_ error: Error, operation: String) {
+    func logQueryFailure(_ error: Error, operation: String) {
         if isInMemory {
             logger.warning(
                 "ExploreDatabaseConnection: query failed on the in-memory stand-in (\(operation, privacy: .public)): \(error)")
         } else {
             logger.error("ExploreDatabaseConnection: query failed (\(operation, privacy: .public)): \(error)")
         }
+    }
+
+    /// Transient: the database is being opened or replaced.
+    func logNoConnection(operation: String) {
+        logger.warning("ExploreDatabaseConnection: no connection (\(operation, privacy: .public))")
     }
 
     #if DEBUG || Testflight
