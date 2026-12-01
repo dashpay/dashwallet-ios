@@ -32,6 +32,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)initWithExistingSeedPhrase:(NSString *)seedPhrase;
 - (DWSeedPhraseModel *)getOrCreateNewWallet;
+
+/// Generates the phrase for a new wallet (once, at `newWalletWordCount`) and
+/// creates the wallet from it. `completion` runs on the main queue with nil
+/// once the wallet and its phrase are stored, or with the error that stopped
+/// it. Called again after a failure, it tries again with the same phrase;
+/// after a success, it reports success without creating another wallet.
+- (void)createNewWalletWithCompletion:(void (^)(NSError *_Nullable error))completion NS_SWIFT_DISABLE_ASYNC;
 - (void)clearAllWallets;
 
 @end

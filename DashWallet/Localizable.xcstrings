@@ -453266,6 +453266,7 @@
       }
     },
     "Screenshot detected. New recovery phrase:" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -677299,6 +677300,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提領全部餘額"
+          }
+        }
+      }
+    },
+    "Word %lld of %lld: %@" : {
+      "comment" : "Recovery phrase: VoiceOver label of one word, with its position",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Word %1$lld of %2$lld: %3$@"
           }
         }
       }
