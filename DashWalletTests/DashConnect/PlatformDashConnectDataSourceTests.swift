@@ -7258,6 +7258,70 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertNil(PlatformDashConnectDataSource.admitProvedKeys(missingKey, against: &floor))
     }
 
+    func testRefreshConnectionsDefersDuringTokenPurchasePreflightAndRunsAfterFailure() async {
+        let spy = ResolvingRequestSpy()
+        spy.parsedResult = .stateTransition(DashStRequest(transitionBytes: Data([0x01]), network: .testnet))
+        spy.stateTransitionFailure = DashConnectMockError.notDashConnectQrCode
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+
+        viewModel.onURIReceived("dash-st:example")
+        await waitUntil { spy.isStateTransitionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+        XCTAssertTrue(viewModel.isProcessingStateTransition)
+
+        await viewModel.refreshConnections()
+        XCTAssertEqual(spy.refreshCount, 0, "refreshConnections must defer while token purchase preflight is running")
+
+        spy.releaseStateTransition()
+        await waitUntil { !viewModel.isProcessingStateTransition && !viewModel.isResolvingRequest && spy.refreshCount == 1 }
+        XCTAssertEqual(spy.refreshCount, 1, "deferred refresh must run once token purchase preflight ends")
+    }
+
+    func testDeferredInitialRequestWhileUsernameUnknownResumesOnceUsernameLoadsOnAppear() async {
+        let spy = ResolvingRequestSpy()
+        var currentState: ConnectionsViewModel.UsernameState = .unknown
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy,
+            featureUnavailable: false,
+            usernameState: { currentState },
+            now: { Self.phone })
+        let controller = DashConnectHostingController(
+            navigationController: UINavigationController(),
+            viewModel: viewModel,
+            uri: "dashpay://connect?v=2",
+            scanned: false)
+
+        // While username is still loading during init, intake is deferred instead of dropping the link.
+        XCTAssertNil(viewModel.message)
+        XCTAssertFalse(viewModel.isResolvingRequest)
+
+        // Username finishes loading before viewDidAppear.
+        currentState = .present
+        controller.viewDidAppear(false)
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+        XCTAssertNil(viewModel.message)
+
+        spy.releaseResolution()
+        await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
+        XCTAssertNotNil(viewModel.pendingRequest)
+    }
+
+    func testCancelPendingResolutionCancelsReadOnlyLookupWithoutInterruptingStateTransition() async {
+        let spy = ResolvingRequestSpy()
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+
+        viewModel.onURIReceived("dashpay://connect?v=2")
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+
+        viewModel.cancelPendingResolution()
+        XCTAssertFalse(viewModel.isResolvingRequest)
+        spy.releaseResolution()
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertNil(viewModel.pendingRequest, "cancelled resolution must not publish stale pendingRequest")
+    }
+
     private static var platformNow: UInt64 { AppConnect.milliseconds(phone) }
 
     private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async {
@@ -7274,12 +7338,16 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     private var storedIsResolutionSuspended = false
     private var storedIsParseSuspended = false
     private var storedIsDisconnectSuspended = false
+    private var storedIsStateTransitionSuspended = false
     private var resolutionGate: CheckedContinuation<Void, Never>?
     private var parseGate: CheckedContinuation<Void, Never>?
     private var disconnectGate: CheckedContinuation<Void, Never>?
+    private var stateTransitionGate: CheckedContinuation<Void, Never>?
     private let listingSubject: CurrentValueSubject<DashConnectListing, Never>
+    var parsedResult: DashConnectQr?
     var parseFailure: Error?
     var disconnectFailure: Error?
+    var stateTransitionFailure: Error?
 
     init(listingSubject: CurrentValueSubject<DashConnectListing, Never> = CurrentValueSubject(
         DashConnectListing(scope: "test", rows: [], disconnected: []))) {
@@ -7290,6 +7358,7 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     var isResolutionSuspended: Bool { lock.withLock { storedIsResolutionSuspended } }
     var isParseSuspended: Bool { lock.withLock { storedIsParseSuspended } }
     var isDisconnectSuspended: Bool { lock.withLock { storedIsDisconnectSuspended } }
+    var isStateTransitionSuspended: Bool { lock.withLock { storedIsStateTransitionSuspended } }
 
     var listing: AnyPublisher<DashConnectListing, Never> {
         listingSubject.eraseToAnyPublisher()
@@ -7305,7 +7374,7 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
             }
             throw failure
         }
-        return .login(MockDashConnectDataSource.sampleLoginRequest)
+        return parsedResult ?? .login(MockDashConnectDataSource.sampleLoginRequest)
     }
 
     func makeConnectionRequest(from loginRequest: DashKeyRequest) async -> ConnectionRequest {
@@ -7323,6 +7392,15 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     }
 
     func handleStateTransition(_ request: DashStRequest, refusesTokenPurchase: Bool) async throws -> DashConnectStAction {
+        if let failure = stateTransitionFailure {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    storedIsStateTransitionSuspended = true
+                    stateTransitionGate = continuation
+                }
+            }
+            throw failure
+        }
         throw DashConnectMockError.notDashConnectQrCode
     }
 
@@ -7360,6 +7438,16 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
             let current = resolutionGate
             resolutionGate = nil
             storedIsResolutionSuspended = false
+            return current
+        }
+        gate?.resume()
+    }
+
+    func releaseStateTransition() {
+        let gate: CheckedContinuation<Void, Never>? = lock.withLock {
+            let current = stateTransitionGate
+            stateTransitionGate = nil
+            storedIsStateTransitionSuspended = false
             return current
         }
         gate?.resume()

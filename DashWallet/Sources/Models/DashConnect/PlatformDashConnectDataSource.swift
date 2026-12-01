@@ -600,7 +600,10 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
 
         // Fetch the app contract once off-main so both app-name resolution and
         // ownership validation reuse the same result without blocking MainActor.
-        async let fetchedAppContractAndName: (contract: Result<[String: Any], Error>, appName: String?) = {
+        // Run in a cancellable child task so `appConnectLogin` can start proved
+        // freshness & answered-state checks as soon as the identity snapshot
+        // arrives while owner DPNS resolution overlaps in the background.
+        let appMetadataTask = Task<(contract: Result<[String: Any], Error>, appName: String?), Never> {
             let fetchContract: () async -> Result<[String: Any], Error> = {
                 do {
                     return .success(try await sdk.dataContractGetOffMain(id: appIdBase58))
@@ -615,7 +618,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 return (await contractResult, await name)
             }
             let contractResult = await fetchContract()
-            guard case .success(let contract) = contractResult else {
+            guard !Task.isCancelled, case .success(let contract) = contractResult else {
                 return (contractResult, nil)
             }
             let ownerIdBase58: String?
@@ -629,7 +632,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 ? await Self.resolveDPNSLabel(identityId: ownerIdBase58!, sdk: sdk)
                 : nil
             return (.success(contract), name)
-        }()
+        }
+        defer { appMetadataTask.cancel() }
 
         var login: AppConnect.Login = loginRequest.appConnect == nil ? .refused(AppConnect.v1Refusal) : .unresolved
         var unresolvedLoginReason: String?
@@ -644,7 +648,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 intents.contains { $0.appId == appConnect.request.appId && $0.requestHash == hash }
             } ?? false
             let hasWrongIdentityHint = appConnect.request.identityHint.map { $0 != context.identityId } ?? false
-            let needsAnswerAndOwnershipChecks = !pinnedUnavailable && !alreadyRecordedInIntents && !hasWrongIdentityHint
+            let shouldDeriveAuthKeyHashes = !pinnedUnavailable && !alreadyRecordedInIntents && !hasWrongIdentityHint
 
             async let fetchedSnapshot: Result<AppConnect.IdentitySnapshot, Error>? = {
                 guard !pinnedUnavailable else { return nil }
@@ -655,13 +659,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 }
             }()
 
-            async let fetchedResponseLookup: Result<Bool, Error>? = {
-                guard needsAnswerAndOwnershipChecks, let requestHash else { return nil }
-                return await responseLookup(appEphemeralPubKeyHash: requestHash, context: context)
-            }()
-
             async let derivedAuthKeyHashes: Result<[Data], Error>? = {
-                guard needsAnswerAndOwnershipChecks else { return nil }
+                guard shouldDeriveAuthKeyHashes else { return nil }
                 do {
                     return .success(try await deriveAuthKeyHashes(request: appConnect.request, context: context))
                 } catch {
@@ -669,17 +668,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 }
             }()
 
-            async let prefetchedOwnership: PrefetchedOwnership = {
-                guard needsAnswerAndOwnershipChecks else {
-                    return PrefetchedOwnership(contracts: [:], groups: [:])
-                }
-                return await Self.prefetchOwnershipBindings(for: appConnect.request, sdk: sdk)
-            }()
-
             let protocolResult = await resolvedProtocolVersion
-            let (appContractResult, resolvedName) = await fetchedAppContractAndName
-            appName = resolvedName
-            walletUsername = await resolvedWalletUsername
 
             switch protocolResult {
             case .failure(let error):
@@ -691,19 +680,30 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     protocolVersion: protocolVersion,
                     context: context,
                     snapshotResult: await fetchedSnapshot,
-                    responseLookupResult: await fetchedResponseLookup,
                     authKeyHashesResult: await derivedAuthKeyHashes,
-                    appContractResult: appContractResult,
-                    extraOwnership: await prefetchedOwnership
+                    appContract: { await appMetadataTask.value.contract }
                 )
             }
+            if Task.isCancelled {
+                appMetadataTask.cancel()
+                appName = nil
+            } else {
+                let (_, resolvedName) = await appMetadataTask.value
+                appName = resolvedName
+            }
+            walletUsername = await resolvedWalletUsername
         } else {
             if case .failure(let error) = await resolvedProtocolVersion {
                 Self.logger.error("🔗 DASHCONNECT :: protocol version unknown — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
                 unresolvedLoginReason = error.localizedDescription
             }
-            let (_, resolvedName) = await fetchedAppContractAndName
-            appName = resolvedName
+            if Task.isCancelled {
+                appMetadataTask.cancel()
+                appName = nil
+            } else {
+                let (_, resolvedName) = await appMetadataTask.value
+                appName = resolvedName
+            }
             walletUsername = await resolvedWalletUsername
         }
 
@@ -755,56 +755,79 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         for request: AppConnectRequest,
         sdk: SDK
     ) async -> PrefetchedOwnership {
-        var groupIds = Set<Data>()
-        var contractIds = Set<Data>()
+        guard !Task.isCancelled else {
+            return PrefetchedOwnership(contracts: [:], groups: [:])
+        }
+        var groupIds: [Data] = []
+        var seenGroups = Set<Data>()
+        var contractIds: [Data] = []
+        var seenContracts = Set<Data>()
         for binding in request.authBindings {
             switch binding.kind {
             case .contractGroup:
-                groupIds.insert(binding.id)
+                if seenGroups.insert(binding.id).inserted {
+                    groupIds.append(binding.id)
+                }
             case .singleContract, .documentType:
                 let name = binding.documentTypeName ?? ""
                 guard binding.id != request.appId,
                       !AppConnect.allowedForeignDocumentTypes.contains("\(binding.id.toBase58String())/\(name)")
                 else { continue }
-                contractIds.insert(binding.id)
+                if seenContracts.insert(binding.id).inserted {
+                    contractIds.append(binding.id)
+                }
             }
         }
         guard !groupIds.isEmpty || !contractIds.isEmpty else {
             return PrefetchedOwnership(contracts: [:], groups: [:])
         }
-        enum FetchItem {
-            case contract(Data, Result<[String: Any], Error>)
-            case group(Data, Result<[String: Any], Error>)
-        }
-        return await withTaskGroup(of: FetchItem.self) { group in
+        // `dataContractGetOffMain` serializes inside the SDK, so run contract
+        // reads one at a time while checking cancellation between reads so a
+        // superseded request never queues extra work. Group reads run in
+        // parallel with bounded concurrency (at most 4 in flight).
+        async let fetchedContracts: [Data: Result<[String: Any], Error>] = {
+            var results: [Data: Result<[String: Any], Error>] = [:]
             for id in contractIds {
-                group.addTask {
-                    do {
-                        return .contract(id, .success(try await sdk.dataContractGetOffMain(id: id.toBase58String())))
-                    } catch {
-                        return .contract(id, .failure(error))
+                guard !Task.isCancelled else { break }
+                do {
+                    results[id] = .success(try await sdk.dataContractGetOffMain(id: id.toBase58String()))
+                } catch {
+                    results[id] = .failure(error)
+                }
+            }
+            return results
+        }()
+        async let fetchedGroups: [Data: Result<[String: Any], Error>] = {
+            let maxConcurrentGroups = 4
+            return await withTaskGroup(of: (Data, Result<[String: Any], Error>).self) { group in
+                var iterator = groupIds.makeIterator()
+                for _ in 0..<min(maxConcurrentGroups, groupIds.count) {
+                    guard !Task.isCancelled, let id = iterator.next() else { break }
+                    group.addTask {
+                        do {
+                            return (id, .success(try await sdk.getContractGroupInfo(contractGroupId: id.toBase58String())))
+                        } catch {
+                            return (id, .failure(error))
+                        }
                     }
                 }
-            }
-            for id in groupIds {
-                group.addTask {
-                    do {
-                        return .group(id, .success(try await sdk.getContractGroupInfo(contractGroupId: id.toBase58String())))
-                    } catch {
-                        return .group(id, .failure(error))
+                var results: [Data: Result<[String: Any], Error>] = [:]
+                for await (id, result) in group {
+                    results[id] = result
+                    if !Task.isCancelled, let nextId = iterator.next() {
+                        group.addTask {
+                            do {
+                                return (nextId, .success(try await sdk.getContractGroupInfo(contractGroupId: nextId.toBase58String())))
+                            } catch {
+                                return (nextId, .failure(error))
+                            }
+                        }
                     }
                 }
+                return results
             }
-            var contracts: [Data: Result<[String: Any], Error>] = [:]
-            var groups: [Data: Result<[String: Any], Error>] = [:]
-            for await item in group {
-                switch item {
-                case let .contract(id, result): contracts[id] = result
-                case let .group(id, result): groups[id] = result
-                }
-            }
-            return PrefetchedOwnership(contracts: contracts, groups: groups)
-        }
+        }()
+        return PrefetchedOwnership(contracts: await fetchedContracts, groups: await fetchedGroups)
     }
 
     /// The login a v2 request gets: its grant plan once the request is fresh,
@@ -816,10 +839,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         protocolVersion: UInt32,
         context: Context,
         snapshotResult: Result<AppConnect.IdentitySnapshot, Error>?,
-        responseLookupResult: Result<Bool, Error>?,
         authKeyHashesResult: Result<[Data], Error>?,
-        appContractResult: Result<[String: Any], Error>,
-        extraOwnership: PrefetchedOwnership
+        appContract: () async -> Result<[String: Any], Error>
     ) async -> (AppConnect.Login, String?) {
         guard AppConnect.isAvailable(protocolVersion: protocolVersion) else {
             return (.refused(AppConnect.Refusal(.unsupported, String(
@@ -841,30 +862,38 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     comment: "DashConnect App Connect v2"))), nil)
             }
             // A request answered before is spent (it is answered at most
-            // once): the sheet says so before any PIN is asked.
+            // once): the sheet says so before any PIN is asked. Runs only after
+            // proved freshness and identity-hint checks so expired links never
+            // send an identity-scoped lookup to DAPI.
             switch await answeredState(
                 of: uri.request, plan: plan, snapshot: snapshot, context: context,
-                prefetchedLookup: responseLookupResult, prefetchedAuthKeyHashes: authKeyHashesResult) {
+                prefetchedAuthKeyHashes: authKeyHashesResult) {
             case .notAnswered: break
             case .answered: return (.refused(Self.spentRequest(after: nil)), nil)
             case .uncheckable: return (.unresolved, DashConnectPlatformError.answeredUncheckable.localizedDescription)
             }
+            try Task.checkCancellation()
             let sdk = context.sdk
+            let appContractResult = await appContract()
+            let extraOwnership = await Self.prefetchOwnershipBindings(for: uri.request, sdk: sdk)
+            try Task.checkCancellation()
             let ownership = try await Self.appConnectOwnership(
                 plan,
                 readContract: { id in
-                    if id == plan.appId {
-                        return try appContractResult.get()
+                    if id == plan.appId, case .success(let contract) = appContractResult {
+                        return contract
                     }
                     if let cached = extraOwnership.contracts[id] {
                         return try cached.get()
                     }
+                    try Task.checkCancellation()
                     return try await sdk.dataContractGetOffMain(id: id.toBase58String())
                 },
                 readGroup: { id in
                     if let cached = extraOwnership.groups[id] {
                         return try cached.get()
                     }
+                    try Task.checkCancellation()
                     return try await sdk.getContractGroupInfo(contractGroupId: id.toBase58String())
                 })
             if let refusal = ownership.refusal {
@@ -2139,17 +2168,13 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         plan: AppConnect.GrantPlan,
         snapshot: AppConnect.IdentitySnapshot,
         context: Context,
-        prefetchedLookup: Result<Bool, Error>? = nil,
         prefetchedAuthKeyHashes: Result<[Data], Error>? = nil
     ) async -> AppConnect.AnsweredState {
         let intents = context.stores.intents.load()
         if intents.contains(where: { $0.appId == plan.appId && $0.requestHash == plan.appEphemeralPubKeyHash }) {
             return .answered
         }
-        async let lookupTask: Result<Bool, Error> = {
-            if let prefetchedLookup { return prefetchedLookup }
-            return await responseLookup(appEphemeralPubKeyHash: plan.appEphemeralPubKeyHash, context: context)
-        }()
+        async let lookupTask = responseLookup(appEphemeralPubKeyHash: plan.appEphemeralPubKeyHash, context: context)
         let hashesResult: Result<[Data], Error>
         if let prefetchedAuthKeyHashes {
             hashesResult = prefetchedAuthKeyHashes
@@ -2227,6 +2252,29 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
     }
 
+    /// Derives one session authentication key pair and its public-key hash160
+    /// on the main actor (where `deriveConnectKey` is isolated). Shared by both
+    /// replay checks and approval so the two paths cannot drift.
+    @MainActor
+    private static func deriveAuthKey(
+        appEphemeralPubKey: Data,
+        bindingIndex: Int,
+        context: Context
+    ) throws -> (publicKeyHash160: Data, privateKey: Data) {
+        let leaf = AppConnect.authKeyLeaf(
+            appEphemeralPubKey: appEphemeralPubKey, bindingIndex: bindingIndex)
+        let key = try context.wallet.deriveConnectKey(
+            subFeature: .sessionAuthentication, identityId: context.identityId, leaf: leaf, network: context.network)
+        var privateKey = key.privateKeyData
+        do {
+            let hash = try KeyExchangeCrypto.hash160(key.publicKeyData)
+            return (hash, privateKey)
+        } catch {
+            Self.zero(&privateKey)
+            throw error
+        }
+    }
+
     /// The auth key hashes of `request`, derived directly from its binding
     /// indices without requiring a `GrantPlan` (whose expiry math needs
     /// Platform block time). Runs in a single MainActor hop and zeroes each
@@ -2239,15 +2287,10 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             var hashes: [Data] = []
             hashes.reserveCapacity(request.authBindings.count)
             for bindingIndex in request.authBindings.indices {
-                let leaf = AppConnect.authKeyLeaf(
-                    appEphemeralPubKey: request.appEphemeralPubKey, bindingIndex: bindingIndex)
-                var pair: (publicKey: Data, privateKey: Data) = try {
-                    let key = try context.wallet.deriveConnectKey(
-                        subFeature: .sessionAuthentication, identityId: context.identityId, leaf: leaf, network: context.network)
-                    return (key.publicKeyData, key.privateKeyData)
-                }()
-                defer { Self.zero(&pair.privateKey) }
-                hashes.append(try KeyExchangeCrypto.hash160(pair.publicKey))
+                var derived = try Self.deriveAuthKey(
+                    appEphemeralPubKey: request.appEphemeralPubKey, bindingIndex: bindingIndex, context: context)
+                defer { Self.zero(&derived.privateKey) }
+                hashes.append(derived.publicKeyHash160)
             }
             return hashes
         }
@@ -2260,27 +2303,20 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         plan: AppConnect.GrantPlan,
         context: Context
     ) async throws -> [(publicKeyHash160: Data, privateKey: Data)] {
-        var keys: [(publicKeyHash160: Data, privateKey: Data)] = []
-        do {
-            for grant in plan.auth {
-                let leaf = AppConnect.authKeyLeaf(
-                    appEphemeralPubKey: request.appEphemeralPubKey, bindingIndex: grant.bindingIndex)
-                // `deriveConnectKey` is main-actor isolated in the SDK. Only
-                // the two buffers leave the closure.
-                let (publicKey, derivedPrivateKey) = try await MainActor.run {
-                    let key = try context.wallet.deriveConnectKey(
-                        subFeature: .sessionAuthentication, identityId: context.identityId, leaf: leaf, network: context.network)
-                    return (key.publicKeyData, key.privateKeyData)
+        try await MainActor.run {
+            var keys: [(publicKeyHash160: Data, privateKey: Data)] = []
+            keys.reserveCapacity(plan.auth.count)
+            do {
+                for grant in plan.auth {
+                    keys.append(try Self.deriveAuthKey(
+                        appEphemeralPubKey: request.appEphemeralPubKey, bindingIndex: grant.bindingIndex, context: context))
                 }
-                var privateKey = derivedPrivateKey
-                defer { Self.zero(&privateKey) }
-                keys.append((try KeyExchangeCrypto.hash160(publicKey), privateKey))
+                return keys
+            } catch {
+                for index in keys.indices { Self.zero(&keys[index].privateKey) }
+                throw error
             }
-        } catch {
-            for index in keys.indices { Self.zero(&keys[index].privateKey) }
-            throw error
         }
-        return keys
     }
 
     /// One encryption slot of a response: the grant it answers, the key it

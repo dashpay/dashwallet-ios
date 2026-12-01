@@ -278,6 +278,17 @@ final class ConnectionsViewModel: ObservableObject {
     /// ephemeral key. Every request now takes a generation, and only the newest
     /// one is allowed to publish anything.
     private var requestGeneration = 0
+    private var requestTask: Task<Void, Never>?
+
+    /// Cancels an in-flight read-only request lookup when the user navigates
+    /// away from Connections. Never interrupts a state transition.
+    func cancelPendingResolution() {
+        guard isResolvingRequest, !isProcessingStateTransition else { return }
+        requestGeneration &+= 1
+        requestTask?.cancel()
+        requestTask = nil
+        isResolvingRequest = false
+    }
 
     /// Whether a request is mid-flight. A newer request may supersede one that
     /// is still resolving, but nothing may interrupt an approval, which is
@@ -690,11 +701,13 @@ final class ConnectionsViewModel: ObservableObject {
 
         requestGeneration &+= 1
         let generation = requestGeneration
+        requestTask?.cancel()
         isResolvingRequest = true
 
-        Task {
+        requestTask = Task {
             defer {
                 if generation == requestGeneration {
+                    requestTask = nil
                     isResolvingRequest = false
                     runDeferredRefreshIfIdle()
                 }
@@ -1486,12 +1499,12 @@ final class ConnectionsViewModel: ObservableObject {
     /// is. Skipped while anything else is running; deferred while a connect
     /// request is resolving so it does not contend with intake queries.
     func refreshConnections() async {
-        guard !featureUnavailable, !isDisconnecting, !isApproving, !isApprovingPurchase,
-              !isProcessingStateTransition else { return }
-        if isResolvingRequest || pendingRequest != nil || pendingReturn != nil || pendingTokenPurchase != nil {
+        guard !featureUnavailable else { return }
+        if isResolvingRequest || isProcessingStateTransition || pendingRequest != nil || pendingReturn != nil || pendingTokenPurchase != nil {
             needsConnectionsRefresh = true
             return
         }
+        guard !isDisconnecting, !isApproving, !isApprovingPurchase else { return }
         needsConnectionsRefresh = false
         await dataSource.refreshConnections()
     }

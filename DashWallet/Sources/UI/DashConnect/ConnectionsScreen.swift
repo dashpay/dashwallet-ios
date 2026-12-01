@@ -74,20 +74,33 @@ struct ConnectionsScreen: View {
                     }
                 )
 
-                content
+                ZStack {
+                    content
+
+                    let showsResolvingOverlay = viewModel.isResolvingRequest
+                        || (!viewModel.isPresentationReady && (viewModel.pendingRequest != nil || viewModel.pendingTokenPurchase != nil))
+                    if showsResolvingOverlay, !viewModel.isProcessingStateTransition, !viewModel.isDisconnecting {
+                        Color.black.opacity(0.08)
+                            .ignoresSafeArea(edges: .bottom)
+
+                        // The app declares its own `ProgressView: UIView`, which shadows
+                        // SwiftUI's in any file importing both.
+                        SwiftUI.ProgressView(String(localized: "Checking connection request…", comment: "DashConnect"))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(Color.primaryBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                }
             }
 
-            let showsResolvingOverlay = viewModel.isResolvingRequest
-                || (!viewModel.isPresentationReady && (viewModel.pendingRequest != nil || viewModel.pendingTokenPurchase != nil))
-            if showsResolvingOverlay || viewModel.isProcessingStateTransition || viewModel.isDisconnecting {
+            if viewModel.isProcessingStateTransition || viewModel.isDisconnecting {
                 Color.black.opacity(0.08)
                     .ignoresSafeArea()
 
                 // The app declares its own `ProgressView: UIView`, which shadows
                 // SwiftUI's in any file importing both.
-                SwiftUI.ProgressView((viewModel.isProcessingStateTransition || viewModel.isDisconnecting)
-                    ? String(localized: "Completing DashConnect request…", comment: "DashConnect")
-                    : String(localized: "Checking connection request…", comment: "DashConnect"))
+                SwiftUI.ProgressView(String(localized: "Completing DashConnect request…", comment: "DashConnect"))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
                     .background(Color.primaryBackground)

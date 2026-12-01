@@ -25,10 +25,14 @@ import UIKit
 /// is routed into it instead of pushing a second copy.
 final class DashConnectHostingController: UIHostingController<ConnectionsScreen> {
     private let viewModel: ConnectionsViewModel
+    /// Initial URI deferred until `viewDidAppear` when the active identity's
+    /// usernames are still loading during `init`, so a name read that completes
+    /// during the push does not drop a valid sign-in.
+    private var deferredInitialRequest: (uri: String, scanned: Bool)?
 
     /// `dashPayModel` tells whether the wallet has a username and starts
     /// creating one; without it the page does not ask.
-    init(
+    convenience init(
         navigationController: UINavigationController,
         uri: String? = nil,
         scanned: Bool = false,
@@ -36,6 +40,23 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     ) {
         let viewModel = ConnectionsViewModel(
             usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() })
+        self.init(
+            navigationController: navigationController,
+            viewModel: viewModel,
+            uri: uri,
+            scanned: scanned,
+            onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
+            onTopUpIdentity: Self.topUp(over: navigationController))
+    }
+
+    init(
+        navigationController: UINavigationController,
+        viewModel: ConnectionsViewModel,
+        uri: String? = nil,
+        scanned: Bool = false,
+        onCreateUsername: (() -> Void)? = nil,
+        onTopUpIdentity: (() -> Void)? = nil
+    ) {
         // Gate modal presentation until `viewDidAppear` so UIKit never tries
         // to present a sheet mid-push, while starting URI resolution at once.
         viewModel.isPresentationReady = false
@@ -44,11 +65,15 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         super.init(rootView: ConnectionsScreen(
             vc: navigationController,
             viewModel: viewModel,
-            onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
-            onTopUpIdentity: Self.topUp(over: navigationController)))
+            onCreateUsername: onCreateUsername,
+            onTopUpIdentity: onTopUpIdentity))
 
         if let uri {
-            handle(uri: uri, scanned: scanned)
+            if viewModel.usernameUnknown {
+                deferredInitialRequest = (uri, scanned)
+            } else {
+                handle(uri: uri, scanned: scanned)
+            }
         }
     }
 
@@ -107,12 +132,33 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         viewModel.isPresentationReady = true
+        if let pending = deferredInitialRequest {
+            deferredInitialRequest = nil
+            viewModel.refreshUsername()
+            handle(uri: pending.uri, scanned: pending.scanned)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            viewModel.isPresentationReady = false
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            deferredInitialRequest = nil
+            viewModel.cancelPendingResolution()
+        }
     }
 
     /// Handles a request immediately: a link, or with `scanned` a code another
     /// screen's scanner read. Network resolution begins at once even while the
     /// screen is still pushing; sheet presentation waits for `viewDidAppear`.
     func handle(uri: String, scanned: Bool = false) {
+        deferredInitialRequest = nil
         if scanned {
             viewModel.onQRScanned(uri)
         } else {
