@@ -666778,7 +666778,7 @@
       }
     },
     "We couldn't confirm whether this payment went through. Don't send it again — wait for the wallet to finish synchronizing and check your history." : {
-      "comment" : "Send to contact: the broadcast outcome is unknown",
+      "comment" : "Send: the broadcast outcome is unknown",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

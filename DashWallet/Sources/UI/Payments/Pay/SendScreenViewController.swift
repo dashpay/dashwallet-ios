@@ -16,9 +16,11 @@ final class SendScreenViewController: DWBasePayViewController {
     /// action as tapping the clipboard suggestion chip.
     var prefillsFromClipboard = false
 
-    /// Scan-routing prefill (`DWBasePayViewController`'s ObjC scan handler):
-    /// a scanned bech32m Platform/Shielded destination opens this screen
-    /// with the address (and BIP21 amount, when present) applied.
+    /// Prefill from outside the flow (`DWBasePayViewController`'s
+    /// `routeAddressIntoSendScreen:amount:paymentIntent:`): a scanned bech32m
+    /// Platform/Shielded destination, or a request that still needs its amount
+    /// settled, opens this screen with the address (and the requested amount,
+    /// when present) applied.
     @objc func prefill(address: String, amountDuffs: UInt64) {
         sendViewModel.addressText = address
         if amountDuffs > 0 {
@@ -217,6 +219,10 @@ extension DWBasePayViewController {
     /// source a contact payment can have).
     func pushExternalSendAmount(viewModel: SendViewModel,
                                 onSendCompleted: @escaping () -> Void) {
+        // Core → Core leaves this step for the L1 payment processor and comes
+        // back to it after a failure; the step holds Continue while that
+        // payment is open (`SendViewModel.coreSendAttempt`).
+        viewModel.track(coreSendAttempts: paymentController.$attempt.eraseToAnyPublisher())
         let screen = ExternalSendAmountScreen(
             viewModel: viewModel,
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },

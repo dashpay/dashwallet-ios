@@ -929,10 +929,6 @@ final class SendViewModel: ObservableObject {
     /// happened, so it must not be offered again.
     @Published private(set) var contactSendOutcomeIsUnknown = false
 
-    static let contactSendUnknownOutcomeMessage = String(
-        localized: "We couldn't confirm whether this payment went through. Don't send it again — wait for the wallet to finish synchronizing and check your history.",
-        comment: "Send to contact: the broadcast outcome is unknown")
-
     /// The details screen of a payment `sendToContact` just broadcast (see
     /// `TxDetailModel(txidWire:)`), resolved here rather than in a view.
     func sentContactPaymentDetails(txidWire: Data) -> TxDetailModel {
@@ -1419,6 +1415,36 @@ final class SendViewModel: ObservableObject {
             && dashDuffsUnsigned == platformWithdrawableDuffs
     }
 
+    static let unknownSendOutcomeMessage = String(
+        localized: "We couldn't confirm whether this payment went through. Don't send it again — wait for the wallet to finish synchronizing and check your history.",
+        comment: "Send: the broadcast outcome is unknown")
+
+    // MARK: - Core → Core attempt
+
+    /// The payments the host's L1 payment processor runs for this flow — the
+    /// Core → Core route — as its `PaymentController` reports them.
+    @Published private(set) var coreSendAttempt = PaymentAttempt()
+    private var coreSendAttemptUpdates: AnyCancellable?
+
+    /// Follow the host's `PaymentController.attempt`. Not hopped through the
+    /// run loop: Continue has to read the payment as started in the same turn
+    /// that started it, or a second tap gets through.
+    func track(coreSendAttempts: AnyPublisher<PaymentAttempt, Never>) {
+        coreSendAttemptUpdates = coreSendAttempts
+            .sink { [weak self] attempt in self?.coreSendAttempt = attempt }
+    }
+
+    /// A Core → Core payment from this flow is between Continue and its
+    /// outcome.
+    var isCoreSendInProgress: Bool { coreSendAttempt.isInProgress }
+
+    /// A Core → Core payment from this flow to the entered address came back
+    /// with an unknown outcome; it may still go through, so it is not offered
+    /// again.
+    var coreSendOutcomeIsUnknown: Bool {
+        route == .coreToCore && coreSendAttempt.hasUnknownOutcome(for: trimmedAddress)
+    }
+
     /// Only Core-funded routes during a restored wallet's first sync block.
     var isBlockedBySync: Bool {
         guard let route else { return false }
@@ -1448,10 +1474,13 @@ final class SendViewModel: ObservableObject {
         // changes: an unknown outcome disables this screen for good, so the
         // reason has to outlive the next keystroke or the button reads as
         // dead for no stated reason.
-        if contactSendOutcomeIsUnknown { return Self.contactSendUnknownOutcomeMessage }
+        if contactSendOutcomeIsUnknown { return Self.unknownSendOutcomeMessage }
         if let contactBalanceMissMessage { return contactBalanceMissMessage }
         if let contactSendError { return contactSendError }
         #endif
+        // Not cleared by the next keystroke, for the same reason as a
+        // contact's: Continue stays disabled for this address.
+        if coreSendOutcomeIsUnknown { return Self.unknownSendOutcomeMessage }
         if isCoreShieldedDrain {
             if coreDrainMax.isCompleted { return nil }
             if !isChainSynced {
@@ -1690,6 +1719,9 @@ final class SendViewModel: ObservableObject {
         #if DASHPAY
         if isPreparingContactPayment || isSendingToContact || isContactPaymentUnavailable { return false }
         #endif
+        // One payment at a time from this flow, and none again to a recipient
+        // whose last one may still go through.
+        if isCoreSendInProgress || coreSendOutcomeIsUnknown { return false }
         if isCoreShieldedDrain {
             // A whole-wallet spend is never authorized without an amount and
             // fee to show (an input-limit preview has neither), nor while a

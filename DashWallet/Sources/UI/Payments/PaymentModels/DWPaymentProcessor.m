@@ -74,7 +74,7 @@ static NSString *DWReversedHexString(NSData *data) {
     }
 
     // App-side URI send path (scan / deeplink / pasteboard / plain-address). The scan/deeplink
-    // case shows the amount screen (prefilled); everything else routes through the parsed URI
+    // case asks the delegate for the amount (prefilled with the request's); everything else routes through the parsed URI
     // (BIP70 rURL / plain send → confirmPaymentIntent:). C8 step 4.
     if (paymentInput.paymentIntent) {
         if ((paymentInput.source == DWPaymentInputSource_ScanQR || paymentInput.source == DWPaymentInputSource_DeepLink) && paymentInput.parsedURI.isValidDashPaymentIntent) {
@@ -83,7 +83,11 @@ static NSString *DWReversedHexString(NSData *data) {
         else {
             [self confirmParsedPaymentInput];
         }
+        return;
     }
+
+    // Nothing to pay. Said, so the delegate's payment ends here rather than staying open.
+    [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address", nil) message:nil];
 }
 
 - (void)provideAmount:(uint64_t)amount {
@@ -91,6 +95,20 @@ static NSString *DWReversedHexString(NSData *data) {
 
     NSParameterAssert(self.paymentIntent);
     [self confirmPaymentIntent:self.paymentIntent];
+}
+
+- (void)processPaymentIntent:(DWPaymentIntent *)intent amount:(uint64_t)amount {
+    NSParameterAssert(self.delegate);
+    NSParameterAssert(amount > 0);
+
+    [self reset];
+    if (amount == 0) {
+        // Never an amount request here: the caller has already asked for one.
+        [self failedWithError:nil title:NSLocalizedString(@"Couldn't make payment", nil) message:nil];
+        return;
+    }
+    self.amount = amount;
+    [self confirmPaymentIntent:intent];
 }
 
 - (void)confirmPaymentOutput:(DWPaymentOutput *)paymentOutput {
@@ -320,12 +338,12 @@ static NSString *DWReversedHexString(NSData *data) {
                              localCurrency:intent.fiatCurrencyCode];
 }
 
-/// Push the amount screen for an intent-driven send (destination is the plain address — no PKI/lock).
+/// Ask the delegate for the amount of an intent-driven send (destination is the plain address — no
+/// PKI/lock). The intent goes along whole: its amount prefills the question, and its label, message
+/// and callback scheme come back with the answer (`processPaymentIntent:amount:`).
 - (void)requestAmountForPaymentIntent:(DWPaymentIntent *)intent {
     self.paymentIntent = intent;
-    [self.delegate paymentProcessor:self
-        requestAmountWithDestination:intent.address ?: @""
-                              amount:intent.amount];
+    [self.delegate paymentProcessor:self requestAmountForPaymentIntent:intent];
 }
 
 /// Shared SwiftDashSDK build+sign then show the confirmation UI with the real fee.
