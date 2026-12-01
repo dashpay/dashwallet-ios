@@ -69,12 +69,12 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
             onTopUpIdentity: onTopUpIdentity))
 
         if let uri {
-            if viewModel.usernameUnknown {
-                deferredInitialRequest = (uri, scanned)
-            } else {
-                handle(uri: uri, scanned: scanned)
-            }
+            handle(uri: uri, scanned: scanned)
         }
+    }
+
+    private var shouldDeferUntilAppearance: Bool {
+        !viewModel.isPresentationReady && (viewModel.needsUsername || viewModel.usernameUnknown)
     }
 
     /// Whether the active identity owns a username. `registrationCompleted`
@@ -154,10 +154,14 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         }
     }
 
-    /// Handles a request immediately: a link, or with `scanned` a code another
-    /// screen's scanner read. Network resolution begins at once even while the
-    /// screen is still pushing; sheet presentation waits for `viewDidAppear`.
+    /// Handles a request immediately when the wallet already has a known
+    /// username; defers pre-appearance requests while the identity or username
+    /// may still be loading so `viewDidAppear` can recheck once visible.
     func handle(uri: String, scanned: Bool = false) {
+        if shouldDeferUntilAppearance {
+            deferredInitialRequest = (uri, scanned)
+            return
+        }
         deferredInitialRequest = nil
         if scanned {
             viewModel.onQRScanned(uri)

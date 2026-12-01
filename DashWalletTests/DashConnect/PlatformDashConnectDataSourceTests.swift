@@ -7307,6 +7307,64 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertNotNil(viewModel.pendingRequest)
     }
 
+    func testDeferredInitialRequestWhileIdentityLoadingAsMissingResumesOnceUsernameLoadsOnAppear() async {
+        let spy = ResolvingRequestSpy()
+        var currentState: ConnectionsViewModel.UsernameState = .missing
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy,
+            featureUnavailable: false,
+            usernameState: { currentState },
+            now: { Self.phone })
+        let controller = DashConnectHostingController(
+            navigationController: UINavigationController(),
+            viewModel: viewModel,
+            uri: "dashpay://connect?v=2",
+            scanned: false)
+
+        // Startup snapshot with no identity yet maps to `.missing`; defer until appearance rechecks.
+        XCTAssertNil(viewModel.message)
+        XCTAssertFalse(viewModel.isResolvingRequest)
+
+        currentState = .present
+        controller.viewDidAppear(false)
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+        XCTAssertNil(viewModel.message)
+
+        spy.releaseResolution()
+        await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
+        XCTAssertNotNil(viewModel.pendingRequest)
+    }
+
+    func testSecondRequestBeforeFirstAppearanceReplacesDeferredInitialRequest() async {
+        let spy = ResolvingRequestSpy()
+        var currentState: ConnectionsViewModel.UsernameState = .unknown
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy,
+            featureUnavailable: false,
+            usernameState: { currentState },
+            now: { Self.phone })
+        let controller = DashConnectHostingController(
+            navigationController: UINavigationController(),
+            viewModel: viewModel,
+            uri: "dashpay://connect?first=1",
+            scanned: false)
+
+        // Second link arrives before viewDidAppear while username is still unknown.
+        controller.handle(uri: "dashpay://connect?second=2", scanned: false)
+        XCTAssertNil(viewModel.message)
+        XCTAssertFalse(viewModel.isResolvingRequest)
+
+        currentState = .present
+        controller.viewDidAppear(false)
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertEqual(spy.lastParsedContent, "dashpay://connect?second=2")
+
+        spy.releaseResolution()
+        await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
+        XCTAssertNotNil(viewModel.pendingRequest)
+    }
+
     func testCancelPendingResolutionCancelsReadOnlyLookupWithoutInterruptingStateTransition() async {
         let spy = ResolvingRequestSpy()
         let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
@@ -7335,6 +7393,7 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
 private final class ResolvingRequestSpy: DashConnectDataSource {
     private let lock = NSLock()
     private var storedRefreshCount = 0
+    private var storedLastParsedContent: String?
     private var storedIsResolutionSuspended = false
     private var storedIsParseSuspended = false
     private var storedIsDisconnectSuspended = false
@@ -7355,6 +7414,7 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     }
 
     var refreshCount: Int { lock.withLock { storedRefreshCount } }
+    var lastParsedContent: String? { lock.withLock { storedLastParsedContent } }
     var isResolutionSuspended: Bool { lock.withLock { storedIsResolutionSuspended } }
     var isParseSuspended: Bool { lock.withLock { storedIsParseSuspended } }
     var isDisconnectSuspended: Bool { lock.withLock { storedIsDisconnectSuspended } }
@@ -7365,6 +7425,7 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     }
 
     func parseQR(_ content: String) async throws -> DashConnectQr {
+        lock.withLock { storedLastParsedContent = content }
         if let failure = parseFailure {
             await withCheckedContinuation { continuation in
                 lock.withLock {

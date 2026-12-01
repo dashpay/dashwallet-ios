@@ -578,32 +578,13 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         let ownerScope = Self.ownerScope(context.stores.connections.scopeKey, context.stores.endpoint)
         let cachedAppOwner = Self.ownerMemory.cachedContractOwner(for: appId, network: ownerScope)
 
-        // Run all independent Platform reads concurrently so opening a
-        // dashpay://connect link does not pay a serial network waterfall.
-        async let resolvedProtocolVersion: Result<UInt32, Error> = {
-            do {
-                return .success(try await Self.networkProtocolVersion(sdk: sdk, network: context.network))
-            } catch {
-                return .failure(error)
-            }
-        }()
-
-        // Reuse the confirmed username already cached for this identity when
-        // present; only query DPNS when it is absent.
-        async let resolvedWalletUsername: String? = {
-            if let stored = context.storedUsername?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !stored.isEmpty {
-                return stored
-            }
-            return await resolveWalletUsername(context: context).name
-        }()
-
         // Fetch the app contract once off-main so both app-name resolution and
         // ownership validation reuse the same result without blocking MainActor.
         // Keeping contract fetch and owner DPNS resolution in separate tasks lets
         // ownership validation proceed as soon as the contract arrives even if
         // DPNS is slow.
         let appContractTask = Task<Result<[String: Any], Error>, Never> {
+            guard !Task.isCancelled else { return .failure(CancellationError()) }
             do {
                 return .success(try await sdk.dataContractGetOffMain(id: appIdBase58))
             } catch {
@@ -612,6 +593,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             }
         }
         let appNameTask = Task<String?, Never> {
+            guard !Task.isCancelled else { return nil }
             if let cachedAppOwner {
                 return await Self.resolveDPNSLabel(identityId: cachedAppOwner.toBase58String(), sdk: sdk)
             }
@@ -633,89 +615,114 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             appNameTask.cancel()
         }
 
-        var login: AppConnect.Login = loginRequest.appConnect == nil ? .refused(AppConnect.v1Refusal) : .unresolved
-        var unresolvedLoginReason: String?
-        let appName: String?
-        let walletUsername: String?
-
-        if let appConnect = loginRequest.appConnect {
-            let pinnedVersion = await MainActor.run { SwiftDashSDKHost.platformVersion(for: context.network) }
-            let pinnedUnavailable = pinnedVersion != 0 && !AppConnect.isAvailable(protocolVersion: pinnedVersion)
-            let requestHash = try? KeyExchangeCrypto.hash160(appConnect.request.appEphemeralPubKey)
-            let alreadyRecordedInIntents = requestHash.map { hash in
-                intents.contains { $0.appId == appConnect.request.appId && $0.requestHash == hash }
-            } ?? false
-            let hasWrongIdentityHint = appConnect.request.identityHint.map { $0 != context.identityId } ?? false
-            let shouldDeriveAuthKeyHashes = !pinnedUnavailable && !alreadyRecordedInIntents && !hasWrongIdentityHint
-
-            async let fetchedSnapshot: Result<AppConnect.IdentitySnapshot, Error>? = {
-                guard !pinnedUnavailable else { return nil }
+        return await withTaskCancellationHandler {
+            // Run all independent Platform reads concurrently so opening a
+            // dashpay://connect link does not pay a serial network waterfall.
+            async let resolvedProtocolVersion: Result<UInt32, Error> = {
                 do {
-                    return .success(try await identityKeysSnapshotForIntake(context: context))
+                    return .success(try await Self.networkProtocolVersion(sdk: sdk, network: context.network))
                 } catch {
                     return .failure(error)
                 }
             }()
 
-            async let derivedAuthKeyHashes: Result<[Data], Error>? = {
-                guard shouldDeriveAuthKeyHashes else { return nil }
-                do {
-                    return .success(try await deriveAuthKeyHashes(request: appConnect.request, context: context))
-                } catch {
-                    return .failure(error)
+            // Reuse the confirmed username already cached for this identity when
+            // present; only query DPNS when it is absent.
+            async let resolvedWalletUsername: String? = {
+                if let stored = context.storedUsername?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !stored.isEmpty {
+                    return stored
                 }
+                return await resolveWalletUsername(context: context).name
             }()
 
-            let protocolResult = await resolvedProtocolVersion
+            var login: AppConnect.Login = loginRequest.appConnect == nil ? .refused(AppConnect.v1Refusal) : .unresolved
+            var unresolvedLoginReason: String?
+            let appName: String?
+            let walletUsername: String?
 
-            switch protocolResult {
-            case .failure(let error):
-                Self.logger.error("🔗 DASHCONNECT :: protocol version unknown — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
-                unresolvedLoginReason = error.localizedDescription
-            case .success(let protocolVersion):
-                (login, unresolvedLoginReason) = await appConnectLogin(
-                    appConnect,
-                    protocolVersion: protocolVersion,
-                    context: context,
-                    snapshotResult: await fetchedSnapshot,
-                    authKeyHashesResult: await derivedAuthKeyHashes,
-                    appContract: { await appContractTask.value }
-                )
-            }
-            if Task.isCancelled {
-                appContractTask.cancel()
-                appNameTask.cancel()
-                appName = nil
+            if let appConnect = loginRequest.appConnect {
+                let pinnedVersion = await MainActor.run { SwiftDashSDKHost.platformVersion(for: context.network) }
+                let pinnedUnavailable = pinnedVersion != 0 && !AppConnect.isAvailable(protocolVersion: pinnedVersion)
+                let requestHash = try? KeyExchangeCrypto.hash160(appConnect.request.appEphemeralPubKey)
+                let alreadyRecordedInIntents = requestHash.map { hash in
+                    intents.contains { $0.appId == appConnect.request.appId && $0.requestHash == hash }
+                } ?? false
+                let hasWrongIdentityHint = appConnect.request.identityHint.map { $0 != context.identityId } ?? false
+                let shouldDeriveAuthKeyHashes = !pinnedUnavailable && !alreadyRecordedInIntents && !hasWrongIdentityHint
+
+                async let fetchedSnapshot: Result<AppConnect.IdentitySnapshot, Error>? = {
+                    guard !pinnedUnavailable else { return nil }
+                    do {
+                        return .success(try await identityKeysSnapshotForIntake(context: context))
+                    } catch {
+                        return .failure(error)
+                    }
+                }()
+
+                async let derivedAuthKeyHashes: Result<[Data], Error>? = {
+                    guard shouldDeriveAuthKeyHashes else { return nil }
+                    do {
+                        return .success(try await deriveAuthKeyHashes(request: appConnect.request, context: context))
+                    } catch {
+                        return .failure(error)
+                    }
+                }()
+
+                let protocolResult = await resolvedProtocolVersion
+
+                switch protocolResult {
+                case .failure(let error):
+                    Self.logger.error("🔗 DASHCONNECT :: protocol version unknown — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+                    unresolvedLoginReason = error.localizedDescription
+                case .success(let protocolVersion):
+                    (login, unresolvedLoginReason) = await appConnectLogin(
+                        appConnect,
+                        protocolVersion: protocolVersion,
+                        context: context,
+                        snapshotResult: await fetchedSnapshot,
+                        authKeyHashesResult: await derivedAuthKeyHashes,
+                        appContract: { await appContractTask.value }
+                    )
+                }
+                if Task.isCancelled {
+                    appContractTask.cancel()
+                    appNameTask.cancel()
+                    appName = nil
+                } else {
+                    appName = await appNameTask.value
+                }
+                walletUsername = await resolvedWalletUsername
             } else {
-                appName = await appNameTask.value
+                if case .failure(let error) = await resolvedProtocolVersion {
+                    Self.logger.error("🔗 DASHCONNECT :: protocol version unknown — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+                    unresolvedLoginReason = error.localizedDescription
+                }
+                if Task.isCancelled {
+                    appContractTask.cancel()
+                    appNameTask.cancel()
+                    appName = nil
+                } else {
+                    appName = await appNameTask.value
+                }
+                walletUsername = await resolvedWalletUsername
             }
-            walletUsername = await resolvedWalletUsername
-        } else {
-            if case .failure(let error) = await resolvedProtocolVersion {
-                Self.logger.error("🔗 DASHCONNECT :: protocol version unknown — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
-                unresolvedLoginReason = error.localizedDescription
-            }
-            if Task.isCancelled {
-                appContractTask.cancel()
-                appNameTask.cancel()
-                appName = nil
-            } else {
-                appName = await appNameTask.value
-            }
-            walletUsername = await resolvedWalletUsername
+
+            return ConnectionRequest(
+                loginRequest: loginRequest,
+                appLabel: appName ?? fallback.appLabel,
+                appUrl: "",
+                walletUsername: walletUsername,
+                walletIdentityId: context.identityId.toBase58String(),
+                existingConnection: existingConnection,
+                login: login,
+                unresolvedLoginReason: unresolvedLoginReason,
+                scope: context.stores.scope
+            )
+        } onCancel: {
+            appContractTask.cancel()
+            appNameTask.cancel()
         }
-
-        return ConnectionRequest(
-            loginRequest: loginRequest,
-            appLabel: appName ?? fallback.appLabel,
-            appUrl: "",
-            walletUsername: walletUsername,
-            walletIdentityId: context.identityId.toBase58String(),
-            existingConnection: existingConnection,
-            login: login,
-            unresolvedLoginReason: unresolvedLoginReason,
-            scope: context.stores.scope
-        )
     }
 
     /// One approval or disconnect at a time for the active
@@ -863,6 +870,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             // once): the sheet says so before any PIN is asked. Runs only after
             // proved freshness and identity-hint checks so expired links never
             // send an identity-scoped lookup to DAPI.
+            try Task.checkCancellation()
             switch await answeredState(
                 of: uri.request, plan: plan, snapshot: snapshot, context: context,
                 prefetchedAuthKeyHashes: authKeyHashesResult) {
@@ -872,14 +880,30 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             }
             try Task.checkCancellation()
             let sdk = context.sdk
-            let appContractResult = await appContract()
-            let extraOwnership = await Self.prefetchOwnershipBindings(for: uri.request, sdk: sdk)
+            let resolvedAppContractResult: Result<[String: Any], Error>
+            if case .success(let contract) = await appContract() {
+                resolvedAppContractResult = .success(contract)
+            } else {
+                try Task.checkCancellation()
+                do {
+                    resolvedAppContractResult = .success(try await sdk.dataContractGetOffMain(id: plan.appId.toBase58String()))
+                } catch {
+                    resolvedAppContractResult = .failure(error)
+                }
+            }
+            let extraOwnership: PrefetchedOwnership
+            if case .success(let contract) = resolvedAppContractResult, Self.contractOwnerId(contract) != nil {
+                try Task.checkCancellation()
+                extraOwnership = await Self.prefetchOwnershipBindings(for: uri.request, sdk: sdk)
+            } else {
+                extraOwnership = PrefetchedOwnership(contracts: [:], groups: [:])
+            }
             try Task.checkCancellation()
             let ownership = try await Self.appConnectOwnership(
                 plan,
                 readContract: { id in
-                    if id == plan.appId, case .success(let contract) = appContractResult {
-                        return contract
+                    if id == plan.appId {
+                        return try resolvedAppContractResult.get()
                     }
                     if let cached = extraOwnership.contracts[id] {
                         return try cached.get()
@@ -1254,15 +1278,9 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         context: Context
     ) async throws -> AppConnect.IdentitySnapshot {
         let fetched = try await context.sdk.fetchIdentityPublicKeys(identityId: context.identityId)
-        let localCopyKeys: [ManagedIdentity.IdentityPublicKeyInfo]
-        let localRevision: UInt64
-        if let identity = try? context.wallet.managedIdentity(identityId: context.identityId) {
-            localCopyKeys = (try? identity.getPublicKeys()) ?? []
-            localRevision = (try? identity.getRevision()) ?? 0
-        } else {
-            localCopyKeys = []
-            localRevision = 0
-        }
+        let identity = try context.wallet.managedIdentity(identityId: context.identityId)
+        let localCopyKeys = try identity.getPublicKeys()
+        let localRevision = try identity.getRevision()
         let (read, keys) = try Self.identitySnapshot(
             identityId: context.identityId, revision: localRevision, fetched: fetched, bindings: [])
         try Self.requireKeysNotBehind(copy: localCopyKeys, proved: keys)
