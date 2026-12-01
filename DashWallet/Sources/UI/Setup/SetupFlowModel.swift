@@ -45,11 +45,16 @@ final class SetupFlowModel {
         }
     }
 
+    /// Restores the wallet from the entered phrase, throwing if it could not
+    /// be stored.
+    typealias Recovery = @MainActor () async throws -> Void
+
     private let environment: Environment
 
     /// Restores the wallet from the entered phrase. It waits for the PIN, so
-    /// the wallet is only created once a PIN protects it.
-    private var pendingRecovery: (() -> Void)?
+    /// the wallet is only created once a PIN protects it, and it is kept after
+    /// a failed restore so the user can try again.
+    private var pendingRecovery: Recovery?
 
     init(environment: Environment = .live) {
         self.environment = environment
@@ -69,29 +74,48 @@ final class SetupFlowModel {
 
     /// The phrase was entered. With a PIN already set (setup was left after
     /// Set PIN), there is no Set PIN step to wait for: the wallet is restored
-    /// now. The phrase was just entered, so there is nothing to back up.
-    func didEnterRecoveryPhrase(recover: @escaping () -> Void) -> Step? {
-        environment.setWalletNeedsBackup(false)
+    /// now. Throws if the restore fails; `retryRecovery()` tries again.
+    func didEnterRecoveryPhrase(recover: @escaping Recovery) async throws -> Step? {
+        pendingRecovery = recover
         if environment.needsPin() {
-            pendingRecovery = recover
+            return .setPin
         }
-        else {
-            pendingRecovery = nil
-            recover()
-        }
-        return nextStep()
+        return try await restorePendingRecovery()
     }
 
-    /// The PIN was set: a wallet being recovered is restored now.
-    func didSetPin() -> Step? {
-        let recover = pendingRecovery
-        pendingRecovery = nil
-        recover?()
-        return nextStep()
+    /// The PIN was set: a wallet being recovered is restored now. Throws if
+    /// the restore fails; `retryRecovery()` tries again.
+    func didSetPin() async throws -> Step? {
+        try await restorePendingRecovery()
+    }
+
+    /// Tries a failed restore again.
+    func retryRecovery() async throws -> Step? {
+        try await restorePendingRecovery()
     }
 
     func didCancelPin() {
         pendingRecovery = nil
+    }
+
+    /// The user gave up on a failed restore.
+    func cancelRecovery() {
+        pendingRecovery = nil
+    }
+
+    /// Setup moves on only once the wallet is restored. The phrase was just
+    /// entered, so there is nothing to back up.
+    private func restorePendingRecovery() async throws -> Step? {
+        if let recover = pendingRecovery {
+            // Kept until it succeeds: a call made meanwhile restores again
+            // rather than moving on without a wallet.
+            try await recover()
+            if pendingRecovery != nil {
+                pendingRecovery = nil
+                environment.setWalletNeedsBackup(false)
+            }
+        }
+        return nextStep()
     }
 
     /// The step after the current one, or nil when setup is complete.
