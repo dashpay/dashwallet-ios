@@ -677304,6 +677304,17 @@
         }
       }
     },
+    "Word %lld of %lld: %@" : {
+      "comment" : "Recovery phrase: VoiceOver label of one word, with its position",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Word %1$lld of %2$lld: %3$@"
+          }
+        }
+      }
+    },
     "Works with every Dash wallet, exchange, and merchant" : {
       "comment" : "Balance info sheet",
       "localizations" : {

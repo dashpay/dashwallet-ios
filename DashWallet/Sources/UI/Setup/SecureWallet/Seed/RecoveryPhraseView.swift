@@ -44,40 +44,70 @@ final class RecoveryPhraseViewModel: ObservableObject {
 
     /// The time each word takes to appear.
     static let wordAppearance: TimeInterval = 0.065
-    private static let confirmationDelay: TimeInterval = 2
+    static let confirmationDelay: TimeInterval = 2
 
+    /// Waits for the given number of seconds; throws once the waiting task
+    /// is cancelled.
+    typealias Sleep = (TimeInterval) async throws -> Void
+
+    private let sleep: Sleep
     private var hasAppeared = false
 
-    init(mode: Mode, seedPhrase: DWSeedPhraseModel) {
+    init(mode: Mode,
+         seedPhrase: DWSeedPhraseModel,
+         sleep: @escaping Sleep = { try await Task.sleep(for: .seconds($0)) }) {
         self.mode = mode
         self.seedPhrase = seedPhrase
+        self.sleep = sleep
         words = seedPhrase.words.map(\.word)
     }
 
-    var canContinue: Bool {
-        mode == .preview || isConfirmed
+    /// The phrase has words to write down. Without them there is nothing to
+    /// back up, so Continue stays off.
+    var hasPhrase: Bool {
+        !words.isEmpty && words.allSatisfy { !$0.isEmpty }
     }
 
-    /// Shows the words one by one, the first time the screen appears.
+    var canContinue: Bool {
+        mode == .preview || (hasPhrase && isConfirmed)
+    }
+
+    /// Shows the words one by one, and in backup "I wrote it down" after
+    /// them, the first time the screen appears. Stops when the calling task
+    /// is cancelled and picks up where it was on the next call.
     func appear(reduceMotion: Bool) async {
         guard !hasAppeared else { return }
-        hasAppeared = true
 
-        if mode == .backup {
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Self.confirmationDelay))
-                withAnimation(.easeInOut(duration: 0.3)) { self?.isConfirmationVisible = true }
-            }
-        }
+        async let confirmation: Void = revealConfirmation()
+        await revealWords(reduceMotion: reduceMotion)
+        await confirmation
 
+        hasAppeared = visibleWords >= words.count && (mode == .preview || isConfirmationVisible)
+    }
+
+    private func revealWords(reduceMotion: Bool) async {
         guard !reduceMotion else {
             visibleWords = words.count
             return
         }
-        for count in 1 ... max(words.count, 1) {
-            withAnimation(.linear(duration: Self.wordAppearance)) { visibleWords = count }
-            try? await Task.sleep(for: .seconds(Self.wordAppearance))
+        while visibleWords < words.count {
+            withAnimation(.linear(duration: Self.wordAppearance)) { visibleWords += 1 }
+            do {
+                try await sleep(Self.wordAppearance)
+            } catch {
+                return
+            }
         }
+    }
+
+    private func revealConfirmation() async {
+        guard mode == .backup, !isConfirmationVisible else { return }
+        do {
+            try await sleep(Self.confirmationDelay)
+        } catch {
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.3)) { isConfirmationVisible = true }
     }
 
     #if DEBUG
@@ -208,15 +238,19 @@ struct RecoveryPhraseWords: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 10)
                     .opacity(index < visibleWords ? 1 : 0)
+                    // One word at a time, with its place in the phrase, and
+                    // only once it is on screen.
+                    .accessibilityLabel(String(localized: "Word \(index + 1) of \(words.count): \(word)",
+                                               comment: "Recovery phrase: VoiceOver label of one word, with its position"))
+                    .accessibilityHidden(index >= visibleWords)
             }
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .background(Color("BackgroundColor"))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Recovery Phrase", comment: ""))
-        .accessibilityValue(words.joined(separator: ", "))
     }
 }
 

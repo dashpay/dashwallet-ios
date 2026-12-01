@@ -65,11 +65,12 @@ final class BackupInfoViewController: BaseViewController {
     }
 
     private let viewModel = BackupInfoViewModel()
-    private var seedPhraseModel: DWPreviewSeedPhraseModel!
+    /// Generates the phrase and creates the wallet, when `createsNewWallet`.
+    private var seedPhraseModel: DWPreviewSeedPhraseModel?
 
     /// `true` when this screen is the onboarding create-wallet step and no
     /// wallet exists yet — i.e. it will generate the phrase and create the
-    /// wallet (lazily, in `createNewWalletIfNeeded`). `.setup` is also used
+    /// wallet (lazily, in `createNewWallet(then:)`). `.setup` is also used
     /// for the "back up existing wallet" entry points, where it's `false`.
     private var createsNewWallet = false
     /// Picker state (selection + locked-after-creation); `selection` is read
@@ -86,12 +87,12 @@ final class BackupInfoViewController: BaseViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        if type == .setup {
+        if type == .setup && !WalletEnvironment.hasWallet {
             // Create-wallet entry point. The wallet itself is created lazily —
             // on "Show Recovery Phrase" or "Skip" — so the user can still pick
             // the phrase length on this screen first.
             seedPhraseModel = DWPreviewSeedPhraseModel()
-            createsNewWallet = !WalletEnvironment.hasWallet
+            createsNewWallet = true
         }
 
         viewModel.isSkipButtonHidden = isSkipButtonHidden
@@ -113,49 +114,90 @@ final class BackupInfoViewController: BaseViewController {
     }
 
     private func skipButtonAction() {
-        // Skipping the backup must still leave the user with a wallet.
-        createNewWalletIfNeeded()
-        delegate?.secureWalletRoutineDidCancel(self)
+        // Skipping the backup must still leave the user with a wallet: setup
+        // ends only once it is stored.
+        guard createsNewWallet else {
+            delegate?.secureWalletRoutineDidCancel(self)
+            return
+        }
+        createNewWallet { [weak self] in
+            guard let self else { return }
+            self.delegate?.secureWalletRoutineDidCancel(self)
+        }
     }
 
     private func backupButtonAction() {
         let authManager = AuthenticationService.shared
 
         if type == .setup && authManager.didAuthenticate {
-            createNewWalletIfNeeded()
-            showSeedPhraseViewController()
+            showSeedPhrase()
         } else {
             authManager.authenticate(withPrompt: nil,
                                      usingBiometricAuthentication: false,
                                      alertIfLockout: true) { [weak self] authenticated, _, _ in
                 guard authenticated, let self else { return }
-
-                if self.type != .setup {
-                    self.seedPhraseModel = DWPreviewSeedPhraseModel()
-                    self.seedPhraseModel.getOrCreateNewWallet()
-                }
-
-                self.createNewWalletIfNeeded()
-                self.showSeedPhraseViewController()
+                self.showSeedPhrase()
             }
         }
     }
 
-    /// Generates the recovery phrase at the chosen length and kicks off wallet
-    /// creation — once. `DWPreviewSeedPhraseModel` caches the phrase it
-    /// generated, so the next screen shows exactly the words being persisted
-    /// even if this runs again.
-    private func createNewWalletIfNeeded() {
-        guard createsNewWallet else { return }
-        seedPhraseModel.newWalletWordCount = UInt(phraseLengthModel.selection.rawValue)
-        seedPhraseModel.getOrCreateNewWallet()
-        phraseLengthModel.isLocked = true
+    /// A new wallet's phrase once the wallet is stored; an existing wallet's
+    /// phrase only when it can be read and is a valid phrase, so the backup
+    /// never runs on anything else.
+    private func showSeedPhrase() {
+        if createsNewWallet, let seedPhraseModel {
+            createNewWallet { [weak self] in self?.showSeedPhraseViewController(model: seedPhraseModel) }
+            return
+        }
+
+        let mnemonic: String
+        do {
+            mnemonic = try DWPreviewSeedPhraseModel.activeWalletMnemonic()
+        } catch {
+            showFailure { [weak self] in self?.showSeedPhrase() }
+            return
+        }
+        showSeedPhraseViewController(model: DWPreviewSeedPhraseModel(existingSeedPhrase: mnemonic))
     }
 
-    private func showSeedPhraseViewController() {
-        let controller = RecoveryPhraseViewController(model: seedPhraseModel, mode: .backup)
+    /// Generates the recovery phrase at the chosen length and creates the
+    /// wallet from it, then runs `next`. `DWPreviewSeedPhraseModel` keeps the
+    /// phrase, so the next screen shows exactly the words stored, and a retry
+    /// after a failure stores the same words.
+    private func createNewWallet(then next: @escaping () -> Void) {
+        guard let seedPhraseModel, !viewModel.isCreatingWallet else { return }
+        viewModel.isCreatingWallet = true
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        seedPhraseModel.newWalletWordCount = UInt(phraseLengthModel.selection.rawValue)
+        phraseLengthModel.isLocked = true
+
+        seedPhraseModel.createNewWallet { [weak self] error in
+            guard let self else { return }
+            self.viewModel.isCreatingWallet = false
+            self.navigationItem.rightBarButtonItem?.isEnabled = true
+            if error == nil {
+                next()
+            } else {
+                self.showFailure { [weak self] in self?.createNewWallet(then: next) }
+            }
+        }
+    }
+
+    private func showSeedPhraseViewController(model: DWPreviewSeedPhraseModel) {
+        let controller = RecoveryPhraseViewController(model: model, mode: .backup)
         controller.delegate = delegate
         navigationController?.pushViewController(controller, animated: true)
+    }
+
+    /// The alert keeps the cause, which can name SDK internals, off screen.
+    private func showFailure(retry: @escaping () -> Void) {
+        let alert = UIAlertController(
+            title: String(localized: "Error"),
+            message: String(localized: "An unknown error occurred. Please try again later."),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { _ in retry() })
+        present(alert, animated: true)
     }
 
     // MARK: Close button
