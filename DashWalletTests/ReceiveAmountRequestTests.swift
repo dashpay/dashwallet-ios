@@ -540,12 +540,13 @@ final class ReceiveAmountRequestTests: XCTestCase {
         XCTAssertGreaterThan(cardHeight(noQR, true), cardHeight(noQR, false))
     }
 
-    /// With the warning the request can be taller than the sheet: it scrolls
+    /// A request taller than the sheet, as with the warning on most phones, scrolls
     /// inside the sheet, so Share stays reachable.
     func testATallRequestScrollsInsideTheSheet() async throws {
-        let shielded = try Self.shielded(hrp: "tdash")
+        // Long enough to overflow the sheet on the tallest phone too.
+        let address = try Self.shielded(hrp: "tdash") + String(repeating: "q", count: 900)
         let model = PaymentsLandingViewModel.makeForPreview(
-            activeTab: .receive, network: .shielded, shieldedState: .ready(.fallback(shielded)))
+            activeTab: .receive, network: .shielded, shieldedState: .ready(.fallback(address)))
         let (landing, navigation, window) = try onScreen(model)
         try await openRequest(landing, navigation)
         let sheet = try XCTUnwrap(navigation.presentedViewController as? RequestAmountHostingController)
