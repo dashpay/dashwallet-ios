@@ -7,8 +7,8 @@
 //  `wordIsLocal:`, `wordIsValid:`) to SwiftDashSDK's `Mnemonic`. Replaces the
 //  DashSync `DSBIP39Mnemonic` calls that previously lived in `DWRecoverModel.m`
 //  — migration row #4 (validation) plus its sister word helpers, now on
-//  SwiftDashSDK. Phrase-repair (`DWPhraseRepairViewController`) stays on
-//  DashSync (no SDK equivalent).
+//  SwiftDashSDK. Phrase repair (`PhraseRepairViewModel`) goes through
+//  `SwiftDashSDKPhraseRepairer`.
 //
 
 import Foundation
@@ -90,23 +90,42 @@ extension DWRecoverModel {
         }
     }
 
-    /// Authorizes the GLOBAL wipe with a recovery phrase: the typed phrase,
-    /// normalized, must match EVERY stored SDK mnemonic
-    /// (`SwiftDashSDKHost.allStoredMnemonicsMatch`). Multiple network-scoped
-    /// ids for the same seed are allowed; a distinct second wallet blocks
-    /// authorization. Enumeration or any individual read failure also blocks
-    /// it (logged), so a partially readable Keychain can never be mistaken
-    /// for the complete wallet set. Phrase→seed is deterministic, but no key
-    /// material is derived here. The support acknowledgement is deliberately
-    /// isolated in `DWRecoverAction_SupportWipe`; the regular caller routes the
-    /// literal `DW_WIPE` shortcut to `isWalletEmpty` before this check.
-    @objc(canWipeWithPhrase:)
-    func canWipeWithPhrase(_ phrase: String) -> Bool {
+    /// Authorizes the GLOBAL wipe with a recovery phrase from one strict read
+    /// of every stored SDK mnemonic: `.allWallets` only when the typed phrase,
+    /// normalized, matches EVERY one (`SwiftDashSDKHost.allMnemonicsMatch`).
+    /// Multiple network-scoped ids for the same seed are allowed; a distinct
+    /// second wallet makes it `.someWallets`. Enumeration or any individual
+    /// read failure is `.unreadable` (logged), so a partially readable
+    /// Keychain is never mistaken for the complete wallet set, nor reported as
+    /// a mismatch. Phrase→seed is deterministic, but no key material is
+    /// derived here. The support acknowledgement is deliberately isolated in
+    /// `DWRecoverAction_SupportWipe`; the regular caller routes the literal
+    /// `DW_WIPE` shortcut to `isWalletEmpty` before this check.
+    func storedWalletsMatch(_ phrase: String) -> StoredWalletsPhraseMatch {
+        let entries: [(walletId: Data, mnemonic: String)]
         do {
-            return try SwiftDashSDKHost.allStoredMnemonicsMatch(phrase: phrase)
+            entries = try SwiftDashSDKHost.strictlyPersistedMnemonics()
         } catch {
             dwRecoverLogger.error("wipe-with-phrase: keychain read failed; refusing: \(String(describing: error), privacy: .public)")
-            return false
+            return .unreadable
+        }
+        if SwiftDashSDKHost.allMnemonicsMatch(phrase: phrase, in: entries) {
+            return .allWallets
+        }
+        let typed = Mnemonic.normalizePhrase(phrase)
+        let matchesSome = !typed.isEmpty && entries.contains { Mnemonic.normalizePhrase($0.mnemonic) == typed }
+        return matchesSome ? .someWallets : .noWallet
+    }
+
+    /// Whether any wallet's recovery phrase is still stored, from an
+    /// attributes-only Keychain enumeration (no secret is read); nil when the
+    /// enumeration fails (logged).
+    func hasStoredWalletPhrase() -> Bool? {
+        do {
+            return try SwiftDashSDKHost.persistedWalletIdCount() > 0
+        } catch {
+            dwRecoverLogger.error("wallet-id count failed: \(String(describing: error), privacy: .public)")
+            return nil
         }
     }
 
