@@ -806,19 +806,23 @@ extension PaymentsLandingHostingController: SpecifyAmountViewControllerDelegate 
         }
         let model: DWReceiveModelProtocol
         let addressCaption: String?
+        let showsShieldedFallbackWarning: Bool
         switch destination {
         case .core:
             model = DWReceiveModel(amount: amount)
             addressCaption = nil
-        case let .option(option, address):
+            showsShieldedFallbackWarning = false
+        case let .option(option, address, isShieldedFallback):
             let optionRequest = OptionAmountRequestModel(address: address, amount: amount, option: option)
             model = optionRequest
             addressCaption = optionRequest.addressCaption
+            showsShieldedFallbackWarning = isShieldedFallback
         }
         let requestController = RequestAmountHostingController.present(
             from: self,
             model: model,
             addressCaption: addressCaption,
+            showsShieldedFallbackWarning: showsShieldedFallbackWarning,
             delegate: self)
         requestAmountController = requestController
         requestController.setWatchingForReceipt(viewModel.isWatchingForReceipt)

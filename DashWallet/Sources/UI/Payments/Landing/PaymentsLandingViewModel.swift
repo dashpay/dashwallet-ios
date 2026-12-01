@@ -197,10 +197,11 @@ struct ReceiveIdentity: Equatable {
 
 /// Where a Specify-amount request goes. Core keeps `DWReceiveModel`, which
 /// follows the next unused address; every other option carries the address or
-/// ID its card shows.
+/// ID its card shows, and whether that is the permanent shielded address: the
+/// request then needs the card's linkability warning.
 enum AmountRequestDestination: Equatable {
     case core
-    case option(ReceiveOption, address: String)
+    case option(ReceiveOption, address: String, isShieldedFallback: Bool)
 }
 
 enum ReceiveOptionPolicy {
@@ -626,7 +627,10 @@ final class PaymentsLandingViewModel: ObservableObject {
     /// the option has no address or ID.
     var amountRequestDestination: AmountRequestDestination? {
         guard let address = currentAddress else { return nil }
-        return network == .core ? .core : .option(network, address: address)
+        return network == .core ? .core : .option(
+            network,
+            address: address,
+            isShieldedFallback: network == .shielded && isShowingShieldedFallback)
     }
 
     var canViewTransaction: Bool {

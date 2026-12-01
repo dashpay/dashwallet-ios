@@ -25,8 +25,8 @@ it gains two exports in dashpay/platform#5888.
 - **A placeholder until the address is ready**, with Copy and Share disabled. The default address
   is never shown first and then replaced.
 - **A warned fallback.** If no fresh address can be produced, Receive shows the default address
-  with a warning under the QR code that it is permanent and its payers can be linked. The next
-  gain of focus tries again.
+  with a warning under the QR code that it is permanent and its payers can be linked. A Specify
+  amount request to that address carries the same warning. The next gain of focus tries again.
 - **History reads transfers to own fresh addresses as own funds**, whether sent from this device
   or another, live or found by a restore scan.
   [ADR-0048](../../adr/0048-recognise-own-shielded-recipients-through-an-sdk-predicate.md).

@@ -19,6 +19,8 @@
 
 import Combine
 import SwiftDashSDK
+import DashUIKit
+import SwiftUI
 import XCTest
 @testable import dashpay
 
@@ -168,7 +170,30 @@ final class ReceiveAmountRequestTests: XCTestCase {
         ]
         for (option, address) in expected {
             model.network = option
-            XCTAssertEqual(model.amountRequestDestination, .option(option, address: address), "\(option)")
+            XCTAssertEqual(
+                model.amountRequestDestination,
+                .option(option, address: address, isShieldedFallback: false),
+                "\(option)")
+        }
+    }
+
+    /// The permanent shielded address is marked as such in the request's
+    /// destination, and only there: another option selected meanwhile is not.
+    func testOnlyTheShieldedFallbackMarksItsDestination() throws {
+        let shielded = try Self.shielded(hrp: "dash")
+        for (state, isFallback) in [
+            (ShieldedReceiveSessionState.ready(.fallback(shielded)), true),
+            (.ready(.fresh(shielded)), false),
+        ] {
+            for option in [ReceiveOption.shielded, .platform] {
+                let model = PaymentsLandingViewModel.makeForPreview(
+                    activeTab: .receive, network: option, platformAddress: Self.platformMainnet, shieldedState: state)
+                let address = option == .shielded ? shielded : Self.platformMainnet
+                XCTAssertEqual(
+                    model.amountRequestDestination,
+                    .option(option, address: address, isShieldedFallback: isFallback && option == .shielded),
+                    "\(option), fallback \(isFallback)")
+            }
         }
     }
 
@@ -466,6 +491,77 @@ final class ReceiveAmountRequestTests: XCTestCase {
         model.showsDestinationChangedToast = true
         try await pushAmountStep(landing, navigation)
         XCTAssertFalse(model.showsDestinationChangedToast)
+        window.isHidden = true
+    }
+
+    /// The request to the permanent shielded address opens with the card's
+    /// warning, and one to a fresh address without it.
+    func testTheRequestSheetCarriesTheFallbackWarning() async throws {
+        let shielded = try Self.shielded(hrp: "dash")
+        for (state, isFallback) in [
+            (ShieldedReceiveSessionState.ready(.fallback(shielded)), true),
+            (.ready(.fresh(shielded)), false),
+        ] {
+            let model = PaymentsLandingViewModel.makeForPreview(
+                activeTab: .receive, network: .shielded, shieldedState: state)
+            let (landing, navigation, window) = try onScreen(model)
+            try await openRequest(landing, navigation)
+            let sheet = try XCTUnwrap(navigation.presentedViewController as? RequestAmountHostingController)
+            XCTAssertEqual(sheet.showsShieldedFallbackWarning, isFallback)
+            window.isHidden = true
+        }
+    }
+
+    /// The sheet and the card draw the warning: it makes them taller, and on
+    /// the card it does not depend on the QR code.
+    func testTheWarningIsDrawnOnTheSheetAndOnTheCard() throws {
+        let shielded = try Self.shielded(hrp: "dash")
+        let size = CGSize(width: 375, height: CGFloat.greatestFiniteMagnitude)
+        func sheetHeight(_ warned: Bool) -> CGFloat {
+            UIHostingController(rootView: RequestAmountScreen(
+                amountDuffs: 100_000_000, fiatAmount: "$32.75", qrCodeImage: nil,
+                paymentAddress: shielded, showsShieldedFallbackWarning: warned,
+                onCopyAddress: {}, onCopyQRCode: {}, onShare: {})).sizeThatFits(in: size).height
+        }
+        func cardHeight(_ address: String, _ isFallback: Bool) -> CGFloat {
+            let model = PaymentsLandingViewModel.makeForPreview(
+                activeTab: .receive, network: .shielded,
+                shieldedState: .ready(isFallback ? .fallback(address) : .fresh(address)))
+            return UIHostingController(rootView: PaymentsReceiveContent(
+                viewModel: model, onCopyAddress: {}, onShareAddress: {}, onSpecifyAmount: {},
+                onViewTransaction: { _ in })).sizeThatFits(in: size).height
+        }
+        XCTAssertGreaterThan(sheetHeight(true), sheetHeight(false))
+        XCTAssertGreaterThan(cardHeight(shielded, true), cardHeight(shielded, false))
+
+        // Longer than a QR code can hold: the address row still offers it.
+        let noQR = String(repeating: "a", count: 10_000)
+        XCTAssertNil(QRCodeGenerator.image(for: noQR))
+        XCTAssertGreaterThan(cardHeight(noQR, true), cardHeight(noQR, false))
+    }
+
+    /// With the warning the request can be taller than the sheet: it scrolls
+    /// inside the sheet, so Share stays reachable.
+    func testATallRequestScrollsInsideTheSheet() async throws {
+        let shielded = try Self.shielded(hrp: "tdash")
+        let model = PaymentsLandingViewModel.makeForPreview(
+            activeTab: .receive, network: .shielded, shieldedState: .ready(.fallback(shielded)))
+        let (landing, navigation, window) = try onScreen(model)
+        try await openRequest(landing, navigation)
+        let sheet = try XCTUnwrap(navigation.presentedViewController as? RequestAmountHostingController)
+        func scrollView(in view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        let scroll = try XCTUnwrap(scrollView(in: sheet.view))
+        let inWindow = { scroll.convert(scroll.bounds, to: window) }
+        try await waitUntil("content capped inside the sheet") {
+            inWindow().minY >= window.safeAreaInsets.top
+                && inWindow().maxY - scroll.adjustedContentInset.bottom
+                    <= window.bounds.height - window.safeAreaInsets.bottom + 0.5
+        }
+        XCTAssertGreaterThan(
+            scroll.contentSize.height + scroll.adjustedContentInset.bottom, scroll.bounds.height,
+            "taller than the sheet, so it scrolls")
         window.isHidden = true
     }
 

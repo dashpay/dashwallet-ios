@@ -18,6 +18,22 @@
 import SwiftUI
 import DashUIKit
 
+/// The linkability warning of the permanent shielded address, for every screen
+/// that offers it: the Receive card and the request sheet.
+struct ShieldedFallbackWarning: View {
+    var body: some View {
+        DashUIKit.SystemMessageView(
+            title: String(localized:
+                "This is your permanent shielded address.",
+                comment: "Receive: shielded fallback warning title"),
+            subtitle: String(localized:
+                "People who pay to it can be linked to each other.",
+                comment: "Receive: shielded fallback warning subtitle"),
+            icon: DashIcon.SystemMessage.warningTriangle.source,
+            backgroundColor: Color.dash.yellowAlpha10)
+    }
+}
+
 /// The Receive tab: the balance toggle, the QR for its address, the username
 /// when the Current identity has one, and the two actions on that address.
 ///
@@ -462,26 +478,20 @@ struct PaymentsReceiveContent: View {
                     .padding(10)
                     .background(Color.dash.white)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                if viewModel.network == .shielded && viewModel.isShowingShieldedFallback {
-                    // The default address is shown only because a fresh one
-                    // could not be derived, and only with this warning (AC-07).
-                    DashUIKit.SystemMessageView(
-                        title: String(localized:
-                            "This is your permanent shielded address.",
-                            comment: "Receive: shielded fallback warning title"),
-                        subtitle: String(localized:
-                            "People who pay to it can be linked to each other.",
-                            comment: "Receive: shielded fallback warning subtitle"),
-                        icon: DashIcon.SystemMessage.warningTriangle.source,
-                        backgroundColor: Color.dash.yellowAlpha10)
-                }
             } else if viewModel.network == .platform && !viewModel.platformIsReady {
                 placeholder(String(localized: "Platform sync starting…", comment: ""))
             } else if viewModel.network == .shielded {
                 placeholder(shieldedPlaceholderMessage)
             } else {
                 placeholder(String(localized: "No address available", comment: ""))
+            }
+
+            if viewModel.network == .shielded && viewModel.isShowingShieldedFallback {
+                // The default address is shown only because a fresh one could
+                // not be derived, and only with this warning (AC-07). Outside
+                // the QR's branch: the address, Copy and Share do not need the
+                // QR, so the warning does not either.
+                ShieldedFallbackWarning()
             }
         }
     }
