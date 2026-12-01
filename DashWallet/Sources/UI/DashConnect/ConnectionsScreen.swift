@@ -75,7 +75,10 @@ struct ConnectionsScreen: View {
                 )
 
                 ZStack {
-                    content
+                    VStack(alignment: .leading, spacing: 0) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
                     let showsResolvingOverlay = viewModel.isResolvingRequest
                         || (!viewModel.isPresentationReady && (viewModel.pendingRequest != nil || viewModel.pendingTokenPurchase != nil))

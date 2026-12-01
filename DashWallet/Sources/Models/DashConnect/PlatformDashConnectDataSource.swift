@@ -600,26 +600,23 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
 
         // Fetch the app contract once off-main so both app-name resolution and
         // ownership validation reuse the same result without blocking MainActor.
-        // Run in a cancellable child task so `appConnectLogin` can start proved
-        // freshness & answered-state checks as soon as the identity snapshot
-        // arrives while owner DPNS resolution overlaps in the background.
-        let appMetadataTask = Task<(contract: Result<[String: Any], Error>, appName: String?), Never> {
-            let fetchContract: () async -> Result<[String: Any], Error> = {
-                do {
-                    return .success(try await sdk.dataContractGetOffMain(id: appIdBase58))
-                } catch {
-                    Self.logger.error("🔗 DASHCONNECT :: app metadata resolution failed: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
-                    return .failure(error)
-                }
+        // Keeping contract fetch and owner DPNS resolution in separate tasks lets
+        // ownership validation proceed as soon as the contract arrives even if
+        // DPNS is slow.
+        let appContractTask = Task<Result<[String: Any], Error>, Never> {
+            do {
+                return .success(try await sdk.dataContractGetOffMain(id: appIdBase58))
+            } catch {
+                Self.logger.error("🔗 DASHCONNECT :: app metadata resolution failed: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+                return .failure(error)
             }
+        }
+        let appNameTask = Task<String?, Never> {
             if let cachedAppOwner {
-                async let contractResult = fetchContract()
-                async let name = Self.resolveDPNSLabel(identityId: cachedAppOwner.toBase58String(), sdk: sdk)
-                return (await contractResult, await name)
+                return await Self.resolveDPNSLabel(identityId: cachedAppOwner.toBase58String(), sdk: sdk)
             }
-            let contractResult = await fetchContract()
-            guard !Task.isCancelled, case .success(let contract) = contractResult else {
-                return (contractResult, nil)
+            guard !Task.isCancelled, case .success(let contract) = await appContractTask.value else {
+                return nil
             }
             let ownerIdBase58: String?
             if let ownerData = Self.contractOwnerId(contract) {
@@ -628,12 +625,13 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             } else {
                 ownerIdBase58 = contract["ownerId"] as? String ?? contract["$ownerId"] as? String
             }
-            let name = ownerIdBase58 != nil
-                ? await Self.resolveDPNSLabel(identityId: ownerIdBase58!, sdk: sdk)
-                : nil
-            return (.success(contract), name)
+            guard !Task.isCancelled, let ownerIdBase58 else { return nil }
+            return await Self.resolveDPNSLabel(identityId: ownerIdBase58, sdk: sdk)
         }
-        defer { appMetadataTask.cancel() }
+        defer {
+            appContractTask.cancel()
+            appNameTask.cancel()
+        }
 
         var login: AppConnect.Login = loginRequest.appConnect == nil ? .refused(AppConnect.v1Refusal) : .unresolved
         var unresolvedLoginReason: String?
@@ -681,15 +679,15 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     context: context,
                     snapshotResult: await fetchedSnapshot,
                     authKeyHashesResult: await derivedAuthKeyHashes,
-                    appContract: { await appMetadataTask.value.contract }
+                    appContract: { await appContractTask.value }
                 )
             }
             if Task.isCancelled {
-                appMetadataTask.cancel()
+                appContractTask.cancel()
+                appNameTask.cancel()
                 appName = nil
             } else {
-                let (_, resolvedName) = await appMetadataTask.value
-                appName = resolvedName
+                appName = await appNameTask.value
             }
             walletUsername = await resolvedWalletUsername
         } else {
@@ -698,11 +696,11 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 unresolvedLoginReason = error.localizedDescription
             }
             if Task.isCancelled {
-                appMetadataTask.cancel()
+                appContractTask.cancel()
+                appNameTask.cancel()
                 appName = nil
             } else {
-                let (_, resolvedName) = await appMetadataTask.value
-                appName = resolvedName
+                appName = await appNameTask.value
             }
             walletUsername = await resolvedWalletUsername
         }
