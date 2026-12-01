@@ -733,7 +733,10 @@ final class ConnectionsViewModel: ObservableObject {
                     await closeConnectionSheet()
                     guard generation == requestGeneration else { return }
                     isProcessingStateTransition = true
-                    defer { isProcessingStateTransition = false }
+                    defer {
+                        isProcessingStateTransition = false
+                        runDeferredRefreshIfIdle()
+                    }
 
                     let action: DashConnectStAction
                     do {
@@ -1422,10 +1425,12 @@ final class ConnectionsViewModel: ObservableObject {
                     kind: .error,
                     text: String(localized: "Could not disconnect: \(error.localizedDescription)", comment: "DashConnect")),
                     from: connection)
+                self.runDeferredRefreshIfIdle()
                 return
             }
             self.isDisconnecting = false
             self.updateShownConnection()
+            self.runDeferredRefreshIfIdle()
             let notTurnedOff = result.keysStillLive > 0 || result.fencesNotPlaced > 0
             guard notTurnedOff || result.keysOnAnotherIdentity || result.keysNotChecked > 0 || result.keysNotAttributable > 0
                 || result.unrecordedKeysTurnedOff > 0 || result.responsesMayAppear else { return }
@@ -1521,11 +1526,16 @@ final class ConnectionsViewModel: ObservableObject {
         runDeferredRefreshIfIdle()
     }
 
+    private var deferredRefreshTask: Task<Void, Never>?
+
     private func runDeferredRefreshIfIdle() {
-        guard needsConnectionsRefresh, !isResolvingRequest, pendingRequest == nil,
-              pendingReturn == nil, pendingTokenPurchase == nil else { return }
-        needsConnectionsRefresh = false
-        Task { await refreshConnections() }
+        guard needsConnectionsRefresh, deferredRefreshTask == nil,
+              !featureUnavailable, !isBusyWithAnotherRequest else { return }
+        deferredRefreshTask = Task {
+            await refreshConnections()
+            deferredRefreshTask = nil
+            runDeferredRefreshIfIdle()
+        }
     }
 
     /// Waits with `message` for the sheet to go, after any already waiting.

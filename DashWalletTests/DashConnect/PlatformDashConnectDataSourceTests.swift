@@ -7175,6 +7175,33 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertEqual(spy.refreshCount, 1)
     }
 
+    func testDeferredRefreshSurvivesFailingDisconnectAndRunsOnceIdle() async {
+        let connection = MockDashConnectDataSource.sample(.active)
+        let spy = ResolvingRequestSpy(listingSubject: CurrentValueSubject(
+            DashConnectListing(scope: "test", rows: [connection], disconnected: [])))
+        spy.disconnectFailure = DashConnectMockError.notDashConnectQrCode
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+        viewModel.pendingRequest = Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)
+
+        await viewModel.refreshConnections()
+        XCTAssertEqual(spy.refreshCount, 0)
+
+        // Dismiss the sheet (schedules deferred refresh Task), then start a disconnect
+        // synchronously before that Task runs so refreshConnections() hits its busy guard.
+        viewModel.denyPendingRequest(asksToReturn: false)
+        viewModel.approveSheetDismissed()
+        viewModel.disconnect(connection)
+        XCTAssertTrue(viewModel.isDisconnecting)
+
+        await waitUntil { spy.isDisconnectSuspended }
+        XCTAssertEqual(spy.refreshCount, 0, "refresh must wait while disconnect is running")
+
+        spy.releaseDisconnect()
+        await waitUntil { !viewModel.isDisconnecting && spy.refreshCount == 1 }
+        XCTAssertFalse(viewModel.isDisconnecting)
+        XCTAssertEqual(spy.refreshCount, 1, "deferred refresh must survive early disconnect failure")
+    }
+
     func testNoUsernameRequestArrivingBeforeRowsLoadFollowsADR0058OnceRowsDeliver() async {
         let emptySubject = CurrentValueSubject<DashConnectListing, Never>(
             DashConnectListing(scope: "test", rows: [], disconnected: []))
@@ -7246,10 +7273,13 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     private var storedRefreshCount = 0
     private var storedIsResolutionSuspended = false
     private var storedIsParseSuspended = false
+    private var storedIsDisconnectSuspended = false
     private var resolutionGate: CheckedContinuation<Void, Never>?
     private var parseGate: CheckedContinuation<Void, Never>?
+    private var disconnectGate: CheckedContinuation<Void, Never>?
     private let listingSubject: CurrentValueSubject<DashConnectListing, Never>
     var parseFailure: Error?
+    var disconnectFailure: Error?
 
     init(listingSubject: CurrentValueSubject<DashConnectListing, Never> = CurrentValueSubject(
         DashConnectListing(scope: "test", rows: [], disconnected: []))) {
@@ -7259,6 +7289,7 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     var refreshCount: Int { lock.withLock { storedRefreshCount } }
     var isResolutionSuspended: Bool { lock.withLock { storedIsResolutionSuspended } }
     var isParseSuspended: Bool { lock.withLock { storedIsParseSuspended } }
+    var isDisconnectSuspended: Bool { lock.withLock { storedIsDisconnectSuspended } }
 
     var listing: AnyPublisher<DashConnectListing, Never> {
         listingSubject.eraseToAnyPublisher()
@@ -7296,11 +7327,32 @@ private final class ResolvingRequestSpy: DashConnectDataSource {
     }
 
     func approveTokenPurchase(_ request: DashConnectTokenPurchaseRequest) async throws {}
-    func disconnect(id: String, scope: String?) async throws -> DashConnectDisconnectResult { DashConnectDisconnectResult() }
+    func disconnect(id: String, scope: String?) async throws -> DashConnectDisconnectResult {
+        if let failure = disconnectFailure {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    storedIsDisconnectSuspended = true
+                    disconnectGate = continuation
+                }
+            }
+            throw failure
+        }
+        return DashConnectDisconnectResult()
+    }
     func remove(id: String, scope: String?) async {}
 
     func refreshConnections() async {
         lock.withLock { storedRefreshCount += 1 }
+    }
+
+    func releaseDisconnect() {
+        let gate: CheckedContinuation<Void, Never>? = lock.withLock {
+            let current = disconnectGate
+            disconnectGate = nil
+            storedIsDisconnectSuspended = false
+            return current
+        }
+        gate?.resume()
     }
 
     func releaseResolution() {
