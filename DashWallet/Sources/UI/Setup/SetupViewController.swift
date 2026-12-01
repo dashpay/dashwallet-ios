@@ -31,6 +31,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
 
     private let flow = SetupFlowModel()
     private var launchingWasDeferred = false
+    private var isRestoring = false
 
     @objc
     static func controller() -> SetupViewController {
@@ -114,6 +115,62 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     private func completeSetup() {
         delegate?.setupViewControllerDidFinish(self)
     }
+
+    // MARK: Restoring
+
+    /// Runs a setup step that may restore the wallet, with touches blocked
+    /// until it ends, and shows the step after it. A failed restore offers to
+    /// try again; giving up leaves Set PIN, where the PIN is already saved.
+    private func restore(_ step: @escaping @MainActor () async throws -> SetupFlowModel.Step?) {
+        guard !isRestoring else { return }
+        isRestoring = true
+        let interactionView = navigationController?.view ?? view
+        interactionView?.isUserInteractionEnabled = false
+
+        Task { @MainActor [weak self] in
+            let result: Result<SetupFlowModel.Step?, Error>
+            do {
+                result = .success(try await step())
+            } catch {
+                result = .failure(error)
+            }
+            interactionView?.isUserInteractionEnabled = true
+            guard let self else { return }
+            self.isRestoring = false
+
+            switch result {
+            case .success(let next):
+                self.show(next)
+            case .failure:
+                self.showRestoreFailure()
+            }
+        }
+    }
+
+    /// The alert keeps the cause, which can name SDK internals, off screen.
+    private func showRestoreFailure() {
+        let alert = UIAlertController(
+            title: String(localized: "Error"),
+            message: String(localized: "An unknown error occurred. Please try again later."),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+            self?.cancelRestore()
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.restore { [flow = self.flow] in try await flow.retryRecovery() }
+        })
+        (navigationController?.topViewController ?? self).present(alert, animated: true)
+    }
+
+    /// Set PIN replaced the recovery phrase screen, so giving up there returns
+    /// to the start of setup; with a PIN already set, the phrase screen stays.
+    private func cancelRestore() {
+        flow.cancelRecovery()
+        if navigationController?.topViewController is SetPinViewController {
+            navigationController?.popViewController(animated: true)
+        }
+    }
 }
 
 // MARK: - SetPinViewControllerDelegate
@@ -125,7 +182,7 @@ extension SetupViewController: SetPinViewControllerDelegate {
     }
 
     func setPinViewControllerDidSetPin(_ controller: SetPinViewController) {
-        show(flow.didSetPin())
+        restore { [flow] in try await flow.didSetPin() }
     }
 }
 
@@ -148,7 +205,19 @@ extension SetupViewController: BackupInfoViewControllerDelegate {
 extension SetupViewController: RecoverWalletViewControllerDelegate {
     func recoverViewControllerDidRecoverWallet(_ controller: RecoverWalletViewController,
                                                recover recoverCommand: DWRecoverWalletCommand) {
-        show(flow.didEnterRecoveryPhrase { recoverCommand.execute() })
+        restore { [flow] in
+            try await flow.didEnterRecoveryPhrase {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    recoverCommand.execute { error in
+                        if let error {
+                            continuation.resume(throwing: error)
+                        } else {
+                            continuation.resume()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     func recoverViewControllerDidWipe(_ controller: RecoverWalletViewController) {

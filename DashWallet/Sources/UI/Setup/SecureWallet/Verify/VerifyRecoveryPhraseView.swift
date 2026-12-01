@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import SwiftDashSDK
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -30,6 +31,9 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
     }
 
     let words: [String]
+    /// Whether `words` form a valid BIP39 phrase. A phrase that could not be
+    /// read from storage does not, and is never offered for verification.
+    let isPhraseValid: Bool
 
     /// The words to pick from. In the phrase's order at first, then shuffled
     /// once the screen is up, so the user sees them move.
@@ -44,7 +48,8 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
     /// Called once the last word is picked.
     var onVerified: () -> Void = { }
 
-    /// The tile being dragged onto the phrase, if any.
+    /// The tile most recently lifted. Used only to show whether a drop would
+    /// be accepted; the drop itself picks the tile its drag item names.
     var draggedTile: Tile?
 
     /// The time a picked word takes to appear in the phrase.
@@ -52,17 +57,22 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
     private static let shuffleStep: TimeInterval = 0.065
 
     private let shuffledTiles: [Tile]
+    private let markBackedUp: () -> Void
     private var hasAppeared = false
 
-    init(seedPhrase: DWSeedPhraseModel) {
+    init(seedPhrase: DWSeedPhraseModel,
+         validatePhrase: (String) -> Bool = { Mnemonic.validate($0) },
+         markBackedUp: @escaping () -> Void = { DWGlobalOptions.sharedInstance().walletNeedsBackup = false }) {
         words = seedPhrase.words.map(\.word)
-        let tiles = words.enumerated().map { Tile(id: $0.offset, word: $0.element) }
+        isPhraseValid = !words.contains(where: \.isEmpty) && validatePhrase(words.joined(separator: " "))
+        self.markBackedUp = markBackedUp
+        let tiles = isPhraseValid ? words.enumerated().map { Tile(id: $0.offset, word: $0.element) } : []
         self.tiles = tiles
         shuffledTiles = tiles.shuffled()
     }
 
     var isVerified: Bool {
-        verifiedCount == words.count
+        isPhraseValid && verifiedCount == words.count
     }
 
     func appear(reduceMotion: Bool) {
@@ -82,11 +92,11 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
     /// Whether `tile` holds the next word of the phrase. The same word can be
     /// in the phrase twice, so any tile with it will do.
     func canPick(_ tile: Tile) -> Bool {
-        !isPicked(tile) && !isVerified && tile.word == words[verifiedCount]
+        isPhraseValid && tiles.contains(tile) && !isPicked(tile) && !isVerified && tile.word == words[verifiedCount]
     }
 
     func tap(_ tile: Tile) {
-        guard !isPicked(tile), !isVerified else { return }
+        guard tiles.contains(tile), !isPicked(tile), !isVerified else { return }
 
         if canPick(tile) {
             pick(tile)
@@ -96,11 +106,11 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
         }
     }
 
-    /// Picks the tile being dragged, when it is dropped on the phrase.
+    /// Picks the tile a drop on the phrase carries, when it is the next word.
     @discardableResult
-    func dropDraggedTile() -> Bool {
-        defer { draggedTile = nil }
-        guard let tile = draggedTile, canPick(tile) else { return false }
+    func drop(tileID: Int) -> Bool {
+        if draggedTile?.id == tileID { draggedTile = nil }
+        guard let tile = tiles.first(where: { $0.id == tileID }), canPick(tile) else { return false }
         pick(tile)
         return true
     }
@@ -110,7 +120,7 @@ final class VerifyRecoveryPhraseViewModel: ObservableObject {
         withAnimation(.easeInOut(duration: Self.wordAppearance)) { verifiedCount += 1 }
 
         guard isVerified else { return }
-        DWGlobalOptions.sharedInstance().walletNeedsBackup = false
+        markBackedUp()
 
         // Show the result once the last word has appeared.
         Task { [weak self] in
@@ -184,6 +194,13 @@ struct VerifyRecoveryPhraseView: View {
                 .foregroundColor(Color("SecondaryTextColor"))
                 .multilineTextAlignment(.center)
 
+            if !viewModel.isPhraseValid {
+                Text(String(localized: "The wallet recovery phrase is invalid. Please try again.", comment: ""))
+                    .font(.system(.callout))
+                    .foregroundColor(Color("RedColor"))
+                    .multilineTextAlignment(.center)
+            }
+
             RecoveryPhraseRowsLayout(maxPerRow: 4, spacing: 8) {
                 ForEach(viewModel.tiles) { tile in
                     RecoveryPhraseWordTile(tile: tile, viewModel: viewModel)
@@ -227,7 +244,7 @@ private struct RecoveryPhraseWordTile: View {
         }
         .buttonStyle(.plain)
         .modifier(ShakeEffect(shakes: viewModel.shakes[tile.id, default: 0]))
-        .modifier(WordDrag(isEnabled: !isPicked) { viewModel.draggedTile = tile })
+        .modifier(WordDrag(tileID: tile.id, isEnabled: !isPicked) { viewModel.draggedTile = tile })
         .accessibilityAddTraits(isPicked ? [.isSelected] : [])
     }
 
@@ -241,6 +258,7 @@ private struct RecoveryPhraseWordTile: View {
 
 /// Lets an unpicked word be dragged, within the app only.
 private struct WordDrag: ViewModifier {
+    let tileID: Int
     let isEnabled: Bool
     let onStart: () -> Void
 
@@ -251,9 +269,9 @@ private struct WordDrag: ViewModifier {
                 let provider = NSItemProvider()
                 provider.registerDataRepresentation(forTypeIdentifier: RecoveryPhraseWordTile.dragType,
                                                     visibility: .ownProcess) { completion in
-                    // The dragged word is known to the view model; the drag
-                    // itself carries nothing.
-                    completion(Data(), nil)
+                    // The drag carries the tile's position among the tiles,
+                    // never its word.
+                    completion(Data(String(tileID).utf8), nil)
                     return nil
                 }
                 return provider
@@ -279,6 +297,12 @@ private struct RecoveryPhraseDropDelegate: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        viewModel.dropDraggedTile()
+        guard let provider = info.itemProviders(for: [RecoveryPhraseWordTile.dragType]).first else { return false }
+        let viewModel = viewModel
+        _ = provider.loadDataRepresentation(forTypeIdentifier: RecoveryPhraseWordTile.dragType) { data, _ in
+            guard let data, let tileID = Int(String(decoding: data, as: UTF8.self)) else { return }
+            Task { @MainActor in viewModel.drop(tileID: tileID) }
+        }
+        return true
     }
 }

@@ -49,15 +49,7 @@ extension DWPreviewSeedPhraseModel {
     func readStoredMnemonic() -> String? {
         do {
             let storage = WalletStorage()
-            let walletIds = try storage.listWalletIdsWithMnemonic()
-            let activeId = WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind)
-            let walletId: Data
-            if let activeId, walletIds.contains(activeId) {
-                walletId = activeId
-            } else if walletIds.count == 1, let only = walletIds.first {
-                walletId = only
-            } else {
-                Self.mnemonicLogger.error("readStoredMnemonic: active wallet not resolvable among \(walletIds.count, privacy: .public) stored mnemonic(s)")
+            guard let walletId = Self.activeWalletId(among: try storage.listWalletIdsWithMnemonic()) else {
                 return nil
             }
             return try storage.retrieveMnemonic(for: walletId)
@@ -65,5 +57,45 @@ extension DWPreviewSeedPhraseModel {
             Self.mnemonicLogger.error("readStoredMnemonic failed: \(String(describing: error), privacy: .public)")
             return nil
         }
+    }
+
+    enum ActiveMnemonicError: Error {
+        /// No stored phrase belongs to the active wallet.
+        case walletNotResolvable
+        /// The stored phrase is not a valid BIP-39 phrase.
+        case invalidMnemonic
+    }
+
+    /// The active wallet's phrase, for backing it up: resolved like
+    /// `readStoredMnemonic`, read with the strict host read and checked as a
+    /// BIP-39 phrase. Throws rather than return anything the user could
+    /// mistake for their phrase.
+    static func activeWalletMnemonic() throws -> String {
+        guard let walletId = activeWalletId(among: try SwiftDashSDKHost.persistedWalletIds()) else {
+            mnemonicLogger.error("activeWalletMnemonic: active wallet not resolvable")
+            throw ActiveMnemonicError.walletNotResolvable
+        }
+        let mnemonic = Mnemonic.normalizePhrase(try SwiftDashSDKHost.strictlyPersistedMnemonic(for: walletId))
+        guard Mnemonic.validate(mnemonic) else {
+            mnemonicLogger.error("activeWalletMnemonic: stored phrase failed BIP39 validation")
+            throw ActiveMnemonicError.invalidMnemonic
+        }
+        return mnemonic
+    }
+
+    /// The active wallet among `walletIds`, resolved via the per-network
+    /// active-wallet registry, or the sole one on pre-registry installs. Nil
+    /// when several wallets exist and none matches the registry: showing
+    /// ANOTHER wallet's phrase would have the user back up the wrong words.
+    private static func activeWalletId(among walletIds: [Data]) -> Data? {
+        let activeId = WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind)
+        if let activeId, walletIds.contains(activeId) {
+            return activeId
+        }
+        if walletIds.count == 1 {
+            return walletIds.first
+        }
+        mnemonicLogger.error("active wallet not resolvable among \(walletIds.count, privacy: .public) stored mnemonic(s)")
+        return nil
     }
 }

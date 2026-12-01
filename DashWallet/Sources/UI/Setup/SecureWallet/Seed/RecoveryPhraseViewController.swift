@@ -69,6 +69,7 @@ final class RecoveryPhraseViewController: SetupScreenViewController {
     private func continueAction() {
         switch viewModel.mode {
         case .backup:
+            guard viewModel.canContinue else { return }
             let controller = VerifyRecoveryPhraseViewController(seedPhrase: viewModel.seedPhrase)
             controller.delegate = delegate
             navigationController?.pushViewController(controller, animated: true)
@@ -101,6 +102,23 @@ final class RecoveryPhraseViewController: SetupScreenViewController {
 
     @objc
     private func applicationWillResignActive() {
-        navigationController?.popViewController(animated: false)
+        closePhrase()
+    }
+
+    /// Takes the phrase off screen together with the screens opened from it
+    /// (verification, which shows the words too, and "why no screenshot").
+    /// As the root of a modal, the phrase stays: the presenter dismisses the
+    /// whole modal when the app leaves the foreground. Once the backup is
+    /// verified, the success screen stays: the words are off screen.
+    func closePhrase() {
+        guard let navigationController,
+              let index = navigationController.viewControllers.firstIndex(of: self) else { return }
+        let above = navigationController.viewControllers[(index + 1)...]
+        guard !above.contains(where: { $0 is VerifiedSuccessfullyViewController }) else { return }
+        if index > 0 {
+            navigationController.popToViewController(navigationController.viewControllers[index - 1], animated: false)
+        } else {
+            navigationController.popToRootViewController(animated: false)
+        }
     }
 }

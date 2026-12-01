@@ -21,17 +21,23 @@ import UIKit
 
 // MARK: - SetupActionButtonStyle
 
-/// The wallet setup screens' main button: Dash blue, 54pt tall, outlined
-/// while pressed and grey while disabled — as the UIKit action button they had.
+/// The wallet setup screens' main button: Dash blue, outlined while pressed
+/// and grey while disabled — as the UIKit action button they had. Full width
+/// and 54pt tall, or, `compact`, as wide as its title and 39pt tall.
 struct SetupActionButtonStyle: ButtonStyle {
+    enum Size {
+        case regular
+        case compact
+    }
+
+    var size: Size = .regular
+
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(.subheadline, weight: .medium))
+        sized(configuration.label)
             .foregroundColor(foreground(isPressed: configuration.isPressed))
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 54)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(background(isPressed: configuration.isPressed))
@@ -41,6 +47,21 @@ struct SetupActionButtonStyle: ButtonStyle {
                     .strokeBorder(Color.dash.blue, lineWidth: configuration.isPressed ? 2 : 0)
             )
             .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func sized(_ label: Configuration.Label) -> some View {
+        switch size {
+        case .regular:
+            label
+                .font(.system(.subheadline, weight: .medium))
+                .frame(maxWidth: .infinity, minHeight: 54)
+        case .compact:
+            label
+                .scaledSystemFont(size: 15, weight: .medium, relativeTo: .subheadline)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 44, minHeight: 39)
+        }
     }
 
     private func foreground(isPressed: Bool) -> Color {

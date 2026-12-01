@@ -62,13 +62,27 @@ final class SwiftDashSDKWalletCreator: NSObject {
     ///   - network: 0 = mainnet, 1 = testnet, 2 = devnet.
     @objc(createWalletWithMnemonic:pin:network:)
     static func createWallet(mnemonic: String, pin: String, network: BridgeNetwork) {
+        createWallet(mnemonic: mnemonic, pin: pin, network: network) { _ in }
+    }
+
+    /// `createWallet(mnemonic:pin:network:)`, reporting the result: `completion`
+    /// runs on the main queue with nil once the wallet and its mnemonic are
+    /// stored, or with the error that stopped it.
+    @objc(createWalletWithMnemonic:pin:network:completion:)
+    static func createWallet(
+        mnemonic: String,
+        pin: String,
+        network: BridgeNetwork,
+        completion: @escaping (Error?) -> Void
+    ) {
         DispatchQueue.global(qos: .userInitiated).async {
-            performCreate(
+            let error = performCreate(
                 mnemonic: mnemonic,
                 pin: pin,
                 network: network,
                 isImported: false,
                 label: "Created wallet")
+            DispatchQueue.main.async { completion(error) }
         }
     }
 
@@ -85,13 +99,27 @@ final class SwiftDashSDKWalletCreator: NSObject {
     ///   - network: 0 = mainnet, 1 = testnet, 2 = devnet.
     @objc(importWalletWithMnemonic:pin:network:)
     static func importWallet(mnemonic: String, pin: String, network: BridgeNetwork) {
+        importWallet(mnemonic: mnemonic, pin: pin, network: network) { _ in }
+    }
+
+    /// `importWallet(mnemonic:pin:network:)`, reporting the result: `completion`
+    /// runs on the main queue with nil once the wallet and its mnemonic are
+    /// stored, or with the error that stopped it.
+    @objc(importWalletWithMnemonic:pin:network:completion:)
+    static func importWallet(
+        mnemonic: String,
+        pin: String,
+        network: BridgeNetwork,
+        completion: @escaping (Error?) -> Void
+    ) {
         DispatchQueue.global(qos: .userInitiated).async {
-            performCreate(
+            let error = performCreate(
                 mnemonic: mnemonic,
                 pin: pin,
                 network: network,
                 isImported: true,
                 label: "Imported wallet")
+            DispatchQueue.main.async { completion(error) }
         }
     }
 
@@ -105,13 +133,16 @@ final class SwiftDashSDKWalletCreator: NSObject {
     /// Shared between `createWallet` (fresh-install) and `importWallet`
     /// (recover-from-recovery-phrase). The two callers differ only in the
     /// `isImported` and `label` values they pass for logging.
+    ///
+    /// - Returns: nil on success, otherwise the error that stopped creation.
+    @discardableResult
     private static func performCreate(
         mnemonic: String,
         pin: String,
         network: BridgeNetwork,
         isImported: Bool,
         label: String
-    ) {
+    ) -> Error? {
         let appNetwork: Network
         switch network {
         case .mainnet: appNetwork = .mainnet
@@ -121,15 +152,15 @@ final class SwiftDashSDKWalletCreator: NSObject {
 
         guard !mnemonic.isEmpty else {
             logger.error("\(label, privacy: .public): empty mnemonic — refusing")
-            return
+            return CreateError.emptyMnemonic
         }
         guard !pin.isEmpty else {
             logger.error("\(label, privacy: .public): empty PIN — refusing")
-            return
+            return CreateError.emptyPin
         }
         guard Mnemonic.validate(mnemonic) else {
             logger.error("\(label, privacy: .public): mnemonic failed BIP39 validation — refusing")
-            return
+            return CreateError.invalidMnemonic
         }
 
         do {
@@ -143,8 +174,10 @@ final class SwiftDashSDKWalletCreator: NSObject {
 
             // Refresh the app-owned runtime now that wallet material is ready.
             SwiftDashSDKWalletRuntime.handleWalletMaterialChanged()
+            return nil
         } catch {
             logger.error("\(label, privacy: .public) threw: \(String(describing: error), privacy: .public)")
+            return error
         }
     }
 
@@ -184,5 +217,8 @@ final class SwiftDashSDKWalletCreator: NSObject {
     private enum CreateError: LocalizedError {
         case hostCreateDidNotReturn
         case hostCreateOnMainThread
+        case emptyMnemonic
+        case emptyPin
+        case invalidMnemonic
     }
 }
