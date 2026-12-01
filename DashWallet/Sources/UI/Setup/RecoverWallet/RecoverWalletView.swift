@@ -89,7 +89,7 @@ private extension RecoverWalletViewModel.Alert.Action.Role {
 struct RecoveryPhraseTextView: UIViewRepresentable {
     @Binding var text: String
     var focusRequests: Int
-    var selection: (word: String, request: Int)?
+    var selection: (wordIndex: Int, request: Int)?
     var onReturn: () -> Void
 
     private static let insets = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -131,8 +131,7 @@ struct RecoveryPhraseTextView: UIViewRepresentable {
         }
         if let selection, context.coordinator.selectionRequest != selection.request {
             context.coordinator.selectionRequest = selection.request
-            let range = (textView.text.lowercased() as NSString).range(of: selection.word)
-            if range.location != NSNotFound {
+            if let range = RecoverPhraseEvaluator.range(ofWordAt: selection.wordIndex, in: textView.text) {
                 textView.selectedRange = range
             }
         }

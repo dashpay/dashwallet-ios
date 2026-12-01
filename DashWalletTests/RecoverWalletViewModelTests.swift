@@ -30,6 +30,8 @@ private final class FakeRecoverModel: RecoverPhraseChecking {
     var resetPinPhrases: Set<String> = []
     var wipePhrases: Set<String> = []
     var anyStoredWalletPhrases: Set<String> = []
+    var storedWalletsUnreadable = false
+    var storedWalletPhrase: Bool? = true
     var walletEmpty = false
     var multipleWallets = false
     var plainWipeAllowed = true
@@ -55,8 +57,12 @@ private final class FakeRecoverModel: RecoverPhraseChecking {
     func isWalletEmpty() -> Bool { walletEmpty }
     func hasMultipleStoredWalletIds() -> Bool { multipleWallets }
     func plainWipeAllowedOnCurrentNetwork() -> Bool { plainWipeAllowed }
-    func canWipeWithPhrase(_ phrase: String) -> Bool { wipePhrases.contains(phrase) }
-    func phraseMatchesAnyStoredWallet(_ phrase: String) -> Bool { anyStoredWalletPhrases.contains(phrase) }
+    func storedWalletsMatch(_ phrase: String) -> StoredWalletsPhraseMatch {
+        if storedWalletsUnreadable { return .unreadable }
+        if wipePhrases.contains(phrase) { return .allWallets }
+        return anyStoredWalletPhrases.contains(phrase) ? .someWallets : .noWallet
+    }
+    func hasStoredWalletPhrase() -> Bool? { storedWalletPhrase }
     func wipeWallet() { wipeCount += 1 }
 }
 
@@ -99,12 +105,21 @@ final class RecoverPhraseEvaluatorTests: XCTestCase {
     func testOneWrongWordOffersARepair() {
         let phrase = (twelveWords.dropLast() + ["wrong"]).joined(separator: " ")
         XCTAssertEqual(evaluate(phrase, with: model(.recover)).outcome,
-                       .offerWordRepair(incorrectWord: "wrong", phrase: phrase))
+                       .offerWordRepair(incorrectWord: "wrong", index: 11, phrase: phrase))
+    }
+
+    func testOneWrongWordInALongerPhraseIsNamedNotSearched() {
+        // The repairer searches one word in 11 or 12 only.
+        let recover = model(.recover)
+        let extra = (13...15).map { "word\($0)" }
+        recover.validWords.formUnion(extra)
+        let phrase = (twelveWords + extra.dropLast() + ["wrong"]).joined(separator: " ")
+        XCTAssertEqual(evaluate(phrase, with: recover).outcome, .incorrectWord("wrong", index: 14))
     }
 
     func testTwoWrongWordsNameTheFirst() {
         let phrase = (["bad1"] + twelveWords.dropFirst(2) + ["bad2"]).joined(separator: " ")
-        XCTAssertEqual(evaluate(phrase, with: model(.recover)).outcome, .incorrectWord("bad1"))
+        XCTAssertEqual(evaluate(phrase, with: model(.recover)).outcome, .incorrectWord("bad1", index: 0))
     }
 
     func testTenOrElevenWordsOfferToFindTheMissingOnes() {
@@ -150,6 +165,37 @@ final class RecoverPhraseEvaluatorTests: XCTestCase {
         XCTAssertEqual(evaluate(validPhrase, with: wipe).outcome, .multipleWallets)
     }
 
+    func testUnreadableWalletsAreNotAMismatch() {
+        let wipe = model(.wipe)
+        wipe.hasWalletValue = true
+        wipe.anyStoredWalletPhrases = [validPhrase]
+        wipe.storedWalletsUnreadable = true
+        XCTAssertEqual(evaluate(validPhrase, with: wipe).outcome, .storedWalletsUnreadable)
+    }
+
+    func testThePlainWipeShortcutCanBeSubmitted() {
+        let wipe = model(.wipe)
+        wipe.walletEmpty = true
+        XCTAssertTrue(RecoverPhraseEvaluator(model: wipe).canSubmit(" Wipe "))
+        XCTAssertEqual(evaluate(" Wipe ", with: wipe).outcome, .confirmWipe)
+    }
+
+    func testThePlainWipeShortcutStillChecksTheWallet() {
+        let wipe = model(.wipe)
+        XCTAssertEqual(evaluate("wipe", with: wipe).outcome, .wipeNotAllowed)
+        wipe.multipleWallets = true
+        XCTAssertEqual(evaluate("wipe", with: wipe).outcome, .multipleWallets)
+    }
+
+    func testTheWipeShortcutIsOnlyForWipeWallet() {
+        for action in [DWRecoverAction.recover, .resetPin, .supportWipe] {
+            let other = model(action)
+            other.walletEmpty = true
+            XCTAssertFalse(RecoverPhraseEvaluator(model: other).canSubmit("wipe"))
+            XCTAssertEqual(evaluate("wipe", with: other).outcome, .none)
+        }
+    }
+
     func testOneWrongWordInWipeIsNotRepaired() {
         let wipe = model(.wipe)
         let phrase = (twelveWords.dropLast() + ["wrong"]).joined(separator: " ")
@@ -165,6 +211,16 @@ final class RecoverPhraseEvaluatorTests: XCTestCase {
         let evaluation = evaluate("I understand, delete everything", with: support)
         XCTAssertNil(evaluation.cleanedPhrase)
         XCTAssertEqual(evaluation.outcome, .confirmWipe)
+    }
+
+    func testDeleteAllIsNotAuthorizedByARecoveryPhrase() {
+        // Delete All reaches further than the phrase covers.
+        let support = model(.supportWipe)
+        support.acceptancePhrase = "I understand, delete everything"
+        support.hasWalletValue = true
+        support.wipePhrases = [validPhrase]
+        support.anyStoredWalletPhrases = [validPhrase]
+        XCTAssertEqual(evaluate(validPhrase, with: support).outcome, .supportAcknowledgementMismatch)
     }
 
     // MARK: Reset PIN
@@ -198,22 +254,60 @@ final class RecoverWalletViewModelTests: XCTestCase {
     func testARepairedWordReplacesTheWrongOne() {
         let viewModel = RecoverWalletViewModel(model: FakeRecoverModel(action: .recover))
         viewModel.phrase = "one Wrong three"
-        viewModel.apply(repairedWords: ["two"], incorrectWord: "wrong")
+        viewModel.apply(repairedWords: ["two"], to: "one wrong three", incorrectWordIndex: 1)
         XCTAssertEqual(viewModel.phrase, "one two three")
+    }
+
+    func testARepairLeavesAWordContainingTheTypoAlone() {
+        let viewModel = RecoverWalletViewModel(model: FakeRecoverModel(action: .recover))
+        viewModel.phrase = "action act three"
+        viewModel.apply(repairedWords: ["two"], to: "action act three", incorrectWordIndex: 1)
+        XCTAssertEqual(viewModel.phrase, "action two three")
     }
 
     func testFoundMissingWordsAreAppended() {
         let viewModel = RecoverWalletViewModel(model: FakeRecoverModel(action: .recover))
         viewModel.phrase = "one two"
-        viewModel.apply(repairedWords: ["three"], incorrectWord: nil)
+        viewModel.apply(repairedWords: ["three"], to: "one two", incorrectWordIndex: nil)
         XCTAssertEqual(viewModel.phrase, "one two three")
     }
 
     func testNoRepairedWordsLeaveThePhrase() {
         let viewModel = RecoverWalletViewModel(model: FakeRecoverModel(action: .recover))
         viewModel.phrase = "one two"
-        viewModel.apply(repairedWords: [], incorrectWord: nil)
+        viewModel.apply(repairedWords: [], to: "one two", incorrectWordIndex: nil)
         XCTAssertEqual(viewModel.phrase, "one two")
+    }
+
+    func testTheWrongWordIsFoundByPosition() {
+        XCTAssertEqual(RecoverPhraseEvaluator.range(ofWordAt: 1, in: "action  act\nthree"),
+                       NSRange(location: 8, length: 3))
+        XCTAssertNil(RecoverPhraseEvaluator.range(ofWordAt: 3, in: "action act three "))
+    }
+
+    private func failedWipe(storedWalletPhrase: Bool?) -> RecoverWalletViewModel {
+        let model = FakeRecoverModel(action: .wipe)
+        model.storedWalletPhrase = storedWalletPhrase
+        let viewModel = RecoverWalletViewModel(model: model, wiper: RecoverWalletWiper(
+            begin: { _ in true },
+            waitForPendingWipe: { $0(false) },
+            finish: { }
+        ))
+        viewModel.onWipe = { XCTFail("A failed wipe is not reported as done") }
+        viewModel.wipe()
+        return viewModel
+    }
+
+    func testAWipeThatFailsBeforeDeletionSaysTheWalletIsStored() {
+        XCTAssertEqual(failedWipe(storedWalletPhrase: true).alert?.message,
+                       String(localized: "The wallet is still stored on this device. Please try again.", comment: ""))
+    }
+
+    func testAWipeThatFailsAfterDeletionDoesNotSayTheWalletIsStored() {
+        XCTAssertEqual(failedWipe(storedWalletPhrase: false).alert?.message,
+                       String(localized: "The wallet's recovery phrase was deleted from this device, but some of the wallet's data could not be cleared.", comment: ""))
+        XCTAssertEqual(failedWipe(storedWalletPhrase: nil).alert?.message,
+                       String(localized: "It could not be determined whether the wallet is still stored on this device.", comment: ""))
     }
 
     func testAWipeThatCannotStartWipesNothing() {

@@ -19,6 +19,19 @@ import SwiftUI
 
 // MARK: - RecoverPhraseChecking
 
+/// How a typed phrase relates to the wallets stored on the device, from one
+/// strict read of all of them.
+enum StoredWalletsPhraseMatch: Equatable {
+    /// It is the phrase of every stored wallet.
+    case allWallets
+    /// It is the phrase of some stored wallets, not all of them.
+    case someWallets
+    /// It is the phrase of no stored wallet, or no wallet is stored.
+    case noWallet
+    /// The stored wallets could not all be read: nothing is known.
+    case unreadable
+}
+
 /// What the recovery phrase screen asks of the wallet. `DWRecoverModel`
 /// answers it; tests stand in for it.
 protocol RecoverPhraseChecking: AnyObject {
@@ -34,8 +47,10 @@ protocol RecoverPhraseChecking: AnyObject {
     func isWalletEmpty() -> Bool
     func hasMultipleStoredWalletIds() -> Bool
     func plainWipeAllowedOnCurrentNetwork() -> Bool
-    func canWipeWithPhrase(_ phrase: String) -> Bool
-    func phraseMatchesAnyStoredWallet(_ phrase: String) -> Bool
+    func storedWalletsMatch(_ phrase: String) -> StoredWalletsPhraseMatch
+    /// Whether any wallet's recovery phrase is still stored; nil when that
+    /// cannot be read.
+    func hasStoredWalletPhrase() -> Bool?
     func wipeWallet()
 }
 
@@ -54,10 +69,12 @@ struct RecoverPhraseEvaluator {
         case verifiedForPinReset
         /// Ask to confirm wiping.
         case confirmWipe
-        /// More than one word is not a recovery phrase word.
-        case incorrectWord(String)
-        /// One word is not a recovery phrase word: offer to find it.
-        case offerWordRepair(incorrectWord: String, phrase: String)
+        /// A word, at this position of the phrase, is not a recovery phrase
+        /// word, and no search for the right one is offered.
+        case incorrectWord(String, index: Int)
+        /// One word, at this position of `phrase`, is not a recovery phrase
+        /// word: offer to find the right one.
+        case offerWordRepair(incorrectWord: String, index: Int, phrase: String)
         /// 10 or 11 words: offer to find the missing ones.
         case offerMissingWordsRepair(words: [String])
         case invalidWordCount
@@ -66,6 +83,12 @@ struct RecoverPhraseEvaluator {
         case phraseMismatch
         case multipleWallets
         case wipeShortcutUnavailableOnTestnet
+        /// The stored wallets could not be read, so the phrase could not be
+        /// checked against them.
+        case storedWalletsUnreadable
+        /// Delete All takes only the acknowledgement support gave, never a
+        /// recovery phrase.
+        case supportAcknowledgementMismatch
     }
 
     struct Evaluation: Equatable {
@@ -74,20 +97,25 @@ struct RecoverPhraseEvaluator {
         var outcome: Outcome
     }
 
+    /// The number of words a single-word repair can search: the phrase
+    /// repairer looks for one word in an 11 or 12 word phrase.
+    static let repairableWordCounts: ClosedRange<Int> = 11...12
+
     let model: RecoverPhraseChecking
 
     func evaluate(_ rawPhrase: String) -> Evaluation {
-        let count = (rawPhrase as NSString).wordsCount
-        let isSupportAcceptancePhrase = model.isWipeAcceptancePhrase(rawPhrase)
-        if count < 10 && !isSupportAcceptancePhrase {
+        guard canSubmit(rawPhrase) else {
             return Evaluation(outcome: .none)
         }
 
-        // The support acknowledgement is not a mnemonic. It is recognised as
-        // typed, before cleanup strips punctuation (the comma in Polish, for
-        // one) or the word check rejects it.
-        if isSupportAcceptancePhrase {
-            return Evaluation(outcome: wipe(with: rawPhrase))
+        // Delete All goes further than a phrase-authorized wipe, so it is
+        // authorized by the support acknowledgement alone. That is recognised
+        // as typed, before cleanup strips punctuation (the comma in Polish,
+        // for one) or the word check rejects it.
+        if model.action == .supportWipe {
+            return Evaluation(outcome: model.isWipeAcceptancePhrase(rawPhrase)
+                ? .confirmWipe
+                : .supportAcknowledgementMismatch)
         }
 
         var phrase = rawPhrase
@@ -101,11 +129,11 @@ struct RecoverPhraseEvaluator {
         }
 
         let words = Self.words(of: phrase)
-        var incorrectWord: String?
+        var incorrectWord: (word: String, index: Int)?
         var incorrectWordCount = 0
-        for word in words where !model.wordIsValid(word) {
+        for (index, word) in words.enumerated() where !model.wordIsValid(word) {
             if incorrectWord == nil {
-                incorrectWord = word
+                incorrectWord = (word, index)
             }
             incorrectWordCount += 1
         }
@@ -116,10 +144,12 @@ struct RecoverPhraseEvaluator {
             outcome = wipe(with: phrase)
         }
         else if let incorrectWord, incorrectWordCount > 1 {
-            outcome = .incorrectWord(incorrectWord)
+            outcome = .incorrectWord(incorrectWord.word, index: incorrectWord.index)
         }
         else if let incorrectWord, incorrectWordCount == 1, action == .recover {
-            outcome = .offerWordRepair(incorrectWord: incorrectWord, phrase: phrase)
+            outcome = Self.repairableWordCounts.contains(words.count)
+                ? .offerWordRepair(incorrectWord: incorrectWord.word, index: incorrectWord.index, phrase: phrase)
+                : .incorrectWord(incorrectWord.word, index: incorrectWord.index)
         }
         else if action == .recover
             && (words.count < DW_PHRASE_MIN_LENGTH || words.count % DW_PHRASE_MULTIPLE != 0) {
@@ -142,9 +172,18 @@ struct RecoverPhraseEvaluator {
         return Evaluation(cleanedPhrase: cleanedPhrase, outcome: outcome)
     }
 
-    /// Whether the phrase entered so far is enough to try.
+    /// Whether the phrase entered so far is enough to try: ten words, the
+    /// support acknowledgement, or the plain "wipe" shortcut on Wipe Wallet,
+    /// whose own checks decide whether it may wipe.
     func canSubmit(_ phrase: String) -> Bool {
-        (phrase as NSString).wordsCount >= 10 || model.isWipeAcceptancePhrase(phrase)
+        (phrase as NSString).wordsCount >= 10
+            || model.isWipeAcceptancePhrase(phrase)
+            || isPlainWipeShortcut(phrase)
+    }
+
+    private func isPlainWipeShortcut(_ phrase: String) -> Bool {
+        guard model.action == .wipe else { return false }
+        return model.normalizePhrase(model.cleanupPhrase(phrase)) == DW_WIPE
     }
 
     private func wipe(with phrase: String) -> Outcome {
@@ -155,6 +194,11 @@ struct RecoverPhraseEvaluator {
         // included, is a mismatch. No wallet is ever erased here.
         if action == .resetPin {
             return model.canResetPinWithPhrase(phrase) ? .verifiedForPinReset : .phraseMismatch
+        }
+
+        // Delete All is decided in `evaluate`, by the acknowledgement alone.
+        if action == .supportWipe {
+            return .supportAcknowledgementMismatch
         }
 
         if action == .wipe && phrase == DW_WIPE {
@@ -173,18 +217,43 @@ struct RecoverPhraseEvaluator {
             return .wipeNotAllowed
         }
 
-        if (action == .wipe && phrase == DW_WIPE_STRONG) || model.isWipeAcceptancePhrase(phrase) {
+        if action == .wipe && phrase == DW_WIPE_STRONG {
             return .confirmWipe
         }
-        if model.canWipeWithPhrase(phrase) {
+        switch model.storedWalletsMatch(phrase) {
+        case .allWallets:
             return .confirmWipe
-        }
-        if model.phraseMatchesAnyStoredWallet(phrase) {
+        case .someWallets:
             // It matches a stored wallet, just not all of them: "doesn't
             // match" would be untrue and alarming.
             return .multipleWallets
+        case .noWallet:
+            return .phraseMismatch
+        case .unreadable:
+            return .storedWalletsUnreadable
         }
-        return .phraseMismatch
+    }
+
+    /// The range of the word at `index` in `text`, its words separated by
+    /// spaces and line breaks; nil when there are fewer words.
+    static func range(ofWordAt index: Int, in text: String) -> NSRange? {
+        let text = text as NSString
+        var wordIndex = 0
+        var location = 0
+        while location < text.length {
+            let rest = NSRange(location: location, length: text.length - location)
+            let start = text.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted, range: rest)
+            guard start.location != NSNotFound else { return nil }
+            let afterStart = NSRange(location: start.location, length: text.length - start.location)
+            let end = text.rangeOfCharacter(from: .whitespacesAndNewlines, range: afterStart)
+            let wordEnd = end.location == NSNotFound ? text.length : end.location
+            if wordIndex == index {
+                return NSRange(location: start.location, length: wordEnd - start.location)
+            }
+            wordIndex += 1
+            location = wordEnd
+        }
+        return nil
     }
 
     /// The words of a phrase, split with the allocator that wipes memory
@@ -231,8 +300,9 @@ final class RecoverWalletViewModel: ObservableObject {
     @Published var repair: PhraseRepairViewModel?
     /// Bumped to put the keyboard back on the phrase.
     @Published private(set) var focusRequests = 0
-    /// A word of the phrase to select, with a bump to apply it again.
-    @Published private(set) var selection: (word: String, request: Int)?
+    /// The position of a word of the phrase to select, with a bump to apply
+    /// it again.
+    @Published private(set) var selection: (wordIndex: Int, request: Int)?
 
     let action: DWRecoverAction
     let title: String
@@ -246,6 +316,8 @@ final class RecoverWalletViewModel: ObservableObject {
     private let evaluator: RecoverPhraseEvaluator
     private let wiper: RecoverWalletWiper
     private let makeRepair: @MainActor (_ phrase: String, _ incorrectWord: String?) -> PhraseRepairViewModel
+    /// The phrase the repair searched and where the wrong word sits in it.
+    private var repairTarget: (phrase: String, incorrectWordIndex: Int?)?
 
     init(model: RecoverPhraseChecking,
          wiper: RecoverWalletWiper = .live,
@@ -318,15 +390,15 @@ final class RecoverWalletViewModel: ObservableObject {
         case .confirmWipe:
             isWipeConfirmationPresented = true
 
-        case .incorrectWord(let word):
-            selection = (word, (selection?.request ?? 0) + 1)
+        case .incorrectWord(let word, let index):
+            selection = (index, (selection?.request ?? 0) + 1)
             showMessage(String(format: String(localized: "\"%@\" is not a recovery phrase word", comment: ""), word))
 
-        case .offerWordRepair(let word, let phrase):
+        case .offerWordRepair(let word, let index, let phrase):
             offerRepair(
                 message: String(format: String(localized: "\"%@\" is not a recovery phrase word. Would you like to try to recover the correct word that should be in its place?", comment: ""), word),
                 phrase: phrase,
-                incorrectWord: word
+                incorrectWord: (word, index)
             )
 
         case .offerMissingWordsRepair(let words):
@@ -355,6 +427,13 @@ final class RecoverWalletViewModel: ObservableObject {
         case .wipeShortcutUnavailableOnTestnet:
             showMessage(String(localized: "A zero testnet balance cannot prove this wallet is empty on mainnet. Enter the recovery phrase to continue.", comment: ""),
                         title: String(localized: "The \"wipe\" shortcut is not available on testnet", comment: ""))
+
+        case .storedWalletsUnreadable:
+            showMessage(String(localized: "The wallets stored on this device could not be read, so the recovery phrase could not be checked. Please try again.", comment: ""))
+
+        case .supportAcknowledgementMismatch:
+            showMessage(String(localized: "Enter the sentence exactly as support gave it to you.", comment: ""),
+                        title: String(localized: "The text doesn't match", comment: ""))
         }
     }
 
@@ -366,7 +445,7 @@ final class RecoverWalletViewModel: ObservableObject {
 
     // MARK: Phrase repair
 
-    private func offerRepair(message: String, phrase: String, incorrectWord: String?) {
+    private func offerRepair(message: String, phrase: String, incorrectWord: (word: String, index: Int)?) {
         alert = Alert(title: nil, message: message, actions: [
             .init(title: String(localized: "Cancel", comment: ""), role: .cancel) { [weak self] in self?.focus() },
             .init(title: String(localized: "Recover", comment: "")) { [weak self] in
@@ -375,24 +454,35 @@ final class RecoverWalletViewModel: ObservableObject {
         ])
     }
 
-    private func startRepair(phrase: String, incorrectWord: String?) {
-        let repair = makeRepair(phrase, incorrectWord)
+    private func startRepair(phrase: String, incorrectWord: (word: String, index: Int)?) {
+        let repair = makeRepair(phrase, incorrectWord?.word)
+        repairTarget = (phrase, incorrectWord?.index)
         repair.onFinish = { [weak self] words in
-            self?.apply(repairedWords: words, incorrectWord: incorrectWord)
+            self?.applyRepair(words)
             self?.repair = nil
         }
         self.repair = repair
         repair.start()
     }
 
-    /// Puts the found word in place of the wrong one, or after the phrase
-    /// when words were missing.
-    func apply(repairedWords words: [String], incorrectWord: String?) {
+    private func applyRepair(_ words: [String]) {
+        guard let target = repairTarget else { return }
+        repairTarget = nil
+        apply(repairedWords: words, to: target.phrase, incorrectWordIndex: target.incorrectWordIndex)
+    }
+
+    /// Puts the found word in place of the wrong one, at its position in the
+    /// phrase the repair searched, or after that phrase when words were
+    /// missing. No other word changes.
+    func apply(repairedWords words: [String], to searchedPhrase: String, incorrectWordIndex: Int?) {
         guard let word = words.first else { return }
-        if let incorrectWord {
-            phrase = phrase.replacingOccurrences(of: incorrectWord, with: word, options: .caseInsensitive)
+        if let incorrectWordIndex {
+            var searchedWords = searchedPhrase.components(separatedBy: " ")
+            guard searchedWords.indices.contains(incorrectWordIndex) else { return }
+            searchedWords[incorrectWordIndex] = word
+            phrase = searchedWords.joined(separator: " ")
         } else {
-            phrase += " " + word
+            phrase = searchedPhrase + " " + word
         }
     }
 
@@ -437,6 +527,9 @@ final class RecoverWalletViewModel: ObservableObject {
         }
     }
 
+    /// A failed wipe can stop before or after the recovery phrases are
+    /// deleted, so what is said about the wallet comes from reading what is
+    /// still stored, not from the failure.
     private func showWipeFailure(isSupportWipe: Bool) {
         if isSupportWipe {
             alert = Alert(
@@ -450,8 +543,18 @@ final class RecoverWalletViewModel: ObservableObject {
                 ]
             )
         } else {
-            showMessage(String(localized: "The wallet is still stored on this device. Please try again.", comment: ""),
-                        title: String(localized: "Couldn’t Delete Wallet", comment: ""))
+            let message: String
+            switch model.hasStoredWalletPhrase() {
+            case true?:
+                message = String(localized: "The wallet is still stored on this device. Please try again.", comment: "")
+            case false?:
+                // The phrase is gone, so a phrase check can no longer
+                // authorize anything: no retry is offered.
+                message = String(localized: "The wallet's recovery phrase was deleted from this device, but some of the wallet's data could not be cleared.", comment: "")
+            case nil:
+                message = String(localized: "It could not be determined whether the wallet is still stored on this device.", comment: "")
+            }
+            showMessage(message, title: String(localized: "Couldn’t Delete Wallet", comment: ""))
         }
     }
 }

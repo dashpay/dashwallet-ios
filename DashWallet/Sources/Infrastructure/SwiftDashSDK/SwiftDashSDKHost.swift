@@ -567,7 +567,7 @@ final class SwiftDashSDKHost {
     /// False for an empty normalized phrase or an empty wallet set —
     /// `allSatisfy` on `[]` is vacuously true, and a walletless install must
     /// never authorize a wipe. Throws when enumeration or any individual
-    /// mnemonic read fails. Consumers: `canWipeWithPhrase` and the
+    /// mnemonic read fails. Consumers: `storedWalletsMatch` and the
     /// Wallets-screen reset routing.
     nonisolated static func allStoredMnemonicsMatch(phrase: String) throws -> Bool {
         try allMnemonicsMatch(phrase: phrase, in: strictlyPersistedMnemonics())

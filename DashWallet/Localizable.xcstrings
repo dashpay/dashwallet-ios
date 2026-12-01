@@ -201402,6 +201402,9 @@
         }
       }
     },
+    "Enter the sentence exactly as support gave it to you." : {
+
+    },
     "Enter verification code" : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -271067,6 +271070,9 @@
           }
         }
       }
+    },
+    "It could not be determined whether the wallet is still stored on this device." : {
+
     },
     "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device" : {
       "comment" : "Coinbase",
@@ -549807,6 +549813,9 @@
         }
       }
     },
+    "The text doesn't match" : {
+
+    },
     "The transaction was deleted from this device. Reloading the wallet didn't finish, so the wallet is stopped and the rescan that double-checks the blockchain never ran.\n\nRestart the wallet — reopen the app, or tap Sync Now in Sync Info — and then run Rescan Filters in Core Sync Status. Restarting alone does not repeat the rescan." : {
       "comment" : "Remove never-accepted transaction: both recovery steps after a failed runtime reload",
       "localizations" : {
@@ -560063,6 +560072,12 @@
           }
         }
       }
+    },
+    "The wallet's recovery phrase was deleted from this device, but some of the wallet's data could not be cleared." : {
+
+    },
+    "The wallets stored on this device could not be read, so the recovery phrase could not be checked. Please try again." : {
+
     },
     "The wallets stored on this device could not be verified. Nothing was deleted. Please try again." : {
       "comment" : "Security — reset wallet",
