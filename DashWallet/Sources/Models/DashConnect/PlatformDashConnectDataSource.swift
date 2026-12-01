@@ -601,35 +601,34 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         // Fetch the app contract once off-main so both app-name resolution and
         // ownership validation reuse the same result without blocking MainActor.
         async let fetchedAppContractAndName: (contract: Result<[String: Any], Error>, appName: String?) = {
+            let fetchContract: () async -> Result<[String: Any], Error> = {
+                do {
+                    return .success(try await sdk.dataContractGetOffMain(id: appIdBase58))
+                } catch {
+                    Self.logger.error("🔗 DASHCONNECT :: app metadata resolution failed: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+                    return .failure(error)
+                }
+            }
             if let cachedAppOwner {
-                async let contractResult: Result<[String: Any], Error> = {
-                    do {
-                        return .success(try await sdk.dataContractGetOffMain(id: appIdBase58))
-                    } catch {
-                        Self.logger.error("🔗 DASHCONNECT :: app metadata resolution failed: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
-                        return .failure(error)
-                    }
-                }()
+                async let contractResult = fetchContract()
                 async let name = Self.resolveDPNSLabel(identityId: cachedAppOwner.toBase58String(), sdk: sdk)
                 return (await contractResult, await name)
             }
-            do {
-                let contract = try await sdk.dataContractGetOffMain(id: appIdBase58)
-                let ownerIdBase58: String?
-                if let ownerData = Self.contractOwnerId(contract) {
-                    Self.ownerMemory.rememberContractOwner(ownerData, for: appId, network: ownerScope)
-                    ownerIdBase58 = ownerData.toBase58String()
-                } else {
-                    ownerIdBase58 = contract["ownerId"] as? String ?? contract["$ownerId"] as? String
-                }
-                let name = ownerIdBase58 != nil
-                    ? await Self.resolveDPNSLabel(identityId: ownerIdBase58!, sdk: sdk)
-                    : nil
-                return (.success(contract), name)
-            } catch {
-                Self.logger.error("🔗 DASHCONNECT :: app metadata resolution failed: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
-                return (.failure(error), nil)
+            let contractResult = await fetchContract()
+            guard case .success(let contract) = contractResult else {
+                return (contractResult, nil)
             }
+            let ownerIdBase58: String?
+            if let ownerData = Self.contractOwnerId(contract) {
+                Self.ownerMemory.rememberContractOwner(ownerData, for: appId, network: ownerScope)
+                ownerIdBase58 = ownerData.toBase58String()
+            } else {
+                ownerIdBase58 = contract["ownerId"] as? String ?? contract["$ownerId"] as? String
+            }
+            let name = ownerIdBase58 != nil
+                ? await Self.resolveDPNSLabel(identityId: ownerIdBase58!, sdk: sdk)
+                : nil
+            return (.success(contract), name)
         }()
 
         var login: AppConnect.Login = loginRequest.appConnect == nil ? .refused(AppConnect.v1Refusal) : .unresolved
