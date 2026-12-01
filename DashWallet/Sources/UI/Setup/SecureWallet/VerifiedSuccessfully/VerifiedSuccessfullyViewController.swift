@@ -47,7 +47,7 @@ struct VerifiedSuccessfullyView: View {
                         .padding(.top, 14)
 
                     Button(String(localized: "Continue", comment: ""), action: onContinue)
-                        .buttonStyle(VerifiedContinueButtonStyle())
+                        .buttonStyle(SetupActionButtonStyle(size: .compact))
                         .padding(.top, 24)
                 }
                 .multilineTextAlignment(.center)
@@ -59,26 +59,6 @@ struct VerifiedSuccessfullyView: View {
         }
         .padding(.horizontal, 16)
         .background(Color("SecondaryBackgroundColor").ignoresSafeArea())
-    }
-}
-
-/// The compact Dash blue button the screen had: as wide as its title.
-private struct VerifiedContinueButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaledSystemFont(size: 15, weight: .medium, relativeTo: .subheadline)
-            .foregroundColor(configuration.isPressed ? Color.dash.blue : .white)
-            .padding(.horizontal, 12)
-            .frame(minWidth: 44, minHeight: 39)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(configuration.isPressed ? Color.clear : Color.dash.blue)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.dash.blue, lineWidth: configuration.isPressed ? 2 : 0)
-            )
-            .contentShape(Rectangle())
     }
 }
 

@@ -18,7 +18,8 @@
 import UIKit
 
 /// Hosts `VerifyRecoveryPhraseView`. Once the phrase is verified, it tells the
-/// delegate and goes on to "Verified Successfully".
+/// delegate and replaces itself and the phrase screen with "Verified
+/// Successfully".
 final class VerifyRecoveryPhraseViewController: SetupScreenViewController {
     weak var delegate: DWSecureWalletDelegate?
 
@@ -55,6 +56,14 @@ final class VerifyRecoveryPhraseViewController: SetupScreenViewController {
 
         let controller = VerifiedSuccessfullyViewController()
         controller.delegate = delegate
-        navigationController?.pushViewController(controller, animated: true)
+        guard let navigationController else { return }
+
+        // The result replaces both phrase screens rather than going on top of
+        // them: the phrase screen pops whatever is on top when the app leaves
+        // the foreground, which would otherwise take Continue away.
+        var controllers = navigationController.viewControllers
+        controllers.removeAll { $0 === self || $0 is RecoveryPhraseViewController }
+        controllers.append(controller)
+        navigationController.setViewControllers(controllers, animated: true)
     }
 }
