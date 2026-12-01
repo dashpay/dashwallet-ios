@@ -15,8 +15,43 @@
 //  limitations under the License.
 //
 
+import AVFoundation
 import Combine
 import SwiftUI
+
+// MARK: - QRScanCameraAccess
+
+/// Whether the scanner may use the camera, asking the user when they have
+/// not been asked yet.
+struct QRScanCameraAccess {
+    var status: () -> AVAuthorizationStatus
+    var request: (@escaping (Bool) -> Void) -> Void
+
+    static let system = QRScanCameraAccess(
+        status: { AVCaptureDevice.authorizationStatus(for: .video) },
+        request: { AVCaptureDevice.requestAccess(for: .video, completionHandler: $0) })
+
+    /// Calls `completion` on main with whether the camera may be used. When
+    /// the system asks the user, the app is told around that prompt
+    /// (`willRequestOSPermission` / `didRequestOSPermission`, always as a
+    /// pair) so the window doesn't treat it as leaving the app.
+    func resolve(_ completion: @escaping @MainActor (Bool) -> Void) {
+        switch status() {
+        case .authorized:
+            MainActor.assumeIsolated { completion(true) }
+        case .notDetermined:
+            NotificationCenter.default.post(name: .willRequestOSPermission, object: nil)
+            request { granted in
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .didRequestOSPermission, object: nil)
+                    MainActor.assumeIsolated { completion(granted) }
+                }
+            }
+        default:
+            MainActor.assumeIsolated { completion(false) }
+        }
+    }
+}
 
 // MARK: - QRScanViewModel
 
@@ -26,6 +61,7 @@ import SwiftUI
 /// Dash code among those in view, fetching a BIP70 request, handing the
 /// result to its delegate. This only turns the code it is holding into
 /// something SwiftUI can observe, and owns the camera view.
+@MainActor
 final class QRScanViewModel: ObservableObject {
     enum Status: Equatable {
         case none
@@ -41,34 +77,39 @@ final class QRScanViewModel: ObservableObject {
     let previewView = QRScanPreviewView()
     let isTorchAvailable = DWQRScanModel.isTorchAvailable
 
+    private let cameraAccess: QRScanCameraAccess
+    private var isStopped = false
     private var codeObserver: NSKeyValueObservation?
     private var typeObserver: NSKeyValueObservation?
 
-    init(model: DWQRScanModel) {
+    init(model: DWQRScanModel, cameraAccess: QRScanCameraAccess = .system) {
         self.model = model
-        model.frameDelegate = previewView
+        self.cameraAccess = cameraAccess
+        model.frameDelegate = previewView.frameDelegate
 
+        // KVO calls back on the thread that made the change. The model
+        // changes its code on main, but nothing enforces that, so hop.
         codeObserver = model.observe(\.qrCodeObject, options: [.initial, .new]) { [weak self] model, _ in
-            self?.observe(model.qrCodeObject)
+            Self.onMain { self?.observe(model.qrCodeObject) }
         }
     }
 
-    /// Starts the camera, unless access was refused — then says so.
+    /// Starts the camera once access is granted — asking the first time —
+    /// or, when it is refused, says so and offers Settings.
     func start() {
-        guard !model.isCameraDeniedOrRestricted else {
-            showsCameraDeniedAlert = true
-            return
-        }
-
-        NotificationCenter.default.post(name: .willRequestOSPermission, object: nil)
-        model.startPreviewCompletion { [weak self] in
-            NotificationCenter.default.post(name: .didRequestOSPermission, object: nil)
-            guard let self else { return }
-            self.previewView.connect(self.model.captureSession)
+        isStopped = false
+        cameraAccess.resolve { [weak self] granted in
+            guard let self, !self.isStopped else { return }
+            if granted {
+                self.startPreview()
+            } else {
+                self.showsCameraDeniedAlert = true
+            }
         }
     }
 
     func stop() {
+        isStopped = true
         previewView.disconnect()
         model.stopPreview()
     }
@@ -76,11 +117,23 @@ final class QRScanViewModel: ObservableObject {
     func cancel() { model.cancel() }
     func switchTorch() { model.switchTorch() }
 
+    private func startPreview() {
+        // The manager calls back on main.
+        model.startPreviewCompletion { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.previewView.connect(self.model.captureSession)
+            }
+        }
+    }
+
     /// A code's state changes after it is found — a BIP70 request goes from
     /// connecting to failed — so its `type` is watched as well.
     private func observe(_ code: QRCodeObject?) {
         typeObserver = code?.observe(\.type, options: [.new]) { [weak self] code, _ in
-            DispatchQueue.main.async { self?.update(with: code) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.update(with: code) }
+            }
         }
         update(with: code)
     }
@@ -100,6 +153,14 @@ final class QRScanViewModel: ObservableObject {
             status = .none
         }
     }
+
+    private nonisolated static func onMain(_ body: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(body)
+        } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated(body) }
+        }
+    }
 }
 
 // MARK: - QRScanScreen
@@ -109,8 +170,8 @@ final class QRScanViewModel: ObservableObject {
 struct QRScanScreen: View {
     @ObservedObject var viewModel: QRScanViewModel
 
-    /// The aiming frame's height, for hanging the status card below it.
-    private static let frameHeight = UIImage(named: "qr_frame")?.size.height ?? 0
+    /// Where the aiming frame's bottom edge is, in global coordinates.
+    @State private var frameBottom: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -119,24 +180,29 @@ struct QRScanScreen: View {
                 .accessibilityHidden(true)
 
             // The frame sits in the middle of the screen whether or not there
-            // is a status; the card hangs 16pt below it.
-            // An overlay, so the card takes no part in laying the frame out.
+            // is a status.
             Image("qr_frame")
                 .accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { frameBottom = $0 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay {
-                    if viewModel.status != .none {
-                        GeometryReader { geometry in
-                            QRScanStatusCard(status: viewModel.status)
-                                .padding(.horizontal, 16)
-                                .padding(.top, geometry.size.height / 2 + Self.frameHeight / 2 + 16)
-                        }
-                    }
-                }
                 .ignoresSafeArea()
 
-            VStack {
-                Spacer()
+            // The card hangs 16pt below the frame and stops 16pt above the
+            // controls; a message too long for that space scrolls.
+            VStack(spacing: 16) {
+                GeometryReader { geometry in
+                    if viewModel.status != .none {
+                        ViewThatFits(in: .vertical) {
+                            QRScanStatusCard(status: viewModel.status)
+                            ScrollView {
+                                QRScanStatusCard(status: viewModel.status)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, max(0, frameBottom + 16 - geometry.frame(in: .global).minY))
+                    }
+                }
                 toolbar
             }
         }
@@ -206,12 +272,12 @@ private struct QRScanStatusCard: View {
         VStack(spacing: 0) {
             icon
             Text(title)
-                .dashFont(.title3)
+                .scaledSystemFont(size: 20, weight: .bold, relativeTo: .title3)
                 .foregroundColor(Color.dash.primaryText)
                 .multilineTextAlignment(.center)
                 .padding(.top, 16)
             Text(message)
-                .dashFont(.body)
+                .scaledSystemFont(size: 17, relativeTo: .body)
                 .foregroundColor(Color.dash.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.top, 4)

@@ -29,22 +29,21 @@ import UIKit
 ///
 /// Two layers, as before. The preview layer shows the session live. The
 /// sample-buffer layer above it shows the same frames, fed by
-/// `DWCaptureSessionManager` through `DWCaptureSessionFrameDelegate`; while a
-/// code is being handled it stops taking frames, so the picture freezes on
-/// the code with its outline drawn on it — green while it is being read,
-/// red when it is not a Dash payment.
-final class QRScanPreviewView: UIView, DWCaptureSessionFrameDelegate {
+/// `DWCaptureSessionManager` through `QRScanFrameRenderer`; while a code is
+/// being handled it stops taking frames, so the picture freezes on the code
+/// with its outline drawn on it — green while it is being read, red when it
+/// is not a Dash payment.
+final class QRScanPreviewView: UIView {
     private let previewLayer = AVCaptureVideoPreviewLayer()
-    private let sampleBufferDisplayLayer = AVSampleBufferDisplayLayer()
+    private let frameRenderer = QRScanFrameRenderer()
     private var codeLayer: CAShapeLayer?
+    /// The code being shown, kept so its outline can be drawn once the
+    /// picture can place it.
+    private var shownCode: QRCodeObject?
 
-    /// Set from the capture queue's callback and the main thread both.
-    private let pauseLock = NSLock()
-    private var _pausesFrames = false
-    private var pausesFrames: Bool {
-        get { pauseLock.lock(); defer { pauseLock.unlock() }; return _pausesFrames }
-        set { pauseLock.lock(); _pausesFrames = newValue; pauseLock.unlock() }
-    }
+    /// Receives the camera's frames on the capture queue. The manager holds
+    /// its frame delegate weakly; this view keeps it alive.
+    var frameDelegate: DWCaptureSessionFrameDelegate { frameRenderer }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -54,9 +53,7 @@ final class QRScanPreviewView: UIView, DWCaptureSessionFrameDelegate {
         previewLayer.videoGravity = .resizeAspectFill
         layer.addSublayer(previewLayer)
 
-        sampleBufferDisplayLayer.videoGravity = .resizeAspectFill
-        sampleBufferDisplayLayer.opacity = 0.95
-        layer.addSublayer(sampleBufferDisplayLayer)
+        layer.addSublayer(frameRenderer.displayLayer)
     }
 
     @available(*, unavailable)
@@ -67,11 +64,15 @@ final class QRScanPreviewView: UIView, DWCaptureSessionFrameDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         previewLayer.frame = bounds
-        sampleBufferDisplayLayer.frame = bounds
+        frameRenderer.displayLayer.frame = bounds
+        drawOutlineIfNeeded()
     }
 
     func connect(_ session: AVCaptureSession) {
         previewLayer.session = session
+        // A code found before the session was attached could not be placed
+        // yet; the next layout pass draws its outline.
+        setNeedsLayout()
     }
 
     func disconnect() {
@@ -80,7 +81,8 @@ final class QRScanPreviewView: UIView, DWCaptureSessionFrameDelegate {
 
     /// Freezes the picture on a found code and outlines it, or clears both.
     func show(_ code: QRCodeObject?) {
-        pausesFrames = code != nil
+        frameRenderer.pausesFrames = code != nil
+        shownCode = code
 
         guard let code else {
             codeLayer?.removeFromSuperlayer()
@@ -88,18 +90,30 @@ final class QRScanPreviewView: UIView, DWCaptureSessionFrameDelegate {
             return
         }
 
-        if codeLayer == nil {
-            let shape = CAShapeLayer()
-            shape.path = outline(of: code)
-            shape.lineJoin = .round
-            shape.lineWidth = 4
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            sampleBufferDisplayLayer.addSublayer(shape)
-            CATransaction.commit()
-            codeLayer = shape
-        }
+        drawOutlineIfNeeded()
+        colorOutline(for: code)
+    }
 
+    /// Adds the shown code's outline, once the preview layer can map the
+    /// code's corners into the picture. Until then nothing is cached, so a
+    /// later call can still draw it.
+    private func drawOutlineIfNeeded() {
+        guard codeLayer == nil, let code = shownCode, let path = outline(of: code) else { return }
+
+        let shape = CAShapeLayer()
+        shape.path = path
+        shape.lineJoin = .round
+        shape.lineWidth = 4
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frameRenderer.displayLayer.addSublayer(shape)
+        CATransaction.commit()
+        codeLayer = shape
+        colorOutline(for: code)
+    }
+
+    /// Green while the code is being read, red when it can't be paid.
+    private func colorOutline(for code: QRCodeObject) {
         let color: UIColor
         switch code.type {
         case .paymentRequestFailed, .invalid:
@@ -111,28 +125,52 @@ final class QRScanPreviewView: UIView, DWCaptureSessionFrameDelegate {
         codeLayer?.fillColor = color.withAlphaComponent(0.3).cgColor
     }
 
-    private func outline(of code: QRCodeObject) -> CGPath {
-        let path = CGMutablePath()
+    private func outline(of code: QRCodeObject) -> CGPath? {
         guard let transformed = previewLayer.transformedMetadataObject(for: code.metadataObject)
             as? AVMetadataMachineReadableCodeObject,
             let first = transformed.corners.first else {
-            return path
+            return nil
         }
+        let path = CGMutablePath()
         path.move(to: first)
         transformed.corners.dropFirst().forEach { path.addLine(to: $0) }
         path.closeSubpath()
         return path
     }
+}
 
-    // MARK: DWCaptureSessionFrameDelegate
+// MARK: - QRScanFrameRenderer
+
+/// Feeds the camera's frames to the sample-buffer layer, on the capture
+/// queue that delivers them, unless the picture is frozen on a code.
+///
+/// Kept apart from `QRScanPreviewView` so the frames never enter the view,
+/// which belongs to the main actor; the view only sets `pausesFrames` and
+/// lays the layer out.
+final class QRScanFrameRenderer: NSObject, DWCaptureSessionFrameDelegate {
+    let displayLayer = AVSampleBufferDisplayLayer()
+
+    /// Set on main, read on the capture queue.
+    private let pauseLock = NSLock()
+    private var _pausesFrames = false
+    var pausesFrames: Bool {
+        get { pauseLock.lock(); defer { pauseLock.unlock() }; return _pausesFrames }
+        set { pauseLock.lock(); _pausesFrames = newValue; pauseLock.unlock() }
+    }
+
+    override init() {
+        super.init()
+        displayLayer.videoGravity = .resizeAspectFill
+        displayLayer.opacity = 0.95
+    }
 
     func didOutputSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
         guard !pausesFrames else { return }
 
-        if sampleBufferDisplayLayer.status == .failed {
-            sampleBufferDisplayLayer.flush()
+        if displayLayer.status == .failed {
+            displayLayer.flush()
         }
-        sampleBufferDisplayLayer.enqueue(sampleBuffer)
+        displayLayer.enqueue(sampleBuffer)
     }
 }
 
