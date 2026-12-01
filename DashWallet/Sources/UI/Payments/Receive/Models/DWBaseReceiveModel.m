@@ -82,16 +82,20 @@ static CGSize QRCodeSizeRequestAmount(void) {
     return self;
 }
 
+- (nullable NSString *)ownUsername {
+#if DASHPAY
+    return [DWGlobalOptions sharedInstance].dashpayUsername;
+#else
+    return nil;
+#endif
+}
+
 - (UIImage *)qrCodeImageWithRawQRImage:(UIImage *)rawQRImage hasAmount:(BOOL)hasAmount {
     UIImage *overlayImage = [UIImage imageNamed:@"dash_logo_qr"];
     NSParameterAssert(overlayImage);
 
     CGSize size = overlayImage.size;
-    NSString *username;
-
-#if DASHPAY
-    username = [DWGlobalOptions sharedInstance].dashpayUsername;
-#endif
+    NSString *username = [self ownUsername];
 
     const BOOL shouldDrawUser = username != nil;
 

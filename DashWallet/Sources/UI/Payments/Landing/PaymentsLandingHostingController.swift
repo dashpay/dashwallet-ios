@@ -804,20 +804,7 @@ extension PaymentsLandingHostingController: SpecifyAmountViewControllerDelegate 
             leaveReceiveStep()
             return
         }
-        let model: DWReceiveModelProtocol
-        let addressCaption: String?
-        let showsShieldedFallbackWarning: Bool
-        switch destination {
-        case .core:
-            model = DWReceiveModel(amount: amount)
-            addressCaption = nil
-            showsShieldedFallbackWarning = false
-        case let .option(option, address, isShieldedFallback):
-            let optionRequest = OptionAmountRequestModel(address: address, amount: amount, option: option)
-            model = optionRequest
-            addressCaption = optionRequest.addressCaption
-            showsShieldedFallbackWarning = isShieldedFallback
-        }
+        let (model, addressCaption, showsShieldedFallbackWarning) = amountRequest(to: destination, amount: amount)
         let requestController = RequestAmountHostingController.present(
             from: self,
             model: model,
@@ -827,6 +814,22 @@ extension PaymentsLandingHostingController: SpecifyAmountViewControllerDelegate 
         requestAmountController = requestController
         requestController.setWatchingForReceipt(viewModel.isWatchingForReceipt)
         observeReceiptWhileRequestingAmount(requestController)
+    }
+
+    /// The model behind the request sheet, its address caption when it is not
+    /// Core's, and whether the sheet warns about a fallback address. Quick Receive runs before unlock, so its Core request
+    /// carries no username.
+    func amountRequest(
+        to destination: AmountRequestDestination,
+        amount: UInt64
+    ) -> (model: DWReceiveModelProtocol, addressCaption: String?, showsShieldedFallbackWarning: Bool) {
+        switch destination {
+        case .core:
+            return (DWReceiveModel(amount: amount, showsUsername: !viewModel.isQuickReceive), nil, false)
+        case let .option(option, address, isShieldedFallback):
+            let request = OptionAmountRequestModel(address: address, amount: amount, option: option)
+            return (request, request.addressCaption, isShieldedFallback)
+        }
     }
 }
 

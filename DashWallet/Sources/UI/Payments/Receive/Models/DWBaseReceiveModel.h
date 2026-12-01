@@ -26,6 +26,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)initWithAmount:(uint64_t)amount NS_DESIGNATED_INITIALIZER;
 
+/// The username a request shows, copies and carries in its link and QR code.
+/// The request string is built from it; the copy action and the sheet's row
+/// read that request.
+- (nullable NSString *)ownUsername;
+
 - (UIImage *)qrCodeImageWithRawQRImage:(UIImage *)rawQRImage hasAmount:(BOOL)hasAmount;
 
 @end

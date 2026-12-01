@@ -717,4 +717,33 @@ final class ReceiveAmountRequestTests: XCTestCase {
         XCTAssertTrue(navigation.topViewController is SpecifyAmountViewController)
         window.isHidden = true
     }
+
+    // MARK: No username before unlock
+
+    /// Quick Receive runs before unlock: its Core request has no username to
+    /// show, copy, put in the link or draw on the QR. The unlocked one has.
+    func testCoreRequestCarriesTheUsernameOnlyAfterUnlock() throws {
+        let options = DWGlobalOptions.sharedInstance()
+        // The header declares it under `#ifdef DASHPAY`, so Swift here reaches it by key.
+        let key = "dashpayUsername"
+        let previous = options.value(forKey: key)
+        addTeardownBlock { options.setValue(previous, forKey: key) }
+        options.setValue("alice", forKey: key)
+
+        for isQuickReceive in [false, true] {
+            let landing = PaymentsLandingHostingController(
+                activeTab: .receive,
+                viewModel: .makeForPreview(activeTab: .receive, isQuickReceive: isQuickReceive))
+            let model = try XCTUnwrap(
+                landing.amountRequest(to: .core, amount: 100_000_000).model as? DWReceiveModel)
+            XCTAssertEqual(model.ownUsername(), isQuickReceive ? nil : "alice")
+
+            let raw = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).image { _ in }
+            let drawn = model.qrCodeImage(withRawQRImage: raw, hasAmount: true).pngData()
+            options.setValue(nil, forKey: key)
+            let withoutUsername = model.qrCodeImage(withRawQRImage: raw, hasAmount: true).pngData()
+            options.setValue("alice", forKey: key)
+            XCTAssertEqual(drawn == withoutUsername, isQuickReceive, "the QR's initial")
+        }
+    }
 }
