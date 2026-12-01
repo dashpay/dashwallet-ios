@@ -22,16 +22,18 @@ NS_ASSUME_NONNULL_BEGIN
 @class DWPaymentInput;
 @class DWPaymentProcessor;
 @class DWPaymentOutput;
+@class DWPaymentIntent;
 
 @protocol DWPaymentProcessorDelegate <NSObject>
 
 // User Actions
 
-// `amount` is the pre-fill for the amount screen in duffs (0 ⇒ empty). Replaces the old
-// `DSPaymentProtocolDetails` carrier — the only thing the UI read from it was the output-amount sum.
+// The payer still has to settle the amount: a scanned or linked request, or an address that
+// arrived without one. `intent.amount` is the requested amount in duffs (0 ⇒ none); the intent
+// also carries the request's label, message and callback scheme, which
+// `processPaymentIntent:amount:` uses when the payment is made.
 - (void)paymentProcessor:(DWPaymentProcessor *)processor
-    requestAmountWithDestination:(NSString *)sendingDestination
-                          amount:(uint64_t)amount;
+    requestAmountForPaymentIntent:(DWPaymentIntent *)intent;
 
 // Confirmation
 
@@ -70,6 +72,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)processPaymentInput:(DWPaymentInput *)paymentInput;
 
 - (void)provideAmount:(uint64_t)amount;
+
+/// Pay `intent` — a request handed out through `requestAmountForPaymentIntent:` — with the amount
+/// the payer settled on. Confirmation shows the intent's label and message, and a successful
+/// broadcast fires its callback scheme. `amount` must be non-zero.
+- (void)processPaymentIntent:(DWPaymentIntent *)intent amount:(uint64_t)amount;
 
 - (void)confirmPaymentOutput:(DWPaymentOutput *)paymentOutput;
 

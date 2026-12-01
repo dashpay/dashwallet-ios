@@ -108,6 +108,12 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)performPayToAddress:(NSString *)address amount:(uint64_t)amount {
+    DWPaymentIntent *intent = self.originatingPaymentIntent;
+    if (intent != nil && amount > 0 && [intent.address isEqualToString:address]) {
+        [self.paymentController performPaymentWithIntent:intent amount:amount];
+        return;
+    }
+
     DWPaymentInput *paymentInput = [[[DWPaymentInputBuilder alloc] init] payToAddress:address
                                                                                amount:amount];
     if (!paymentInput) {
@@ -195,7 +201,9 @@ NS_ASSUME_NONNULL_BEGIN
                                  // scans keep the legacy processor path unchanged.
                                  DWParsedPaymentURI *parsed = paymentInput.parsedURI;
                                  if (parsed.requiresSendScreenRouting && parsed.address != nil) {
-                                     [self routeScannedBech32Address:parsed];
+                                     [self routeAddressIntoSendScreen:parsed.address
+                                                               amount:parsed.amount
+                                                        paymentIntent:nil];
                                  }
                                  else {
                                      [self processPaymentInput:paymentInput];
@@ -205,18 +213,52 @@ NS_ASSUME_NONNULL_BEGIN
                              }];
 }
 
-/// Present the Send screen prefilled with a scanned bech32m destination —
-/// same presentation chrome as the payments landing (hidden-bar navigation
-/// controller, full screen; the screen draws its own X/title header).
+/// Present the Send screen prefilled with a destination that came from
+/// outside the flow — a scanned bech32m address, or any address that arrived
+/// without an amount (scan, paste, NFC, `dash:` link). Same presentation
+/// chrome as the payments landing (hidden-bar navigation controller, full
+/// screen; the screen draws its own X/title header).
 ///
-/// Opened on the From picker, with the address step behind it: the scan named
-/// the recipient, so that step has nothing left to ask, and a BIP21 amount
-/// does not become visible until the step after it. Same rule as the landing's
-/// own scan (`pushScannedSend`). An address that did not decode stays on the
-/// address step, which is the screen that says so.
-- (void)routeScannedBech32Address:(DWParsedPaymentURI *)parsed {
+/// Opened on the From picker, with the address step behind it: the input
+/// named the recipient, so that step has nothing left to ask, and a BIP21
+/// amount does not become visible until the step after it. Same rule as the
+/// landing's own scan (`pushScannedSend`). An address that did not decode
+/// stays on the address step, which is the screen that says so.
+///
+/// `paymentIntent` is the request the address came with, if any; see
+/// `originatingPaymentIntent`.
+///
+/// The flow shows the wallet's balances from its first step. A host that hides
+/// them until the PIN (the lock screen) asks for it before opening the flow,
+/// and opens nothing when it is not given.
+- (void)routeAddressIntoSendScreen:(NSString *)address
+                            amount:(uint64_t)amount
+                     paymentIntent:(nullable DWPaymentIntent *)paymentIntent {
+    if (!self.locksBalance) {
+        [self presentSendScreenForAddress:address amount:amount paymentIntent:paymentIntent];
+        return;
+    }
+
+    __weak typeof(self) weakSelf = self;
+    [[DWAuthenticationService shared] authenticateWithPrompt:nil
+                                usingBiometricAuthentication:NO
+                                              alertIfLockout:YES
+                                                  completion:^(BOOL authenticated, BOOL usedBiometrics, BOOL cancelled) {
+                                                      if (!authenticated) {
+                                                          return;
+                                                      }
+                                                      [weakSelf presentSendScreenForAddress:address
+                                                                                     amount:amount
+                                                                              paymentIntent:paymentIntent];
+                                                  }];
+}
+
+- (void)presentSendScreenForAddress:(NSString *)address
+                             amount:(uint64_t)amount
+                      paymentIntent:(nullable DWPaymentIntent *)paymentIntent {
     DWSendScreenViewController *controller = [[DWSendScreenViewController alloc] init];
-    [controller prefillWithAddress:parsed.address amountDuffs:parsed.amount];
+    controller.originatingPaymentIntent = paymentIntent;
+    [controller prefillWithAddress:address amountDuffs:amount];
     DWNavigationController *navigationController =
         [[DWNavigationController alloc] initWithRootViewController:controller];
     if (controller.hasResolvedDestination) {
@@ -238,6 +280,10 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)paymentControllerDidFailTransaction:(PaymentController *)controller {
+}
+
+- (void)paymentController:(PaymentController *)controller needsAmountFor:(DWPaymentIntent *)intent {
+    [self routeAddressIntoSendScreen:intent.address ?: @"" amount:intent.amount paymentIntent:intent];
 }
 
 - (void)paymentControllerDidFinishTransaction:(PaymentController *_Nonnull)controller txidWire:(NSData *_Nonnull)txidWire {
