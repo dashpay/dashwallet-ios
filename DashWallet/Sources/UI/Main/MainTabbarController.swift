@@ -560,18 +560,33 @@ extension MainTabbarController {
 
         guard let menuNav = menuNavigationController?.navigationController else { return }
 
-        if let moreTabIndex {
-            selectedIndex = moreTabIndex
-        }
-
         if let connections = menuNav.topViewController as? DashConnectHostingController {
+            UIView.performWithoutAnimation {
+                if let moreTabIndex {
+                    selectedIndex = moreTabIndex
+                }
+                view.layoutIfNeeded()
+            }
             connections.handle(uri: uri, scanned: scanned)
             return
         }
 
         let controller = DashConnectHostingController(
             navigationController: menuNav, uri: uri, scanned: scanned, dashPayModel: homeModel?.dashPayModel)
-        menuNav.pushViewController(controller, animated: true)
+        if scanned {
+            if let moreTabIndex {
+                selectedIndex = moreTabIndex
+            }
+            menuNav.pushViewController(controller, animated: true)
+        } else {
+            UIView.performWithoutAnimation {
+                menuNav.pushViewController(controller, animated: false)
+                if let moreTabIndex {
+                    selectedIndex = moreTabIndex
+                }
+                view.layoutIfNeeded()
+            }
+        }
     }
 
     @objc

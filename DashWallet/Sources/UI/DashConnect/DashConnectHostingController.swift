@@ -25,13 +25,6 @@ import UIKit
 /// is routed into it instead of pushing a second copy.
 final class DashConnectHostingController: UIHostingController<ConnectionsScreen> {
     private let viewModel: ConnectionsViewModel
-    /// Held until `viewDidAppear`: the approval sheet is presented from the
-    /// screen, which cannot present while it is still being pushed.
-    private var pendingURI: String?
-    /// Whether `pendingURI` was read off a QR code rather than opened as a
-    /// link. A scanned code goes in as a scan, the way the screen's own
-    /// scanner hands one over.
-    private var pendingURIWasScanned = false
 
     /// `dashPayModel` tells whether the wallet has a username and starts
     /// creating one; without it the page does not ask.
@@ -43,15 +36,20 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     ) {
         let viewModel = ConnectionsViewModel(
             usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() })
+        // Gate modal presentation until `viewDidAppear` so UIKit never tries
+        // to present a sheet mid-push, while starting URI resolution at once.
+        viewModel.isPresentationReady = false
         self.viewModel = viewModel
-        pendingURI = uri
-        pendingURIWasScanned = scanned
 
         super.init(rootView: ConnectionsScreen(
             vc: navigationController,
             viewModel: viewModel,
             onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
             onTopUpIdentity: Self.topUp(over: navigationController)))
+
+        if let uri {
+            handle(uri: uri, scanned: scanned)
+        }
     }
 
     /// Whether the active identity owns a username. `registrationCompleted`
@@ -108,24 +106,14 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        consumePendingURI()
+        viewModel.isPresentationReady = true
     }
 
-    /// Handles a request that arrived for a screen that is already on the
-    /// stack: a link, or with `scanned` a code another screen's scanner read.
+    /// Handles a request immediately: a link, or with `scanned` a code another
+    /// screen's scanner read. Network resolution begins at once even while the
+    /// screen is still pushing; sheet presentation waits for `viewDidAppear`.
     func handle(uri: String, scanned: Bool = false) {
-        pendingURI = uri
-        pendingURIWasScanned = scanned
-
-        if isViewLoaded, view.window != nil {
-            consumePendingURI()
-        }
-    }
-
-    private func consumePendingURI() {
-        guard let uri = pendingURI else { return }
-        pendingURI = nil
-        if pendingURIWasScanned {
+        if scanned {
             viewModel.onQRScanned(uri)
         } else {
             viewModel.onURIReceived(uri)
