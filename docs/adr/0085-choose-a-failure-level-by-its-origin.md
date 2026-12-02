@@ -1,6 +1,6 @@
 # 0085 — Choose a failure line's level by its origin
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Deciders:** romchornyi (author)
 - **Supersedes in part:** [0084](0084-write-transient-failures-as-async-warnings.md): its last negative consequence, "checked by review against a hand-kept list, not by a tool". The decision of 0084 (warning = async, error = sync; one warning per results page) stands.

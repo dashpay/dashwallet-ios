@@ -1,6 +1,6 @@
 # 0084 — Write transient failures as async warnings
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-27
 - **Deciders:** romchornyi (author)
 

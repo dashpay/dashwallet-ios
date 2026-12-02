@@ -1,6 +1,6 @@
 # 0082 — Write error detail only as codes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-27
 - **Deciders:** romchornyi (author)
 

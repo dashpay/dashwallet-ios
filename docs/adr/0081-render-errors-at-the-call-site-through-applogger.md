@@ -1,6 +1,6 @@
 # 0081 — Render errors at the call site through AppLogger
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-27
 - **Deciders:** romchornyi (author)
 

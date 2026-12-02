@@ -1,6 +1,6 @@
 # 0083 — Enforce with SwiftLint regex rules and a pre-merge rescan
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-27
 - **Deciders:** romchornyi (author)
 
