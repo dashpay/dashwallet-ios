@@ -160,29 +160,61 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         XCTAssertEqual(policy.maxProbeCredits(balanceCredits: 800_000_000_000), 800_000_000_000)
         // A balance the app has not read yet still gets asked about.
         XCTAssertEqual(policy.maxProbeCredits(balanceCredits: 0), 1)
-        XCTAssertEqual(policy.maximumDuffs(probe: accepted(800_000_000_000)), 799_998_760)
         XCTAssertEqual(
-            policy.maximumDuffs(probe: refused(800_000_000_000, min: 190_000, max: 500_000_000_999)),
+            policy.latestMaximumDuffs(probe: .answered(accepted(800_000_000_000)), amountState: .idle),
+            799_998_760)
+        XCTAssertEqual(
+            policy.latestMaximumDuffs(
+                probe: .answered(refused(800_000_000_000, min: 190_000, max: 500_000_000_999)),
+                amountState: .idle),
             500_000_000)
         // No maximum reported (nothing can be withdrawn, or the balances
         // could not be read) and no answer yet: both unknown, never zero.
-        XCTAssertNil(policy.maximumDuffs(probe: refused(800_000_000_000)))
-        XCTAssertNil(policy.maximumDuffs(probe: nil))
+        XCTAssertNil(policy.latestMaximumDuffs(probe: .answered(refused(800_000_000_000)), amountState: .idle))
+        XCTAssertNil(policy.latestMaximumDuffs(probe: .asking, amountState: .idle))
+        XCTAssertNil(policy.latestMaximumDuffs(probe: .failed, amountState: .idle))
+        XCTAssertNil(
+            policy.latestMaximumDuffs(probe: .answered(refused(1, min: 190_000, max: 999)), amountState: .idle))
     }
 
-    /// Max with nothing to fill says why instead of silently filling zero.
+    /// The probe timed out when the screen opened; the check of a typed
+    /// amount then named the range. Max fills that maximum and does not
+    /// reset the field. An answer for the amount on screen also beats an
+    /// older probe.
+    func testMaxUsesTheRangeFromTheCheckOfTheAmountOnScreen() {
+        let policy = PlatformWithdrawalAmountPolicy.self
+        let typed: UInt64 = 900_000_000_000
+        let range = PlatformWithdrawalAmountCheckState.resolved(
+            refused(typed, min: 190_000, max: 500_000_000_000))
+        XCTAssertEqual(
+            policy.latestMaximumDuffs(probe: .answered(refused(typed, reason: "timed out")), amountState: range),
+            500_000_000)
+        XCTAssertEqual(policy.latestMaximumDuffs(probe: .failed, amountState: range), 500_000_000)
+        XCTAssertEqual(
+            policy.latestMaximumDuffs(probe: .answered(accepted(typed)), amountState: range), 500_000_000)
+        // An amount check without a range leaves the probe's maximum standing.
+        XCTAssertEqual(
+            policy.latestMaximumDuffs(
+                probe: .answered(accepted(typed)),
+                amountState: .resolved(refused(typed, reason: "timed out"))),
+            799_998_760)
+    }
+
+    /// Max with nothing to fill says why: still asking, the call failed, or
+    /// the SDK's own reason.
     func testMaxWithoutAnAmountSaysWhy() {
         let policy = PlatformWithdrawalAmountPolicy.self
+        func notice(_ probe: PlatformWithdrawalMaxProbe) -> String {
+            policy.maxUnavailableNotice(probe: probe, noReasonMessage: "fallback", unavailableMessage: "failed")
+        }
         XCTAssertEqual(
-            policy.maxUnavailableNotice(
-                probe: refused(1, reason: "Cannot reserve the withdrawal fee"), noReasonMessage: "fallback"),
+            notice(.answered(refused(1, reason: "Cannot reserve the withdrawal fee"))),
             "Cannot reserve the withdrawal fee")
-        XCTAssertEqual(
-            policy.maxUnavailableNotice(probe: refused(1, reason: nil), noReasonMessage: "fallback"),
-            "fallback")
-        let pending = policy.maxUnavailableNotice(probe: nil, noReasonMessage: "fallback")
-        XCTAssertFalse(pending.isEmpty)
-        XCTAssertNotEqual(pending, "fallback")
+        XCTAssertEqual(notice(.answered(refused(1, reason: nil))), "fallback")
+        XCTAssertEqual(notice(.failed), "failed")
+        XCTAssertEqual(notice(.asking), notice(.idle))
+        XCTAssertFalse(notice(.asking).isEmpty)
+        XCTAssertFalse(["fallback", "failed"].contains(notice(.asking)))
     }
 
     /// The transition fee is paid on top of the amount, from the same balance.

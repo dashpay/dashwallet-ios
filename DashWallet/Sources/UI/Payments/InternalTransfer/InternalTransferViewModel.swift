@@ -617,9 +617,9 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// The SDK's answer about withdrawing the whole Platform balance
     /// (Platform → Core), asked for the maximum it carries: Max fills from
-    /// it. `nil` while unknown (loading/failed). Whether the amount on screen
-    /// can be withdrawn is `withdrawalAmountState`'s call, not this one's.
-    @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalAmountCheck?
+    /// it. Whether the amount on screen can be withdrawn is
+    /// `withdrawalAmountState`'s call, not this one's.
+    @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalMaxProbe = .idle
     private var withdrawalPreflightTask: Task<Void, Never>?
     /// The balance the probe was asked about; a changed balance asks again.
     private var withdrawalMaxProbeBalance: UInt64?
@@ -1025,7 +1025,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard !isIdentitySource else {
             withdrawalPreflightTask?.cancel()
             withdrawalPreflightTask = nil
-            withdrawalMaxProbe = nil
+            withdrawalMaxProbe = .idle
             cancelPlatformShieldPreflight()
             return
         }
@@ -1035,7 +1035,7 @@ final class InternalTransferViewModel: ObservableObject {
         } else {
             withdrawalPreflightTask?.cancel()
             withdrawalPreflightTask = nil
-            withdrawalMaxProbe = nil
+            withdrawalMaxProbe = .idle
         }
 
         if !isIdentityDestination, route == .platformToShielded {
@@ -1119,10 +1119,12 @@ final class InternalTransferViewModel: ObservableObject {
             PlatformPaymentIdentityFundingPolicy.maxFundableDuffs(candidates: candidates)
     }
 
-    /// The most one Platform → Core withdrawal can carry, in duffs, as the
-    /// SDK's amount planner reported it. `nil` until it reported a maximum.
+    /// The most one Platform → Core withdrawal can carry, in duffs: the
+    /// latest maximum the SDK's amount planner reported. `nil` until it
+    /// reported one.
     var platformWithdrawableDuffs: UInt64? {
-        PlatformWithdrawalAmountPolicy.maximumDuffs(probe: withdrawalMaxProbe)
+        PlatformWithdrawalAmountPolicy.latestMaximumDuffs(
+            probe: withdrawalMaxProbe, amountState: withdrawalAmountState)
     }
 
     /// The transition fee the SDK reported for the amount on screen. `nil`
@@ -1143,7 +1145,7 @@ final class InternalTransferViewModel: ObservableObject {
         // Max was asked about another balance: ask again.
         if routeActive, withdrawalPreflightTask == nil,
            let asked = withdrawalMaxProbeBalance, asked != platformCredits {
-            withdrawalMaxProbe = nil
+            withdrawalMaxProbe = .idle
             startWithdrawalPreflightIfNeeded()
         }
         let credits = creditsPreview
@@ -1277,7 +1279,7 @@ final class InternalTransferViewModel: ObservableObject {
                 self.withdrawalAmountChecker.reset()
                 self.withdrawalPreflightTask?.cancel()
                 self.withdrawalPreflightTask = nil
-                self.withdrawalMaxProbe = nil
+                self.withdrawalMaxProbe = .idle
                 self.startWithdrawalPreflightIfNeeded()
                 self.syncWithdrawalAmountCheck()
             }
@@ -2305,23 +2307,28 @@ final class InternalTransferViewModel: ObservableObject {
                 sourceDuffs = 0
             }
         case .platformToCore:
-            // Max = the most one withdrawal can carry, as the SDK's amount
-            // planner reported it. That is a network round trip, so say so
-            // rather than silently filling 0 — and re-arm it, since a failed
-            // attempt would otherwise only retry on a route change.
+            // Max = the latest maximum the SDK's amount planner reported.
+            // Read before the retry below, which clears the answer it is
+            // read from.
+            let knownMaximum = platformWithdrawableDuffs
             if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
                 withdrawalAmountChecker.retry()
             }
-            sourceDuffs = platformWithdrawableDuffs ?? 0
-            if sourceDuffs == 0 {
-                // No maximum yet, or the SDK reported none: say which, and
-                // ask again so the next tap has a fresh answer.
+            guard let knownMaximum else {
+                // No maximum yet, or the SDK reported none: say which, ask
+                // again so the next tap has a fresh answer, and leave what
+                // the user typed alone.
                 routeMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
                     probe: withdrawalMaxProbe,
-                    noReasonMessage: Self.feeReserveExceedsBalanceMessage(route.source))
-                withdrawalMaxProbe = nil
-                startWithdrawalPreflightIfNeeded()
+                    noReasonMessage: Self.feeReserveExceedsBalanceMessage(route.source),
+                    unavailableMessage: Self.platformWithdrawalPreflightUnavailableMessage)
+                if withdrawalPreflightTask == nil {
+                    withdrawalMaxProbe = .idle
+                    startWithdrawalPreflightIfNeeded()
+                }
+                return
             }
+            sourceDuffs = knownMaximum
         }
 
         isApplyingMax = true
@@ -2456,13 +2463,14 @@ final class InternalTransferViewModel: ObservableObject {
         let balance = platformCredits
         withdrawalMaxProbeBalance = balance
         let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
+        withdrawalMaxProbe = .asking
         withdrawalPreflightTask = Task { [weak self] in
             let result = try? await PlatformAddressSyncCoordinator.shared
                 .preflightWithdrawal(amountCredits: amount)
             guard let self, !Task.isCancelled else { return }
             self.withdrawalMaxProbe = result.map {
-                PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0)
-            }
+                .answered(PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0))
+            } ?? .failed
             self.withdrawalPreflightTask = nil
         }
     }

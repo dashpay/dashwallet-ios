@@ -63,6 +63,16 @@ enum PlatformWithdrawalAmountCheckState: Equatable {
     case failed(amountCredits: UInt64)
 }
 
+/// The question Max fills from: the most one withdrawal can carry. Asked by
+/// naming the whole balance to the SDK's amount planner.
+enum PlatformWithdrawalMaxProbe: Equatable {
+    case idle
+    case asking
+    /// The call threw instead of answering.
+    case failed
+    case answered(PlatformWithdrawalAmountCheck)
+}
+
 /// Reads the amount check for the Platform → Core amount screens (internal
 /// transfer and external Send). Every answer is tied to the amount it was
 /// asked about, so a check of an earlier amount never opens Continue.
@@ -150,26 +160,39 @@ enum PlatformWithdrawalAmountPolicy {
         max(balanceCredits, 1)
     }
 
-    /// Max for the amount field, from the SDK's answer to that question.
-    /// `nil` while unknown and when the SDK reported no maximum.
-    static func maximumDuffs(probe: PlatformWithdrawalAmountCheck?) -> UInt64? {
-        probe?.maxWithdrawableCredits.map(maximumDuffs)
+    /// Max for the amount field: the latest maximum the SDK reported. The
+    /// check of the amount on screen is asked after the probe wherever it has
+    /// an answer, so its range comes first; the probe covers an empty field.
+    /// `nil` when neither carries a maximum of at least one duff.
+    static func latestMaximumDuffs(
+        probe: PlatformWithdrawalMaxProbe,
+        amountState: PlatformWithdrawalAmountCheckState
+    ) -> UInt64? {
+        var candidates: [UInt64?] = []
+        if case .resolved(let check) = amountState { candidates.append(check.maxWithdrawableCredits) }
+        if case .answered(let check) = probe { candidates.append(check.maxWithdrawableCredits) }
+        return candidates.lazy.compactMap { $0 }.map(maximumDuffs).first { $0 > 0 }
     }
 
-    /// The line Max shows when it has no amount to fill. With an answer that
-    /// carries no maximum (nothing can be withdrawn, or the SDK could not
-    /// read the balances) it is the SDK's reason; with no answer yet it says
-    /// the question is still out.
+    /// The line Max shows when it has no amount to fill: the question is
+    /// still out, the call failed, or the SDK answered without a maximum
+    /// (nothing can be withdrawn, or it could not read the balances) and its
+    /// reason says which.
     static func maxUnavailableNotice(
-        probe: PlatformWithdrawalAmountCheck?,
-        noReasonMessage: String
+        probe: PlatformWithdrawalMaxProbe,
+        noReasonMessage: String,
+        unavailableMessage: String
     ) -> String {
-        guard let probe else {
+        switch probe {
+        case .idle, .asking:
             return String(
                 localized: "Still calculating the withdrawable amount. Tap Max again in a moment.",
                 comment: "Platform withdrawal preflight not resolved")
+        case .failed:
+            return unavailableMessage
+        case .answered(let check):
+            return check.reason ?? noReasonMessage
         }
-        return probe.reason ?? noReasonMessage
     }
 
     /// What leaves the Platform balance: the amount and, on top of it, the

@@ -402,8 +402,8 @@ final class SendViewModel: ObservableObject {
 
     /// The SDK's answer about withdrawing the whole Platform balance
     /// (Platform → Core), asked for the maximum it carries — same semantics
-    /// as the internal transfer's: Max fills from it, `nil` while unknown.
-    @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalAmountCheck?
+    /// as the internal transfer's: Max fills from it.
+    @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalMaxProbe = .idle
     private var preflightTask: Task<Void, Never>?
     /// The balance the probe was asked about; a changed balance asks again.
     private var withdrawalMaxProbeBalance: UInt64?
@@ -501,7 +501,7 @@ final class SendViewModel: ObservableObject {
                 self.withdrawalAmountChecker.reset()
                 self.preflightTask?.cancel()
                 self.preflightTask = nil
-                self.withdrawalMaxProbe = nil
+                self.withdrawalMaxProbe = .idle
                 self.refreshWithdrawalPreflight()
                 self.syncWithdrawalAmountCheck()
             }
@@ -1152,13 +1152,14 @@ final class SendViewModel: ObservableObject {
         let balance = platformCredits
         withdrawalMaxProbeBalance = balance
         let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
+        withdrawalMaxProbe = .asking
         preflightTask = Task { [weak self] in
             let result = try? await PlatformAddressSyncCoordinator.shared
                 .preflightWithdrawal(amountCredits: amount)
             guard let self, !Task.isCancelled else { return }
             self.withdrawalMaxProbe = result.map {
-                PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0)
-            }
+                .answered(PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0))
+            } ?? .failed
             self.preflightTask = nil
         }
     }
@@ -1474,10 +1475,12 @@ final class SendViewModel: ObservableObject {
             feeReserveCredits: fee)
     }
 
-    /// The most one Platform → Core withdrawal can carry, in duffs, as the
-    /// SDK's amount planner reported it; `nil` until it reported a maximum.
+    /// The most one Platform → Core withdrawal can carry, in duffs: the
+    /// latest maximum the SDK's amount planner reported; `nil` until it
+    /// reported one.
     var platformWithdrawableDuffs: UInt64? {
-        PlatformWithdrawalAmountPolicy.maximumDuffs(probe: withdrawalMaxProbe)
+        PlatformWithdrawalAmountPolicy.latestMaximumDuffs(
+            probe: withdrawalMaxProbe, amountState: withdrawalAmountState)
     }
 
     /// Tells the amount checker what is on screen. Runs after every published
@@ -1490,7 +1493,7 @@ final class SendViewModel: ObservableObject {
         // Max was asked about another balance: ask again.
         if route == .platformToCore, preflightTask == nil,
            let asked = withdrawalMaxProbeBalance, asked != platformCredits {
-            withdrawalMaxProbe = nil
+            withdrawalMaxProbe = .idle
             refreshWithdrawalPreflight()
         }
         let credits = creditsPreview
@@ -1853,20 +1856,28 @@ final class SendViewModel: ObservableObject {
                     InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
         case .platformToCore:
+            // The latest maximum the SDK's amount planner reported. Read
+            // before the retry below, which clears the answer it is read
+            // from.
+            let knownMaximum = platformWithdrawableDuffs
             if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
                 withdrawalAmountChecker.retry()
             }
-            sourceDuffs = platformWithdrawableDuffs ?? 0
-            if sourceDuffs == 0 {
-                // No maximum yet, or the SDK reported none: say which, and
-                // ask again so the next tap has a fresh answer instead of
-                // staying at 0 until the route changes.
+            guard let knownMaximum else {
+                // No maximum yet, or the SDK reported none: say which, ask
+                // again so the next tap has a fresh answer, and leave what
+                // the user typed alone.
                 shieldedMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
                     probe: withdrawalMaxProbe,
-                    noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(source))
-                withdrawalMaxProbe = nil
-                refreshWithdrawalPreflight()
+                    noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(source),
+                    unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+                if preflightTask == nil {
+                    withdrawalMaxProbe = .idle
+                    refreshWithdrawalPreflight()
+                }
+                return
             }
+            sourceDuffs = knownMaximum
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // All three spend the pool, so all three plan Max against the real
             // note set. A flat reserve here would price a full-size bundle and
