@@ -595889,6 +595889,7 @@
     },
     "This withdraws your entire Platform balance in one transfer. The Dash arrives at the recipient's address once the network processes the withdrawal." : {
       "comment" : "Send confirm sheet",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -596151,6 +596152,7 @@
       }
     },
     "This withdraws your entire Platform balance in one transfer. The Dash arrives in your Transparent balance once the network processes the withdrawal." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -677087,6 +677089,7 @@
     },
     "Withdraws the entire balance" : {
       "comment" : "Full-balance Platform → Transparent withdrawal",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

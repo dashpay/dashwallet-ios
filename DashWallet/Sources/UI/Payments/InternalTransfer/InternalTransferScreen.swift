@@ -21,7 +21,6 @@ private struct InternalTransferConfirmation: Identifiable {
     let networkFeeCredits: UInt64?
     let totalDuffs: Int64?
     let coreToPlatformLockDuffs: UInt64?
-    let isFullPlatformWithdrawal: Bool
     let isFullShieldedSweep: Bool
     let platformShieldAmountWasMax: Bool
     let coreShieldedDrain: CoreShieldedDrainConfirmation?
@@ -190,7 +189,6 @@ struct InternalTransferScreen: View {
                 networkFeeCredits: submission.networkFeeCredits,
                 totalDuffs: submission.totalDuffs,
                 coreToPlatformLockDuffs: submission.coreToPlatformLockDuffs,
-                isFullPlatformWithdrawal: submission.isFullPlatformWithdrawal,
                 isFullShieldedSweep: submission.isFullShieldedSweep,
                 platformShieldAmountWasMax: submission.platformShieldAmountWasMax,
                 coreShieldedDrain: submission.coreShieldedDrain,
@@ -280,7 +278,6 @@ struct InternalTransferScreen: View {
             networkFeeCredits: viewModel.confirmNetworkFeeCredits,
             totalDuffs: viewModel.confirmTotalDuffs,
             coreToPlatformLockDuffs: viewModel.coreToPlatformLockValueDuffs,
-            isFullPlatformWithdrawal: viewModel.isFullPlatformWithdrawal,
             isFullShieldedSweep: viewModel.isFullShieldedSweep,
             platformShieldAmountWasMax: viewModel.platformShieldAmountWasMax,
             coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,

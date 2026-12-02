@@ -48,7 +48,6 @@ struct InternalTransferConfirmSheet: View {
         networkFeeCredits: UInt64? = nil,
         totalDuffs: Int64? = nil,
         coreToPlatformLockDuffs: UInt64? = nil,
-        isFullPlatformWithdrawal: Bool = false,
         isFullShieldedSweep: Bool = false,
         platformShieldAmountWasMax: Bool = false,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -69,7 +68,6 @@ struct InternalTransferConfirmSheet: View {
             networkFeeCredits: networkFeeCredits,
             totalDuffs: totalDuffs,
             coreToPlatformLockDuffs: coreToPlatformLockDuffs,
-            isFullPlatformWithdrawal: isFullPlatformWithdrawal,
             isFullShieldedSweep: isFullShieldedSweep,
             platformShieldAmountWasMax: platformShieldAmountWasMax,
             coreShieldedDrain: coreShieldedDrain))
@@ -189,7 +187,6 @@ private func confirmSheetSample(
     route: InternalTransferRoute?,
     dash: Decimal = 0.5,
     feeDuffs: Int64 = 56_000,
-    isFullPlatformWithdrawal: Bool = false,
     isFullShieldedSweep: Bool = false,
     identityTopUp: IdentityTopUpTransfer? = nil,
     identityWithdrawal: IdentityWithdrawalTransfer? = nil
@@ -209,7 +206,6 @@ private func confirmSheetSample(
         totalDuffs: isRoute ? (chargesFeeOnTop ? duffs + feeDuffs : duffs) : nil,
         coreToPlatformLockDuffs: route == .coreToPlatform
             ? UInt64(duffs + feeDuffs) : nil,
-        isFullPlatformWithdrawal: isFullPlatformWithdrawal,
         isFullShieldedSweep: isFullShieldedSweep,
         platformShieldAmountWasMax: false,
         identityTopUp: identityTopUp,
@@ -243,14 +239,6 @@ private func identityConfirmSheetSample(source: ChainNetwork) -> some View {
 @available(iOS 17, *)
 #Preview("Shielded → Core · sweep") {
     confirmSheetSample(route: .shieldedToCore, isFullShieldedSweep: true)
-}
-
-/// Full-balance withdrawal: the tip says the whole Platform balance leaves.
-@available(iOS 17, *)
-#Preview("Platform → Core · full") {
-    confirmSheetSample(
-        route: .platformToCore,
-        isFullPlatformWithdrawal: true)
 }
 
 /// Identity destination from the Transparent balance — the linkability

@@ -79,7 +79,6 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         networkFeeCredits: UInt64?,
         totalDuffs: Int64?,
         coreToPlatformLockDuffs: UInt64?,
-        isFullPlatformWithdrawal: Bool,
         isFullShieldedSweep: Bool,
         platformShieldAmountWasMax: Bool,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -104,7 +103,6 @@ final class InternalTransferConfirmViewModel: ObservableObject {
                 amountDuffsUnsigned: amountDuffsUnsigned,
                 creditsAmount: creditsAmount,
                 coreToPlatformLockDuffs: coreToPlatformLockDuffs,
-                isFullPlatformWithdrawal: isFullPlatformWithdrawal,
                 isFullShieldedSweep: isFullShieldedSweep,
                 platformShieldAmountWasMax: platformShieldAmountWasMax,
                 coreShieldedDrain: coreShieldedDrain))
@@ -164,7 +162,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         guard let request else { return nil }
         switch request.kind {
         case .route(let route):
-            return .route(route, isFullWithdrawal: request.isFullPlatformWithdrawal)
+            return .route(route)
         case .identityTopUp(let topUp):
             return .identityTopUp(from: topUp.source)
         case .identityWithdrawal(let withdrawal):

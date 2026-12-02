@@ -153,6 +153,32 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         XCTAssertFalse(policy.shouldRecheckOnMax(state: .idle))
     }
 
+    /// Max asks the amount planner about the whole balance. Whether it says
+    /// yes or names the range, the answer carries the maximum.
+    func testMaxComesFromTheMaximumTheSDKReported() {
+        let policy = PlatformWithdrawalAmountPolicy.self
+        XCTAssertEqual(policy.maxProbeCredits(balanceCredits: 800_000_000_000), 800_000_000_000)
+        // A balance the app has not read yet still gets asked about.
+        XCTAssertEqual(policy.maxProbeCredits(balanceCredits: 0), 1)
+        XCTAssertEqual(policy.maximumDuffs(probe: accepted(800_000_000_000)), 799_998_760)
+        XCTAssertEqual(
+            policy.maximumDuffs(probe: refused(800_000_000_000, min: 190_000, max: 500_000_000_999)),
+            500_000_000)
+        // No maximum reported (nothing can be withdrawn, or the balances
+        // could not be read) and no answer yet: both unknown, never zero.
+        XCTAssertNil(policy.maximumDuffs(probe: refused(800_000_000_000)))
+        XCTAssertNil(policy.maximumDuffs(probe: nil))
+    }
+
+    /// The transition fee is paid on top of the amount, from the same balance.
+    func testTotalIsTheAmountPlusTheFeeRoundedUpToADuff() {
+        let policy = PlatformWithdrawalAmountPolicy.self
+        XCTAssertEqual(policy.totalDuffs(amountDuffs: 500_000_000, feeCredits: 1_240_000), 500_001_240)
+        XCTAssertEqual(policy.totalDuffs(amountDuffs: 500_000_000, feeCredits: 1_240_001), 500_001_241)
+        XCTAssertEqual(policy.totalDuffs(amountDuffs: 500_000_000, feeCredits: 0), 500_000_000)
+        XCTAssertNil(policy.totalDuffs(amountDuffs: .max, feeCredits: 1_000))
+    }
+
     func testDuffRounding() {
         XCTAssertEqual(PlatformWithdrawalAmountPolicy.maximumDuffs(1_999), 1)
         XCTAssertEqual(PlatformWithdrawalAmountPolicy.minimumDuffs(1_000), 1)

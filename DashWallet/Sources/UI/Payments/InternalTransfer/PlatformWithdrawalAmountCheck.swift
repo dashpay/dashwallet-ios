@@ -142,6 +142,27 @@ enum PlatformWithdrawalAmountPolicy {
         }
     }
 
+    /// The amount to name when asking the SDK for the most one withdrawal can
+    /// carry: the whole balance the app last read. The SDK either accepts it
+    /// or answers with the range, and both answers carry the maximum. Never
+    /// zero, so a balance the app has not read yet still gets asked about.
+    static func maxProbeCredits(balanceCredits: UInt64) -> UInt64 {
+        max(balanceCredits, 1)
+    }
+
+    /// Max for the amount field, from the SDK's answer to that question.
+    /// `nil` while unknown and when the SDK reported no maximum.
+    static func maximumDuffs(probe: PlatformWithdrawalAmountCheck?) -> UInt64? {
+        probe?.maxWithdrawableCredits.map(maximumDuffs)
+    }
+
+    /// What leaves the Platform balance: the amount and, on top of it, the
+    /// transition fee, rounded up to a whole duff. `nil` on overflow.
+    static func totalDuffs(amountDuffs: UInt64, feeCredits: UInt64) -> UInt64? {
+        let (total, overflow) = amountDuffs.addingReportingOverflow(minimumDuffs(feeCredits))
+        return overflow ? nil : total
+    }
+
     /// The amount field is duff-denominated (1 duff = 1000 credits). A maximum
     /// rounds down and a minimum rounds up, so the figure shown is one the SDK
     /// accepts.

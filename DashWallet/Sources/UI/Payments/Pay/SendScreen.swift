@@ -561,7 +561,6 @@ struct ExternalSendAmountScreen: View {
                     fiatText: viewModel.frozenCoreDrainSubmission?.fiatText
                         ?? viewModel.frozenPlatformWithdrawal?.fiatText ?? viewModel.fiatAmountString,
                     withdrawalFeeCredits: viewModel.frozenPlatformWithdrawal?.feeCredits,
-                    isFullPlatformWithdrawal: viewModel.frozenPlatformWithdrawal?.isFullWithdrawal ?? false,
                     isFullShieldedSweep: viewModel.isFullShieldedSweep,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
                     onCancel: { showConfirm = false },
@@ -1193,7 +1192,6 @@ struct SendConfirmSheet: View {
     /// The fee the SDK reported for this amount, shown on the sheet — only
     /// meaningful for `.platformToCore`.
     var withdrawalFeeCredits: UInt64? = nil
-    var isFullPlatformWithdrawal: Bool = false
     var isFullShieldedSweep: Bool = false
     /// `.coreToShielded` Max: the whole eligible Core balance drains into the
     /// recipient's address through the SDK wallet drain. `dashDuffs` and
@@ -1510,7 +1508,8 @@ struct SendConfirmSheet: View {
     }
 
     /// What actually leaves the source balance. Core→Shielded charges the
-    /// pool fee on top of the amount (the executed lock value); every other
+    /// pool fee on top of the amount (the executed lock value), and Platform
+    /// → Core pays the transition fee the SDK reported on top; every other
     /// route's total is the amount itself. "—" when the fee estimate is
     /// unavailable — `canContinue` fails closed before that can be confirmed,
     /// but the row must never show the un-inflated number.
@@ -1520,6 +1519,17 @@ struct SendConfirmSheet: View {
             // back as change. The SDK settles the exact figure at confirm.
             guard let total = Int64(exactly: drain.candidateBalanceDuffs) else { return "—" }
             return "≈ " + total.formattedDashAmount
+        }
+        if route == .platformToCore {
+            // The transition fee the SDK reported is paid on top of the
+            // amount, from the same Platform balance.
+            guard let amountDuffs = UInt64(exactly: dashDuffs),
+                  let feeCredits = withdrawalFeeCredits,
+                  let total = PlatformWithdrawalAmountPolicy.totalDuffs(
+                      amountDuffs: amountDuffs, feeCredits: feeCredits),
+                  let signedTotal = Int64(exactly: total)
+            else { return "—" }
+            return signedTotal.formattedDashAmount
         }
         guard route == .coreToShielded else {
             return dashDuffs.formattedDashAmount
@@ -1595,13 +1605,9 @@ struct SendConfirmSheet: View {
                 localized: "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes.",
                 comment: "Send confirm sheet")
         case .platformToCore:
-            return isFullPlatformWithdrawal
-                ? String(
-                    localized: "This withdraws your entire Platform balance in one transfer. The Dash arrives at the recipient's address once the network processes the withdrawal.",
-                    comment: "Send confirm sheet")
-                : String(
-                    localized: "The Dash arrives at the recipient's address once the network processes the withdrawal.",
-                    comment: "Send confirm sheet")
+            return String(
+                localized: "The Dash arrives at the recipient's address once the network processes the withdrawal.",
+                comment: "Send confirm sheet")
         default:
             return String(
                 localized: "Dash sent to a wrong address can't be recovered. Make sure the address is exactly the one you intend to pay.",
