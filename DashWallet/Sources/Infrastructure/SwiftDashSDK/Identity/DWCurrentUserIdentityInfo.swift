@@ -304,10 +304,14 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// Fetch Platform credits and let the SDK persist them before invalidating UI.
     /// Capturing the wallet instance prevents a late response being applied to a
     /// newly selected wallet/network, even if the wallet IDs happen to match.
+    ///
+    /// Returns the credits read, or the failure; a failed read leaves the stored
+    /// balance as it was.
+    @discardableResult
     @nonobjc
     func refreshBalanceFromNetwork(
         identityId: Data, wallet: ManagedPlatformWallet, network: Network
-    ) async {
+    ) async -> Result<UInt64, Error> {
         await IdentityBalanceRefresh.run(
             isCurrent: {
                 let host = SwiftDashSDKHost.shared
@@ -432,7 +436,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// lifecycle invokes it.
     @nonobjc
     func resetForWalletRemoval() {
-        nameReadiness.retry()
+        nameReadiness.reset()
         currentRevision &+= 1
         cachedSnapshot = .empty
         cachedRevision = currentRevision
@@ -488,6 +492,21 @@ public final class DWCurrentUserIdentityInfo: NSObject {
             self.invalidate()
             NotificationCenter.default.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         }
+    }
+
+    /// `refreshNames`, then the identity's names count as loaded on the same
+    /// condition as after a scheduled refresh, so the next snapshot answers
+    /// instead of reporting loading.
+    @nonobjc func refreshNamesMarkingLoaded(
+        wallet: ManagedPlatformWallet, network: Network, container: ModelContainer, identityId: Data
+    ) async throws {
+        let epoch = nameReadiness.epoch
+        try await refreshNames(wallet: wallet, network: network, container: container, identityId: identityId)
+        if DWContestedNameStatusService.shared.unattributedLabels(for: network, walletId: wallet.walletId).isEmpty {
+            nameReadiness.markLoaded(UsernameRegistrationDraftStore.Scope(
+                network: network.persistenceScope, walletId: wallet.walletId, identityId: identityId), epoch: epoch)
+        }
+        invalidate()
     }
 
     /// Shared by startup and the retryable UI read. All writes retain the captured scope.
