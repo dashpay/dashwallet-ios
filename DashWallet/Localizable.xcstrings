@@ -92214,6 +92214,12 @@
             "state" : "translated",
             "value" : "Block"
           }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear"
+          }
         }
       }
     },
