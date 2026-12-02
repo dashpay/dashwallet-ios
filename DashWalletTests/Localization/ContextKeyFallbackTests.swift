@@ -20,9 +20,10 @@
 import XCTest
 
 /// A key that carries its context ("Block (vote)") and shows a plain English word ("Block") never
-/// reaches the screen as the key itself. When a shipped language has no value for it,
-/// `String(localized:)` falls back to the key, not to English, so every lookup of such a key passes
-/// the English word as `defaultValue`.
+/// reaches the screen as the key itself. When a shipped language has no value for it, a lookup
+/// falls back to the key, not to English, so every literal of such a key in the app's Swift passes
+/// the English word as `defaultValue`. A literal without it, `String(localized:)` or a SwiftUI
+/// `Text("Block (vote)")` alike, fails.
 final class ContextKeyFallbackTests: XCTestCase {
     func testEveryKeyThatDiffersFromItsEnglishFallsBackToTheEnglish() throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -49,9 +50,9 @@ final class ContextKeyFallbackTests: XCTestCase {
             guard !untranslated.isEmpty else { continue }
 
             let escapedKey = NSRegularExpression.escapedPattern(for: key)
-            let lookup = try NSRegularExpression(pattern: "localized:\\s*\"\(escapedKey)\"")
+            let lookup = try NSRegularExpression(pattern: "\"\(escapedKey)\"")
             let withDefault = try NSRegularExpression(
-                pattern: "localized:\\s*\"\(escapedKey)\"\\s*,\\s*defaultValue:\\s*\"\(NSRegularExpression.escapedPattern(for: english))\"")
+                pattern: "\"\(escapedKey)\"\\s*,\\s*defaultValue:\\s*\"\(NSRegularExpression.escapedPattern(for: english))\"")
             var lookups = 0
             for (file, source) in sources {
                 let range = NSRange(source.startIndex..., in: source)
@@ -59,9 +60,9 @@ final class ContextKeyFallbackTests: XCTestCase {
                 let defaulted = withDefault.numberOfMatches(in: source, range: range)
                 lookups += all
                 XCTAssertEqual(all, defaulted, "\(file): \"\(key)\" has no value in \(untranslated.joined(separator: " ")), "
-                    + "so a lookup without defaultValue: \"\(english)\" shows the key itself")
+                    + "so a literal of it without defaultValue: \"\(english)\" shows the key itself")
             }
-            XCTAssertGreaterThan(lookups, 0, "\"\(key)\": no String(localized:) lookup found in DashWallet/Sources")
+            XCTAssertGreaterThan(lookups, 0, "\"\(key)\": no literal of it found in DashWallet/Sources")
         }
     }
 

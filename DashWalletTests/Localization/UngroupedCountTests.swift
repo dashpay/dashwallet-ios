@@ -210,9 +210,10 @@ final class UngroupedCountTests: XCTestCase {
         }
     }
 
-    /// No lookup of a `sites` key goes through `String(localized:)` interpolation: a new
-    /// `String(localized: "Height \(height)")` with a `UInt32` height extracts as the existing key
-    /// "Height %u", so the Catalog check above cannot see it, and it would read "Height 2,123,456".
+    /// No lookup of a `sites` key goes through interpolation, in `String(localized:)` or a SwiftUI
+    /// `Text`, on one line or in a `"""` literal: a new `String(localized: "Height \(height)")` with a
+    /// `UInt32` height extracts as the existing key "Height %u", so the Catalog check above cannot
+    /// see it, and it would read "Height 2,123,456".
     func testNoSiteKeyIsLookedUpByInterpolation() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -230,7 +231,8 @@ final class UngroupedCountTests: XCTestCase {
             let escaped = NSRegularExpression.escapedPattern(for: key)
             let interpolated = placeholder.stringByReplacingMatches(
                 in: escaped, range: NSRange(escaped.startIndex..., in: escaped), withTemplate: interpolation)
-            let lookup = try NSRegularExpression(pattern: "localized:\\s*\"" + interpolated + "\"")
+            let lookup = try NSRegularExpression(
+                pattern: #"(?:localized:|Text\()\s*(?:"|"""[ \t]*\n[ \t]*)"# + interpolated + #"(?:"|[ \t]*\n[ \t]*""")"#)
             for (file, source) in sources {
                 let found = lookup.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
                 XCTAssertFalse(found, "\(file): \"\(key.prefix(40))\" through interpolation groups its digits; use "
