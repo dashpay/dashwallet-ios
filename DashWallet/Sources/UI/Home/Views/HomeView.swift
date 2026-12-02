@@ -384,7 +384,8 @@ struct HomeViewContent<Content: View>: View {
                             isSyncing: viewModel.isSyncing,
                             onCreate: { invitation, amountDuffs in
                                 delegate?.homeViewCreateUsername(with: invitation, amountDuffs: amountDuffs)
-                            })
+                            },
+                            onFinishRegistration: { delegate?.homeViewRequestUsername() })
                         .padding(.horizontal, 20)
                     } else if viewModel.showJoinDashpay {
                         JoinDashPayMenuItem(
@@ -1043,6 +1044,7 @@ struct GiftCardDetailsSheet: View {
                     isLoadingCardDetails: viewModel.uiState.isLoadingCardDetails,
                     hasBeenPollingForLongTime: viewModel.uiState.hasBeenPollingForLongTime,
                     loadingError: viewModel.uiState.loadingError,
+                    orderEndedMessage: viewModel.uiState.orderEndedMessage,
                     onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
                     onSelectCard: { index in
                         selectedCardIndex = index
