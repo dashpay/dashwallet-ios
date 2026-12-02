@@ -51,11 +51,6 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
     /// gone by while the PIN prompt was up). Not shown: the approve sheet
     /// says why itself (`ConnectionsViewModel.approveDisabledReason`).
     case approvalTermsExpired
-
-    /// A cancelled PIN prompt: the user declining.
-    static func isUserCancel(_ error: Error) -> Bool {
-        error as? DashConnectPlatformError == .authorizationCancelled
-    }
     /// The approval could not read Platform's time to check the terms'
     /// expiry against. Nothing was signed; trying again reads it again.
     case approvalTermsUncheckable
@@ -87,6 +82,11 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
     /// Platform refused the identity update for good (AC-20b). The code is
     /// the consensus error's; Platform's message text is not carried.
     case networkRefused(code: UInt32)
+
+    /// A cancelled PIN prompt: the user declining.
+    static func isUserCancel(_ error: Error) -> Bool {
+        error as? DashConnectPlatformError == .authorizationCancelled
+    }
 
     var errorDescription: String? {
         switch self {

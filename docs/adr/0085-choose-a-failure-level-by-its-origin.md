@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-28
 - **Deciders:** romchornyi (author)
-- **Supersedes in part:** [0084](0084-write-transient-failures-as-async-warnings.md): its last negative consequence, "checked by review against a hand-kept list, not by a tool". The decision of 0004 (warning = async, error = sync; one warning per results page) stands.
+- **Supersedes in part:** [0084](0084-write-transient-failures-as-async-warnings.md): its last negative consequence, "checked by review against a hand-kept list, not by a tool". The decision of 0084 (warning = async, error = sync; one warning per results page) stands.
 
 ## Context
 
@@ -22,7 +22,7 @@ ADR-0084 tied AC-06 to a hand-kept list of warning paths. A review found failure
 
 ## Decision outcome
 
-**Chosen:** Option 1. AC-06's check becomes the origin rule plus the test table (`testFailureLinesUseTheLevelOfTheirOrigin`, and behavioural tests for the swap quote path). Exempt: Marker lines (AC-08), which stay async info on `DWLogger`; and guard refusals or expected verdicts (a PIN cancel, a refused input), which are not failures and stay info.
+**Chosen:** Option 1. AC-06's check becomes the origin rule plus the test table (`testFailureLinesUseTheLevelOfTheirOrigin`, and behavioural tests for the swap quote path). Exempt: Marker lines (AC-08), which stay async info on `DWLogger`; and guard refusals or expected verdicts (a PIN cancel, a refused input, a vote the rule refused: the voting ended or closed, no votes left), which are not failures and stay info.
 
 ## Consequences
 

@@ -328,12 +328,16 @@ final class MasternodeVoteCaster {
 
     /// One name of a run, after authentication.
     private func castAfterAuthentication(_ cast: QuickVoteCast) async -> VoteCastReport {
-        // A run the user stopped is not a failure: info.
+        // A run the user stopped, or a poll that ended or closed (the rule's
+        // verdict, ADR-0085), is not a failure: info.
         // `reason` is the screen's sentence; the log gets `logReason`, an error's summary or fixed words.
         func notSent(_ reason: String, logReason: String, closed: Bool = false, userStopped: Bool = false) -> VoteCastReport {
             if userStopped {
                 logger.info(
                     "Voting: Quick voting \(cast.choice.logDescription, privacy: .public) on \(cast.normalizedLabel, privacy: .public) not sent: stopped")
+            } else if closed {
+                logger.info(
+                    "Voting: Quick voting \(cast.choice.logDescription, privacy: .public) on \(cast.normalizedLabel, privacy: .public) not sent: \(logReason, privacy: .public)")
             } else {
                 logger.error(
                     "Voting: Quick voting \(cast.choice.logDescription, privacy: .public) on \(cast.normalizedLabel, privacy: .public) not sent: \(logReason, privacy: .public)")
@@ -367,7 +371,7 @@ final class MasternodeVoteCaster {
                 continue
             }
             guard !hasEnded() else {
-                logger.error(
+                logger.info(
                     "Voting: Quick voting on \(cast.normalizedLabel, privacy: .public) with \(Self.logName(node), privacy: .public) not sent: voting ended")
                 outcomes.append(VoteOutcome(node: node, failure: ended))
                 endedWhileSending = true
@@ -424,7 +428,7 @@ final class MasternodeVoteCaster {
             }
             let castCount = votes.first { $0.proTxHash == node.proTxHash }?.castCount ?? 0
             guard castCount < VoteLimit.maxCastsPerNode else {
-                logger.error("Voting: \(attempt, privacy: .public) not sent: no votes left (\(castCount) cast)")
+                logger.info("Voting: \(attempt, privacy: .public) not sent: no votes left (\(castCount) cast)")
                 outcomes.append(.noVotesLeft(node))
                 continue
             }
@@ -452,7 +456,7 @@ final class MasternodeVoteCaster {
             // A Quick voting name's known end may have passed while the count
             // was read and the key derived.
             guard !(endsAt.map { now() >= $0 } ?? false) else {
-                logger.error("Voting: \(attempt, privacy: .public) not sent: voting ended")
+                logger.info("Voting: \(attempt, privacy: .public) not sent: voting ended")
                 outcomes.append(VoteOutcome(
                     node: node, failure: String(localized: "Voting has ended", comment: "Voting")))
                 ended = true
@@ -473,7 +477,7 @@ final class MasternodeVoteCaster {
                 } else {
                     outcomes.append(VoteOutcome(node: node, failure: VoteErrorMessage.plain(for: error)))
                 }
-                logger.error("Voting: \(attempt, privacy: .public) failed: \(String(describing: type(of: error)), privacy: .public)")
+                logSendFailure(error, attempt: attempt)
                 continue
             }
 
@@ -501,5 +505,16 @@ final class MasternodeVoteCaster {
             choice: choice,
             outcomes: outcomes,
             contestClosed: ended)
+    }
+
+    /// A send Platform refused by its rule (no votes left, the poll closed,
+    /// the vote already held) is a verdict, not a failure (ADR-0085): info.
+    /// Any other send error is a failure, written as its type only.
+    private func logSendFailure(_ error: Error, attempt: String) {
+        if let refusal = VoteErrorMessage.refusalByRule(error) {
+            logger.info("Voting: \(attempt, privacy: .public) refused: \(String(describing: refusal), privacy: .public)")
+        } else {
+            logger.error("Voting: \(attempt, privacy: .public) failed: \(String(describing: type(of: error)), privacy: .public)")
+        }
     }
 }

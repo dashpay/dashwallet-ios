@@ -549,13 +549,74 @@ extension MasternodeVoteCasterTests {
 
         XCTAssertEqual(unreadableShown, VoteErrorMessage.plain(for: SDKError.internalError("")))
         XCTAssertEqual(closedShown, MasternodeVoteCaster.CastError.contestClosed("alice").errorDescription)
-        XCTAssertEqual(capture.flags, [.error, .error], "\(capture.texts)")
+        XCTAssertEqual(capture.flags, [.error, .info], "\(capture.texts)")
         guard capture.texts.count == 2 else { return }
         let summary = AppLogMessage.errorSummary(SDKError.internalError("sentinel server text"))
         XCTAssertTrue(capture.texts[0].hasSuffix("on alice not sent: \(summary)"), capture.texts[0])
         XCTAssertFalse(capture.texts[0].contains("sentinel"), capture.texts[0])
         let closedSummary = AppLogMessage.errorSummary(MasternodeVoteCaster.CastError.contestClosed("alice"))
         XCTAssertTrue(capture.texts[1].hasSuffix("on alice not sent: \(closedSummary)"), capture.texts[1])
+    }
+
+    /// A vote the rule said no to is a verdict, not a failure, so its line is info: the voting
+    /// ended (before a name, between its nodes, while a key was derived), the poll closed, no
+    /// votes left, or Platform's refusal of the vote. A failed send stays an error
+    /// (docs/adr/0085-choose-a-failure-level-by-its-origin.md).
+    func testAVerdictOnAVoteIsInfoAndAFailedSendStaysAnError() async throws {
+        let capture = CapturingLogger(marker: "Voting: ")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        // The voting end passed before the name.
+        let before = RunLog()
+        var endedBefore = casts(["alice"], nodes: [node(1)])
+        endedBefore[0].endsAt = before.now
+        _ = try await makeRunCaster(history: FakeVoteHistory(records: []), log: before).castRun(endedBefore) { _ in }
+        // The poll is closed.
+        let closed = RunLog()
+        closed.closed = ["bob"]
+        _ = try await makeRunCaster(history: FakeVoteHistory(records: []), log: closed)
+            .castRun(casts(["bob"], nodes: [node(1)])) { _ in }
+        // The end passed between two nodes.
+        let between = RunLog()
+        between.sendTakes = 60
+        var endedBetween = casts(["carol"], nodes: [node(1), node(2)])
+        endedBetween[0].endsAt = between.now.addingTimeInterval(30)
+        _ = try await makeRunCaster(history: FakeVoteHistory(records: []), log: between).castRun(endedBetween) { _ in }
+        // The end passed while the key was derived.
+        let derived = RunLog()
+        derived.keyTakes = 60
+        var endedWhileDerived = casts(["dave"], nodes: [node(1)])
+        endedWhileDerived[0].endsAt = derived.now.addingTimeInterval(30)
+        _ = try await makeRunCaster(history: FakeVoteHistory(records: []), log: derived).castRun(endedWhileDerived) { _ in }
+        // No votes left.
+        let a = node(0xA1)
+        _ = await run(
+            makeCaster(history: FakeVoteHistory(records: [record(a, casts: VoteLimit.maxCastsPerNode)]), log: SendLog()),
+            nodes: [a])
+        // Platform's refusals of the vote.
+        for code: UInt32 in [40301, 40302, 40303, 40304] {
+            _ = await castFailing(with: SDKError.consensusRejection(PlatformConsensusError(code: code, kind: .state), "RAW"))
+        }
+        DDLog.flushLog()
+
+        let lines = zip(capture.flags, capture.texts).filter { !$0.1.contains(" landed (") }
+        XCTAssertEqual(lines.filter { $0.0 != .info }.map(\.1), [], "a verdict is never an error")
+        for fragment in [
+            "on alice not sent: voting ended", "on bob not sent: ", "on carol with masternode", "on dave with",
+            "not sent: no votes left", "refused: votePollNotFound", "refused: votePollNotAvailable",
+            "refused: votedTooManyTimes", "refused: voteAlreadyPresent",
+        ] {
+            XCTAssertTrue(lines.contains { $0.1.contains(fragment) }, "\(fragment): \(capture.texts)")
+        }
+        XCTAssertFalse(capture.texts.contains { $0.contains("RAW") }, "\(capture.texts)")
+
+        let failure = CapturingLogger(marker: " failed: ")
+        DDLog.add(failure, with: .all)
+        defer { DDLog.remove(failure) }
+        _ = await castFailing(with: SDKError.internalError("RAW"))
+        DDLog.flushLog()
+        XCTAssertEqual(failure.flags, [.error], "\(failure.texts)")
     }
 
     /// A run stopped while a vote's count is being read sends that vote
