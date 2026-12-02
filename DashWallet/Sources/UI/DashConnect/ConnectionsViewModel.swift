@@ -318,11 +318,33 @@ final class ConnectionsViewModel: ObservableObject {
     /// ephemeral key. Every request now takes a generation, and only the newest
     /// one is allowed to publish anything.
     private var requestGeneration = 0
+    private var requestTask: Task<Void, Never>?
+
+    /// Cancels an in-flight read-only request lookup when the user navigates
+    /// away from Connections.
+    func cancelPendingResolution() {
+        guard isResolvingRequest else { return }
+        requestGeneration &+= 1
+        requestTask?.cancel()
+        requestTask = nil
+        isResolvingRequest = false
+    }
 
     /// Whether a request is mid-flight. A newer request may supersede one that
     /// is still resolving, but nothing may interrupt an approval, which is
     /// already committing to the network.
-    private var isResolvingRequest = false
+    @Published private(set) var isResolvingRequest = false
+
+    /// Whether the hosting view has finished appearing and can present sheets
+    /// and alerts. Defaults to `true` for tests and previews; the hosting
+    /// controller holds presentation until `viewDidAppear` while still
+    /// starting URI resolution immediately.
+    @Published var isPresentationReady = true
+
+    /// A `refreshConnections()` call arrived while a request was resolving or
+    /// its sheet was up, and was deferred so it does not contend with intake or
+    /// approval.
+    private var needsConnectionsRefresh = false
 
     /// A request that read while a connection's sheet was up waits here for
     /// that sheet to be gone (`connectionSheetDismissed`): SwiftUI shows one
@@ -815,10 +837,17 @@ final class ConnectionsViewModel: ObservableObject {
 
         requestGeneration &+= 1
         let generation = requestGeneration
+        requestTask?.cancel()
         isResolvingRequest = true
 
-        Task {
-            defer { if generation == requestGeneration { isResolvingRequest = false } }
+        requestTask = Task {
+            defer {
+                if generation == requestGeneration {
+                    requestTask = nil
+                    isResolvingRequest = false
+                    runDeferredRefreshIfIdle()
+                }
+            }
             do {
                 // Nothing to clear: the guard above refuses a request while one
                 // is on screen, and bumping the generation stops any request
@@ -879,7 +908,10 @@ final class ConnectionsViewModel: ObservableObject {
         // Like any newer code, it supersedes a request still resolving,
         // whose sheet or error would take the refusal's place.
         requestGeneration &+= 1
+        requestTask?.cancel()
+        requestTask = nil
         isResolvingRequest = false
+        runDeferredRefreshIfIdle()
         if pendingReturn != nil {
             returnStepNote = text
             return
@@ -1530,10 +1562,12 @@ final class ConnectionsViewModel: ObservableObject {
                     kind: .error,
                     text: String(localized: "Could not disconnect: \(error.localizedDescription)", comment: "DashConnect")),
                     from: connection)
+                self.runDeferredRefreshIfIdle()
                 return
             }
             self.isDisconnecting = false
             self.updateShownConnection()
+            self.runDeferredRefreshIfIdle()
             let notTurnedOff = result.keysStillLive > 0 || result.fencesNotPlaced > 0
             guard notTurnedOff || result.keysOnAnotherIdentity || result.keysNotChecked > 0 || result.keysNotAttributable > 0
                 || result.unrecordedKeysTurnedOff > 0 || result.responsesMayAppear else { return }
@@ -1586,9 +1620,16 @@ final class ConnectionsViewModel: ObservableObject {
 
     /// Reads the active identity again when the screen shows, so a
     /// connection whose update landed or was turned off elsewhere shows as it
-    /// is. Skipped while anything else is running.
+    /// is. Skipped while anything else is running; deferred while a connect
+    /// request is resolving so it does not contend with intake queries.
     func refreshConnections() async {
-        guard !featureUnavailable, !isDisconnecting, !isApproving else { return }
+        guard !featureUnavailable else { return }
+        if isResolvingRequest || pendingRequest != nil || pendingReturn != nil {
+            needsConnectionsRefresh = true
+            return
+        }
+        guard !isDisconnecting, !isApproving else { return }
+        needsConnectionsRefresh = false
         await dataSource.refreshConnections()
     }
 
@@ -1612,11 +1653,26 @@ final class ConnectionsViewModel: ObservableObject {
     /// show an alert while that sheet is still up.
     private var messageAfterApproveSheet: ConnectionsScreenMessage?
 
-    /// The approve sheet has gone: says what an approval left to say.
+    /// The approve sheet has gone: says what an approval left to say, and runs
+    /// any refresh deferred while the request was resolving.
     func approveSheetDismissed() {
-        guard let waiting = messageAfterApproveSheet else { return }
-        messageAfterApproveSheet = nil
-        message = waiting
+        if let waiting = messageAfterApproveSheet {
+            messageAfterApproveSheet = nil
+            message = waiting
+        }
+        runDeferredRefreshIfIdle()
+    }
+
+    private var deferredRefreshTask: Task<Void, Never>?
+
+    private func runDeferredRefreshIfIdle() {
+        guard needsConnectionsRefresh, deferredRefreshTask == nil,
+              !featureUnavailable, !isBusyWithAnotherRequest else { return }
+        deferredRefreshTask = Task {
+            await refreshConnections()
+            deferredRefreshTask = nil
+            runDeferredRefreshIfIdle()
+        }
     }
 
     /// Waits with `message` for the sheet to go, after any already waiting.

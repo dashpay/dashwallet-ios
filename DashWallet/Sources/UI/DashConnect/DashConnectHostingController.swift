@@ -55,6 +55,9 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
                     network: ConnectionsViewModel.WalletScope.activeChain,
                     walletId: WalletEnvironment.activeWalletIdHex as String?)
             })
+        // Sheets and alerts wait for `viewDidAppear`: UIKit cannot present
+        // over a screen still being pushed.
+        viewModel.isPresentationReady = false
         self.viewModel = viewModel
         pendingURI = uri
         pendingURIWasScanned = scanned
@@ -64,6 +67,13 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
             viewModel: viewModel,
             onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
             onTopUpIdentity: Self.topUp(over: navigationController)))
+
+        // With a username known the request starts resolving during the push;
+        // otherwise `viewDidAppear` takes it, where the view model holds a
+        // login until the names are read.
+        if uri != nil, !viewModel.needsUsername, !viewModel.usernameUnknown {
+            consumePendingURI()
+        }
     }
 
     /// Whether the active identity owns a username. `registrationCompleted`
@@ -153,6 +163,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        viewModel.isPresentationReady = true
         guard !closingCover else { return }
         consumePendingURI()
     }
@@ -179,8 +190,11 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
 
         if let connections = menuNav.topViewController as? DashConnectHostingController {
             DWLogger.log("🔗 DASHCONNECT :: \(source) (\(scheme)) to the open Connections screen")
-            if let moreTabIndex {
-                tabBar.selectedIndex = moreTabIndex
+            UIView.performWithoutAnimation {
+                if let moreTabIndex {
+                    tabBar.selectedIndex = moreTabIndex
+                }
+                tabBar.view.layoutIfNeeded()
             }
             connections.handle(uri: uri, scanned: scanned)
             return
@@ -188,10 +202,22 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
 
         DWLogger.log("🔗 DASHCONNECT :: \(source) (\(scheme)) opens Connections")
         tabBar.dismiss(animated: false, completion: nil)
-        if let moreTabIndex {
-            tabBar.selectedIndex = moreTabIndex
+        if scanned {
+            if let moreTabIndex {
+                tabBar.selectedIndex = moreTabIndex
+            }
+            menuNav.pushViewController(makeScreen(), animated: true)
+            return
         }
-        menuNav.pushViewController(makeScreen(), animated: true)
+        // A link opens the screen at once: no push animation and no tab
+        // cross-fade, so its request shows as soon as it resolves.
+        UIView.performWithoutAnimation {
+            menuNav.pushViewController(makeScreen(), animated: false)
+            if let moreTabIndex {
+                tabBar.selectedIndex = moreTabIndex
+            }
+            tabBar.view.layoutIfNeeded()
+        }
     }
 
     /// Handles a request that arrived for a screen that is already on the
@@ -243,6 +269,21 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
             viewModel.onQRScanned(uri)
         } else {
             viewModel.onURIReceived(uri)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            viewModel.isPresentationReady = false
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            pendingURI = nil
+            viewModel.cancelPendingResolution()
         }
     }
 }
