@@ -3,6 +3,7 @@
 //  DashWallet
 //
 
+import Combine
 import Foundation
 import SwiftDashSDK
 
@@ -90,18 +91,37 @@ enum PlatformWithdrawalAmountPolicy {
         return check.estimatedFeeCredits
     }
 
+    /// Max asks again when the last answer was not a yes: the SDK reports a
+    /// balance read that timed out as a refusal with a reason, not as a
+    /// thrown error, so a refusal can be as temporary as a failure. The tap
+    /// is the user's request to look again; nothing is retried on its own.
+    static func shouldRecheckOnMax(state: PlatformWithdrawalAmountCheckState) -> Bool {
+        switch state {
+        case .failed: return true
+        case .resolved(let check): return !check.canWithdraw
+        case .idle, .checking: return false
+        }
+    }
+
     /// The line under the amount. `nil` while the check is running and when
     /// the amount can be withdrawn.
+    ///
+    /// `localShortfallMessage` is the app's own "more than your balance" line,
+    /// from the balance it last read. It is shown only when the SDK gave no
+    /// answer: the SDK reads the balances on chain, so its verdict wins over
+    /// a local figure that may be behind.
     static func validationMessage(
         requestedCredits: UInt64,
         state: PlatformWithdrawalAmountCheckState,
+        localShortfallMessage: String?,
         unavailableMessage: String
     ) -> String? {
         switch state {
         case .idle, .checking:
             return nil
         case .failed(let amountCredits):
-            return amountCredits == requestedCredits ? unavailableMessage : nil
+            guard amountCredits == requestedCredits else { return nil }
+            return localShortfallMessage ?? unavailableMessage
         case .resolved(let check):
             guard check.amountCredits == requestedCredits, !check.canWithdraw else { return nil }
             if let minimum = check.minWithdrawableCredits, requestedCredits < minimum {
@@ -135,8 +155,9 @@ enum PlatformWithdrawalAmountPolicy {
 }
 
 /// Asks the SDK about the amount on screen, once typing settles. The amount
-/// preflight is a network round trip, so a new amount cancels the check of the
-/// previous one.
+/// preflight is a network round trip that cannot be cancelled once it has
+/// started, so a new amount drops the answer for the previous one and waits
+/// for that call to end before asking: at most one runs at a time.
 @MainActor
 final class PlatformWithdrawalAmountChecker {
     /// What an answer depends on. A changed balance makes an earlier answer
@@ -153,6 +174,8 @@ final class PlatformWithdrawalAmountChecker {
     private let onChange: (PlatformWithdrawalAmountCheckState) -> Void
     private var request: Request?
     private var task: Task<Void, Never>?
+    /// The SDK call itself. Outlives a cancelled `task`.
+    private var call: Task<PlatformWithdrawalAmountCheckState, Never>?
 
     init(
         debounce: Duration = .milliseconds(400),
@@ -175,9 +198,16 @@ final class PlatformWithdrawalAmountChecker {
         start(newRequest)
     }
 
-    /// Asks again about the current request, for a retry after a failure.
+    /// Asks again about the current request, for a retry after a failure or
+    /// a refusal.
     func retry() {
         start(request)
+    }
+
+    /// Forgets the request and its answer, so the next `update` asks even
+    /// about the same amount and balance: after the active wallet changed.
+    func reset() {
+        start(nil)
     }
 
     private func start(_ newRequest: Request?) {
@@ -193,15 +223,32 @@ final class PlatformWithdrawalAmountChecker {
         task = Task { [weak self, debounce, preflight] in
             try? await Task.sleep(for: debounce)
             guard !Task.isCancelled else { return }
-            let state: PlatformWithdrawalAmountCheckState
-            do {
-                state = .resolved(try await preflight(amountCredits))
-            } catch {
-                state = .failed(amountCredits: amountCredits)
-            }
+            // An earlier call still on the network: let it end first.
+            _ = await self?.call?.value
             guard let self, !Task.isCancelled, self.request == newRequest else { return }
+            let call = Task { () -> PlatformWithdrawalAmountCheckState in
+                do {
+                    return .resolved(try await preflight(amountCredits))
+                } catch {
+                    return .failed(amountCredits: amountCredits)
+                }
+            }
+            self.call = call
+            let state = await call.value
+            guard !Task.isCancelled, self.request == newRequest else { return }
             self.task = nil
             self.onChange(state)
         }
+    }
+}
+
+extension CurrencyExchanger {
+    /// Calls `handler` on the main queue each time the rates change, until
+    /// the returned token is cancelled.
+    func observeRateChanges(_ handler: @escaping @MainActor () -> Void) -> AnyCancellable {
+        let token = addObserver { _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { handler() } }
+        }
+        return AnyCancellable { [weak self] in self?.removeObserver(token) }
     }
 }

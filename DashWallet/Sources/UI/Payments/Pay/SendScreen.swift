@@ -555,11 +555,13 @@ struct ExternalSendAmountScreen: View {
                     route: route,
                     destinationAddress: viewModel.trimmedAddress,
                     destinationRaw43: shieldedRecipientRaw43,
-                    dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs ?? viewModel.dashDuffs,
-                    creditsAmount: viewModel.creditsPreview,
-                    fiatText: viewModel.frozenCoreDrainSubmission?.fiatText ?? viewModel.fiatAmountString,
-                    withdrawalFeeCredits: viewModel.platformWithdrawalFeeCredits,
-                    isFullPlatformWithdrawal: viewModel.isFullPlatformWithdrawal,
+                    dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs
+                        ?? viewModel.frozenPlatformWithdrawal?.dashDuffs ?? viewModel.dashDuffs,
+                    creditsAmount: viewModel.frozenPlatformWithdrawal?.creditsAmount ?? viewModel.creditsPreview,
+                    fiatText: viewModel.frozenCoreDrainSubmission?.fiatText
+                        ?? viewModel.frozenPlatformWithdrawal?.fiatText ?? viewModel.fiatAmountString,
+                    withdrawalFeeCredits: viewModel.frozenPlatformWithdrawal?.feeCredits,
+                    isFullPlatformWithdrawal: viewModel.frozenPlatformWithdrawal?.isFullWithdrawal ?? false,
                     isFullShieldedSweep: viewModel.isFullShieldedSweep,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
                     onCancel: { showConfirm = false },
@@ -639,6 +641,7 @@ struct ExternalSendAmountScreen: View {
             // Frozen before the sheet is asked for, never read from view
             // state: see `frozenCoreDrainSubmission`.
             viewModel.freezeCoreDrainSubmission()
+            guard viewModel.freezePlatformWithdrawal() else { return }
             showConfirm = true
         }
     }

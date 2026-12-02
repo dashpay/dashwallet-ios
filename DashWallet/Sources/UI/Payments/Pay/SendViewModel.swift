@@ -299,6 +299,44 @@ final class SendViewModel: ObservableObject {
         frozenCoreDrainSubmission = CoreDrainSubmission(
             confirmation: confirmation, dashDuffs: dashDuffs, fiatText: fiatAmountString)
     }
+    /// What the Platform → Core confirm sheet shows and submits: the amount
+    /// the SDK accepted and the fee it reported for it, taken together at
+    /// Continue. The sheet must not read them live — a rate change under a
+    /// typed fiat amount would put an unchecked amount on it.
+    struct PlatformWithdrawalSubmission {
+        let dashDuffs: Int64
+        let creditsAmount: UInt64
+        let fiatText: String
+        let feeCredits: UInt64
+        let isFullWithdrawal: Bool
+    }
+
+    private(set) var frozenPlatformWithdrawal: PlatformWithdrawalSubmission?
+
+    /// Freezes the Platform → Core submission. `false` when that route is
+    /// active and the SDK has not accepted exactly the amount on screen now;
+    /// the sheet must not open then.
+    func freezePlatformWithdrawal() -> Bool {
+        guard route == .platformToCore else {
+            frozenPlatformWithdrawal = nil
+            return true
+        }
+        let credits = creditsPreview
+        guard let fee = PlatformWithdrawalAmountPolicy.feeCredits(
+            requestedCredits: credits, state: withdrawalAmountState)
+        else {
+            frozenPlatformWithdrawal = nil
+            // The screen showed an open Continue for an earlier amount:
+            // redraw it, which also sends the current amount to the checker.
+            objectWillChange.send()
+            return false
+        }
+        frozenPlatformWithdrawal = PlatformWithdrawalSubmission(
+            dashDuffs: dashDuffs, creditsAmount: credits, fiatText: fiatAmountString,
+            feeCredits: fee, isFullWithdrawal: isFullPlatformWithdrawal)
+        return true
+    }
+
     /// Exact duff amount selected by Max. The two-decimal fiat value is only
     /// its display representation and must not be converted back for sending.
     private var maxAmountDuffs: UInt64?
@@ -444,6 +482,23 @@ final class SendViewModel: ObservableObject {
         objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncWithdrawalAmountCheck() }
+            .store(in: &cancellables)
+
+        // A typed fiat amount is another DASH amount after a rate change, and
+        // nothing publishes that: announce it, so the screen and the amount
+        // check both follow.
+        CurrencyExchanger.shared
+            .observeRateChanges { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        // Another wallet can hold the same total: an answer about the
+        // previous one must not stand.
+        NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.withdrawalAmountChecker.reset()
+                self?.syncWithdrawalAmountCheck()
+            }
             .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
@@ -1414,13 +1469,6 @@ final class SendViewModel: ObservableObject {
         return preflight.netWithdrawable / 1000
     }
 
-    /// The transition fee the SDK reported for the amount on screen. `nil`
-    /// until it confirmed that amount.
-    var platformWithdrawalFeeCredits: UInt64? {
-        PlatformWithdrawalAmountPolicy.feeCredits(
-            requestedCredits: creditsPreview, state: withdrawalAmountState)
-    }
-
     /// Tells the amount checker what is on screen. Runs after every published
     /// change, so the amount, the unit, the fiat rate, the route and the
     /// Platform balance all reach it; an unchanged request is left alone.
@@ -1429,8 +1477,9 @@ final class SendViewModel: ObservableObject {
         if isPreviewInstance { return }
         #endif
         let credits = creditsPreview
-        // An amount the balance cannot cover is refused without asking.
-        guard route == .platformToCore, credits > 0, credits <= platformCredits else {
+        // Whether the balance covers the amount is the SDK's call: it reads
+        // the balances on chain, and the figure held here can be behind.
+        guard route == .platformToCore, credits > 0 else {
             withdrawalAmountChecker.update(nil)
             return
         }
@@ -1628,26 +1677,20 @@ final class SendViewModel: ObservableObject {
                 feeReserveCredits: reserve)
 
         case .platformToCore:
-            // The balance envelope first. A request the balance cannot cover
-            // is unaffordable whatever the preflight would have said — and
-            // with an EMPTY balance the preflight never says anything: it
-            // throws `noFundedAddress`, because a zero balance leaves no
-            // funded address to preflight. That is how asking to withdraw
-            // from an empty Platform balance used to reach a disabled
-            // Continue with nothing on screen explaining it.
-            if let message = TransferSpendAmountPolicy.insufficientBalanceMessage(
-                balanceName: balanceName,
-                requestedCredits: creditsPreview,
-                balanceCredits: platformCredits,
-                feeReserveCredits: 0) {
-                return message
-            }
             // The SDK's answer for this amount: quiet while it is still
-            // being asked, the SDK's limits or reason when it refuses, and a
-            // failed attempt named rather than waited on forever.
+            // being asked, the SDK's limits or reason when it refuses. When
+            // it could not answer, the balance envelope explains the common
+            // case: with an EMPTY balance the preflight throws
+            // `noFundedAddress` rather than answer, which used to reach a
+            // disabled Continue with nothing on screen explaining it.
             return PlatformWithdrawalAmountPolicy.validationMessage(
                 requestedCredits: creditsPreview,
                 state: withdrawalAmountState,
+                localShortfallMessage: TransferSpendAmountPolicy.insufficientBalanceMessage(
+                    balanceName: balanceName,
+                    requestedCredits: creditsPreview,
+                    balanceCredits: platformCredits,
+                    feeReserveCredits: 0),
                 unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
         }
     }
@@ -1803,7 +1846,9 @@ final class SendViewModel: ObservableObject {
                     InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
         case .platformToCore:
-            if case .failed = withdrawalAmountState { withdrawalAmountChecker.retry() }
+            if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
+                withdrawalAmountChecker.retry()
+            }
             sourceDuffs = platformWithdrawableDuffs ?? 0
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // All three spend the pool, so all three plan Max against the real

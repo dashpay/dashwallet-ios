@@ -26,9 +26,14 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
             minWithdrawableCredits: min, maxWithdrawableCredits: max)
     }
 
-    private func message(_ requested: UInt64, _ state: PlatformWithdrawalAmountCheckState) -> String? {
+    private func message(
+        _ requested: UInt64,
+        _ state: PlatformWithdrawalAmountCheckState,
+        localShortfall: String? = nil
+    ) -> String? {
         PlatformWithdrawalAmountPolicy.validationMessage(
-            requestedCredits: requested, state: state, unavailableMessage: unavailable)
+            requestedCredits: requested, state: state,
+            localShortfallMessage: localShortfall, unavailableMessage: unavailable)
     }
 
     // MARK: Continue gate
@@ -118,6 +123,36 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         XCTAssertNil(message(amount, .resolved(refused(amount + 1000))))
     }
 
+    /// The balance held by the app can be behind the chain. The SDK reads the
+    /// chain, so its yes or its refusal is shown, not the local shortfall.
+    func testSDKVerdictWinsOverTheLocalBalance() {
+        let amount: UInt64 = 500_000_000_000
+        XCTAssertNil(message(amount, .resolved(accepted(amount)), localShortfall: "local"))
+        XCTAssertNil(message(amount, .checking(amountCredits: amount), localShortfall: "local"))
+        XCTAssertEqual(
+            message(amount, .resolved(refused(amount, reason: "from the SDK")), localShortfall: "local"),
+            "from the SDK")
+    }
+
+    /// No answer at all (an empty balance makes the preflight throw): the
+    /// local shortfall explains it where there is one.
+    func testFailedCheckFallsBackToTheLocalShortfall() {
+        let amount: UInt64 = 100_000_000
+        XCTAssertEqual(message(amount, .failed(amountCredits: amount), localShortfall: "local"), "local")
+        XCTAssertNil(message(amount, .failed(amountCredits: amount + 1000), localShortfall: "local"))
+    }
+
+    /// A balance read that timed out comes back as a refusal, not a failure.
+    func testMaxAsksAgainAfterAnyAnswerThatIsNotAYes() {
+        let amount: UInt64 = 100_000_000
+        let policy = PlatformWithdrawalAmountPolicy.self
+        XCTAssertTrue(policy.shouldRecheckOnMax(state: .failed(amountCredits: amount)))
+        XCTAssertTrue(policy.shouldRecheckOnMax(state: .resolved(refused(amount, reason: "timed out"))))
+        XCTAssertFalse(policy.shouldRecheckOnMax(state: .resolved(accepted(amount))))
+        XCTAssertFalse(policy.shouldRecheckOnMax(state: .checking(amountCredits: amount)))
+        XCTAssertFalse(policy.shouldRecheckOnMax(state: .idle))
+    }
+
     func testDuffRounding() {
         XCTAssertEqual(PlatformWithdrawalAmountPolicy.maximumDuffs(1_999), 1)
         XCTAssertEqual(PlatformWithdrawalAmountPolicy.minimumDuffs(1_000), 1)
@@ -191,6 +226,58 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(recorder.asked, [])
         XCTAssertEqual(recorder.states, [.checking(amountCredits: 1_000), .idle])
+    }
+
+    /// After a wallet change the same amount and balance are asked again.
+    func testResetForgetsTheAnswerSoTheSameRequestIsAskedAgain() async {
+        let recorder = Recorder()
+        let checker = makeChecker(recorder)
+        let request = PlatformWithdrawalAmountChecker.Request(amountCredits: 1_000, balanceCredits: 9_000)
+        await settle(recorder) { checker.update(request) }
+        checker.reset()
+        XCTAssertEqual(recorder.states.last, .idle)
+        await settle(recorder) { checker.update(request) }
+        XCTAssertEqual(recorder.asked, [1_000, 1_000])
+    }
+
+    /// The SDK call cannot be cancelled once started. A new amount waits for
+    /// it instead of running beside it, and its answer is dropped.
+    func testOnlyOneCallRunsAtATime() async {
+        var asked: [UInt64] = []
+        var running = 0
+        var mostRunning = 0
+        var release: CheckedContinuation<Void, Never>?
+        let firstStarted = expectation(description: "first call started")
+        let settled = expectation(description: "settled")
+        var states: [PlatformWithdrawalAmountCheckState] = []
+        let checker = PlatformWithdrawalAmountChecker(
+            debounce: .milliseconds(10),
+            preflight: { [self] amount in
+                asked.append(amount)
+                running += 1
+                mostRunning = max(mostRunning, running)
+                if amount == 1_000 {
+                    firstStarted.fulfill()
+                    await withCheckedContinuation { release = $0 }
+                }
+                running -= 1
+                return self.accepted(amount)
+            },
+            onChange: { state in
+                states.append(state)
+                if case .resolved = state { settled.fulfill() }
+            })
+        checker.update(.init(amountCredits: 1_000, balanceCredits: 9_000))
+        await fulfillment(of: [firstStarted], timeout: 5)
+        checker.update(.init(amountCredits: 2_000, balanceCredits: 9_000))
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(asked, [1_000], "the second call must wait for the first")
+        release?.resume()
+        await fulfillment(of: [settled], timeout: 5)
+        XCTAssertEqual(asked, [1_000, 2_000])
+        XCTAssertEqual(mostRunning, 1)
+        XCTAssertEqual(states.last, .resolved(accepted(2_000)))
+        XCTAssertFalse(states.contains(.resolved(accepted(1_000))))
     }
 
     func testThrownPreflightFailsAndRetryAsksAgain() async {

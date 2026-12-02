@@ -1139,9 +1139,9 @@ final class InternalTransferViewModel: ObservableObject {
         if isPreviewInstance { return }
         #endif
         let credits = creditsPreview
-        // An amount the balance cannot cover is refused without asking.
-        guard !isIdentitySource, !isIdentityDestination, route == .platformToCore,
-              credits > 0, credits <= platformCredits
+        // Whether the balance covers the amount is the SDK's call: it reads
+        // the balances on chain, and the figure held here can be behind.
+        guard !isIdentitySource, !isIdentityDestination, route == .platformToCore, credits > 0
         else {
             withdrawalAmountChecker.update(nil)
             return
@@ -1260,6 +1260,23 @@ final class InternalTransferViewModel: ObservableObject {
         objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncWithdrawalAmountCheck() }
+            .store(in: &cancellables)
+
+        // A typed fiat amount is another DASH amount after a rate change, and
+        // nothing publishes that: announce it, so the screen and the amount
+        // check both follow.
+        CurrencyExchanger.shared
+            .observeRateChanges { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        // Another wallet can hold the same total: an answer about the
+        // previous one must not stand.
+        NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.withdrawalAmountChecker.reset()
+                self?.syncWithdrawalAmountCheck()
+            }
             .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: .advancedModeDidChange)
@@ -1708,23 +1725,19 @@ final class InternalTransferViewModel: ObservableObject {
             return shieldedSpendValidationMessage(reserveCredits: feeReserveCredits)
 
         case .platformToCore:
-            // The balance envelope first — see the same branch in
-            // `SendViewModel`: an empty Platform balance makes the preflight
-            // throw rather than answer, so waiting on it leaves a disabled
-            // Continue unexplained.
-            if let message = TransferSpendAmountPolicy.insufficientBalanceMessage(
-                balanceName: balanceName,
-                requestedCredits: creditsPreview,
-                balanceCredits: platformCredits,
-                feeReserveCredits: 0) {
-                return message
-            }
             // The SDK's answer for this amount: quiet while it is still
-            // being asked, the SDK's limits or reason when it refuses, and a
-            // failed attempt named rather than waited on forever.
+            // being asked, the SDK's limits or reason when it refuses. When
+            // it could not answer, the balance envelope explains the common
+            // case (an empty Platform balance makes the preflight throw
+            // rather than answer); otherwise the failed attempt is named.
             return PlatformWithdrawalAmountPolicy.validationMessage(
                 requestedCredits: creditsPreview,
                 state: withdrawalAmountState,
+                localShortfallMessage: TransferSpendAmountPolicy.insufficientBalanceMessage(
+                    balanceName: balanceName,
+                    requestedCredits: creditsPreview,
+                    balanceCredits: platformCredits,
+                    feeReserveCredits: 0),
                 unavailableMessage: Self.platformWithdrawalPreflightUnavailableMessage)
         }
     }
@@ -2285,7 +2298,9 @@ final class InternalTransferViewModel: ObservableObject {
             // preflight is a network round trip, so say so rather than
             // silently filling 0 — and re-arm it, since a failed attempt
             // would otherwise only retry on a route change.
-            if case .failed = withdrawalAmountState { withdrawalAmountChecker.retry() }
+            if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
+                withdrawalAmountChecker.retry()
+            }
             sourceDuffs = platformWithdrawableDuffs ?? 0
             if sourceDuffs == 0 {
                 if withdrawalPreflight?.canWithdraw == false {
