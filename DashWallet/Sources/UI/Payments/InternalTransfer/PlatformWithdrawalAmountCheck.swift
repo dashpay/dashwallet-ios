@@ -156,6 +156,22 @@ enum PlatformWithdrawalAmountPolicy {
         probe?.maxWithdrawableCredits.map(maximumDuffs)
     }
 
+    /// The line Max shows when it has no amount to fill. With an answer that
+    /// carries no maximum (nothing can be withdrawn, or the SDK could not
+    /// read the balances) it is the SDK's reason; with no answer yet it says
+    /// the question is still out.
+    static func maxUnavailableNotice(
+        probe: PlatformWithdrawalAmountCheck?,
+        noReasonMessage: String
+    ) -> String {
+        guard let probe else {
+            return String(
+                localized: "Still calculating the withdrawable amount. Tap Max again in a moment.",
+                comment: "Platform withdrawal preflight not resolved")
+        }
+        return probe.reason ?? noReasonMessage
+    }
+
     /// What leaves the Platform balance: the amount and, on top of it, the
     /// transition fee, rounded up to a whole duff. `nil` on overflow.
     static func totalDuffs(amountDuffs: UInt64, feeCredits: UInt64) -> UInt64? {

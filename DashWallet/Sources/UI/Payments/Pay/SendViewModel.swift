@@ -1858,8 +1858,12 @@ final class SendViewModel: ObservableObject {
             }
             sourceDuffs = platformWithdrawableDuffs ?? 0
             if sourceDuffs == 0 {
-                // No maximum yet, or the SDK reported none: the next tap
-                // asks again instead of staying at 0 until the route changes.
+                // No maximum yet, or the SDK reported none: say which, and
+                // ask again so the next tap has a fresh answer instead of
+                // staying at 0 until the route changes.
+                shieldedMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+                    probe: withdrawalMaxProbe,
+                    noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(source))
                 withdrawalMaxProbe = nil
                 refreshWithdrawalPreflight()
             }

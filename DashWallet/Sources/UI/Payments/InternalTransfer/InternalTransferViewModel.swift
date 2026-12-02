@@ -2314,19 +2314,13 @@ final class InternalTransferViewModel: ObservableObject {
             }
             sourceDuffs = platformWithdrawableDuffs ?? 0
             if sourceDuffs == 0 {
-                if let probe = withdrawalMaxProbe {
-                    // The SDK answered without a maximum: nothing can be
-                    // withdrawn, or it could not read the balances. Its
-                    // reason says which; the next tap asks again.
-                    routeMaxNotice = probe.reason ?? Self.feeReserveExceedsBalanceMessage(route.source)
-                    withdrawalMaxProbe = nil
-                    startWithdrawalPreflightIfNeeded()
-                } else {
-                    routeMaxNotice = String(
-                        localized: "Still calculating the withdrawable amount. Tap Max again in a moment.",
-                        comment: "Platform withdrawal preflight not resolved")
-                    startWithdrawalPreflightIfNeeded()
-                }
+                // No maximum yet, or the SDK reported none: say which, and
+                // ask again so the next tap has a fresh answer.
+                routeMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+                    probe: withdrawalMaxProbe,
+                    noReasonMessage: Self.feeReserveExceedsBalanceMessage(route.source))
+                withdrawalMaxProbe = nil
+                startWithdrawalPreflightIfNeeded()
             }
         }
 

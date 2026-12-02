@@ -170,6 +170,21 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         XCTAssertNil(policy.maximumDuffs(probe: nil))
     }
 
+    /// Max with nothing to fill says why instead of silently filling zero.
+    func testMaxWithoutAnAmountSaysWhy() {
+        let policy = PlatformWithdrawalAmountPolicy.self
+        XCTAssertEqual(
+            policy.maxUnavailableNotice(
+                probe: refused(1, reason: "Cannot reserve the withdrawal fee"), noReasonMessage: "fallback"),
+            "Cannot reserve the withdrawal fee")
+        XCTAssertEqual(
+            policy.maxUnavailableNotice(probe: refused(1, reason: nil), noReasonMessage: "fallback"),
+            "fallback")
+        let pending = policy.maxUnavailableNotice(probe: nil, noReasonMessage: "fallback")
+        XCTAssertFalse(pending.isEmpty)
+        XCTAssertNotEqual(pending, "fallback")
+    }
+
     /// The transition fee is paid on top of the amount, from the same balance.
     func testTotalIsTheAmountPlusTheFeeRoundedUpToADuff() {
         let policy = PlatformWithdrawalAmountPolicy.self
