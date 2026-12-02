@@ -2252,6 +2252,16 @@ final class InternalTransferViewModel: ObservableObject {
             return
         }
 
+        // Platform → Core looks its maximum up first: with none known the tap
+        // must leave the amount as it is, and clearing the selection would
+        // already change it (an earlier Max keeps its exact duffs behind a
+        // rounded fiat text).
+        var platformWithdrawalMaximum: UInt64?
+        if route == .platformToCore {
+            guard let maximum = platformWithdrawalMaximumForMax() else { return }
+            platformWithdrawalMaximum = maximum
+        }
+
         clearMaxSelection()
         let sourceDuffs: UInt64
         switch route {
@@ -2307,28 +2317,8 @@ final class InternalTransferViewModel: ObservableObject {
                 sourceDuffs = 0
             }
         case .platformToCore:
-            // Max = the latest maximum the SDK's amount planner reported.
-            // Read before the retry below, which clears the answer it is
-            // read from.
-            let knownMaximum = platformWithdrawableDuffs
-            if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
-                withdrawalAmountChecker.retry()
-            }
-            guard let knownMaximum else {
-                // No maximum yet, or the SDK reported none: say which, ask
-                // again so the next tap has a fresh answer, and leave what
-                // the user typed alone.
-                routeMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
-                    probe: withdrawalMaxProbe,
-                    noReasonMessage: Self.feeReserveExceedsBalanceMessage(route.source),
-                    unavailableMessage: Self.platformWithdrawalPreflightUnavailableMessage)
-                if withdrawalPreflightTask == nil {
-                    withdrawalMaxProbe = .idle
-                    startWithdrawalPreflightIfNeeded()
-                }
-                return
-            }
-            sourceDuffs = knownMaximum
+            guard let platformWithdrawalMaximum else { return }
+            sourceDuffs = platformWithdrawalMaximum
         }
 
         isApplyingMax = true
@@ -2452,6 +2442,30 @@ final class InternalTransferViewModel: ObservableObject {
         isPlatformShieldMaxQueued = false
         hasPlatformShieldCapacityChangeNotice = false
         routeMaxNotice = nil
+    }
+
+    /// The amount Max fills on Platform → Core: the latest maximum the SDK's
+    /// amount planner reported. `nil` when none is known; the reason is then
+    /// on screen, the question is asked again for the next tap, and the
+    /// caller must leave the amount and the current Max selection untouched.
+    private func platformWithdrawalMaximumForMax() -> UInt64? {
+        // Read before the retry below, which clears the answer it is read
+        // from.
+        let knownMaximum = platformWithdrawableDuffs
+        if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
+            withdrawalAmountChecker.retry()
+        }
+        if knownMaximum == nil {
+            routeMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+                probe: withdrawalMaxProbe,
+                noReasonMessage: Self.feeReserveExceedsBalanceMessage(route.source),
+                unavailableMessage: Self.platformWithdrawalPreflightUnavailableMessage)
+            if withdrawalPreflightTask == nil {
+                withdrawalMaxProbe = .idle
+                startWithdrawalPreflightIfNeeded()
+            }
+        }
+        return knownMaximum
     }
 
     /// Kick off (or re-arm) the question Max fills from: what is the most one

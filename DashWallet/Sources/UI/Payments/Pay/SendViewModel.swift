@@ -1817,6 +1817,15 @@ final class SendViewModel: ObservableObject {
             shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")
             return
         }
+        // Platform → Core looks its maximum up first: with none known the tap
+        // must leave the amount as it is, and clearing the selection would
+        // already change it (an earlier Max keeps its exact duffs behind a
+        // rounded fiat text).
+        var platformWithdrawalMaximum: UInt64?
+        if route == .platformToCore {
+            guard let maximum = platformWithdrawalMaximumForMax() else { return }
+            platformWithdrawalMaximum = maximum
+        }
         clearShieldedMaxSelection()
         let sourceDuffs: UInt64
         switch route {
@@ -1856,28 +1865,8 @@ final class SendViewModel: ObservableObject {
                     InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
         case .platformToCore:
-            // The latest maximum the SDK's amount planner reported. Read
-            // before the retry below, which clears the answer it is read
-            // from.
-            let knownMaximum = platformWithdrawableDuffs
-            if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
-                withdrawalAmountChecker.retry()
-            }
-            guard let knownMaximum else {
-                // No maximum yet, or the SDK reported none: say which, ask
-                // again so the next tap has a fresh answer, and leave what
-                // the user typed alone.
-                shieldedMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
-                    probe: withdrawalMaxProbe,
-                    noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(source),
-                    unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
-                if preflightTask == nil {
-                    withdrawalMaxProbe = .idle
-                    refreshWithdrawalPreflight()
-                }
-                return
-            }
-            sourceDuffs = knownMaximum
+            guard let platformWithdrawalMaximum else { return }
+            sourceDuffs = platformWithdrawalMaximum
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // All three spend the pool, so all three plan Max against the real
             // note set. A flat reserve here would price a full-size bundle and
@@ -1904,6 +1893,30 @@ final class SendViewModel: ObservableObject {
         isApplyingMax = true
         defer { isApplyingMax = false }
         applyMaxAmountText(sourceDuffs)
+    }
+
+    /// The amount Max fills on Platform → Core: the latest maximum the SDK's
+    /// amount planner reported. `nil` when none is known; the reason is then
+    /// on screen, the question is asked again for the next tap, and the
+    /// caller must leave the amount and the current Max selection untouched.
+    private func platformWithdrawalMaximumForMax() -> UInt64? {
+        // Read before the retry below, which clears the answer it is read
+        // from.
+        let knownMaximum = platformWithdrawableDuffs
+        if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
+            withdrawalAmountChecker.retry()
+        }
+        if knownMaximum == nil {
+            shieldedMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+                probe: withdrawalMaxProbe,
+                noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(source),
+                unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+            if preflightTask == nil {
+                withdrawalMaxProbe = .idle
+                refreshWithdrawalPreflight()
+            }
+        }
+        return knownMaximum
     }
 
     /// Keep the selected Max amount exact in duffs while rendering either
