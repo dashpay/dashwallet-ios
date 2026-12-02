@@ -166,7 +166,9 @@ struct ShieldedActivityItem: Identifiable {
         }
         switch kind {
         case .shield, .shieldFromAssetLock:
-            return String(localized: "Shielded (activity type)", comment: "Shielded activity: the title of a row whose funds moved into the private shielded balance")
+            return String(
+                localized: "Shielded (activity type)", defaultValue: "Shielded",
+                comment: "Shielded activity: the title of a row whose funds moved into the private shielded balance")
         case .received:
             return String(localized: "Received", comment: "")
         case .sent:

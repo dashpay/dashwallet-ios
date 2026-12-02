@@ -192,7 +192,9 @@ struct UnbanMasternodeSheet: View {
                     value: "\(preview.inputCount)")
                 ForEach(Array(preview.outputs.enumerated()), id: \.offset) { _, output in
                     MasternodeDetailRow(
-                        label: String(localized: "Change (transaction output)", comment: "Masternode unban: an output of the unban transaction that returns change to the wallet"),
+                        label: String(
+                            localized: "Change (transaction output)", defaultValue: "Change",
+                            comment: "Masternode unban: an output of the unban transaction that returns change to the wallet"),
                         value: "\(output.amountDuffs.formattedDashAmount) → \(output.address)")
                 }
             } header: {

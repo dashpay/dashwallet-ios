@@ -34,7 +34,7 @@ final class UngroupedCountTests: XCTestCase {
     /// of each `String(format:)` + integer site whose value can reach 1000: block and list heights,
     /// list counts, transaction input/output counts and indexes, address-pool counts, epoch day,
     /// contact requests, system status codes, pending asset-lock recoveries, Quick voting casts, special
-    /// transaction types.
+    /// transaction types, and identity key ids (the Catalog key there, which the Baseline did not have).
     private let sites: [(file: String, key: String)] = [
         ("UI/Home/Syncing Views/Sync View/SyncView.swift", "header #%d of %d"),
         ("UI/Home/Syncing Views/Sync View/SyncView.swift", "masternode list #%d of %d"),
@@ -66,6 +66,7 @@ final class UngroupedCountTests: XCTestCase {
         ("UI/Menu/SyncInfo/SwiftDashSDKSPVStatusScreen.swift", "Finishing %1$d of %2$d\u{2026}"),
         ("UI/DashPay/Voting/VotingViewModel.swift", "Quick voting\u{2026} %1$d of %2$d done"),
         ("Models/Transactions/Model/RawTransactionInspector.swift", "Unknown special type %d"),
+        ("UI/Menu/Security/Wallets/IdentitiesScreen.swift", "Key #%d"),
     ]
 
     /// In-use Catalog keys with an integer placeholder that may show grouped digits ("1,234"): a
@@ -119,7 +120,6 @@ final class UngroupedCountTests: XCTestCase {
             + "Restart the wallet (reopen the app, or Sync Now in Platform sync), then run Rescan Filters above.",
         "Found %lld new identities",
         "Image URL can't be longer than %ld characters.",
-        "Key #%d",
         "Maximum %lld characters",
         "Merchant has only %lld cards available",
         "Not every key was turned off: %lld still on your identity. The connection stays listed; disconnect "
@@ -207,6 +207,35 @@ final class UngroupedCountTests: XCTestCase {
             let regex = try NSRegularExpression(pattern: pattern)
             let found = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
             XCTAssertTrue(found, "\(site.file): no String(format: String(localized: \"\(site.key.prefix(40))…\"")
+        }
+    }
+
+    /// No lookup of a `sites` key goes through `String(localized:)` interpolation: a new
+    /// `String(localized: "Height \(height)")` with a `UInt32` height extracts as the existing key
+    /// "Height %u", so the Catalog check above cannot see it, and it would read "Height 2,123,456".
+    func testNoSiteKeyIsLookedUpByInterpolation() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DashWallet/Sources")
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" } ?? []
+        let sources = try files.map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }
+        let placeholder = try NSRegularExpression(pattern: "%(?:hh|h|ll|l|q|z|t|j)?[diuoxX@]")
+        // A `\(…)` interpolation in the Swift literal, in place of each placeholder.
+        let interpolation = NSRegularExpression.escapedTemplate(for: #"\\\([^"\n]*?\)"#)
+
+        // Interpolation never yields a positional "%1$d", so only keys without one can be reached this way.
+        for key in Set(sites.map(\.key)) where !key.contains("$") {
+            let escaped = NSRegularExpression.escapedPattern(for: key)
+            let interpolated = placeholder.stringByReplacingMatches(
+                in: escaped, range: NSRange(escaped.startIndex..., in: escaped), withTemplate: interpolation)
+            let lookup = try NSRegularExpression(pattern: "localized:\\s*\"" + interpolated + "\"")
+            for (file, source) in sources {
+                let found = lookup.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
+                XCTAssertFalse(found, "\(file): \"\(key.prefix(40))\" through interpolation groups its digits; use "
+                    + "String(format: String(localized: \"\(key.prefix(40))\"), n)")
+            }
         }
     }
 

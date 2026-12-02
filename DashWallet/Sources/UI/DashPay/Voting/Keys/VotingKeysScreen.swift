@@ -181,7 +181,7 @@ private struct VotingKeysScreen: View {
             if let choice = keys.voteChoice {
                 voteButton(
                     title: choice == .lock
-                        ? String(localized: "Block (vote)", comment: "Voting: the button that casts a vote to block a username")
+                        ? String(localized: "Block (vote)", defaultValue: "Block", comment: "Voting: the button that casts a vote to block a username")
                         : String(localized: "Approve", comment: "Voting"),
                     style: choice == .lock ? .filledRed : .filledBlue)
             } else if keys.mode == .quickVoting {
