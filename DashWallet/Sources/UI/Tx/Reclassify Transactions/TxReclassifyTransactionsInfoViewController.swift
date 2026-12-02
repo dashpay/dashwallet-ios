@@ -114,7 +114,7 @@ class TxReclassifyTransactionsInfoViewController: BasePageSheetViewController {
         incomingTransactionsTitleLabel.text = String(localized: "Incoming transactions", comment: "Reclassify transactions info screen")
         incomingTransactionsSubtitle1Label.text = String(localized: "by default will be marked as",
                                                                     comment: "Reclassify info: sentence start; a tag with the default category follows it")
-        incomingTransactionsSubtitle1TagLabel.text = String(localized: "Income", comment: "Reclassify transactions info: tax category tag label")
+        incomingTransactionsSubtitle1TagLabel.text = String(localized: "Expense", comment: "Reclassify transactions info: tax category tag label")
         incomingTransactionsSubtitle2Label.text = String(localized: "You can change it to",
                                                                     comment: "Reclassify info: sentence start; a tag with the category to pick follows it")
         incomingTransactionsSubtitle2TagLabel.text = TxMetadataTaxCategory.transferIn.stringValue

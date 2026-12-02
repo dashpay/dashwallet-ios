@@ -259296,7 +259296,6 @@
       }
     },
     "Income" : {
-      "comment" : "Reclassify transactions info: tax category tag label",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
