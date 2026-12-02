@@ -27,7 +27,8 @@ import XCTest
 /// The route is the Baseline's own: `String(format: String(localized: "<Baseline key>", comment: …), args)`.
 /// That keeps the Baseline key and renders the integers through `%d`/`%u` without grouping. The
 /// zero-loss check formats both sides with `String(format:locale:)`, so it cannot see the route;
-/// the source check below does.
+/// the source check below does. A new integer key in the Catalog fails until it is decided: ungrouped
+/// through that route, or listed as one that may group.
 final class UngroupedCountTests: XCTestCase {
     /// (file under DashWallet/Sources, the Baseline key at that site, read from `git show <Baseline commit>:<file>`, the Baseline commit being the merge-base with develop)
     /// of each `String(format:)` + integer site whose value can reach 1000: block and list heights,
@@ -66,6 +67,133 @@ final class UngroupedCountTests: XCTestCase {
         ("UI/DashPay/Voting/VotingViewModel.swift", "Quick voting\u{2026} %1$d of %2$d done"),
         ("Models/Transactions/Model/RawTransactionInspector.swift", "Unknown special type %d"),
     ]
+
+    /// In-use Catalog keys with an integer placeholder that may show grouped digits ("1,234"): a
+    /// count, an amount, a duration or a percentage, never a block height, an index or a status code.
+    /// A key that renders such an integer goes into `sites` instead.
+    private let mayGroup: Set<String> = [
+        "%1$d of %2$d masternodes cancelled their vote on %3$@.",
+        "%1$d of %2$d masternodes voted to approve %3$@.",
+        "%1$d of %2$d masternodes voted to block %3$@.",
+        "%@ notes",
+        "%d ATM(s) in %@",
+        "%d merchant(s) in %@",
+        "%d used",
+        "%ld used",
+        "%ld/%ld Characters",
+        "%lld already spent",
+        "%lld attempt(s) left before your wallet is disabled",
+        "%lld attempt(s) remaining",
+        "%lld bytes",
+        "%lld change",
+        "%lld could not be reached",
+        "%lld days",
+        "%lld finished",
+        "%lld key(s)",
+        "%lld masternodes that vote with this key are registered to a wallet in this app and were not added. "
+            + "Their voting key cannot be added separately.",
+        "%lld receive",
+        "%lld requests",
+        "%lld sec",
+        "%lld second(s)",
+        "%lld syncs",
+        "%lld total",
+        "%lld transaction(s)",
+        "%lld transfers added to your Shielded balance",
+        "%lld usernames",
+        "%lld usernames are skipped",
+        "%lld UTXOs",
+        "%lld votes",
+        "%lld votes will be cast",
+        "%lld waiting for the network",
+        "%lld words",
+        "%llu credits",
+        "Added %lld of %lld masternodes that vote with this key. Enter the key again to add the rest.",
+        "All %lld nodes",
+        "Between %ld and %ld characters",
+        "Confirm (%lld%@)",
+        "Could not refresh %lld identities",
+        "Dropped %lld unconfirmed transaction(s) — rescanning filters, watch the Filters row.",
+        "Dropped %lld unconfirmed transaction(s), but the filter rescan couldn't start — run Rescan Filters above.",
+        "Dropped %lld unconfirmed transaction(s), but the wallet stopped and the filter rescan never ran. "
+            + "Restart the wallet (reopen the app, or Sync Now in Platform sync), then run Rescan Filters above.",
+        "Found %lld new identities",
+        "Image URL can't be longer than %ld characters.",
+        "Key #%d",
+        "Maximum %lld characters",
+        "Merchant has only %lld cards available",
+        "Not every key was turned off: %lld still on your identity. The connection stays listed; disconnect "
+            + "it again to turn them off.",
+        "Platform Addresses (%lld)",
+        "Send to (1 of %ld)",
+        "Some keys on your identity (%lld) may belong to another app of the same developer, so this wallet "
+            + "left them on. Each one shows on its own row in Connections; disconnect it there if you no longer "
+            + "need it.",
+        "SPV: %@ (%lld%%)",
+        "The final amount you receive may differ from this estimate by up to %lld%% due to price slippage.",
+        "The other %lld votes were not cast.",
+        "The shared privacy pool is still growing (%lld of %lld deposits). Try again once it reaches the minimum.",
+        "The sign-in may still land: some temporary keys (%lld) may not be placed yet. Disconnect again to "
+            + "be sure they are turned off.",
+        "This also turned off keys on your identity that this wallet has no record of giving (%lld), such as "
+            + "keys given on another device or DashPay profile keys.",
+        "This payment goes to %ld addresses.",
+        "This wallet could not tell yet which app holds some keys on your identity (%lld), so it left them "
+            + "on. Open Connections again later to check them.",
+        "Use at most %lld digits after the decimal point",
+        "Vote for all approves %d usernames",
+        "Vote for all approves the linked request for %d usernames",
+        "Voting ends in %lld days",
+        "Write down these %lld words in order and keep them somewhere safe. They are the ONLY way to recover "
+            + "this wallet. Anyone with them can spend your funds.",
+        "Your device time is %@ by %lld seconds. You cannot use CoinJoin due to this difference.\n\nThe time "
+            + "settings on your device needs to be changed to “Set time automatically” to use CoinJoin.",
+        "Your device time is off by %lld minutes. You probably cannot send or receive Dash due to this "
+            + "problem.\n\nYou should check and if necessary correct your date, time and timezone settings.",
+    ]
+
+    /// Every in-use Catalog key with an integer placeholder is decided: either it is a `sites` key
+    /// (rendered ungrouped) or it is in `mayGroup`. A new `String(localized: "Height \(height)")`
+    /// adds the key "Height %lld" to the Catalog in the Debug build and fails here until someone
+    /// decides it.
+    func testEveryIntegerKeyInTheCatalogIsDecided() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("DashWallet/Localizable.xcstrings"))
+        let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let strings = try XCTUnwrap(catalog["strings"] as? [String: [String: Any]])
+        let integer = try NSRegularExpression(pattern: "%(?:[0-9]+\\$)?(?:hh|h|ll|l|q|z|t|j)?[diuoxX]")
+        let integerSpecifier = try NSRegularExpression(pattern: "^(?:hh|h|ll|l|q|z|t|j)?[diuoxX]$")
+
+        func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+            regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        }
+
+        /// The format specifiers of the English plural substitutions ("%#@count@" with "lld").
+        func substitutionSpecifiers(_ entry: [String: Any]) -> [String] {
+            let localizations = entry["localizations"] as? [String: Any]
+            let english = localizations?["en"] as? [String: Any]
+            let substitutions = english?["substitutions"] as? [String: [String: Any]] ?? [:]
+            return substitutions.values.compactMap { $0["formatSpecifier"] as? String }
+        }
+
+        let decided = Set(sites.map(\.key)).union(mayGroup)
+        var integerKeys = Set<String>()
+        for (key, entry) in strings where entry["extractionState"] as? String != "stale" {
+            let placeholders = key.replacingOccurrences(of: "%%", with: "")
+            if matches(integer, placeholders) || substitutionSpecifiers(entry).contains(where: { matches(integerSpecifier, $0) }) {
+                integerKeys.insert(key)
+            }
+        }
+
+        for key in integerKeys.subtracting(decided).sorted() {
+            XCTFail("\(key.prefix(60)): an integer the Catalog would group by locale. Add it to mayGroup, or render it "
+                + "ungrouped with String(format: String(localized: \"<key with %d>\"), n) and add it to sites")
+        }
+        for key in mayGroup.subtracting(integerKeys).sorted() {
+            XCTFail("\(key.prefix(60)): in mayGroup but no in-use Catalog key with an integer; remove it")
+        }
+    }
 
     /// Every site looks its Baseline key up as `String(format: String(localized: "<key>"`: the literal
     /// is the key whole, so it holds no `\(` interpolation.

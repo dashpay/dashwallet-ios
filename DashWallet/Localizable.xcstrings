@@ -36909,6 +36909,29 @@
         }
       }
     },
+    "%llu credits" : {
+      "comment" : "Wallet accounts — a Platform address balance in credits",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu credit"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu credits"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "~%.0f%%" : {
       "comment" : "Savings percentage",
       "localizations" : {
@@ -91921,7 +91944,7 @@
       }
     },
     "Block" : {
-      "comment" : "Block height of a confirmed shielded operation\nVoting",
+      "comment" : "Block height of a confirmed shielded operation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -92176,6 +92199,17 @@
           }
         },
         "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block"
+          }
+        }
+      }
+    },
+    "Block (vote)" : {
+      "comment" : "Voting: the button that casts a vote to block a username",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Block"
@@ -109275,7 +109309,7 @@
       }
     },
     "Change" : {
-      "comment" : "DashConnect approve sheet\nMasternode unban",
+      "comment" : "DashConnect approve sheet",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -109530,6 +109564,17 @@
           }
         },
         "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change"
+          }
+        }
+      }
+    },
+    "Change (transaction output)" : {
+      "comment" : "Masternode unban: an output of the unban transaction that returns change to the wallet",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change"
@@ -259251,6 +259296,7 @@
       }
     },
     "Income" : {
+      "comment" : "Reclassify transactions info: tax category tag label",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -443549,6 +443595,12 @@
         }
       }
     },
+    "Restart" : {
+      "comment" : "SPV diagnostics: button that restarts Core sync"
+    },
+    "Restarting…" : {
+      "comment" : "SPV diagnostics: the Restart button while Core sync restarts"
+    },
     "Restore an existing wallet" : {
       "comment" : "Wallets",
       "localizations" : {
@@ -478250,7 +478302,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "Settings: advanced mode\nShielded activity: funds moved into the private shielded balance",
+      "comment" : "Settings: advanced mode\nThe private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478505,6 +478557,17 @@
           }
         },
         "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shielded"
+          }
+        }
+      }
+    },
+    "Shielded (activity type)" : {
+      "comment" : "Shielded activity: the title of a row whose funds moved into the private shielded balance",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shielded"
