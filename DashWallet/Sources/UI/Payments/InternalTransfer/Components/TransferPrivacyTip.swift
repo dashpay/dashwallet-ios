@@ -56,7 +56,7 @@ struct TransferPrivacyTip: View {
     /// - to Shielded (either source) and every identity top-up: privacy nudge.
     /// - Shielded → Core (L1 withdraw): up-to-10-minute spend delay.
     /// - Shielded → Platform (unshield) / Core → Platform: settles fast.
-    /// - Platform → Core: full-balance withdrawal + network processing delay.
+    /// - Platform → Core: network processing delay.
     private var icon: DashIconSource {
         switch context {
         case .route(.shieldedToCore), .route(.platformToCore),

@@ -192,9 +192,10 @@ private func confirmSheetSample(
     identityWithdrawal: IdentityWithdrawalTransfer? = nil
 ) -> some View {
     let duffs = Int64(truncating: NSDecimalNumber(decimal: dash * 100_000_000))
-    // Only the Core-funded routes charge on top of the amount; the others'
-    // total is the amount itself, as the ViewModel resolves it.
-    let chargesFeeOnTop = route == .coreToPlatform || route == .coreToShielded
+    // The Core-funded routes and Platform → Core charge on top of the
+    // amount; the others' total is the amount itself, as the ViewModel
+    // resolves it.
+    let chargesFeeOnTop = route == .coreToPlatform || route == .coreToShielded || route == .platformToCore
     let isRoute = identityTopUp == nil && identityWithdrawal == nil
     return InternalTransferConfirmSheet(
         route: route,

@@ -637,7 +637,14 @@ final class InternalTransferViewModel: ObservableObject {
         onChange: { [weak self] state in
             guard let self, self.withdrawalAmountState != state else { return }
             self.withdrawalAmountState = state
+            if PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice(state: state) {
+                self.updateWithdrawalMaxNotice(to: nil)
+            }
         })
+    /// The line Max put under the amount when it had no Platform → Core
+    /// maximum to fill. Kept so the answers that arrive later can take it
+    /// down or replace it, and only while it is still the line on screen.
+    private var withdrawalMaxNotice: String?
 
     /// SDK-owned selection capacity for Platform → Shielded. `nil` while a
     /// request is loading or after it fails; both states fail closed rather
@@ -2034,8 +2041,8 @@ final class InternalTransferViewModel: ObservableObject {
                 kind: .unshield,
                 numActions: ShieldedActionBudget.maxActionsPerTransition)
         case .platformToCore:
-            // Full-balance withdrawal: the fee is already netted out of the
-            // preflight's `netWithdrawable`; no reserve on top.
+            // The SDK reserves the transition fee when it plans the amount;
+            // the app adds no reserve of its own.
             return 0
         }
     }
@@ -2456,16 +2463,29 @@ final class InternalTransferViewModel: ObservableObject {
             withdrawalAmountChecker.retry()
         }
         if knownMaximum == nil {
-            routeMaxNotice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+            let notice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
                 probe: withdrawalMaxProbe,
                 noReasonMessage: Self.feeReserveExceedsBalanceMessage(route.source),
                 unavailableMessage: Self.platformWithdrawalPreflightUnavailableMessage)
+            routeMaxNotice = notice
+            withdrawalMaxNotice = notice
             if withdrawalPreflightTask == nil {
                 withdrawalMaxProbe = .idle
                 startWithdrawalPreflightIfNeeded()
             }
         }
         return knownMaximum
+    }
+
+    /// Takes down or replaces the line Max left, but only if it is still the
+    /// one on screen: an amount edit or another route's notice has otherwise
+    /// already replaced it.
+    private func updateWithdrawalMaxNotice(to notice: String?) {
+        guard let shown = withdrawalMaxNotice else { return }
+        withdrawalMaxNotice = nil
+        guard routeMaxNotice == shown else { return }
+        routeMaxNotice = notice
+        withdrawalMaxNotice = notice
     }
 
     /// Kick off (or re-arm) the question Max fills from: what is the most one
@@ -2486,6 +2506,13 @@ final class InternalTransferViewModel: ObservableObject {
                 .answered(PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0))
             } ?? .failed
             self.withdrawalPreflightTask = nil
+            if self.withdrawalMaxNotice != nil {
+                self.updateWithdrawalMaxNotice(to: PlatformWithdrawalAmountPolicy.maxNoticeAfterProbe(
+                    probe: self.withdrawalMaxProbe,
+                    amountState: self.withdrawalAmountState,
+                    noReasonMessage: Self.feeReserveExceedsBalanceMessage(self.route.source),
+                    unavailableMessage: Self.platformWithdrawalPreflightUnavailableMessage))
+            }
         }
     }
 

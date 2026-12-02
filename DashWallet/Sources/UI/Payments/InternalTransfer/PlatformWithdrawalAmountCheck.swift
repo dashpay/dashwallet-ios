@@ -195,6 +195,30 @@ enum PlatformWithdrawalAmountPolicy {
         }
     }
 
+    /// The line Max left under the amount, once its lookup has answered:
+    /// gone when a maximum is now known (the next tap fills it), otherwise
+    /// the line for the new answer.
+    static func maxNoticeAfterProbe(
+        probe: PlatformWithdrawalMaxProbe,
+        amountState: PlatformWithdrawalAmountCheckState,
+        noReasonMessage: String,
+        unavailableMessage: String
+    ) -> String? {
+        guard latestMaximumDuffs(probe: probe, amountState: amountState) == nil else { return nil }
+        return maxUnavailableNotice(
+            probe: probe, noReasonMessage: noReasonMessage, unavailableMessage: unavailableMessage)
+    }
+
+    /// An answer about the amount on screen replaces the line Max left: that
+    /// line described what was known at the tap, and the validation line for
+    /// the answer says more. A check still running replaces nothing.
+    static func amountAnswerClearsMaxNotice(state: PlatformWithdrawalAmountCheckState) -> Bool {
+        switch state {
+        case .resolved, .failed: return true
+        case .idle, .checking: return false
+        }
+    }
+
     /// What leaves the Platform balance: the amount and, on top of it, the
     /// transition fee, rounded up to a whole duff. `nil` on overflow.
     static func totalDuffs(amountDuffs: UInt64, feeCredits: UInt64) -> UInt64? {

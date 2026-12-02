@@ -217,6 +217,32 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         XCTAssertFalse(["fallback", "failed"].contains(notice(.asking)))
     }
 
+    /// Max said "could not check" or "still calculating"; the answers that
+    /// arrive afterwards must not leave that line standing over them.
+    func testTheLineMaxLeftFollowsTheAnswersThatArriveLater() {
+        let policy = PlatformWithdrawalAmountPolicy.self
+        let amount: UInt64 = 100_000_000
+        func afterProbe(_ probe: PlatformWithdrawalMaxProbe, _ state: PlatformWithdrawalAmountCheckState) -> String? {
+            policy.maxNoticeAfterProbe(
+                probe: probe, amountState: state, noReasonMessage: "fallback", unavailableMessage: "failed")
+        }
+        // The lookup came back with a maximum: nothing left to explain.
+        XCTAssertNil(afterProbe(.answered(accepted(amount)), .idle))
+        // It came back without one, or failed again: the line says so now.
+        XCTAssertEqual(afterProbe(.answered(refused(amount, reason: "no funds")), .idle), "no funds")
+        XCTAssertEqual(afterProbe(.failed, .checking(amountCredits: amount)), "failed")
+        // The lookup failed but the amount check has since named a range.
+        XCTAssertNil(afterProbe(.failed, .resolved(refused(amount, min: 190_000, max: 50_000_000))))
+
+        // The retry approved or refused the amount: its own line takes over.
+        XCTAssertTrue(policy.amountAnswerClearsMaxNotice(state: .resolved(accepted(amount))))
+        XCTAssertTrue(policy.amountAnswerClearsMaxNotice(state: .resolved(refused(amount))))
+        XCTAssertTrue(policy.amountAnswerClearsMaxNotice(state: .failed(amountCredits: amount)))
+        // The retry Max itself started is still running: the line stays.
+        XCTAssertFalse(policy.amountAnswerClearsMaxNotice(state: .checking(amountCredits: amount)))
+        XCTAssertFalse(policy.amountAnswerClearsMaxNotice(state: .idle))
+    }
+
     /// The transition fee is paid on top of the amount, from the same balance.
     func testTotalIsTheAmountPlusTheFeeRoundedUpToADuff() {
         let policy = PlatformWithdrawalAmountPolicy.self
