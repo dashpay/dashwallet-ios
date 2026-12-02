@@ -45,8 +45,7 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   disconnect's read and that the read after the writes sees are left on and named in the result; a
   failure keeps the row and Disconnect can run again.
 - **DashConnect on mainnet.** The Connections page uses the real data source on every network. A
-  request on a network below protocol 14 is refused; on mainnet a `dash-key:` v2 code is refused and
-  a `dashpay://connect` request is answered
+  request on a network below protocol 14 is refused
   ([ADR-0053](../../adr/0053-open-dashconnect-on-mainnet-and-gate-each-request-by-protocol-14.md)).
 - **App Connect request v2** ([#1210](https://github.com/dashpay/dashwallet-ios/pull/1210)). A `v=2`
   code can name up to four auth bindings (a contract, a contract group or one document type) and
@@ -55,8 +54,8 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   per binding, and registers them in one identity update that also turns off the keys of its
   earlier grant on the same connection. The keys are published sealed on the App Connect contract,
   and for a request that came as a link the wallet asks `Return to <host>?` before it opens the
-  app's callback ([ADR-0056](../../adr/0056-know-no-app-and-ask-before-returning-to-one.md)). A `dash-key:` v2 code for mainnet is refused; a
-  `dashpay://connect` one is answered ([ADR-0053](../../adr/0053-open-dashconnect-on-mainnet-and-gate-each-request-by-protocol-14.md)).
+  app's callback ([ADR-0056](../../adr/0056-know-no-app-and-ask-before-returning-to-one.md)). A request comes as `dashpay://connect` on every
+  network.
   [ADR-0009](../../adr/0009-answer-app-connect-request-v2-with-wallet-derived-keys-under-wallet-limits.md).
 
 - **Connection states and disconnect** ([#1334](https://github.com/dashpay/dashwallet-ios/pull/1334)).
@@ -92,6 +91,10 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   finds a late response without the PIN. The next disconnect on the identity that has something to
   sign and whose key updates do not stop, and the next approval whose read of the identity after it
   succeeds, look the response up again and try to delete it.
+
+- **One kind of code.** Every `dash-key:` and `dash-st:` code is refused on every network, with a
+  message that asks for a DashPay connect link, and the token purchase that `dash-st:` carried is
+  removed ([ADR-0080](../../adr/0080-refuse-dash-key-and-dash-st-codes-on-every-network.md)).
 
 ## What it guarantees
 

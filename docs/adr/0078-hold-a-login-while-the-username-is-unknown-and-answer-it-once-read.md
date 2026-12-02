@@ -44,9 +44,10 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
   manage): that identity is acted on as found.
 - **What waits:** one login request that reads as a request for the wallet's network (the local
   parse, nothing from the network); one that does not read is refused at once. It waits only when nothing else on the page owns
-  the answer: no approve, purchase or return sheet, no connection sheet up or going, no signing,
-  resolving or disconnect under way. Otherwise ADR-0058's answer applies at once. A `dash-st:`
-  request never waits (unchanged).
+  the answer: no approve or return sheet, no connection sheet up or going, no signing,
+  resolving or disconnect under way. Otherwise ADR-0058's answer applies at once. A `dash-key:` or
+  `dash-st:` code never waits: it is refused at once
+  ([ADR-0080](0080-refuse-dash-key-and-dash-st-codes-on-every-network.md)).
 - **Replacement:** a newer request replaces the held one; the held one is dropped without an answer.
 - **Wake-up:** the SDK runtime start, identity recovery settling, and the registration update read
   the state again. Holding a request starts the names' read again when an earlier one failed;
@@ -85,7 +86,7 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
   until the next start, not a create-username prompt.
 
 **Neutral**
-- A no-username wallet and a token purchase keep ADR-0058's answers.
+- A no-username wallet keeps ADR-0058's answer.
 
 ## Links
 
