@@ -774,4 +774,19 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
             XCTAssertEqual(reason, "no acceptance signal")
         }
     }
+
+    /// The reason is written to log lines, so an underlying error without a
+    /// diagnostic gives its Error summary, never its description.
+    func testUnknownOutcomeWithoutADiagnosticGivesTheErrorSummaryAsTheReason() {
+        let underlying = NSError(domain: "SendTest", code: 7, userInfo: [
+            NSLocalizedDescriptionKey: "broadcast to yLEAKADDRESS failed",
+        ])
+        let unknown = WalletSendService.BroadcastOutcomeUnknown(txidWire: Data(repeating: 0xd5, count: 32), underlying: underlying)
+
+        guard case .paymentStatusUnknown(_, let reason) = SendCoinsService.paymentStatusUnknown(from: unknown) else {
+            return XCTFail("unexpected error")
+        }
+        XCTAssertEqual(reason, AppLogMessage.errorSummary(underlying))
+        XCTAssertFalse(reason.contains("yLEAKADDRESS"))
+    }
 }
