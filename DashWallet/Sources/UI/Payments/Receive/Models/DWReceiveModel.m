@@ -36,14 +36,20 @@ NS_ASSUME_NONNULL_BEGIN
 #endif
 @property (nullable, nonatomic, strong) DWPaymentURIBuilder *paymentRequest;
 @property (nonatomic, strong) dispatch_queue_t updateQueue;
+@property (nonatomic, assign) BOOL showsUsername;
 
 @end
 
 @implementation DWReceiveModel
 
 - (instancetype)initWithAmount:(uint64_t)amount {
+    return [self initWithAmount:amount showsUsername:YES];
+}
+
+- (instancetype)initWithAmount:(uint64_t)amount showsUsername:(BOOL)showsUsername {
     self = [super initWithAmount:amount];
     if (self) {
+        _showsUsername = showsUsername;
         _updateQueue = dispatch_queue_create("org.dash.wallet.DWReceiveModel.queue", DISPATCH_QUEUE_SERIAL);
 
         [self updateReceivingInfo];
@@ -63,6 +69,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)dealloc {
     DWLog(@"☠️ %@", NSStringFromClass(self.class));
+}
+
+- (nullable NSString *)ownUsername {
+    return self.showsUsername ? [super ownUsername] : nil;
 }
 
 - (NSString *)paymentAddressOrRequestToShare {
@@ -166,10 +176,7 @@ NS_ASSUME_NONNULL_BEGIN
             }
             fiatCode = CurrencyExchangerObjcWrapper.localCurrencyCode;
         }
-        NSString *dashpayUsername = nil;
-#if DASHPAY
-        dashpayUsername = [DWGlobalOptions sharedInstance].dashpayUsername;
-#endif
+        NSString *dashpayUsername = [self ownUsername];
         DWPaymentURIBuilder *paymentRequest = [[DWPaymentURIBuilder alloc] initWithAddress:paymentAddress
                                                                                     amount:amount
                                                                                      label:nil

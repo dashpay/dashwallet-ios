@@ -139561,6 +139561,9 @@
         }
       }
     },
+    "Copy Identity ID" : {
+      "comment" : "Receive, Identity option"
+    },
     "Copy Logs" : {
       "comment" : "Log export",
       "localizations" : {
@@ -140611,6 +140614,9 @@
           }
         }
       }
+    },
+    "Copy username" : {
+      "comment" : "Receive, Identity option"
     },
     "Copyright © 2026 Dash Core Group" : {
       "comment" : "AboutDash",
@@ -231635,6 +231641,9 @@
         }
       }
     },
+    "Funds sent to your identity pay for Dash apps and usernames." : {
+      "comment" : "Receive, Identity option warning"
+    },
     "Funds will be traceable to your username" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -247644,7 +247653,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ідентично"
+            "value" : "Ідентифікатор"
           }
         },
         "vi" : {
@@ -253201,6 +253210,9 @@
           }
         }
       }
+    },
+    "If this wallet claimed it before, turn on Advanced mode in Settings, then open More › Identities and tap Find identities to restore your identity." : {
+      "comment" : "DashPay Invitations"
     },
     "If you choose to grant permissions at a later time and you are not in the UK, you can use Coinbase" : {
       "comment" : "Geoblock",
@@ -313411,6 +313423,9 @@
           }
         }
       }
+    },
+    "Most exchanges and many wallets can send only to Core addresses" : {
+      "comment" : "Receive, Identity option warning"
     },
     "Move %@ from shielded balance" : {
       "comment" : "Masternode unban",
@@ -477717,6 +477732,9 @@
         }
       }
     },
+    "Share ID" : {
+      "comment" : "Receive, Identity option"
+    },
     "Share key" : {
       "localizations" : {
         "ar" : {
@@ -545335,6 +545353,9 @@
         }
       }
     },
+    "The receive address changed. Enter the amount again." : {
+      "comment" : "Receive — toast after an amount request was dropped because the address changed while the amount was typed"
+    },
     "The recipient identity couldn't be resolved." : {
       "comment" : "Username marketplace",
       "localizations" : {
@@ -558514,6 +558535,9 @@
           }
         }
       }
+    },
+    "The wallet is still syncing with the network. Try again in a few minutes." : {
+      "comment" : "DashPay Invitations"
     },
     "The wallet isn't ready yet. Please try again in a moment." : {
       "comment" : "BIP70 payment error",
@@ -589055,6 +589079,12 @@
         }
       }
     },
+    "This wallet already claimed this invitation, but its identity isn't loaded. Turn on Advanced mode in Settings, open More › Identities and tap Find identities, then try again." : {
+      "comment" : "DashPay Invitations"
+    },
+    "This wallet already claimed this invitation. Check it on the Home screen to finish your username." : {
+      "comment" : "DashPay Invitations"
+    },
     "This wallet cannot approve the scanned request (%@)." : {
       "comment" : "DashConnect: the placeholder is the kind of the scanned state transition",
       "extractionState" : "stale",
@@ -591949,6 +591979,9 @@
           }
         }
       }
+    },
+    "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it." : {
+      "comment" : "DashPay Invitations"
     },
     "This wallet has no identity to top up." : {
       "comment" : "Asset-lock retry: identity top-up with no identity",
