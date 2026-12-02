@@ -75,6 +75,26 @@ struct ConnectionSheetItem: Identifiable, Equatable {
 
 @MainActor
 final class ConnectionsViewModel: ObservableObject {
+    /// The wallet a held request came to: its network, and the active
+    /// wallet's id once one is open (nil before a first launch opens it).
+    struct WalletScope: Equatable {
+        /// The chain: `activeChain` when built for the app.
+        let network: String
+        let walletId: String?
+
+        /// The active chain: the network, and on devnet its configured name,
+        /// since two devnets are two chains where one seed has the same
+        /// wallet id. The tab bar's More stack is kept by the same value.
+        static var activeChain: String { WalletEnvironment.network?.persistenceScope ?? "" }
+
+        /// Whether a request held under this scope goes on under `now`: same
+        /// network, and the same wallet, or the first one to open if none was
+        /// open when it came.
+        func admits(_ now: WalletScope) -> Bool {
+            network == now.network && (walletId == nil || walletId == now.walletId)
+        }
+    }
+
     /// What the wallet knows of the active identity's usernames.
     enum UsernameState: Equatable {
         case present
@@ -159,6 +179,17 @@ final class ConnectionsViewModel: ObservableObject {
     /// The active identity's names are not read yet: a login request is
     /// not taken or approved until they are, and is not told to create one.
     private(set) var usernameUnknown = false
+    /// A request that came while the names were unread waits for them
+    /// (`holdUntilTheUsernameIsRead`); the page shows it is working.
+    @Published private(set) var isWaitingForUsername = false
+    /// The waiting request. A newer one replaces it.
+    private var heldRequest: (content: String, byLink: Bool, walletScope: WalletScope)?
+    /// Which hold `heldRequest` is: a check that finishes after a newer
+    /// request replaced it does nothing.
+    private var heldRequestGeneration = 0
+    private var usernameReadWait: Task<Void, Never>?
+    /// How long a held request waits for the names before it is refused.
+    private let usernameReadTimeout: Duration
     @Published var pendingRequest: ConnectionRequest? {
         didSet {
             // Terms belong to one request, by its ephemeral key: a sheet for
@@ -178,6 +209,7 @@ final class ConnectionsViewModel: ObservableObject {
                 approvalTerms = nil
             }
             approveNeedsTopUp = false
+            if pendingRequest == nil { anotherRequestNote = nil }
             smallestFundingLimit = pendingRequest?.login.grantPlan.flatMap(AppConnect.smallestFundingLimit)
         }
     }
@@ -220,7 +252,13 @@ final class ConnectionsViewModel: ObservableObject {
     /// cannot pay to register the keys or to publish the response; the
     /// sheet offers a top-up.
     @Published private(set) var approveNeedsTopUp = false
-    @Published var isApproving = false
+    /// An approval or a retry of the request on screen in flight. Its
+    /// start and its end both clear the refusal of another request: what
+    /// the user's action does shows, including a refusal set while it was
+    /// out.
+    @Published var isApproving = false {
+        didSet { if isApproving != oldValue { anotherRequestNote = nil } }
+    }
     /// A disconnect in progress, from the tap until it has ended and the
     /// local history shows its result, whether or not it signs an identity
     /// update.
@@ -230,7 +268,11 @@ final class ConnectionsViewModel: ObservableObject {
     /// A screen-level `.alert` cannot appear over a presented sheet, so routing this
     /// through `message` would leave the user with no feedback at all.
     @Published var approveError: String? {
-        didSet { approveErrorSubject = .request }
+        didSet {
+            approveErrorSubject = .request
+            // A newer note on the approval is what the user needs now.
+            if approveError != nil { anotherRequestNote = nil }
+        }
     }
 
     /// What `approveError` is about: a change of the terms clears a note
@@ -244,6 +286,12 @@ final class ConnectionsViewModel: ObservableObject {
 
     private let dataSource: any DashConnectDataSource
     private let usernameState: @MainActor () -> UsernameState
+    /// Starts the names' read again when the last one failed; one still
+    /// running is left alone.
+    private let rereadUsername: @MainActor () -> Void
+    /// The active wallet and network. A held request goes on only under the
+    /// ones it came to.
+    private let walletScope: @MainActor () -> WalletScope
     private let now: () -> Date
     private var pendingLoginRequest: DashKeyRequest?
     /// Opens an App Connect request's return URL.
@@ -292,14 +340,20 @@ final class ConnectionsViewModel: ObservableObject {
         featureUnavailable: Bool? = nil,
         openURL: (@MainActor (URL) -> Void)? = nil,
         usernameState: @escaping @MainActor () -> UsernameState = { .present },
+        rereadUsername: @escaping @MainActor () -> Void = {},
+        walletScope: @escaping @MainActor () -> WalletScope = { WalletScope(network: "", walletId: nil) },
         now: @escaping () -> Date = Date.init,
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        usernameReadTimeout: Duration = .seconds(30)
     ) {
+        self.usernameReadTimeout = usernameReadTimeout
         // Every network: a request is refused while the network's Platform
         // protocol is below the one App Connect needs (14).
         let computedFeatureUnavailable = featureUnavailable ?? false
         self.featureUnavailable = computedFeatureUnavailable
         self.usernameState = usernameState
+        self.rereadUsername = rereadUsername
+        self.walletScope = walletScope
         let username = usernameState()
         self.needsUsername = username == .missing
         self.usernameUnknown = username == .unknown
@@ -322,11 +376,20 @@ final class ConnectionsViewModel: ObservableObject {
             .store(in: &cancellables)
 
         // The identity's names may still be loading when the page opens:
-        // they are read again once they load, or the identity changes.
-        notificationCenter.publisher(for: .DWDashPayRegistrationStatusUpdated)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshUsername() }
-            .store(in: &cancellables)
+        // they are read again once they load, or the identity changes. On a
+        // cold start from a link the SDK is not running yet either, and its
+        // start is the only signal when the names come from its cache. A
+        // restored wallet's identity is known only once recovery settles.
+        var identitySignals = [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification]
+        #if DASHPAY
+        identitySignals.append(DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
+        #endif
+        for name in identitySignals {
+            notificationCenter.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.refreshUsername() }
+                .store(in: &cancellables)
+        }
     }
 
     /// The rows of `tab`. A disconnected app is listed while it is not a row.
@@ -412,6 +475,16 @@ final class ConnectionsViewModel: ObservableObject {
     /// Something that signs, or touches the records a disconnect does, is
     /// running or about to show: a disconnect waits for it.
     private var isBusyWithAnotherRequest: Bool { isBusySigning || isResolvingRequest }
+
+    /// Whether the screen has a sheet of its own up: an approval or its
+    /// return step, or a connection's sheet. A link for the
+    /// screen is answered on that sheet. Closed from outside, the sheet
+    /// would go the way a swipe-down takes it: the request on it declined
+    /// without a word, and the newcomer's refusal written to a sheet that
+    /// is gone.
+    var showsOwnSheet: Bool {
+        pendingRequest != nil || pendingReturn != nil || shownConnection != nil
+    }
 
     /// Something signs, or an approval is on screen. A request still
     /// resolving is not counted here: a newer scan supersedes it.
@@ -580,11 +653,94 @@ final class ConnectionsViewModel: ObservableObject {
     }
 
     /// Reads again whether the wallet has a username, for a page coming back
-    /// from creating one.
+    /// from creating one. A request held for the names goes on once they
+    /// are read.
     func refreshUsername() {
+        bindHeldRequestToTheOpenedWallet()
+        readUsername()
+        guard !usernameUnknown, let held = takeHeldRequest() else { return }
+        DWLogger.log("🔗 DASHCONNECT :: held request goes on: the username was read")
+        receive(held.content, byLink: held.byLink)
+    }
+
+    private func readUsername() {
         let username = usernameState()
         needsUsername = username == .missing
         usernameUnknown = username == .unknown
+    }
+
+    /// A login request while the names are unread (a link that cold-starts
+    /// the wallet comes before the SDK runs) waits for them instead of being
+    /// refused; `refreshUsername` takes it on. If they are still unread after
+    /// `usernameReadTimeout`, it is refused as before.
+    private func holdUntilTheUsernameIsRead(_ content: String, byLink: Bool) {
+        DWLogger.log("🔗 DASHCONNECT :: request held: the username is not read yet")
+        heldRequest = (content, byLink, walletScope())
+        heldRequestGeneration &+= 1
+        let generation = heldRequestGeneration
+        isWaitingForUsername = true
+        // A read that failed earlier is not tried again by itself: the
+        // request that waits for it starts it, once it reads as a request
+        // for this wallet's network. The parse is local; one that does not
+        // read is refused now, and never spends a retry of the identity's
+        // recovery (`rereadUsername`), which is capped.
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await dataSource.parseQR(content)
+            } catch {
+                guard generation == heldRequestGeneration, heldRequest != nil else { return }
+                DWLogger.log("🔗 DASHCONNECT :: held request refused: it does not read (\(type(of: error)))")
+                _ = takeHeldRequest()
+                showRequestFailure(error)
+                return
+            }
+            guard generation == heldRequestGeneration, heldRequest != nil else { return }
+            rereadUsername()
+        }
+        usernameReadWait?.cancel()
+        let timeout = usernameReadTimeout
+        usernameReadWait = Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            self?.usernameReadTimedOut()
+        }
+    }
+
+    private func usernameReadTimedOut() {
+        guard let held = takeHeldRequest() else { return }
+        readUsername()
+        if usernameUnknown {
+            DWLogger.log("🔗 DASHCONNECT :: held request refused: the username was not read in time")
+            answerWithoutUsername()
+        } else {
+            receive(held.content, byLink: held.byLink)
+        }
+    }
+
+    /// A request held before any wallet was open (a first launch that opens
+    /// the kept wallet) belongs to the wallet that opens first: from then on
+    /// a switch to another wallet drops it.
+    private func bindHeldRequestToTheOpenedWallet() {
+        guard let held = heldRequest, held.walletScope.walletId == nil else { return }
+        let now = walletScope()
+        guard now.walletId != nil, held.walletScope.admits(now) else { return }
+        heldRequest = (held.content, held.byLink, now)
+    }
+
+    /// The held request, gone from the page either way. Nil when it came
+    /// under another wallet or network: it is not answered under this one.
+    private func takeHeldRequest() -> (content: String, byLink: Bool)? {
+        guard let held = heldRequest else { return nil }
+        heldRequest = nil
+        isWaitingForUsername = false
+        usernameReadWait?.cancel()
+        usernameReadWait = nil
+        guard held.walletScope.admits(walletScope()) else {
+            DWLogger.log("🔗 DASHCONNECT :: held request dropped: the wallet or network changed")
+            return nil
+        }
+        return (held.content, held.byLink)
     }
 
     /// Why a login is not taken or approved without a known username, or
@@ -597,20 +753,17 @@ final class ConnectionsViewModel: ObservableObject {
 
     private func receive(_ content: String, byLink: Bool) {
         guard !featureUnavailable else { return }
-        // Before the username and the busy checks: an older code gets the
+        // Read before the request: the page shows whether to create a
+        // username, and a request needs one.
+        // A newer request replaces one still waiting for the names.
+        readUsername()
+        _ = takeHeldRequest()
+        // Before the sheet, username and busy checks: an older code gets the
         // same answer whatever the wallet is doing.
         guard !DashConnectUri.isLegacyUri(content.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             refuseLegacyCode()
             return
         }
-        // Read before the request: the page shows whether to create a
-        // username, and a request needs one.
-        refreshUsername()
-        if needsUsername || usernameUnknown {
-            answerWithoutUsername()
-            return
-        }
-
         // A request the user is already looking at owns the screen until they
         // answer it: `pendingRequest` presents the connection approval, and
         // stays set while an approval is in flight.
@@ -621,13 +774,34 @@ final class ConnectionsViewModel: ObservableObject {
         //
         // The refusal has to appear where the user is looking: the sheet
         // covers the screen, and a screen-level `.alert` cannot show over it.
+        // So this comes before the username check, whose answer goes to the
+        // page: a username lost or unread while a sheet is up still gets the
+        // newcomer refused on that sheet.
         guard pendingRequest == nil else {
-            approveError = String(localized: "Another DashConnect request arrived. Finish this one first, then try again.",
-                                  comment: "DashConnect: a second request arrived while one was on screen")
+            DWLogger.log("🔗 DASHCONNECT :: request not taken: another one is on screen")
+            // Its own note, shown first by whichever sheet is up (the
+            // approval, or a terms sheet over it): it does not replace the
+            // sheet's own note, which shows again once it is closed.
+            anotherRequestNote = Self.anotherRequestArrivedText
+            return
+        }
+
+        // Without a username a request is not approved
+        // (`answerWithoutUsername`), or waits while the names are unread.
+        if needsUsername || usernameUnknown {
+            // Only with nothing else on the page: a sheet that is up (or
+            // going) or work under way keeps its own answer, as before.
+            if usernameUnknown, !isBusyWithAnotherRequest, !isConnectionSheetOnScreen {
+                holdUntilTheUsernameIsRead(content, byLink: byLink)
+            } else {
+                DWLogger.log("🔗 DASHCONNECT :: request not taken: \(needsUsername ? "no username" : "username not read yet")")
+                answerWithoutUsername()
+            }
             return
         }
 
         guard !isDisconnecting else {
+            DWLogger.log("🔗 DASHCONNECT :: request not taken: a disconnect is running")
             let refusal = ConnectionsScreenMessage(
                 kind: .error,
                 text: String(localized: "Finish the current DashConnect request first, then try again.",
@@ -635,11 +809,7 @@ final class ConnectionsViewModel: ObservableObject {
             )
             // A disconnect runs from its connection's sheet, which the
             // page's alert cannot show over.
-            if shownConnection != nil {
-                connectionSheetMessage = refusal
-            } else {
-                message = refusal
-            }
+            answerWhereShown(refusal)
             return
         }
 
@@ -676,29 +846,34 @@ final class ConnectionsViewModel: ObservableObject {
                 messageAfterApproveSheet = nil
                 pendingFailureStatus = nil
                 pendingRequest = connectionRequest
+                DWLogger.log("🔗 DASHCONNECT :: login request shown (\(byLink ? "link" : "scan"))")
             } catch {
                 guard generation == requestGeneration else { return }
-                let failure = ConnectionsScreenMessage(
-                    kind: .error,
-                    text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
-                )
-                // A request that did not read leaves an open connection's
-                // sheet up, and says so on it.
-                if shownConnection != nil {
-                    connectionSheetMessage = failure
-                } else {
-                    message = failure
-                }
+                showRequestFailure(error)
             }
         }
+    }
+
+    private func showRequestFailure(_ error: Error) {
+        DWLogger.log("🔗 DASHCONNECT :: request not read: \(type(of: error))")
+        let failure = ConnectionsScreenMessage(
+            kind: .error,
+            text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+        )
+        // A request that did not read leaves an open connection's
+        // sheet, or the return step, up, and says so on it.
+        answerWhereShown(failure)
     }
 
     /// Says why a `dash-key:` or `dash-st:` code is not taken, where the user
     /// is looking: the page's alert cannot show over a sheet.
     private func refuseLegacyCode() {
+        DWLogger.log("🔗 DASHCONNECT :: request not taken: a dash-key or dash-st code")
         let text = AppConnect.legacyCodeRefusal.localizedDescription
+        // Over the approval it is a newcomer's refusal like any other: its
+        // own note, which leaves the approval's note in place.
         if pendingRequest != nil {
-            approveError = text
+            anotherRequestNote = text
             return
         }
         // Like any newer code, it supersedes a request still resolving,
@@ -726,16 +901,57 @@ final class ConnectionsViewModel: ObservableObject {
     /// request's sheet, so its return address was not shown to anyone.
     private func answerWithoutUsername() {
         guard let refusal = usernameRefusal else { return }
-        guard pendingReturn == nil else {
-            returnStepNote = refusal
-            return
+        // The create-username page says it by itself; the return step and a
+        // page that may show connections say it where the user is looking.
+        if pendingReturn != nil || usernameUnknown || hasConnectedOrHistory || !hasReadRows {
+            answerWhereShown(ConnectionsScreenMessage(kind: .error, text: refusal))
         }
-        // The create-username page says it by itself; a page that may show
-        // connections says it where the user is looking.
-        if usernameUnknown || hasConnectedOrHistory || !hasReadRows {
-            let note = ConnectionsScreenMessage(kind: .error, text: refusal)
-            if shownConnection != nil { connectionSheetMessage = note } else { message = note }
+    }
+
+    /// An answer to a request goes where the user is looking: the page's
+    /// alert cannot show over the return step or a connection's sheet. The
+    /// approve sheet has its own notes (`receive`).
+    private func answerWhereShown(_ note: ConnectionsScreenMessage) {
+        if pendingReturn != nil {
+            returnStepNote = note.text
+        } else if shownConnection != nil {
+            connectionSheetMessage = note
+        } else {
+            message = note
         }
+    }
+
+    static var anotherRequestArrivedText: String {
+        String(
+            localized: "Another DashConnect request arrived. Finish this one first, then try again.",
+            comment: "DashConnect: a second request arrived while one was on screen")
+    }
+
+    /// The refusal of a request that came while the approval was up, for a
+    /// sheet over the approval (its funding limit, expiry or an info sheet)
+    /// to say too: the approval's own note is under that sheet.
+    @Published private(set) var anotherRequestNote: String?
+
+    /// The user closed the refusal of another request. It only tells them
+    /// why a link did nothing, so it may go; the approval's own note (why
+    /// Approve did not go through) is under it and shows again.
+    func dismissAnotherRequestNote() {
+        anotherRequestNote = nil
+    }
+
+    /// Whether the approval and its terms sheets show their header close.
+    /// Not while the refusal of another request shows its own close: VoiceOver
+    /// would read two buttons named "Close", and the approval's declines the
+    /// request. Deny (or Back and swiping down) stays; closing the refusal
+    /// brings the header close back.
+    var showsSheetCloseButton: Bool { anotherRequestNote == nil }
+
+    /// For a sheet with one note line and no way to close it: the refusal
+    /// of another request and the approval's own note both show, so neither
+    /// hides the other.
+    static func sheetNote(anotherRequest: String?, own: String?) -> String? {
+        let notes = [anotherRequest, own].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: "\n")
     }
 
     static var usernameNeededText: String {
@@ -771,6 +987,10 @@ final class ConnectionsViewModel: ObservableObject {
         // `retryPendingRequest` for it instead.
         guard var consent = pendingRequest, consent.login.isApprovable,
               let pendingLoginRequest, !isApproving, !isResolvingRequest, !approveNeedsTopUp else { return }
+        // The user acts on the request on screen: what Approve does next
+        // shows, not the refusal of another one. Here too, not only in
+        // `isApproving`: a tap stopped before the approval starts shows why.
+        anotherRequestNote = nil
         // Read again: the active identity may have lost its username, or
         // another one become active, since the request came.
         refreshUsername()
@@ -1086,8 +1306,10 @@ final class ConnectionsViewModel: ObservableObject {
               let plan = pendingRequest?.login.grantPlan,
               AppConnect.keyBudgets(for: plan, limit: credits) != nil else { return false }
         approvalTerms?.fundingLimit = credits
-        // A note on the terms before is out of date.
+        // A note on the terms before is out of date, and so is the refusal
+        // of another request: the user acts on the request on screen.
         if approveErrorSubject == .terms { approveError = nil }
+        anotherRequestNote = nil
         return true
     }
 
@@ -1187,8 +1409,10 @@ final class ConnectionsViewModel: ObservableObject {
             return false
         }
         approvalTerms?.expiresAt = expiresAt
-        // A note on the terms before is out of date.
+        // A note on the terms before is out of date, and so is the refusal
+        // of another request: the user acts on the request on screen.
         if approveErrorSubject == .terms { approveError = nil }
+        anotherRequestNote = nil
         return true
     }
 

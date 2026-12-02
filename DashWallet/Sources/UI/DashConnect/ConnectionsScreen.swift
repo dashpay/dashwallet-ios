@@ -77,7 +77,7 @@ struct ConnectionsScreen: View {
                 content
             }
 
-            if viewModel.isDisconnecting {
+            if viewModel.isDisconnecting || viewModel.isWaitingForUsername {
                 Color.black.opacity(0.08)
                     .ignoresSafeArea()
 
@@ -294,7 +294,7 @@ struct ConnectionsScreen: View {
         ApproveConnectionSheet(
             request: request,
             isLoading: viewModel.isApproving,
-            errorText: viewModel.approveError,
+            errorText: ConnectionsViewModel.sheetNote(anotherRequest: viewModel.anotherRequestNote, own: viewModel.approveError),
             onApprove: { viewModel.approvePendingRequest() },
             onRetry: { viewModel.retryPendingRequest() },
             onDeny: { viewModel.denyPendingRequest(asksToReturn: true) }
