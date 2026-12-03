@@ -16,12 +16,17 @@ import XCTest
 final class ShieldedFreshAddressTimingTests: XCTestCase {
     /// The BIP-39 test vector for all-zero entropy, never a real wallet's
     /// phrase. The SDK's resolver reads only the keychain `WalletStorage`, so
-    /// the phrase goes there; a fixed one means a run stopped before its
-    /// teardown leaves this known phrase, which the next run removes first.
+    /// the phrase goes there, under the test keychain service the
+    /// `dashwallet-dashpay` scheme sets (`DASH_KEYCHAIN_SERVICE`): the app's
+    /// own launches never read it, and a run stopped before its teardown
+    /// leaves this known phrase, which the next run removes first.
     private static let phrase =
         "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
     func testFreshAddressDerivationP95IsWithin500ms() async throws {
+        try XCTSkipIf(
+            WalletStorage.keychainService == "org.dashfoundation.wallet",
+            "writes a phrase to the keychain: runs only under the test keychain service")
         let manager = PlatformWalletManager()
         try manager.configure(
             sdk: SDK(network: .testnet),

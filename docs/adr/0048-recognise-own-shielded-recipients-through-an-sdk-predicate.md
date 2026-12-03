@@ -1,6 +1,6 @@
 # 0048 — Recognise own shielded recipients through an SDK predicate
 
-- **Status:** Accepted
+- **Status:** Proposed
 - **Date:** 2026-11-11
 - **Deciders:** romchornyi (author)
 
