@@ -615,14 +615,14 @@ final class DashSpendPurchaseTests: XCTestCase {
 
     /// The first load shows the explore database's dollars. A retry after a failed load
     /// shows no currency, and typing during it does not clear the message.
-    func testARetryShowsNoCurrencyAndKeepsItsMessage() async {
+    func testARetryShowsNoCurrencyAndKeepsItsMessage() async throws {
         let viewModel = ctxViewModel()
         await viewModel.updateMerchantInfo()
         XCTAssertEqual(viewModel.error as? GiftCardPurchaseBlock, .currencyUnconfirmed)
 
         ctx.holdsMerchantCalls = true
         let retry = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         guard ctx.heldMerchantCalls.count == 1 else { return XCTFail("the retry did not start") }
 
         XCTAssertNil(viewModel.cardCurrency)
@@ -754,19 +754,19 @@ final class DashSpendPurchaseTests: XCTestCase {
 
     /// The network coming back while a load is running, however often, is followed by one
     /// load, and only once the running one has ended without a currency.
-    func testTheNetworkComingBackDuringALoadIsFollowedByOneLoad() async {
+    func testTheNetworkComingBackDuringALoadIsFollowedByOneLoad() async throws {
         let viewModel = ctxViewModel()
         ctx.holdsMerchantCalls = true
 
         let first = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         for _ in 0..<3 { viewModel.networkStatusDidChange?(.online) }
         for _ in 0..<200 { await Task.yield() }
         XCTAssertEqual(ctx.heldMerchantCalls.count, 1)
 
         ctx.answerMerchantCall(0, with: StubCTXRepository.merchantJSON(currency: nil))
         await first.value
-        await waitForHeldMerchantCalls(2)
+        try await waitForHeldMerchantCalls(2)
         for _ in 0..<200 { await Task.yield() }
         guard ctx.heldMerchantCalls.count == 2 else {
             return XCTFail("\(ctx.heldMerchantCalls.count) loads, not the first and one more")
@@ -786,24 +786,24 @@ final class DashSpendPurchaseTests: XCTestCase {
     /// The network coming back during the load that followed a reconnect leaves one more
     /// retry, taken when that load too ends without a currency. Without a reconnect an
     /// unconfirmed load is followed by nothing.
-    func testTheNetworkComingBackDuringTheFollowUpLoadIsFollowedByOneMore() async {
+    func testTheNetworkComingBackDuringTheFollowUpLoadIsFollowedByOneMore() async throws {
         let viewModel = ctxViewModel()
         ctx.holdsMerchantCalls = true
         let unconfirmed = StubCTXRepository.merchantJSON(currency: nil)
 
         let first = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         viewModel.networkStatusDidChange?(.online)
         ctx.answerMerchantCall(0, with: unconfirmed)
         await first.value
-        await waitForHeldMerchantCalls(2)
+        try await waitForHeldMerchantCalls(2)
 
         for _ in 0..<3 { viewModel.networkStatusDidChange?(.online) }
         for _ in 0..<200 { await Task.yield() }
         XCTAssertEqual(ctx.heldMerchantCalls.count, 2)
 
         ctx.answerMerchantCall(1, with: unconfirmed)
-        await waitForHeldMerchantCalls(3)
+        try await waitForHeldMerchantCalls(3)
         for _ in 0..<200 { await Task.yield() }
         guard ctx.heldMerchantCalls.count == 3 else {
             return XCTFail("\(ctx.heldMerchantCalls.count) loads, not three")
@@ -816,7 +816,7 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertTrue(viewModel.canRetryMerchantLoad)
 
         viewModel.networkStatusDidChange?(.online)
-        await waitForHeldMerchantCalls(4)
+        try await waitForHeldMerchantCalls(4)
         guard ctx.heldMerchantCalls.count == 4 else { return XCTFail("a later reconnect loaded nothing") }
         ctx.answerMerchantCall(3, with: StubCTXRepository.merchantJSON(currency: "USD"))
         let deadline = Date().addingTimeInterval(Self.patience)
@@ -825,16 +825,16 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     /// A follow-up load that confirms the currency clears the retry left during it.
-    func testAFollowUpLoadThatConfirmsTheCurrencyClearsThePendingRetry() async {
+    func testAFollowUpLoadThatConfirmsTheCurrencyClearsThePendingRetry() async throws {
         let viewModel = ctxViewModel()
         ctx.holdsMerchantCalls = true
 
         let first = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         viewModel.networkStatusDidChange?(.online)
         ctx.answerMerchantCall(0, with: StubCTXRepository.merchantJSON(currency: nil))
         await first.value
-        await waitForHeldMerchantCalls(2)
+        try await waitForHeldMerchantCalls(2)
         guard ctx.heldMerchantCalls.count == 2 else { return XCTFail("no follow-up load") }
 
         viewModel.networkStatusDidChange?(.online)
@@ -846,13 +846,13 @@ final class DashSpendPurchaseTests: XCTestCase {
 
     /// Opening the screen online reports the network before the first load starts. That
     /// load is the only request: no retry is armed for a load that has not begun.
-    func testOpeningTheScreenOnlineLoadsTheMerchantOnce() async {
+    func testOpeningTheScreenOnlineLoadsTheMerchantOnce() async throws {
         let viewModel = ctxViewModel()
         ctx.holdsMerchantCalls = true
 
         viewModel.networkStatusDidChange?(.online)
         let first = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         for _ in 0..<400 { await Task.yield() }
         XCTAssertEqual(ctx.heldMerchantCalls.count, 1)
 
@@ -864,12 +864,12 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     /// A running load that confirms the currency is not followed by another.
-    func testTheNetworkComingBackDuringALoadThatConfirmsTheCurrencyLoadsNothingMore() async {
+    func testTheNetworkComingBackDuringALoadThatConfirmsTheCurrencyLoadsNothingMore() async throws {
         let viewModel = ctxViewModel()
         ctx.holdsMerchantCalls = true
 
         let first = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         viewModel.networkStatusDidChange?(.online)
         ctx.answerMerchantCall(0, with: StubCTXRepository.merchantJSON(currency: "USD"))
         await first.value
@@ -1137,14 +1137,14 @@ final class DashSpendPurchaseTests: XCTestCase {
 
     /// Two loads of the merchant overlap and the older one ends last. Its currency, its
     /// limits and its kind of merchant are all left out.
-    func testAnOlderLoadThatEndsLastChangesNothing() async {
+    func testAnOlderLoadThatEndsLastChangesNothing() async throws {
         let viewModel = ctxViewModel()
         ctx.holdsMerchantCalls = true
 
         let older = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         let newer = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(2)
+        try await waitForHeldMerchantCalls(2)
         guard ctx.heldMerchantCalls.count == 2 else { return XCTFail("the two loads did not start") }
 
         ctx.answerMerchantCall(1, with: StubCTXRepository.merchantJSON(
@@ -1161,14 +1161,14 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     /// The older of two overlapping loads ends first. The screen keeps loading for the newer.
-    func testAnOlderLoadThatEndsFirstLeavesTheScreenLoading() async {
+    func testAnOlderLoadThatEndsFirstLeavesTheScreenLoading() async throws {
         let viewModel = ctxViewModel()
         ctx.holdsMerchantCalls = true
 
         let older = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(1)
+        try await waitForHeldMerchantCalls(1)
         let newer = Task { await viewModel.updateMerchantInfo() }
-        await waitForHeldMerchantCalls(2)
+        try await waitForHeldMerchantCalls(2)
         guard ctx.heldMerchantCalls.count == 2 else { return XCTFail("the two loads did not start") }
 
         ctx.answerMerchantCall(0, with: StubCTXRepository.merchantJSON(currency: "GBP"))
@@ -1183,12 +1183,19 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(viewModel.cardCurrency, "USD")
     }
 
-    private func waitForHeldMerchantCalls(_ count: Int) async {
+    /// Throws when the calls have not arrived in time: awaiting a load whose call is never
+    /// answered would hang the test.
+    private func waitForHeldMerchantCalls(_ count: Int) async throws {
         let deadline = Date().addingTimeInterval(Self.patience)
         while ctx.heldMerchantCalls.count < count, Date() < deadline {
             await Task.yield()
         }
+        if ctx.heldMerchantCalls.count < count {
+            throw MerchantCallsMissing()
+        }
     }
+
+    private struct MerchantCallsMissing: Error {}
 
     private func startPurchase(_ snapshot: GiftCardPurchaseSnapshot,
                                on viewModel: DashSpendPayViewModel) -> Task<Data, Error> {
