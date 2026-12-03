@@ -327,6 +327,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_NoRedirect)
+# The loopback host speaks plain http (the tests' fake service): never through a proxy, which would see the token.
+_DIRECT = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
 
 
 def _request(method, url, token, deadline, body=None, content_type=None):
@@ -339,7 +341,8 @@ def _request(method, url, token, deadline, body=None, content_type=None):
     if content_type:
         headers["Content-Type"] = content_type
     try:
-        with _OPENER.open(urllib.request.Request(url, data=body, headers=headers, method=method), timeout=left) as res:
+        opener = _DIRECT if urllib.parse.urlsplit(url).scheme == "http" else _OPENER
+        with opener.open(urllib.request.Request(url, data=body, headers=headers, method=method), timeout=left) as res:
             return res.status, res.read(), None
     except http.client.HTTPException:  # a malformed answer: the request may have been taken
         raise OSError("the answer could not be read")

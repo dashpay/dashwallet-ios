@@ -561,6 +561,10 @@ def emptied(sent, service):
 # Every stop once an upload may have reached the service ends with this.
 CHECK_BACKUP = ("check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 "
                 "(~/dash-translation-backups/) before you run push again")
+# An upload that may or may not have reached the service may also have left a job queued that applies later and
+# replaces the resource whole: a push of another Catalog before it settled would lose that push's new keys (ADR-0078).
+HOLD = ("until the service confirms that upload settled, push no other Catalog: run push again only from this same "
+        "commit (TRANSLATION_SYNC.md §5)")
 
 
 def push_report(counts, kept, after, sent):
@@ -634,7 +638,7 @@ def push():
             parts.append("reached the service: %s" % (", ".join(e.reached) or "none"))
             if e.missing:
                 parts.append("did not reach it: %s" % ", ".join(e.missing))
-            raise Stop("; ".join(parts + [CHECK_BACKUP]))
+            raise Stop("; ".join(parts + [CHECK_BACKUP] + ([HOLD] if e.uncertain else [])))
         # Past the upload, every stop says that it reached the service, never "nothing changed" or "nothing was sent".
         try:
             after = service_lists(service_tx.download_source(ws))

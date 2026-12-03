@@ -31,7 +31,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import urllib.request
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -468,6 +470,26 @@ class UploadTests(FakeService):
                 raise KeyboardInterrupt()
         with mock.patch.object(service_tx, "_upload_one", upload_one):
             self.assertEqual(self.partial(), ([STRINGS], [], None, None, DICT, "interrupted"))
+
+    def test_the_loopback_host_is_reached_without_a_proxy(self):  # R173: a proxy would see the token over http
+        with mock.patch.dict(os.environ, http_proxy="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9"):
+            direct = urllib.request.build_opener(service_tx._NoRedirect, urllib.request.ProxyHandler({}))
+        self.assertFalse([h for h in direct.handlers if isinstance(h, urllib.request.ProxyHandler)])
+        used = []
+
+        class Opener:
+            def __init__(self, name):
+                self.name = name
+
+            def open(self, *args, **kwargs):
+                used.append(self.name)
+                raise OSError("stop")
+        with mock.patch.object(service_tx, "_DIRECT", Opener("direct")), \
+                mock.patch.object(service_tx, "_OPENER", Opener("default")):
+            for url in ("http://127.0.0.1:1/x", "https://rest.api.transifex.com/x"):
+                with self.assertRaises(OSError):
+                    service_tx._request("GET", url, "t", time.monotonic() + 5)
+        self.assertEqual(used, ["direct", "default"])
 
 class ServiceLocalesTests(FakeService):  # R167: the backup's inventory, read from the service itself
     def test_reads_the_projects_languages_without_the_source(self):

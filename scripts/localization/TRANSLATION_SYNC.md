@@ -51,14 +51,16 @@ upload set's keys (§5).
    lists, `en.lproj` the source. Each list is pulled in the mode that leaves an untranslated text or plural form empty
    instead of the English: `onlytranslated` for `Localizable.strings`, `translator` for `Localizable.stringsdict`, whose
    `onlytranslated` export brings the English text in its place. `tx` can exit 0 without writing a file, so the block
-   ends with a check of the new folder: both English files, both lists in every locale folder, in every locale the
-   app ships (`XCSTRINGS_LANGUAGES_TO_COMPILE` at `HEAD`), in every language the service's project lists (read through
-   its REST API before the downloads, so a locale added there since is expected too) and in every locale of the last *complete* backup (the newest
-   folder holding a `BACKUP_COMPLETE` file; a failed attempt never gets one, so a retry is checked against the same
-   list). It writes that file and prints `BACKUP COMPLETE: <folder>, <n> locales`; on anything else
+   ends with a check of the new folder: both English files, and both lists in every locale folder, in every language
+   the service's project lists (read through its REST API before the downloads, so a locale added there since is
+   expected too) and in every locale of the last *complete* backup (the newest folder holding a `BACKUP_COMPLETE` file;
+   a failed attempt never gets one, so a retry is checked against the same list), except a locale retired on purpose
+   (below). It writes that file and prints `BACKUP COMPLETE: <folder>, <n> locales`; on anything else
    (`BACKUP INCOMPLETE:` and the missing files, or a failed command) **stop the routine here**, run the block again,
-   and never pull or push on an incomplete backup. It stops at once when `TX_HOSTNAME` is set: `tx` would read it,
-   and `pull` and `push` refuse it (§5):
+   and never pull or push on an incomplete backup. A locale the app ships (`XCSTRINGS_LANGUAGES_TO_COMPILE` at `HEAD`)
+   that the service does not list under the same code is no translation of the service's: the block names it on a
+   `LOCAL ONLY:` line, and the pull leaves its wording as it is in the Catalog. It stops at once when `TX_HOSTNAME` is
+   set: `tx` would read it, and `pull` and `push` refuse it (§5):
 
    ```
    (
@@ -66,6 +68,7 @@ upload set's keys (§5).
      [ -z "${TX_HOSTNAME:-}" ] || { echo "TX_HOSTNAME is set: unset it"; exit 1; }
      repo="$PWD"; root="$HOME/dash-translation-backups"; backup="$root/$(date +%Y-%m-%d-%H%M%S)"
      previous="$(ls -d "$root"/*/BACKUP_COMPLETE 2>/dev/null | sort | tail -n 1 | sed 's#BACKUP_COMPLETE$##')"
+     retired="$(cat "$root/RETIRED_LOCALES" 2>/dev/null || true)"
      shipped="$(PYTHONPATH="$repo/scripts/localization" python3 -c 'import sys, translation_sync as t; print(" ".join(sorted(t.shipped_locales(sys.argv[1]))))' "$repo")"
      service="$(PYTHONPATH="$repo/scripts/localization" python3 -c 'import service_tx; print(" ".join(service_tx.service_locales()))')"
      mkdir -p "$root"; mkdir "$backup" "$backup/.tx"   # a new, empty folder: no file of an earlier run can pass the check
@@ -74,29 +77,30 @@ upload set's keys (§5).
      tx pull --source --force dash-mobile-wallets.app-localizable-strings dash-mobile-wallets.app-localizable-strings-dict
      tx pull --all --mode onlytranslated --force dash-mobile-wallets.app-localizable-strings
      tx pull --all --mode translator --force dash-mobile-wallets.app-localizable-strings-dict
-     missing=""
-     expected="en $shipped $service"
+     missing=""; local_only=""
+     expected="en $service"
      if [ -n "$previous" ]; then
-       for d in "$previous"*.lproj; do [ -d "$d" ] && expected="$expected $(basename "$d" .lproj)"; done
+       for d in "$previous"*.lproj; do
+         l="$(basename "$d" .lproj)"
+         [ -d "$d" ] && ! echo "$retired" | grep -qx "$l" && expected="$expected $l"
+       done
      fi
      for d in *.lproj; do [ -d "$d" ] && expected="$expected $(basename "$d" .lproj)"; done
      for l in $(echo $expected | tr ' ' '\n' | sort -u); do
        for f in Localizable.strings Localizable.stringsdict; do [ -s "$l.lproj/$f" ] || missing="$missing $l.lproj/$f"; done
      done
+     for l in $shipped; do echo " en $service " | grep -q " $l " || local_only="$local_only $l"; done
+     [ -z "$local_only" ] || echo "LOCAL ONLY:$local_only"
      if [ -n "$missing" ]; then echo "BACKUP INCOMPLETE:$missing"; exit 1; fi
      touch BACKUP_COMPLETE
      echo "BACKUP COMPLETE: $backup, $(ls -d *.lproj | grep -vc '^en.lproj$') locales"
    )
    ```
 
-   A locale the service no longer offers is named as missing too. Only after checking on the service that the locale
-   was removed there on purpose, delete the `BACKUP_COMPLETE` file of **every** backup holding it, `<code>` being the
-   locale: an older complete backup holding it would otherwise become the list to check against. A shipped locale
-   cannot be left out this way.
-
-   ```
-   for d in "$HOME/dash-translation-backups"/*/; do [ -d "$d<code>.lproj" ] && rm -f "$d/BACKUP_COMPLETE"; done
-   ```
+   A locale the service no longer offers is named as missing too, from the last complete backup. Only after checking
+   on the service that the locale was removed there on purpose, add its code, one per line, to
+   `~/dash-translation-backups/RETIRED_LOCALES`: the check then leaves out only that locale of the earlier backups, and
+   keeps every other locale they hold. Keep every `BACKUP_COMPLETE` file.
 
    Before the first real pull, look through that backup once: an untranslated text or plural form must be missing or
    empty, never the English; the pull reads an English one as a translation. Whether a key keeps its translations when its English changes can only be seen after a push: after the
@@ -127,7 +131,9 @@ upload set's keys (§5).
    **One push at a time**: agree in the team channel who pushes, and start no push while another person's runs. Each
    resource's upload replaces its English whole; the push reads the source again right before the upload and stops
    when another push changed it, but a push landing in the seconds between that read and the upload is not seen, and
-   its keys would be removed with their translations (ADR-0078).
+   its keys would be removed with their translations (ADR-0078). A push that stopped saying an upload *may or may
+   not have reached the service* extends this hold: until the service confirms that upload settled, nobody pushes
+   another Catalog (§5, "After an upload that may or may not have reached the service").
    **Before the first push**, look in the service's documentation and editor at how it treats a changed `.strings` comment:
    the push sends the Catalog's of every plain text in use, the backup's `en.lproj/Localizable.strings` holds the service's. If a changed comment
    could cost a text its translations, do not push. **After it**, check that a sample of unchanged keys in several locales
@@ -155,7 +161,7 @@ The commands take no flag but `-h` / `--help`; anything else is a usage error (e
 | Code | Meaning |
 |---|---|
 | `0` | Done. A pull published those of the Catalog, the pull record and the plural fixture whose bytes changed (§6.1 step 6), or found nothing new and left all three byte-identical. Refused translations are listed in the record, not failures. A push brought the service to the upload set. |
-| `2` | Cannot run, or stopped. The reason is one line on stderr (§5) and no report is printed. A pull that exits 2 leaves the Catalog, the pull record and the plural fixture unchanged, except a file the stderr line names as not as it was before the pull, with the copy of its old bytes (§5), or as missing or to be checked. A push that exits 2 before its upload changed nothing on the service; one that exits 2 after it names what reached the service, and what may or may not have when an upload failed without a refusal, timed out or was interrupted, and running `push` again completes it. |
+| `2` | Cannot run, or stopped. The reason is one line on stderr (§5) and no report is printed. A pull that exits 2 leaves the Catalog, the pull record and the plural fixture unchanged, except a file the stderr line names as not as it was before the pull, with the copy of its old bytes (§5), or as missing or to be checked. A push that exits 2 before its upload changed nothing on the service; one that exits 2 after it names what reached the service, and what may or may not have when an upload failed without a refusal, timed out or was interrupted; then `push` run again from the same commit completes it, and a push of another Catalog waits until the service confirms that upload settled (§5). |
 
 There is no exit 1 (a Ctrl-C while nothing is being uploaded or published ends the run with Python's own traceback). A report or message that its stream cannot take (closed, a pipe nobody reads) is lost and changes no exit code; a character it cannot encode is written escaped. A key or text in a message, the report or the record shows a direction control (U+202A to U+202E, U+2066 to U+2069) as its `\u` escape, so the line keeps its order.
 
@@ -190,7 +196,7 @@ content or the service's own error text.
 | `push` | the upload set's entry for a key lacks a plural variable the service holds for it (a renamed substitution, or a shape change): the service keys a plural's translations by its key and variable, so they would detach | `key "<key>": the upload drops the plural variable <name>[, <name>] the service holds for it, and the service keys a plural's translations by its key and variable: keep the name in the Catalog, or remove the key in the service's editor first (TRANSLATION_SYNC.md §7.3); nothing was sent` |
 | `push` | the English source read again right before the upload differs from the read the upload set was built from: another push landed meanwhile, and the whole-resource upload would remove the keys it added | `the service's English source changed while this push prepared its upload (another push?); nothing was sent; run push again` |
 | `push` | the service did not take the file of the first resource: it refused the submission (a client error other than access, or busy on every attempt), or its check of the file failed; nothing of it applies | `the service did not take the file of <resource>; nothing changed` |
-| `push` | an upload that may have reached the service did not end as applied: its submission failed (a broken connection, a server error, unavailable on every attempt), it took longer than 15 minutes, its status could not be read once the service had accepted it (a refusal of access then included), or Ctrl-C stopped it | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, where `<cause>` is `the upload failed`, `the upload timed out`, `the upload's status could not be read`, `an earlier attempt of the upload may have reached the service` (an attempt answered 502, 503 or 504 and a later one was refused, its file failed or it was applied: the earlier one may have queued a job that still applies) or `interrupted`, and `did not reach it` names a resource not yet submitted |
+| `push` | an upload that may have reached the service did not end as applied: its submission failed (a broken connection, a server error, unavailable on every attempt), it took longer than 15 minutes, its status could not be read once the service had accepted it (a refusal of access then included), or Ctrl-C stopped it | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again; until the service confirms that upload settled, push no other Catalog: run push again only from this same commit (TRANSLATION_SYNC.md §5)`, where `<cause>` is `the upload failed`, `the upload timed out`, `the upload's status could not be read`, `an earlier attempt of the upload may have reached the service` (an attempt answered 502, 503 or 504 and a later one was refused, its file failed or it was applied: the earlier one may have queued a job that still applies) or `interrupted`, and `did not reach it` names a resource not yet submitted |
 | `push` | one resource's upload was applied and the service refused access to the other's submission, or did not take its file | `the service refused access to <resource>` or `the service did not take the file of <resource>`, then `; reached the service: <resource>; did not reach it: <resource>; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, but the English source cannot be downloaded again or read (a failed call, a list that cannot be read, a disk error) | `the upload reached the service, but its English source could not be read back; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | Ctrl-C stopped the run between two resources' uploads, or right after the last one, while no upload was under way | `interrupted; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
@@ -199,6 +205,14 @@ content or the service's own error text.
 | `push` | after the upload, the service holds fewer than half of the keys the upload set holds in a resource, and the service then drops that resource's translations. A difference of single keys touches a few; an empty file leaves none | `the upload reached the service, but the service now holds fewer than half of the upload set's keys in <resource>[, <resource>], which drops translations; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |
 | `push` | after the upload, the service's English source differs from the upload set | `the upload reached the service, but the service differs from the upload set in <n> keys; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |
 | `push` | a commit at `HEAD` holds the pull record but a shallow clone cut that commit off | `shallow clone, the last translation pull's commit cannot be found; fetch the full history` |
+
+**After an upload that may or may not have reached the service.** The service may still hold a job of that upload
+that has not applied yet; it replaces the resource whole when it does, and the push cannot see it (the service names
+no job of a submission whose answer was lost). The same file applied twice changes nothing, so `push` may run again
+from **the same commit** at once; compare the service with the backup first. A push of **any other Catalog** waits,
+for the whole team, until the service's support confirms that every job of that upload has finished. A backup that matches, or a push from the same commit
+that ends with `RESULT: DONE`, is no such confirmation: the older job can still apply after it. If the service cannot
+confirm it, do not push another Catalog; raise it in the team channel and decide there.
 
 **Restoring from the backup.** Upload the backup's files in the service's web editor, one resource at a time: the
 English source first (`en.lproj/…`), then each locale's list as that locale's translation. Never run `tx push` in the

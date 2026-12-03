@@ -46,6 +46,7 @@ The rules:
 **Negative**
 - Translators also see obsolete texts until someone removes them by hand.
 - Two pushes within seconds of each other can still remove the later-added keys of one; only the routine's one push at a time prevents it.
+- An upload whose answer was lost (a 502/503/504, a broken connection, a timeout, Ctrl-C) can leave a job on the service that applies later and replaces the resource with that older upload; the push cannot see that job. The push then stops as uncertain and says so, and the routine holds every push of another Catalog until the service confirms the job finished (TRANSLATION_SYNC.md §5); a push from the same commit may run again, since the same file applied twice changes nothing.
 - A push from a branch whose pull is not merged still updates the English, and the pull record that would refuse a translation of the old English (AC-15) is then only on the unmerged branch: the routine forbids it, the code does not.
 - A translation a Translator saves for the old English after the last pull and before the push is taken by the next pull; the pull directly before every push keeps that time short (TRANSLATION_SYNC.md §2).
 - The push needs a read of the service's source before every upload, which adds time to the routine (within the routine's 5-minute budget).

@@ -32,6 +32,9 @@ import translation_sync  # noqa: E402
 
 BACKUP = ("check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 "
           "(~/dash-translation-backups/) before you run push again")
+HOLD = ("until the service confirms that upload settled, push no other Catalog: run push again only from this same "
+        "commit (TRANSLATION_SYNC.md §5)")
+BACKUP_HOLD = BACKUP + "; " + HOLD
 
 ADDITIVE = """source push — project: dash-mobile-wallets
 resource                      added  updated  same  kept
@@ -719,7 +722,7 @@ class PushStopsTests(PushCase):
     def test_a_failed_second_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         res = self.run_sync("push", FAKE_TX_FAIL_PUSH=DICT)
         self.assert_stopped(res, "the upload failed, so app-localizable-strings-dict may or may not have reached the service; "
-                                 "reached the service: app-localizable-strings; " + BACKUP)
+                                 "reached the service: app-localizable-strings; " + BACKUP_HOLD)
         self.assertNotIn("secret", res.stderr)
         again = self.run_sync("push")
         self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
@@ -729,7 +732,7 @@ class PushStopsTests(PushCase):
         res = self.run_sync("push", FAKE_TX_FAIL_PUSH=STRINGS)
         self.assert_stopped(res, "the upload failed, so app-localizable-strings may or may not have reached the service; "
                                  "reached the service: none; did not reach it: app-localizable-strings-dict; "
-                                 + BACKUP)
+                                 + BACKUP_HOLD)
         self.assertNotIn("secret", res.stderr)
 
     def test_every_upload_keeps_translations_and_edited_texts(self):  # AC-01, AC-12
@@ -767,7 +770,7 @@ class PushStopsTests(PushCase):
         res = self.run_sync("push", FAKE_REST_RETRY="%s:503:99" % STRINGS)
         self.assert_stopped(res, "the upload failed, so app-localizable-strings may or may not have reached the "
                                  "service; reached the service: none; did not reach it: app-localizable-strings-dict; "
-                                 + BACKUP)
+                                 + BACKUP_HOLD)
 
     def test_a_refusal_after_the_service_took_the_file_is_uncertain(self):  # R148, FP8
         for status in ("401", "403", "404", "500"):
@@ -775,11 +778,11 @@ class PushStopsTests(PushCase):
                 res = self.run_sync("push", FAKE_REST_POLL="%s:%s" % (STRINGS, status))
                 self.assert_stopped(res, "the upload's status could not be read, so app-localizable-strings may or "
                                          "may not have reached the service; reached the service: none; did not reach "
-                                         "it: app-localizable-strings-dict; " + BACKUP)
+                                         "it: app-localizable-strings-dict; " + BACKUP_HOLD)
                 res = self.run_sync("push", FAKE_REST_POLL="%s:%s" % (DICT, status))
                 self.assert_stopped(res, "the upload's status could not be read, so app-localizable-strings-dict may "
                                          "or may not have reached the service; reached the service: "
-                                         "app-localizable-strings; " + BACKUP)
+                                         "app-localizable-strings; " + BACKUP_HOLD)
                 self.assertNotIn("secret", res.stderr)
 
     def test_a_refusal_after_a_busy_attempt_is_uncertain(self):  # R162, FQ8: the earlier attempt may have queued a job
@@ -790,16 +793,16 @@ class PushStopsTests(PushCase):
                 res = self.run_sync("push", FAKE_REST_RETRY="%s:503:1" % STRINGS, FAKE_REST_THEN=then)
                 self.assert_stopped(res, "%s, so app-localizable-strings may or may not have reached the service; "
                                          "reached the service: none; did not reach it: app-localizable-strings-dict; "
-                                         "%s" % (earlier, BACKUP))
+                                         "%s" % (earlier, BACKUP_HOLD))
                 self.rest.retried.clear()
                 res = self.run_sync("push", FAKE_REST_RETRY="%s:503:1" % DICT, FAKE_REST_THEN=then)
                 self.assert_stopped(res, "%s, so app-localizable-strings-dict may or may not have reached the service; "
-                                         "reached the service: app-localizable-strings; %s" % (earlier, BACKUP))
+                                         "reached the service: app-localizable-strings; %s" % (earlier, BACKUP_HOLD))
                 self.assertNotIn("secret", res.stderr)
         self.rest.retried.clear()
         res = self.run_sync("push", FAKE_REST_RETRY="%s:502:1" % STRINGS, FAKE_REST_FAILED=STRINGS)
         self.assert_stopped(res, "%s, so app-localizable-strings may or may not have reached the service; reached the "
-                                 "service: none; did not reach it: app-localizable-strings-dict; %s" % (earlier, BACKUP))
+                                 "service: none; did not reach it: app-localizable-strings-dict; %s" % (earlier, BACKUP_HOLD))
 
     def test_an_applied_retry_after_a_busy_attempt_is_uncertain(self):  # R166: the earlier job may still apply
         earlier = "an earlier attempt of the upload may have reached the service"
@@ -809,7 +812,7 @@ class PushStopsTests(PushCase):
                 res = self.run_sync("push", FAKE_REST_RETRY="%s:%s:1" % (STRINGS, status))
                 self.assert_stopped(res, "%s, so app-localizable-strings may or may not have reached the service; "
                                          "reached the service: none; did not reach it: app-localizable-strings-dict; "
-                                         "%s" % (earlier, BACKUP))
+                                         "%s" % (earlier, BACKUP_HOLD))
         self.rest.retried.clear()
         res = self.run_sync("push", FAKE_REST_RETRY="%s:429:1" % STRINGS)  # a 429 takes nothing: applied is applied
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -889,7 +892,7 @@ class PushStopsTests(PushCase):
     def test_an_emptied_upload_and_a_failed_second_upload_name_the_backup(self):  # AC-06b: R139
         res = self.run_sync("push", FAKE_TX_EMPTY_PUSH=STRINGS, FAKE_TX_FAIL_PUSH=DICT)
         self.assert_stopped(res, "the upload failed, so app-localizable-strings-dict may or may not have reached the service; "
-                                 "reached the service: app-localizable-strings; " + BACKUP)
+                                 "reached the service: app-localizable-strings; " + BACKUP_HOLD)
         self.rerun_stops_before_the_upload(STRINGS)
 
     def test_an_emptied_upload_and_a_failed_read_back_name_the_backup(self):  # AC-06b: R139
@@ -944,7 +947,7 @@ class PushStopsTests(PushCase):
         posting_dict = lambda calls: calls[-1][0] == "POST" and len([c for c in calls if c[0] == "POST"]) == 2
         self.assertEqual(self.push_patched("_request", posting_dict, fail), (2, (
             "error: the upload failed, so app-localizable-strings-dict may or may not have reached the service; "
-            "reached the service: app-localizable-strings; " + BACKUP + "\n")))
+            "reached the service: app-localizable-strings; " + BACKUP_HOLD + "\n")))
 
     def test_a_service_that_lost_a_few_keys_is_only_a_difference(self):  # the threshold: fewer than half
         res = self.run_sync("push", FAKE_TX_EDIT=STRINGS + "/Kept text", FAKE_TX_EDIT_LOSES="1")
@@ -980,12 +983,12 @@ class PushStopsTests(PushCase):
     def test_a_timed_out_first_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_timing_out_on(STRINGS), (2, (
             "error: the upload timed out, so app-localizable-strings may or may not have reached the service; reached "
-            "the service: none; did not reach it: app-localizable-strings-dict; " + BACKUP + "\n")))
+            "the service: none; did not reach it: app-localizable-strings-dict; " + BACKUP_HOLD + "\n")))
 
     def test_a_timed_out_second_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_timing_out_on(DICT), (2, (
             "error: the upload timed out, so app-localizable-strings-dict may or may not have reached the service; "
-            "reached the service: app-localizable-strings; " + BACKUP + "\n")))
+            "reached the service: app-localizable-strings; " + BACKUP_HOLD + "\n")))
 
     def push_patched(self, target, nth, act):
         """main(["push"]) with the `nth` call of service_tx.`target` replaced by act(real, *args)."""
@@ -1024,12 +1027,12 @@ class PushStopsTests(PushCase):
     def test_an_interrupted_first_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_patched("_upload_one", self.uploading(STRINGS), self.interrupt), (2, (
             "error: interrupted, so app-localizable-strings may or may not have reached the service; reached "
-            "the service: none; did not reach it: app-localizable-strings-dict; " + BACKUP + "\n")))
+            "the service: none; did not reach it: app-localizable-strings-dict; " + BACKUP_HOLD + "\n")))
 
     def test_an_interrupted_second_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_patched("_upload_one", self.uploading(DICT), self.interrupt), (2, (
             "error: interrupted, so app-localizable-strings-dict may or may not have reached the service; "
-            "reached the service: app-localizable-strings; " + BACKUP + "\n")))
+            "reached the service: app-localizable-strings; " + BACKUP_HOLD + "\n")))
 
     def test_an_interruption_between_the_uploads_names_what_reached_the_service(self):  # R168
         def read(real, path):
