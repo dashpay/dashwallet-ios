@@ -28,7 +28,8 @@ ids, file paths or request values.
   call returns. A failure of a poll, refresh or other background work is a `WARNING`, written
   without holding up the caller ([ADR-0084](../../adr/0084-write-transient-failures-as-async-warnings.md),
   [ADR-0085](../../adr/0085-choose-a-failure-level-by-its-origin.md)). A path reached both ways takes its
-  caller's level. A cancelled PIN or a refused input is an info line.
+  caller's level. A cancelled PIN, a refused input or a vote the rule refused (the voting ended or
+  closed, no votes left, a vote Platform already holds) is an info line.
 - **One line per page.** Gift-card providers that fail to load write one warning per results page,
   with the number of merchants and the first error.
 - **A check for new lines.** The SwiftLint rules `no_print` and `no_raw_error_log` fail the app
