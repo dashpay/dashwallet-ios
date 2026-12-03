@@ -75,7 +75,9 @@ public class ExploreDatabaseSyncManager {
 
     var syncState: State
     var lastServerUpdateDate: Date {
-        let version = installedVersion(network: currentNetworkName, schema: installedDatabaseSchema)
+        // of the file on disk: after a chain switch it still holds the other network's catalog
+        let version = installedVersion(network: installedDatabaseNetwork ?? currentNetworkName,
+                                       schema: installedDatabaseSchema)
         return Date(timeIntervalSince1970: version == 0 ? bundleExploreDatabaseSyncTime : version)
     }
 
@@ -275,6 +277,9 @@ extension ExploreDatabaseSyncManager {
                         self?.fetchMetadata(network: network, schema: exploreDatabaseFallbackSchemaVersion)
                     } catch ExploreDatabaseRefusal.reported {
                         DWLogger.log("ExploreDash: replacing explore.db failed, the installed file was reopened")
+                    } catch ExploreDatabaseRefusal.older {
+                        // a newer schema was installed while this one downloaded: that refresh's state stands
+                        DWLogger.log("ExploreDash: a newer explore.db was installed during the refresh, keeping it")
                     } catch ExploreDatabaseRefusal.networkChanged {
                         DWLogger.log("ExploreDash: the network changed during the refresh, the new network's sync installs its own file")
                     } catch {
