@@ -279,6 +279,25 @@ final class ExploreCountryTests: XCTestCase {
         XCTAssertEqual(manager.installedVersion(network: "testnet", schema: 5), 2_000_000_000.0)
     }
 
+    func testTheSchema5VersionIsReadForTheNetworkAsked() {
+        UserDefaults.standard.set(1_800_000_000.0, forKey: "kExploreDatabaseLastVersionV5_Mainnet")
+        UserDefaults.standard.set(1_900_000_000.0, forKey: "kExploreDatabaseLastVersionV5_Testnet")
+        defer {
+            UserDefaults.standard.removeObject(forKey: "kExploreDatabaseLastVersionV5_Mainnet")
+            UserDefaults.standard.removeObject(forKey: "kExploreDatabaseLastVersionV5_Testnet")
+        }
+
+        let manager = ExploreDatabaseSyncManager.share
+        XCTAssertEqual(manager.installedVersion(network: "mainnet", schema: 5), 1_800_000_000.0)
+        XCTAssertEqual(manager.installedVersion(network: "testnet", schema: 5), 1_900_000_000.0)
+    }
+
+    func testAFallbackFileNeverReplacesANewerSchema() {
+        XCTAssertTrue(ExploreDatabaseSyncManager.isDowngrade(incoming: 4, installed: 5))
+        XCTAssertFalse(ExploreDatabaseSyncManager.isDowngrade(incoming: 5, installed: 4))
+        XCTAssertFalse(ExploreDatabaseSyncManager.isDowngrade(incoming: 5, installed: 5))
+    }
+
     // MARK: - Queries on a schema 4 file
 
     func testFileWithoutCountryColumnIgnoresThePickedCountry() throws {

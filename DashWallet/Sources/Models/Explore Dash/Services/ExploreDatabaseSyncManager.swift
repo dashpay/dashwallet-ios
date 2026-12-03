@@ -74,7 +74,10 @@ public class ExploreDatabaseSyncManager {
     private var lastSync: Double = 0
 
     var syncState: State
-    var lastServerUpdateDate: Date { Date(timeIntervalSince1970: exploreDatabaseLastVersion) }
+    var lastServerUpdateDate: Date {
+        let version = installedVersion(network: currentNetworkName, schema: installedDatabaseSchema)
+        return Date(timeIntervalSince1970: version == 0 ? bundleExploreDatabaseSyncTime : version)
+    }
 
     // Network the sync bookkeeping expects, from the SDK (DWEnvironment is frozen post-M6).
     private var currentNetworkName: String {
@@ -184,6 +187,13 @@ public class ExploreDatabaseSyncManager {
                 return
             }
 
+            // A fallback file never replaces a working newer catalog of this network
+            if ExploreDatabaseSyncManager.isDowngrade(incoming: syncSchema, installed: wSelf.installedDatabaseSchema) {
+                DWLogger.log("ExploreDash: keeping the schema \(wSelf.installedDatabaseSchema) explore.db, only schema \(syncSchema) is published")
+                wSelf.syncState = .synced(Date())
+                return
+            }
+
             if wSelf.installedDatabaseSchema != syncSchema {
                 DWLogger.log("ExploreDash: explore.db has schema \(wSelf.installedDatabaseSchema), the published file has \(syncSchema) — forcing download")
                 wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, schema: syncSchema, storageRef: syncStorageRef)
@@ -260,8 +270,8 @@ extension ExploreDatabaseSyncManager {
                     } catch ExploreDatabaseRefusal.incompleteSchema where schema != exploreDatabaseFallbackSchemaVersion {
                         self?.fetchMetadata(network: network, schema: exploreDatabaseFallbackSchemaVersion)
                     } catch ExploreDatabaseRefusal.unusable where schema != exploreDatabaseFallbackSchemaVersion
-                        && self?.hasLocalExploreDatabase() == false {
-                        // nothing to keep on a fresh install, so the older catalog is better than none
+                        && self?.hasCatalog(of: network) == false {
+                        // nothing of this network to keep, so the older catalog is better than none
                         self?.fetchMetadata(network: network, schema: exploreDatabaseFallbackSchemaVersion)
                     } catch ExploreDatabaseRefusal.reported {
                         DWLogger.log("ExploreDash: replacing explore.db failed, the installed file was reopened")
@@ -292,6 +302,11 @@ extension ExploreDatabaseSyncManager {
     private func installIfCurrent(staged: URL, network: String, schema: Int, version: TimeInterval, syncedAt date: Date) throws {
         guard network == currentNetworkName else {
             throw ExploreDatabaseRefusal.networkChanged
+        }
+        let installedHere = hasLocalExploreDatabase() && (installedDatabaseNetwork ?? network) == network
+        if installedHere && ExploreDatabaseSyncManager.isDowngrade(incoming: schema, installed: installedDatabaseSchema) {
+            DWLogger.log("ExploreDash: keeping the installed explore.db, the downloaded file has an older schema")
+            throw ExploreDatabaseRefusal.older
         }
         // versions of different schemas are not comparable: a fallback file must not block the schema 5 one
         if installedDatabaseSchema == schema {
@@ -355,10 +370,19 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
+    static func isDowngrade(incoming: Int, installed: Int) -> Bool {
+        return incoming < installed
+    }
+
+    private func hasCatalog(of network: String) -> Bool {
+        return hasLocalExploreDatabase() && installedDatabaseNetwork == network
+    }
+
     /// Each schema's file is versioned under its own key: a build reading schema 4 keeps the legacy one.
     func installedVersion(network: String, schema: Int) -> TimeInterval {
         if schema == exploreDatabaseSchemaVersion {
-            return exploreDatabaseLastVersion
+            let value = UserDefaults.standard.double(forKey: ExploreDatabaseSyncManager.schema5VersionKey(network: network))
+            return value == 0 ? bundleExploreDatabaseSyncTime : value
         }
         return UserDefaults.standard.double(forKey: ExploreDatabaseSyncManager.legacyVersionKey(network: network))
     }
@@ -416,8 +440,11 @@ extension ExploreDatabaseSyncManager {
     // Kept apart from the keys a build reading schema 4 uses, so its bookkeeping never
     // vouches for a schema 5 file.
     private var versionKey: String {
-        let isMainnet = WalletEnvironment.isMainnet
-        return isMainnet ? "kExploreDatabaseLastVersionV5_Mainnet" : "kExploreDatabaseLastVersionV5_Testnet"
+        return ExploreDatabaseSyncManager.schema5VersionKey(network: currentNetworkName)
+    }
+
+    private static func schema5VersionKey(network: String) -> String {
+        return network == "mainnet" ? "kExploreDatabaseLastVersionV5_Mainnet" : "kExploreDatabaseLastVersionV5_Testnet"
     }
 
     /// An older build installed over this one reads schema 4 and takes every gift card for a
