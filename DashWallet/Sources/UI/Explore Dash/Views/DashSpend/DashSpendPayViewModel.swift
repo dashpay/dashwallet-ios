@@ -1222,6 +1222,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         case .applied(let clearsSelection):
             let wasFixed = isFixedDenomination
             let offeredBefore = denominations
+            let savingsBefore = savingsFraction
             ctxTerms = answer?.terms
             if let (terms, savings) = answer {
                 savingsFraction = savings
@@ -1244,14 +1245,25 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             }
 
             // The cards chosen on screen were offered by the list they were chosen from.
+            // An amount the keypad can no longer type (25.50 once only whole units are sold) is
+            // cleared too, and a confirmation priced at another discount is closed.
+            let amountUntypable = !isFixedDenomination && !Self.fits(amount, fractionDigits: amountFractionDigits)
             if clearsSelection || isFixedDenomination != wasFixed
-                || (isFixedDenomination && denominations != offeredBefore) {
+                || (isFixedDenomination && denominations != offeredBefore) || amountUntypable {
                 clearSelection()
-            } else if case .confirm(let shown) = purchaseSheet, ctxTerms?.allows(shown.price) != true {
+            } else if case .confirm(let shown) = purchaseSheet,
+                      ctxTerms?.allows(shown.price) != true || savingsFraction != savingsBefore {
                 purchaseSheet = nil
             }
         }
         return true
+    }
+
+    private static func fits(_ value: Decimal, fractionDigits: Int) -> Bool {
+        var value = value
+        var truncated = Decimal()
+        NSDecimalRound(&truncated, &value, fractionDigits, .down)
+        return truncated == value
     }
 
     /// Drops the amount and the cards chosen on screen, and a confirmation that showed them:

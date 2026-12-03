@@ -625,6 +625,28 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(viewModel.input, "5")
     }
 
+    func testARefreshToWholeUnitsClearsAFractionalAmount() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        let separator = Locale.current.decimalSeparator ?? "."
+        viewModel.input = "25\(separator)50"
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", type: "min-max-major"))
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertEqual(viewModel.input, "0")
+    }
+
+    func testARefreshThatChangesTheDiscountClosesTheConfirmation() async throws {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        viewModel.input = "25"
+        _ = try confirmation(of: 25, on: viewModel)
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", savings: 500))
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertNil(viewModel.purchaseSheet)
+    }
+
     func testARefreshThatStillAllowsTheAmountKeepsItsConfirmation() async throws {
         let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
         viewModel.input = "25"
