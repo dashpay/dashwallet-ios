@@ -1231,9 +1231,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 denominations = terms.denominations
                 basketSavingsFraction = nil
 
-                if !terms.isFixed {
-                    selectedDenomination = nil
-                } else if let selected = selectedDenomination, !terms.denominations.contains(Decimal(selected)) {
+                // assigning nil again would reset the amount entered and close its confirmation
+                if let selected = selectedDenomination,
+                   !terms.isFixed || !terms.denominations.contains(Decimal(selected)) {
                     selectedDenomination = nil
                 }
             } else {

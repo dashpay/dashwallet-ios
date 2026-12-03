@@ -539,11 +539,16 @@ final class DashSpendPurchaseTests: XCTestCase {
             ctx.answeredCurrencies = answered
             payments.requestedByURL = snapshot.approval.amount
 
+            let ordersBefore = ctx.orders.count
             do {
                 _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
                 XCTFail("the order was paid: \(answered)")
-            } catch {}
+            } catch {
+                XCTAssertEqual(error.localizedDescription,
+                               DashSpendPayViewModel.currencyMismatchError.localizedDescription, "\(answered)")
+            }
 
+            XCTAssertEqual(ctx.orders.dropFirst(ordersBefore).map(\.fiatCurrency), ["GBP"], "\(answered)")
             XCTAssertTrue(payments.isEmpty, "\(answered)")
             XCTAssertTrue(recorder.records.isEmpty, "\(answered)")
             XCTAssertNil(viewModel.purchaseSheet, "\(answered)")
@@ -570,10 +575,16 @@ final class DashSpendPurchaseTests: XCTestCase {
             payments.requestedByURL = snapshot.approval.amount
             ctx.answeredCardAmount = { _ in answered }
 
+            let ordersBefore = ctx.orders.count
             do {
                 _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
                 XCTFail("the order was paid: \(answered ?? "nil")")
-            } catch {}
+            } catch {
+                XCTAssertEqual(error.localizedDescription,
+                               DashSpendPayViewModel.cardValueMismatchError.localizedDescription, answered ?? "nil")
+            }
+
+            XCTAssertEqual(ctx.orders.count, ordersBefore + 1, answered ?? "nil")
 
             XCTAssertTrue(payments.isEmpty, answered ?? "nil")
             XCTAssertTrue(recorder.records.isEmpty, answered ?? "nil")
@@ -612,6 +623,19 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(viewModel.input, "5")
         viewModel.input = "5\(separator)5"
         XCTAssertEqual(viewModel.input, "5")
+    }
+
+    func testARefreshThatStillAllowsTheAmountKeepsItsConfirmation() async throws {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        viewModel.input = "25"
+        _ = try confirmation(of: 25, on: viewModel)
+
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertEqual(viewModel.input, "25")
+        guard case .confirm = viewModel.purchaseSheet else {
+            return XCTFail("the confirmation was closed")
+        }
     }
 
     /// The first load shows the explore database's dollars. A retry after a failed load
