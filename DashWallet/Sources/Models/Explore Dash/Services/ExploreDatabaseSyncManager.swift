@@ -32,6 +32,7 @@ private enum ExploreDatabaseRefusal: Error {
     case unusable
     case older
     case networkChanged
+    case reported
 }
 
 private let timestampKey = "Data-Timestamp"
@@ -219,8 +220,10 @@ extension ExploreDatabaseSyncManager {
         }
 
         syncState = .syncing
-        let fileName = network == "mainnet" ? "explore-mainnet" : "explore-testnet"
-        let urlToSave = getDocumentsDirectory().appendingPathComponent("\(fileName)-\(timestamp).zip")
+        // each refresh owns its archive and extraction: one started by a network switch must not
+        // delete or replace the files another is still working on
+        let staging = ExploreDatabaseSyncManager.newStagingDirectory()
+        let urlToSave = staging.appendingPathComponent("explore.zip")
 
         // The same snapshot's reference the metadata came from, so timestamp/checksum and bytes
         // always describe one archive.
@@ -231,37 +234,37 @@ extension ExploreDatabaseSyncManager {
             if let e = error {
                 self?.syncState = .error(date, e)
             } else {
-                try? data?.write(to: urlToSave)
-                
                 Task {
+                    defer {
+                        try? FileManager.default.removeItem(at: staging)
+                    }
                     do {
                         // The chain may have switched while the archive downloaded. Unzipping now
                         // would overwrite explore.db with the wrong network's data and save a
                         // marker that hides the mismatch; the switch already scheduled a fresh
                         // sync, so drop this one instead.
-                        guard network == self?.currentNetworkName else {
-                            try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
+                        guard network == self?.currentNetworkName, let wSelf = self else {
                             return
                         }
-
-                        guard let wSelf = self else { return }
-                        // each refresh stages its own file: a refresh started by a network switch
-                        // must not replace the file another one validated
-                        let staging = wSelf.newStagingDirectory()
-                        defer {
-                            try? FileManager.default.removeItem(at: staging)
-                            try? FileManager.default.removeItem(at: urlToSave)
-                        }
+                        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                        try (data ?? Data()).write(to: urlToSave)
                         let staged = try await wSelf.unzip(at: urlToSave.path, into: staging, password: checksum)
+                        // read off the main actor: the file is private to this refresh
+                        try ExploreDatabaseSyncManager.refuseUnlessComplete(staged: staged, schema: schema)
                         // Checked and installed in one main actor step, so installs never overlap
                         // and the network and version are judged at the moment the file is replaced.
                         try await MainActor.run {
-                            try wSelf.installIfCurrent(staged: staged, network: network, schema: schema,
-                                                       version: timeIntervalMillesecond / 1000, syncedAt: now)
+                            try wSelf.installIfCurrent(staged: staged, network: network,
+                                                       version: timeIntervalMillesecond / 1000, syncedAt: date)
                         }
-                        self?.syncState = .synced(date)
                     } catch ExploreDatabaseRefusal.incompleteSchema where schema != exploreDatabaseFallbackSchemaVersion {
                         self?.fetchMetadata(network: network, schema: exploreDatabaseFallbackSchemaVersion)
+                    } catch ExploreDatabaseRefusal.unusable where schema != exploreDatabaseFallbackSchemaVersion
+                        && self?.hasLocalExploreDatabase() == false {
+                        // nothing to keep on a fresh install, so the older catalog is better than none
+                        self?.fetchMetadata(network: network, schema: exploreDatabaseFallbackSchemaVersion)
+                    } catch ExploreDatabaseRefusal.reported {
+                        DWLogger.log("ExploreDash: replacing explore.db failed, the installed file was reopened")
                     } catch ExploreDatabaseRefusal.networkChanged {
                         DWLogger.log("ExploreDash: the network changed during the refresh, the new network's sync installs its own file")
                     } catch {
@@ -273,23 +276,24 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
-    private func newStagingDirectory() -> URL {
-        getDocumentsDirectory().appendingPathComponent("explore-staging-\(UUID().uuidString)", isDirectory: true)
+    /// In the system temporary directory, so a refresh cut short by the app being killed leaves
+    /// nothing the OS will not clear.
+    static func newStagingDirectory() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("explore-staging-\(UUID().uuidString)", isDirectory: true)
     }
 
     private func unzip(at path: String, into directory: URL, password: String) async throws -> URL {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try await unzipFile(at: path, to: directory, password: password)
         return directory.appendingPathComponent(kExploreDashDatabaseName)
     }
 
     @MainActor
-    private func installIfCurrent(staged: URL, network: String, schema: Int, version: TimeInterval,
-                                  syncedAt now: TimeInterval) throws {
+    private func installIfCurrent(staged: URL, network: String, version: TimeInterval, syncedAt date: Date) throws {
         guard network == currentNetworkName else {
             throw ExploreDatabaseRefusal.networkChanged
         }
-        try refuseUnlessNewerAndComplete(staged: staged, network: network, schema: schema, version: version)
+        try refuseUnlessNewer(network: network, version: version)
 
         // The open connection lets go first: SQLite corrupts a file replaced under a live connection.
         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
@@ -297,16 +301,19 @@ extension ExploreDatabaseSyncManager {
         do {
             try ExploreDatabaseSyncManager.replaceDatabase(at: live, with: staged)
         } catch {
+            // the observers reopen the file that is still in place; the state says the refresh failed
+            syncState = .error(Date(), error)
             NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
-            throw error
+            throw ExploreDatabaseRefusal.reported
         }
         // the -wal/-shm sidecars describe the old file; replayed against the new one they corrupt it
         removeDatabaseSidecars()
 
-        exploreDatabaseLastSyncTimestamp = now
+        exploreDatabaseLastSyncTimestamp = date.timeIntervalSince1970
         exploreDatabaseLastVersion = version
         installedDatabaseNetwork = network
         ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
+        syncState = .synced(date)
 
         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
     }
@@ -322,7 +329,7 @@ extension ExploreDatabaseSyncManager {
 
     /// The published schema 5 file on mainnet once predated the installed data and lacked
     /// `currency`; installing it replaced current merchants with year-old ones.
-    private func refuseUnlessNewerAndComplete(staged: URL, network: String, schema: Int, version: TimeInterval) throws {
+    static func refuseUnlessComplete(staged: URL, schema: Int) throws {
         guard ExploreDatabaseConnection.hasMerchantTable(at: staged) else {
             DWLogger.log("ExploreDash: the downloaded file has no readable merchant table, keeping the installed explore.db")
             throw ExploreDatabaseRefusal.unusable
@@ -331,6 +338,9 @@ extension ExploreDatabaseSyncManager {
             DWLogger.log("ExploreDash: the schema \(schema) file lacks the country columns, trying schema \(exploreDatabaseFallbackSchemaVersion)")
             throw ExploreDatabaseRefusal.incompleteSchema
         }
+    }
+
+    private func refuseUnlessNewer(network: String, version: TimeInterval) throws {
         let installedHere = hasLocalExploreDatabase() && (installedDatabaseNetwork ?? network) == network
         if installedHere && version < newestInstalledVersion(network: network) {
             DWLogger.log("ExploreDash: keeping the installed explore.db, the published file is older")

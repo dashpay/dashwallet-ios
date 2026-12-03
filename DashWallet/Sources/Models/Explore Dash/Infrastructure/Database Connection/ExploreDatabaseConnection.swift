@@ -82,7 +82,8 @@ class ExploreDatabaseConnection {
 
     static func hasMerchantTable(at url: URL) -> Bool {
         guard let db = try? Connection(url.path, readonly: true) else { return false }
-        return (try? db.scalar("SELECT COUNT(*) FROM merchant")) != nil
+        let columns = try? db.scalar("SELECT COUNT(*) FROM pragma_table_info('merchant')") as? Int64
+        return (columns ?? 0) > 0
     }
 
     static func hasOldMerchantIdSchema(at url: URL) -> Bool {
