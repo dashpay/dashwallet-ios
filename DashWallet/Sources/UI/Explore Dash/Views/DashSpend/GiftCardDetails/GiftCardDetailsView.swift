@@ -313,7 +313,7 @@ enum GiftCardSheetFeedback {
             ]
         )
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        showNotice(String(localized: "This link can't be opened here. It was copied so you can open it in your browser.",
+        showNotice(String(localized: "Link copied. Contact support to redeem.",
                           comment: "DashSpend"))
     }
 
