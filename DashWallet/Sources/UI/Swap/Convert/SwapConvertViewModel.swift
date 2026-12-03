@@ -681,14 +681,51 @@ private extension CurrencyOption {
     }
 }
 
+extension SwapConvertViewModel {
+    /// The message for an amount above what the wallet can spend: the short "Max …" form, or,
+    /// when nothing can be spent, the reason, where "Max 0 DASH" would read as a limit on the
+    /// swap rather than as why Convert is disabled.
+    static func overBalanceMessage(
+        availableDuffs: UInt64,
+        zeroReason: () -> String,
+        maximum: () -> String?
+    ) -> String? {
+        guard availableDuffs > 0 else { return zeroReason() }
+        return maximum()
+    }
+
+    /// Whether a written amount has no non-zero digit: a maximum that rounds to "0" or "$0.00",
+    /// or a status text such as "Fetching rates…" in place of an amount.
+    static func showsNoAmount(_ text: String) -> Bool {
+        !text.contains { "123456789".contains($0) }
+    }
+}
+
 private extension SwapConvertViewModel {
     func maximumTransactionAmountMessage() -> String? {
+        Self.overBalanceMessage(
+            availableDuffs: availableDashDuffs,
+            zeroReason: {
+                // The same reasons, in the same words, as Max on the Send screen: an empty
+                // balance, funds still confirming, only mixed coins, or a balance under the fee.
+                let state = SwiftDashSDKWalletState.shared
+                return InternalTransferViewModel.coreZeroMaxMessage(
+                    totalDuffs: state.balance?.total ?? 0,
+                    confirmedSpendableDuffs: state.balance?.spendable ?? 0,
+                    excludedFromPoolDuffs: state.excludedFromSendPoolDuffs)
+            },
+            maximum: shortMaximumMessage)
+    }
+
+    func shortMaximumMessage() -> String? {
+        let dashText = "\(dashBalanceFormatted) DASH"
         let amountText: String
+        // A fiat or coin maximum that rounds to zero would read as nothing to spend: say it in DASH.
         switch selectedCurrency {
         case .fiat:
-            amountText = dashBalanceFiat
+            amountText = Self.showsNoAmount(dashBalanceFiat) ? dashText : dashBalanceFiat
         case .dash:
-            amountText = "\(dashBalanceFormatted) DASH"
+            amountText = dashText
         case .coin:
             guard amount.cryptoDashRate > 0 else {
                 return nil
@@ -697,7 +734,7 @@ private extension SwapConvertViewModel {
             let dashBalanceDecimal = Decimal(dashBalance) / Decimal(100_000_000)
             let maxCoinAmount = dashBalanceDecimal * amount.cryptoDashRate
             let formatted = MayaAmountFormatter.coinDisplayString(maxCoinAmount)
-            amountText = "\(formatted) \(coin.code)"
+            amountText = Self.showsNoAmount(formatted) ? dashText : "\(formatted) \(coin.code)"
         }
 
         // Short form per the redesign, e.g. "Max $205.32" — mirrors Android's
