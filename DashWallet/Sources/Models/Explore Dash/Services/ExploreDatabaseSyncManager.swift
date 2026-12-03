@@ -24,6 +24,13 @@ private let fileName = "explore"
 /// Schema of the published file this build reads. Version 5 adds `merchant.country`,
 /// `merchant.currency` and `gift_card_providers.currency`; version 4 stays US only.
 private let exploreDatabaseSchemaVersion = 5
+/// Published where schema 5 is not (testnet today). The app reads it as a US-only file.
+private let exploreDatabaseFallbackSchemaVersion = 4
+
+private enum ExploreDatabaseRefusal: Error {
+    case incompleteSchema
+    case older
+}
 
 private let timestampKey = "Data-Timestamp"
 private let checksumKey = "Data-Checksum"
@@ -50,13 +57,11 @@ public class ExploreDatabaseSyncManager {
 
     private let storage = Storage.storage()
 
-    // Computed per access so a mainnet/testnet switch always targets the current network's archive.
-    // Caching this in `init()` meant the singleton kept downloading the launch-network's database
-    // after a chain switch, so the wrong network's merchants stayed on disk.
-    private var storageRef: StorageReference {
-        let databasePath = currentNetworkName == "mainnet"
-            ? "gs://dash-wallet-firebase.appspot.com/explore/explore-v\(exploreDatabaseSchemaVersion).db"
-            : "gs://dash-wallet-firebase.appspot.com/explore/explore-v\(exploreDatabaseSchemaVersion)-testnet.db"
+    // Built per sync so a mainnet/testnet switch always targets the current network's archive.
+    private func storageRef(network: String, schema: Int) -> StorageReference {
+        let databasePath = network == "mainnet"
+            ? "gs://dash-wallet-firebase.appspot.com/explore/explore-v\(schema).db"
+            : "gs://dash-wallet-firebase.appspot.com/explore/explore-v\(schema)-testnet.db"
         return storage.reference(forURL: databasePath)
     }
 
@@ -82,10 +87,13 @@ public class ExploreDatabaseSyncManager {
         set { UserDefaults.standard.setValue(newValue, forKey: kExploreDatabaseInstalledNetworkKey) }
     }
 
-    // Schema of the file on disk. A file of another schema is replaced even when its
-    // timestamp is not older: the v4 and v5 files are written by the same run.
+    // Read from the file itself: an older build installed in between replaces the file
+    // without knowing about any marker this build would save.
     private var installedDatabaseSchema: Int {
-        UserDefaults.standard.integer(forKey: kExploreDatabaseInstalledSchemaKey)
+        let url = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
+        return ExploreDatabaseConnection.hasSchema5Columns(at: url)
+            ? exploreDatabaseSchemaVersion
+            : exploreDatabaseFallbackSchemaVersion
     }
 
     private var networkDidChangeObserver: NSObjectProtocol?
@@ -115,21 +123,34 @@ public class ExploreDatabaseSyncManager {
     private func syncIfNeeded() {
         syncState = .fetchingInfo
 
-        // Snapshot the network and its storage reference for the whole operation. `storageRef`
+        // Snapshot the network and its storage reference for the whole operation. The reference
         // and `currentNetworkName` are computed from the live chain, so a switch between the
         // metadata fetch, the data fetch and the marker save would otherwise mix one archive's
         // timestamp/checksum with another's bytes, or record the marker for a network whose
         // archive was never extracted. Everything below uses this snapshot, and each async hop
         // bails if the chain has moved on — the switch already scheduled its own syncIfNeeded.
         let syncNetwork = currentNetworkName
-        let syncStorageRef = storageRef
+        fetchMetadata(network: syncNetwork, schema: exploreDatabaseSchemaVersion)
+    }
 
-        syncStorageRef.getMetadata { [weak self] metadata, _ in
+    private func fetchMetadata(network syncNetwork: String, schema syncSchema: Int) {
+        let syncStorageRef = storageRef(network: syncNetwork, schema: syncSchema)
+
+        syncStorageRef.getMetadata { [weak self] metadata, error in
             guard let wSelf = self else { return }
             guard syncNetwork == wSelf.currentNetworkName else { return }
 
+            if syncSchema != exploreDatabaseFallbackSchemaVersion,
+               let error = error as NSError?,
+               error.domain == StorageErrorDomain,
+               error.code == StorageErrorCode.objectNotFound.rawValue {
+                DWLogger.log("ExploreDash: no schema \(syncSchema) file for \(syncNetwork), using schema \(exploreDatabaseFallbackSchemaVersion)")
+                wSelf.fetchMetadata(network: syncNetwork, schema: exploreDatabaseFallbackSchemaVersion)
+                return
+            }
+
             guard let metadata else {
-                wSelf.syncState = .error(Date(), nil)
+                wSelf.syncState = .error(Date(), error)
                 return
             }
 
@@ -147,7 +168,7 @@ public class ExploreDatabaseSyncManager {
             // regardless of saved version timestamp to avoid falling back to in-memory DB.
             if !localDatabaseExists {
                 DWLogger.log("ExploreDash: local explore.db missing, forcing cloud database download")
-                wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, storageRef: syncStorageRef)
+                wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, schema: syncSchema, storageRef: syncStorageRef)
                 return
             }
 
@@ -156,13 +177,13 @@ public class ExploreDatabaseSyncManager {
             // read as up to date and leave us serving the wrong network's merchants.
             if wSelf.installedDatabaseNetwork != syncNetwork {
                 DWLogger.log("ExploreDash: explore.db belongs to \(wSelf.installedDatabaseNetwork ?? "an unknown network"), current network is \(syncNetwork) — forcing download")
-                wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, storageRef: syncStorageRef)
+                wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, schema: syncSchema, storageRef: syncStorageRef)
                 return
             }
 
-            if wSelf.installedDatabaseSchema != exploreDatabaseSchemaVersion {
-                DWLogger.log("ExploreDash: explore.db has schema \(wSelf.installedDatabaseSchema), this build reads \(exploreDatabaseSchemaVersion) — forcing download")
-                wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, storageRef: syncStorageRef)
+            if wSelf.installedDatabaseSchema != syncSchema {
+                DWLogger.log("ExploreDash: explore.db has schema \(wSelf.installedDatabaseSchema), the published file has \(syncSchema) — forcing download")
+                wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, schema: syncSchema, storageRef: syncStorageRef)
                 return
             }
 
@@ -171,7 +192,7 @@ public class ExploreDatabaseSyncManager {
                 return
             }
 
-            wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, storageRef: syncStorageRef)
+            wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, schema: syncSchema, storageRef: syncStorageRef)
         }
     }
 
@@ -187,7 +208,7 @@ public class ExploreDatabaseSyncManager {
 }
 
 extension ExploreDatabaseSyncManager {
-    private func downloadDatabase(metadata: StorageMetadata, network: String, storageRef: StorageReference) {
+    private func downloadDatabase(metadata: StorageMetadata, network: String, schema: Int, storageRef: StorageReference) {
         guard let timestamp = metadata.customMetadata?[timestampKey],
               let checksum = metadata.customMetadata?[checksumKey],
               let timeIntervalMillesecond = TimeInterval(timestamp) else {
@@ -221,25 +242,33 @@ extension ExploreDatabaseSyncManager {
                             return
                         }
 
-                        // The archive unzips straight over the live `explore.db`. Let the open
-                        // connection go first, and drop the -wal/-shm sidecars: they describe the
-                        // *old* file, and SQLite replaying that WAL against the new one is what
-                        // produces "database disk image is malformed".
+                        guard let wSelf = self else { return }
+                        defer {
+                            try? FileManager.default.removeItem(at: wSelf.stagingDirectory())
+                            try? FileManager.default.removeItem(at: urlToSave)
+                        }
+                        let staged = try await wSelf.unzipToStaging(at: urlToSave.path, password: checksum)
+                        try wSelf.refuseUnlessNewerAndComplete(staged: staged, network: network, schema: schema,
+                                                               version: timeIntervalMillesecond / 1000)
+
+                        // Let the open connection go first, and drop the -wal/-shm sidecars: they
+                        // describe the *old* file, and SQLite replaying that WAL against the new one
+                        // is what produces "database disk image is malformed".
                         await MainActor.run {
                             NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
                         }
-                        self?.removeDatabaseSidecars()
+                        wSelf.removeDatabaseSidecars()
+                        try wSelf.install(staged: staged)
 
-                        try await self?.unzipFile(at: urlToSave.path, password: checksum)
                         self?.exploreDatabaseLastSyncTimestamp = now
                         self?.exploreDatabaseLastVersion = timeIntervalMillesecond / 1000
                         self?.installedDatabaseNetwork = network
-                        UserDefaults.standard.set(exploreDatabaseSchemaVersion, forKey: kExploreDatabaseInstalledSchemaKey)
                         ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
                         self?.syncState = .synced(date)
 
                         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
-                        try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
+                    } catch ExploreDatabaseRefusal.incompleteSchema where schema != exploreDatabaseFallbackSchemaVersion {
+                        self?.fetchMetadata(network: network, schema: exploreDatabaseFallbackSchemaVersion)
                     } catch {
                         DWLogger.log("ExploreDash: failed to open DB archive: \(String(describing: error))")
                         self?.syncState = .error(Date(), error)
@@ -249,8 +278,46 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
-    private func unzipFile(at path: String, password: String) async throws {
-        let urlToUnzip = self.getDocumentsDirectory()
+    private func stagingDirectory() -> URL {
+        getDocumentsDirectory().appendingPathComponent("explore-staging", isDirectory: true)
+    }
+
+    private func unzipToStaging(at path: String, password: String) async throws -> URL {
+        let directory = stagingDirectory()
+        try? FileManager.default.removeItem(at: directory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try await unzipFile(at: path, to: directory, password: password)
+        return directory.appendingPathComponent(kExploreDashDatabaseName)
+    }
+
+    /// The published schema 5 file on mainnet once predated the installed data and lacked
+    /// `currency`; installing it replaced current merchants with year-old ones.
+    private func refuseUnlessNewerAndComplete(staged: URL, network: String, schema: Int, version: TimeInterval) throws {
+        if schema == exploreDatabaseSchemaVersion && !ExploreDatabaseConnection.hasSchema5Columns(at: staged) {
+            DWLogger.log("ExploreDash: the schema \(schema) file lacks the country columns, trying schema \(exploreDatabaseFallbackSchemaVersion)")
+            throw ExploreDatabaseRefusal.incompleteSchema
+        }
+        let installedHere = hasLocalExploreDatabase() && (installedDatabaseNetwork ?? network) == network
+        if installedHere && version < newestInstalledVersion(network: network) {
+            DWLogger.log("ExploreDash: keeping the installed explore.db, the published file is older")
+            throw ExploreDatabaseRefusal.older
+        }
+    }
+
+    private func newestInstalledVersion(network: String) -> TimeInterval {
+        let legacyKey = ExploreDatabaseSyncManager.legacyVersionKeys[network == "mainnet" ? 0 : 1]
+        return max(exploreDatabaseLastVersion, UserDefaults.standard.double(forKey: legacyKey))
+    }
+
+    private func install(staged: URL) throws {
+        let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
+        if FileManager.default.fileExists(atPath: live.path) {
+            try FileManager.default.removeItem(at: live)
+        }
+        try FileManager.default.moveItem(at: staged, to: live)
+    }
+
+    private func unzipFile(at path: String, to urlToUnzip: URL, password: String) async throws {
         
         return try await withCheckedThrowingContinuation { continuation in
             SSZipArchive.unzipFile(atPath: path, toDestination: urlToUnzip.path, preserveAttributes: true, overwrite: true,
@@ -292,7 +359,6 @@ extension ExploreDatabaseSyncManager {
 private let kExploreDatabaseLastSyncTimestampKey = "kExploreDatabaseLastSyncTimestampKey"
 private let kExploreDatabaseLastVersion = "kExploreDatabaseLastVersion"
 private let kExploreDatabaseInstalledNetworkKey = "kExploreDatabaseInstalledNetwork"
-private let kExploreDatabaseInstalledSchemaKey = "kExploreDatabaseInstalledSchema"
 
 extension ExploreDatabaseSyncManager {
     // Network-specific UserDefaults keys

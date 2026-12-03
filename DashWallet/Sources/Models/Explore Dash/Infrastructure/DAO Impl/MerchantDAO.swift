@@ -693,12 +693,10 @@ extension MerchantDAO {
         }
     }
 
-    /// The `country` column arrives with schema 5; an older file on disk has none.
+    /// The country filters read `country` and `currency`, which arrive together with schema 5.
     private func hasCountryColumn() -> Bool {
         guard let db = connection.db else { return false }
-
-        let count = try? db.scalar("SELECT COUNT(*) FROM pragma_table_info('merchant') WHERE name = 'country'") as? Int64
-        return (count ?? 0) > 0
+        return ExploreDatabaseConnection.hasSchema5Columns(db)
     }
 
     private func hasSeveralCountries() -> Bool {

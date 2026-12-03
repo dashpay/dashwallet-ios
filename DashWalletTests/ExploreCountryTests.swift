@@ -273,6 +273,23 @@ final class ExploreCountryTests: XCTestCase {
         XCTAssertNil(online(dao, country: nil).first?.merchant?.country)
     }
 
+    func testFileWithCountryButNoCurrencyColumnIsReadAsSchema4() throws {
+        let dao = try makeDAO(withCountryColumns: false, countryColumnOnly: true)
+
+        XCTAssertEqual(names(online(dao, country: "GB")).filter { $0 != "Toys" }.sorted(),
+                       ["Bakery", "Books (GB)", "Books (US)", "Coffee"])
+        XCTAssertEqual(countries(dao), [])
+    }
+
+    func testOnlyAFileWithBothCountryColumnsIsSchema5() throws {
+        for (columns, expected) in [("", false), (", country TEXT", false), (", currency TEXT", false),
+                                    (", country TEXT, currency TEXT", true)] {
+            let db = try Connection(.inMemory)
+            try db.execute("CREATE TABLE merchant (merchantId TEXT\(columns))")
+            XCTAssertEqual(ExploreDatabaseConnection.hasSchema5Columns(db), expected, columns)
+        }
+    }
+
     // MARK: - Filters screen
 
     @MainActor
@@ -388,10 +405,11 @@ final class ExploreCountryTests: XCTestCase {
         return result
     }
 
-    private func makeDAO(withCountryColumns: Bool, onlyUS: Bool = false) throws -> MerchantDAO {
+    private func makeDAO(withCountryColumns: Bool, onlyUS: Bool = false, countryColumnOnly: Bool = false) throws -> MerchantDAO {
         let connection = ExploreDatabaseConnection()
         let db = try Connection(.inMemory)
-        let countryColumns = withCountryColumns ? ", `country` TEXT, `currency` TEXT" : ""
+        let countryColumns = countryColumnOnly ? ", `country` TEXT"
+            : withCountryColumns ? ", `country` TEXT, `currency` TEXT" : ""
 
         try db.execute("""
             CREATE TABLE `merchant` (`deeplink` TEXT, `plusCode` TEXT, `addDate` TEXT, `updateDate` TEXT,

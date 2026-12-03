@@ -68,6 +68,18 @@ class ExploreDatabaseConnection {
         }
     }
     
+    /// Schema 5 adds `merchant.country` and `merchant.currency`; a file missing either is read as schema 4.
+    static func hasSchema5Columns(_ db: Connection) -> Bool {
+        let query = "SELECT COUNT(*) FROM pragma_table_info('merchant') WHERE name IN ('country', 'currency')"
+        let count = try? db.scalar(query) as? Int64
+        return count == 2
+    }
+
+    static func hasSchema5Columns(at url: URL) -> Bool {
+        guard let db = try? Connection(url.path, readonly: true) else { return false }
+        return hasSchema5Columns(db)
+    }
+
     static func hasOldMerchantIdSchema(at url: URL) -> Bool {
         do {
             let db = try Connection(url.path)
