@@ -511,7 +511,7 @@ final class AppLoggerTests: XCTestCase {
     func testPlatformAndCoinJoinAmountsAreMarkedPrivate() throws {
         let platform = "DashWallet/Sources/Infrastructure/SwiftDashSDK/PlatformAddressSyncCoordinator.swift"
         try assertPrivate(platform, line: "PLATFORM-SEND :: →", values: ["amount"])
-        try assertPrivate(platform, line: "PLATFORM-WITHDRAW :: partial amount=", values: ["amountCredits"])
+        try assertPrivate(platform, line: "PLATFORM-WITHDRAW :: amount=", values: ["amountCredits"])
         try assertPrivate(platform, line: "PLATFORM-FUND :: core → platform recipient=",
                           values: ["recipientAmountDuffs", "lockValueDuffs"])
         try assertPrivate(
@@ -610,7 +610,7 @@ final class AppLoggerTests: XCTestCase {
     func testTransferWithdrawalAndPurchaseAmountsAreMarkedPrivate() throws {
         let shielded = "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift"
         try assertPrivate(shielded, line: "fee-on-top lock recipient=", values: ["recipientAmountDuffs", "lockDuffs"])
-        try assertPrivate(shielded, line: "platform→core withdraw route full=", values: ["amountCredits"])
+        try assertPrivate(shielded, line: "platform→core withdraw route amount=", values: ["amountCredits"])
         try assertPrivate(shielded, line: "platform→platform send amount=", values: ["amountCredits"])
         try assertPrivate(
             "DashWallet/Sources/UI/Menu/Tools/Masternode Withdrawal/EvonodeWithdrawalViewModel.swift",
@@ -736,11 +736,11 @@ final class AppLoggerTests: XCTestCase {
             "DashWallet/Sources/Models/Transactions/WalletSendService.swift",
             containing: "pay-to-contact prepared, fee")
         XCTAssertTrue(line.contains("\\(payment.feeDuffs, privacy: .public)"), line)
-        // `fullBalance` is the sweep-all flag, not an amount.
+        // `external` says whose address is paid, not an amount.
         let withdraw = try sourceLine(
             "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift",
-            containing: "platform→core withdraw route full=")
-        XCTAssertTrue(withdraw.contains("full=\\(fullBalance) "), withdraw)
+            containing: "platform→core withdraw route amount=")
+        XCTAssertTrue(withdraw.contains("external=\\(destinationOverride != nil)"), withdraw)
     }
 
     // MARK: - Helpers
