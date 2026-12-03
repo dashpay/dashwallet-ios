@@ -636,6 +636,17 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(viewModel.input, "0")
     }
 
+    func testARefreshToWholeUnitsClearsTrailingZeros() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        let separator = Locale.current.decimalSeparator ?? "."
+        viewModel.input = "25\(separator)00"
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", type: "min-max-major"))
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertEqual(viewModel.input, "0")
+    }
+
     func testARefreshThatChangesTheDiscountClosesTheConfirmation() async throws {
         let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
         viewModel.input = "25"

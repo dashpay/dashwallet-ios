@@ -1247,7 +1247,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             // The cards chosen on screen were offered by the list they were chosen from.
             // An amount the keypad can no longer type (25.50 once only whole units are sold) is
             // cleared too, and a confirmation priced at another discount is closed.
-            let amountUntypable = !isFixedDenomination && !Self.fits(amount, fractionDigits: amountFractionDigits)
+            let amountUntypable = !isFixedDenomination && Self.typedFractionDigits(input) > amountFractionDigits
             if clearsSelection || isFixedDenomination != wasFixed
                 || (isFixedDenomination && denominations != offeredBefore) || amountUntypable {
                 clearSelection()
@@ -1259,11 +1259,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return true
     }
 
-    private static func fits(_ value: Decimal, fractionDigits: Int) -> Bool {
-        var value = value
-        var truncated = Decimal()
-        NSDecimalRound(&truncated, &value, fractionDigits, .down)
-        return truncated == value
+    /// Digits after the separator as typed: "25.00" has two even though it equals 25.
+    private static func typedFractionDigits(_ text: String) -> Int {
+        let separator = Locale.current.decimalSeparator ?? "."
+        guard let range = text.range(of: separator) else { return 0 }
+        return text[range.upperBound...].count
     }
 
     /// Drops the amount and the cards chosen on screen, and a confirmation that showed them:
