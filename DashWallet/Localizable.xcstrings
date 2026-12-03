@@ -576425,6 +576425,9 @@
     "This link can't be opened here." : {
       "comment" : "DashSpend"
     },
+    "This link can't be opened here. It was copied so you can open it in your browser." : {
+      "comment" : "DashSpend"
+    },
     "This link needs a newer version of the wallet." : {
       "comment" : "DashConnect",
       "localizations" : {

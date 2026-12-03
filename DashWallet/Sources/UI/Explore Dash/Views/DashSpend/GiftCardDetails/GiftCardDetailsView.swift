@@ -246,7 +246,7 @@ struct GiftCardDetailsView: View {
             }
             UIApplication.shared.open(url)
         case .blocked:
-            GiftCardSheetFeedback.showBlockedLinkNotice()
+            GiftCardSheetFeedback.copyBlockedLink(link)
         }
     }
 
@@ -301,6 +301,20 @@ enum GiftCardSheetFeedback {
 
     static func showBlockedLinkNotice() {
         showNotice(String(localized: "This link can't be opened here.", comment: "DashSpend"))
+    }
+
+    /// A paid card behind a link the app will not open stays reachable: the buyer gets the link itself.
+    static func copyBlockedLink(_ link: String) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: link]],
+            options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(clipboardLifetime),
+            ]
+        )
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        showNotice(String(localized: "This link can't be opened here. It was copied so you can open it in your browser.",
+                          comment: "DashSpend"))
     }
 
     static func hideNotice() {
