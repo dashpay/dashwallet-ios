@@ -208752,7 +208752,7 @@
       }
     },
     "Failed" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX\nDash DEX / tx history row: the error badge of a failed swap",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

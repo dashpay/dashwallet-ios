@@ -1840,6 +1840,19 @@ final class BuySwapOrderTests: XCTestCase {
         XCTAssertEqual(BuySwapOrderItem(order: buyOrder()).pair, "USDT/DASH")
     }
 
+    /// The error badge is the only sign of a failed order, so VoiceOver names it; every other
+    /// state either has no badge or says it in the status text.
+    func testOnlyAFailedOrderNamesItsErrorBadge() {
+        for status in [SwapOrderStatus.refunded, .failed, .expired] {
+            XCTAssertNotNil(SwapOrderMetadataProvider.secondaryIcon(for: status))
+            XCTAssertEqual(SwapOrderMetadataProvider.secondaryIconLabel(for: status), "Failed")
+            XCTAssertEqual(BuySwapOrderItem(order: buyOrder(status: status)).errorBadgeLabel, "Failed")
+        }
+        for status in [SwapOrderStatus.notStarted, .pending, .swapping, .unknown, .completed] {
+            XCTAssertNil(SwapOrderMetadataProvider.secondaryIconLabel(for: status))
+        }
+    }
+
     // MARK: Deposit address watching
 
     func testMemoDepositCannotBeRecognisedByItsAddress() {
