@@ -278,8 +278,11 @@ extension ExploreDatabaseSyncManager {
                     } catch ExploreDatabaseRefusal.reported {
                         DWLogger.log("ExploreDash: replacing explore.db failed, the installed file was reopened")
                     } catch ExploreDatabaseRefusal.older {
-                        // a newer schema was installed while this one downloaded: that refresh's state stands
-                        DWLogger.log("ExploreDash: a newer explore.db was installed during the refresh, keeping it")
+                        // the installed file stands; a refresh that installed it has already set its own state
+                        DWLogger.log("ExploreDash: the installed explore.db is newer than the downloaded one, keeping it")
+                        if case .syncing = self?.syncState {
+                            self?.syncState = .synced(Date())
+                        }
                     } catch ExploreDatabaseRefusal.networkChanged {
                         DWLogger.log("ExploreDash: the network changed during the refresh, the new network's sync installs its own file")
                     } catch {
