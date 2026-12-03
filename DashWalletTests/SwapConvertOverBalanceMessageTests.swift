@@ -47,10 +47,10 @@ final class SwapConvertOverBalanceMessageTests: XCTestCase {
 
     /// A fiat or coin maximum written as zero is replaced by the DASH maximum.
     func testAnAmountWrittenAsZeroShowsNoAmount() {
-        for text in ["0", "0.00000", "$0.00", "0,00 UAH", "UAH 0.00", "Fetching rates…"] {
+        for text in ["0", "0.00000", "$0.00", "0,00 UAH", "UAH 0.00", "Fetching rates…", "٠٫٠٠"] {
             XCTAssertTrue(SwapConvertViewModel.showsNoAmount(text), text)
         }
-        for text in ["0.00001", "$0.01", "1", "0,10 UAH"] {
+        for text in ["0.00001", "$0.01", "1", "0,10 UAH", "٠٫١"] {
             XCTAssertFalse(SwapConvertViewModel.showsNoAmount(text), text)
         }
     }
