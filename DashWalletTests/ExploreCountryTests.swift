@@ -262,6 +262,23 @@ final class ExploreCountryTests: XCTestCase {
         }
     }
 
+    func testASchema4FileIsComparedWithTheSchema4Version() {
+        let v5Keys = ["kExploreDatabaseLastVersionV5_Mainnet", "kExploreDatabaseLastVersionV5_Testnet"]
+        for key in v5Keys {
+            UserDefaults.standard.set(2_000_000_000.0, forKey: key)
+        }
+        UserDefaults.standard.set(1_700_000_000.0, forKey: ExploreDatabaseSyncManager.legacyVersionKey(network: "testnet"))
+        defer {
+            for key in v5Keys + ExploreDatabaseSyncManager.legacyVersionKeys {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+
+        let manager = ExploreDatabaseSyncManager.share
+        XCTAssertEqual(manager.installedVersion(network: "testnet", schema: 4), 1_700_000_000.0)
+        XCTAssertEqual(manager.installedVersion(network: "testnet", schema: 5), 2_000_000_000.0)
+    }
+
     // MARK: - Queries on a schema 4 file
 
     func testFileWithoutCountryColumnIgnoresThePickedCountry() throws {

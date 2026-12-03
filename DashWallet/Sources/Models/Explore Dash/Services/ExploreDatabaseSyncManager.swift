@@ -164,7 +164,7 @@ public class ExploreDatabaseSyncManager {
             }
 
             let timeInterval = timeIntervalMillesecond/1000
-            let installedVersion = wSelf.exploreDatabaseLastVersion
+            let installedVersion = wSelf.installedVersion(network: syncNetwork, schema: syncSchema)
             let localDatabaseExists = wSelf.hasLocalExploreDatabase()
 
             // If local DB is missing (e.g. removed due to schema mismatch), force download
@@ -295,7 +295,7 @@ extension ExploreDatabaseSyncManager {
         }
         // versions of different schemas are not comparable: a fallback file must not block the schema 5 one
         if installedDatabaseSchema == schema {
-            try refuseUnlessNewer(network: network, version: version)
+            try refuseUnlessNewer(network: network, schema: schema, version: version)
         }
 
         // The open connection lets go first: SQLite corrupts a file replaced under a live connection.
@@ -313,13 +313,12 @@ extension ExploreDatabaseSyncManager {
         removeDatabaseSidecars()
 
         exploreDatabaseLastSyncTimestamp = date.timeIntervalSince1970
-        exploreDatabaseLastVersion = version
         installedDatabaseNetwork = network
         if schema == exploreDatabaseSchemaVersion {
+            exploreDatabaseLastVersion = version
             ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
         } else {
-            let legacyKey = ExploreDatabaseSyncManager.legacyVersionKeys[network == "mainnet" ? 0 : 1]
-            UserDefaults.standard.setValue(version, forKey: legacyKey)
+            UserDefaults.standard.setValue(version, forKey: ExploreDatabaseSyncManager.legacyVersionKey(network: network))
         }
         syncState = .synced(date)
 
@@ -348,17 +347,20 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
-    private func refuseUnlessNewer(network: String, version: TimeInterval) throws {
+    private func refuseUnlessNewer(network: String, schema: Int, version: TimeInterval) throws {
         let installedHere = hasLocalExploreDatabase() && (installedDatabaseNetwork ?? network) == network
-        if installedHere && version < newestInstalledVersion(network: network) {
+        if installedHere && version < installedVersion(network: network, schema: schema) {
             DWLogger.log("ExploreDash: keeping the installed explore.db, the published file is older")
             throw ExploreDatabaseRefusal.older
         }
     }
 
-    private func newestInstalledVersion(network: String) -> TimeInterval {
-        let legacyKey = ExploreDatabaseSyncManager.legacyVersionKeys[network == "mainnet" ? 0 : 1]
-        return max(exploreDatabaseLastVersion, UserDefaults.standard.double(forKey: legacyKey))
+    /// Each schema's file is versioned under its own key: a build reading schema 4 keeps the legacy one.
+    func installedVersion(network: String, schema: Int) -> TimeInterval {
+        if schema == exploreDatabaseSchemaVersion {
+            return exploreDatabaseLastVersion
+        }
+        return UserDefaults.standard.double(forKey: ExploreDatabaseSyncManager.legacyVersionKey(network: network))
     }
 
     private func unzipFile(at path: String, to urlToUnzip: URL, password: String) async throws {
@@ -427,6 +429,10 @@ extension ExploreDatabaseSyncManager {
     }
 
     static let legacyVersionKeys = ["kExploreDatabaseLastVersion_Mainnet", "kExploreDatabaseLastVersion_Testnet"]
+
+    static func legacyVersionKey(network: String) -> String {
+        return legacyVersionKeys[network == "mainnet" ? 0 : 1]
+    }
 
     var exploreDatabaseLastSyncTimestamp: TimeInterval {
         set {
