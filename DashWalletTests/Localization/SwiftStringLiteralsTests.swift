@@ -25,9 +25,17 @@ struct SwiftStringLiteral {
     /// joined, a `"""` literal's indentation and its opening and closing line breaks removed.
     /// Interpolations stay as written: `"Height \(height)"` reads `Height \(height)`.
     let text: String
+    /// The same text cut at its interpolations: `"Height \(height)"` is `[.text("Height "), .interpolation]`,
+    /// while the raw `#"Height \(height)"#`, which interpolates nothing, is `[.text(#"Height \(height)"#)]`.
+    let segments: [Segment]
     fileprivate let source: [UInt8]
     fileprivate let start: Int
     fileprivate let end: Int
+
+    enum Segment: Equatable {
+        case text(String)
+        case interpolation
+    }
 
     /// The source before the opening delimiter.
     var before: String { String(decoding: source[..<start], as: UTF8.self) }
@@ -52,6 +60,12 @@ enum SwiftStringLiterals {
         private static let star = UInt8(ascii: "*"), backslash = UInt8(ascii: "\\"), newline = UInt8(ascii: "\n")
         private static let open = UInt8(ascii: "("), close = UInt8(ascii: ")")
         private static let space = UInt8(ascii: " "), tab = UInt8(ascii: "\t")
+
+        /// A byte of the literal's text, or an interpolation as written from its `\`.
+        private enum Piece: Equatable {
+            case byte(UInt8)
+            case interpolation([UInt8])
+        }
 
         private func at(_ offset: Int) -> UInt8? {
             i + offset < bytes.count ? bytes[i + offset] : nil
@@ -107,8 +121,8 @@ enum SwiftStringLiterals {
             i += hashes + (multiline ? 3 : 1)
 
             // Source lines of the literal; `joined` marks a line that ends in a continuation.
-            var lines: [(text: [UInt8], joined: Bool)] = []
-            var line: [UInt8] = []
+            var lines: [(text: [Piece], joined: Bool)] = []
+            var line: [Piece] = []
             while i < bytes.count {
                 let byte = bytes[i]
                 if byte == Self.quote, (0 ..< (multiline ? 3 : 1)).allSatisfy({ at($0) == Self.quote }),
@@ -125,36 +139,53 @@ enum SwiftStringLiterals {
                     i += 1 + hashes
                     escape(into: &line, lines: &lines, multiline: multiline)
                 } else {
-                    line.append(byte)
+                    line.append(.byte(byte))
                     i += 1
                 }
             }
 
-            var text: [UInt8]
+            var pieces: [Piece]
             if multiline {
                 // `line` is the closing delimiter's indentation; `lines[0]` the rest of the opening line.
                 let indentation = line
-                text = []
+                pieces = []
                 for (index, content) in lines.enumerated().dropFirst() {
-                    text += content.text.starts(with: indentation) ? Array(content.text.dropFirst(indentation.count)) : content.text
-                    if index < lines.count - 1, !content.joined { text.append(Self.newline) }
+                    pieces += content.text.starts(with: indentation) ? Array(content.text.dropFirst(indentation.count)) : content.text
+                    if index < lines.count - 1, !content.joined { pieces.append(.byte(Self.newline)) }
                 }
             } else {
-                text = line
+                pieces = line
             }
-            found.append(SwiftStringLiteral(text: String(decoding: text, as: UTF8.self), source: bytes, start: start, end: i))
+
+            var text: [UInt8] = [], chunk: [UInt8] = []
+            var segments: [SwiftStringLiteral.Segment] = []
+            for piece in pieces {
+                switch piece {
+                case let .byte(byte):
+                    text.append(byte)
+                    chunk.append(byte)
+                case let .interpolation(written):
+                    text += written
+                    if !chunk.isEmpty { segments.append(.text(String(decoding: chunk, as: UTF8.self))) }
+                    chunk = []
+                    segments.append(.interpolation)
+                }
+            }
+            if !chunk.isEmpty { segments.append(.text(String(decoding: chunk, as: UTF8.self))) }
+            found.append(SwiftStringLiteral(
+                text: String(decoding: text, as: UTF8.self), segments: segments, source: bytes, start: start, end: i))
             return true
         }
 
         /// Reads the escape after its `\` (and the `#`s of a raw literal).
-        private mutating func escape(into line: inout [UInt8], lines: inout [(text: [UInt8], joined: Bool)], multiline: Bool) {
+        private mutating func escape(into line: inout [Piece], lines: inout [(text: [Piece], joined: Bool)], multiline: Bool) {
             guard let byte = at(0) else { return }
             switch byte {
             case Self.open:
                 let interpolation = i
                 i += 1
                 code(inInterpolation: true)
-                line += [Self.backslash] + bytes[interpolation ..< i]
+                line.append(.interpolation([Self.backslash] + bytes[interpolation ..< i]))
             case Self.space, Self.tab, Self.newline:
                 var end = i
                 while end < bytes.count, bytes[end] == Self.space || bytes[end] == Self.tab { end += 1 }
@@ -163,23 +194,23 @@ enum SwiftStringLiterals {
                     line = []
                     i = end + 1
                 } else {
-                    line.append(byte)
+                    line.append(.byte(byte))
                     i += 1
                 }
-            case UInt8(ascii: "n"): line.append(Self.newline); i += 1
-            case UInt8(ascii: "t"): line.append(Self.tab); i += 1
-            case UInt8(ascii: "r"): line.append(UInt8(ascii: "\r")); i += 1
-            case UInt8(ascii: "0"): line.append(0); i += 1
+            case UInt8(ascii: "n"): line.append(.byte(Self.newline)); i += 1
+            case UInt8(ascii: "t"): line.append(.byte(Self.tab)); i += 1
+            case UInt8(ascii: "r"): line.append(.byte(UInt8(ascii: "\r"))); i += 1
+            case UInt8(ascii: "0"): line.append(.byte(0)); i += 1
             case UInt8(ascii: "u") where at(1) == UInt8(ascii: "{"):
                 var end = i + 2
                 while end < bytes.count, bytes[end] != UInt8(ascii: "}") { end += 1 }
                 let hex = String(decoding: bytes[(i + 2) ..< min(end, bytes.count)], as: UTF8.self)
                 if let value = UInt32(hex, radix: 16), let scalar = Unicode.Scalar(value) {
-                    line += Array(String(Character(scalar)).utf8)
+                    line += String(Character(scalar)).utf8.map(Piece.byte)
                 }
                 i = end + 1
             default:
-                line.append(byte)
+                line.append(.byte(byte))
                 i += 1
             }
         }
@@ -233,6 +264,27 @@ final class SwiftStringLiteralsTests: XCTestCase {
     func testALiteralInsideAnInterpolationIsFoundToo() {
         let source = #"let a = "x \(f("Block (vote)", (1))) y""#
         XCTAssertEqual(texts(source), [#"Block (vote)"#, #"x \(f("Block (vote)", (1))) y"#])
+    }
+
+    func testSegmentsCutTheTextAtItsInterpolationsOnly() {
+        func segments(_ source: String) -> [[SwiftStringLiteral.Segment]] {
+            SwiftStringLiterals.literals(in: source).map(\.segments)
+        }
+        let interpolated: [SwiftStringLiteral.Segment] = [.text("Height "), .interpolation]
+        XCTAssertEqual(segments(#"Text("Height \(height)")"#), [interpolated])
+        XCTAssertEqual(segments(##"Text(#"Height \#(height)"#)"##), [interpolated])
+        let spanning = #"""
+        String(localized: """
+            Height \(
+                height
+            )
+            """)
+        """#
+        XCTAssertEqual(segments(spanning), [interpolated])
+        // A raw literal needs `\#(` to interpolate, and `\\(` is an escaped backslash: both are text.
+        XCTAssertEqual(segments(##"Text(#"Height \(height)"#)"##), [[.text(#"Height \(height)"#)]])
+        XCTAssertEqual(segments(#"Text("Height \\(height)")"#), [[.text(#"Height \(height)"#)]])
+        XCTAssertEqual(segments(#"Text("\(a)%\(b)")"#), [[.interpolation, .text("%"), .interpolation]])
     }
 
     func testBeforeAndAfterAreTheSurroundingCode() throws {

@@ -214,7 +214,8 @@ final class UngroupedCountTests: XCTestCase {
     }
 
     /// No lookup of a `sites` key goes through interpolation, in `String(localized:)` or a SwiftUI
-    /// `Text`, in any literal form (one line, `"""`, continued lines): a new
+    /// `Text`, in any literal form (one line, `"""`, continued lines, an interpolation over several
+    /// lines; a raw `#"…\(…)"#` interpolates nothing and passes): a new
     /// `String(localized: "Height \(height)")` with a `UInt32` height extracts as the existing key
     /// "Height %u", so the Catalog check above cannot see it, and it would read "Height 2,123,456".
     func testNoSiteKeyIsLookedUpByInterpolation() throws {
@@ -225,20 +226,39 @@ final class UngroupedCountTests: XCTestCase {
             .compactMap { $0 as? URL }
             .filter { $0.pathExtension == "swift" } ?? []
         let sources = try files.map { ($0.lastPathComponent, SwiftStringLiterals.literals(in: try String(contentsOf: $0, encoding: .utf8))) }
-        let placeholder = try NSRegularExpression(pattern: "%(?:hh|h|ll|l|q|z|t|j)?[diuoxX@]")
-        // A `\(…)` interpolation in the literal's text, in place of each placeholder.
-        let interpolation = NSRegularExpression.escapedTemplate(for: #"\\\(.+?\)"#)
+        // "%%" is a "%" of the text; any other placeholder stands where an interpolation put it.
+        let placeholder = try NSRegularExpression(pattern: "%%|%(?:hh|h|ll|l|q|z|t|j)?[diuoxX@]")
         let lookup = try NSRegularExpression(pattern: #"(?:localized:|Text\()\s*\z"#)
+
+        /// The segments of a literal whose interpolations extract as `key`.
+        func interpolatedSegments(_ key: String) -> [SwiftStringLiteral.Segment] {
+            var segments: [SwiftStringLiteral.Segment] = []
+            var chunk = ""
+            var rest = key.startIndex
+            for match in placeholder.matches(in: key, range: NSRange(key.startIndex..., in: key)) {
+                guard let range = Range(match.range, in: key) else { continue }
+                chunk += key[rest ..< range.lowerBound]
+                rest = range.upperBound
+                if key[range] == "%%" {
+                    chunk += "%"
+                } else {
+                    if !chunk.isEmpty { segments.append(.text(chunk)) }
+                    chunk = ""
+                    segments.append(.interpolation)
+                }
+            }
+            chunk += key[rest...]
+            if !chunk.isEmpty { segments.append(.text(chunk)) }
+            return segments
+        }
 
         // Interpolation never yields a positional "%1$d", so only keys without one can be reached this way.
         for key in Set(sites.map(\.key)) where !key.contains("$") {
-            let escaped = NSRegularExpression.escapedPattern(for: key)
-            let interpolated = try NSRegularExpression(pattern: "^" + placeholder.stringByReplacingMatches(
-                in: escaped, range: NSRange(escaped.startIndex..., in: escaped), withTemplate: interpolation) + "$")
+            let interpolated = interpolatedSegments(key)
             for (file, literals) in sources {
                 let found = literals.contains { literal in
-                    let text = literal.text, before = literal.before
-                    return interpolated.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+                    let before = literal.before
+                    return literal.segments == interpolated
                         && lookup.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) != nil
                 }
                 XCTAssertFalse(found, "\(file): \"\(key.prefix(40))\" through interpolation groups its digits; use "
