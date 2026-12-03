@@ -87,20 +87,22 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
     
     func create(dto: GiftCard) async {
         do {
-            let insert = GiftCard.table.insert(or: .replace,
-                                              GiftCard.txId <- dto.txId,
-                                              GiftCard.merchantName <- dto.merchantName,
-                                              GiftCard.merchantUrl <- dto.merchantUrl,
-                                              GiftCard.price <- dto.price.description,
-                                              GiftCard.number <- dto.number,
-                                              GiftCard.pin <- dto.pin,
-                                              GiftCard.barcodeValue <- dto.barcodeValue,
-                                              GiftCard.barcodeFormat <- dto.barcodeFormat,
-                                              GiftCard.note <- dto.note,
-                                              GiftCard.provider <- dto.provider,
-                                              GiftCard.redeemUrlChallenge <- dto.redeemUrlChallenge,
-                                              GiftCard.currency <- Self.currencyToStore(for: dto))
-            try await execute(insert)
+            var setters = [GiftCard.txId <- dto.txId,
+                           GiftCard.merchantName <- dto.merchantName,
+                           GiftCard.merchantUrl <- dto.merchantUrl,
+                           GiftCard.price <- dto.price.description,
+                           GiftCard.number <- dto.number,
+                           GiftCard.pin <- dto.pin,
+                           GiftCard.barcodeValue <- dto.barcodeValue,
+                           GiftCard.barcodeFormat <- dto.barcodeFormat,
+                           GiftCard.note <- dto.note,
+                           GiftCard.provider <- dto.provider,
+                           GiftCard.redeemUrlChallenge <- dto.redeemUrlChallenge]
+            // A failed migration is logged and the app goes on; the paid card must still be saved.
+            if hasCurrencyColumn() {
+                setters.append(GiftCard.currency <- Self.currencyToStore(for: dto))
+            }
+            try await execute(GiftCard.table.insert(or: .replace, setters))
             if dto.currency == nil {
                 // The row may have kept a currency the DTO does not carry.
                 _ = await get(byTxId: dto.txId)
@@ -250,6 +252,12 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
         } catch {
             print(error)
         }
+    }
+
+    private func hasCurrencyColumn() -> Bool {
+        let query = "SELECT COUNT(*) FROM pragma_table_info('gift_cards') WHERE name = 'currency'"
+        let count = try? db.scalar(query) as? Int64
+        return count == 1
     }
 
     /// The currency a full-row write stores: the DTO's, or the one the row already has. A

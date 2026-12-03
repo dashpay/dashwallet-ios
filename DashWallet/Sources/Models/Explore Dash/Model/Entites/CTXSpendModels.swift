@@ -185,12 +185,18 @@ struct MerchantResponse: Decodable {
         currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? ""
     }
 
+    /// `NSDecimalNumber(value: 19.99)` reads 19.98999999999999488; Swift's description is the
+    /// shortest text that decodes to the same Double, "19.99".
+    static func shortestDecimalText(_ value: Double) -> String {
+        String(describing: value)
+    }
+
     private static func decodeDenominations(from container: KeyedDecodingContainer<CodingKeys>) -> [String] {
         if let stringValues = try? container.decode([String].self, forKey: .denominations), !stringValues.isEmpty {
             return stringValues
         }
         if let doubleValues = try? container.decode([Double].self, forKey: .denominations), !doubleValues.isEmpty {
-            return doubleValues.map { NSDecimalNumber(value: $0).stringValue }
+            return doubleValues.map(Self.shortestDecimalText)
         }
         if let intValues = try? container.decode([Int].self, forKey: .denominations), !intValues.isEmpty {
             return intValues.map(String.init)
@@ -201,7 +207,7 @@ struct MerchantResponse: Decodable {
             return stringValues
         }
         if let doubleValues = try? container.decode([Double].self, forKey: .denominationValues), !doubleValues.isEmpty {
-            return doubleValues.map { NSDecimalNumber(value: $0).stringValue }
+            return doubleValues.map(Self.shortestDecimalText)
         }
         if let intValues = try? container.decode([Int].self, forKey: .denominationValues), !intValues.isEmpty {
             return intValues.map(String.init)

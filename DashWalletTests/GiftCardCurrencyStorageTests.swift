@@ -71,6 +71,17 @@ final class GiftCardCurrencyStorageTests: XCTestCase {
         XCTAssertEqual(rows.map(\.currency), [nil])
     }
 
+    func testACardIsSavedWhenTheCurrencyMigrationDidNotRun() async throws {
+        let connection = try makeLegacyConnection()
+        let dao = GiftCardsDAOImpl(connection: connection)
+
+        await dao.create(dto: card(currency: "GBP"))
+
+        let rows = try connection.prepare(GiftCard.table).map { GiftCard(row: $0) }
+        XCTAssertEqual(rows.map(\.note), ["order-1"])
+        XCTAssertEqual(rows.map(\.price), [25])
+    }
+
     func testANewCardStoresItsCurrencyAndItsPrice() async throws {
         let connection = try makeConnection()
         let dao = GiftCardsDAOImpl(connection: connection)

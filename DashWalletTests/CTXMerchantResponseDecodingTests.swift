@@ -64,6 +64,30 @@ final class CTXMerchantResponseDecodingTests: XCTestCase {
         XCTAssertEqual(info.intro, "Send a basket today.")
     }
 
+    func testDenominationsSentAsNumbersKeepTheirExactValue() throws {
+        let json = """
+        {
+            "id": "11111111-2222-3333-4444-555555555555",
+            "name": "Example Baskets",
+            "enabled": true,
+            "denominationsType": "fixed",
+            "denominations": [19.99, 25, 0.1],
+            "userDiscount": 400,
+            "locationCount": 0,
+            "type": "online",
+            "redeemType": "online",
+            "currency": "GBP"
+        }
+        """
+
+        let merchant = try decodeMerchant(json)
+        let terms = try XCTUnwrap(CTXMerchantTerms(currency: merchant.currency,
+                                                   denominationsType: merchant.denominationsType,
+                                                   denominations: merchant.denominations))
+
+        XCTAssertEqual(terms.denominations, [Decimal(string: "19.99")!, 25, Decimal(string: "0.1")!])
+    }
+
     /// Production shape: `savingsPercentage` / `cachedLocationCount`, image URLs, and an
     /// `info` with all four texts.
     func testMerchantDecodesEveryInfoText() throws {
