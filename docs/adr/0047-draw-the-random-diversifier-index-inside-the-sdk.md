@@ -1,6 +1,6 @@
 # 0047 — Draw the random diversifier index inside the SDK
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-11
 - **Deciders:** romchornyi (author)
 

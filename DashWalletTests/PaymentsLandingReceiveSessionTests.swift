@@ -9,28 +9,24 @@ import SwiftDashSDK
 import SwiftData
 import XCTest
 
-/// A source whose every request stays pending until the test completes it,
-/// so the tests decide the order in which derivations finish.
-final class ControlledShieldedAddressSource: ShieldedReceiveAddressSource, @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuations: [CheckedContinuation<ShieldedReceiveAddress, Never>?] = []
+/// A source that answers each request, in the same call, with the next
+/// result the test scripted, as the app's SDK-backed source does.
+@MainActor
+final class ScriptedShieldedAddressSource: ShieldedReceiveAddressSource {
+    private var answers: [ShieldedReceiveAddress]
+    private(set) var callCount = 0
 
-    var callCount: Int { lock.withLock { continuations.count } }
-
-    func receiveAddress(walletId: Data) async -> ShieldedReceiveAddress {
-        await withCheckedContinuation { continuation in
-            lock.withLock { continuations.append(continuation) }
-        }
+    init(_ answers: ShieldedReceiveAddress...) {
+        self.answers = answers
     }
 
-    /// Completes the `index`-th request (0-based) with `result`.
-    func complete(_ index: Int, with result: ShieldedReceiveAddress) {
-        let continuation = lock.withLock { () -> CheckedContinuation<ShieldedReceiveAddress, Never>? in
-            let pending = continuations[index]
-            continuations[index] = nil
-            return pending
+    func receiveAddress(walletId: Data) -> ShieldedReceiveAddress {
+        callCount += 1
+        guard !answers.isEmpty else {
+            XCTFail("request \(callCount) has no scripted answer")
+            return .unavailable
         }
-        continuation?.resume(returning: result)
+        return answers.removeFirst()
     }
 }
 
@@ -81,10 +77,11 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
     private func makeViewModel(
         activeTab: PaymentsLandingTab = .receive,
         network: ReceiveOption = .shielded,
-        source: ControlledShieldedAddressSource,
+        source: ScriptedShieldedAddressSource,
         walletId: Data? = PaymentsLandingReceiveSessionTests.walletId,
         receiptSources: ReceiptWatchingSources = .live,
-        shieldedRunning: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
+        shieldedRunning: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher(),
+        shieldedBound: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
     ) -> PaymentsLandingViewModel {
         PaymentsLandingViewModel(
             activeTab: activeTab,
@@ -92,7 +89,8 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
             shieldedAddressSource: source,
             activeWalletId: { walletId },
             receiptSources: receiptSources,
-            shieldedRunning: shieldedRunning)
+            shieldedRunning: shieldedRunning,
+            shieldedBound: shieldedBound)
     }
 
     private struct WaitTimedOut: Error {}
@@ -121,60 +119,31 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
         for _ in 0..<20 { try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
-    func testSessionShowsNoAddressWhileDerivingThenTheFreshOne() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testSessionShowsTheFreshAddressInTheSameCall() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(source: source)
 
         viewModel.beginReceiveSession()
-        XCTAssertEqual(viewModel.shieldedReceiveState, .deriving)
-        XCTAssertNil(viewModel.currentAddress, "no address while deriving; Copy and Share disabled")
 
-        try await waitUntil("request sent") { source.callCount == 1 }
-        source.complete(0, with: .fresh("tdash1fresh-a"))
-        try await waitUntil("fresh applied") { viewModel.currentAddress == "tdash1fresh-a" }
         XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.fresh("tdash1fresh-a")))
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-a")
         XCTAssertFalse(viewModel.isShowingShieldedFallback)
     }
 
-    func testEachSessionShowsItsOwnAddress() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testEachSessionShowsItsOwnAddress() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"), .fresh("tdash1fresh-b"))
         let viewModel = makeViewModel(source: source)
 
         viewModel.beginReceiveSession()
-        try await waitUntil("first request") { source.callCount == 1 }
-        source.complete(0, with: .fresh("tdash1fresh-a"))
-        try await waitUntil("first applied") { viewModel.currentAddress == "tdash1fresh-a" }
-
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-a")
         viewModel.beginReceiveSession()
-        XCTAssertNil(viewModel.currentAddress, "a new session never shows the previous address")
-        try await waitUntil("second request") { source.callCount == 2 }
-        source.complete(1, with: .fresh("tdash1fresh-b"))
-        try await waitUntil("second applied") { viewModel.currentAddress == "tdash1fresh-b" }
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-b", "a new session never shows the previous address")
     }
 
-    func testLateResultOfAnEndedSessionIsDropped() async throws {
-        let source = ControlledShieldedAddressSource()
-        let viewModel = makeViewModel(source: source)
-
-        viewModel.beginReceiveSession()
-        try await waitUntil("first request") { source.callCount == 1 }
-        viewModel.beginReceiveSession()
-        try await waitUntil("second request") { source.callCount == 2 }
-
-        source.complete(1, with: .fresh("tdash1fresh-new"))
-        try await waitUntil("new applied") { viewModel.currentAddress == "tdash1fresh-new" }
-        source.complete(0, with: .fresh("tdash1fresh-old"))
-        await settle()
-        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-new", "the ended session's result never replaces it")
-    }
-
-    func testAppAndSettingsTicksNeverReplaceTheAddress() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testAppAndSettingsTicksNeverReplaceTheAddress() async {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(source: source)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .fresh("tdash1fresh-a"))
-        try await waitUntil("applied") { viewModel.currentAddress == "tdash1fresh-a" }
 
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.post(name: .advancedModeDidChange, object: nil)
@@ -186,98 +155,65 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
         XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-a")
     }
 
-    func testFallbackIsOnlyEverShownWithTheWarning() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testFallbackIsOnlyEverShownWithTheWarning() {
+        let source = ScriptedShieldedAddressSource(.fallback("tdash1default"), .fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(source: source)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .fallback("tdash1default"))
-        try await waitUntil("fallback applied") { viewModel.currentAddress == "tdash1default" }
+        XCTAssertEqual(viewModel.currentAddress, "tdash1default")
         XCTAssertTrue(viewModel.isShowingShieldedFallback, "the default address is never shown without the warning")
 
         // The next session tries for a fresh address again and drops the warning.
         viewModel.beginReceiveSession()
-        XCTAssertFalse(viewModel.isShowingShieldedFallback)
-        try await waitUntil("retry request") { source.callCount == 2 }
-        source.complete(1, with: .fresh("tdash1fresh-a"))
-        try await waitUntil("fresh applied") { viewModel.currentAddress == "tdash1fresh-a" }
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-a")
         XCTAssertFalse(viewModel.isShowingShieldedFallback)
     }
 
-    func testUnavailableShowsNoAddress() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testUnavailableShowsNoAddress() {
+        let source = ScriptedShieldedAddressSource(.unavailable)
         let viewModel = makeViewModel(source: source)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .unavailable)
-        try await waitUntil("unavailable applied") { viewModel.shieldedReceiveState == .ready(.unavailable) }
+        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.unavailable))
         XCTAssertNil(viewModel.currentAddress)
         XCTAssertFalse(viewModel.isShowingShieldedFallback)
     }
 
-    func testNoWalletMeansUnavailableWithoutAskingTheSource() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testNoWalletMeansUnavailableWithoutAskingTheSource() {
+        let source = ScriptedShieldedAddressSource()
         let viewModel = makeViewModel(source: source, walletId: nil)
         viewModel.beginReceiveSession()
         XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.unavailable))
-        await settle()
         XCTAssertEqual(source.callCount, 0)
     }
 
-    func testCoreSelectedDerivesNoShieldedAddress() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testCoreSelectedDerivesNoShieldedAddress() {
+        let source = ScriptedShieldedAddressSource()
         let viewModel = makeViewModel(network: .core, source: source)
         viewModel.beginReceiveSession()
-        await settle()
         XCTAssertEqual(source.callCount, 0)
     }
 
-    /// The live source answers on the main actor at once: the switch itself
-    /// carries the fresh address, so the card slides in with its QR.
-    func testSwitchingToShieldedWithAnImmediateSourceShowsTheAddressInTheSameCall() {
-        final class ImmediateSource: ImmediateShieldedReceiveAddressSource {
-            var calls = 0
-            func receiveAddress(walletId: Data) async -> ShieldedReceiveAddress { .unavailable }
-            func receiveAddressNow(walletId: Data) -> ShieldedReceiveAddress {
-                calls += 1
-                return .fresh("tdash1fresh\(calls)")
-            }
-        }
-        let source = ImmediateSource()
-        let viewModel = PaymentsLandingViewModel(
-            activeTab: .receive,
-            network: .core,
-            shieldedAddressSource: source,
-            activeWalletId: { Self.walletId },
-            receiptSources: .live,
-            shieldedRunning: Empty().eraseToAnyPublisher())
-
-        viewModel.network = .shielded
-
-        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.fresh("tdash1fresh1")))
-        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh1")
-        XCTAssertEqual(source.calls, 1)
-    }
-
-    func testSwitchingToShieldedBeginsASession() async throws {
-        let source = ControlledShieldedAddressSource()
+    /// The switch itself carries the fresh address, so the card slides in
+    /// with its QR.
+    func testSwitchingToShieldedShowsTheAddressInTheSameCall() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(network: .core, source: source)
+
         viewModel.network = .shielded
-        try await waitUntil("switch began a session") { source.callCount == 1 }
-        XCTAssertEqual(viewModel.shieldedReceiveState, .deriving)
+
+        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.fresh("tdash1fresh-a")))
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-a")
+        XCTAssertEqual(source.callCount, 1)
     }
 
-    func testWalletOrNetworkChangeBeginsANewSession() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testWalletOrNetworkChangeBeginsANewSession() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"), .fresh("tdash1fresh-b"))
         let viewModel = makeViewModel(source: source)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .fresh("tdash1fresh-a"))
-        try await waitUntil("applied") { viewModel.currentAddress == "tdash1fresh-a" }
 
         viewModel.handleWalletOrEnvironmentChange()
-        XCTAssertNil(viewModel.currentAddress, "the old network's address is gone")
-        try await waitUntil("new session") { source.callCount == 2 }
+
+        XCTAssertEqual(source.callCount, 2)
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-b", "the old network's address is gone")
     }
 
     // MARK: - Receipt window (AC-01 paragraph 2, AC-10)
@@ -286,45 +222,35 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
         id: "shielded-receipt", rail: .shielded, amountDuffs: 1_000,
         receivedAt: Date(timeIntervalSince1970: 1_800_000_000), memo: nil, transactionId: nil, coreStatus: nil)
 
-    private func viewModelShowingAddress(
-        _ source: ControlledShieldedAddressSource
-    ) async throws -> PaymentsLandingViewModel {
+    func testGainOfFocusWhileAReceiptIsShownChangesNothing() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(source: source)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .fresh("tdash1fresh-a"))
-        try await waitUntil("applied") { viewModel.currentAddress == "tdash1fresh-a" }
-        return viewModel
-    }
-
-    func testGainOfFocusWhileAReceiptIsShownChangesNothing() async throws {
-        let source = ControlledShieldedAddressSource()
-        let viewModel = try await viewModelShowingAddress(source)
         viewModel.acceptReceipt(Self.receipt)
 
         viewModel.beginReceiveSession()
-        await settle()
 
         XCTAssertEqual(viewModel.receipt, Self.receipt, "the receipt stays")
         XCTAssertEqual(source.callCount, 1, "no new session, no new address")
         XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.fresh("tdash1fresh-a")))
     }
 
-    func testReceiveAnotherClearsTheReceiptAndBeginsASession() async throws {
-        let source = ControlledShieldedAddressSource()
-        let viewModel = try await viewModelShowingAddress(source)
+    func testReceiveAnotherClearsTheReceiptAndBeginsASession() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"), .fresh("tdash1fresh-b"))
+        let viewModel = makeViewModel(source: source)
+        viewModel.beginReceiveSession()
         viewModel.acceptReceipt(Self.receipt)
 
         viewModel.receiveAnother()
 
         XCTAssertNil(viewModel.receipt)
-        XCTAssertEqual(viewModel.shieldedReceiveState, .deriving)
-        try await waitUntil("new session") { source.callCount == 2 }
+        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.fresh("tdash1fresh-b")))
     }
 
-    func testDoneEndsTheReceiptWithoutANewSession() async throws {
-        let source = ControlledShieldedAddressSource()
-        let viewModel = try await viewModelShowingAddress(source)
+    func testDoneEndsTheReceiptWithoutANewSession() async {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
+        let viewModel = makeViewModel(source: source)
+        viewModel.beginReceiveSession()
         viewModel.acceptReceipt(Self.receipt)
 
         viewModel.finishReceiving()
@@ -334,54 +260,33 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
         XCTAssertEqual(source.callCount, 1, "Done begins no session; returning to Receive does")
     }
 
-    func testLateResultAfterLeavingReceiveIsDropped() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testLeavingReceiveEndsTheSessionAddress() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(source: source)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
 
         viewModel.receiveDidDisappear(pushingReceiveStep: false)
-        source.complete(0, with: .fresh("tdash1fresh-late"))
-        await settle()
 
-        XCTAssertEqual(viewModel.shieldedReceiveState, .idle, "an ended session's result is never applied")
+        XCTAssertEqual(viewModel.shieldedReceiveState, .idle)
         XCTAssertNil(viewModel.currentAddress)
     }
 
-    func testPushingAReceiveStepKeepsTheDerivation() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testPushingAReceiveStepKeepsTheAddress() {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(source: source)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
 
         viewModel.receiveDidDisappear(pushingReceiveStep: true)
-        source.complete(0, with: .fresh("tdash1fresh-a"))
-        try await waitUntil("applied") { viewModel.currentAddress == "tdash1fresh-a" }
+
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-a")
     }
 
-    func testLateResultAfterDoneIsDropped() async throws {
-        let source = ControlledShieldedAddressSource()
-        let viewModel = try await viewModelShowingAddress(source)
-        // A derivation started before the receipt, still in flight at Done.
-        viewModel.beginReceiveSession()
-        try await waitUntil("second request") { source.callCount == 2 }
-        viewModel.acceptReceipt(Self.receipt)
-        viewModel.finishReceiving()
-        source.complete(1, with: .fresh("tdash1fresh-late"))
-        await settle()
-
-        XCTAssertEqual(viewModel.shieldedReceiveState, .deriving, "Done drops a result still in flight")
-        XCTAssertNotEqual(viewModel.currentAddress, "tdash1fresh-late")
-    }
-
-    func testShieldedWalletStartingAfterLeavingDerivesNothing() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testShieldedWalletStartingAfterLeavingDerivesNothing() async {
+        let source = ScriptedShieldedAddressSource(.notReady)
         let running = PassthroughSubject<Bool, Never>()
         let viewModel = makeViewModel(source: source, shieldedRunning: running.eraseToAnyPublisher())
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .notReady)
-        try await waitUntil("placeholder") { viewModel.shieldedReceiveState == .ready(.notReady) }
+        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.notReady))
 
         viewModel.receiveDidDisappear(pushingReceiveStep: false)
         running.send(true)
@@ -392,65 +297,60 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
 
     // MARK: - Gains of focus inside the landing
 
-    func testNoShieldedDerivationOffTheReceiveTab() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testNoShieldedDerivationOffTheReceiveTab() {
+        let source = ScriptedShieldedAddressSource()
         let viewModel = makeViewModel(activeTab: .send, source: source)
         viewModel.beginReceiveSession()
-        await settle()
         XCTAssertEqual(source.callCount, 0)
     }
 
     func testOpeningTheReceiveTabBeginsASession() async throws {
-        let source = ControlledShieldedAddressSource()
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
         let viewModel = makeViewModel(activeTab: .send, source: source)
         viewModel.activeTab = .receive
         try await waitUntil("opening Receive began a session") { source.callCount == 1 }
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-a")
     }
 
     // MARK: - Receipt window (AC-10)
 
     /// Receive on screen with a fresh address, the receipt window open and
-    /// watching the faked shielded rail.
+    /// watching the faked shielded rail. The source answers «a» for this
+    /// session and «b» for the next.
     private func watchingViewModel(
-        _ source: ControlledShieldedAddressSource,
         _ wallet: FakeReceiptSources
-    ) async throws -> PaymentsLandingViewModel {
+    ) async throws -> (PaymentsLandingViewModel, ScriptedShieldedAddressSource) {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"), .fresh("tdash1fresh-b"))
         let viewModel = makeViewModel(source: source, receiptSources: wallet.sources(walletId: Self.walletId))
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         viewModel.setReceiveSurfaceVisible(true)
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .fresh("tdash1fresh-a"))
         try await waitUntil("watching") { viewModel.isWatchingForReceipt }
-        return viewModel
+        return (viewModel, source)
     }
 
     /// Ends focus, lets a payment land, and returns focus with a new address.
     private func paymentWhileUnfocused(
         _ viewModel: PaymentsLandingViewModel,
-        _ source: ControlledShieldedAddressSource,
         _ wallet: FakeReceiptSources,
         leaving: Bool
-    ) async throws {
+    ) {
         viewModel.setReceiveSurfaceVisible(false)
         if leaving { viewModel.receiveDidDisappear(pushingReceiveStep: false) }
         wallet.receive(FakeReceiptSources.receivedItem(2))
         viewModel.beginReceiveSession()
-        try await waitUntil("second request") { source.callCount == 2 }
-        source.complete(1, with: .fresh("tdash1fresh-b"))
-        try await waitUntil("new address") { viewModel.currentAddress == "tdash1fresh-b" }
+        XCTAssertEqual(viewModel.currentAddress, "tdash1fresh-b")
         viewModel.setReceiveSurfaceVisible(true)
     }
 
     func testPaymentWhileUnfocusedRaisesItsReceiptWhenFocusReturns() async throws {
-        let source = ControlledShieldedAddressSource()
         let wallet = FakeReceiptSources()
         wallet.receive(FakeReceiptSources.receivedItem(1))
-        let viewModel = try await watchingViewModel(source, wallet)
+        let (viewModel, _) = try await watchingViewModel(wallet)
         await settle()
         XCTAssertNil(viewModel.receipt, "a row that existed when Receive opened is not new")
 
-        try await paymentWhileUnfocused(viewModel, source, wallet, leaving: false)
+        paymentWhileUnfocused(viewModel, wallet, leaving: false)
 
         try await waitUntil("receipt raised") { viewModel.receipt != nil }
         XCTAssertEqual(viewModel.receipt?.id, FakeReceiptSources.receivedItem(2).id)
@@ -458,23 +358,21 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
     }
 
     func testGainOfFocusDoesNotMoveTheReceiptWindowStart() async throws {
-        let source = ControlledShieldedAddressSource()
         let wallet = FakeReceiptSources()
-        let viewModel = try await watchingViewModel(source, wallet)
+        let (viewModel, _) = try await watchingViewModel(wallet)
         XCTAssertEqual(wallet.baselineReads, 1)
 
-        try await paymentWhileUnfocused(viewModel, source, wallet, leaving: false)
+        paymentWhileUnfocused(viewModel, wallet, leaving: false)
         try await waitUntil("receipt raised") { viewModel.receipt != nil }
 
         XCTAssertEqual(wallet.baselineReads, 1, "the window kept the baseline read when Receive opened")
     }
 
     func testLeavingReceiveEndsTheReceiptWindow() async throws {
-        let source = ControlledShieldedAddressSource()
         let wallet = FakeReceiptSources()
-        let viewModel = try await watchingViewModel(source, wallet)
+        let (viewModel, _) = try await watchingViewModel(wallet)
 
-        try await paymentWhileUnfocused(viewModel, source, wallet, leaving: true)
+        paymentWhileUnfocused(viewModel, wallet, leaving: true)
         try await waitUntil("a new window is watching") { viewModel.isWatchingForReceipt }
         await settle()
 
@@ -483,9 +381,8 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
     }
 
     func testLeavingReceiveClearsAShownReceipt() async throws {
-        let source = ControlledShieldedAddressSource()
         let wallet = FakeReceiptSources()
-        let viewModel = try await watchingViewModel(source, wallet)
+        let (viewModel, _) = try await watchingViewModel(wallet)
         viewModel.acceptReceipt(Self.receipt)
 
         viewModel.setReceiveSurfaceVisible(false)
@@ -495,9 +392,8 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
     }
 
     func testPushingAReceiveStepKeepsTheReceiptAndTheWindow() async throws {
-        let source = ControlledShieldedAddressSource()
         let wallet = FakeReceiptSources()
-        let viewModel = try await watchingViewModel(source, wallet)
+        let (viewModel, _) = try await watchingViewModel(wallet)
         viewModel.acceptReceipt(Self.receipt)
 
         viewModel.setReceiveSurfaceVisible(false)
@@ -512,63 +408,34 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
     // MARK: - Placeholder retry
 
     func testNotReadyPlaceholderRetriesWhenShieldedStartsRunning() async throws {
-        let source = ControlledShieldedAddressSource()
+        let source = ScriptedShieldedAddressSource(.notReady, .fresh("tdash1fresh-a"))
         let running = PassthroughSubject<Bool, Never>()
         let viewModel = makeViewModel(source: source, shieldedRunning: running.eraseToAnyPublisher())
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .notReady)
-        try await waitUntil("placeholder") { viewModel.shieldedReceiveState == .ready(.notReady) }
+        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.notReady))
 
         running.send(true)
 
-        try await waitUntil("retried") { source.callCount == 2 }
-        source.complete(1, with: .fresh("tdash1fresh-a"))
         try await waitUntil("address") { viewModel.currentAddress == "tdash1fresh-a" }
     }
 
     func testUnavailablePlaceholderRetriesWhenShieldedStartsRunning() async throws {
-        let source = ControlledShieldedAddressSource()
+        let source = ScriptedShieldedAddressSource(.unavailable, .fresh("tdash1fresh-a"))
         let running = PassthroughSubject<Bool, Never>()
         let viewModel = makeViewModel(source: source, shieldedRunning: running.eraseToAnyPublisher())
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .unavailable)
-        try await waitUntil("placeholder") { viewModel.shieldedReceiveState == .ready(.unavailable) }
+        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.unavailable))
 
         running.send(true)
-
-        try await waitUntil("retried") { source.callCount == 2 }
-    }
-
-    /// Shielded sync starts after the source answered «not ready» but before
-    /// that answer is applied: the session must not stay on the placeholder.
-    func testShieldedStartingWhileDerivingRetries() async throws {
-        let source = ControlledShieldedAddressSource()
-        let running = PassthroughSubject<Bool, Never>()
-        let viewModel = makeViewModel(source: source, shieldedRunning: running.eraseToAnyPublisher())
-        viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        XCTAssertEqual(viewModel.shieldedReceiveState, .deriving)
-
-        running.send(true)
-        try await waitUntil("retried") { source.callCount == 2 }
-        source.complete(0, with: .notReady)
-        source.complete(1, with: .fresh("tdash1fresh-a"))
 
         try await waitUntil("address") { viewModel.currentAddress == "tdash1fresh-a" }
-        await settle()
-        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.fresh("tdash1fresh-a")), "the stale answer is dropped")
     }
 
-    func testShieldedStartingNeverReplacesAShownAddress() async throws {
-        let source = ControlledShieldedAddressSource()
+    func testShieldedStartingNeverReplacesAShownAddress() async {
+        let source = ScriptedShieldedAddressSource(.fallback("tdash1default"))
         let running = PassthroughSubject<Bool, Never>()
         let viewModel = makeViewModel(source: source, shieldedRunning: running.eraseToAnyPublisher())
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .fallback("tdash1default"))
-        try await waitUntil("address") { viewModel.currentAddress == "tdash1default" }
 
         running.send(true)
         await settle()
@@ -577,14 +444,50 @@ final class PaymentsLandingReceiveSessionTests: XCTestCase {
         XCTAssertEqual(viewModel.currentAddress, "tdash1default")
     }
 
-    func testShieldedStoppingDoesNotRetry() async throws {
-        let source = ControlledShieldedAddressSource()
+    /// Receive opened before the bind, and the sync start then failed: the
+    /// bind alone is enough to show the address, without a new gain of focus.
+    func testNotReadyPlaceholderRetriesWhenTheShieldedWalletIsBound() async throws {
+        let source = ScriptedShieldedAddressSource(.notReady, .fresh("tdash1fresh-a"))
+        let bound = PassthroughSubject<Bool, Never>()
+        let viewModel = makeViewModel(source: source, shieldedBound: bound.eraseToAnyPublisher())
+        viewModel.beginReceiveSession()
+        XCTAssertEqual(viewModel.shieldedReceiveState, .ready(.notReady))
+
+        bound.send(true)
+
+        try await waitUntil("address") { viewModel.currentAddress == "tdash1fresh-a" }
+    }
+
+    func testBindingNeverReplacesAShownAddress() async {
+        let source = ScriptedShieldedAddressSource(.fresh("tdash1fresh-a"))
+        let bound = PassthroughSubject<Bool, Never>()
+        let viewModel = makeViewModel(source: source, shieldedBound: bound.eraseToAnyPublisher())
+        viewModel.beginReceiveSession()
+
+        bound.send(true)
+        await settle()
+
+        XCTAssertEqual(source.callCount, 1, "the session keeps its address")
+    }
+
+    func testBindingAfterLeavingDerivesNothing() async {
+        let source = ScriptedShieldedAddressSource(.notReady)
+        let bound = PassthroughSubject<Bool, Never>()
+        let viewModel = makeViewModel(source: source, shieldedBound: bound.eraseToAnyPublisher())
+        viewModel.beginReceiveSession()
+
+        viewModel.receiveDidDisappear(pushingReceiveStep: false)
+        bound.send(true)
+        await settle()
+
+        XCTAssertEqual(source.callCount, 1, "no address is derived while Receive is away")
+    }
+
+    func testShieldedStoppingDoesNotRetry() async {
+        let source = ScriptedShieldedAddressSource(.notReady)
         let running = PassthroughSubject<Bool, Never>()
         let viewModel = makeViewModel(source: source, shieldedRunning: running.eraseToAnyPublisher())
         viewModel.beginReceiveSession()
-        try await waitUntil("request") { source.callCount == 1 }
-        source.complete(0, with: .notReady)
-        try await waitUntil("placeholder") { viewModel.shieldedReceiveState == .ready(.notReady) }
 
         running.send(false)
         await settle()

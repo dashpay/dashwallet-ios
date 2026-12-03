@@ -2132,12 +2132,13 @@ class SwiftDashSDKWalletSource: TransactionSource {
             container: container, walletId: walletId, coreTransactions: coreTransactions,
             ownShieldedRecipients: { recipients in
                 // One main-thread hop per fetch: the SDK manager is main-actor
-                // isolated and each answer blocks on the FFI.
+                // isolated and each answer blocks on the FFI, so only
+                // recipients without a known answer reach it.
                 onMain {
                     guard let manager = SwiftDashSDKHost.shared.manager else { return [] }
-                    return recipients.filter {
-                        (try? manager.isOwnShieldedAddress(
-                            walletId: walletId, account: $0.account, raw43: $0.raw43)) == true
+                    return OwnShieldedRecipientAnswers.shared.own(of: recipients, walletId: walletId) {
+                        try? manager.isOwnShieldedAddress(
+                            walletId: walletId, account: $0.account, raw43: $0.raw43)
                     }
                 }
             })
@@ -2148,6 +2149,39 @@ class SwiftDashSDKWalletSource: TransactionSource {
     struct ShieldedRecipient: Hashable {
         let account: UInt32
         let raw43: Data
+    }
+
+    /// The SDK's definite answers to the own-address check, kept across
+    /// fetches: for a wallet, account and recipient the answer never changes.
+    /// An unknown answer (shielded not bound, or the SDK threw) is not kept,
+    /// so the next fetch asks again.
+    @MainActor
+    final class OwnShieldedRecipientAnswers {
+        static let shared = OwnShieldedRecipientAnswers()
+
+        private struct Key: Hashable {
+            let walletId: Data
+            let recipient: ShieldedRecipient
+        }
+
+        private var answers: [Key: Bool] = [:]
+
+        /// The recipients that are the wallet's own; `ask` runs only for those
+        /// without a kept answer. A recipient whose answer is unknown is left
+        /// out, so its rows read as external.
+        func own(
+            of recipients: Set<ShieldedRecipient>,
+            walletId: Data,
+            ask: (ShieldedRecipient) -> Bool?
+        ) -> Set<ShieldedRecipient> {
+            recipients.filter { recipient in
+                let key = Key(walletId: walletId, recipient: recipient)
+                if let known = answers[key] { return known }
+                guard let answer = ask(recipient) else { return false }
+                answers[key] = answer
+                return answer
+            }
+        }
     }
 
     /// Explicit snapshot inputs keep the persistence reader usable without starting the wallet runtime.

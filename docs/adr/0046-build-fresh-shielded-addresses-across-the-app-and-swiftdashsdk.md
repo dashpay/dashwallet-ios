@@ -1,6 +1,6 @@
 # 0046 — Build fresh shielded addresses across the app and SwiftDashSDK
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-11
 - **Deciders:** romchornyi (author)
 

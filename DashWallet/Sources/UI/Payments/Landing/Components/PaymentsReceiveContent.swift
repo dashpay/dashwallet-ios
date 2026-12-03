@@ -500,8 +500,6 @@ struct PaymentsReceiveContent: View {
     /// address to show.
     private var shieldedPlaceholderMessage: String {
         switch viewModel.shieldedReceiveState {
-        case .deriving:
-            return String(localized: "Preparing a new address…", comment: "Receive: shielded address being derived")
         case .ready(.unavailable):
             return String(localized: "No address available", comment: "")
         case .idle, .ready(.notReady), .ready(.fresh), .ready(.fallback):
@@ -696,11 +694,6 @@ private let previewShieldedAddress = "dash1zq8m4placeholderplaceholderplaceholde
 @available(iOS 17, *)
 #Preview("Shielded — fresh address") {
     receiveSample(network: .shielded, shieldedState: .ready(.fresh(previewShieldedAddress)))
-}
-
-@available(iOS 17, *)
-#Preview("Shielded — preparing") {
-    receiveSample(network: .shielded, shieldedState: .deriving)
 }
 
 /// The default address after a failed derivation, always with the warning.

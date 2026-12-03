@@ -144,5 +144,58 @@ final class ShieldedActivityOwnRecipientTests: XCTestCase {
         XCTAssertEqual(result.filter { !$0.isExternalDestination }.count, 2)
         XCTAssertEqual(result.filter { $0.isExternalDestination }.count, 1)
     }
+
+    // MARK: - Answers kept across fetches
+
+    @MainActor
+    func testADefiniteAnswerIsAskedOnceAcrossFetches() {
+        let answers = SwiftDashSDKWalletSource.OwnShieldedRecipientAnswers()
+        let own = SwiftDashSDKWalletSource.ShieldedRecipient(account: 0, raw43: Self.randomRecipient())
+        let foreign = SwiftDashSDKWalletSource.ShieldedRecipient(account: 0, raw43: Self.randomRecipient())
+        var asked: [SwiftDashSDKWalletSource.ShieldedRecipient] = []
+        let ask: (SwiftDashSDKWalletSource.ShieldedRecipient) -> Bool? = { asked.append($0); return $0 == own }
+
+        let first = answers.own(of: [own, foreign], walletId: Self.walletId, ask: ask)
+        let second = answers.own(of: [own, foreign], walletId: Self.walletId, ask: ask)
+
+        XCTAssertEqual(first, [own])
+        XCTAssertEqual(second, [own], "kept answers, «not own» included")
+        XCTAssertEqual(Set(asked), [own, foreign])
+        XCTAssertEqual(asked.count, 2, "the second fetch asks nothing")
+    }
+
+    @MainActor
+    func testAnUnknownAnswerIsAskedAgain() {
+        let answers = SwiftDashSDKWalletSource.OwnShieldedRecipientAnswers()
+        let recipient = SwiftDashSDKWalletSource.ShieldedRecipient(account: 0, raw43: Self.randomRecipient())
+        var calls = 0
+
+        let unknown = answers.own(of: [recipient], walletId: Self.walletId) { _ in calls += 1; return nil }
+        let known = answers.own(of: [recipient], walletId: Self.walletId) { _ in calls += 1; return true }
+
+        XCTAssertEqual(unknown, [], "unknown reads as external")
+        XCTAssertEqual(known, [recipient])
+        XCTAssertEqual(calls, 2, "an unknown answer is not kept")
+    }
+
+    @MainActor
+    func testAnswersAreKeptPerWalletAndAccount() {
+        let answers = SwiftDashSDKWalletSource.OwnShieldedRecipientAnswers()
+        let raw = Self.randomRecipient()
+        let onAccount0 = SwiftDashSDKWalletSource.ShieldedRecipient(account: 0, raw43: raw)
+        let onAccount1 = SwiftDashSDKWalletSource.ShieldedRecipient(account: 1, raw43: raw)
+        var calls = 0
+        _ = answers.own(of: [onAccount0], walletId: Self.walletId) { _ in calls += 1; return true }
+
+        let otherAccount = answers.own(of: [onAccount1], walletId: Self.walletId) { _ in calls += 1; return false }
+        let otherWallet = answers.own(of: [onAccount0], walletId: Data(repeating: 1, count: 32)) { _ in
+            calls += 1
+            return false
+        }
+
+        XCTAssertEqual(otherAccount, [])
+        XCTAssertEqual(otherWallet, [])
+        XCTAssertEqual(calls, 3, "another account or wallet is asked on its own")
+    }
 }
 #endif

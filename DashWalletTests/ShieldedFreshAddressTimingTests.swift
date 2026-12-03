@@ -10,20 +10,27 @@ import XCTest
 #if targetEnvironment(simulator)
 /// NFR (spec §6, public-api G1.6): a fresh shielded address — SDK derivation
 /// plus Bech32m encoding — takes ≤ 500 ms at p95 over 100 calls. Runs the
-/// real SDK offline: an in-memory store, a wallet from a freshly generated
-/// throwaway phrase, and a bound shielded account. No address is printed.
+/// real SDK offline: an in-memory store, a wallet from the BIP-39 test-vector
+/// phrase, and a bound shielded account. No address is printed.
 @MainActor
 final class ShieldedFreshAddressTimingTests: XCTestCase {
+    /// The BIP-39 test vector for all-zero entropy, never a real wallet's
+    /// phrase. The SDK's resolver reads only the keychain `WalletStorage`, so
+    /// the phrase goes there; a fixed one means a run stopped before its
+    /// teardown leaves this known phrase, which the next run removes first.
+    private static let phrase =
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+
     func testFreshAddressDerivationP95IsWithin500ms() async throws {
         let manager = PlatformWalletManager()
         try manager.configure(
             sdk: SDK(network: .testnet),
             modelContainer: ShieldedWithdrawalHistoryFixture.makeContainer())
-        let mnemonic = try Mnemonic.generate(wordCount: 12)
-        let walletId = try await manager.createWallet(mnemonic: mnemonic, network: .testnet).walletId
+        let walletId = try await manager.createWallet(mnemonic: Self.phrase, network: .testnet).walletId
 
         let storage = WalletStorage()
-        try storage.storeMnemonic(mnemonic, for: walletId)
+        try? storage.deleteMnemonic(for: walletId)
+        try storage.storeMnemonic(Self.phrase, for: walletId)
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("fresh-address-timing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -45,7 +52,7 @@ final class ShieldedFreshAddressTimingTests: XCTestCase {
         var addresses = Set<String>()
         for _ in 0..<100 {
             let start = Date()
-            let result = await source.receiveAddress(walletId: walletId)
+            let result = source.receiveAddress(walletId: walletId)
             durations.append(Date().timeIntervalSince(start))
             guard case .fresh(let address) = result else {
                 return XCTFail("every call yields a fresh address")

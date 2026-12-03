@@ -16,31 +16,26 @@ enum ShieldedReceiveAddress: Equatable {
     case fallback(String)
     /// The shielded wallet is not ready yet (not bound, or no network
     /// running); Receive shows the «starting» placeholder and Copy and Share
-    /// stay disabled. Receive asks again when shielded sync starts running,
-    /// and on the next session.
+    /// stay disabled. Receive asks again when the shielded wallet is bound or
+    /// its sync starts running, and on the next session.
     case notReady
     /// Neither a fresh nor the default address could be produced; Receive
     /// shows a placeholder and Copy and Share stay disabled.
     case unavailable
 }
 
-/// Produces the shielded address for one Receive session.
+/// Produces the shielded address for one Receive session, on the main actor
+/// and at once. Receive takes the answer inside the switch to Shielded, so
+/// the card slides in with its QR; there is no derivation in progress to show.
 protocol ShieldedReceiveAddressSource {
-    func receiveAddress(walletId: Data) async -> ShieldedReceiveAddress
-}
-
-/// A source that derives on the main actor and can answer at once. Receive
-/// takes the answer inside the switch to Shielded, so the card slides in with
-/// its QR instead of the QR popping in after the slide.
-protocol ImmediateShieldedReceiveAddressSource: ShieldedReceiveAddressSource {
-    @MainActor func receiveAddressNow(walletId: Data) -> ShieldedReceiveAddress
+    @MainActor func receiveAddress(walletId: Data) -> ShieldedReceiveAddress
 }
 
 /// The SwiftDashSDK-backed source. The SDK calls and the running network are
 /// injected so the mapping is testable without the SDK; the defaults read
 /// `SwiftDashSDKHost.shared`. `PlatformWalletManager` is main-actor isolated,
 /// so the SDK calls run on the main actor.
-struct SDKShieldedReceiveAddressSource: ImmediateShieldedReceiveAddressSource {
+struct SDKShieldedReceiveAddressSource: ShieldedReceiveAddressSource {
     typealias AddressCall = @MainActor (Data) throws -> Data?
 
     let freshAddress: AddressCall
@@ -66,12 +61,8 @@ struct SDKShieldedReceiveAddressSource: ImmediateShieldedReceiveAddressSource {
         self.isMainnet = isMainnet
     }
 
-    func receiveAddress(walletId: Data) async -> ShieldedReceiveAddress {
-        await MainActor.run { receiveAddressNow(walletId: walletId) }
-    }
-
     @MainActor
-    func receiveAddressNow(walletId: Data) -> ShieldedReceiveAddress {
+    func receiveAddress(walletId: Data) -> ShieldedReceiveAddress {
         guard let mainnet = isMainnet() else { return .notReady }
         do {
             guard let raw = try freshAddress(walletId) else { return .notReady }

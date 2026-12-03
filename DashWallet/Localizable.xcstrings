@@ -398331,9 +398331,6 @@
         }
       }
     },
-    "Preparing a new address…" : {
-      "comment" : "Receive: shielded address being derived"
-    },
     "Preparing logs…" : {
       "comment" : "Log export progress",
       "localizations" : {

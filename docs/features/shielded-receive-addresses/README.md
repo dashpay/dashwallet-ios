@@ -22,13 +22,17 @@ it gains two exports in dashpay/platform#5888.
   [ADR-0047](../../adr/0047-draw-the-random-diversifier-index-inside-the-sdk.md).
 - **The address holds while Receive keeps focus.** Sync, balance and pool updates never replace
   it, and Copy, Share and the QR code always carry the address on screen.
-- **A placeholder until the address is ready**, with Copy and Share disabled. The default address
-  is never shown first and then replaced.
+- **The address comes in the same step as the switch to Shielded**: the SDK call is synchronous,
+  so there is no «preparing» state. Only when the shielded wallet is not bound yet («Shielded
+  wallet starting…») or no address can be produced («No address available») does Receive show a
+  placeholder, with Copy and Share disabled. It asks again when the wallet is bound or its sync
+  starts. The default address is never shown first and then replaced.
 - **A warned fallback.** If no fresh address can be produced, Receive shows the default address
   with a warning under the QR code that it is permanent and its payers can be linked. A Specify
   amount request to that address carries the same warning. The next gain of focus tries again.
 - **History reads transfers to own fresh addresses as own funds**, whether sent from this device
-  or another, live or found by a restore scan.
+  or another, live or found by a restore scan. The SDK is asked once per recipient: its
+  definite answers are kept across history fetches.
   [ADR-0048](../../adr/0048-recognise-own-shielded-recipients-through-an-sdk-predicate.md).
 
 The same applies on the Payments tab, the receive sheet of a Home balance row and lock-screen

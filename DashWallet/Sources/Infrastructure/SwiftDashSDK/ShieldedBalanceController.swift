@@ -36,7 +36,9 @@ final class ShieldedBalanceController: ObservableObject {
     @Published private(set) var syncStartError: String?
     private(set) var isPrepared = false
     /// Native binding can succeed even when a local balance read times out.
-    private(set) var isBound = false
+    /// Published: a bound wallet can produce a shielded address even when its
+    /// sync then fails to start.
+    @Published private(set) var isBound = false
     private var scope: Scope?
     private var owner: ObjectIdentifier?
     private var generation: UInt64 = 0

@@ -1,6 +1,6 @@
 # 0048 — Recognise own shielded recipients through an SDK predicate
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-11
 - **Deciders:** romchornyi (author)
 
@@ -30,12 +30,9 @@
 - `fetchShieldedActivity` keeps its injectable test seam: tests pass a stub predicate.
 
 **Negative**
-- Every history fetch makes one main-actor hop that asks the predicate for each sent row not already matched by entry id. Answers are cached per recipient for that fetch, and the test is a cheap key operation, but a very long history still pays it per distinct recipient.
+- Every history fetch makes one main-actor hop for the sent rows not already matched by entry id. The predicate is asked once per wallet, account and recipient: definite answers are kept across fetches (`SwiftDashSDKWalletSource.OwnShieldedRecipientAnswers`), so after the first fetch only new recipients reach the FFI.
 - A second new function in the public SwiftDashSDK API.
-- An unknown answer (shielded not bound, or the SDK threw) shows the row as external until a later reload.
-
-**Neutral**
-- If the per-fetch cost ever shows up, the answers can be cached across fetches without changing the API.
+- An unknown answer (shielded not bound, or the SDK threw) is not kept and shows the row as external until a later reload asks again.
 
 ## Links
 

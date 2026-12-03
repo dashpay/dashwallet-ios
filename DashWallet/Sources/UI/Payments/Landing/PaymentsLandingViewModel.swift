@@ -105,8 +105,6 @@ enum AttendedReceiveRefreshPolicy {
 enum ShieldedReceiveSessionState: Equatable {
     /// No session asked for a shielded address yet.
     case idle
-    /// A session began and its address is being derived; nothing is shown.
-    case deriving
     /// The session's address — it stays until the next session begins.
     case ready(ShieldedReceiveAddress)
 }
@@ -223,18 +221,14 @@ enum ReceiveOptionPolicy {
 #if DEBUG
 /// Answers every session with the preview's own address, so a switch to
 /// Shielded shows it too.
-private struct PreviewShieldedReceiveAddressSource: ImmediateShieldedReceiveAddressSource {
+private struct PreviewShieldedReceiveAddressSource: ShieldedReceiveAddressSource {
     let state: ShieldedReceiveSessionState
 
-    func receiveAddress(walletId: Data) async -> ShieldedReceiveAddress {
-        await receiveAddressNow(walletId: walletId)
-    }
-
     @MainActor
-    func receiveAddressNow(walletId: Data) -> ShieldedReceiveAddress {
+    func receiveAddress(walletId: Data) -> ShieldedReceiveAddress {
         switch state {
         case .ready(let address): return address
-        case .idle, .deriving: return .notReady
+        case .idle: return .notReady
         }
     }
 }
@@ -393,10 +387,6 @@ final class PaymentsLandingViewModel: ObservableObject {
     private let shieldedAddressSource: ShieldedReceiveAddressSource
     private let activeWalletId: @MainActor () -> Data?
     private let receiptSources: ReceiptWatchingSources
-    /// Bumped by every `beginReceiveSession` and when a session ends (Done,
-    /// leaving Receive); a derivation applies its result only while its token
-    /// is still the current one.
-    private var shieldedSessionToken: UInt64 = 0
 
     init(activeTab: PaymentsLandingTab,
          network: ReceiveOption = .core,
@@ -406,7 +396,8 @@ final class PaymentsLandingViewModel: ObservableObject {
          shieldedAddressSource: ShieldedReceiveAddressSource = SDKShieldedReceiveAddressSource(),
          activeWalletId: @escaping @MainActor () -> Data? = { SwiftDashSDKHost.shared.wallet?.walletId },
          receiptSources: ReceiptWatchingSources = .live,
-         shieldedRunning: AnyPublisher<Bool, Never>? = nil) {
+         shieldedRunning: AnyPublisher<Bool, Never>? = nil,
+         shieldedBound: AnyPublisher<Bool, Never>? = nil) {
         identityWatcher = Self.makeIdentityWatcher()
         identityContext = Self.currentIdentityContext
         receiveIdentitySource = Self.currentReceiveIdentity
@@ -475,15 +466,17 @@ final class PaymentsLandingViewModel: ObservableObject {
                 } else {
                     self.reconcileReceiptWatching()
                 }
-                // A session that found the shielded wallet not ready shows a
-                // placeholder; the wallet starting is what it waits for. A
-                // session still deriving begins again too: its answer may be
-                // a «not ready» read before the start. Only a placeholder or
-                // a pending derivation is replaced — never a shown address
-                // (AC-03).
-                if running, self.isWaitingForShieldedAddress {
-                    self.beginReceiveSession()
-                }
+                if running { self.retryShieldedPlaceholder() }
+            }
+            .store(in: &cancellables)
+
+        // Bound is enough to produce an address: a sync start that fails
+        // leaves `isShieldedRunning` false on a wallet that is bound.
+        (shieldedBound ?? PlatformAddressSyncCoordinator.shared.$isShieldedBound.eraseToAnyPublisher())
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] bound in
+                if bound { self?.retryShieldedPlaceholder() }
             }
             .store(in: &cancellables)
 
@@ -651,15 +644,23 @@ final class PaymentsLandingViewModel: ObservableObject {
     private var shieldedSessionAddress: String? {
         switch shieldedReceiveState {
         case .ready(.fresh(let address)), .ready(.fallback(let address)): return address
-        case .idle, .deriving, .ready(.notReady), .ready(.unavailable): return nil
+        case .idle, .ready(.notReady), .ready(.unavailable): return nil
         }
     }
 
     private var isWaitingForShieldedAddress: Bool {
         switch shieldedReceiveState {
-        case .deriving, .ready(.notReady), .ready(.unavailable): return true
+        case .ready(.notReady), .ready(.unavailable): return true
         case .idle, .ready(.fresh), .ready(.fallback): return false
         }
+    }
+
+    /// A session that found the shielded wallet not ready shows a placeholder;
+    /// the wallet being bound or its sync starting is what it waits for. Only
+    /// a placeholder is replaced, never a shown address (AC-03).
+    private func retryShieldedPlaceholder() {
+        guard isWaitingForShieldedAddress else { return }
+        beginReceiveSession()
     }
 
     /// True while the session shows the default shielded address because a
@@ -679,7 +680,6 @@ final class PaymentsLandingViewModel: ObservableObject {
     /// opening Receive, «Receive another», a route change and Done do.
     func beginReceiveSession() {
         guard receipt == nil else { return }
-        shieldedSessionToken &+= 1
         guard activeTab == .receive, network == .shielded else {
             shieldedReceiveState = .idle
             return
@@ -688,29 +688,7 @@ final class PaymentsLandingViewModel: ObservableObject {
             shieldedReceiveState = .ready(.unavailable)
             return
         }
-        if let immediate = shieldedAddressSource as? ImmediateShieldedReceiveAddressSource {
-            shieldedReceiveState = .ready(immediate.receiveAddressNow(walletId: walletId))
-            reconcileReceiptWatching()
-            return
-        }
-        shieldedReceiveState = .deriving
-        let token = shieldedSessionToken
-        let source = shieldedAddressSource
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let result = await source.receiveAddress(walletId: walletId)
-            await self?.applyShieldedAddress(result, token: token)
-        }
-    }
-
-    /// A derivation still in flight belongs to a session that has ended; its
-    /// result is dropped when it arrives.
-    private func invalidateShieldedDerivation() {
-        shieldedSessionToken &+= 1
-    }
-
-    private func applyShieldedAddress(_ result: ShieldedReceiveAddress, token: UInt64) {
-        guard token == shieldedSessionToken else { return }
-        shieldedReceiveState = .ready(result)
+        shieldedReceiveState = .ready(shieldedAddressSource.receiveAddress(walletId: walletId))
         reconcileReceiptWatching()
     }
 
@@ -756,7 +734,6 @@ final class PaymentsLandingViewModel: ObservableObject {
         // stops the watcher, and returning is what starts the next session.
         receipt = nil
         invalidateReceiptSession()
-        invalidateShieldedDerivation()
     }
 
     /// Receive is no longer on screen. Pushing a step of the receive flow is
@@ -773,7 +750,6 @@ final class PaymentsLandingViewModel: ObservableObject {
         invalidateReceiptSession()
         // Idle, not the last state: a placeholder left behind would make the
         // shielded wallet starting derive an address while Receive is away.
-        invalidateShieldedDerivation()
         shieldedReceiveState = .idle
     }
 

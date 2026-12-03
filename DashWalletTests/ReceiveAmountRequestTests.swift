@@ -635,15 +635,11 @@ final class ReceiveAmountRequestTests: XCTestCase {
     // MARK: A fresh shielded address and the amount step
 
     /// A new address for every session, as the SDK gives on Shielded.
-    private final class RotatingShieldedAddressSource: ImmediateShieldedReceiveAddressSource {
+    private final class RotatingShieldedAddressSource: ShieldedReceiveAddressSource {
         private(set) var count = 0
 
-        func receiveAddress(walletId: Data) async -> ShieldedReceiveAddress {
-            await receiveAddressNow(walletId: walletId)
-        }
-
         @MainActor
-        func receiveAddressNow(walletId: Data) -> ShieldedReceiveAddress {
+        func receiveAddress(walletId: Data) -> ShieldedReceiveAddress {
             count += 1
             return .fresh("tdash1fresh-\(count)")
         }
@@ -653,7 +649,8 @@ final class ReceiveAmountRequestTests: XCTestCase {
         PaymentsLandingViewModel(
             activeTab: .receive, network: .shielded, shieldedAddressSource: source,
             activeWalletId: { Data(repeating: 9, count: 32) },
-            shieldedRunning: Empty().eraseToAnyPublisher())
+            shieldedRunning: Empty().eraseToAnyPublisher(),
+            shieldedBound: Empty().eraseToAnyPublisher())
     }
 
     /// Back from the amount step shows a new address, but the change comes
