@@ -186,9 +186,13 @@ struct MerchantResponse: Decodable {
     }
 
     /// `NSDecimalNumber(value: 19.99)` reads 19.98999999999999488; Swift's description is the
-    /// shortest text that decodes to the same Double, "19.99".
+    /// shortest text that decodes to the same Double, "19.99". Whole values stay integer text
+    /// ("25", not "25.0"), which callers that read the choices as `Int` rely on.
     static func shortestDecimalText(_ value: Double) -> String {
-        String(describing: value)
+        if value == value.rounded(), let whole = Int64(exactly: value) {
+            return String(whole)
+        }
+        return String(describing: value)
     }
 
     private static func decodeDenominations(from container: KeyedDecodingContainer<CodingKeys>) -> [String] {

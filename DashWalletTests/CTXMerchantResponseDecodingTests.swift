@@ -86,6 +86,7 @@ final class CTXMerchantResponseDecodingTests: XCTestCase {
                                                    denominations: merchant.denominations))
 
         XCTAssertEqual(terms.denominations, [Decimal(string: "19.99")!, 25, Decimal(string: "0.1")!])
+        XCTAssertEqual(merchant.denominations, ["19.99", "25", "0.1"], "whole choices stay readable as Int")
     }
 
     /// Production shape: `savingsPercentage` / `cachedLocationCount`, image URLs, and an
