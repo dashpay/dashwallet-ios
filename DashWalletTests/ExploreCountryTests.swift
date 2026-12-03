@@ -290,6 +290,51 @@ final class ExploreCountryTests: XCTestCase {
         }
     }
 
+    func testOnlyAFileWithAMerchantTableIsInstalled() throws {
+        let dir = try temporaryDirectory()
+        let garbage = dir.appendingPathComponent("garbage.db")
+        try Data("not a database".utf8).write(to: garbage)
+        let empty = dir.appendingPathComponent("empty.db")
+        _ = try Connection(empty.path)
+        let catalog = dir.appendingPathComponent("catalog.db")
+        try Connection(catalog.path).execute("CREATE TABLE merchant (merchantId TEXT)")
+
+        XCTAssertFalse(ExploreDatabaseConnection.hasMerchantTable(at: dir.appendingPathComponent("missing.db")))
+        XCTAssertFalse(ExploreDatabaseConnection.hasMerchantTable(at: garbage))
+        XCTAssertFalse(ExploreDatabaseConnection.hasMerchantTable(at: empty))
+        XCTAssertTrue(ExploreDatabaseConnection.hasMerchantTable(at: catalog))
+    }
+
+    func testAFailedReplacementKeepsTheWorkingDatabase() throws {
+        let dir = try temporaryDirectory()
+        let live = dir.appendingPathComponent("explore.db")
+        try Data("working".utf8).write(to: live)
+
+        XCTAssertThrowsError(try ExploreDatabaseSyncManager.replaceDatabase(
+            at: live, with: dir.appendingPathComponent("missing.db")))
+
+        XCTAssertEqual(try Data(contentsOf: live), Data("working".utf8))
+    }
+
+    func testReplacementInstallsTheStagedDatabase() throws {
+        let dir = try temporaryDirectory()
+        let live = dir.appendingPathComponent("explore.db")
+        let staged = dir.appendingPathComponent("staged.db")
+        try Data("old".utf8).write(to: live)
+        try Data("new".utf8).write(to: staged)
+
+        try ExploreDatabaseSyncManager.replaceDatabase(at: live, with: staged)
+
+        XCTAssertEqual(try Data(contentsOf: live), Data("new".utf8))
+    }
+
+    private func temporaryDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir
+    }
+
     // MARK: - Filters screen
 
     @MainActor

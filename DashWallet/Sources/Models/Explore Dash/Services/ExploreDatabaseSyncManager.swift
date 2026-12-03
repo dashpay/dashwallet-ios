@@ -29,7 +29,9 @@ private let exploreDatabaseFallbackSchemaVersion = 4
 
 private enum ExploreDatabaseRefusal: Error {
     case incompleteSchema
+    case unusable
     case older
+    case networkChanged
 }
 
 private let timestampKey = "Data-Timestamp"
@@ -243,32 +245,25 @@ extension ExploreDatabaseSyncManager {
                         }
 
                         guard let wSelf = self else { return }
+                        // each refresh stages its own file: a refresh started by a network switch
+                        // must not replace the file another one validated
+                        let staging = wSelf.newStagingDirectory()
                         defer {
-                            try? FileManager.default.removeItem(at: wSelf.stagingDirectory())
+                            try? FileManager.default.removeItem(at: staging)
                             try? FileManager.default.removeItem(at: urlToSave)
                         }
-                        let staged = try await wSelf.unzipToStaging(at: urlToSave.path, password: checksum)
-                        try wSelf.refuseUnlessNewerAndComplete(staged: staged, network: network, schema: schema,
-                                                               version: timeIntervalMillesecond / 1000)
-
-                        // Let the open connection go first, and drop the -wal/-shm sidecars: they
-                        // describe the *old* file, and SQLite replaying that WAL against the new one
-                        // is what produces "database disk image is malformed".
-                        await MainActor.run {
-                            NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
+                        let staged = try await wSelf.unzip(at: urlToSave.path, into: staging, password: checksum)
+                        // Checked and installed in one main actor step, so installs never overlap
+                        // and the network and version are judged at the moment the file is replaced.
+                        try await MainActor.run {
+                            try wSelf.installIfCurrent(staged: staged, network: network, schema: schema,
+                                                       version: timeIntervalMillesecond / 1000, syncedAt: now)
                         }
-                        wSelf.removeDatabaseSidecars()
-                        try wSelf.install(staged: staged)
-
-                        self?.exploreDatabaseLastSyncTimestamp = now
-                        self?.exploreDatabaseLastVersion = timeIntervalMillesecond / 1000
-                        self?.installedDatabaseNetwork = network
-                        ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
                         self?.syncState = .synced(date)
-
-                        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
                     } catch ExploreDatabaseRefusal.incompleteSchema where schema != exploreDatabaseFallbackSchemaVersion {
                         self?.fetchMetadata(network: network, schema: exploreDatabaseFallbackSchemaVersion)
+                    } catch ExploreDatabaseRefusal.networkChanged {
+                        DWLogger.log("ExploreDash: the network changed during the refresh, the new network's sync installs its own file")
                     } catch {
                         DWLogger.log("ExploreDash: failed to open DB archive: \(String(describing: error))")
                         self?.syncState = .error(Date(), error)
@@ -278,21 +273,60 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
-    private func stagingDirectory() -> URL {
-        getDocumentsDirectory().appendingPathComponent("explore-staging", isDirectory: true)
+    private func newStagingDirectory() -> URL {
+        getDocumentsDirectory().appendingPathComponent("explore-staging-\(UUID().uuidString)", isDirectory: true)
     }
 
-    private func unzipToStaging(at path: String, password: String) async throws -> URL {
-        let directory = stagingDirectory()
-        try? FileManager.default.removeItem(at: directory)
+    private func unzip(at path: String, into directory: URL, password: String) async throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try await unzipFile(at: path, to: directory, password: password)
         return directory.appendingPathComponent(kExploreDashDatabaseName)
     }
 
+    @MainActor
+    private func installIfCurrent(staged: URL, network: String, schema: Int, version: TimeInterval,
+                                  syncedAt now: TimeInterval) throws {
+        guard network == currentNetworkName else {
+            throw ExploreDatabaseRefusal.networkChanged
+        }
+        try refuseUnlessNewerAndComplete(staged: staged, network: network, schema: schema, version: version)
+
+        // The open connection lets go first: SQLite corrupts a file replaced under a live connection.
+        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
+        let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
+        do {
+            try ExploreDatabaseSyncManager.replaceDatabase(at: live, with: staged)
+        } catch {
+            NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+            throw error
+        }
+        // the -wal/-shm sidecars describe the old file; replayed against the new one they corrupt it
+        removeDatabaseSidecars()
+
+        exploreDatabaseLastSyncTimestamp = now
+        exploreDatabaseLastVersion = version
+        installedDatabaseNetwork = network
+        ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
+
+        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+    }
+
+    /// Replaces [live] in one step, so a failure leaves the working file in place.
+    static func replaceDatabase(at live: URL, with staged: URL) throws {
+        if FileManager.default.fileExists(atPath: live.path) {
+            _ = try FileManager.default.replaceItemAt(live, withItemAt: staged)
+        } else {
+            try FileManager.default.moveItem(at: staged, to: live)
+        }
+    }
+
     /// The published schema 5 file on mainnet once predated the installed data and lacked
     /// `currency`; installing it replaced current merchants with year-old ones.
     private func refuseUnlessNewerAndComplete(staged: URL, network: String, schema: Int, version: TimeInterval) throws {
+        guard ExploreDatabaseConnection.hasMerchantTable(at: staged) else {
+            DWLogger.log("ExploreDash: the downloaded file has no readable merchant table, keeping the installed explore.db")
+            throw ExploreDatabaseRefusal.unusable
+        }
         if schema == exploreDatabaseSchemaVersion && !ExploreDatabaseConnection.hasSchema5Columns(at: staged) {
             DWLogger.log("ExploreDash: the schema \(schema) file lacks the country columns, trying schema \(exploreDatabaseFallbackSchemaVersion)")
             throw ExploreDatabaseRefusal.incompleteSchema
@@ -307,14 +341,6 @@ extension ExploreDatabaseSyncManager {
     private func newestInstalledVersion(network: String) -> TimeInterval {
         let legacyKey = ExploreDatabaseSyncManager.legacyVersionKeys[network == "mainnet" ? 0 : 1]
         return max(exploreDatabaseLastVersion, UserDefaults.standard.double(forKey: legacyKey))
-    }
-
-    private func install(staged: URL) throws {
-        let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
-        if FileManager.default.fileExists(atPath: live.path) {
-            try FileManager.default.removeItem(at: live)
-        }
-        try FileManager.default.moveItem(at: staged, to: live)
     }
 
     private func unzipFile(at path: String, to urlToUnzip: URL, password: String) async throws {

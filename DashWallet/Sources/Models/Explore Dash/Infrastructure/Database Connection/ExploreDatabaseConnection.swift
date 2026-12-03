@@ -80,6 +80,11 @@ class ExploreDatabaseConnection {
         return hasSchema5Columns(db)
     }
 
+    static func hasMerchantTable(at url: URL) -> Bool {
+        guard let db = try? Connection(url.path, readonly: true) else { return false }
+        return (try? db.scalar("SELECT COUNT(*) FROM merchant")) != nil
+    }
+
     static func hasOldMerchantIdSchema(at url: URL) -> Bool {
         do {
             let db = try Connection(url.path)
