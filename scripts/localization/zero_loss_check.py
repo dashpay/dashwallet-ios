@@ -233,7 +233,7 @@ def _sample(last, types, plural_positions, i):
             args.append(COUNTS[(i + plural_positions.index(position)) % len(COUNTS)])
         elif code in ("@", "s", "S", None):
             args.append("‹a%d›" % position)
-        elif code in "fFeEgG":
+        elif placeholders.kind(code) == placeholders.DECIMAL:
             args.append(1000 + position + 0.5)
         else:
             args.append(1000 + position)
@@ -257,25 +257,27 @@ def takes_wrong_type(text, args):
         if position > len(args):
             continue
         code = m.group(3)
-        want = "object" if code in "@sS" else "float" if code in "fFeEgG" else "int"
+        want = {placeholders.OBJECT: "object", placeholders.DECIMAL: "float"}.get(placeholders.kind(code), "int")
         if want != _kind(args[position - 1]):
             return True
     return False
 
 
-# format.swift's inferArgs pattern: no space flag ("100% sure" is prose), no %#@name@.
-_SWIFT_CODE = re.compile(r"%(?:([0-9]+)\$)?[-+0#']*(?:[0-9]+|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGxXoOcCsSp])")
+# format.swift's inferArgs pattern: `%%` first, no space flag ("100% sure" is prose), no %#@name@.
+_SWIFT_CODE = re.compile(r"%%|%(?:([0-9]+)\$)?[-+0#']*(?:[0-9]+|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp])")
 
 
 def sample_args(text):
     """The sample arguments format.swift infers from an English text: one distinct value per position."""
     by_position, sequential = {}, 0
     for m in _SWIFT_CODE.finditer(text):
+        if m.group(0) == "%%":
+            continue
         sequential += not m.group(1)
         position = int(m.group(1)) if m.group(1) else sequential
         code = m.group(2)
         by_position[position] = ("‹a%d›" % position if code in "@sS"
-                                 else 1000 + position + 0.5 if code in "fFeEgG" else 1000 + position)
+                                 else 1000 + position + 0.5 if code in "fFeEgGaA" else 1000 + position)
     return [by_position.get(p, "‹a%d›" % p) for p in range(1, max(by_position, default=0) + 1)]
 
 
@@ -480,7 +482,7 @@ def unused_check(base_strings, cur_strings):
             continue
         checked += 1
         held = entry.get("localizations", {})
-        lost = [loc for loc, want in sorted(base_strings[key]["localizations"].items())
+        lost = [loc for loc, want in sorted(base_strings[key].get("localizations", {}).items())
                 if loc not in held or translation_structure(held[loc]) != translation_structure(want)]
         lost_entries += bool(lost)
         findings += [("unused", (key, loc), "FAIL unused key=%s locale=%s" % (dump(key), loc)) for loc in lost]

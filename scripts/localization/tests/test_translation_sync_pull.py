@@ -24,7 +24,8 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from translation_sync_case import (  # noqa: E402
-    CATALOG, DICT, FIXTURE, KEY_MAP, RECORD, SERVICE, STRINGS, TranslationSyncCase, catalog_io, git, plural, unit)
+    CATALOG, DICT, FIXTURE, KEY_MAP, PROJECT_FILE, RECORD, SERVICE, STRINGS, TranslationSyncCase, catalog_io, git, plural,
+    unit)
 
 import translation_sync  # noqa: E402
 
@@ -91,6 +92,13 @@ class PullTests(TranslationSyncCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(self.snapshot(), first)
         self.assertIn("RESULT: DONE (0 taken, 1 refused)", res.stdout)
+
+    def test_a_translation_with_quotes_and_a_backslash_is_pulled_as_served(self):  # AC-02
+        title = 'Der "Titel" \\ hier'
+        self.serve_lists("de", dict(SERVICE["de"][0], **{"Sample title": title}), SERVICE["de"][1])
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.catalog()["strings"]["Sample title"]["localizations"]["de"], unit(title))
 
     def test_a_translation_with_another_line_end_is_pulled_and_passes_the_release_check(self):  # AC-02, AC-13
         for i, ch in enumerate("\u2028\u2029\u0085"):
@@ -183,6 +191,17 @@ class PullTests(TranslationSyncCase):
             self.assertEqual(self.run_sync("pull").returncode, 0)
             self.assertEqual(self.snapshot(), after)
 
+    def test_a_counted_phrase_untranslated_on_the_service_keeps_its_local_translation(self):  # AC-02, AC-03
+        catalog = self.catalog()
+        catalog["strings"]["%lld words"]["localizations"]["de"] = plural(one="%lld Wort", other="%lld Wörter")
+        self.install_catalog(catalog)
+        self.commit("a local German counted phrase")
+        self.serve_lists("de", SERVICE["de"][0], {"%d words": ("%#@count@", {"one": "", "other": ""})})
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.catalog()["strings"]["%lld words"]["localizations"]["de"],
+                         plural(one="%lld Wort", other="%lld Wörter"))
+
     def test_the_record_and_the_fixture_follow_the_catalog_each_on_its_own(self):  # AC-13
         self.assertEqual(self.run_sync("pull").returncode, 0)
         self.serve_lists("de", {"Sample title": "Beispieltitel"}, {})
@@ -244,6 +263,41 @@ class PullTests(TranslationSyncCase):
         record = self.read(RECORD).decode("utf-8")
         self.assertNotIn('PENDING locale=de key="Sample title"', record)
         self.assertIn('PENDING locale=uk key="Sample title"', record)
+
+    def test_a_service_only_locale_holds_the_translation_of_the_old_english_after_the_push(self):  # AC-14, AC-15
+        self.serve_lists("fr", {"Sample title": "Titre ancien"}, {})
+        self.assertEqual(self.run_sync("pull").returncode, 0)
+        self.commit("first pull")
+        catalog = self.catalog()
+        catalog["strings"]["Sample title"]["localizations"]["en"] = unit("Sample heading")
+        self.install_catalog(catalog)
+        self.commit("English changed")
+        res = self.run_sync("pull")  # the pull before the push: the service still has the old English
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        record = self.read(RECORD).decode("utf-8")
+        self.assertIn("SERVICE-ONLY fr", record)
+        self.assertNotIn("locale=fr key=\"Sample title\" reason", record)
+        self.assertIn('PENDING locale=fr key="Sample title" translation="Titre ancien"', record)
+        self.commit("pull before the push")
+        self.serve_lists("en", {"Sample title": "Sample heading", "Kept text": "Kept text", "Bad %@": "Bad %@",
+                                "Unused thing": "Unused thing"},
+                         {"%d words": ("%#@count@", {"one": "%d word", "other": "%d words"})})  # the push
+        catalog = self.catalog()
+        catalog["strings"]["Kept text"]["localizations"]["fr"] = unit("Gardé")
+        self.install_catalog(catalog)
+        self.commit("fr added to the Catalog")
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertNotIn("fr", self.catalog()["strings"]["Sample title"]["localizations"])
+        record = self.read(RECORD).decode("utf-8")
+        self.assertIn('REFUSED locale=fr key="Sample title" reason=english-changed', record)
+        self.assertIn('PENDING locale=fr key="Sample title" translation="Titre ancien"', record)
+        self.commit("pull after the push")
+        self.serve_lists("fr", {"Sample title": "Titre"}, {})
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.catalog()["strings"]["Sample title"]["localizations"]["fr"], unit("Titre"))
+        self.assertNotIn('PENDING locale=fr', self.read(RECORD).decode("utf-8"))
 
     def test_a_partly_numbered_counted_phrase_is_refused_and_the_pull_goes_on(self):  # AC-05
         catalog = self.catalog()
@@ -421,6 +475,46 @@ class PullStopsTests(TranslationSyncCase):
         self.commit("no project file")
         self.assert_stopped(self.run_sync("pull"), PROJECT + " is missing at HEAD")
 
+    def pull_with_a_project_file_change_during_the_download(self, text, commit):
+        """A pull in process that writes `text` as the project file while it downloads, committed or not."""
+        download = translation_sync.service_tx.download_source
+
+        def change_then_download(ws):
+            self.write(PROJECT, text)
+            if commit:
+                git(self.repo, "commit", "-q", "-m", "another shipped list", "--", PROJECT)
+            return download(ws)
+        with mock.patch.object(translation_sync.service_tx, "download_source", change_then_download):
+            return AllOrNoneTests.pull_in_process(self)
+
+    def test_a_commit_during_the_download_that_changes_the_shipped_locales_stops(self):  # AC-13
+        good = PROJECT_FILE
+        changes = {"dropped": good.replace("\t\t\t\t\tuk,\n", ""),
+                   "added": good.replace("\t\t\t\t\tuk,\n", "\t\t\t\t\tuk,\n\t\t\t\t\tfr,\n")}
+        message = ("error: the shipped locales in %s changed at HEAD during the run; nothing was written, "
+                   "run pull again\n" % PROJECT)
+        for state in ("something taken", "nothing new"):
+            if state == "nothing new":
+                self.assertEqual(self.run_sync("pull").returncode, 0)
+                self.commit("first pull")
+            for name, text in changes.items():
+                with self.subTest(state=state, change=name):
+                    before = self.snapshot()
+                    self.assertEqual(self.pull_with_a_project_file_change_during_the_download(text, True), (2, message))
+                    self.assertEqual(self.snapshot(), before)
+                    self.write(PROJECT, good)
+                    self.commit("the list back")
+
+    def test_a_change_during_the_download_that_keeps_the_shipped_locales_at_head_does_not_stop(self):  # AC-13
+        for text, commit in ((PROJECT_FILE.replace("\t\t\t\t\tuk,\n", ""), False),  # uncommitted: HEAD is read
+                             (PROJECT_FILE + "// another setting\n", True)):
+            with self.subTest(commit=commit):
+                self.assertEqual(self.pull_with_a_project_file_change_during_the_download(text, commit), (0, ""))
+                self.assertEqual(json.loads(self.read(FIXTURE).decode("utf-8"))["locales"], ["de", "en", "uk"])
+                git(self.repo, "checkout", "-q", "--", CATALOG, PROJECT)
+                os.remove(self.path(RECORD))
+                os.remove(self.path(FIXTURE))
+
     def test_a_missing_key_map(self):
         os.remove(self.path(KEY_MAP))
         self.assert_stopped(self.run_sync("pull"), KEY_MAP + " is missing")
@@ -558,6 +652,51 @@ class PullStopsTests(TranslationSyncCase):
                 with open(path, "wb") as f:
                     f.write(good)
 
+    def test_a_translation_with_a_direction_override_is_refused_for_that_text_only(self):  # AC-02, AC-05
+        self.serve_lists("de", {"Sample title": "Neuer Titel", "Kept text": "Behalten ‮12 01",
+                                "Bad %@": "‏Schlecht %@"},
+                         {"%d words": ("%#@count@", {"one": "%d Wort", "other": "%d Wörter"})})
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        strings = self.catalog()["strings"]
+        self.assertEqual(strings["Sample title"]["localizations"]["de"], unit("Neuer Titel"))
+        self.assertEqual(strings["Bad %@"]["localizations"]["de"], unit("‏Schlecht %@"))
+        self.assertNotIn("‮", self.read(CATALOG).decode("utf-8"))
+        self.assertIn('REFUSED locale=de key="Kept text" reason=direction-control detail="U+202E"',
+                      self.read(RECORD).decode("utf-8"))
+        self.assertEqual(strings["Sample title"]["localizations"]["uk"], unit("Зразок заголовка"))
+
+    def test_a_served_list_with_a_repeated_key_stops(self):  # whatever the first value, an empty one included
+        dup = (b'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
+               b'<key>%d words</key><dict><key>NSStringLocalizedFormatKey</key><string>%#@n@</string>'
+               b'<key>n</key><dict><key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>'
+               b'<key>NSStringFormatValueTypeKey</key><string>d</string>'
+               b'<key>other</key><string>%d W\xc3\xb6rter</string>%s</dict></dict>%s</dict></plist>')
+        inner = b'<key>other</key><string>%d Worte</string>'
+        outer = b'<key>%d words</key><string>x</string>'
+        cases = ((STRINGS, "Localizable.strings", '"Sample title" = "";\n"Sample title" = "x";\n'.encode("utf-16"),
+                  'Localizable.strings: duplicate key "Sample title"'),
+                 (STRINGS, "Localizable.strings", '"Sample title" = "a";\n"Sample title" = "b";\n'.encode("utf-16"),
+                  'Localizable.strings: duplicate key "Sample title"'),
+                 (DICT, "Localizable.stringsdict", dup.replace(b"%s", inner, 1).replace(b"%s", b"", 1),
+                  'Localizable.stringsdict: cannot parse: duplicate key "other"'),
+                 (DICT, "Localizable.stringsdict", dup.replace(b"%s", b"", 1).replace(b"%s", outer, 1),
+                  'Localizable.stringsdict: cannot parse: duplicate key "%d words"'))
+        for resource, name, data, why in cases:
+            with self.subTest(why=why, data=data[:60]):
+                path = os.path.join(self.serve, resource, "de.lproj", name)
+                with open(path, "rb") as f:
+                    good = f.read()
+                with open(path, "wb") as f:
+                    f.write(data)
+                before = self.snapshot()
+                res = self.run_sync("pull")
+                self.assert_stopped(res, "the service sent a list that cannot be read: de.lproj/%s; the Catalog is "
+                                         "unchanged" % why)
+                self.assertEqual(self.snapshot(), before)
+                with open(path, "wb") as f:
+                    f.write(good)
+
     def test_a_catalog_key_or_text_the_lists_cannot_carry_stops_before_any_download(self):
         with open(self.path(CATALOG), "rb") as f:
             good = f.read()
@@ -649,7 +788,12 @@ class PullStopsTests(TranslationSyncCase):
         self.assertTrue(self.read(CATALOG).endswith(b"\n\n"))  # the other program's save stays
 
     def test_no_service_call_carries_a_translation(self):
-        self.run_sync("pull")
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual([c["argv"] for c in self.calls()], [
+            ["pull", "--silent", "--all", "--mode", "onlytranslated", "--force", "dash-mobile-wallets." + STRINGS],
+            ["pull", "--silent", "--all", "--mode", "translator", "--force", "dash-mobile-wallets." + DICT],
+            ["pull", "--silent", "--source", "--force", "dash-mobile-wallets." + STRINGS, "dash-mobile-wallets." + DICT]])
         for call in self.calls():
             self.assertNotIn("push", call["argv"])
             self.assertNotIn("--translation", call["argv"])
@@ -730,7 +874,7 @@ class AllOrNoneTests(TranslationSyncCase):  # AC-06b: the three files are publis
         err, cwd, env = io.StringIO(), os.getcwd(), dict(os.environ)
         try:
             os.chdir(self.repo)
-            os.environ.update(self.env)
+            self.take_env()
             with mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
                 with contextlib.ExitStack() as stack:
                     for name, replacement in patches.items():
@@ -1050,6 +1194,101 @@ class PublishAllTests(unittest.TestCase):  # AC-06b
                          "denied); %s was put back to how it was before the pull: delete %s, then run pull again"
                          % (staged[0], paths[2], paths[0], staged[0]))
         self.check(paths, expect, message, message)
+
+    def test_an_interrupt_during_the_staged_cleanup_still_rolls_back(self):  # R135, FF6
+        paths, expect = self.files(False)
+        real, real_remove, calls = catalog_io.publish_file, os.remove, []
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+
+        def publish_file(path, staged, *args, **kw):
+            calls.append(path)
+            if len(calls) == 2:
+                real_remove(staged)
+                raise OSError(5, "I/O error")
+            return real(path, staged, *args, **kw)
+
+        def remove(name):
+            if os.path.basename(name).startswith(".c.") and not name.endswith((".link", ".aside")):
+                os.kill(os.getpid(), signal.SIGINT)  # a real signal, delivered unless held
+            return real_remove(name)
+        with mock.patch.object(catalog_io, "publish_file", publish_file), mock.patch.object(os, "remove", remove):
+            try:
+                message = self.publish(paths, expect)
+            except KeyboardInterrupt:
+                self.fail("the interrupt skipped the rollback: %r" % {p: catalog_io.read_bytes(p) for p in paths})
+        self.assertEqual({p: catalog_io.read_bytes(p) for p in paths}, expect, message)
+        self.assertEqual(message, "[Errno 5] I/O error; nothing was written, run pull again")
+        self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, []), mask)  # the hold, nested in each put-back, ends
+        self.check(paths, expect, message, message)
+
+    def test_an_interrupt_during_the_rollback_names_the_saved_copies(self):  # R135, V15
+        paths, expect = self.files(False)
+        real, calls = translation_sync._read_or_error, []
+
+        def read_or_error(path):
+            calls.append(path)
+            if len(calls) == 1:
+                os.kill(os.getpid(), signal.SIGINT)
+            return real(path)
+
+        def put_back(path, *args):
+            raise OSError(13, "Permission denied")
+        with mock.patch.object(translation_sync, "_read_or_error", read_or_error), \
+                mock.patch.object(translation_sync, "_put_back", put_back):
+            try:
+                message = self.publish_then_stop(paths, expect)
+            except KeyboardInterrupt:
+                self.fail("the interrupt left the copies of the old bytes unnamed")
+        self.assertIn("%s is not as it was before the pull (it holds this pull's result" % paths[0], message)
+        self.check(paths, expect, message, message)
+
+    def test_a_failed_publish_ignores_ctrl_c_until_the_rollback_has_its_message(self):  # R147, FI1
+        # Ignored, a Ctrl-C cannot become a KeyboardInterrupt on any instruction, whatever the Python version.
+        before = signal.getsignal(signal.SIGINT)
+        for at in ("hold", "cleanup", "rollback"):
+            with self.subTest(at=at):
+                paths, expect = self.files(False)
+                real_publish, real_mask = catalog_io.publish_file, signal.pthread_sigmask
+                real_remove, real_rollback = catalog_io.remove_left, translation_sync._rollback
+                failed, seen = [], []
+
+                def publish_file(path, staged, *args, **kw):
+                    if not failed and path == paths[2]:
+                        os.remove(staged)  # as publish_file does when it fails
+                        failed.append(path)
+                        raise OSError(5, "I/O error")
+                    return real_publish(path, staged, *args, **kw)
+
+                def ctrl_c(where):
+                    if failed and at == where and not seen:
+                        seen.append(signal.getsignal(signal.SIGINT))
+                        os.kill(os.getpid(), signal.SIGINT)  # a real signal, twice: the user presses again
+                        os.kill(os.getpid(), signal.SIGINT)
+
+                def pthread_sigmask(how, signals):
+                    if how == signal.SIG_BLOCK and not signals:
+                        ctrl_c("hold")
+                    return real_mask(how, signals)
+
+                def remove_left(*args):
+                    ctrl_c("cleanup")
+                    return real_remove(*args)
+
+                def rollback(*args):
+                    ctrl_c("rollback")
+                    return real_rollback(*args)
+                with mock.patch.object(catalog_io, "publish_file", publish_file), \
+                        mock.patch.object(catalog_io.signal, "pthread_sigmask", pthread_sigmask), \
+                        mock.patch.object(catalog_io, "remove_left", remove_left), \
+                        mock.patch.object(translation_sync, "_rollback", rollback):
+                    try:
+                        message = self.publish(paths, expect)
+                    except KeyboardInterrupt:
+                        self.fail("the interrupt skipped the rollback: %r" % {p: catalog_io.read_bytes(p) for p in paths})
+                self.assertEqual(seen, [signal.SIG_IGN])
+                self.assertEqual(signal.getsignal(signal.SIGINT), before)
+                self.assertEqual({p: catalog_io.read_bytes(p) for p in paths}, expect, message)
+                self.check(paths, expect, message, message)
 
     def test_a_put_back_stopped_by_an_interrupt_stops_no_other_put_back(self):
         paths, expect = self.files(False)

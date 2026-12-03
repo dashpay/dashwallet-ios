@@ -6,12 +6,12 @@ Parsing the service's lists reuses baseline_lists.
 """
 import os
 import plistlib
-import re
 import tempfile
 
 import baseline_lists
 import placeholders
-from baseline_lists import FORMAT_KEY, PLURAL_RULE, SPEC_TYPE_KEY, VALUE_TYPE_KEY
+from baseline_lists import (CONTROL, DIRECTION_CONTROL, FORMAT_KEY, NONCHARACTER, PLURAL_RULE, SPEC_TYPE_KEY,
+                            VALUE_TYPE_KEY, shown)
 
 STALE = "stale"
 COUNT_VARIABLE = "count"
@@ -51,16 +51,13 @@ def english_lists(catalog):
         elif "stringUnit" in localization:
             plain[key] = localization["stringUnit"]["value"]
         else:
-            raise ListsError('key "%s": unknown English localization shape' % key)
+            raise ListsError('key "%s": unknown English localization shape' % shown(key))
     return strings_text(plain), plistlib.dumps(counted, sort_keys=True)
 
 
-CONTROL = re.compile("[\x01-\x08\x0b\x0c\x0e-\x1f]")  # the control characters an XML list refuses besides NUL
-
-
-NONCHARACTER = re.compile("[\ufffe\uffff]")  # XML cannot hold them either
 NUL_NAME, SURROGATE_NAME = "a NUL character", "half of a surrogate pair"
 NONCHARACTER_NAME = "a noncharacter (U+FFFE or U+FFFF)"
+DIRECTION_NAME = "a direction control (U+202A to U+202E, U+2066 to U+2069)"
 
 
 def check_texts(catalog):
@@ -109,13 +106,6 @@ def text_problem(text):
     return None
 
 
-def shown(text):
-    """`text` as a message can print it: a NUL as \\0, another control character, a carriage return, U+FFFE, U+FFFF
-    or half of a surrogate pair as its \\u escape."""
-    return "".join("\\0" if ch == "\0" else "\\u%04x" % ord(ch) if "\ud800" <= ch <= "\udfff" or ch == "\r" or
-                   CONTROL.match(ch) or NONCHARACTER.match(ch) else ch for ch in text)
-
-
 def char_problem(key, *texts):
     """'key "<key>" holds a NUL character' when the key or one of `texts` holds one, else 'key "<key>" holds a
     control character' when one holds a control character other than tab, newline and carriage return, else
@@ -130,8 +120,44 @@ def char_problem(key, *texts):
 
 
 def strings_problem(pairs):
-    """Why parsed .strings pairs cannot be read as a list, or None."""
-    return next(filter(None, (char_problem(key, value) for key, value in pairs)), None)
+    """Why parsed .strings pairs cannot be read as a list, or None: a key that appears twice, whatever its values,
+    or char_problem."""
+    seen = set()
+    for key, value in pairs:
+        if key in seen:
+            return 'duplicate key "%s"' % shown(key)
+        seen.add(key)
+        problem = char_problem(key, value)
+        if problem:
+            return problem
+    return None
+
+
+def direction_control(texts):
+    """'U+<code>' of the first direction control (DIRECTION_CONTROL) in `texts`, else None."""
+    found = next(filter(None, map(DIRECTION_CONTROL.search, texts)), None)
+    return "U+%04X" % ord(found.group()) if found else None
+
+
+def english_direction_control(catalog):
+    """'key "<key>" holds U+<code>, …' of the first entry in use whose key holds a direction control, or 'the English of
+    key "<key>" holds U+<code>, …' of one whose English does, else None. The push sends both, and its read-back refuses
+    them."""
+    for key, entry in sorted(catalog["strings"].items()):
+        if entry.get("extractionState") != STALE:
+            found = direction_control([key])
+            where = 'key "%s"' if found else 'the English of key "%s"'
+            found = found or direction_control(_texts(english_of(key, entry)))
+            if found:
+                return (where + " holds %s, %s") % (shown(key), found, DIRECTION_NAME)
+    return None
+
+
+def direction_problem(entries):
+    """'key "<key>" holds a direction control (…)' for the first of {key: text or parsed .stringsdict spec} whose key
+    or a text in it holds one, else None."""
+    key = next((k for k, v in entries.items() if direction_control(_texts({k: v}))), None)
+    return None if key is None else 'key "%s" holds %s' % (shown(key), DIRECTION_NAME)
 
 
 def _texts(value):
@@ -166,7 +192,7 @@ def _escape(text):
 
 def _plural_forms(variations, key):
     if set(variations) != {"plural"}:
-        raise ListsError('key "%s": variations other than plural: %s' % (key, sorted(variations)))
+        raise ListsError('key "%s": variations other than plural: %s' % (shown(key), sorted(variations)))
     return plural_texts(variations)
 
 
@@ -191,7 +217,7 @@ def stringsdict_entry(key, localization):
     count = next(((m, position) for m, position in placeholders.codes(forms["other"])
                   if placeholders.kind(m.group(3)) == placeholders.WHOLE), None)
     if count is None:
-        raise ListsError('key "%s": the other form has no whole-number argument to count' % key)
+        raise ListsError('key "%s": the other form has no whole-number argument to count' % shown(key))
     m, position = count
     value_type = _length(m.group(0)) + m.group(3)
     fmt = "%%%d$#@%s@" % (position, COUNT_VARIABLE) if m.group(1) else "%%#@%s@" % COUNT_VARIABLE
@@ -233,21 +259,17 @@ def read_locale(strings_text, stringsdict_bytes, where, english):
     no translation. A counted phrase takes the shape of its English localization in `english`
     (substitutions, else plural variations; a key with no English: plural variations when one variable
     is the whole format); its forms are read by category name."""
-    out = {}
-    for key, value in baseline_lists.parse_strings(strings_text, where + "/Localizable.strings"):
-        if key in out:
-            raise ListsError('%s/Localizable.strings: duplicate key "%s"' % (where, key))
-        problem = char_problem(key, value)
-        if problem:
-            raise ListsError("%s/Localizable.strings: %s" % (where, problem))
-        if value:
-            out[key] = baseline_lists.unit(value)
+    pairs = list(baseline_lists.parse_strings(strings_text, where + "/Localizable.strings"))
+    problem = strings_problem(pairs)
+    if problem:
+        raise ListsError("%s/Localizable.strings: %s" % (where, problem))
+    out = {key: baseline_lists.unit(value) for key, value in pairs if value}
     if stringsdict_bytes:
         try:
             plist = plistlib.loads(stringsdict_bytes)
         except Exception as exc:
             raise ListsError("%s/Localizable.stringsdict: cannot parse: %s" % (where, exc))
-        problem = stringsdict_problem(plist)
+        problem = stringsdict_problem(plist) or stringsdict_duplicate(stringsdict_bytes)
         if problem:
             raise ListsError("%s/Localizable.stringsdict: cannot parse: %s" % (where, problem))
         for key, spec in plist.items():
@@ -278,9 +300,9 @@ def stringsdict_problem(plist):
             value, depth = pending.pop()
             if isinstance(value, dict):
                 if depth > MAX_NESTING:
-                    return 'key "%s" nests dictionaries deeper than %d levels' % (key, MAX_NESTING)
+                    return 'key "%s" nests dictionaries deeper than %d levels' % (shown(key), MAX_NESTING)
                 if not all(isinstance(k, str) for k in value):
-                    return 'key "%s" holds a key that is not text' % key
+                    return 'key "%s" holds a key that is not text' % shown(key)
                 if any("\0" in k for k in value):
                     return 'key "%s" holds a key with a NUL character' % shown(key)
                 if any(CONTROL.search(k) for k in value):
@@ -291,9 +313,30 @@ def stringsdict_problem(plist):
                     return 'key "%s" holds a key with a carriage return' % shown(key)
                 pending.extend((v, depth + 1) for v in value.values())
             elif not isinstance(value, str):
-                return 'key "%s" holds a value that is not text' % key
+                return 'key "%s" holds a value that is not text' % shown(key)
             elif _dict_char_problem(key, value):
                 return _dict_char_problem(key, value)
+    return None
+
+
+class _Duplicate(Exception):  # not a ValueError: the binary reader turns those into InvalidFileException
+    pass
+
+
+class _UniqueKeys(dict):
+    def __setitem__(self, key, value):
+        if key in self:
+            raise _Duplicate(key)
+        super().__setitem__(key, value)
+
+
+def stringsdict_duplicate(data):
+    """'duplicate key "<key>"' when a dictionary of the .stringsdict `data` holds a key twice, else None. plistlib
+    keeps the last value of a repeated key; `data` is one plistlib already reads."""
+    try:
+        plistlib.loads(data, dict_type=_UniqueKeys)
+    except _Duplicate as e:
+        return 'duplicate key "%s"' % shown(str(e.args[0]))
     return None
 
 
@@ -311,7 +354,7 @@ def _forms(body):
 
 def _counted(key, spec, english, where):
     if not isinstance(spec, dict) or not isinstance(spec.get(FORMAT_KEY), str):
-        raise ListsError('%s: key "%s": no %s' % (where, key, FORMAT_KEY))
+        raise ListsError('%s: key "%s": no %s' % (where, shown(key), FORMAT_KEY))
     fmt = spec[FORMAT_KEY]
     variables = {name: body for name, body in spec.items()
                  if name != FORMAT_KEY and isinstance(body, dict) and body.get(SPEC_TYPE_KEY) == PLURAL_RULE}
@@ -322,10 +365,10 @@ def _counted(key, spec, english, where):
     if as_substitutions:
         substitutions = {}
         for name, body in variables.items():
-            found = re.search(r"%([0-9]+)\$#@" + re.escape(name) + "@", fmt)
             known = (english or {}).get("substitutions", {}).get(name, {})
             places = sorted(placeholders.variable_positions(fmt).get(name, ()))
-            arg = int(found.group(1)) if found else known.get("argNum") or (places[0] if places else 1)
+            found = baseline_lists.numbered_variable(fmt, name)
+            arg = found if found is not None else known.get("argNum") or (places[0] if places else 1)
             forms = {c: baseline_lists.unit(placeholders.to_arg(u["stringUnit"]["value"], arg))
                      for c, u in _forms(body).items()}
             if forms:

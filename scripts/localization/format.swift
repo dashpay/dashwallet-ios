@@ -30,14 +30,16 @@ func lookup(_ locale: String, _ key: String) -> String {
 
 // Sample arguments from the format codes of `format`: one distinct value per position.
 func inferArgs(_ format: String) -> [Any] {
-    // %[n$][flags][width][.precision][length]conversion; %% and %#@var@ are not arguments.
+    // %[n$][flags][width][.precision][length]conversion; %% (matched first) and %#@var@ are not arguments.
     // No space flag: "100% sure" is prose.
-    let pattern = "%(?:([0-9]+)\\$)?[-+0#']*(?:[0-9]+|\\*)?(?:\\.[0-9]+)?(hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGxXoOcCsSp])"
+    let pattern = "%%|" +
+        "%(?:([0-9]+)\\$)?[-+0#']*(?:[0-9]+|\\*)?(?:\\.[0-9]+)?(hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp])"
     guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
     let ns = format as NSString
     var sequential = 0
     var byPosition: [Int: Any] = [:]
     for match in regex.matches(in: format, range: NSRange(location: 0, length: ns.length)) {
+        if ns.substring(with: match.range) == "%%" { continue }
         let position: Int
         if match.range(at: 1).location != NSNotFound, let explicit = Int(ns.substring(with: match.range(at: 1))) {
             position = explicit
@@ -48,7 +50,7 @@ func inferArgs(_ format: String) -> [Any] {
         let code = ns.substring(with: match.range(at: 3))
         switch code {
         case "@", "s", "S": byPosition[position] = "‹a\(position)›"
-        case "f", "F", "e", "E", "g", "G": byPosition[position] = Double(1000 + position) + 0.5
+        case "f", "F", "e", "E", "g", "G", "a", "A": byPosition[position] = Double(1000 + position) + 0.5
         default: byPosition[position] = 1000 + position
         }
     }

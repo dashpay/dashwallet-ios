@@ -118,6 +118,7 @@ class PublishTextTest(unittest.TestCase):
             catalog_io.publish_text(self.out, "new map\n", {self.out: b"old map"})
         self.assertIn("%s is missing, and " % self.out, cm.exception.state)
         self.assertNotIn("move ", str(cm.exception))
+        self.assertTrue(cm.exception.state.startswith("[Errno 28] No space left; "), cm.exception.state)  # R135
 
     def test_a_moved_aside_file_gone_after_the_link_claims_no_write(self):
         real_link = os.link
@@ -391,22 +392,32 @@ class PublishWindowTest(unittest.TestCase):
     def test_a_rename_that_did_not_happen_moves_nothing_back(self):
         real_stat = os.stat
         for error in (PermissionError(1, "Operation not permitted"), FileNotFoundError(2, "No such file")):
-            with self.subTest(error=error):
-                def rename(src, dst):
-                    raise error
+            for broken in (False, True):
+                with self.subTest(error=error, broken=broken):
+                    def rename(src, dst):
+                        raise error
 
-                def stat(name, *args, **kw):
-                    if str(name).endswith(".aside") and real_stat(name).st_size == 0 and stat.armed:
-                        raise OSError(5, "I/O error", name)
-                    stat.armed = stat.armed or str(name).endswith(".aside")
-                    return real_stat(name, *args, **kw)
-                stat.armed = False
-                with mock.patch.object(catalog_io.os, "rename", rename), \
-                        mock.patch.object(catalog_io.os, "stat", stat):
-                    with self.assertRaises((OSError, catalog_io.CatalogIOError)) as cm:
-                        catalog_io.publish_text(self.path, "result", {self.path: b"as read"})
-                self.assertIsNone(getattr(cm.exception, "conflict", None))
-                self.assert_back_and_clean()
+                    def stat(name, *args, **kw):
+                        if str(name).endswith(".aside") and real_stat(name).st_size == 0 and stat.armed:
+                            raise OSError(5, "I/O error", name)
+                        stat.armed = broken and (stat.armed or str(name).endswith(".aside"))
+                        return real_stat(name, *args, **kw)
+                    stat.armed = False
+                    with mock.patch.object(catalog_io.os, "rename", rename), \
+                            mock.patch.object(catalog_io.os, "stat", stat):
+                        with self.assertRaises((OSError, catalog_io.CatalogIOError)) as cm:
+                            catalog_io.publish_text(self.path, "result", {self.path: b"as read"})
+                    self.assertIsNone(getattr(cm.exception, "conflict", None))
+                    if not broken:  # the empty file it made, identified by its inode, is removed
+                        self.assert_back_and_clean()
+                        continue
+                    # R135: an empty file that cannot be identified may be the old file emptied; it is kept and named
+                    aside = cm.exception.left
+                    self.assertEqual(self.others(), [os.path.basename(aside)])
+                    self.assertEqual(self.read(self.path), b"as read")
+                    self.assertEqual(cm.exception.todo, "compare %s with %s, keep what is needed, delete %s"
+                                     % (aside, self.path, aside))
+                    os.remove(aside)
 
     def test_a_folder_closed_as_the_file_is_moved_aside_is_compared(self):  # a real fault
         folder, real = os.path.dirname(self.path), os.rename
@@ -681,7 +692,7 @@ class PublishWindowTest(unittest.TestCase):
         self.assertEqual(self.read(conflict), b"kept write")
         self.assertFalse(os.path.exists(aside))
 
-    def test_a_conflict_file_whose_moved_aside_file_cannot_be_removed_is_not_left_beside_it(self):
+    def test_a_conflict_file_whose_moved_aside_file_cannot_be_removed_is_named_beside_it(self):
         aside = self.path + ".x.aside"
         with open(aside, "wb") as f:
             f.write(b"kept write")
@@ -694,10 +705,12 @@ class PublishWindowTest(unittest.TestCase):
         with mock.patch.object(catalog_io.os, "remove", remove):
             with self.assertRaises(catalog_io.CatalogIOError) as cm:
                 catalog_io._keep_as_conflict(self.path, aside)
-        self.assertEqual(self.others(), [os.path.basename(aside)])
+        conflict = cm.exception.conflict
+        self.assertEqual(self.others(), sorted([os.path.basename(aside), os.path.basename(conflict)]))
         self.assertEqual(cm.exception.left, aside)
         self.assertEqual(cm.exception.state, "a write into %s made while it was published is in %s and could not be "
-                                             "renamed ([Errno 13] Permission denied)" % (self.path, aside))
+                                             "renamed ([Errno 13] Permission denied); %s is a second name of %s"
+                         % (self.path, aside, conflict, aside))
 
     def test_a_put_back_that_cannot_link_names_the_moved_aside_file(self):
         real_link = os.link
@@ -841,6 +854,135 @@ class PublishWindowTest(unittest.TestCase):
         self.assertIn(conflicts[0], str(cm.exception))
         self.assertEqual(self.read(os.path.join(self.tmp, conflicts[0])), b"written in the window")
 
+    def unidentified_stat(self):
+        """os.stat that fails for the moved-aside file after the call that made it."""
+        real_stat = os.stat
+
+        def stat(name, *args, **kw):
+            if str(name).endswith(".aside") and stat.made:
+                raise OSError(5, "Input/output error", name)
+            stat.made = stat.made or str(name).endswith(".aside")
+            return real_stat(name, *args, **kw)
+        stat.made = False
+        return mock.patch.object(catalog_io.os, "stat", stat)
+
+    def test_an_emptied_moved_aside_file_that_cannot_be_identified_is_kept_and_named(self):  # R135, FF1
+        real_link = os.link
+
+        def link(src, dst, **kw):
+            if dst == self.path:
+                aside = [os.path.join(self.tmp, n) for n in self.others() if n.endswith(".aside")][0]
+                with open(aside, "r+b") as f:  # a write through a handle opened earlier empties the old file
+                    f.truncate()
+                raise OSError(28, "No space left on device")
+            return real_link(src, dst, **kw)
+        with mock.patch.object(catalog_io.os, "link", link), self.unidentified_stat():
+            with self.assertRaises(catalog_io.CatalogIOError) as cm:
+                catalog_io.publish_text(self.path, "result", {self.path: b"as read"})
+        e = cm.exception
+        self.assertFalse(os.path.exists(self.path))
+        self.assertTrue(e.left and e.left.endswith(".aside") and os.path.exists(e.left), e.left)
+        self.assertEqual(e.stopped.errno, 28)
+        self.assertTrue(e.state.startswith("[Errno 28] No space left on device; %s may hold the only copy of %s"
+                                           % (e.left, self.path)), e.state)
+        self.assertEqual(e.todo, "compare %s with %s, keep what is needed, delete %s" % (e.left, self.path, e.left))
+
+    def test_a_write_kept_at_the_put_back_keeps_why_the_publication_stopped(self):  # R135, FF34
+        handle = open(self.path, "r+b")
+        self.addCleanup(handle.close)
+        real_link = os.link
+
+        def link(src, dst, **kw):
+            if dst == self.path and not src.endswith(".aside"):
+                handle.seek(0)
+                handle.write(b"written in the window")
+                handle.flush()
+                with open(self.path, "wb") as f:
+                    f.write(b"saved in the window")
+                raise OSError(28, "No space left on device")
+            return real_link(src, dst, **kw)
+        with mock.patch.object(catalog_io.os, "link", link):
+            with self.assertRaises(catalog_io.CatalogIOError) as cm:
+                catalog_io.publish_text(self.path, "result", {self.path: b"as read"})
+        e = cm.exception
+        self.assertEqual(self.read(self.path), b"saved in the window")
+        self.assertEqual(self.read(e.conflict), b"written in the window")
+        self.assertEqual(getattr(e.stopped, "errno", None), 28)
+        self.assertTrue(e.state.startswith("[Errno 28] No space left on device; %s holds a newer file" % self.path),
+                        e.state)
+        self.assertEqual(e.todo, "merge %s into %s" % (e.conflict, self.path))
+
+    def test_a_put_back_that_cannot_link_keeps_why_the_publication_stopped(self):  # R135
+        real_link = os.link
+
+        def link(src, dst, **kw):
+            if dst == self.path:
+                raise OSError(5, "Input/output error") if src.endswith(".aside") else OSError(28, "No space left")
+            return real_link(src, dst, **kw)
+        with mock.patch.object(catalog_io.os, "link", link):
+            with self.assertRaises(catalog_io.CatalogIOError) as cm:
+                catalog_io.publish_text(self.path, "result", {self.path: b"as read"})
+        e = cm.exception
+        self.assertEqual(self.read(e.aside), b"as read")
+        self.assertEqual((getattr(e.stopped, "errno", None), e.why), (28, "[Errno 5] Input/output error"))
+        self.assertTrue(e.state.startswith("[Errno 28] No space left; %s could not be put back ([Errno 5] "
+                                           "Input/output error)" % self.path), e.state)
+        self.assertEqual(e.todo, "move %s back to %s" % (e.aside, self.path))
+
+    def test_a_conflict_file_is_never_removed_after_its_moved_aside_file_failed_to_go(self):  # R135, FF35
+        aside, conflict = self.path + ".x.aside", self.path + ".conflict-20261202-120000"
+        real_remove, real_gone = os.remove, catalog_io.is_gone
+        for removed in ("never", "before the check", "after the check"):  # by another program
+            with self.subTest(removed=removed):
+                with open(aside, "wb") as f:
+                    f.write(b"kept write")
+
+                def remove(name):
+                    if name == aside:
+                        if removed == "before the check":
+                            real_remove(aside)
+                        raise PermissionError(13, "Permission denied", name)
+                    return real_remove(name)
+
+                def is_gone(name):
+                    gone = real_gone(name)
+                    if removed == "after the check" and name == aside and not gone:
+                        real_remove(aside)
+                    return gone
+                with mock.patch.object(catalog_io.time, "strftime", return_value="20261202-120000"), \
+                        mock.patch.object(catalog_io.os, "remove", remove), \
+                        mock.patch.object(catalog_io, "is_gone", is_gone):
+                    try:
+                        kept = catalog_io._keep_as_conflict(self.path, aside)
+                    except catalog_io.CatalogIOError as e:
+                        self.assertNotEqual(removed, "before the check", e.state)
+                        self.assertEqual(e.conflict, conflict)
+                        self.assertIn("%s is a second name of %s" % (conflict, aside), e.state)
+                        self.assertIn("delete %s" % conflict, e.todo)
+                    else:
+                        self.assertEqual((removed, kept), ("before the check", conflict))
+                self.assertEqual(self.read(conflict), b"kept write")
+                for name in (conflict, aside):
+                    if os.path.exists(name):
+                        real_remove(name)
+
+    def test_a_probe_name_another_program_holds_is_not_removed(self):  # R135
+        real_link = os.link
+        foreign = []
+
+        def link(src, dst, **kw):
+            if dst.endswith(".link"):
+                with open(dst, "wb") as f:
+                    f.write(b"another program's")
+                foreign.append(dst)
+                raise FileExistsError(17, "File exists", dst)
+            return real_link(src, dst, **kw)
+        with mock.patch.object(catalog_io.os, "link", link):
+            with self.assertRaises(catalog_io.CatalogIOError):
+                catalog_io.publish_text(self.path, "result", {self.path: b"as read"})
+        self.assertEqual(self.read(foreign[0]), b"another program's")
+        self.assertEqual(self.read(self.path), b"as read")
+
     def test_the_target_must_be_among_the_verified_files(self):
         with self.assertRaises(KeyError):
             catalog_io.publish_text(self.path, "result", {})
@@ -881,8 +1023,12 @@ class WritersGoThroughPublishTextTest(unittest.TestCase):
         import baseline_plural_forms
         with open(self.key_map, "wb") as f:
             f.write(b'{"new": 2}\n')
-        with self.assertRaises(catalog_io.CatalogIOError):
-            baseline_plural_forms.write_fixture(self.repo, {"counts": []}, None, b'{"old": 1}\n', None)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, baseline_plural_forms.PROJECT)))  # read as absent
+        with self.assertRaises(catalog_io.CatalogIOError) as cm:
+            baseline_plural_forms.write_fixture(self.repo, {"counts": []}, project_bytes=None,
+                                                key_map_bytes=b'{"old": 1}\n', fixture_bytes=None)
+        self.assertTrue(cm.exception.state.startswith(self.key_map + " changed on disk since it was read, so "),
+                        cm.exception.state)
         self.assertFalse(os.path.exists(os.path.join(self.repo, baseline_plural_forms.OUT)))
 
     def test_the_fixture_command_watches_the_key_map_and_the_project_file(self):  # with and without a pull record
@@ -925,8 +1071,11 @@ class WritersGoThroughPublishTextTest(unittest.TestCase):
         os.makedirs(os.path.dirname(fixture), exist_ok=True)
         with open(fixture, "wb") as f:
             f.write(b"saved later")
-        with self.assertRaises(catalog_io.CatalogIOError):
-            baseline_plural_forms.write_fixture(self.repo, {"counts": []}, b"as read", b'{"old": 1}\n', None)
+        with self.assertRaises(catalog_io.CatalogIOError) as cm:
+            baseline_plural_forms.write_fixture(self.repo, {"counts": []}, project_bytes=None,
+                                                key_map_bytes=b'{"old": 1}\n', fixture_bytes=b"as read")
+        self.assertTrue(cm.exception.state.startswith(fixture + " changed on disk since it was read;"),
+                        cm.exception.state)
         with open(fixture, "rb") as f:
             self.assertEqual(f.read(), b"saved later")
 

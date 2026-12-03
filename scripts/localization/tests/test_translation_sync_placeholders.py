@@ -50,7 +50,7 @@ class ArgumentsTests(unittest.TestCase):
                          {1: "text/object", 2: "whole number", 3: "decimal number"})
 
     def test_the_kind_of_every_conversion(self):  # AC-05
-        for letters, want in (("@sS", "text/object"), ("fFeEgG", "decimal number"), ("dDiuUxXoOcCp", "whole number")):
+        for letters, want in (("@sS", "text/object"), ("fFeEgGaA", "decimal number"), ("dDiuUxXoOcCp", "whole number")):
             for letter in letters:
                 self.assertEqual(placeholders.arguments("%" + letter), {1: want}, letter)
                 for other, kind in (("%@", "text/object"), ("%f", "decimal number"), ("%lld", "whole number")):
@@ -217,6 +217,43 @@ class RespellTests(unittest.TestCase):
 
     def test_same_spelling_is_unchanged(self):
         self.assertEqual(placeholders.respell("%@ address", "%@ Adresse"), "%@ Adresse")
+
+
+class FoundationCodesTests(unittest.TestCase):  # AC-05: every reader takes the codes Foundation takes
+    def test_a_hex_float_is_a_decimal_argument(self):
+        self.assertEqual(placeholders.arguments("Value: %a"), {1: "decimal number"})
+        self.assertEqual(placeholders.arguments("%2$A"), {2: "decimal number"})
+        self.assertEqual(placeholders.mismatch("Value: %a", "Wert:"), "argument 1 missing")
+        self.assertIsNotNone(placeholders.mismatch("%a of %@", "von %@"))
+        self.assertIsNone(placeholders.mismatch("%A x", "%f y"))
+        self.assertEqual(placeholders.respell("%a x", "%f y"), "%a y")
+
+    def test_the_count_of_a_substitution_form_is_no_hex_float(self):
+        self.assertEqual(placeholders.arguments("%arg words"), {})
+        self.assertIsNone(placeholders.mismatch("%arg words", "%arg Wörter", "other", arg_num=2))
+
+    def test_an_english_width_argument_the_translation_lacks_is_refused(self):
+        self.assertIsNotNone(placeholders.mismatch("%*lld left", "%lld übrig"))
+        self.assertIsNotNone(placeholders.mismatch("%1$@ %2$*lld", "%1$@ %2$lld"))
+        self.assertIsNone(placeholders.mismatch("%lld left", "%d übrig"))
+        self.assertEqual(placeholders.respell("%lld left", "%d übrig"), "%lld übrig")
+        self.assertIsNone(placeholders.mismatch("50% off", "50% Rabatt"))
+        self.assertIsNone(placeholders.unread("50% off", "50% Rabatt"))
+
+    def test_an_escaped_percent_before_a_code_is_no_code_to_any_reader(self):
+        self.assertEqual(baseline_plural_forms.arg_types("%2$@ %%1$d", "k %@", ["x"]), ["string"])
+        body = {"NSStringFormatSpecTypeKey": "NSStringPluralRuleType", "NSStringFormatValueTypeKey": "d"}
+        whole = baseline_lists.plural_localization("k", {"NSStringLocalizedFormatKey": "%#@n@",
+                                                         "n": dict(body, one="ein 100%%d", other="%d Stück")}, "de")
+        self.assertIn("substitutions", whole)
+        around = baseline_lists.plural_localization("k", {"NSStringLocalizedFormatKey": "It %#@n@",
+                                                          "n": dict(body, other="%%d %d")}, "de")
+        self.assertEqual(around["substitutions"]["n"]["variations"]["plural"]["other"], baseline_lists.unit("%%d %arg"))
+        fmt = "%%2$#@n@ %#@n@"
+        spec = {"NSStringLocalizedFormatKey": fmt, "n": dict(body, one="%d a", other="%d as")}
+        self.assertEqual(baseline_lists.plural_localization("k", spec, "de")["substitutions"]["n"]["argNum"], 1)
+        read = apple_lists.read_locale("", plistlib.dumps({"k": spec}), "de.lproj", {})["k"]
+        self.assertEqual(read["substitutions"]["n"]["argNum"], 1)
 
 
 class SharedParserTests(unittest.TestCase):

@@ -33,6 +33,7 @@ sys.path.insert(0, HERE)
 import catalog_io  # noqa: E402
 import foundation_format  # noqa: E402
 import baseline_lists  # noqa: E402
+import placeholders  # noqa: E402
 import pull_record  # noqa: E402
 import report_output  # noqa: E402
 import zero_loss_check as zl  # noqa: E402
@@ -84,7 +85,7 @@ def arg_types(baseline_key, key, args):
     the code still formats itself, the kind of each sample argument."""
     if key == baseline_key:
         return sample_types(args)
-    positions = [int(p) for p in re.findall(r"%([0-9]+)\$", baseline_key)]
+    positions = [int(m.group(1)) for m, _ in placeholders.positions(baseline_key) if m.group(1)]
     if positions != sorted(positions):
         sys.exit("error: %r reorders its arguments; the interpolated key %r cannot be checked" % (baseline_key, key))
     return interpolated_types(key, args)
@@ -168,7 +169,7 @@ def build_fixture(source, locales):
         phrases, requests, defects = [], [], []
         for b in sorted(english):
             args = zl.counted_samples(specs[b])
-            have = source.strings[b]["localizations"]
+            have = source.strings[b].get("localizations", {})
             broken = {l for l in locales if l in have and zl.defective_translation(have[l], args[0]) is not None}
             defects += [{"baseline_key": b, "locale": l} for l in sorted(broken)]
             for key, interpolated, types in source.phrase_keys(b, args[0]):

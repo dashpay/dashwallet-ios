@@ -29,6 +29,9 @@ import baseline_lists  # noqa: E402
 import service_tx  # noqa: E402
 import translation_sync  # noqa: E402
 
+BACKUP = ("check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 "
+          "(~/dash-translation-backups/) before you run push again")
+
 ADDITIVE = """source push — project: dash-mobile-wallets
 mode: additive (no pull record at HEAD)
 resource                      added  updated  same  kept  removed
@@ -57,7 +60,12 @@ class PushCase(TranslationSyncCase):
         return self.merged(self.commit("translation pull"))
 
     def merged(self, sha):
-        git(self.repo, "update-ref", "refs/remotes/origin/develop", sha)
+        """Make `sha` develop's tip on the checkout's `origin`, a local bare repository; the push fetches it."""
+        origin = os.path.join(self.tmp, "origin.git")
+        if not os.path.isdir(origin):
+            git(self.tmp, "init", "-q", "--bare", origin)
+            git(self.repo, "remote", "add", "origin", origin)
+        git(self.repo, "push", "-q", "-f", "origin", "%s:refs/heads/develop" % sha)
         return sha
 
 
@@ -209,7 +217,8 @@ class AdditivePushTests(PushCase):
         self.assertIn('/* About another text */\n"Another English" = "Another English";\n', sent)
 
     def test_only_a_plain_text_in_use_has_a_comment(self):  # AC-07, AC-17
-        self.serve_lists("en", {"Unused thing": "Unused thing", "%lld words": "%lld words", "Old key": "Old"}, {})
+        self.serve_lists("en", {"Unused thing": "Unused thing", "%lld words": "%lld words", "Old key": "Old"},
+                         {"%d words": ("%#@count@", {"one": "%d word", "other": "%d words"})})
         catalog = self.catalog()
         for key, comment in (("Unused thing", "Not shown any more"), ("%lld words", "A counted phrase"),
                              ("Kept text", "Shown")):
@@ -224,7 +233,8 @@ class AdditivePushTests(PushCase):
         self.assertNotIn("A counted phrase", self.served(DICT).decode("utf-8"))
 
     def test_an_exact_push_removes_the_plain_copy_of_a_counted_phrase(self):  # AC-12's exception
-        self.serve_lists("en", {"%lld words": "%lld words"}, {"%lld words": ("%#@count@", {"one": "%lld word", "other": "%lld words"})})
+        self.serve_lists("en", {"Sample title": "Sample title", "Kept text": "Kept text", "%lld words": "%lld words"},
+                         {"%lld words": ("%#@count@", {"one": "%lld word", "other": "%lld words"})})
         self.record_pull()
         self.assertEqual(self.run_sync("push").returncode, 0)
         self.assertNotIn("%lld words", self.service_strings())
@@ -297,16 +307,12 @@ class ExactPushTests(PushCase):
         start = git(self.repo, "rev-parse", "HEAD")
         self.write(RECORD, "# Last translation pull\n")
         sha = self.commit("translation pull")
-        mode = "mode: additive (pull record %s is not in origin/develop)\n" % sha[:12]
-        for develop in (None, start):  # no origin/develop known here, then one without the pull
-            with self.subTest(develop=develop):
-                if develop:
-                    self.merged(develop)
-                res = self.run_sync("push")
-                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-                self.assertIn(mode, res.stdout)
-                self.assertIn("%d words", self.service_dict())
-                self.assertIn("Unused thing", self.service_strings())
+        self.merged(start)  # an origin/develop without the pull
+        res = self.run_sync("push")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("mode: additive (pull record %s is not in origin/develop)\n" % sha[:12], res.stdout)
+        self.assertIn("%d words", self.service_dict())
+        self.assertIn("Unused thing", self.service_strings())
         # a second pull on a branch whose first pull is merged
         self.merged(sha)
         self.write(RECORD, "# Last translation pull\n\nsecond\n")
@@ -336,6 +342,79 @@ RESULT: DONE
 """ % sha[:12])
         self.assertEqual(self.service_strings(), {"Sample title": "Sample title", "Kept text": "Kept text", "Bad %@": "Bad %@"})
         self.assertEqual(set(self.service_dict()), {"%lld words"})
+
+
+FETCH_FAILED = ("could not fetch develop from origin, which decides whether the push may remove keys; check the "
+                "remote and the network, then run push again; nothing was sent")
+
+
+class FreshDevelopTests(PushCase):  # AC-01, AC-12: an exact push sends only the Catalog of the current develop
+    def differ(self, tip):
+        return ("the Catalog differs from origin/develop at %s; push from a checkout of the current develop; "
+                "nothing was sent" % tip[:12])
+
+    def change_catalog(self, english):
+        catalog = self.catalog()
+        catalog["strings"]["Kept text"]["localizations"]["en"] = unit(english)
+        self.install_catalog(catalog)
+        return self.commit("the English changed to " + english)
+
+    def assert_sent_nothing(self, res, message):
+        self.assert_stopped(res, message)
+        self.assertEqual(self.calls(), [])
+        self.assertIn("%d words", self.service_dict())
+
+    def test_a_branch_whose_catalog_is_not_develops_sends_nothing(self):
+        self.record_pull()
+        git(self.repo, "checkout", "-q", "-b", "work")
+        self.change_catalog("Kept wording")
+        tip = git(self.repo, "rev-parse", "develop")
+        self.assert_sent_nothing(self.run_sync("push"), self.differ(tip))
+
+    def test_a_develop_that_moved_on_only_on_the_remote_is_fetched(self):
+        recorded = self.record_pull()
+        newer = self.merged(self.change_catalog("Kept wording, added later on develop"))
+        git(self.repo, "update-ref", "refs/remotes/origin/develop", recorded)  # this clone has not fetched it
+        git(self.repo, "reset", "-q", "--hard", recorded)
+        self.assert_sent_nothing(self.run_sync("push"), self.differ(newer))
+        self.assertEqual(git(self.repo, "rev-parse", "refs/remotes/origin/develop"), newer)
+
+    def test_a_develop_that_moved_on_with_the_same_catalog_pushes_exactly(self):
+        recorded = self.record_pull()
+        self.write("other.txt", "later work\n")
+        newer = self.merged(self.commit("work after the pull"))
+        git(self.repo, "update-ref", "refs/remotes/origin/develop", recorded)
+        git(self.repo, "checkout", "-q", "-b", "work", recorded)
+        res = self.run_sync("push")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("mode: exact (pull record %s)\n" % recorded[:12], res.stdout)
+        self.assertNotIn("%d words", self.service_dict())
+        self.assertEqual(git(self.repo, "rev-parse", "refs/remotes/origin/develop"), newer)
+
+    def test_a_record_that_only_a_fetch_shows_in_develop_makes_the_push_exact(self):
+        recorded = self.record_pull()
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/develop")
+        res = self.run_sync("push")
+        self.assertIn("mode: exact (pull record %s)\n" % recorded[:12], res.stdout)
+
+    def test_a_failed_fetch_sends_nothing(self):
+        self.record_pull()
+        for case in ("broken url", "no develop", "no remote"):
+            with self.subTest(case=case):
+                if case == "broken url":
+                    git(self.repo, "remote", "set-url", "origin", os.path.join(self.tmp, "missing.git"))
+                elif case == "no develop":
+                    git(self.repo, "remote", "set-url", "origin", os.path.join(self.tmp, "origin.git"))
+                    git(self.repo, "push", "-q", "origin", ":refs/heads/develop")
+                else:
+                    git(self.repo, "remote", "remove", "origin")
+                self.assert_sent_nothing(self.run_sync("push"), FETCH_FAILED)
+
+    def test_an_additive_push_does_not_fetch(self):
+        git(self.repo, "remote", "add", "origin", os.path.join(self.tmp, "missing.git"))
+        res = self.run_sync("push")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(res.stdout, ADDITIVE)
 
 
 class EnglishOnlyTests(PushCase):
@@ -374,7 +453,7 @@ class EnglishOnlyTests(PushCase):
         err, cwd, env = io.StringIO(), os.getcwd(), dict(os.environ)
         try:
             os.chdir(self.repo)
-            os.environ.update(self.env)
+            self.take_env()
             with mock.patch.object(service_tx, "write_upload", write_with_a_translation), \
                     mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
                 code = translation_sync.main(["push"])
@@ -505,6 +584,78 @@ class PushStopsTests(PushCase):
                                                   "was sent\n" % why))
                 self.assertEqual([c for c in self.calls() if c["argv"][0] == "push"], [])
 
+    def test_a_source_with_a_direction_override_or_a_repeated_key_sends_nothing(self):
+        direction = "a direction control (U+202A to U+202E, U+2066 to U+2069)"
+        dup = (b'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
+               b'<key>%d extra</key><dict><key>a</key><string>x</string>%s</dict>%s</dict></plist>')
+        cases = ((STRINGS, '"Extra" = "Received ‮12";\n'.encode("utf-8"),
+                  'en.lproj/Localizable.strings: key "Extra" holds %s' % direction),
+                 (DICT, plistlib.dumps({"%d extra": {"n": "x⁦"}}, fmt=plistlib.FMT_BINARY),
+                  'en.lproj/Localizable.stringsdict: key "%%d extra" holds %s' % direction),
+                 (STRINGS, b'"Extra" = "";\n"Extra" = "e";\n', 'en.lproj/Localizable.strings: duplicate key "Extra"'),
+                 (STRINGS, b'"Extra" = "e";\n"Extra" = "f";\n', 'en.lproj/Localizable.strings: duplicate key "Extra"'),
+                 (DICT, dup.replace(b"%s", b"<key>a</key><string>y</string>", 1).replace(b"%s", b"", 1),
+                  'en.lproj/Localizable.stringsdict: duplicate key "a"'),
+                 (DICT, dup.replace(b"%s", b"", 1).replace(b"%s", b"<key>%d extra</key><string>y</string>", 1),
+                  'en.lproj/Localizable.stringsdict: duplicate key "%d extra"'))
+        for resource, data, why in cases:
+            with self.subTest(why=why):
+                def served(real, *args):
+                    got = real(*args)
+                    got[resource] = data
+                    return got
+                code, err = self.push_patched("download_source", lambda c: len(c) == 1, served)
+                self.assertEqual((code, err), (2, "error: could not read the service's English source (%s); nothing "
+                                                  "was sent\n" % why))
+                self.assertEqual([c for c in self.calls() if c["argv"][0] == "push"], [])
+
+    def test_a_catalog_english_with_a_direction_override_sends_nothing(self):
+        with open(self.path(CATALOG), "rb") as f:
+            good = f.read()
+        for ch in ("‮", "⁦"):
+            with self.subTest("U+%04X" % ord(ch)):
+                earlier = len(self.calls())
+                with open(self.path(CATALOG), "wb") as f:
+                    f.write(good.replace(b'"value" : "Kept text"', b'"value" : "Kept \\u%04x"' % ord(ch)))
+                self.commit("an override")
+                res = self.run_sync("push")
+                self.assertEqual((res.returncode, res.stderr),
+                                 (2, 'error: the English of key "Kept text" holds U+%04X, a direction control (U+202A '
+                                     'to U+202E, U+2066 to U+2069); nothing was sent\n' % ord(ch)))
+                self.assertEqual([c["argv"][0] for c in self.calls()[earlier:] if c["argv"][0] in ("pull", "push")], [])
+
+    def test_a_catalog_key_with_a_direction_override_sends_nothing(self):  # its English is plain
+        good = self.catalog()
+        for ch in ("\u202e", "\u2066"):
+            with self.subTest("U+%04X" % ord(ch)):
+                earlier = len(self.calls())
+                catalog = json.loads(json.dumps(good))
+                catalog["strings"]["Pay " + ch + "to"] = {"localizations": {"en": unit("Pay to")}}
+                self.install_catalog(catalog)
+                self.commit("an override in a key")
+                res = self.run_sync("push")
+                self.assertEqual((res.returncode, res.stderr),
+                                 (2, 'error: key "Pay \\u%04xto" holds U+%04X, a direction control (U+202A to U+202E, '
+                                     'U+2066 to U+2069); nothing was sent\n' % (ord(ch), ord(ch))))
+                self.assertEqual([c["argv"][0] for c in self.calls()[earlier:] if c["argv"][0] in ("pull", "push")], [])
+
+    def test_a_catalog_english_with_a_direction_mark_is_sent(self):  # LRM, RLM and ALM are no override
+        with open(self.path(CATALOG), "rb") as f:
+            data = f.read()
+        with open(self.path(CATALOG), "wb") as f:
+            f.write(data.replace(b'"value" : "Kept text"', b'"value" : "Kept \\u200e\\u200f\\u061c"'))
+        self.commit("direction marks")
+        res = self.run_sync("push")
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_a_source_with_a_direction_mark_is_sent(self):  # LRM, RLM and ALM are no override
+        def served(real, *args):
+            got = real(*args)
+            got[STRINGS] = (baseline_lists.decode(got[STRINGS], "x") + '"Extra" = "‎‏؜e";\n').encode("utf-8")
+            return got
+        code, err = self.push_patched("download_source", lambda c: len(c) == 1, served)
+        self.assertEqual((code, err), (0, ""))
+
     def test_a_source_strings_with_a_nul_character_sends_nothing(self):
         def nul(real, *args):
             got = real(*args)
@@ -554,27 +705,173 @@ class PushStopsTests(PushCase):
         self.assert_stopped(res, "could not read the service's English source; nothing was sent")
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "push"], [])
 
-    def test_partial_push_names_what_reached_the_service(self):  # AC-06b
+    def test_a_failed_second_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         res = self.run_sync("push", FAKE_TX_FAIL_PUSH=DICT)
-        self.assert_stopped(res, "reached the service: app-localizable-strings; did not reach it: "
-                                 "app-localizable-strings-dict; run push again")
+        self.assert_stopped(res, "tx failed, so app-localizable-strings-dict may or may not have reached the service; "
+                                 "reached the service: app-localizable-strings; " + BACKUP)
         self.assertNotIn("secret", res.stderr)
         again = self.run_sync("push")
         self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
         self.assertIn("%lld words", self.service_dict())
 
+    def test_a_failed_first_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
+        res = self.run_sync("push", FAKE_TX_FAIL_PUSH=STRINGS)
+        self.assert_stopped(res, "tx failed, so app-localizable-strings may or may not have reached the service; "
+                                 "reached the service: none; did not reach it: app-localizable-strings-dict; "
+                                 + BACKUP)
+        self.assertNotIn("secret", res.stderr)
+
+    def test_an_old_tx_sends_nothing(self):  # AC-01, AC-12: it would drop the translations of a changed English
+        before = (self.served(STRINGS), self.served(DICT))
+        for version, shown in (("1.6.7", "tx 1.6.7"), ("unknown", "tx of an unknown version")):
+            with self.subTest(version=version):
+                res = self.run_sync("push", FAKE_TX_VERSION=version)
+                self.assert_stopped(res, "%s does not keep translations on a source push; install tx 1.6.8 or later; "
+                                         "nothing was sent" % shown)
+        self.assertEqual([c for c in self.calls() if c["argv"][0] == "push"], [])
+        self.assertEqual((self.served(STRINGS), self.served(DICT)), before)
+
+    def test_every_upload_keeps_translations(self):  # AC-01, AC-12
+        res = self.run_sync("push", FAKE_TX_VERSION="1.6.8")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        pushes = [c["argv"] for c in self.calls() if c["argv"][0] == "push"]
+        self.assertEqual(len(pushes), 2)
+        self.assertTrue(all("--keep-translations" in argv for argv in pushes), pushes)
+        argv = [c["argv"] for c in self.calls()]
+        self.assertLess(argv.index(["--version"]), argv.index(pushes[0]))
+
+    def read_back_writing_nothing_of(self, resource):
+        res = self.run_sync("push", FAKE_TX_DROP_AFTER_PUSH=resource + "/en")
+        self.assert_stopped(res, "the upload reached the service, but its English source could not be read "
+                                 "back; " + BACKUP)
+        self.assertNotIn("RESULT: DONE", res.stdout)
+        res = self.run_sync("push")  # a fresh read-back that matches
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("RESULT: DONE", res.stdout)
+
+    def test_a_strings_read_back_that_writes_nothing_is_not_read_from_the_first_download(self):  # AC-06b
+        self.read_back_writing_nothing_of(STRINGS)
+
+    def test_a_stringsdict_read_back_that_writes_nothing_is_not_read_from_the_first_download(self):  # AC-06b
+        self.read_back_writing_nothing_of(DICT)
+
+    def emptied(self, resource):
+        res = self.run_sync("push", FAKE_TX_EMPTY_PUSH=resource)
+        self.assertEqual((res.returncode, res.stdout), (2, ""))
+        first, *rest = res.stderr.splitlines()
+        self.assertEqual(first, (
+            "error: the upload reached the service, but the service now holds fewer than half of the upload "
+            "set's keys in %s: tx may have sent an empty file (transifex/cli#266), which drops translations; "
+            "check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 "
+            "(~/dash-translation-backups/) before you run push again" % resource))
+        self.assertTrue(rest and all(line.startswith("DIFFER resource=%s " % resource) for line in rest), rest)
+
+    def test_an_emptied_strings_resource_names_the_backup(self):  # AC-06b: transifex/cli#266
+        self.emptied(STRINGS)
+
+    def test_an_emptied_stringsdict_resource_names_the_backup(self):  # AC-06b: transifex/cli#266
+        self.emptied(DICT)
+
+    EMPTIED_BEFORE = ("the service's English source holds fewer than half of the upload set's keys in %s: an earlier "
+                      "upload may have sent an empty file (transifex/cli#266), which drops translations; restore the "
+                      "source and its translations in the service from the backup of TRANSLATION_SYNC.md §2 step 6 "
+                      "taken before that upload (~/dash-translation-backups/) before you run push again; if the "
+                      "service holds the keys of that backup, the source grew to more than twice the service's keys, "
+                      "which this check stops too (TRANSLATION_SYNC.md §5); nothing was sent")
+
+    def rerun_stops_before_the_upload(self, resource):
+        served = (self.served(STRINGS), self.served(DICT))
+        earlier = len(self.calls())
+        self.assert_stopped(self.run_sync("push"), self.EMPTIED_BEFORE % resource)
+        self.assertEqual([c for c in self.calls()[earlier:] if c["argv"][0] == "push"], [])
+        self.assertEqual((self.served(STRINGS), self.served(DICT)), served)
+
+    def test_an_emptied_upload_and_a_failed_second_upload_name_the_backup(self):  # AC-06b: R139
+        res = self.run_sync("push", FAKE_TX_EMPTY_PUSH=STRINGS, FAKE_TX_FAIL_PUSH=DICT)
+        self.assert_stopped(res, "tx failed, so app-localizable-strings-dict may or may not have reached the service; "
+                                 "reached the service: app-localizable-strings; " + BACKUP)
+        self.rerun_stops_before_the_upload(STRINGS)
+
+    def test_an_emptied_upload_and_a_failed_read_back_name_the_backup(self):  # AC-06b: R139
+        res = self.run_sync("push", FAKE_TX_EMPTY_PUSH=DICT, FAKE_TX_FAIL_SOURCE_AFTER_PUSH="1")
+        self.assert_stopped(res, "the upload reached the service, but its English source could not be read back; "
+                            + BACKUP)
+        self.rerun_stops_before_the_upload(DICT)
+
+    def serve_empty(self, resource):
+        name, data = ("Localizable.strings", b"") if resource == STRINGS else ("Localizable.stringsdict", plistlib.dumps({}))
+        with open(os.path.join(self.serve, resource, "en.lproj", name), "wb") as f:
+            f.write(data)
+
+    def test_a_push_on_an_emptied_service_stops_before_the_upload(self):  # AC-06b: R139, both modes
+        for exact in (False, True):
+            for resource in (STRINGS, DICT):
+                with self.subTest(exact=exact, resource=resource):
+                    if exact and self.read(RECORD) is None:
+                        self.record_pull()
+                    self.serve_lists("en", {"Sample title": "Sample title", "Kept text": "Kept text"},
+                                     {"%lld words": ("%#@count@", {"one": "%lld word", "other": "%lld words"})})
+                    self.serve_empty(resource)
+                    self.rerun_stops_before_the_upload(resource)
+
+    def test_a_service_emptied_in_both_resources_with_a_pull_record_stops_before_the_upload(self):  # AC-06b: R144
+        start = git(self.repo, "rev-parse", "HEAD")
+        self.write(RECORD, "# Last translation pull\n")
+        recorded = self.commit("translation pull")
+        for exact in (False, True):
+            with self.subTest(exact=exact):
+                self.merged(recorded if exact else start)  # without the pull in origin/develop the push is additive
+                self.serve_lists("en", {"Sample title": "Sample title", "Kept text": "Kept text"},
+                                 {"%lld words": ("%#@count@", {"one": "%lld word", "other": "%lld words"})})
+                self.serve_empty(STRINGS)
+                self.serve_empty(DICT)
+                self.rerun_stops_before_the_upload(STRINGS + ", " + DICT)
+
+    def test_a_source_that_grew_to_more_than_twice_names_both_causes(self):  # AC-01, AC-12: R144
+        catalog = self.catalog()
+        for i in range(10):
+            catalog["strings"]["New %d" % i] = {"localizations": {"en": unit("New %d" % i)}}
+        self.install_catalog(catalog)
+        self.commit("grow")
+        self.rerun_stops_before_the_upload(STRINGS)
+
+    def test_the_first_push_to_a_service_without_any_source_goes_through(self):  # R139, R144: never pushed
+        self.serve_lists("en", {}, {})
+        res = self.run_sync("push")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("app-localizable-strings       3      0        0     0     0", res.stdout)
+        self.assertIn("app-localizable-strings-dict  1      0        0     0     0", res.stdout)
+        self.assertIn("RESULT: DONE", res.stdout)
+
+    def test_a_second_upload_that_cannot_start_names_the_backup(self):  # AC-06b: R139
+        def fail(real, *args):
+            raise OSError(8, "Exec format error")
+        starting_dict = lambda calls: calls[-1][0][0] == "push" and calls[-1][0][-1].endswith("." + DICT)
+        self.assertEqual(self.push_patched("_launch", starting_dict, fail), (2, (
+            "error: reached the service: app-localizable-strings; did not reach it: app-localizable-strings-dict; "
+            + BACKUP + "\n")))
+
+    def test_a_service_that_lost_a_few_keys_is_only_a_difference(self):  # the threshold: fewer than half
+        res = self.run_sync("push", FAKE_TX_EDIT=STRINGS + "/Kept text", FAKE_TX_EDIT_LOSES="1")
+        self.assert_stopped_with_details(res, "the upload reached the service, but the service differs from the "
+                                              "upload set in 1 keys; " + BACKUP)
+
+    def assert_stopped_with_details(self, res, message):
+        self.assertEqual((res.returncode, res.stdout), (2, ""))
+        self.assertEqual(res.stderr.splitlines()[0], "error: " + message)
+
     def test_refused_on_the_second_resource_names_what_reached_the_service(self):  # AC-06, AC-06b
         res = self.run_sync("push", FAKE_TX_REFUSE="push:" + DICT)
         self.assert_stopped(res, "the service refused access to app-localizable-strings-dict; reached the service: "
                                  "app-localizable-strings; did not reach it: app-localizable-strings-dict; "
-                                 "run push again")
+                                 + BACKUP)
         self.assertNotIn("secret", res.stderr)
 
     def push_timing_out_on(self, resource):
         err, cwd, env = io.StringIO(), os.getcwd(), dict(os.environ)
         try:
             os.chdir(self.repo)
-            os.environ.update(self.env)
+            self.take_env()
             os.environ.update(FAKE_TX_SLEEP="30", FAKE_TX_SLEEP_ONLY="push:" + resource)
             with mock.patch.object(service_tx, "TX_TIMEOUT", 1), \
                     mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
@@ -588,12 +885,12 @@ class PushStopsTests(PushCase):
     def test_a_timed_out_first_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_timing_out_on(STRINGS), (2, (
             "error: tx timed out, so app-localizable-strings may or may not have reached the service; reached "
-            "the service: none; did not reach it: app-localizable-strings-dict; run push again\n")))
+            "the service: none; did not reach it: app-localizable-strings-dict; " + BACKUP + "\n")))
 
     def test_a_timed_out_second_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_timing_out_on(DICT), (2, (
             "error: tx timed out, so app-localizable-strings-dict may or may not have reached the service; "
-            "reached the service: app-localizable-strings; run push again\n")))
+            "reached the service: app-localizable-strings; " + BACKUP + "\n")))
 
     def push_patched(self, target, nth, act):
         """main(["push"]) with the `nth` call of service_tx.`target` replaced by act(real, *args)."""
@@ -605,7 +902,7 @@ class PushStopsTests(PushCase):
             return act(real, *args) if nth(calls) else real(*args)
         try:
             os.chdir(self.repo)
-            os.environ.update(self.env)
+            self.take_env()
             with mock.patch.object(service_tx, target, call), \
                     mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
                 code = translation_sync.main(["push"])
@@ -632,35 +929,35 @@ class PushStopsTests(PushCase):
     def test_an_interrupted_first_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_patched("_tx", self.uploading(STRINGS), self.interrupt), (2, (
             "error: interrupted, so app-localizable-strings may or may not have reached the service; reached "
-            "the service: none; did not reach it: app-localizable-strings-dict; run push again\n")))
+            "the service: none; did not reach it: app-localizable-strings-dict; " + BACKUP + "\n")))
 
     def test_an_interrupted_second_upload_may_or_may_not_have_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_patched("_tx", self.uploading(DICT), self.interrupt), (2, (
             "error: interrupted, so app-localizable-strings-dict may or may not have reached the service; "
-            "reached the service: app-localizable-strings; run push again\n")))
+            "reached the service: app-localizable-strings; " + BACKUP + "\n")))
 
     def test_an_interrupted_read_back_says_the_upload_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.interrupt), (2, (
             "error: the upload reached the service, but the run was interrupted before the service was checked "
-            "against the upload set; run push again\n")))
+            "against the upload set; " + BACKUP + "\n")))
 
     def test_an_interrupted_comparison_says_the_upload_reached_the_service(self):  # AC-06b
         with mock.patch.object(translation_sync, "differences", lambda *a: self.interrupt(None)):
             code, err = self.push_patched("download_source", lambda c: False, None)
         self.assertEqual((code, err), (2, "error: the upload reached the service, but the run was interrupted before "
-                                          "the service was checked against the upload set; run push again\n"))
+                                          "the service was checked against the upload set; " + BACKUP + "\n"))
 
     def test_a_read_back_that_fails_on_disk_says_the_upload_reached_the_service(self):  # AC-06b
         def fail(real, *args):
             raise OSError(5, "I/O error")
         self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, fail), (2, (
-            "error: the upload reached the service, but its English source could not be read back; run push "
-            "again\n")))
+            "error: the upload reached the service, but its English source could not be read back; "
+            + BACKUP + "\n")))
 
     def test_a_malformed_read_back_says_the_upload_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.broken_dict), (2, (
-            "error: the upload reached the service, but its English source could not be read back; run push "
-            "again\n")))
+            "error: the upload reached the service, but its English source could not be read back; "
+            + BACKUP + "\n")))
 
     def test_a_malformed_source_before_the_upload_sends_nothing(self):  # AC-06b
         code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.broken_dict)
@@ -684,7 +981,7 @@ class PushStopsTests(PushCase):
             with self.subTest(root=root):
                 self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(root)),
                                  (2, "error: the upload reached the service, but its English source could not be "
-                                     "read back; run push again\n"))
+                                     "read back; " + BACKUP + "\n"))
 
     NOT_TEXT = (b"<plist><dict><key>a</key><data>AAE=</data></dict></plist>",
                 b"<plist><dict><key>a</key><date>2026-11-27T00:00:00Z</date></dict></plist>",
@@ -701,14 +998,14 @@ class PushStopsTests(PushCase):
     def test_an_unparsable_value_in_the_read_back_says_the_upload_reached_the_service(self):
         self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(self.UNPARSABLE)),
                          (2, "error: the upload reached the service, but its English source could not be read back; "
-                             "run push again\n"))
+                             + BACKUP + "\n"))
 
     def test_a_read_back_with_a_value_that_is_not_text_says_the_upload_reached_the_service(self):
         for root in self.NOT_TEXT:
             with self.subTest(root=root):
                 self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(root)),
                                  (2, "error: the upload reached the service, but its English source could not be "
-                                     "read back; run push again\n"))
+                                     "read back; " + BACKUP + "\n"))
 
     def test_a_source_with_a_value_that_is_not_text_before_the_upload_sends_nothing(self):
         for root in self.NOT_TEXT:
@@ -729,7 +1026,7 @@ class PushStopsTests(PushCase):
                                           "text); nothing was sent\n" % EN_DICT))
         self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(data)),
                          (2, "error: the upload reached the service, but its English source could not be read back; "
-                             "run push again\n"))
+                             + BACKUP + "\n"))
 
     def test_a_source_nested_too_deep_before_the_upload_sends_nothing(self):
         code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.dict_root(self.DEEP))
@@ -740,7 +1037,7 @@ class PushStopsTests(PushCase):
     def test_a_read_back_nested_too_deep_says_the_upload_reached_the_service(self):
         self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(self.DEEP)),
                          (2, "error: the upload reached the service, but its English source could not be read back; "
-                             "run push again\n"))
+                             + BACKUP + "\n"))
 
     def test_a_source_without_a_dictionary_before_the_upload_sends_nothing(self):  # AC-06b
         for root in self.NOT_A_DICTIONARY:
@@ -754,28 +1051,29 @@ class PushStopsTests(PushCase):
     def test_refused_on_the_read_back_says_the_upload_reached_the_service(self):  # AC-06, AC-06b
         res = self.run_sync("push", FAKE_TX_REFUSE="after-push")
         self.assert_stopped(res, "the upload reached the service, but the service refused access when its "
-                                 "English source was read back; run push again")
+                                 "English source was read back; " + BACKUP)
         self.assertNotIn("secret", res.stderr)
 
     def test_an_unreadable_read_back_says_the_upload_reached_the_service(self):  # AC-06b
-        res = self.run_sync("push", FAKE_TX_EXTRA_KEY='Broken" line')
+        res = self.run_sync("push", FAKE_TX_EXTRA_KEY="Broken \u202e line")
         self.assert_stopped(res, "the upload reached the service, but its English source could not be read "
-                                 "back; run push again")
+                                 "back; " + BACKUP)
 
     def test_a_read_back_that_fails_is_not_judged_on_the_source_read_before_the_upload(self):  # AC-06b
         self.assertEqual(self.run_sync("push").returncode, 0)  # from here on before and after are the same
         os.remove(self.log)
         res = self.run_sync("push", FAKE_TX_FAIL_SOURCE_AFTER_PUSH="1")
         self.assert_stopped(res, "the upload reached the service, but its English source could not be read back; "
-                                 "run push again")
+                                 + BACKUP)
 
     def test_service_differs_after_the_upload(self):
-        res = self.run_sync("push", FAKE_TX_EXTRA_KEY="Extra")
+        res = self.run_sync("push", FAKE_TX_EXTRA_KEY='Extra "quoted" \\ key')
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
         self.assertEqual(res.stdout, "")
         self.assertEqual(res.stderr, 'error: the upload reached the service, but the service differs from the upload '
-                                     'set in 1 keys\n'
-                                     'DIFFER resource=app-localizable-strings key="Extra" upload=absent service="Extra"\n')
+                                     'set in 1 keys; ' + BACKUP + '\n'
+                                     'DIFFER resource=app-localizable-strings key="Extra \\"quoted\\" \\\\ key" '
+                                     'upload=absent service="Extra \\"quoted\\" \\\\ key"\n')
 
     def test_a_text_the_service_holds_otherwise_after_the_upload_is_named(self):  # AC-01, AC-06b
         for resource, key, line in (
@@ -787,21 +1085,23 @@ class PushStopsTests(PushCase):
                 self.assertEqual(res.stdout, "")
                 first, differ = res.stderr.splitlines()
                 self.assertEqual(first, "error: the upload reached the service, but the service differs from the "
-                                        "upload set in 1 keys")
+                                        "upload set in 1 keys; " + BACKUP)
                 self.assertTrue(differ.startswith('DIFFER resource=%s key="%s" %s' % (resource, key, line)), differ)
                 upload, service = differ.split(" upload=")[1].split(" service=")
                 self.assertNotEqual(upload, service)
                 self.assertIn("Edited", service)
 
     def test_a_kept_text_is_compared_too(self):  # AC-01, AC-06b, additive mode
-        self.serve_lists("en", {"Old key": "Old"}, {"%d old": ("%#@count@", {"one": "%d old", "other": "%d olds"})})
+        kept = {"Old key": "Old", "Old keyboard": "Older", 'Say "hi" \\ there': "Hi"}  # one key begins another
         for resource, key, env, service in (
                 (STRINGS, "Old key", {}, '"Edited"'),
                 (STRINGS, "Old key", {"FAKE_TX_EDIT_LOSES": "1"}, "absent"),
+                (STRINGS, 'Say "hi" \\ there', {}, '"Edited"'),
+                (STRINGS, 'Say "hi" \\ there', {"FAKE_TX_EDIT_LOSES": "1"}, "absent"),
                 (DICT, "%d old", {}, "Edited"),
                 (DICT, "%d old", {"FAKE_TX_EDIT_LOSES": "1"}, "absent")):
-            with self.subTest(resource=resource, env=env):
-                self.serve_lists("en", {"Old key": "Old"}, {"%d old": ("%#@count@", {"one": "%d old", "other": "%d olds"})})
+            with self.subTest(resource=resource, key=key, env=env):
+                self.serve_lists("en", kept, {"%d old": ("%#@count@", {"one": "%d old", "other": "%d olds"})})
                 res = self.run_sync("push", FAKE_TX_EDIT="%s/%s" % (resource, key), **env)
                 self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
                 first, differ = res.stderr.splitlines()

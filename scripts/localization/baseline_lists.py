@@ -9,14 +9,40 @@ import plistlib
 import re
 import subprocess
 
+import placeholders
+
 LISTS_DIR = "DashWallet"
 FORMAT_KEY = "NSStringLocalizedFormatKey"
 SPEC_TYPE_KEY = "NSStringFormatSpecTypeKey"
 VALUE_TYPE_KEY = "NSStringFormatValueTypeKey"
 PLURAL_RULE = "NSStringPluralRuleType"
 
+CONTROL = re.compile("[\x01-\x08\x0b\x0c\x0e-\x1f]")  # the control characters an XML list refuses besides NUL
+NONCHARACTER = re.compile("[\ufffe\uffff]")  # XML cannot hold them either
+# Embeddings, overrides and isolates reorder what follows them, the digits of an amount included. The marks LRM, RLM
+# and ALM change no order of their own and stay valid.
+DIRECTION_CONTROL = re.compile("[\u202a-\u202e\u2066-\u2069]")
+
 WHOLE_VARIABLE = re.compile(r"%(?:[0-9]+\$)?#@(\w+)@")
 NUMERIC_SPEC = re.compile(r"%(?:[0-9]+\$)?l{0,2}[du]")
+_NUMERIC_TOKEN = re.compile(r"%%|" + NUMERIC_SPEC.pattern)  # `%%` first: `%%d` holds no code
+
+
+def shown(text):
+    """`text` as a message can print it: a NUL as \\0, another control character, a carriage return, U+FFFE, U+FFFF,
+    a direction control or half of a surrogate pair as its \\u escape."""
+    return "".join("\\0" if ch == "\0" else "\\u%04x" % ord(ch) if "\ud800" <= ch <= "\udfff" or ch == "\r" or
+                   CONTROL.match(ch) or NONCHARACTER.match(ch) or DIRECTION_CONTROL.match(ch) else ch for ch in text)
+
+
+def numeric_spec(text):
+    """The first NUMERIC_SPEC code of `text` outside an escaped percent, else None."""
+    return next((m for m in _NUMERIC_TOKEN.finditer(text) if m.group(0) != "%%"), None)
+
+
+def numbered_variable(fmt, name):
+    """The number `fmt` gives the plural variable `name` (`%2$#@name@`), else None."""
+    return next((int(m.group(1)) for m, _ in placeholders.positions(fmt) if m.group(2) == name and m.group(1)), None)
 
 
 class GenerateError(Exception):
@@ -106,7 +132,7 @@ def parse_strings(text, where):
                 out.append(chr(int(text[pos:end], 8)))
                 pos = end
             else:
-                fail("unknown escape \\%s" % esc)
+                fail("unknown escape \\%s" % shown(esc))
 
     entries = []
     while True:
@@ -116,13 +142,13 @@ def parse_strings(text, where):
         key = read_string()
         skip_space()
         if pos >= length or text[pos] != "=":
-            fail('expected "=" after key "%s"' % key)
+            fail('expected "=" after key "%s"' % shown(key))
         pos += 1
         skip_space()
         value = read_string()
         skip_space()
         if pos >= length or text[pos] != ";":
-            fail('expected ";" after key "%s"' % key)
+            fail('expected ";" after key "%s"' % shown(key))
         pos += 1
         entries.append((key, value))
 
@@ -170,7 +196,7 @@ def unit(value):
 
 def plural_localization(key, spec, where):
     def bad(why):
-        raise GenerateError('%s: key "%s": %s' % (where, key, why))
+        raise GenerateError('%s: key "%s": %s' % (where, shown(key), why))
 
     if not isinstance(spec, dict) or not isinstance(spec.get(FORMAT_KEY), str):
         bad("unknown .stringsdict shape (no %s)" % FORMAT_KEY)
@@ -181,10 +207,10 @@ def plural_localization(key, spec, where):
             continue
         if not isinstance(body, dict) or body.get(SPEC_TYPE_KEY) != PLURAL_RULE \
                 or not isinstance(body.get(VALUE_TYPE_KEY), str):
-            bad('unknown .stringsdict shape (variable "%s" is not a plural rule)' % name)
+            bad('unknown .stringsdict shape (variable "%s" is not a plural rule)' % shown(name))
         forms = {c: v for c, v in body.items() if c not in (SPEC_TYPE_KEY, VALUE_TYPE_KEY)}
         if not forms or not all(isinstance(v, str) for v in forms.values()):
-            bad('unknown .stringsdict shape (variable "%s" has no string forms)' % name)
+            bad('unknown .stringsdict shape (variable "%s" has no string forms)' % shown(name))
         variables[name] = (body[VALUE_TYPE_KEY], forms)
     if not variables:
         bad("unknown .stringsdict shape (no plural variable)")
@@ -194,18 +220,22 @@ def plural_localization(key, spec, where):
         _, forms = next(iter(variables.values()))
         if list(forms) == ["other"]:
             return unit(forms["other"])
-        if all(NUMERIC_SPEC.search(v) for v in forms.values()):
+        if all(numeric_spec(v) for v in forms.values()):
             return {"variations": {"plural": {c: unit(v) for c, v in forms.items()}}}
 
     substitutions = {}
     for ordinal, (name, (specifier, forms)) in enumerate(variables.items(), start=1):
-        found = re.search(r"%([0-9]+)\$#@" + re.escape(name) + "@", fmt)
+        found = numbered_variable(fmt, name)
         substitutions[name] = {
-            "argNum": int(found.group(1)) if found else ordinal,
+            "argNum": found if found is not None else ordinal,
             "formatSpecifier": specifier,
-            "variations": {"plural": {c: unit(NUMERIC_SPEC.sub("%arg", v, count=1))
-                                      for c, v in forms.items()}}}
+            "variations": {"plural": {c: unit(_count_to_arg(v)) for c, v in forms.items()}}}
     return {"stringUnit": {"state": "translated", "value": fmt}, "substitutions": substitutions}
+
+
+def _count_to_arg(text):
+    m = numeric_spec(text)
+    return text if m is None else text[:m.start()] + placeholders.ARG + text[m.end():]
 
 
 # --- generation ------------------------------------------------------------------------
@@ -219,7 +249,7 @@ def build_catalog(repo, rev):
             where = base + "Localizable.strings"
             for key, value in parse_strings(decode(show(repo, rev, where), where), where):
                 if key in localized:
-                    raise GenerateError('%s: duplicate key "%s"' % (where, key))
+                    raise GenerateError('%s: duplicate key "%s"' % (where, shown(key)))
                 localized[key] = unit(value)
         if "Localizable.stringsdict" in files:
             where = base + "Localizable.stringsdict"

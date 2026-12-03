@@ -17,9 +17,9 @@ import zero_loss_check
 ADDED, REPLACED, SAME, KEPT, REFUSED = "added", "replaced", "same", "kept", "refused"
 OUTCOMES = (ADDED, REPLACED, SAME, KEPT, REFUSED)
 
-ENGLISH_CHANGED, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH = \
-    "english-changed", "placeholder-mismatch", "plural-form-missing", "format-in-english"
-REASONS = (ENGLISH_CHANGED, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH)
+ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH = \
+    "english-changed", "direction-control", "placeholder-mismatch", "plural-form-missing", "format-in-english"
+REASONS = (ENGLISH_CHANGED, DIRECTION_CONTROL, PLACEHOLDER_MISMATCH, PLURAL_FORM_MISSING, FORMAT_IN_ENGLISH)
 
 # Languages whose CLDR plural rules define a `zero` category. A taken value keeps the service's `zero`
 # form in these languages in addition to the needed categories (apple_lists.needed_categories), which
@@ -248,17 +248,23 @@ def _same_wording(catalog_value, value, needed, at_zero):
                for c in _choices(categories))
 
 
-def _wordings(localization):
-    """Every sentence `localization` can show, each code as its argument's number and kind."""
+def _wordings(localization, at_zero="other"):
+    """Every sentence `localization` can show, each code as its argument's number and kind: one form per argument,
+    shared by its variables, and 0 where one of them offers a `zero` form; one without it shows its `at_zero` form."""
+    variables = _variables(localization)
     categories = {}
-    for arg, forms in _variables(localization):
-        categories[arg] = categories.get(arg, set(forms)) & set(forms)
-    return {_shown(localization, c, placeholders.body_kind) for c in _choices(categories)}
+    for arg, forms in variables:
+        categories[arg] = categories.get(arg, set(forms) - {"zero"}) & set(forms)
+    for arg, forms in variables:
+        if "zero" in forms and all("zero" in f or at_zero in f for a, f in variables if a == arg):
+            categories[arg].add("zero")
+    return {_shown(localization, c, placeholders.body_kind, at_zero) for c in _choices(categories)}
 
 
-def _is_english_copy_or_empty(catalog_en, catalog_value, key):
-    """True when every text of the local value, or every sentence it shows, is empty, an English one of any
-    form, or the key, however its codes are spelled: an English copy in any shape is no Local translation."""
+def _is_english_copy_or_empty(catalog_en, catalog_value, key, at_zero="other"):
+    """True when every text of the local value, or every sentence it shows (0 as `_wordings` shows it), is empty, an
+    English one of any form, or the key, however its codes are spelled: an English copy in any shape is no Local
+    translation."""
     if catalog_value is None:
         return True
 
@@ -272,7 +278,7 @@ def _is_english_copy_or_empty(catalog_en, catalog_value, key):
         return False
     english = {wording(t) for t in texts(catalog_en).values()} | _wordings(catalog_en) | \
         ({wording(key)} if key is not None else set())
-    return all(text == "" or text in english for text in _wordings(catalog_value))
+    return all(text == "" or text in english for text in _wordings(catalog_value, at_zero))
 
 
 def _missing_detail(missing):
@@ -297,6 +303,9 @@ def decide(locale, catalog_en, catalog_value, service_en, service_value, needed,
         return Decision(KEPT, None, None, None)
     if not _same_english(catalog_en, service_en):
         return Decision(REFUSED, None, ENGLISH_CHANGED, None)
+    control = apple_lists.direction_control(texts(service_value).values())
+    if control:
+        return Decision(REFUSED, None, DIRECTION_CONTROL, control)
     if _shape(service_value) != _shape(catalog_en):
         return _other_shape(catalog_en, service_value, needed)
     found = _placeholder_mismatch(catalog_en, service_value) or _argument_mismatch(catalog_en, service_value)
@@ -315,7 +324,7 @@ def decide(locale, catalog_en, catalog_value, service_en, service_value, needed,
     if catalog_value is not None and (structure(catalog_value) == structure(value)
                                       or _same_wording(_normal(catalog_value, True), value, needed, at_zero)):
         return Decision(SAME, None, None, None)
-    if _is_english_copy_or_empty(catalog_en, _normal(catalog_value), key):
+    if _is_english_copy_or_empty(catalog_en, _normal(catalog_value), key, at_zero):
         return Decision(ADDED, value, None, None)
     return Decision(REPLACED, value, None, None)
 
@@ -349,7 +358,10 @@ def counts_per_locale(rows):
 
 
 def to_json(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    """`value` as one line of JSON, a direction control (U+202A to U+202E, U+2066 to U+2069) as its \\u escape so that
+    the line keeps its order."""
+    return baseline_lists.DIRECTION_CONTROL.sub(lambda m: "\\u%04x" % ord(m.group()), json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
 
 
 def value_json(localization):
@@ -387,6 +399,7 @@ def merge(catalog, service_en, service_locales, key_map, needed, last=None, at_z
     catalog_locales.discard(SOURCE_LOCALE)
     pulled_locales = set(service_locales) - {SOURCE_LOCALE}
     shared = sorted(catalog_locales & pulled_locales)
+    service_only = sorted(pulled_locales - catalog_locales)
     old_keys = _old_keys(key_map)
 
     seen, pending = last if last is not None else (None, {})
@@ -422,9 +435,21 @@ def merge(catalog, service_en, service_locales, key_map, needed, last=None, at_z
                             current, d.value, d.reason, d.detail))
             if d.outcome in (ADDED, REPLACED):
                 merged["strings"][key].setdefault("localizations", {})[locale] = d.value
-    # A held translation this pull did not look at (its locale not shared, its entry Unused) stays held.
+        # A service-only locale has no row, but a translation of other English is held as a shared one is.
+        for locale in service_only:
+            translations = service_locales[locale]
+            service_key = key if key in translations or key not in old_keys else old_keys[key]
+            translation = translations.get(service_key)
+            if translation is None:
+                continue
+            evaluated.add((locale, key))
+            if (_held_back(english, seen, pending, locale, key, translation) is not None
+                    or not _same_english(english, service_en.get(service_key))):
+                pending_now.append((locale, key, value_json(translation)))
+    # A held translation this pull did not look at (its locale not on the service, no translation there in a
+    # service-only locale, its entry Unused) stays held.
     pending_now += [(l, k, v) for (l, k), v in pending.items() if (l, k) not in evaluated and k in catalog["strings"]]
-    return merged, Summary(rows, english_differences, sorted(pulled_locales - catalog_locales),
+    return merged, Summary(rows, english_differences, service_only,
                            sorted(catalog_locales - pulled_locales), seen_now, sorted(pending_now))
 
 

@@ -174,9 +174,8 @@ final class UpholdPortalModel: BaseIntegrationModel {
         DWUpholdClient.sharedInstance().transactionURL(forTransaction: transaction)
     }
 
-    func successMessageText(for transaction: DWUpholdTransactionObject) -> String {
-        String(format: String(localized: "Your transaction was sent and the amount should appear in your wallet in a few minutes.", comment: ""),
-               String(localized: "Transaction id", comment: ""), transaction.identifier)
+    var successMessageText: String {
+        String(localized: "Your transaction was sent and the amount should appear in your wallet in a few minutes.", comment: "")
     }
     
     private func checkCapabilities() {

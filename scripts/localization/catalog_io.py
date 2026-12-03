@@ -254,7 +254,7 @@ def _move_aside_and_link(path, staged, want, prefix, directory):
     try:
         os.link(staged, probe)
     except OSError as e:
-        if os.path.lexists(probe):
+        if _same_file(probe, staged):
             _remove_quietly(probe)  # a second name of the staged file; the hard-link error goes on
         state = ("the folder of %s cannot hold a hard link (%s), which publishing needs to keep a save made "
                  "meanwhile" % (path, reason(e)))
@@ -288,20 +288,17 @@ def _move_aside_and_link(path, staged, want, prefix, directory):
 
 def _was_moved(path, aside, empty, want, stopped):
     """True when `path` was moved to `aside`, which was made as an empty file with the inode `empty`. When the inode
-    cannot be read, a file that holds bytes was moved there and an empty one was not; when that cannot be read either,
-    raise CatalogIOError that asks to compare the two, after the state of `stopped`; when the file is gone, the one of
+    cannot be read, a file that holds bytes was moved there; when the file is empty or cannot be read, raise
+    CatalogIOError that asks to compare the two, after the state of `stopped`; when the file is gone, the one of
     _gone, unless `path` still holds `want`."""
     try:
         return os.stat(aside).st_ino != empty
-    except OSError:
-        pass
+    except OSError as e:
+        unknown = "is empty and could not be identified (%s)" % reason(e)  # the file it made, or the old one emptied
     try:
         data = read_bytes(aside)
     except OSError as e:
-        state = "%s; %s may hold the only copy of %s and could not be read (%s)" % (
-            getattr(stopped, "state", None) or reason(stopped), aside, path, reason(e))
-        todo = "compare %s with %s, keep what is needed, delete %s" % (aside, path, aside)
-        raise CatalogIOError("%s: %s, then run again" % (state, todo), state, todo, left=aside, stopped=stopped)
+        data, unknown = b"", "could not be read (%s)" % reason(e)
     if data is None:
         try:
             if read_bytes(path) == want:
@@ -309,7 +306,12 @@ def _was_moved(path, aside, empty, want, stopped):
         except OSError:  # unknown: stated as such
             pass
         raise _gone(path, aside, stopped)
-    return bool(data)
+    if data:
+        return True
+    state = "%s; %s may hold the only copy of %s and %s" % (
+        getattr(stopped, "state", None) or reason(stopped), aside, path, unknown)
+    todo = "compare %s with %s, keep what is needed, delete %s" % (aside, path, aside)
+    raise CatalogIOError("%s: %s, then run again" % (state, todo), state, todo, left=aside, stopped=stopped)
 
 
 def _gone(path, aside, stopped):
@@ -321,7 +323,7 @@ def _gone(path, aside, stopped):
         now, todo = "%s holds another program's save", "check %s" % path
     else:
         now, todo = "%s could not be read", "check %s" % path
-    state = "%s, and %s, the file it was moved to while it was published, is gone" % (now % path, aside)
+    state = _after(stopped, "%s, and %s, the file it was moved to while it was published, is gone" % (now % path, aside))
     return CatalogIOError("%s: %s, then run again" % (state, todo), state, todo, stopped=stopped)
 
 
@@ -353,11 +355,11 @@ def _put_back(path, aside, want, stopped):
         if data == want:
             remove_left(aside, "moved aside from", path, stopped)
             return
-        conflict = _keep_as_conflict(path, aside)
-        state = ("%s holds a newer file (a save made while it was published, or the result) and a write into the "
-                 "old file is kept in %s" % (path, conflict))
+        conflict = _keep_as_conflict(path, aside, stopped)
+        state = _after(stopped, "%s holds a newer file (a save made while it was published, or the result) and a "
+                                "write into the old file is kept in %s" % (path, conflict))
         raise CatalogIOError(state + ": merge the two, then run again", state, "merge %s into %s" % (conflict, path),
-                             conflict=conflict)
+                             conflict=conflict, stopped=stopped)
     except OSError as e:
         if is_gone(aside):
             raise _gone(path, aside, stopped)
@@ -366,10 +368,25 @@ def _put_back(path, aside, want, stopped):
                 "it is in %s, changed since it was read" % aside
         except OSError as unreadable:
             held = "it is in %s, which could not be read (%s)" % (aside, reason(unreadable))
-        state = "%s could not be put back (%s); %s" % (path, reason(e), held)
+        state = _after(stopped, "%s could not be put back (%s); %s" % (path, reason(e), held))
         raise CatalogIOError("%s: move that file back to %s" % (state, path), state,
-                             "move %s back to %s" % (aside, path), aside=aside, why=reason(e))
+                             "move %s back to %s" % (aside, path), aside=aside, why=reason(e), stopped=stopped)
     remove_left(aside, "moved aside from", path, stopped)
+
+
+def _after(stopped, state):
+    """`state` after why `stopped` stopped the publish; a change of the file is left to `state` to tell."""
+    if stopped is None or isinstance(stopped, CatalogIOError) and stopped.changed:
+        return state
+    return "%s; %s" % (getattr(stopped, "state", None) or reason(stopped), state)
+
+
+def _same_file(name, other):
+    """True only when `name` is known to be a second name of `other`."""
+    try:
+        return os.path.samestat(os.lstat(name), os.stat(other))
+    except OSError:
+        return False
 
 
 def _remove_quietly(name):
@@ -392,10 +409,10 @@ def is_gone(name):
     return False
 
 
-def _keep_as_conflict(path, aside):
+def _keep_as_conflict(path, aside, stopped=None):
     """Give the moved-aside file `aside` a conflict file's name no file has (the time to the second, then -2, -3, …):
-    a link, which never replaces a file, then the removal of `aside`. When either fails, `aside` keeps the write and
-    the error names it."""
+    a link, which never replaces a file, then the removal of `aside`. When either fails, the error names every name
+    the write has, after why `stopped` stopped the publish."""
     base = "%s.conflict-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
     conflict, n, second = base, 1, None
     try:
@@ -411,22 +428,24 @@ def _keep_as_conflict(path, aside):
         except FileNotFoundError:
             pass
         except OSError:
-            if not is_gone(aside):  # else `conflict` is the write's only name
-                _remove_quietly(conflict)  # a second name of `aside`, which the error names
-                second = conflict if os.path.lexists(conflict) else None
-                raise
+            second = conflict  # never removed: `aside` may be gone by then, leaving it the write's only name
+            raise
     except OSError as e:
-        if is_gone(aside):
-            state = "a write into %s made while it was published was in %s, which is gone" % (path, aside)
-            raise CatalogIOError("%s: check %s, then run again" % (state, path), state, "check %s" % path, stopped=e)
-        state = ("a write into %s made while it was published is in %s and could not be renamed (%s)"
-                 % (path, aside, reason(e)))
+        gone = is_gone(aside)
+        if gone and second:  # another program removed `aside`: `second` holds the write, as after the removal
+            return second
+        if gone:
+            state = _after(stopped, "a write into %s made while it was published was in %s, which is gone" % (path, aside))
+            raise CatalogIOError("%s: check %s, then run again" % (state, path), state, "check %s" % path,
+                                 stopped=stopped or e)
+        state = _after(stopped, "a write into %s made while it was published is in %s and could not be renamed (%s)"
+                       % (path, aside, reason(e)))
         todo = "merge %s into %s, delete %s" % (aside, path, aside)
         if second:
             state += "; %s is a second name of %s" % (second, aside)
             todo += ", delete %s" % second
         raise CatalogIOError("%s: %s, then run again" % (state, todo), state, todo, left=aside, why=reason(e),
-                             conflict=second)
+                             conflict=second, stopped=stopped)
     return conflict
 
 

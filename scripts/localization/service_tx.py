@@ -16,6 +16,9 @@ PROJECT = "dash-mobile-wallets"
 STRINGS_RESOURCE = "app-localizable-strings"
 DICT_RESOURCE = "app-localizable-strings-dict"
 RESOURCES = (STRINGS_RESOURCE, DICT_RESOURCE)
+# The export mode that brings an untranslated text or plural form empty: a .stringsdict export in
+# `onlytranslated` mode brings the English text in its place.
+PULL_MODES = {STRINGS_RESOURCE: "onlytranslated", DICT_RESOURCE: "translator"}
 FILES = {STRINGS_RESOURCE: ("Localizable.strings", "STRINGS"),
          DICT_RESOURCE: ("Localizable.stringsdict", "STRINGSDICT")}
 SOURCE_LANG = "en"
@@ -26,6 +29,11 @@ _REFUSED = ("401", "403", "404", "unauthorized", "forbidden", "permission", "not
             "api token")
 _NO_TOKEN = "api token not found"  # tx has no credential for HOST and asks for one
 _NO_RESOURCE = re.compile(r"resource \S+ does not exist")  # a 404 of a resource: tx pull exits 0 with it
+
+# The first tx that knows --keep-translations and the keep_translations key of its configuration: an older
+# one ignores the key, and the service then drops every translation of a key whose English changes.
+MIN_TX_VERSION = (1, 6, 8)
+_TX_VERSION = re.compile(r"version=(\d+)\.(\d+)\.(\d+)")
 
 # Seconds one tx call may take; a call that takes longer is stopped. A download stopped so counts as
 # failed; an upload stopped so may or may not have reached the service.
@@ -64,13 +72,22 @@ class TimedOut(ServiceError):
 
 class PushPartial(ServiceError):
     """`refused`: the resource whose upload the service refused access to, else None. `uncertain`: the
-    resource whose upload timed out or was interrupted (`interrupted`), which may or may not have reached
-    the service (in neither list)."""
+    resource whose upload failed without a refusal, timed out or was interrupted (`cause`: "tx failed",
+    "tx timed out" or "interrupted"), which may or may not have reached the service (in neither list).
+    `missing`: the resources never handed to tx, and a refused one."""
 
-    def __init__(self, reached, missing, refused=None, uncertain=None, interrupted=False):
+    def __init__(self, reached, missing, refused=None, uncertain=None, cause=None):
         ServiceError.__init__(self, "reached: %s; did not reach: %s" % (", ".join(reached), ", ".join(missing)))
         self.reached, self.missing, self.refused, self.uncertain = reached, missing, refused, uncertain
-        self.interrupted = interrupted
+        self.cause = cause
+
+
+class OldTx(ServiceError):
+    """tx is older than MIN_TX_VERSION, or its version cannot be read (`version` None)."""
+
+    def __init__(self, version):
+        ServiceError.__init__(self, "tx %s is older than %s" % (version, ".".join(map(str, MIN_TX_VERSION))))
+        self.version = version
 
 
 class NonEnglishUpload(ServiceError):
@@ -93,16 +110,20 @@ def _config():
 
 class Workspace:
     """A fresh folder outside the repository: download/ and upload/, each with its .tx/config.
-    Deleted on exit, also on an error."""
+    Deleted on exit, also on an error, and when writing a config fails."""
 
     def __enter__(self):
         self.root = tempfile.mkdtemp(prefix="translation-sync-")
         self.download_dir = os.path.join(self.root, "download")
         self.upload_dir = os.path.join(self.root, "upload")
-        for folder in (self.download_dir, self.upload_dir):
-            os.makedirs(os.path.join(folder, ".tx"))
-            with open(os.path.join(folder, ".tx", "config"), "w", encoding="utf-8") as f:
-                f.write(_config())
+        try:
+            for folder in (self.download_dir, self.upload_dir):
+                os.makedirs(os.path.join(folder, ".tx"))
+                with open(os.path.join(folder, ".tx", "config"), "w", encoding="utf-8") as f:
+                    f.write(_config())
+        except BaseException:
+            shutil.rmtree(self.root, ignore_errors=True)
+            raise
         return self
 
     def __exit__(self, *exc):
@@ -110,15 +131,24 @@ class Workspace:
         return False
 
 
-def _tx(cwd, *args):
-    if shutil.which("tx") is None:
+def _launch(args, cwd=None):
+    """Every tx call: the absolute path of the tx found on PATH, so a relative PATH entry still names it
+    from cwd."""
+    found = shutil.which("tx")
+    if found is None:
         raise ToolMissing("tx")
     try:
         # stdin closed: tx without a credential asks for one and must not wait for, or save, an answer.
-        res = subprocess.run(["tx"] + list(args), cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                             text=True, encoding="utf-8", errors="replace", timeout=TX_TIMEOUT)
+        return subprocess.run([os.path.abspath(found)] + list(args), cwd=cwd, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TX_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise TimedOut()
+
+
+def _tx(cwd, command, *args):
+    # --silent: tx writing to a pipe cuts every line about a resource to 78 characters and "..", the
+    # missing-resource line among them; with --silent it leaves out its progress lines and prints the rest whole.
+    res = _launch([command, "--silent"] + list(args), cwd)
     output = (res.stdout + res.stderr).lower()
     if _NO_RESOURCE.search(output):
         raise AccessRefused()
@@ -148,9 +178,10 @@ def _read(path):
 
 
 def download_translations(ws):
-    """{resource: {lang: bytes}} of every locale of both resources, only translated texts. A failed
-    tx call, or a locale that one resource lacks, raises Incomplete."""
-    ok = _download(ws.download_dir, "pull", "--all", "--mode", "onlytranslated", "--force", *_resource_ids())
+    """{resource: {lang: bytes}} of every locale of both resources, an untranslated text or form empty or
+    missing. A failed tx call, or a locale that one resource lacks, raises Incomplete."""
+    ok = all([_download(ws.download_dir, "pull", "--all", "--mode", PULL_MODES[r], "--force", i)
+              for r, i in zip(RESOURCES, _resource_ids())])
     got = {r: {} for r in RESOURCES}
     for entry in sorted(os.listdir(ws.download_dir)):
         lang = entry[:-len(".lproj")] if entry.endswith(".lproj") else None
@@ -172,7 +203,12 @@ def download_translations(ws):
 
 
 def download_source(ws):
-    """{resource: bytes} of the service's English source; a missing one raises Incomplete."""
+    """{resource: bytes} of the service's English source; a missing one raises Incomplete. Removes the files
+    an earlier download left first, so it reads only what this call wrote."""
+    for resource in RESOURCES:
+        path = os.path.join(ws.download_dir, SOURCE_LANG + ".lproj", FILES[resource][0])
+        if os.path.exists(path):
+            os.remove(path)
     ok = _download(ws.download_dir, "pull", "--source", "--force", *_resource_ids())
     got, missing = {}, []
     for resource in RESOURCES:
@@ -208,24 +244,40 @@ def _check_english_only(upload_dir):
                 raise NonEnglishUpload(top[:-len(".lproj")] if top.endswith(".lproj") else top)
 
 
+def check_tx_version():
+    """Raise OldTx unless `tx --version` prints a version of at least MIN_TX_VERSION."""
+    try:
+        res = _launch(["--version"])
+    except TimedOut:
+        raise OldTx(None)
+    found = _TX_VERSION.search(res.stdout + res.stderr) if res.returncode == 0 else None
+    if found is None:
+        raise OldTx(None)
+    if tuple(int(n) for n in found.groups()) < MIN_TX_VERSION:
+        raise OldTx(".".join(found.groups()))
+
+
 def upload_source(ws):
-    """Push the English source of each resource. Refuses before any tx call when the upload folder
-    holds anything but the two en.lproj files. One resource reached and another not, whatever stopped
-    the other (a refusal included, named in `refused`): PushPartial. An upload stopped by the time limit or
-    by Ctrl-C, the first included: PushPartial naming it in `uncertain`."""
+    """Push the English source of each resource with --keep-translations. Refuses before any tx push when
+    the upload folder holds anything but the two en.lproj files (NonEnglishUpload) or tx is older than
+    MIN_TX_VERSION (OldTx). One resource reached and the service refused access to the other, or tx could
+    not be started for it: PushPartial naming it in `missing`, and in `refused` for a refusal. An upload that failed without a refusal, was stopped
+    by the time limit or by Ctrl-C, the first included: PushPartial naming it in `uncertain`, since tx
+    reports a failure also after the service took the file."""
     _check_english_only(ws.upload_dir)
+    check_tx_version()
     reached = []
     for resource, resource_id in zip(RESOURCES, _resource_ids()):
-        refused = None
+        others = [r for r in RESOURCES if r not in reached and r != resource]
         try:
-            ok = _tx(ws.upload_dir, "push", "--source", resource_id)
+            ok = _tx(ws.upload_dir, "push", "--source", "--keep-translations", resource_id)
         except (TimedOut, KeyboardInterrupt) as e:
-            raise PushPartial(reached, [r for r in RESOURCES if r not in reached and r != resource],
-                              uncertain=resource, interrupted=isinstance(e, KeyboardInterrupt))
-        except ServiceError as e:
+            raise PushPartial(reached, others, uncertain=resource,
+                              cause="interrupted" if isinstance(e, KeyboardInterrupt) else "tx timed out")
+        except Exception as e:  # a refusal, or tx that cannot be started
             if not reached:
                 raise
-            ok, refused = False, resource if isinstance(e, AccessRefused) else None
+            raise PushPartial(reached, [resource] + others, resource if isinstance(e, AccessRefused) else None)
         if not ok:
-            raise PushPartial(reached, [r for r in RESOURCES if r not in reached], refused)
+            raise PushPartial(reached, others, uncertain=resource, cause="tx failed")
         reached.append(resource)

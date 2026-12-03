@@ -17,7 +17,7 @@ Two repository checks compare the Catalog's wording with the Baseline, the lists
 
 ## Considered options
 
-1. **Move the reference to the Catalog of the last pull** — each pull writes a record file; both checks take their reference wording from the Catalog as committed with that record.
+1. **Move the reference to the Catalog of the last pull** — each pull that takes a translation or changes the fixture or the findings writes a record file; both checks take their reference wording from the Catalog as committed with that record.
 2. **Keep the Baseline and add a list of accepted changes** — each pull appends every (key, locale, new wording) it brought to a committed list that both checks accept.
 
 ## Decision outcome
@@ -37,7 +37,7 @@ The rules:
 
 **Negative**
 - After the first pull, zero loss is proven against that pull, no longer against the String Catalog move's Baseline. The pull itself is guarded by its own before/after comparison (0 Local translations lost).
-- The release check needs the full git history (no shallow clone) to find the record's commit.
+- The release check needs the history back to the commit that last changed the record: a shallow clone works when that commit is inside it, and stops with exit 2 when the cut removed it or the commit sits at the cut.
 
 **Neutral**
 - `ZERO_LOSS_CHECK.md`, `baseline_plural_forms.py` and the release-finding rules are updated in the feature's pull request; ADR-0072 stays as written for runs before the first pull.

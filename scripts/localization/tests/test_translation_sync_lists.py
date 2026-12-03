@@ -186,6 +186,60 @@ class CheckTextsTests(unittest.TestCase):
             apple_lists.check_texts({"strings": {"k": dict(comment, localizations={})}})
 
 
+class DirectionControlTests(unittest.TestCase):  # AC-01: what the push's read-back would refuse
+    def test_a_key_with_an_override_and_plain_english_is_found(self):
+        for ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069":
+            with self.subTest("U+%04X" % ord(ch)):
+                catalog = {"strings": {"Pay " + ch + "to": {"localizations": {"en": baseline_lists.unit("Pay to")}}}}
+                self.assertEqual(apple_lists.english_direction_control(catalog), 'key "Pay \\u%04xto" holds U+%04X, %s'
+                                 % (ord(ch), ord(ch), apple_lists.DIRECTION_NAME))
+
+    def test_an_english_with_an_override_is_found(self):
+        catalog = {"strings": {"Pay to": {"localizations": {"en": baseline_lists.unit("Pay \u202eto")}}}}
+        self.assertEqual(apple_lists.english_direction_control(catalog),
+                         'the English of key "Pay to" holds U+202E, %s' % apple_lists.DIRECTION_NAME)
+
+    def test_an_unused_key_with_an_override_is_not_sent_and_not_found(self):
+        catalog = {"strings": {"Pay \u202eto": {"extractionState": "stale",
+                                                "localizations": {"en": baseline_lists.unit("Pay to")}}}}
+        self.assertIsNone(apple_lists.english_direction_control(catalog))
+
+    def test_a_message_shows_a_direction_control_escaped_and_a_mark_as_is(self):
+        for ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069":
+            with self.subTest("U+%04X" % ord(ch)):
+                self.assertEqual(apple_lists.shown("a" + ch + "b"), "a\\u%04xb" % ord(ch))
+        self.assertEqual(apple_lists.shown("a\u200e\u200f\u061cb"), "a\u200e\u200f\u061cb")
+
+    def test_every_message_on_a_key_shows_it_escaped(self):
+        self.assertEqual(apple_lists.char_problem("a\u202e\0"), 'key "a\\u202e\\0" holds a NUL character')
+        self.assertEqual(apple_lists.strings_problem([("a\u2066", "x"), ("a\u2066", "y")]), 'duplicate key "a\\u2066"')
+        self.assertEqual(apple_lists.direction_problem({"a\u2066": "x"}),
+                         'key "a\\u2066" holds %s' % apple_lists.DIRECTION_NAME)
+
+    def test_a_service_list_that_cannot_be_read_names_its_key_escaped(self):
+        with self.assertRaises(baseline_lists.GenerateError) as cm:
+            baseline_lists.parse_strings('"a\u202eb" x', "w")
+        self.assertEqual(str(cm.exception), 'w:1: expected "=" after key "a\\u202eb"')
+        with self.assertRaises(baseline_lists.GenerateError) as cm:
+            baseline_lists.plural_localization("a\u2066b", None, "w")
+        self.assertIn('w: key "a\\u2066b": ', str(cm.exception))
+
+
+    def test_an_escape_or_a_variable_name_in_a_message_is_shown_escaped(self):
+        with self.assertRaises(baseline_lists.GenerateError) as cm:
+            baseline_lists.parse_strings('"a\\\u202eb" = "x";', "w")
+        self.assertEqual(str(cm.exception), "w:1: unknown escape \\\\u202e")
+        spec = {baseline_lists.FORMAT_KEY: "%#@n\u202e@",
+                "n\u202e": {baseline_lists.SPEC_TYPE_KEY: "x"}}
+        with self.assertRaises(baseline_lists.GenerateError) as cm:
+            baseline_lists.plural_localization("k", spec, "w")
+        self.assertIn('variable "n\\u202e" is not a plural rule', str(cm.exception))
+        self.assertNotIn("\u202e", str(cm.exception))
+        spec["n\u202e"] = {baseline_lists.SPEC_TYPE_KEY: baseline_lists.PLURAL_RULE, baseline_lists.VALUE_TYPE_KEY: "d"}
+        with self.assertRaises(baseline_lists.GenerateError) as cm:
+            baseline_lists.plural_localization("k", spec, "w")
+        self.assertIn('variable "n\\u202e" has no string forms', str(cm.exception))
+
 class ReadLocaleTests(unittest.TestCase):
     def setUp(self):
         self.english = en_of(load_catalog())

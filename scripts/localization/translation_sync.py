@@ -13,6 +13,7 @@ import json
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,22 @@ def check_at_head(root, held, command, outcome):
                    % (", ".join(differ), command, outcome))
 
 
+def shipped_locales(root):
+    """The locales of XCSTRINGS_LANGUAGES_TO_COMPILE in the project file at HEAD, so an edit of another setting
+    in the working tree does not stop the pull."""
+    project = pull_record.at_head(root, baseline_plural_forms.PROJECT)
+    if project is None:
+        raise Stop("%s is missing at HEAD" % baseline_plural_forms.PROJECT)
+    return baseline_plural_forms.project_locales(project)
+
+
+def check_shipped_locales(root, locales):
+    """Stop when the shipped locales at HEAD are no longer `locales`, the list the fixture was built with."""
+    if shipped_locales(root) != locales:
+        raise Stop("the shipped locales in %s changed at HEAD during the run; nothing was written, run pull again"
+                   % baseline_plural_forms.PROJECT)
+
+
 def service_call(what, *args):
     """Run an adapter call, turning its refusals into the contract's messages."""
     try:
@@ -132,13 +149,22 @@ def publish_all(files, expect, catalog_path):
                 catalog_io.publish_file(path, staged.pop(path), expect[path],
                                         {p: expect[p] for p in expect if p not in done})
         except BaseException as e:
-            unremoved = []
-            for path, name in staged.items():  # the rollback runs whatever a removal does, and names what it left
-                try:
-                    catalog_io.remove_left(name, "staged for", path)
-                except catalog_io.CatalogIOError as left:
-                    unremoved.append(left)
-            raise Stop(_rollback(e, done, changing, expect, unremoved, saved))
+            # Ignored, a Ctrl-C cannot end the run on any instruction until the rollback has its message; one
+            # pressed before this call (the entry of this handler) still can, which Python cannot prevent.
+            previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            try:
+                with catalog_io._interrupts_held():  # SIGTERM and SIGHUP are delivered after the rollback
+                    unremoved = []
+                    for path, name in staged.items():  # the rollback runs whatever a removal does, and names what it left
+                        try:
+                            catalog_io.remove_left(name, "staged for", path)
+                        except catalog_io.CatalogIOError as left:
+                            unremoved.append(left)
+                    message = _rollback(e, done, changing, expect, unremoved, saved)
+            finally:
+                if previous is not None:  # None: a handler not set from Python, which signal() cannot restore
+                    signal.signal(signal.SIGINT, previous)
+            raise Stop(message)
         shutil.rmtree(saved, ignore_errors=True)
 
 
@@ -323,11 +349,7 @@ def pull():
     catalog = json.loads(expect[catalog_path].decode("utf-8"))
     apple_lists.check_texts(catalog)
     key_map = {"keys": baseline_plural_forms.zl.parse_key_map(expect[key_map_path])[1]}
-    # From HEAD, so an edit of another setting in the project file does not stop the pull.
-    project = pull_record.at_head(root, baseline_plural_forms.PROJECT)
-    if project is None:
-        raise Stop("%s is missing at HEAD" % baseline_plural_forms.PROJECT)
-    locales = baseline_plural_forms.project_locales(project)
+    locales = shipped_locales(root)
 
     # The last pull's guard state (AC-15): the record on disk is the newest pull this branch holds.
     last = pull_record.parse_last(expect[record_path].decode("utf-8")) if expect[record_path] else None
@@ -348,7 +370,7 @@ def pull():
     lost = pull_merge.lost_local_translations(catalog, merged, summary.rows)
     if lost:
         raise Stop("the merge would lose Local translations (%s); nothing was written"
-                   % ", ".join("%s/%s" % (l, k) for k, l in lost[:5]))
+                   % ", ".join("%s/%s" % (l, apple_lists.shown(k)) for k, l in lost[:5]))
 
     taken = [r for r in summary.rows if r.outcome in (pull_merge.ADDED, pull_merge.REPLACED)]
     fixture_text = baseline_plural_forms.fixture_text_from_catalog(merged, key_map["keys"], locales)
@@ -357,13 +379,15 @@ def pull():
             pull_record.findings(expect[record_path].decode("utf-8")) == pull_record.findings(record_text):
         # Nothing taken and nothing new found: the Catalog, the record and the fixture stay
         # byte-identical, so the wording checks' reference does not move. The push may follow this report, so
-        # every input must still be as read.
+        # every input must still be as read, the shipped locales at HEAD among them.
+        check_shipped_locales(root, locales)
         publish_all({}, expect, catalog_path)
         report_output.write(sys.stdout, pull_report(summary, pull_record.RECORD))
         return 0
     files = {catalog_path: catalog_text(merged),
              record_path: record_text.encode("utf-8"),
              fixture_path: fixture_text.encode("utf-8")}
+    check_shipped_locales(root, locales)  # the fixture was built with them
     publish_all(files, expect, catalog_path)
     report_output.write(sys.stdout, pull_report(summary, pull_record.RECORD))
     return 0
@@ -379,14 +403,15 @@ def service_lists(source):
         pairs = list(baseline_lists.parse_strings(baseline_lists.decode(strings_raw, strings_list), strings_list))
     except Exception as e:
         raise Stop("could not read the service's English source (%s); nothing was sent" % e)
-    problem = apple_lists.strings_problem(pairs)
+    problem = apple_lists.strings_problem(pairs) or apple_lists.direction_problem(dict(pairs))
     if problem:
         raise Stop("could not read the service's English source (%s: %s); nothing was sent" % (strings_list, problem))
     try:
         counted = plistlib.loads(dict_raw) if dict_raw.strip() else {}
     except Exception as e:  # plistlib raises more than its documented errors on a malformed value
         raise Stop("could not read the service's English source (%s: %s); nothing was sent" % (dict_list, e))
-    problem = apple_lists.stringsdict_problem(counted)
+    problem = apple_lists.stringsdict_problem(counted) or \
+        (apple_lists.stringsdict_duplicate(dict_raw) if dict_raw.strip() else None) or apple_lists.direction_problem(counted)
     if problem:
         raise Stop("could not read the service's English source (%s: %s); nothing was sent" % (dict_list, problem))
     plain = dict(pairs)
@@ -445,6 +470,19 @@ def differences(sent, after):
     return lines
 
 
+def emptied(sent, service):
+    """The resources whose English source on the service holds fewer than half of the keys of the upload set.
+    An upload leaves the service holding the upload set, and a difference of single keys (a text edited on the
+    service, a text parsed otherwise) touches a few; tx 1.6.17 retrying an upload sends an empty file
+    (transifex/cli#266), which leaves none."""
+    return [r for r in service_tx.RESOURCES if len(service[r]) * 2 < len(sent[r])]
+
+
+# Every stop once an upload may have reached the service ends with this.
+CHECK_BACKUP = ("check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 "
+                "(~/dash-translation-backups/) before you run push again")
+
+
 def push_report(mode, counts, after, sent):
     widths = (30, 7, 9, 6, 6)
     lines = ["source push — project: %s" % service_tx.PROJECT, "mode: %s" % mode,
@@ -463,11 +501,24 @@ def push():
     catalog_bytes = read_published(catalog_path)
     check_at_head(root, {catalog_path: catalog_bytes}, "push", "nothing was sent")  # an exact push removes what it lacks
     catalog = json.loads(catalog_bytes.decode("utf-8"))
+    control = apple_lists.english_direction_control(catalog)
+    if control:
+        raise Stop("%s; nothing was sent" % control)
     try:
         recorded = pull_record.record_commit(root)
     except pull_record.ShallowClone as e:
         raise Stop(str(e))
-    exact = recorded is not None and pull_record.in_develop(root, recorded)
+    exact = False
+    if recorded is not None:  # an exact push removes what it lacks: only from the Catalog of the current develop
+        if not pull_record.fetch_develop(root):
+            raise Stop("could not fetch develop from origin, which decides whether the push may remove keys; check "
+                       "the remote and the network, then run push again; nothing was sent")
+        exact = pull_record.in_develop(root, recorded)
+        if exact:
+            tip, develop_catalog = pull_record.at_develop(root, CATALOG)
+            if develop_catalog != catalog_bytes:
+                raise Stop("the Catalog differs from origin/develop at %s; push from a checkout of the current "
+                           "develop; nothing was sent" % tip[:12])
     mode = "additive (no pull record at HEAD)" if recorded is None else \
         ("exact (pull record %s)" if exact else "additive (pull record %s is not in origin/develop)") % recorded[:12]
 
@@ -477,37 +528,52 @@ def push():
         except service_tx.Incomplete:
             raise Stop("could not read the service's English source; nothing was sent")
         strings_text, dict_bytes, sent, kept = upload_set(catalog, before, not exact)
+        lost = emptied(sent, before)
+        # A service without any key was never pushed to, unless a pull record is at HEAD: a pull read its source.
+        if lost and (recorded is not None or any(before[r] for r in service_tx.RESOURCES)):
+            raise Stop("the service's English source holds fewer than half of the upload set's keys in %s: an earlier "
+                       "upload may have sent an empty file (transifex/cli#266), which drops translations; restore the "
+                       "source and its translations in the service from the backup of TRANSLATION_SYNC.md §2 step 6 "
+                       "taken before that upload (~/dash-translation-backups/) before you run push again; if the "
+                       "service holds the keys of that backup, the source grew to more than twice the service's "
+                       "keys, which this check stops too (TRANSLATION_SYNC.md §5); nothing was sent" % ", ".join(lost))
         service_tx.write_upload(ws, strings_text, dict_bytes)
         try:
             service_call(service_tx.upload_source, ws)
         except service_tx.NonEnglishUpload as e:
             raise Stop("the upload set carries locale %s; nothing was sent" % e.locale)
+        except service_tx.OldTx as e:
+            raise Stop("tx %s does not keep translations on a source push; install tx %s or later; nothing was sent"
+                       % (e.version or "of an unknown version", ".".join(map(str, service_tx.MIN_TX_VERSION))))
         except service_tx.PushPartial as e:
             parts = ["the service refused access to %s" % e.refused] if e.refused else []
             if e.uncertain:
-                parts.append("%s, so %s may or may not have reached the service"
-                             % ("interrupted" if e.interrupted else "tx timed out", e.uncertain))
+                parts.append("%s, so %s may or may not have reached the service" % (e.cause, e.uncertain))
             parts.append("reached the service: %s" % (", ".join(e.reached) or "none"))
             if e.missing:
                 parts.append("did not reach it: %s" % ", ".join(e.missing))
-            raise Stop("; ".join(parts + ["run push again"]))
+            raise Stop("; ".join(parts + [CHECK_BACKUP]))
         # Past the upload, every stop says that it reached the service, never "nothing changed" or "nothing was sent".
         try:
             after = service_lists(service_tx.download_source(ws))
             differ = differences(sent, after)
         except service_tx.AccessRefused:
             raise Stop("the upload reached the service, but the service refused access when its English source "
-                       "was read back; run push again")
+                       "was read back; " + CHECK_BACKUP)
         except (service_tx.ServiceError, Stop, OSError):
-            raise Stop("the upload reached the service, but its English source could not be read back; "
-                       "run push again")
+            raise Stop("the upload reached the service, but its English source could not be read back; " + CHECK_BACKUP)
         except KeyboardInterrupt:
             raise Stop("the upload reached the service, but the run was interrupted before the service was "
-                       "checked against the upload set; run push again")
+                       "checked against the upload set; " + CHECK_BACKUP)
 
+    lost = emptied(sent, after)
+    if lost:
+        raise Stop("the upload reached the service, but the service now holds fewer than half of the upload set's "
+                   "keys in %s: tx may have sent an empty file (transifex/cli#266), which drops translations; %s"
+                   % (", ".join(lost), CHECK_BACKUP), differ)
     if differ:
-        raise Stop("the upload reached the service, but the service differs from the upload set in %d keys"
-                   % len(differ), differ)
+        raise Stop("the upload reached the service, but the service differs from the upload set in %d keys; %s"
+                   % (len(differ), CHECK_BACKUP), differ)
     report_output.write(sys.stdout, push_report(mode, push_counts(sent, kept, before), after, sent))
     return 0
 

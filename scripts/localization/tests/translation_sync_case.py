@@ -50,8 +50,13 @@ def catalog_fixture():
     }}
 
 
+def strings_escape(text):
+    """`text` as a quoted string of a .strings list holds it, escaped as the upload set escapes it."""
+    return text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+
+
 def strings_bytes(entries):
-    return "".join('"%s" = "%s";\n' % (k, v) for k, v in entries.items()).encode("utf-16")
+    return "".join('"%s" = "%s";\n' % (strings_escape(k), strings_escape(v)) for k, v in entries.items()).encode("utf-16")
 
 
 def stringsdict_bytes(entries):
@@ -110,13 +115,16 @@ class TranslationSyncCase(unittest.TestCase):
         for lang, (plain, counted) in SERVICE.items():
             self.serve_lists(lang, plain, counted)
         self.log = os.path.join(self.tmp, "tx-calls.jsonl")
-        self.env = dict(os.environ)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_TX_")}
         self.env["PATH"] = FAKE_TX_DIR + os.pathsep + self.env["PATH"]
         self.env["FAKE_TX_LOG"] = self.log
         self.env["FAKE_TX_SERVE"] = self.serve
-        for k in ("FAKE_TX_REFUSE", "FAKE_TX_DROP", "FAKE_TX_FAIL_PUSH", "FAKE_TX_TOUCH",
-                  "FAKE_TX_FAIL_PULL_AFTER", "FAKE_TX_FAIL_SOURCE_AFTER_PUSH", "FAKE_TX_SLEEP_AFTER"):
-            self.env.pop(k, None)
+
+    def take_env(self):
+        """os.environ becomes self.env, so an in-process run sees no FAKE_TX_* the test did not set; the caller
+        restores it."""
+        os.environ.clear()
+        os.environ.update(self.env)
 
     def path(self, rel):
         return os.path.join(self.repo, rel)

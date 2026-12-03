@@ -10,7 +10,8 @@ API under test (scripts/localization/pull_merge.py):
       -> Decision(outcome, value, reason, detail)
       Every argument is a localization in Catalog form or None; `needed` is the set of plural
       categories the locale needs. Checks in order: no translation -> kept; the service's English
-      (text or shape) differs -> refused english-changed; placeholders -> refused placeholder-mismatch;
+      (text or shape) differs -> refused english-changed; a direction embedding, override or isolate
+      (U+202A-U+202E, U+2066-U+2069) in a text -> refused direction-control; placeholders -> refused placeholder-mismatch;
       a needed plural form missing -> refused plural-form-missing; the words around a substitution still
       the English ones -> refused format-in-english. Otherwise the translation is taken,
       respelled as the English spells it, with exactly the needed categories and state "translated":
@@ -35,11 +36,14 @@ API under test (scripts/localization/pull_merge.py):
       = {(locale, key): translation JSON} held back since. A key whose English moved since the last
       pull refuses its Service translation (english-changed) and holds it as pending; a pending one is
       refused while the service still holds that same translation, and taken once it changed.
+      A service-only locale gets no row, but its translation of other English, or of a key whose English
+      moved, is held as pending the same way.
       summary.seen: {key: English JSON} of every text in use; summary.pending: sorted
       [(locale, key, translation JSON)].
   value_json(localization) -> one JSON token of a localization's texts (pull record form).
 """
 import copy
+import json
 import os
 import plistlib
 import sys
@@ -51,6 +55,7 @@ sys.path.insert(0, LOCALIZATION_DIR)
 
 import apple_lists  # noqa: E402
 import pull_merge  # noqa: E402
+import pull_record  # noqa: E402
 
 
 def unit(value, state="translated"):
@@ -127,6 +132,32 @@ class TakeTests(unittest.TestCase):
         self.assertEqual(en, EN_WORDS)
         self.assertNotIn("en", d.value or {})
         self.assertNotEqual(d.value, EN_WORDS)
+
+
+class DirectionControlTests(unittest.TestCase):  # AC-05
+    RECEIVED = unit("Received %@ (%@)")
+
+    def test_an_embedding_override_or_isolate_is_refused(self):
+        for ch in "‪‫‬‭‮⁦⁧⁨⁩":
+            with self.subTest("U+%04X" % ord(ch)):
+                d = decide(self.RECEIVED, None, self.RECEIVED, unit("Erhalten %@ (" + ch + "%@)"))
+                self.assertEqual((d.outcome, d.value, d.reason, d.detail),
+                                 ("refused", None, "direction-control", "U+%04X" % ord(ch)))
+
+    def test_one_in_a_plural_form_is_refused(self):
+        d = decide(EN_WORDS, None, EN_WORDS, plural(one="%d Wort", other="‮%d Wörter"))
+        self.assertEqual((d.outcome, d.reason, d.detail), ("refused", "direction-control", "U+202E"))
+
+    def test_one_in_a_substitution_format_is_refused(self):
+        service = copy.deepcopy(EN_NOTES)
+        service["stringUnit"]["value"] = "⁧%2$#@count@"
+        self.assertEqual(decide(EN_NOTES, None, EN_NOTES, service).reason, "direction-control")
+
+    def test_a_direction_mark_is_taken(self):  # the Catalog holds RLMs
+        for ch in "‎‏؜":
+            with self.subTest("U+%04X" % ord(ch)):
+                d = decide(self.RECEIVED, None, self.RECEIVED, unit(ch + "Erhalten %@ (%@)"))
+                self.assertEqual((d.outcome, d.value), ("added", unit(ch + "Erhalten %@ (%@)")))
 
 
 class EnglishChangedTests(unittest.TestCase):  # AC-08, AC-15
@@ -323,14 +354,25 @@ class UnreadPercentTests(unittest.TestCase):  # AC-05
 
     def test_a_percent_no_code_accounts_for_is_refused(self):
         en = unit("%1$@ for %2$@ (%3$@%% discount)")
-        for tail, code in (("(%3$@% de descuento)", "% d"), ("(%3$@%% %a)", "%a"), ("(%3$@%% %.f)", "%.f"),
-                           ("(%3$@%% %A)", "%A"), ("(%3$@%% %*2$d)", "%*2"), ("(%3$@ %)", "%)"),
+        for tail, code in (("(%3$@% de descuento)", "% d"), ("(%3$@%% %.f)", "%.f"), ("(%3$@%% %*2$d)", "%*2"), ("(%3$@ %)", "%)"),
                            ("(%3$@%% %.*f)", "%.*"), ("(%3$@ %", "%")):
             outcome, reason, detail = self.refused(en, unit("%1$@ %2$@ " + tail))
             self.assertEqual((outcome, reason), ("refused", "placeholder-mismatch"), tail)
             self.assertIn('"%s' % code, detail, tail)
         self.assertEqual(self.refused(unit("%lld left"), unit("%*d übrig"))[2],
                          'a percent that is no format code: "%*d"')
+
+    def test_a_hex_float_is_an_argument(self):
+        for tail in ("(%3$@%% %a)", "(%3$@%% %A)"):
+            self.assertEqual(self.refused(unit("%1$@ for %2$@ (%3$@%% discount)"), unit("%1$@ %2$@ " + tail))[:2],
+                             ("refused", "placeholder-mismatch"), tail)
+        self.assertEqual(self.refused(unit("Value: %a"), unit("Wert:")), ("refused", "placeholder-mismatch", "argument 1 missing"))
+        self.assertEqual(self.refused(unit("%a of %@"), unit("von %@"))[:2], ("refused", "placeholder-mismatch"))
+        self.assertEqual(decide(unit("%a of %@"), None, unit("%a of %@"), unit("%f von %@")).value, unit("%a von %@"))
+
+    def test_a_width_argument_the_translation_lacks_is_refused(self):
+        self.assertEqual(self.refused(unit("%*lld left"), unit("%lld übrig"))[:2], ("refused", "placeholder-mismatch"))
+        self.assertEqual(decide(unit("%lld left"), None, unit("%lld left"), unit("%d übrig")).value, unit("%lld übrig"))
 
     def test_it_is_refused_in_every_plural_form(self):
         one = plural(one="%lld word%%", other="%lld words%%")
@@ -368,6 +410,11 @@ class UnreadPercentTests(unittest.TestCase):  # AC-05
         en = plural(one="%lld a", other="%lld as")
         service = plural(one="%lld a", other="%*lld as")
         self.assertEqual(decide(en, None, service, en).reason, "english-changed")
+
+    def test_a_service_english_without_the_catalog_s_width_argument_is_another_english(self):  # AC-15
+        self.assertEqual(decide(unit("%*lld a"), None, unit("%lld a"), unit("%lld b")).reason, "english-changed")
+        self.assertEqual(decide(unit("%1$@ %2$*lld"), None, unit("%1$@ %2$lld"), unit("%1$@ %2$lld b")).reason,
+                         "english-changed")
 
     def test_a_service_english_with_such_a_code_beside_another_is_another_english(self):  # AC-15
         for service in ("%1$*lld of %2$lld", "%1$lld of %2$*lld"):
@@ -844,6 +891,20 @@ class EnglishCopySpellingTests(unittest.TestCase):  # AC-11: an English copy in 
         self.assertEqual(decide(en, unit("%lu are them"), en, service).outcome, "added")
         self.assertEqual(decide(en, unit("%lu are it"), en, service).outcome, "replaced")
 
+    def test_a_zero_form_one_variable_of_an_argument_offers_is_shown(self):  # AC-11
+        en = subst2("%1$#@a@ %1$#@b@", ("a", 1, {"one": "%arg item", "other": "%arg items"}),
+                    ("b", 1, {"one": "left", "other": "remain"}))
+        ar = {"one": "%arg a", "two": "%arg b", "few": "%arg c", "many": "%arg d", "other": "%arg e"}
+        service = subst2("%1$#@a@ %1$#@b@", ("a", 1, ar), ("b", 1, {c: "x" for c in ar}))
+
+        def outcome(zero):
+            local = subst2("%1$#@a@ %1$#@b@", ("a", 1, {"zero": zero, "one": "%arg item", "other": "%arg items"}),
+                           ("b", 1, {"one": "left", "other": "remain"}))
+            return decide(en, local, en, service, set(ar), "ar", at_zero="other").outcome
+
+        self.assertEqual(outcome("لا شيء"), "replaced")  # b shows its `other` form for 0
+        self.assertEqual(outcome("%lu items"), "added")  # the English sentence, its code spelled another way
+
     def test_a_different_sentence_is_a_local_translation(self):
         for local in ("The pool is growing (%2$lld of %1$lld deposits). Try again.", "The pool grows.",
                       "The pool is growing (%1$@ of %2$lld deposits). Try again."):
@@ -867,8 +928,8 @@ class EnglishCopySpellingTests(unittest.TestCase):  # AC-11: an English copy in 
 class OutcomesTests(unittest.TestCase):
     def test_outcomes_and_reasons_are_named(self):
         self.assertEqual(pull_merge.OUTCOMES, ("added", "replaced", "same", "kept", "refused"))
-        self.assertEqual(pull_merge.REASONS, ("english-changed", "placeholder-mismatch", "plural-form-missing",
-                                              "format-in-english"))
+        self.assertEqual(pull_merge.REASONS, ("english-changed", "direction-control", "placeholder-mismatch",
+                                              "plural-form-missing", "format-in-english"))
 
 
 def entry(stale=False, **localizations):
@@ -982,7 +1043,7 @@ class MergeTests(unittest.TestCase):
     def test_every_text_in_use_counted_once_per_shared_locale(self):  # AC-11
         in_use = [k for k, e in self.merge_catalog()["strings"].items() if e.get("extractionState") != "stale"]
         for locale in ("de", "uk"):
-            self.assertEqual(sorted(k for (l, k) in self.rows if l == locale), sorted(in_use))
+            self.assertEqual(sorted(r.key for r in self.summary.rows if r.locale == locale), sorted(in_use))
 
     def merge_catalog(self):
         return self.inputs[0]
@@ -1102,10 +1163,63 @@ class EnglishMovedSinceTheLastPullTests(unittest.TestCase):  # AC-15
         _, summary, _ = self.merge(seen=self.seen_now(), pending={("fr", "Sample title"): '"Titre"'})
         self.assertIn(("fr", "Sample title", '"Titre"'), summary.pending)
 
+    def unshared(self, catalog_en, service_en, fr, catalog_fr=None, last=None):
+        """(merged Catalog, Summary) of one key whose `fr` translation is on the service; fr is a Catalog
+        locale only with `catalog_fr`."""
+        catalog = {"strings": {"Key": entry(en=unit(catalog_en), de=unit("Alt"),
+                                            **({"fr": unit(catalog_fr)} if catalog_fr is not None else {}))}}
+        return pull_merge.merge(catalog, {"Key": unit(service_en)}, {"de": {}, "fr": {"Key": unit(fr)}},
+                                {"keys": {}}, {"de": DE, "fr": {"one", "many", "other"}}, last=last)
+
+    @staticmethod
+    def last_of(summary):
+        """The `last` the next pull reads from the record this summary renders."""
+        return pull_record.parse_last(pull_record.render(summary, ""))
+
+    def test_a_service_only_locale_is_held_across_the_push_until_re_translated(self):  # AC-14, AC-15
+        _, first = self.unshared("New", "Old", "Vieux")  # the pull before the push: English Old on the service
+        self.assertEqual(({r.locale for r in first.rows}, first.service_only), ({"de"}, ["fr"]))
+        self.assertIn(("fr", "Key", '"Vieux"'), first.pending)
+        _, between = self.unshared("New", "New", "Vieux", last=self.last_of(first))  # the push sent New
+        self.assertIn(("fr", "Key", '"Vieux"'), between.pending)
+        merged, added = self.unshared("New", "New", "Vieux", catalog_fr="", last=self.last_of(between))
+        row = {(r.locale, r.key): r for r in added.rows}[("fr", "Key")]
+        self.assertEqual((row.outcome, row.reason), ("refused", "english-changed"))
+        self.assertEqual(merged["strings"]["Key"]["localizations"]["fr"], unit(""))
+        self.assertIn(("fr", "Key", '"Vieux"'), added.pending)
+        merged, again = self.unshared("New", "New", "Nouveau", catalog_fr="", last=self.last_of(added))
+        self.assertEqual(merged["strings"]["Key"]["localizations"]["fr"], unit("Nouveau"))
+        self.assertEqual(again.pending, [])
+
+    def test_a_service_only_locale_re_translated_before_it_is_shared_is_released(self):  # AC-15
+        _, first = self.unshared("New", "Old", "Vieux", last=({}, {}))
+        _, changed = self.unshared("New", "New", "Nouveau", last=self.last_of(first))
+        self.assertEqual(changed.pending, [])
+        merged, _ = self.unshared("New", "New", "Nouveau", catalog_fr="", last=self.last_of(changed))
+        self.assertEqual(merged["strings"]["Key"]["localizations"]["fr"], unit("Nouveau"))
+
+    def test_a_service_only_locale_is_held_when_the_english_moved_since_the_last_pull(self):  # AC-15
+        _, summary = self.unshared("New", "New", "Vieux", last=({"Key": '"Old"'}, {}))
+        self.assertEqual(summary.pending, [("fr", "Key", '"Vieux"')])
+
+    def test_a_service_only_locale_of_the_same_english_holds_nothing(self):  # AC-14, AC-15
+        for last in (None, ({}, {}), ({"Key": '"New"'}, {})):
+            with self.subTest(last=last):
+                _, summary = self.unshared("New", "New", "Neuf", last=last)
+                self.assertEqual((summary.pending, summary.service_only, {r.locale for r in summary.rows}),
+                                 ([], ["fr"], {"de"}))
+
     def test_value_json(self):
         self.assertEqual(pull_merge.value_json(None), '""')
         self.assertEqual(pull_merge.value_json(unit('Say "hi"')), '"Say \\"hi\\""')
         self.assertEqual(pull_merge.value_json(EN_WORDS), '{"one":"%lld word","other":"%lld words"}')
+
+    def test_a_json_token_shows_a_direction_control_escaped(self):  # a report line keeps its order
+        for ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069":
+            with self.subTest("U+%04X" % ord(ch)):
+                self.assertEqual(pull_merge.to_json("a" + ch + "b"), '"a\\u%04xb"' % ord(ch))
+                self.assertEqual(json.loads(pull_merge.to_json({"a" + ch: "b"})), {"a" + ch: "b"})
+        self.assertEqual(pull_merge.to_json("\u200e\u00e9"), '"\u200e\u00e9"')
 
     def test_value_json_of_substitutions_holds_the_format_and_every_form(self):  # AC-11, AC-15
         self.assertEqual(pull_merge.value_json(EN_NOTES),

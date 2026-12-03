@@ -3,15 +3,16 @@ number and kind, and respelling them as the English spells them (translation pul
 
 CODE is the format-code pattern of the translation sync, apple_lists.py and zero_loss_check.py. Like
 format.swift's argument inference (zero_loss_check._SWIFT_CODE), it takes no space flag: "50% since" is
-prose, not `% s`; a number is ASCII digits only, as Foundation reads it. Foundation formats more than CODE describes (`% d`, `%a`, `%.f`, `%*d`), so a translation of a
+prose, not `% s`; a number is ASCII digits only, as Foundation reads it. Foundation formats more than CODE describes (`% d`, `%.f`, `%*d`), so a translation of a
 text that takes an argument is refused when it holds a percent CODE does not account for (unread).
 """
 import re
 
-CODE = re.compile(r"%(?:([0-9]+)\$)?(?:#@(\w+)@|[-+0#']*(?:[0-9]+|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGxXoOcCsSp]))")
+CODE = re.compile(r"%(?:([0-9]+)\$)?(?:#@(\w+)@|[-+0#']*(?:[0-9]+|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp]))")
 
-# `%%` first, so an escaped percent is never read as the start of a code.
-_TOKEN = re.compile(r"%%|" + CODE.pattern)
+# `%%` first, so an escaped percent is never read as the start of a code; `%arg`, the count of a substitution form,
+# before `%a`.
+_TOKEN = re.compile(r"%%|%arg|" + CODE.pattern)
 
 WHOLE = "whole number"
 DECIMAL = "decimal number"
@@ -24,7 +25,7 @@ _PERCENT = re.compile(r"%%|%arg|" + CODE.pattern + r"|(?P<unread>%\S?[^%]{0,2})"
 
 
 def kind(conversion):
-    return OBJECT if conversion in "@sS" else DECIMAL if conversion in "fFeEgG" else WHOLE
+    return OBJECT if conversion in "@sS" else DECIMAL if conversion in "fFeEgGaA" else WHOLE
 
 
 def positions(text, first=1):
@@ -33,7 +34,7 @@ def positions(text, first=1):
     `first` is the substitution's argument; the Catalog compile numbers a form of plural variations from 1."""
     unnumbered = first - 1
     for m in _TOKEN.finditer(text):
-        if m.group(0) == "%%":
+        if m.group(0) in ("%%", ARG):
             continue
         if m.group(1):
             yield m, int(m.group(1))
@@ -146,8 +147,12 @@ def mismatch(english, translation, plural_category=None, arg_num=None):
     """None when `translation` takes the same arguments as `english`, else the first difference by
     position. A plural form other than `other` may leave out the count: for a counted phrase, `english` is
     its `other` form and the count its first whole-number argument; for a substitution's form, the count is
-    `%arg`, argument `arg_num`."""
+    `%arg`, argument `arg_num`. An English code with `*` reads its width from another argument: a translation
+    without one would leave that argument out."""
     first = arg_num or 1
+    star = next((position for m, position in codes(english, first) if "*" in m.group(0)), None)
+    if star is not None and not takes_second_argument(translation):
+        return "argument %d takes a width argument (*) in English" % star
     want, have = arguments(english, first), {}
     for m, position in codes(translation, first):
         have.setdefault(position, set()).add(kind(m.group(3)))
