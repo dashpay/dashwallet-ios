@@ -87715,7 +87715,7 @@
       }
     },
     "Balance unavailable" : {
-      "comment" : "Balance not restored\nMax requires a known source balance\nSelected source balance not restored",
+      "comment" : "Balance not restored\nDash DEX\nMax requires a known source balance\nSelected source balance not restored",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

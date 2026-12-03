@@ -63,6 +63,9 @@ final class SwapConvertViewModel: ObservableObject {
     private var latestQuote: SwapQuoteResult?
     private var effectiveSellSatoshis: Int64?
     private var isMaxFromBalance = false
+    // The amount is above what the wallet can spend: a change of the wallet's spendable funds
+    // can lift that, so it re-checks the amount.
+    private var isOverBalance = false
     // Monotonically increasing; stale responses are discarded when their snapshot id no longer matches.
     private var quoteRequestID = 0
     // Suppresses input observation while we programmatically sync the displayed value during a currency switch.
@@ -155,6 +158,7 @@ final class SwapConvertViewModel: ObservableObject {
         initializeRates()
         observeInput()
         observeCurrencySwitch()
+        observeSpendableFunds()
         subscribeToNetworkStatus()
         Task { await fetchCryptoRate() }
     }
@@ -282,7 +286,8 @@ final class SwapConvertViewModel: ObservableObject {
     private func checkBalance() {
         let satoshis = activeSellSatoshis
         let available = availableDashDuffs
-        errorMessage = satoshis > Int64(available)
+        isOverBalance = satoshis > Int64(available)
+        errorMessage = isOverBalance
             ? maximumTransactionAmountMessage(available: available)
             : nil
     }
@@ -373,6 +378,19 @@ final class SwapConvertViewModel: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Funds that confirm, or a refreshed send pool, can make an amount that was above the
+    /// spendable balance fit; the amount is judged again instead of keeping a stale message.
+    private func observeSpendableFunds() {
+        SwiftDashSDKWalletState.shared.sendVerdictInputsPublisher
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.isOverBalance else { return }
+                self.scheduleQuoteFetch()
+            }
+            .store(in: &cancellables)
+    }
+
     private func observeCurrencySwitch() {
         $selectedCurrency
             .dropFirst()
@@ -389,7 +407,9 @@ final class SwapConvertViewModel: ObservableObject {
     // MARK: - Private: Quote Fetching
 
     private func scheduleQuoteFetch() {
-        switch validate() {
+        let result = validate()
+        if case .insufficientBalance = result { isOverBalance = true } else { isOverBalance = false }
+        switch result {
         case .empty:
             isLoading = false
             clearQuoteState()
@@ -715,10 +735,14 @@ private extension SwapConvertViewModel {
             zeroReason: {
                 // The same reasons, in the same words, as Max on the Send screen: an empty
                 // balance, funds still confirming, only mixed coins, or a balance under the fee.
+                // Without a balance snapshot none of them is known.
                 let state = SwiftDashSDKWalletState.shared
+                guard let balance = state.balance else {
+                    return String(localized: "Balance unavailable", comment: "Dash DEX")
+                }
                 return InternalTransferViewModel.coreZeroMaxMessage(
-                    totalDuffs: state.balance?.total ?? 0,
-                    confirmedSpendableDuffs: state.balance?.spendable ?? 0,
+                    totalDuffs: balance.total,
+                    confirmedSpendableDuffs: balance.spendable,
                     excludedFromPoolDuffs: state.excludedFromSendPoolDuffs)
             },
             maximum: { shortMaximumMessage(available: available) })
