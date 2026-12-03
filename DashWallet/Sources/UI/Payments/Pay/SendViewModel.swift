@@ -246,7 +246,7 @@ final class SendViewModel: ObservableObject {
             self.amountText = "0"
         },
         completionMessage: { _ in
-            NSLocalizedString("The pending Max transfer completed.", comment: "Send: Core drain recovery success")
+            String(localized: "The pending Max transfer completed.", comment: "Send: Core drain recovery success")
         }))
     private var coreDrainMaxCancellable: AnyCancellable?
 
@@ -299,6 +299,43 @@ final class SendViewModel: ObservableObject {
         frozenCoreDrainSubmission = CoreDrainSubmission(
             confirmation: confirmation, dashDuffs: dashDuffs, fiatText: fiatAmountString)
     }
+    /// What the Platform → Core confirm sheet shows and submits: the amount
+    /// the SDK accepted and the fee it reported for it, taken together at
+    /// Continue. The sheet must not read them live — a rate change under a
+    /// typed fiat amount would put an unchecked amount on it.
+    struct PlatformWithdrawalSubmission {
+        let dashDuffs: Int64
+        let creditsAmount: UInt64
+        let fiatText: String
+        let feeCredits: UInt64
+    }
+
+    private(set) var frozenPlatformWithdrawal: PlatformWithdrawalSubmission?
+
+    /// Freezes the Platform → Core submission. `false` when that route is
+    /// active and the SDK has not accepted exactly the amount on screen now;
+    /// the sheet must not open then.
+    func freezePlatformWithdrawal() -> Bool {
+        guard route == .platformToCore else {
+            frozenPlatformWithdrawal = nil
+            return true
+        }
+        let credits = creditsPreview
+        guard let fee = PlatformWithdrawalAmountPolicy.feeCredits(
+            requestedCredits: credits, state: withdrawalAmountState)
+        else {
+            frozenPlatformWithdrawal = nil
+            // The screen showed an open Continue for an earlier amount:
+            // redraw it, which also sends the current amount to the checker.
+            objectWillChange.send()
+            return false
+        }
+        frozenPlatformWithdrawal = PlatformWithdrawalSubmission(
+            dashDuffs: dashDuffs, creditsAmount: credits, fiatText: fiatAmountString,
+            feeCredits: fee)
+        return true
+    }
+
     /// Exact duff amount selected by Max. The two-decimal fiat value is only
     /// its display representation and must not be converted back for sending.
     private var maxAmountDuffs: UInt64?
@@ -363,19 +400,35 @@ final class SendViewModel: ObservableObject {
     /// falls back to the balance envelope alone.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
-    /// Live result of `preflightWithdrawal()` for the Platform → Core route —
-    /// same semantics as the internal transfer's: `nil` while unknown,
-    /// affordability fails closed.
-    @Published private(set) var withdrawalPreflight: ManagedPlatformAddressWallet.WithdrawalPreflight?
-    /// True when the last withdrawal preflight ATTEMPT failed (threw), as
-    /// opposed to still resolving — the same distinction
-    /// `shieldPreflightFailed` draws below, and for the same reason: a
-    /// permanently failed preflight left the amount screen silent, so a
-    /// disabled Continue had nothing explaining it. An empty Platform
-    /// balance is the ordinary way to get there (`preflightWithdrawal`
-    /// throws `noFundedAddress` when no address holds credits).
-    @Published private(set) var withdrawalPreflightFailed = false
+    /// The SDK's answer about withdrawing the whole Platform balance
+    /// (Platform → Core), asked for the maximum it carries — same semantics
+    /// as the internal transfer's: Max fills from it.
+    @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalMaxProbe = .idle
     private var preflightTask: Task<Void, Never>?
+    /// The balance the probe was asked about; a changed balance asks again.
+    private var withdrawalMaxProbeBalance: UInt64?
+
+    /// The SDK's answer about withdrawing the amount on screen (Platform →
+    /// Core) — same semantics as the internal transfer's: anything but a
+    /// positive answer for exactly this amount keeps Continue closed.
+    @Published private(set) var withdrawalAmountState: PlatformWithdrawalAmountCheckState = .idle
+    private lazy var withdrawalAmountChecker = PlatformWithdrawalAmountChecker(
+        preflight: { amountCredits in
+            let preflight = try await PlatformAddressSyncCoordinator.shared
+                .preflightWithdrawal(amountCredits: amountCredits)
+            return PlatformWithdrawalAmountCheck(amountCredits: amountCredits, preflight: preflight)
+        },
+        onChange: { [weak self] state in
+            guard let self, self.withdrawalAmountState != state else { return }
+            self.withdrawalAmountState = state
+            if PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice(state: state) {
+                self.updateWithdrawalMaxNotice(to: nil)
+            }
+        })
+    /// The line Max put under the amount when it had no Platform → Core
+    /// maximum to fill. Kept so the answers that arrive later can take it
+    /// down or replace it, and only while it is still the line on screen.
+    private var withdrawalMaxNotice: String?
 
     /// Live result of `preflightShield()` for the Platform → Shielded route —
     /// the SDK's account/address-aware capacity (the aggregate Platform
@@ -431,6 +484,35 @@ final class SendViewModel: ObservableObject {
         // A nested `ObservableObject` does not announce through its owner.
         coreDrainMaxCancellable = coreDrainMax.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
+
+        // `objectWillChange` fires before the change; the hop to the run loop
+        // reads the state after it.
+        objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncWithdrawalAmountCheck() }
+            .store(in: &cancellables)
+
+        // A typed fiat amount is another DASH amount after a rate change, and
+        // nothing publishes that: announce it, so the screen and the amount
+        // check both follow.
+        CurrencyExchanger.shared
+            .observeRateChanges { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        // Another wallet can hold the same total: an answer about the
+        // previous one must not stand.
+        NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.withdrawalAmountChecker.reset()
+                self.preflightTask?.cancel()
+                self.preflightTask = nil
+                self.withdrawalMaxProbe = .idle
+                self.refreshWithdrawalPreflight()
+                self.syncWithdrawalAmountCheck()
+            }
+            .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: RunLoop.main)
@@ -764,12 +846,12 @@ final class SendViewModel: ObservableObject {
 
     /// Shown both on the picker row and in place of the amount validation, so
     /// the two say the same thing.
-    static let contactPaymentsUnavailableMessage = NSLocalizedString(
-        "Payments unavailable — ask them to send you a new contact request.",
+    static let contactPaymentsUnavailableMessage = String(
+        localized: "Payments unavailable — ask them to send you a new contact request.",
         comment: "DashPay: contact whose payment channel could not be built")
 
-    static let contactGoneMessage = NSLocalizedString(
-        "This contact is not in your contacts any more.",
+    static let contactGoneMessage = String(
+        localized: "This contact is not in your contacts any more.",
         comment: "Send to contact: the contact was removed, or another wallet was opened, while the amount step was open")
 
     // MARK: Contact review
@@ -929,8 +1011,8 @@ final class SendViewModel: ObservableObject {
     /// happened, so it must not be offered again.
     @Published private(set) var contactSendOutcomeIsUnknown = false
 
-    static let contactSendUnknownOutcomeMessage = NSLocalizedString(
-        "We couldn't confirm whether this payment went through. Don't send it again — wait for the wallet to finish synchronizing and check your history.",
+    static let contactSendUnknownOutcomeMessage = String(
+        localized: "We couldn't confirm whether this payment went through. Don't send it again — wait for the wallet to finish synchronizing and check your history.",
         comment: "Send to contact: the broadcast outcome is unknown")
 
     /// The details screen of a payment `sendToContact` just broadcast (see
@@ -1058,8 +1140,8 @@ final class SendViewModel: ObservableObject {
     }
 
     /// Refreshes route-dependent async state — the Platform → Core route
-    /// needs the withdrawal preflight (fee headroom + full-balance payout),
-    /// Platform → Shielded the shield-capacity preflight.
+    /// needs the most one withdrawal can carry (for Max), Platform →
+    /// Shielded the shield-capacity preflight.
     private func routeDidChange() {
         clearShieldedMaxSelection()
         refreshShieldedSpendCeiling()
@@ -1074,13 +1156,25 @@ final class SendViewModel: ObservableObject {
             return
         }
         guard preflightTask == nil else { return }
-        withdrawalPreflightFailed = false
+        let balance = platformCredits
+        withdrawalMaxProbeBalance = balance
+        let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
+        withdrawalMaxProbe = .asking
         preflightTask = Task { [weak self] in
-            let result = try? await PlatformAddressSyncCoordinator.shared.preflightWithdrawal()
+            let result = try? await PlatformAddressSyncCoordinator.shared
+                .preflightWithdrawal(amountCredits: amount)
             guard let self, !Task.isCancelled else { return }
-            self.withdrawalPreflight = result
-            self.withdrawalPreflightFailed = result == nil
+            self.withdrawalMaxProbe = result.map {
+                .answered(PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0))
+            } ?? .failed
             self.preflightTask = nil
+            if self.withdrawalMaxNotice != nil {
+                self.updateWithdrawalMaxNotice(to: PlatformWithdrawalAmountPolicy.maxNoticeAfterProbe(
+                    probe: self.withdrawalMaxProbe,
+                    amountState: self.withdrawalAmountState,
+                    noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(self.source),
+                    unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
+            }
         }
     }
 
@@ -1395,28 +1489,36 @@ final class SendViewModel: ObservableObject {
             feeReserveCredits: fee)
     }
 
-    /// Net payout of the full-balance Platform → Core withdrawal (duffs);
-    /// `nil` until the preflight resolves positively.
+    /// The most one Platform → Core withdrawal can carry, in duffs: the
+    /// latest maximum the SDK's amount planner reported; `nil` until it
+    /// reported one.
     var platformWithdrawableDuffs: UInt64? {
-        guard let preflight = withdrawalPreflight, preflight.canWithdraw else { return nil }
-        return preflight.netWithdrawable / 1000
+        PlatformWithdrawalAmountPolicy.latestMaximumDuffs(
+            probe: withdrawalMaxProbe, amountState: withdrawalAmountState)
     }
 
-    /// Upper bound (credits) for a PARTIAL Platform → Core withdrawal —
-    /// mirrors the internal transfer's single-input cap.
-    var partialWithdrawCapCredits: UInt64 {
-        guard let preflight = withdrawalPreflight, preflight.canWithdraw else { return 0 }
-        let largest = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.map(\.balance).max() ?? 0
-        return largest > preflight.estimatedFee ? largest - preflight.estimatedFee : 0
-    }
-
-    /// True when the typed amount is exactly the full-balance net payout —
-    /// confirm then runs the AUTO (all-addresses) withdrawal.
-    var isFullPlatformWithdrawal: Bool {
-        route == .platformToCore
-            && platformWithdrawableDuffs != nil
-            && dashDuffsUnsigned == platformWithdrawableDuffs
+    /// Tells the amount checker what is on screen. Runs after every published
+    /// change, so the amount, the unit, the fiat rate, the route and the
+    /// Platform balance all reach it; an unchanged request is left alone.
+    private func syncWithdrawalAmountCheck() {
+        #if DEBUG
+        if isPreviewInstance { return }
+        #endif
+        // Max was asked about another balance: ask again.
+        if route == .platformToCore, preflightTask == nil,
+           let asked = withdrawalMaxProbeBalance, asked != platformCredits {
+            withdrawalMaxProbe = .idle
+            refreshWithdrawalPreflight()
+        }
+        let credits = creditsPreview
+        // Whether the balance covers the amount is the SDK's call: it reads
+        // the balances on chain, and the figure held here can be behind.
+        guard route == .platformToCore, credits > 0 else {
+            withdrawalAmountChecker.update(nil)
+            return
+        }
+        withdrawalAmountChecker.update(
+            .init(amountCredits: credits, balanceCredits: platformCredits))
     }
 
     /// Only Core-funded routes during a restored wallet's first sync block.
@@ -1469,11 +1571,11 @@ final class SendViewModel: ObservableObject {
         // silently while `canContinue` refuses it. Only the too-large case —
         // `dashDuffsIfRepresentable` also rejects negatives, which are not this.
         if (parsedDashAmount * .duffs).whole > Decimal(UInt64.max) {
-            return NSLocalizedString("The amount is too large to transfer.", comment: "InternalTransfer")
+            return String(localized: "The amount is too large to transfer.", comment: "InternalTransfer")
         }
         guard dashDuffsUnsigned > 0, let route else { return nil }
         if hasUnavailableSourceBalance {
-            return NSLocalizedString("Balance unavailable", comment: "Selected source balance not restored")
+            return String(localized: "Balance unavailable", comment: "Selected source balance not restored")
         }
 
         // The Core → Shielded pool fee rides on top of the amount, so there
@@ -1600,57 +1702,25 @@ final class SendViewModel: ObservableObject {
                 feeReserveCredits: reserve)
 
         case .platformToCore:
-            // The balance envelope first. A request the balance cannot cover
-            // is unaffordable whatever the preflight would have said — and
-            // with an EMPTY balance the preflight never says anything: it
-            // throws `noFundedAddress`, because a zero balance leaves no
-            // funded address to preflight. That is how asking to withdraw
-            // from an empty Platform balance used to reach a disabled
-            // Continue with nothing on screen explaining it.
-            if let message = TransferSpendAmountPolicy.insufficientBalanceMessage(
-                balanceName: balanceName,
+            // The SDK's answer for this amount: quiet while it is still
+            // being asked, the SDK's limits or reason when it refuses. When
+            // the call itself failed, the balance envelope explains it where
+            // the amount is above the balance; otherwise the failed attempt
+            // is named, so a disabled Continue is never left unexplained.
+            return PlatformWithdrawalAmountPolicy.validationMessage(
                 requestedCredits: creditsPreview,
-                balanceCredits: platformCredits,
-                feeReserveCredits: 0) {
-                return message
-            }
-            // Stay quiet while the preflight is still RESOLVING: Continue is
-            // disabled, but the amount is not yet known to be unaffordable.
-            // An attempt that already failed is named instead — the same
-            // rule the shield branch below follows.
-            guard let preflight = withdrawalPreflight else {
-                return withdrawalPreflightFailed
-                    ? InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage
-                    : nil
-            }
-            guard preflight.canWithdraw else {
-                return String.localizedStringWithFormat(
-                    NSLocalizedString(
-                        "Your %@ balance is too low to cover the withdrawal fee.",
-                        comment: "Platform withdrawal cannot fund its own fee"),
-                    balanceName)
-            }
-            if isFullPlatformWithdrawal { return nil }
-            guard creditsPreview > partialWithdrawCapCredits else { return nil }
-
-            let formattedCap =
-                "\((partialWithdrawCapCredits / 1000).formattedDashAmountWithoutCurrencySymbol) DASH"
-            if let fullDuffs = platformWithdrawableDuffs, dashDuffsUnsigned <= fullDuffs {
-                return String.localizedStringWithFormat(
-                    NSLocalizedString(
-                        "A partial withdrawal is limited to %@. Tap Max to withdraw the full balance.",
-                        comment: "Platform partial withdrawal cap"),
-                    formattedCap)
-            }
-            return TransferSpendAmountPolicy.insufficientBalanceMessage(
-                balanceName: balanceName,
-                requestedDuffs: dashDuffsUnsigned,
-                spendableDuffs: platformWithdrawableDuffs ?? partialWithdrawCapCredits / 1000)
+                state: withdrawalAmountState,
+                localShortfallMessage: TransferSpendAmountPolicy.insufficientBalanceMessage(
+                    balanceName: balanceName,
+                    requestedCredits: creditsPreview,
+                    balanceCredits: platformCredits,
+                    feeReserveCredits: 0),
+                unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
         }
     }
 
-    private static let feeEstimateUnavailableMessage = NSLocalizedString(
-        "There was an error, please try again later",
+    private static let feeEstimateUnavailableMessage = String(
+        localized: "There was an error, please try again later",
         comment: "External send fee estimate unavailable")
 
     /// Gate for advancing from the address step to the amount step: the
@@ -1736,9 +1806,9 @@ final class SendViewModel: ObservableObject {
                 requestedCredits: creditsPreview,
                 capacity: platformShieldCapacity)
         case .platformToCore:
-            guard withdrawalPreflight?.canWithdraw == true else { return false }
-            if isFullPlatformWithdrawal { return true }
-            return creditsPreview <= partialWithdrawCapCredits
+            // The SDK planned exactly this amount; anything else fails closed.
+            return PlatformWithdrawalAmountPolicy.canSubmit(
+                requestedCredits: creditsPreview, state: withdrawalAmountState)
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             if isFullShieldedSweep {
                 return shieldedSweepAmountCredits != nil
@@ -1758,8 +1828,17 @@ final class SendViewModel: ObservableObject {
     func fillMaxFromWallet() {
         if hasUnavailableSourceBalance {
             clearShieldedMaxSelection()
-            shieldedMaxNotice = NSLocalizedString("Balance unavailable", comment: "Max requires a known source balance")
+            shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")
             return
+        }
+        // Platform → Core looks its maximum up first: with none known the tap
+        // must leave the amount as it is, and clearing the selection would
+        // already change it (an earlier Max keeps its exact duffs behind a
+        // rounded fiat text).
+        var platformWithdrawalMaximum: UInt64?
+        if route == .platformToCore {
+            guard let maximum = platformWithdrawalMaximumForMax() else { return }
+            platformWithdrawalMaximum = maximum
         }
         clearShieldedMaxSelection()
         let sourceDuffs: UInt64
@@ -1800,7 +1879,8 @@ final class SendViewModel: ObservableObject {
                     InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
         case .platformToCore:
-            sourceDuffs = platformWithdrawableDuffs ?? 0
+            guard let platformWithdrawalMaximum else { return }
+            sourceDuffs = platformWithdrawalMaximum
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // All three spend the pool, so all three plan Max against the real
             // note set. A flat reserve here would price a full-size bundle and
@@ -1817,8 +1897,8 @@ final class SendViewModel: ObservableObject {
                 shieldedMaxNotice = Self.shieldedConfirmingMessage(credits)
                 sourceDuffs = 0
             case .unavailable:
-                shieldedMaxNotice = NSLocalizedString(
-                    "Your Shielded balance is not ready to spend. Sync and try Max again.",
+                shieldedMaxNotice = String(
+                    localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
                     comment: "Shielded Max unavailable")
                 sourceDuffs = 0
             }
@@ -1827,6 +1907,43 @@ final class SendViewModel: ObservableObject {
         isApplyingMax = true
         defer { isApplyingMax = false }
         applyMaxAmountText(sourceDuffs)
+    }
+
+    /// The amount Max fills on Platform → Core: the latest maximum the SDK's
+    /// amount planner reported. `nil` when none is known; the reason is then
+    /// on screen, the question is asked again for the next tap, and the
+    /// caller must leave the amount and the current Max selection untouched.
+    private func platformWithdrawalMaximumForMax() -> UInt64? {
+        // Read before the retry below, which clears the answer it is read
+        // from.
+        let knownMaximum = platformWithdrawableDuffs
+        if PlatformWithdrawalAmountPolicy.shouldRecheckOnMax(state: withdrawalAmountState) {
+            withdrawalAmountChecker.retry()
+        }
+        if knownMaximum == nil {
+            let notice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+                probe: withdrawalMaxProbe,
+                noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(source),
+                unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+            shieldedMaxNotice = notice
+            withdrawalMaxNotice = notice
+            if preflightTask == nil {
+                withdrawalMaxProbe = .idle
+                refreshWithdrawalPreflight()
+            }
+        }
+        return knownMaximum
+    }
+
+    /// Takes down or replaces the line Max left, but only if it is still the
+    /// one on screen: an amount edit or another route's notice has otherwise
+    /// already replaced it.
+    private func updateWithdrawalMaxNotice(to notice: String?) {
+        guard let shown = withdrawalMaxNotice else { return }
+        withdrawalMaxNotice = nil
+        guard shieldedMaxNotice == shown else { return }
+        shieldedMaxNotice = notice
+        withdrawalMaxNotice = notice
     }
 
     /// Keep the selected Max amount exact in duffs while rendering either
@@ -1863,20 +1980,12 @@ final class SendViewModel: ObservableObject {
 
     private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String.localizedStringWithFormat(
-            NSLocalizedString(
-                "%@ DASH is still confirming. Use Max again once it settles.",
-                comment: "Shielded Max pending change"),
-            formatted)
+        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
     private static func shieldedCeilingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String.localizedStringWithFormat(
-            NSLocalizedString(
-                "Your Shielded balance is split across notes, and at most %@ DASH of it can be sent in one transaction. Send the rest afterwards.",
-                comment: "Shielded amount above the single-transaction ceiling"),
-            formatted)
+        return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction. Send the rest afterwards.", comment: "Shielded amount above the single-transaction ceiling")
     }
 
     // MARK: - Conversion on unit toggle

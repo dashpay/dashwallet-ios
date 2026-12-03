@@ -1,5 +1,4 @@
 import Foundation
-import OSLog
 
 enum WalletEnvironment {
     static var activeWalletIdHex: String?
@@ -15,6 +14,14 @@ enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
+}
+/// Stands in for `PlatformRefusal`'s extractor the copied
+/// `AssetLockFailureStore` calls.
+enum PlatformRefusal {
+    static func consensusError(in error: Error) -> PlatformWalletError.Consensus? {
+        guard case PlatformWalletError.consensusRejection(let consensus, _)? = error as? PlatformWalletError else { return nil }
+        return consensus
+    }
 }
 struct WalletDrainOutpoint: Sendable {
     let txidWire: Data
@@ -132,7 +139,7 @@ final class ShieldedTransferCoordinator {
     static let addressAssetLockFundingType = 4
     static let shieldedAssetLockFundingType = 5
     let failureStore = AssetLockFailureStore(defaults: UserDefaults(suiteName: "RecoveryHarness." + UUID().uuidString)!)
-    static let logger = Logger(subsystem: "RecoveryHarness", category: "test")
+    static let logger = AppLogger(category: "test")
     var phase: Phase = .idle {
         didSet {
             if !phase.isInFlight { releaseInFlightOutPoint() }
@@ -144,6 +151,7 @@ final class ShieldedTransferCoordinator {
     var inFlightOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     static let drainSettleTimeout: TimeInterval = 30
     var lastResumeReport: ResumeReport?
+    var lastResumeRecipientSource: ShieldedResumeRecipient.Source?
     var lastFailure: Error?
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
@@ -196,6 +204,7 @@ final class ShieldedTransferCoordinator {
     static let genericFailureMessage = "test failure"
     nonisolated static var unresumedLockMessage: String { "Resume the existing lock" }
     static func log(_ message: String) {}
+    static func logFailure(_ message: String) {}
     func unobservedConsolidationRefusal() -> String? { preconditionFailure("Unexpected fresh drain") }
     struct Plan {
         struct State { let binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding }
@@ -288,7 +297,14 @@ enum DiagnosticLogExporter {
     static func fundingTypeName(_ value: Int) -> String { String(value) }
     static func assetLockStatusName(_ value: Int) -> String { String(value) }
 }
-enum DWLogger { static func log(_ message: String) {} }
+enum DWLogger {
+    static func log(_ message: String) {}
+    static func log(_ message: String, className: String) {}
+    static func logDebug(_ message: String, className: String) {}
+    static func logWarning(_ message: String, className: String) {}
+    static func logError(_ message: String, className: String) {}
+    static func sharedInstance() -> Any? { nil }
+}
 
 @MainActor final class DrainClaimSettler {
     init(operation: UUID, timeout: TimeInterval, lookup: ShieldedTxLookup) {}

@@ -112,6 +112,7 @@ struct GiftCardDetailsView: View {
             isLoadingCardDetails: viewModel.uiState.isLoadingCardDetails,
             hasBeenPollingForLongTime: viewModel.uiState.hasBeenPollingForLongTime,
             loadingError: viewModel.uiState.loadingError,
+            orderEndedMessage: viewModel.uiState.orderEndedMessage,
             onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
             onOpenClaimLink: openClaimLink,
             onCopy: copyToPasteboard
@@ -131,7 +132,7 @@ struct GiftCardDetailsView: View {
             onOpenTransaction?(transaction)
         }) {
             HStack {
-                Text(NSLocalizedString("View transaction details", comment: "DashSpend"))
+                Text(String(localized: "View transaction details", comment: "DashSpend"))
                     .font(.subheadMedium)
                     .foregroundColor(.dash.primaryText)
 
@@ -159,7 +160,7 @@ struct GiftCardDetailsView: View {
                         showHowToUse = true
                     }
                 }) {
-                    Text(NSLocalizedString("See how to use this gift card", comment: "DashSpend"))
+                    Text(String(localized: "See how to use this gift card", comment: "DashSpend"))
                         .font(.subheadMedium)
                         .foregroundColor(.dash.blue)
                 }
@@ -197,7 +198,7 @@ struct GiftCardDetailsView: View {
             .first
         let keyWindow = windowScene?.windows.first(where: { $0.isKeyWindow }) ?? windowScene?.windows.first
         keyWindow?.rootViewController?.topController().view
-            .dw_showInfoHUD(withText: NSLocalizedString("Copied", comment: ""))
+            .dw_showInfoHUD(withText: String(localized: "Copied", comment: ""))
     }
     
     private func setMaxBrightness(_ enable: Bool) {
@@ -219,7 +220,8 @@ struct GiftCardDetailsView: View {
     
     private var dateFormatter: DateFormatter {
         let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM dd, yyyy 'at' h:mm a"
+        // en_US stays "MMMM dd, yyyy 'at' h:mm a"; other locales get their own order, words and clock (`j`).
+        formatter.setLocalizedDateFormatFromTemplate("MMMMddyyyyjmm")
         return formatter
     }
 }

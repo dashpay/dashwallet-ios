@@ -94,18 +94,7 @@ struct ShieldedChargedFailureStore {
         }
     }
 
-    /// A Type-20 create whose outcome the create call left unknown, with the record its charged
-    /// failure would have. Kept until the platform wallet SDK's activity row for its identity id
-    /// proves its inputs consumed (`reconcileUnresolved`), which can happen during a later sync,
-    /// after a relaunch too, or until the next registration starts or one succeeds. Explains
-    /// nothing by itself.
-    struct UnresolvedAttempt: Codable, Equatable {
-        let identityId: Data
-        let record: Record
-    }
-
     static let baseKey = "shieldedChargedFailureRecord"
-    static let unresolvedBaseKey = "shieldedUnresolvedCreateRecord"
 
     var defaults: UserDefaults = .standard
 
@@ -122,44 +111,9 @@ struct ShieldedChargedFailureStore {
         defaults.set(data, forKey: key)
     }
 
-    /// Drops the charged-failure record and the unresolved attempt of the scope.
+    /// Drops the charged-failure record of the scope.
     func clear(networkRawValue: Int, walletIdHex: String?) {
         guard let key = Self.key(networkRawValue: networkRawValue, walletIdHex: walletIdHex) else { return }
-        defaults.removeObject(forKey: key)
-        clearUnresolved(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
-    }
-
-    func unresolvedAttempt(networkRawValue: Int, walletIdHex: String?) -> UnresolvedAttempt? {
-        guard let key = Self.key(Self.unresolvedBaseKey, networkRawValue: networkRawValue, walletIdHex: walletIdHex),
-              let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(UnresolvedAttempt.self, from: data)
-    }
-
-    /// Replaces any earlier unresolved attempt of the scope.
-    func saveUnresolved(_ attempt: UnresolvedAttempt, networkRawValue: Int, walletIdHex: String?) {
-        guard let key = Self.key(Self.unresolvedBaseKey, networkRawValue: networkRawValue, walletIdHex: walletIdHex),
-              let data = try? JSONEncoder().encode(attempt) else { return }
-        defaults.set(data, forKey: key)
-    }
-
-    /// Turns the scope's unresolved attempt into its charged-failure record once
-    /// `inputsConsumed(identityId)` proves it charged; otherwise leaves it as it is. Returns
-    /// whether it did.
-    @discardableResult
-    func reconcileUnresolved(
-        networkRawValue: Int, walletIdHex: String?,
-        inputsConsumed: (_ identityId: Data) -> Bool
-    ) -> Bool {
-        guard let attempt = unresolvedAttempt(networkRawValue: networkRawValue, walletIdHex: walletIdHex),
-              inputsConsumed(attempt.identityId) else { return false }
-        save(attempt.record, networkRawValue: networkRawValue, walletIdHex: walletIdHex)
-        clearUnresolved(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
-        return true
-    }
-
-    private func clearUnresolved(networkRawValue: Int, walletIdHex: String?) {
-        guard let key = Self.key(Self.unresolvedBaseKey, networkRawValue: networkRawValue, walletIdHex: walletIdHex)
-        else { return }
         defaults.removeObject(forKey: key)
     }
 
@@ -182,29 +136,27 @@ struct ShieldedChargedFailureStore {
 /// says the wallet is still checking, or states the returned amount and, once it is known, what to add.
 enum ShieldedChargedFailureExplanation {
     static var plain: String {
-        NSLocalizedString("The registration did not go through.", comment: "Usernames")
+        String(localized: "The registration did not go through.", comment: "Usernames")
     }
 
     static func text(returnedDuffs: UInt64?, amountToAddDuffs: UInt64?) -> (block1: String, block2: String?) {
         guard let returnedDuffs else {
-            return (plain, NSLocalizedString("Checking where the money went…", comment: "Usernames"))
+            return (plain, String(localized: "Checking where the money went…", comment: "Usernames"))
         }
         let returned = returnedDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
         guard let amountToAddDuffs else {
             // A returned amount once stated stays stated; no advice until the amount to add is known.
-            let format = NSLocalizedString("%@ Dash came back to your Platform balance.", comment: "Usernames")
-            return (plain, String.localizedStringWithFormat(format, returned))
+            return (plain, String(localized: "\(returned) Dash came back to your Platform balance.", comment: "Usernames"))
         }
         if amountToAddDuffs == 0 {
-            let format = NSLocalizedString(
-                "%@ Dash came back to your Platform balance — enough to register this username from it now.",
-                comment: "Usernames")
-            return (plain, String.localizedStringWithFormat(format, returned))
+            return (plain, String(
+                localized: "\(returned) Dash came back to your Platform balance — enough to register this username from it now.",
+                comment: "Usernames"))
         }
-        let format = NSLocalizedString(
-            "%@ Dash came back to your Platform balance. Add %@ Dash there to try again.", comment: "Usernames")
         let toAdd = amountToAddDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
-        return (plain, String.localizedStringWithFormat(format, returned, toAdd))
+        return (plain, String(
+            localized: "\(returned) Dash came back to your Platform balance. Add \(toAdd) Dash there to try again.",
+            comment: "Usernames"))
     }
 }
 
@@ -284,12 +236,11 @@ enum UsernameRegistrationFailureWording {
     static func message(forRaw raw: String, username: String, paidFromShielded: Bool = false) -> String {
         // The vote poll ended in a LOCK: masternodes decided nobody gets the
         // name. Re-submitting can only fail the same way.
+        // TODO(platform-error-codes): the wallet layer reports a DPNS
+        // registration's failure as text with no consensus code, so the
+        // locked contest (40110) is matched by its text.
         if raw.contains("vote_poll_status: Locked") || raw.contains("is currently already locked") {
-            return String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "“%@” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username.",
-                    comment: "Usernames"),
-                username)
+            return String(localized: "“\(username)” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username.", comment: "Usernames")
         }
         // The identity's own balance, and only that: "Insufficient identity …
         // balance … required …" (consensus), "identity insufficient balance"
@@ -297,40 +248,35 @@ enum UsernameRegistrationFailureWording {
         // ("Identity … has … credits but … are required."). A short wallet,
         // address or shielded balance has its own wording and must not be
         // reported as missing identity credits.
+        // TODO(platform-error-codes): the same gap as above for the identity
+        // balance (40210); and this function is handed a string, not the
+        // error, so the typed case is matched by its rendering too.
         if raw.localizedCaseInsensitiveContains("insufficient identity")
             || raw.localizedCaseInsensitiveContains("identity insufficient balance")
             || raw.range(of: #"Identity \S+ has \d+ credits but \d+ are required"#, options: .regularExpression) != nil {
-            return NSLocalizedString(
-                "Not enough identity credits to register this name. Use Top Up in My Profile, then try again. Your existing identity will be reused.",
+            return String(
+                localized: "Not enough identity credits to register this name. Use Top Up in My Profile, then try again. Your existing identity will be reused.",
                 comment: "Identity recovery insufficient credits")
         }
         // DPNS document rejections, from the platform's consensus error texts.
         if raw.contains("has duplicate unique properties") || raw.contains("is already present") {
-            return String.localizedStringWithFormat(
-                NSLocalizedString("“%@” was just taken. Please choose a different username.", comment: "Usernames"),
-                username)
+            return String(localized: "“\(username)” was just taken. Please choose a different username.", comment: "Usernames")
         }
         if raw.contains("is not joinable") {
-            return String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "Requests for “%@” are closed — its vote has started. Please choose a different username.",
-                    comment: "Usernames"),
-                username)
+            return String(
+                localized: "Requests for “\(username)” are closed — its vote has started. Please choose a different username.",
+                comment: "Usernames")
         }
         if raw.contains("contenders, the most a contest accepts") {
-            return String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "“%@” already has the most requests a vote accepts. Please choose a different username.",
-                    comment: "Usernames"),
-                username)
+            return String(
+                localized: "“\(username)” already has the most requests a vote accepts. Please choose a different username.",
+                comment: "Usernames")
         }
         if raw.contains("is already a contestant for the vote_poll") {
-            return String.localizedStringWithFormat(
-                NSLocalizedString("You have already requested “%@”.", comment: "Usernames"),
-                username)
+            return String(localized: "You have already requested “\(username)”.", comment: "Usernames")
         }
         if raw.contains("are out of block time window") {
-            return NSLocalizedString("Check the date and time on your device, then try again.", comment: "Usernames")
+            return String(localized: "Check the date and time on your device, then try again.", comment: "Usernames")
         }
         return paidFromShielded ? ShieldedChargedFailureExplanation.plain : raw
     }
@@ -341,10 +287,10 @@ enum UsernameRegistrationFailureWording {
 ///
 /// Charged when the platform wallet SDK proved, at the node the create went to,
 /// that its inputs are spent and its identity was not created
-/// (`PlatformWalletError.shieldedIdentityCreateInputsConsumed`, ADR-0035). The
+/// (`PlatformWalletError.shieldedIdentityCreateInputsConsumed`, ADR-0086). The
 /// usual cause is the paid failure path, which credits the rest to the fallback
 /// address; the returned amount is stated only once that address is seen to rise
-/// (ADR-0036). A node's rejection text proves nothing and is never read. A miss
+/// (ADR-0087). A node's rejection text proves nothing and is never read. A miss
 /// can only fall to `.notClassified` or `.unknownOutcome`, never to a wrong
 /// "money came back".
 enum ShieldedCreateFailureKind: Equatable {
@@ -385,6 +331,7 @@ enum UsernamePurchaseCompletion {
 final class IdentityNameReadiness {
     private var loaded: Set<UsernameRegistrationDraftStore.Scope> = []
     private var attempts: [UsernameRegistrationDraftStore.Scope: UUID] = [:]
+    private(set) var epoch = UUID()
 
     func begin(_ scope: UsernameRegistrationDraftStore.Scope, refresh: Bool = false) -> UUID? {
         guard attempts[scope] == nil, refresh || !loaded.contains(scope) else { return nil }
@@ -403,6 +350,21 @@ final class IdentityNameReadiness {
     }
 
     func isLoaded(_ scope: UsernameRegistrationDraftStore.Scope) -> Bool { loaded.contains(scope) }
+    /// A read made outside `begin`/`finish` succeeded. It leaves any
+    /// in-flight attempt alone: that one's failure cannot undo it.
+    /// `epoch` is the value from before the read: a read that a reset
+    /// overtook establishes nothing.
+    func markLoaded(_ scope: UsernameRegistrationDraftStore.Scope, epoch: UUID) {
+        guard epoch == self.epoch else { return }
+        loaded.insert(scope)
+    }
+    /// The wallet or its store is gone: forget what was read, and drop every
+    /// read still in flight.
+    func reset() {
+        epoch = UUID()
+        attempts.removeAll()
+        loaded.removeAll()
+    }
     // Invalidating generations lets a user replace a hung read; late completion
     // cannot overwrite the replacement. Keep previously established knowledge.
     func retry() { attempts.removeAll() }

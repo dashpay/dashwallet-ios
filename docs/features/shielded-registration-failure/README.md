@@ -17,11 +17,11 @@ money came back or where, and a retry from Platform Payment failed because 0.029
   unknown outcome or other. Charged means the platform wallet SDK proved, at the node the create
   went to, that its inputs are spent and its identity was not created
   ([dashpay/platform#5853](https://github.com/dashpay/platform/pull/5853)). A node's rejection
-  text is never trusted. [ADR-0035](../../adr/0035-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md).
-- **A failure proven later is explained too.** When the SDK cannot read the outcome during the
-  call (connection lost after the create was sent), the attempt is kept, amount-free. Once a later
-  sync proves its inputs consumed (the create's activity row gets the SDK's `InputsConsumed`
-  status), the row explains the charged failure, after a relaunch too.
+  text is never trusted. [ADR-0086](../../adr/0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md).
+- **Only the call itself proves it.** The SDK reports a charged failure only from the create call.
+  When it cannot read the outcome then (connection lost after the create was sent), the call
+  returns unconfirmed and the registration keeps the "still confirming" handling, with no amount.
+  A later sync does not turn it into a charged failure.
 - **The registration's row explains it.** On Home and More the row says "The registration did not
   go through." and "Checking where the money went…" until Platform address sync sees the funds.
   Then it states the returned amount, names the Platform balance as where it went, and says how
@@ -30,7 +30,7 @@ money came back or where, and a retry from Platform Payment failed because 0.029
 - **The returned amount is what arrived.** It is the first synced increase of the fallback address
   over a snapshot taken just before the transition was sent, rounded down to the duff; once stated
   it never changes. The amount to add follows the Platform Payment balance as it is now.
-  [ADR-0036](../../adr/0036-measure-returned-funds-as-the-fallback-address-increase.md).
+  [ADR-0087](../../adr/0087-measure-returned-funds-as-the-fallback-address-increase.md).
 - **The explanation survives a restart.** A small failure record in the app's defaults, scoped to
   one wallet on one network, keeps it until the next registration in that wallet starts or one
   succeeds. A second charged failure replaces it, never adds to it. Deleting a wallet removes only
@@ -56,6 +56,6 @@ money came back or where, and a retry from Platform Payment failed because 0.029
 ## Operational notes
 
 - No migration, no feature flag. The failure record is a new key in the app's defaults.
-- Needs a platform pin with dashpay/platform#5853; until it merges, `.platform-ref` points at that
-  PR's head and moves to the merged commit before this PR merges.
+- Needs a platform pin with dashpay/platform#5853 (merged on `v5.2-dev` as `8459589f6c`), which
+  `.platform-ref` names.
 - Rollback: revert the PR; a left-over record key is ignored by builds without this change.

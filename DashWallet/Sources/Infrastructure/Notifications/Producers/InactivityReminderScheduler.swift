@@ -19,6 +19,8 @@ import Foundation
 import UIKit
 import UserNotifications
 
+private let logger = AppLogger(category: "inactivity-reminder-scheduler")
+
 // MARK: - InactivityReminderActionHandling
 
 /// The inactivity notification's category actions, dispatched back from
@@ -132,7 +134,7 @@ final class InactivityReminderScheduler {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
-            Task { await self.scheduleReminder() }
+            Task { await self.scheduleReminder(origin: .automatic) }
         })
         observers.append(NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
@@ -146,10 +148,17 @@ final class InactivityReminderScheduler {
         })
     }
 
+    /// Who asked for the reminder: the "Remind me later" action, or the app going to the background.
+    enum ReminderOrigin {
+        case userAction
+        case automatic
+    }
+
     /// Replaces the pending reminder with one ~30 days out, unless the
     /// user opted out, notifications are off, or there is nothing to
-    /// remind about (zero balance).
-    func scheduleReminder() async {
+    /// remind about (zero balance). A failure is an error when the user asked for the
+    /// reminder, a warning when the app did.
+    func scheduleReminder(origin: ReminderOrigin) async {
         guard !preferences.isOptedOut else { return }
         guard await permissions.effectiveState() == .on else { return }
         // Skip only on a balance KNOWN to be empty. An unknown balance falls
@@ -179,7 +188,7 @@ final class InactivityReminderScheduler {
         // read the wallet's total holdings without unlocking anything. The
         // user can also have "Autohide Balance" on, which every in-app
         // surface honours and a scheduled notification cannot.
-        content.body = NSLocalizedString("It's been a while since you opened Dash Wallet.",
+        content.body = String(localized: "It's been a while since you opened Dash Wallet.",
                                          comment: "Inactivity reminder")
         content.sound = .default
         content.threadIdentifier = NotificationTopic.system.rawValue
@@ -204,7 +213,11 @@ final class InactivityReminderScheduler {
             try await client.add(request)
             DWLogger.log("InactivityReminderScheduler: reminder scheduled in \(Int(Self.reminderDelay))s")
         } catch {
-            DWLogger.log("InactivityReminderScheduler: scheduling failed: \(error)")
+            let line: AppLogMessage = "InactivityReminderScheduler: scheduling failed: \(error)"
+            switch origin {
+            case .userAction: logger.error(line)
+            case .automatic: logger.warning(line)
+            }
         }
     }
 
@@ -220,7 +233,7 @@ final class InactivityReminderScheduler {
 
 extension InactivityReminderScheduler: InactivityReminderActionHandling {
     func handleRemindLater() {
-        Task { await scheduleReminder() }
+        Task { await scheduleReminder(origin: .userAction) }
     }
 
     func handleOptOut() {

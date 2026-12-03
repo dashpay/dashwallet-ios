@@ -366,7 +366,7 @@ final class CreateUsernameFailureDialogTests: XCTestCase {
     private typealias Coordinator = DWIdentityRegistrationCoordinator.CoordinatorError
     private typealias Explanation = ShieldedChargedFailureExplanation
 
-    private var heading: String { NSLocalizedString("Registration failed", comment: "Usernames") }
+    private var heading: String { String(localized: "Registration failed", comment: "Usernames") }
     private var checking: (block1: String, block2: String?) { Explanation.text(returnedDuffs: nil, amountToAddDuffs: nil) }
     private var explained: (block1: String, block2: String?) { Explanation.text(returnedDuffs: 2_900_000, amountToAddDuffs: 100_000) }
 

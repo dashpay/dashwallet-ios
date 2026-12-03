@@ -27,7 +27,6 @@
 
 import Combine
 import Foundation
-import OSLog
 import SwiftDashSDK
 import SwiftData
 
@@ -44,9 +43,7 @@ struct AssetLockRecoveryService {
         self.probeStore = probeStore
     }
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.asset-lock-recovery")
+    private static let logger = AppLogger(category: "swift-sdk-migration.asset-lock-recovery")
 
     enum RecoveryError: LocalizedError {
         case notReady
@@ -64,11 +61,11 @@ struct AssetLockRecoveryService {
         var errorDescription: String? {
             switch self {
             case .notReady:
-                return NSLocalizedString("Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready", comment: "DashPay")
             case .noIdentity:
-                return NSLocalizedString("This wallet has no identity to top up.", comment: "Asset-lock retry: identity top-up with no identity")
+                return String(localized: "This wallet has no identity to top up.", comment: "Asset-lock retry: identity top-up with no identity")
             case .unsupportedRoute:
-                return NSLocalizedString("This transfer can't be retried from here.", comment: "Asset-lock retry: unsupported funding route")
+                return String(localized: "This transfer can't be retried from here.", comment: "Asset-lock retry: unsupported funding route")
             case .inProgress(let message), .failed(let message, _):
                 return message
             }
@@ -130,6 +127,13 @@ struct AssetLockRecoveryService {
     enum Outcome: Equatable {
         /// The transfer finished on Platform during this call.
         case completed
+        /// The lock was finished on Platform during this call, to the wallet's
+        /// own Shielded address, because nothing recorded where it was going
+        /// (`ShieldedResumeRecipient.Source.ownLegacy`). The interrupted
+        /// transfer may have been an internal one or a payment, so this is
+        /// reported as funds added to the Shielded balance, not as a
+        /// completed transfer.
+        case addedToOwnShielded
         /// Platform reported the outpoint already spent. That report is not
         /// quorum-authenticated, so it proves the retry has nothing left to
         /// do without proving this particular transfer succeeded — say that
@@ -189,22 +193,10 @@ struct AssetLockRecoveryService {
             // back — persisting an already-spent probe for it would report
             // "Already spent" for a transfer that may still be settling, and
             // would suppress the retry that settles it.
-            if coordinator.phase == .submittedUnconfirmed,
-               coordinator.lastResumeReport != .alreadyConsumed {
-                // The other producer of that phase: accepted, result unread.
-                // No probe — nothing here is evidence about the outpoint, and
-                // recording one would report "Already spent" for a transfer
-                // that may still be settling and suppress the retry that
-                // settles it. Reporting `.completed` would be worse still.
-                outcome = .submittedAwaitingSync
-            } else if coordinator.lastResumeReport == .alreadyConsumed {
-                // The coordinator records the advisory probe for its captured
-                // wallet, including calls made directly by the recovery sheet.
-                // Rust retains the nonterminal lock and its recovery proof.
-                outcome = .completionUnconfirmed
-            } else {
-                outcome = .completed
-            }
+            outcome = Self.outcome(
+                phase: coordinator.phase,
+                report: coordinator.lastResumeReport,
+                recipientSource: coordinator.lastResumeRecipientSource)
         default:
             throw RecoveryError.unsupportedRoute
         }
@@ -214,6 +206,33 @@ struct AssetLockRecoveryService {
         Self.logger.info(
             "🔁 LOCK-RETRY :: completed type=\(fundingTypeRaw, privacy: .public) outcome=\(String(describing: outcome), privacy: .public)")
         return outcome
+    }
+
+    /// What a coordinator resume that ended in `phase` without failing
+    /// established.
+    static func outcome(phase: ShieldedTransferCoordinator.Phase,
+                        report: ShieldedTransferCoordinator.ResumeReport?,
+                        recipientSource: ShieldedResumeRecipient.Source?) -> Outcome {
+        if phase == .submittedUnconfirmed, report != .alreadyConsumed {
+            // The other producer of that phase: accepted, result unread.
+            // No probe — nothing here is evidence about the outpoint, and
+            // recording one would report "Already spent" for a transfer
+            // that may still be settling and suppress the retry that
+            // settles it. Reporting `.completed` would be worse still.
+            return .submittedAwaitingSync
+        }
+        if report == .alreadyConsumed {
+            // The coordinator records the advisory probe for its captured
+            // wallet, including calls made directly by the recovery sheet.
+            // Rust retains the nonterminal lock and its recovery proof.
+            return .completionUnconfirmed
+        }
+        // Neither outcome above says where funds went, so the recipient's
+        // source matters only for a completion this call witnessed.
+        if ShieldedTransferCoordinator.resumePaidOwnBalanceWithoutRecord(phase: phase, source: recipientSource) {
+            return .addedToOwnShielded
+        }
+        return .completed
     }
 
     // MARK: - Bulk recovery
@@ -232,6 +251,9 @@ struct AssetLockRecoveryService {
     /// What a bulk pass ended up doing.
     struct BulkOutcome {
         var completed = 0
+        /// Finished to the wallet's own Shielded address because nothing
+        /// recorded where the lock was going (`Outcome.addedToOwnShielded`).
+        var addedToOwnShielded = 0
         var alreadySpent = 0
         /// Submitted, result not yet readable. Neither a win nor a failure —
         /// counted apart so the summary never folds it into "finished".
@@ -243,9 +265,7 @@ struct AssetLockRecoveryService {
         var failed = 0
         var cancelled = false
         /// First failure's message, surfaced so a run that mostly failed says
-        /// WHY on screen instead of a bare count. Bulk failures land in OSLog,
-        /// which a diagnostic export never captures (the gap ticket 32004
-        /// found for sends), so the count alone left nothing to diagnose from.
+        /// WHY on screen instead of a bare count.
         var firstFailureMessage: String?
         /// Set when the pass gave up early after repeated failures.
         var stoppedAfterRepeatedFailures = false
@@ -253,7 +273,48 @@ struct AssetLockRecoveryService {
         /// distinct from `cancelled`, which means the user backed out.
         var authFailureMessage: String?
 
-        var attempted: Int { completed + alreadySpent + awaitingSync + failed }
+        var attempted: Int { completed + addedToOwnShielded + alreadySpent + awaitingSync + failed }
+
+        /// The pass's result line, one part per bucket that is not empty:
+        /// "finished", "added to your Shielded balance" and "already spent"
+        /// are different facts about the user's money, and only the first two
+        /// are completions this pass witnessed. The first failure's text
+        /// follows on its own line: a count of failures with no reason is
+        /// undiagnosable.
+        var summary: String {
+            var parts: [String] = []
+            if completed > 0 {
+                parts.append(String(localized: "\(completed) finished", comment: "SPV diagnostics"))
+            }
+            if addedToOwnShielded > 0 {
+                parts.append(String(localized: "\(addedToOwnShielded) transfers added to your Shielded balance", comment: "SPV diagnostics: transfers finished to the wallet's own Shielded balance because their recipient was not on record"))
+            }
+            if alreadySpent > 0 {
+                parts.append(String(localized: "\(alreadySpent) already spent", comment: "SPV diagnostics"))
+            }
+            if awaitingSync > 0 {
+                parts.append(String(localized: "\(awaitingSync) waiting for the network", comment: "SPV diagnostics"))
+            }
+            if inProgress > 0 {
+                parts.append(String(format: String(localized: "%d still in progress", comment: "SPV diagnostics"), inProgress))
+            }
+            if failed > 0 {
+                parts.append(String(localized: "\(failed) could not be reached", comment: "SPV diagnostics"))
+            }
+            if cancelled {
+                parts.append(String(localized: "stopped early", comment: "SPV diagnostics"))
+            }
+            if stoppedAfterRepeatedFailures {
+                parts.append(String(localized: "stopped after repeated failures", comment: "SPV diagnostics"))
+            }
+            var summary = parts.isEmpty
+                ? String(localized: "Nothing to finish.", comment: "SPV diagnostics")
+                : parts.joined(separator: ", ")
+            if let reason = firstFailureMessage {
+                summary += "\n\(reason)"
+            }
+            return summary
+        }
     }
 
     /// Consecutive failures after which the pass stops. A network refusing one
@@ -267,6 +328,7 @@ struct AssetLockRecoveryService {
     /// the only reason this bookkeeping was previously unpinned.
     enum BulkStep: Equatable {
         case completed
+        case addedToOwnShielded
         case alreadySpent
         case awaitingSync
         /// Refused because a running transfer is crediting the lock.
@@ -286,6 +348,10 @@ struct AssetLockRecoveryService {
         case .completed:
             consecutiveFailures = 0
             outcome.completed += 1
+        case .addedToOwnShielded:
+            // A completion this pass witnessed, counted apart for its wording.
+            consecutiveFailures = 0
+            outcome.addedToOwnShielded += 1
         case .alreadySpent:
             // Not a failure: the pass asked, got an answer, and there is
             // nothing left to do for this lock. It must reset the run for the
@@ -433,7 +499,7 @@ struct AssetLockRecoveryService {
             // do and hides the reason, so it gets its own state.
             outcome.authFailureMessage = (error as? LocalizedError)?.errorDescription
                 ?? error.localizedDescription
-            DWLogger.log("LOCK-RETRY bulk aborted — authentication failed: \(outcome.authFailureMessage ?? "")")
+            DWLogger.log("LOCK-RETRY bulk aborted — authentication failed: \(AppLogMessage.errorSummary(error))")
             return outcome
         }
 
@@ -509,6 +575,7 @@ struct AssetLockRecoveryService {
                 let step: BulkStep
                 switch result {
                 case .completed: step = .completed
+                case .addedToOwnShielded: step = .addedToOwnShielded
                 case .completionUnconfirmed: step = .alreadySpent
                 case .submittedAwaitingSync: step = .awaitingSync
                 }
@@ -536,7 +603,7 @@ struct AssetLockRecoveryService {
                 let step = Self.bulkStep(for: error)
                 let stop = Self.apply(step, to: &outcome, consecutiveFailures: &consecutiveFailures)
                 if case .failed = step {
-                    // File logger, not just OSLog: a bulk pass that fails is
+                    // A bulk pass that fails is
                     // exactly what a diagnostic export needs to carry, with the
                     // typed error case so a consensus refusal is searchable.
                     AssetLockRetryLog.logFailure(
@@ -556,8 +623,7 @@ struct AssetLockRecoveryService {
             progress(index + 1, pending.count)
         }
 
-        DWLogger.log("LOCK-RETRY bulk finished completed=\(outcome.completed) alreadySpent=\(outcome.alreadySpent) awaitingSync=\(outcome.awaitingSync) inProgress=\(outcome.inProgress) failed=\(outcome.failed)")
-        Self.logger.info("🔁 LOCK-RETRY :: bulk finished completed=\(outcome.completed, privacy: .public) alreadySpent=\(outcome.alreadySpent, privacy: .public) awaitingSync=\(outcome.awaitingSync, privacy: .public) inProgress=\(outcome.inProgress, privacy: .public) failed=\(outcome.failed, privacy: .public)")
+        DWLogger.log("LOCK-RETRY bulk finished completed=\(outcome.completed) addedToOwnShielded=\(outcome.addedToOwnShielded) alreadySpent=\(outcome.alreadySpent) awaitingSync=\(outcome.awaitingSync) inProgress=\(outcome.inProgress) failed=\(outcome.failed)")
         return outcome
     }
 
@@ -641,10 +707,24 @@ struct AssetLockRecoveryService {
             txidWire: txidWire, vout: vout, walletIdHex: walletIdHex,
             retryUnverifiedConsumption: retryUnverifiedConsumption
         ) {
-            _ = try await wallet.resumeTopUpWithAssetLock(
-                identityId: identityId,
-                outPointTxid: txidWire,
-                outPointVout: vout)
+            // Announced like every other own top-up (ADR-0034), so the watched
+            // Identity card raises no Receipt for it. The lock's value is the
+            // most it can add.
+            if let network = SwiftDashSDKHost.shared.runningNetwork,
+               let container = SwiftDashSDKHost.shared.modelContainer,
+               let lock = try? Self.persistedLock(txidWire: txidWire, vout: vout, in: container.mainContext),
+               lock.amountDuffs > 0 {
+                _ = try await IdentityTopUpDidComplete.announcing(
+                    walletId: wallet.walletId, network: network, identityId: identityId,
+                    suppliedCredits: UInt64(lock.amountDuffs) * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
+                    try await wallet.resumeTopUpWithAssetLock(
+                        identityId: identityId, outPointTxid: txidWire, outPointVout: vout)
+                }
+            } else {
+                // top-up not announced: without the lock row or a network nothing true can be said about its credits.
+                _ = try await wallet.resumeTopUpWithAssetLock(
+                    identityId: identityId, outPointTxid: txidWire, outPointVout: vout)
+            }
         }
         DWCurrentUserIdentityInfo.shared.refreshFromSDK()
         return outcome

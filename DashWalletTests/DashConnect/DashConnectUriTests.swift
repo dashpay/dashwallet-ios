@@ -132,6 +132,30 @@ final class DashConnectUriTests: XCTestCase {
         }
     }
 
+    // MARK: - Scanned codes
+
+    func testScannedStringAcceptsEveryDashConnectCarrier() throws {
+        let keyUri = try validKeyUri()
+        let stUri = validStUri()
+
+        XCTAssertEqual(DashConnectDeepLink.uri(from: keyUri), keyUri)
+        XCTAssertEqual(DashConnectDeepLink.uri(from: stUri), stUri)
+        XCTAssertEqual(DashConnectDeepLink.uri(from: Self.connectVectorUri), Self.connectVectorUri)
+        XCTAssertEqual(DashConnectDeepLink.uri(from: " \(keyUri)\n"), keyUri)
+    }
+
+    func testScannedStringRejectsPaymentCodes() {
+        for code in [
+            "XnhkeQZLtHqzYqbxLXaAvB9RLnKGrRWKgy",
+            "dash:XnhkeQZLtHqzYqbxLXaAvB9RLnKGrRWKgy?amount=0.1",
+            "pay:XnhkeQZLtHqzYqbxLXaAvB9RLnKGrRWKgy",
+            "dashpay://invite?assetlocktx=00",
+            "https://yap.pr/login",
+            "",
+        ] {
+            XCTAssertNil(DashConnectDeepLink.uri(from: code), code)
+        }
+    }
 
     private func assertKeyError(_ uri: String, _ expected: DashConnectUriError) {
         XCTAssertThrowsError(try DashConnectUri.parseKeyRequest(uri)) { error in
@@ -347,12 +371,12 @@ final class DashConnectUriTests: XCTestCase {
         XCTAssertEqual(parsed.request.encryptionBindings, [])
     }
 
-    func testRefusesAMainnetAppConnectUri() throws {
+    func testRefusesAMainnetDashKeyAppConnectUri() throws {
         let mainnetUri = AppConnectVector.renewUri.replacingOccurrences(of: "?n=t&", with: "?n=m&")
         XCTAssertNotEqual(mainnetUri, AppConnectVector.renewUri)
 
         XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(mainnetUri)) { error in
-            XCTAssertEqual(error as? AppConnectRequestError, .invalid("request v2 is not enabled on mainnet"))
+            XCTAssertEqual(error as? AppConnectRequestError, .invalid("dash-key request v2 is not accepted on mainnet"))
         }
     }
 
@@ -759,13 +783,21 @@ final class DashConnectUriTests: XCTestCase {
 
     func testAppConnectRequestAge() throws {
         let request = try AppConnectRequest.decode(AppConnectVector.requestBytes)
-        let created = Date(timeIntervalSince1970: TimeInterval(AppConnectVector.createdAt) / 1000)
+        let created = AppConnectVector.createdAt
+        let minute: UInt64 = 60 * 1000
 
-        XCTAssertEqual(request.age(now: created), .fresh)
-        XCTAssertEqual(request.age(now: created.addingTimeInterval(10 * 60)), .fresh)
-        XCTAssertEqual(request.age(now: created.addingTimeInterval(10 * 60 + 1)), .stale)
-        XCTAssertEqual(request.age(now: created.addingTimeInterval(-2 * 60)), .fresh)
-        XCTAssertEqual(request.age(now: created.addingTimeInterval(-2 * 60 - 1)), .future)
+        XCTAssertEqual(request.age(blockTimeMs: created), .fresh)
+        XCTAssertEqual(request.age(blockTimeMs: created + 10 * minute), .fresh)
+        XCTAssertEqual(request.age(blockTimeMs: created + 10 * minute + 1), .stale)
+        XCTAssertEqual(request.age(blockTimeMs: created - 2 * minute), .fresh)
+        XCTAssertEqual(request.age(blockTimeMs: created - 2 * minute - 1), .future)
+    }
+
+    /// Without a proved block time the age is not judged: not fresh, and not
+    /// stale or future either, so the wallet can offer to try again.
+    func testAppConnectRequestAgeIsUncheckableWithoutABlockTime() throws {
+        let request = try AppConnectRequest.decode(AppConnectVector.requestBytes)
+        XCTAssertEqual(request.age(blockTimeMs: nil), .uncheckable)
     }
 }
 
@@ -869,13 +901,10 @@ extension DashConnectUriTests {
                 XCTAssertEqual(error as? AppConnectRequestError, .invalid("unknown network"), query)
             }
         }
-        let networks: [(String, DashConnectNetwork)] = [("t", .testnet), ("d", .devnet)]
+        // Unlike `dash-key:`, the connect URI carries a request for mainnet.
+        let networks: [(String, DashConnectNetwork)] = [("m", .mainnet), ("t", .testnet), ("d", .devnet)]
         for (code, network) in networks {
             XCTAssertEqual(try DashConnectUri.parseConnectRequest(Self.connectUri(r: r, query: "v=2&n=\(code)")).network, network)
-        }
-        // As on `dash-key:`: request v2 is not enabled on mainnet yet (ADR-0009).
-        XCTAssertThrowsError(try DashConnectUri.parseConnectRequest(Self.connectUri(r: r, query: "v=2&n=m"))) { error in
-            XCTAssertEqual(error as? AppConnectRequestError, .invalid("request v2 is not enabled on mainnet"))
         }
     }
 

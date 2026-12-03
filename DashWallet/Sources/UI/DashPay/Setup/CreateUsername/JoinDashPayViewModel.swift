@@ -91,7 +91,7 @@ class JoinDashPayViewModel: ObservableObject {
         let explanation = ShieldedChargedFailureExplanationModel.forCurrentScope()
         explanation.refresh()
         self.explanation = explanation
-        updateAddressSyncSubscription(isNeeded: explanation.hasRecord || explanation.hasUnresolvedAttempt)
+        updateAddressSyncSubscription(isNeeded: explanation.hasRecord)
         if let report = registrationReport() {
             let shown = Self.rowFailure(
                 state: report.state, failureReason: report.failureReason,

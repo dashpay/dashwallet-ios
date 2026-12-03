@@ -75,6 +75,42 @@ final class UsernameRegistrationRecoveryTests: XCTestCase {
         XCTAssertTrue(readiness.isLoaded(scope))
     }
 
+    /// A direct read (the invitation check's) establishes the names for its
+    /// own scope only, and a scheduled read that fails afterwards keeps it.
+    func testADirectReadMarksOnlyItsScopeLoaded() throws {
+        let readiness = IdentityNameReadiness()
+        let scope = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([2]))
+        let other = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([3]))
+        let scheduled = try XCTUnwrap(readiness.begin(scope))
+        readiness.markLoaded(scope, epoch: readiness.epoch)
+        XCTAssertTrue(readiness.isLoaded(scope))
+        XCTAssertFalse(readiness.isLoaded(other))
+        readiness.finish(scope, generation: scheduled, succeeded: false)
+        XCTAssertTrue(readiness.isLoaded(scope), "A failed scheduled read must not undo the direct one")
+    }
+
+    /// A wipe or a store reset forgets every read, and neither kind of read
+    /// it overtook, scheduled or direct, may mark the names loaded again.
+    func testAResetForgetsLoadedNamesAndDropsReadsInFlight() throws {
+        let readiness = IdentityNameReadiness()
+        let loaded = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([2]))
+        let reading = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([3]))
+        readiness.markLoaded(loaded, epoch: readiness.epoch)
+        let epoch = readiness.epoch
+        let scheduled = try XCTUnwrap(readiness.begin(reading))
+
+        readiness.reset()
+        XCTAssertFalse(readiness.isLoaded(loaded), "a reset forgets what was read before it")
+        readiness.markLoaded(loaded, epoch: epoch)
+        XCTAssertFalse(readiness.isLoaded(loaded), "a direct read the reset overtook")
+        readiness.finish(reading, generation: scheduled, succeeded: true)
+        XCTAssertFalse(readiness.isLoaded(reading), "a scheduled read the reset overtook")
+
+        XCTAssertNotNil(readiness.begin(reading), "a new read can start after the reset")
+        readiness.markLoaded(loaded, epoch: readiness.epoch)
+        XCTAssertTrue(readiness.isLoaded(loaded))
+    }
+
     func testRetryReplacesStuckReadAndIgnoresItsLateCompletion() throws {
         let readiness = IdentityNameReadiness()
         let scope = UsernameRegistrationDraftStore.Scope(network: "testnet", walletId: Data([1]), identityId: Data([2]))
@@ -382,7 +418,7 @@ extension UsernameRegistrationRecoveryTests {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let bases = UsernamePrefs.registrationRecordKeys
-        XCTAssertEqual(bases.count, 7)
+        XCTAssertEqual(bases.count, 6)
         let removed = Data([0xaa, 0x11]), kept = Data([0xbb, 0x22])
         func keys(_ wallet: Data) -> [String] {
             WalletEnvironment.NetworkKind.allCases.flatMap { network in
@@ -1108,117 +1144,24 @@ extension UsernameRegistrationRecoveryTests {
     }
 }
 
-// MARK: - A create left unconfirmed, proven charged later
+// MARK: - A create left unconfirmed
 
 extension UsernameRegistrationRecoveryTests {
-    private var unresolvedIdentityId: Data { Data(repeating: 9, count: 32) }
-
-    /// The create call's outcome reads were unavailable: the attempt is kept for the SDK to
-    /// settle, under the registering network, with no charged record and no explanation yet.
+    /// The create call could not prove the outcome: no charged record is written, so nothing
+    /// says money came back, and the error keeps its unknown-outcome handling.
     @MainActor
-    func testAnUnconfirmedCreateKeepsItsAttemptUnderTheRegisteringNetworkWithoutARecord() throws {
+    func testAnUnknownCreateOutcomeWritesNoChargedRecord() throws {
         let store = try makeFailureStore()
         let coordinator = makeCoordinator(store)
-        let record = chargedFailureRecord()
-        let mainnet = WalletEnvironment.NetworkKind.mainnet.rawValue
+        let testnet = WalletEnvironment.NetworkKind.testnet.rawValue
 
         let thrown = coordinator.shieldedCreateFailureError(
-            ShieldedIdentityCreateUnconfirmedError(identityId: unresolvedIdentityId, message: "wait timed out"),
-            chargedRecord: record, walletId: Data([1]), network: .mainnet)
-
-        guard case .shieldedCreateUnconfirmed? = thrown as? Coordinator.CoordinatorError else {
-            return XCTFail("Expected shieldedCreateUnconfirmed, got \(thrown)")
-        }
-        XCTAssertEqual(
-            store.unresolvedAttempt(networkRawValue: mainnet, walletIdHex: recordWalletHex),
-            .init(identityId: unresolvedIdentityId, record: record))
-        XCTAssertNil(store.unresolvedAttempt(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
-        XCTAssertNil(store.record(networkRawValue: mainnet, walletIdHex: recordWalletHex), "Amount-free until proven")
-    }
-
-    func testAnUnresolvedAttemptBecomesItsChargedRecordOnlyOnceItsInputsAreProvenConsumed() throws {
-        let store = try makeFailureStore()
-        let attempt = ShieldedChargedFailureStore.UnresolvedAttempt(
-            identityId: unresolvedIdentityId, record: chargedFailureRecord())
-        store.saveUnresolved(attempt, networkRawValue: recordNetwork, walletIdHex: recordWalletHex)
-
-        XCTAssertFalse(store.reconcileUnresolved(
-            networkRawValue: recordNetwork, walletIdHex: recordWalletHex, inputsConsumed: { _ in false }))
-        XCTAssertEqual(store.unresolvedAttempt(networkRawValue: recordNetwork, walletIdHex: recordWalletHex), attempt)
-        XCTAssertNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
-
-        var asked: [Data] = []
-        XCTAssertTrue(store.reconcileUnresolved(
-            networkRawValue: recordNetwork, walletIdHex: recordWalletHex,
-            inputsConsumed: { asked.append($0); return true }))
-        XCTAssertEqual(asked, [unresolvedIdentityId], "Asked about the attempt's own create")
-        XCTAssertEqual(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex), attempt.record)
-        XCTAssertNil(store.unresolvedAttempt(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
-    }
-
-    func testStartingAgainAndWipingDropTheUnresolvedAttempt() throws {
-        let (defaults, _) = try chargedFailureDefaults()
-        let store = ShieldedChargedFailureStore(defaults: defaults)
-        let attempt = ShieldedChargedFailureStore.UnresolvedAttempt(
-            identityId: unresolvedIdentityId, record: chargedFailureRecord())
-        store.saveUnresolved(attempt, networkRawValue: 1, walletIdHex: "aa11")
-        store.clear(networkRawValue: 1, walletIdHex: "aa11")
-        XCTAssertNil(store.unresolvedAttempt(networkRawValue: 1, walletIdHex: "aa11"))
-
-        for network in WalletEnvironment.NetworkKind.allCases {
-            store.saveUnresolved(attempt, networkRawValue: network.rawValue, walletIdHex: "aa11")
-        }
-        UsernamePrefs.clearRegistrationRecords(walletIdHex: "aa11", defaults: defaults)
-        for network in WalletEnvironment.NetworkKind.allCases {
-            XCTAssertNil(store.unresolvedAttempt(networkRawValue: network.rawValue, walletIdHex: "aa11"))
-        }
-    }
-
-    /// The create's outcome reads were unavailable, so the row reported the attempt
-    /// unconfirmed; a later sync proves its inputs consumed. The explanation reads that proof,
-    /// after a relaunch too, and the row then explains the charged failure instead.
-    @MainActor
-    func testAFailureProvenDuringALaterSyncIsExplainedAfterRelaunch() throws {
-        let store = try makeFailureStore()
-        let coordinator = makeCoordinator(store)
-        _ = coordinator.shieldedCreateFailureError(
-            ShieldedIdentityCreateUnconfirmedError(identityId: unresolvedIdentityId, message: "wait timed out"),
+            PlatformWalletError.shieldedBroadcastUnconfirmed("wait timed out"),
             chargedRecord: chargedFailureRecord(), walletId: Data([1]), network: .testnet)
-        let network = WalletEnvironment.NetworkKind.testnet.rawValue
-        var proven = false
-        func relaunchedModel() -> ShieldedChargedFailureExplanationModel {
-            let model = ShieldedChargedFailureExplanationModel(
-                store: store, networkRawValue: network, walletIdHex: recordWalletHex,
-                candidates: { nil }, nextReceive: { nil }, fundingDuffs: { _ in 0 },
-                inputsConsumed: { [unresolvedIdentityId] in proven && $0 == unresolvedIdentityId })
-            model.refresh()
-            return model
+
+        guard case .shieldedBroadcastUnconfirmed? = thrown as? PlatformWalletError else {
+            return XCTFail("Expected the unknown outcome rethrown, got \(thrown)")
         }
-
-        let before = relaunchedModel()
-        XCTAssertTrue(before.hasUnresolvedAttempt)
-        XCTAssertFalse(before.hasRecord)
-        XCTAssertNil(before.text, "Unresolved: no charged explanation")
-        XCTAssertEqual(
-            JoinDashPayViewModel.rowFailure(state: .interrupted, failureReason: nil, explanation: nil).state,
-            .interrupted)
-
-        proven = true
-        for model in [relaunchedModel(), relaunchedModel()] {
-            XCTAssertFalse(model.hasUnresolvedAttempt)
-            XCTAssertTrue(model.hasRecord)
-            XCTAssertEqual(model.username, "alice")
-            let text = try XCTUnwrap(model.text)
-            XCTAssertEqual(text.block2, "Checking where the money went\u{2026}")
-            let shown = JoinDashPayViewModel.rowFailure(
-                state: .interrupted, failureReason: nil, explanation: text.block1 + "\n" + (text.block2 ?? ""))
-            XCTAssertEqual(shown.state, .creationFailed)
-            XCTAssertNotNil(shown.failureExplanation)
-        }
-    }
-
-    func testOnlyTheInputsConsumedStatusIsAProvenChargedFailure() {
-        XCTAssertEqual(ShieldedActivityItem.Status.inputsConsumed.rawValue, 4, "The SDK's InputsConsumed status")
-        XCTAssertEqual(ShieldedActivityItem.Status.failed.rawValue, 2)
+        XCTAssertNil(store.record(networkRawValue: testnet, walletIdHex: recordWalletHex))
     }
 }

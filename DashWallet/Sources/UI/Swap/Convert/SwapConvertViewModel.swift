@@ -19,6 +19,8 @@ import Combine
 import DashUIKit
 import Foundation
 
+private let logger = AppLogger(category: "swap-convert-view-model")
+
 @MainActor
 final class SwapConvertViewModel: ObservableObject {
     let coin: SwapCryptoCurrency
@@ -32,6 +34,10 @@ final class SwapConvertViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     // MARK: - Private Types
+
+    private enum RateError: Error {
+        case unavailable
+    }
 
     private enum ValidationResult {
         case empty
@@ -92,11 +98,11 @@ final class SwapConvertViewModel: ObservableObject {
             return NumberFormatter.fiatDisplayFormatter(currencyCode: currentFiatCurrency)
                 .string(from: amount as NSNumber) ?? "\(amount)"
         } catch CurrencyExchanger.Error.ratesAreFetching {
-            return NSLocalizedString("Fetching rates…", comment: "Balance")
+            return String(localized: "Fetching rates…", comment: "Balance")
         } catch CurrencyExchanger.Error.ratesNotAvailable {
-            return NSLocalizedString("Fetching rates…", comment: "Balance")
+            return String(localized: "Fetching rates…", comment: "Balance")
         } catch {
-            return NSLocalizedString("Invalid amount", comment: "Balance")
+            return String(localized: "Invalid amount", comment: "Balance")
         }
     }
 
@@ -227,7 +233,9 @@ final class SwapConvertViewModel: ObservableObject {
             let pools = try await swapProvider.fetchPools()
             guard let pool = pools.first(where: { $0.asset.uppercased() == coin.swapAsset.uppercased() }),
                   let cryptoUsdPrice = pool.priceUSD,
-                  cryptoUsdPrice > 0 else { return }
+                  cryptoUsdPrice > 0 else {
+                throw RateError.unavailable
+            }
 
             let fiatCurrency = currentFiatCurrency
             let freshDashFiatRate = (try? CurrencyExchanger.shared.rate(for: fiatCurrency)) ?? amount.dashFiatRate
@@ -243,6 +251,7 @@ final class SwapConvertViewModel: ObservableObject {
 
             scheduleQuoteFetch()
         } catch {
+            logger.warning("Swap: rate not loaded on the amount screen for \(coin.code, privacy: .public): \(error)")
             // Crypto input mode remains unavailable until rates can be fetched.
         }
     }
@@ -285,6 +294,7 @@ final class SwapConvertViewModel: ObservableObject {
 
     private func applySuccessfulQuote(_ quote: SwapQuoteResult) {
         guard let raw = quote.expectedAmountOut, let expectedOut = decimalFromBaseUnits(raw) else {
+            logger.warning("Swap: quote without an output amount on the amount screen for \(coin.code, privacy: .public)")
             latestQuote = nil
             errorMessage = nil
             receiveAmount = selectedCurrency.isReceiveTargetMode && !isMaxFromBalance ? fixedTargetReceiveAmount : nil
@@ -302,34 +312,27 @@ final class SwapConvertViewModel: ObservableObject {
         // Same reason as `OrderPreviewViewModel.setFailure`: the branches below rewrite the raw
         // error into user-facing copy, so record it first or the amount screen's failures leave
         // no trace in an exported log.
-        DWLogger.log("Swap: quote error on the amount screen for \(coin.code) — raw: \(apiError)")
+        logger.warning(
+            "Swap: quote error on the amount screen for \(coin.code, privacy: .public) — code: \(SwapKitErrorCopy.logCode(of: apiError), privacy: .public)")
         latestQuote = nil
         receiveAmount = nil
-        if apiError.contains("not enough asset to pay for fees") {
-            errorMessage = NSLocalizedString(
-                "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount.",
+        if apiError.contains(SwapKitErrorCopy.mayaNotEnoughForFeesPhrase) {
+            errorMessage = String(
+                localized: "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount.",
                 comment: "Dash DEX / dex_error_no_route"
             )
         } else if apiError.localizedCaseInsensitiveContains("noRoutesFound") {
-            errorMessage = NSLocalizedString(
-                "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount.",
+            errorMessage = String(
+                localized: "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount.",
                 comment: "Dash DEX / dex_error_no_route"
             )
         } else if apiError.localizedCaseInsensitiveContains("invalidDestinationAddress") {
             // Keeps the chain-specific wording this screen already had: the address was entered a
             // step earlier, so the user needs to be told which chain it has to belong to.
             let chainLabel = SwapCryptoCurrency.chainDisplayName(coin.chain)
-            errorMessage = String(
-                format: NSLocalizedString(
-                    "The destination address isn’t valid for %@ (%@). Go back and enter a %@ address.",
-                    comment: "Swap"
-                ),
-                coin.name,
-                chainLabel,
-                chainLabel
-            )
+            errorMessage = String(localized: "The destination address isn’t valid for \(coin.name) (\(chainLabel)). Go back and enter a \(chainLabel) address.", comment: "Swap")
         } else {
-            errorMessage = SwapKitErrorCopy.message(for: apiError, coin: coin)
+            errorMessage = SwapKitErrorCopy.message(for: apiError, coin: coin, origin: .refresh)
         }
     }
 
@@ -389,7 +392,7 @@ final class SwapConvertViewModel: ObservableObject {
         case .exchangeRateUnavailable:
             isLoading = false
             clearQuoteState()
-            errorMessage = NSLocalizedString("Exchange rate not available", comment: "Dash DEX")
+            errorMessage = String(localized: "Exchange rate not available", comment: "Dash DEX")
         case .insufficientBalance:
             isLoading = false
             clearQuoteState(keepingEffectiveSell: effectiveSellSatoshis != nil)
@@ -435,7 +438,8 @@ final class SwapConvertViewModel: ObservableObject {
             receiveAmount = snapshot.selectedCurrency.isReceiveTargetMode && !snapshot.isMaxFromBalance
                 ? fixedTargetReceiveAmount
                 : nil
-            errorMessage = NSLocalizedString("Amount too small to cover fees", comment: "Swap")
+            logger.warning("Swap: quote request failed on the amount screen for \(coin.code, privacy: .public): \(error)")
+            errorMessage = String(localized: "Amount too small to cover fees", comment: "Swap")
         }
     }
 
@@ -699,12 +703,6 @@ private extension SwapConvertViewModel {
         // Short form per the redesign, e.g. "Max $205.32" — mirrors Android's
         // `maya_max_amount_error` (Figma 24034:44864), which replaced the long
         // "The maximum transaction amount is …" sentence on this screen.
-        return String(
-            format: NSLocalizedString(
-                "Max %@",
-                comment: "Dash DEX / maya_max_amount_error"
-            ),
-            amountText
-        )
+        return String(localized: "Max \(amountText)", comment: "Dash DEX / maya_max_amount_error")
     }
 }

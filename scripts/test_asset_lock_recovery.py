@@ -15,6 +15,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     (source / "AssetLockProbeStore.swift").symlink_to(repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockProbeStore.swift")
     failure_store = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockFailureStore.swift"
     (source / failure_store.name).write_text(failure_store.read_text().replace("import SwiftDashSDK\n", ""))
+    app_logger = repository / "DashWallet/Sources/Infrastructure/AppLogger.swift"
+    (source / app_logger.name).write_text(app_logger.read_text().replace("import SwiftDashSDK\n", ""))
     production = (repository / "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift").read_text()
     methods = []
     for marker in ("    func resumeFundPlatform(", "    func resumeAssetLock(", "    static func alreadyConsumedAssetLockResumePhase(",
@@ -24,7 +26,9 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    private func beginTransfer()", "    private func beginTransfer(\n",
                    "    private static func logGateRefusal(", "    private func releaseInFlightOutPoint()",
                    "    private func markInFlightLockConsumed(", "    func finishResumedAssetLock(",
-                   "    private static func releaseDrainClaim(", "    static func isRecipientMismatch("):
+                   "    private static func releaseDrainClaim(", "    static func isRecipientMismatch(",
+                   "    var resumePaidOwnBalanceWithoutRecord: Bool",
+                   "    nonisolated static func resumePaidOwnBalanceWithoutRecord("):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1
