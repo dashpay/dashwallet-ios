@@ -223,12 +223,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             }
             
             // No more decimals than the card currency has; none at all for one like JPY.
-            if let decimalSeparatorCharacter = decimalSeparator.first,
-               let decimalSeparatorIndex = input.firstIndex(of: decimalSeparatorCharacter) {
-                let decimalPart = input[input.index(after: decimalSeparatorIndex)...]
-                if amountFractionDigits == 0 || decimalPart.count > amountFractionDigits {
-                    input = oldValue
-                }
+            if Self.exceedsFractionDigits(input, amountFractionDigits) {
+                input = oldValue
             }
             
             if input.isEmpty {
@@ -1247,7 +1243,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             // The cards chosen on screen were offered by the list they were chosen from.
             // An amount the keypad can no longer type (25.50 once only whole units are sold) is
             // cleared too, and a confirmation priced at another discount is closed.
-            let amountUntypable = !isFixedDenomination && Self.typedFractionDigits(input) > amountFractionDigits
+            let amountUntypable = !isFixedDenomination && Self.exceedsFractionDigits(input, amountFractionDigits)
             if clearsSelection || isFixedDenomination != wasFixed
                 || (isFixedDenomination && denominations != offeredBefore) || amountUntypable {
                 clearSelection()
@@ -1259,11 +1255,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return true
     }
 
-    /// Digits after the separator as typed: "25.00" has two even though it equals 25.
-    private static func typedFractionDigits(_ text: String) -> Int {
+    /// Whether the keypad could not have typed [text]: "25.00" and "25." once only whole units are sold.
+    private static func exceedsFractionDigits(_ text: String, _ fractionDigits: Int) -> Bool {
         let separator = Locale.current.decimalSeparator ?? "."
-        guard let range = text.range(of: separator) else { return 0 }
-        return text[range.upperBound...].count
+        guard let range = text.range(of: separator) else { return false }
+        return fractionDigits == 0 || text[range.upperBound...].count > fractionDigits
     }
 
     /// Drops the amount and the cards chosen on screen, and a confirmation that showed them:

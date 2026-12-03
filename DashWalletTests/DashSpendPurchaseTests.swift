@@ -647,6 +647,18 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(viewModel.input, "0")
     }
 
+    func testARefreshToWholeUnitsClearsATrailingSeparator() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        let separator = Locale.current.decimalSeparator ?? "."
+        viewModel.input = "25\(separator)"
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", type: "min-max-major"))
+        await viewModel.updateMerchantInfo()
+        viewModel.input += "3"
+
+        XCTAssertEqual(viewModel.input, "3", "the next digit is typed, not refused behind the separator")
+    }
+
     func testARefreshThatChangesTheDiscountClosesTheConfirmation() async throws {
         let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
         viewModel.input = "25"
