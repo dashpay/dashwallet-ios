@@ -1,0 +1,243 @@
+//
+//  SwiftStringLiteralsTests.swift
+//  DashWalletTests
+//
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+import XCTest
+
+/// A string literal in Swift source, for the source checks of the localization tests.
+struct SwiftStringLiteral {
+    /// The literal's text as the compiler reads it: escapes decoded, `\`-newline continuations
+    /// joined, a `"""` literal's indentation and its opening and closing line breaks removed.
+    /// Interpolations stay as written: `"Height \(height)"` reads `Height \(height)`.
+    let text: String
+    fileprivate let source: [UInt8]
+    fileprivate let start: Int
+    fileprivate let end: Int
+
+    /// The source before the opening delimiter.
+    var before: String { String(decoding: source[..<start], as: UTF8.self) }
+    /// The source after the closing delimiter.
+    var after: String { String(decoding: source[end...], as: UTF8.self) }
+}
+
+enum SwiftStringLiterals {
+    /// Every string literal of `source` outside comments, including those nested in interpolations.
+    static func literals(in source: String) -> [SwiftStringLiteral] {
+        var lexer = Lexer(bytes: Array(source.utf8))
+        lexer.code(inInterpolation: false)
+        return lexer.found
+    }
+
+    private struct Lexer {
+        let bytes: [UInt8]
+        var i = 0
+        var found: [SwiftStringLiteral] = []
+
+        private static let quote = UInt8(ascii: "\""), hash = UInt8(ascii: "#"), slash = UInt8(ascii: "/")
+        private static let star = UInt8(ascii: "*"), backslash = UInt8(ascii: "\\"), newline = UInt8(ascii: "\n")
+        private static let open = UInt8(ascii: "("), close = UInt8(ascii: ")")
+        private static let space = UInt8(ascii: " "), tab = UInt8(ascii: "\t")
+
+        private func at(_ offset: Int) -> UInt8? {
+            i + offset < bytes.count ? bytes[i + offset] : nil
+        }
+
+        /// Code up to the end, or past the `)` that closes an interpolation.
+        mutating func code(inInterpolation: Bool) {
+            var depth = 0
+            while i < bytes.count {
+                switch bytes[i] {
+                case Self.slash where at(1) == Self.slash:
+                    while i < bytes.count, bytes[i] != Self.newline { i += 1 }
+                case Self.slash where at(1) == Self.star:
+                    blockComment()
+                case Self.open:
+                    depth += 1
+                    i += 1
+                case Self.close:
+                    i += 1
+                    if inInterpolation, depth == 0 { return }
+                    depth -= 1
+                case Self.hash, Self.quote:
+                    if !stringLiteral() { i += 1 }
+                default:
+                    i += 1
+                }
+            }
+        }
+
+        private mutating func blockComment() {
+            var depth = 0
+            while i < bytes.count {
+                if bytes[i] == Self.slash, at(1) == Self.star {
+                    depth += 1
+                    i += 2
+                } else if bytes[i] == Self.star, at(1) == Self.slash {
+                    depth -= 1
+                    i += 2
+                    if depth == 0 { return }
+                } else {
+                    i += 1
+                }
+            }
+        }
+
+        /// Reads the literal at `i`, `#`-delimited or not; false when `i` starts no literal.
+        private mutating func stringLiteral() -> Bool {
+            let start = i
+            var hashes = 0
+            while at(hashes) == Self.hash { hashes += 1 }
+            guard at(hashes) == Self.quote else { return false }
+            let multiline = at(hashes + 1) == Self.quote && at(hashes + 2) == Self.quote
+            i += hashes + (multiline ? 3 : 1)
+
+            // Source lines of the literal; `joined` marks a line that ends in a continuation.
+            var lines: [(text: [UInt8], joined: Bool)] = []
+            var line: [UInt8] = []
+            while i < bytes.count {
+                let byte = bytes[i]
+                if byte == Self.quote, (0 ..< (multiline ? 3 : 1)).allSatisfy({ at($0) == Self.quote }),
+                   (0 ..< hashes).allSatisfy({ at((multiline ? 3 : 1) + $0) == Self.hash }) {
+                    i += (multiline ? 3 : 1) + hashes
+                    break
+                }
+                if byte == Self.newline {
+                    if !multiline { break }
+                    lines.append((line, false))
+                    line = []
+                    i += 1
+                } else if byte == Self.backslash, (1 ... max(hashes, 1)).allSatisfy({ hashes == 0 || at($0) == Self.hash }) {
+                    i += 1 + hashes
+                    escape(into: &line, lines: &lines, multiline: multiline)
+                } else {
+                    line.append(byte)
+                    i += 1
+                }
+            }
+
+            var text: [UInt8]
+            if multiline {
+                // `line` is the closing delimiter's indentation; `lines[0]` the rest of the opening line.
+                let indentation = line
+                text = []
+                for (index, content) in lines.enumerated().dropFirst() {
+                    text += content.text.starts(with: indentation) ? Array(content.text.dropFirst(indentation.count)) : content.text
+                    if index < lines.count - 1, !content.joined { text.append(Self.newline) }
+                }
+            } else {
+                text = line
+            }
+            found.append(SwiftStringLiteral(text: String(decoding: text, as: UTF8.self), source: bytes, start: start, end: i))
+            return true
+        }
+
+        /// Reads the escape after its `\` (and the `#`s of a raw literal).
+        private mutating func escape(into line: inout [UInt8], lines: inout [(text: [UInt8], joined: Bool)], multiline: Bool) {
+            guard let byte = at(0) else { return }
+            switch byte {
+            case Self.open:
+                let interpolation = i
+                i += 1
+                code(inInterpolation: true)
+                line += [Self.backslash] + bytes[interpolation ..< i]
+            case Self.space, Self.tab, Self.newline:
+                var end = i
+                while end < bytes.count, bytes[end] == Self.space || bytes[end] == Self.tab { end += 1 }
+                if multiline, end < bytes.count, bytes[end] == Self.newline {
+                    lines.append((line, true))
+                    line = []
+                    i = end + 1
+                } else {
+                    line.append(byte)
+                    i += 1
+                }
+            case UInt8(ascii: "n"): line.append(Self.newline); i += 1
+            case UInt8(ascii: "t"): line.append(Self.tab); i += 1
+            case UInt8(ascii: "r"): line.append(UInt8(ascii: "\r")); i += 1
+            case UInt8(ascii: "0"): line.append(0); i += 1
+            case UInt8(ascii: "u") where at(1) == UInt8(ascii: "{"):
+                var end = i + 2
+                while end < bytes.count, bytes[end] != UInt8(ascii: "}") { end += 1 }
+                let hex = String(decoding: bytes[(i + 2) ..< min(end, bytes.count)], as: UTF8.self)
+                if let value = UInt32(hex, radix: 16), let scalar = Unicode.Scalar(value) {
+                    line += Array(String(Character(scalar)).utf8)
+                }
+                i = end + 1
+            default:
+                line.append(byte)
+                i += 1
+            }
+        }
+    }
+}
+
+final class SwiftStringLiteralsTests: XCTestCase {
+    private func texts(_ source: String) -> [String] {
+        SwiftStringLiterals.literals(in: source).map(\.text)
+    }
+
+    func testAContinuedLiteralReadsAsItsOneLineForm() {
+        let oneLine = #"Text("Height \(height)")"#
+        let continued = #"""
+        Text("""
+            Height \
+            \(height)
+            """)
+        """#
+        XCTAssertEqual(texts(oneLine), [#"Height \(height)"#])
+        XCTAssertEqual(texts(continued), texts(oneLine))
+    }
+
+    func testAMultilineLiteralLosesItsIndentationAndDelimiterLines() {
+        let source = #"""
+        let a = """
+            Height \(height)
+              of \(max)
+            """
+        """#
+        XCTAssertEqual(texts(source), ["Height \\(height)\n  of \\(max)"])
+    }
+
+    func testCommentsHoldNoLiterals() {
+        let source = #"""
+        // Use "Block (vote)" for the voting verb.
+        /* "Block (vote)" /* nested "Block (vote)" */ "Block (vote)" */
+        let url = "https://example.org" // "Block (vote)"
+        """#
+        XCTAssertEqual(texts(source), ["https://example.org"])
+    }
+
+    func testRawLiteralsAndEscapesReadAsTheCompilerReadsThem() {
+        let source = #"""
+        let a = #"a "quoted" \d"#
+        let b = "tab\tdash\u{2014}\"q\""
+        """#
+        XCTAssertEqual(texts(source), [#"a "quoted" \d"#, "tab\tdash\u{2014}\"q\""])
+    }
+
+    func testALiteralInsideAnInterpolationIsFoundToo() {
+        let source = #"let a = "x \(f("Block (vote)", (1))) y""#
+        XCTAssertEqual(texts(source), [#"Block (vote)"#, #"x \(f("Block (vote)", (1))) y"#])
+    }
+
+    func testBeforeAndAfterAreTheSurroundingCode() throws {
+        let literal = try XCTUnwrap(SwiftStringLiterals.literals(in: #"Text("Block (vote)", defaultValue: "Block")"#).first)
+        XCTAssertEqual(literal.before, "Text(")
+        XCTAssertEqual(literal.after, #", defaultValue: "Block")"#)
+    }
+}

@@ -201,19 +201,22 @@ final class UngroupedCountTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DashWallet/Sources")
+        let formatLookup = try NSRegularExpression(pattern: #"String\(\s*format:\s*String\(\s*localized:\s*\z"#)
         for site in sites {
             let source = try String(contentsOf: root.appendingPathComponent(site.file), encoding: .utf8)
-            let pattern = "String\\(\\s*format:\\s*String\\(\\s*localized:\\s*\"" + NSRegularExpression.escapedPattern(for: site.key) + "\""
-            let regex = try NSRegularExpression(pattern: pattern)
-            let found = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
+            let found = SwiftStringLiterals.literals(in: source).contains { literal in
+                guard literal.text == site.key else { return false }
+                let before = literal.before
+                return formatLookup.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) != nil
+            }
             XCTAssertTrue(found, "\(site.file): no String(format: String(localized: \"\(site.key.prefix(40))…\"")
         }
     }
 
     /// No lookup of a `sites` key goes through interpolation, in `String(localized:)` or a SwiftUI
-    /// `Text`, on one line or in a `"""` literal: a new `String(localized: "Height \(height)")` with a
-    /// `UInt32` height extracts as the existing key "Height %u", so the Catalog check above cannot
-    /// see it, and it would read "Height 2,123,456".
+    /// `Text`, in any literal form (one line, `"""`, continued lines): a new
+    /// `String(localized: "Height \(height)")` with a `UInt32` height extracts as the existing key
+    /// "Height %u", so the Catalog check above cannot see it, and it would read "Height 2,123,456".
     func testNoSiteKeyIsLookedUpByInterpolation() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -221,20 +224,23 @@ final class UngroupedCountTests: XCTestCase {
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
             .compactMap { $0 as? URL }
             .filter { $0.pathExtension == "swift" } ?? []
-        let sources = try files.map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }
+        let sources = try files.map { ($0.lastPathComponent, SwiftStringLiterals.literals(in: try String(contentsOf: $0, encoding: .utf8))) }
         let placeholder = try NSRegularExpression(pattern: "%(?:hh|h|ll|l|q|z|t|j)?[diuoxX@]")
-        // A `\(…)` interpolation in the Swift literal, in place of each placeholder.
-        let interpolation = NSRegularExpression.escapedTemplate(for: #"\\\([^"\n]*?\)"#)
+        // A `\(…)` interpolation in the literal's text, in place of each placeholder.
+        let interpolation = NSRegularExpression.escapedTemplate(for: #"\\\(.+?\)"#)
+        let lookup = try NSRegularExpression(pattern: #"(?:localized:|Text\()\s*\z"#)
 
         // Interpolation never yields a positional "%1$d", so only keys without one can be reached this way.
         for key in Set(sites.map(\.key)) where !key.contains("$") {
             let escaped = NSRegularExpression.escapedPattern(for: key)
-            let interpolated = placeholder.stringByReplacingMatches(
-                in: escaped, range: NSRange(escaped.startIndex..., in: escaped), withTemplate: interpolation)
-            let lookup = try NSRegularExpression(
-                pattern: #"(?:localized:|Text\()\s*(?:"|"""[ \t]*\n[ \t]*)"# + interpolated + #"(?:"|[ \t]*\n[ \t]*""")"#)
-            for (file, source) in sources {
-                let found = lookup.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
+            let interpolated = try NSRegularExpression(pattern: "^" + placeholder.stringByReplacingMatches(
+                in: escaped, range: NSRange(escaped.startIndex..., in: escaped), withTemplate: interpolation) + "$")
+            for (file, literals) in sources {
+                let found = literals.contains { literal in
+                    let text = literal.text, before = literal.before
+                    return interpolated.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+                        && lookup.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) != nil
+                }
                 XCTAssertFalse(found, "\(file): \"\(key.prefix(40))\" through interpolation groups its digits; use "
                     + "String(format: String(localized: \"\(key.prefix(40))\"), n)")
             }
