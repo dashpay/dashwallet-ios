@@ -133,6 +133,40 @@ class EnglishListsTests(unittest.TestCase):
         service_en = {"variations": {"plural": {c: baseline_lists.unit(entry["count"][c]) for c in ("one", "other")}}}
         self.assertTrue(pull_merge._same_english(catalog["strings"]["%@ : %lld words"]["localizations"]["en"], service_en))
 
+    def test_a_numbered_count_numbers_every_form(self):  # R169: a numbered selector over an unnumbered form
+        catalog = {"sourceLanguage": "en", "strings": {"%1$d ATMs in %2$@": {"localizations": {"en": {
+            "variations": {"plural": {"one": {"stringUnit": {"state": "translated", "value": "%d ATM in %@"}},
+                                      "other": {"stringUnit": {"state": "translated", "value": "%1$d ATMs in %2$@"}}}}}}}}}
+        entry = plistlib.loads(apple_lists.english_lists(catalog)[1])["%1$d ATMs in %2$@"]
+        self.assertEqual(entry["NSStringLocalizedFormatKey"], "%1$#@count@")
+        self.assertEqual((entry["count"]["one"], entry["count"]["other"]), ("%1$d ATM in %2$@", "%1$d ATMs in %2$@"))
+
+    def test_an_edited_format_around_a_variable_is_other_english_not_an_error(self):  # R165
+        # Only whole-plural forms are numbered by the push; a format that names a variable is compared as it is.
+        sub = {"argNum": 2, "formatSpecifier": "lld", "variations": {"plural": {
+            "one": {"stringUnit": {"state": "translated", "value": "%arg deposit"}},
+            "other": {"stringUnit": {"state": "translated", "value": "%arg deposits"}}}}}
+
+        def english(value):
+            return {"stringUnit": {"state": "translated", "value": value}, "substitutions": {"deposits": sub}}
+
+        catalog_en = english("Pool %1$lld: %2$#@deposits@.")
+        self.assertFalse(pull_merge._same_english(catalog_en, english("Pool %1$lld, %2$#@deposits@")))
+        self.assertTrue(pull_merge._same_english(catalog_en, english("Pool %1$lld: %2$#@deposits@.")))
+        self.assertFalse(pull_merge._same_english({"stringUnit": {"state": "translated", "value": "%@: %d"}},
+                                                  {"stringUnit": {"state": "translated", "value": "%1$@: %2$d"}}))
+
+        def plural(other):
+            return {"variations": {"plural": {"other": {"stringUnit": {"state": "translated", "value": other}}}}}
+
+        # A whole plural's form naming a variable is compared as it is, on either side.
+        self.assertFalse(pull_merge._same_english(plural("%d items"), plural("%d items %#@x@")))
+        self.assertFalse(pull_merge._same_english(plural("%d items %#@x@"), plural("%1$d items %#@x@")))
+        # ... and the push refuses to export it rather than fail on it.
+        with self.assertRaisesRegex(apple_lists.ListsError, "a plural form names a variable"):
+            apple_lists.english_lists({"sourceLanguage": "en", "strings": {"%@ has %d items": {"localizations": {
+                "en": plural("%@ has %d items %#@x@")}}}})
+
     def test_a_substitution_whose_unnumbered_variable_stands_at_another_argument_is_refused(self):  # R156
         sub = {"argNum": 2, "formatSpecifier": "lld", "variations": {"plural": {
             "other": {"stringUnit": {"state": "translated", "value": "%arg items"}}}}}

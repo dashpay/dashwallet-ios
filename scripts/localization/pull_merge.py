@@ -87,16 +87,21 @@ def _same_english(catalog_en, service_en):
         return False
     if any(placeholders.takes_second_argument(text) for text in have.values()):  # respell() would hide it
         return have == want
+    whole_plural = _shape(catalog_en) == "variations"
     return all(placeholders.mismatch(want[p], have[p], None, _arg_num(catalog_en, p)) is None
                and _same_numbers(want[p], placeholders.respell(want[p], have[p], _arg_num(catalog_en, p)),
-                                 _arg_num(catalog_en, p)) for p in want)
+                                 whole_plural) for p in want)
 
 
-def _same_numbers(want, have, arg_num):
-    """True when `have` is `want`, or, outside a substitution's form, `want` with its codes numbered by the arguments
-    they read already (the push numbers a plural whose count is not argument 1, apple_lists.stringsdict_entry)."""
-    return have == want or (arg_num is None and placeholders.numbered(have, placeholders.body)
-                            == placeholders.numbered(want, placeholders.body))
+def _same_numbers(want, have, whole_plural):
+    """True when `have` is `want`, or, for a whole plural's form, `want` with its codes numbered by the arguments
+    they read already: the push numbers only those forms, for a count that is not argument 1
+    (apple_lists.stringsdict_entry). Any other text, and any text naming a variable, must be `want`."""
+    if have == want:
+        return True
+    if not whole_plural or placeholders.variables(have) or placeholders.variables(want):
+        return False
+    return placeholders.numbered(have, placeholders.body) == placeholders.numbered(want, placeholders.body)
 
 
 def _placeholder_mismatch(catalog_en, service_value):

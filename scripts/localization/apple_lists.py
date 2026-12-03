@@ -79,6 +79,9 @@ def _check_counted(key, localization):
         raise ListsError('key "%s": a counted key holds a carriage return' % shown(key))
     if any("\r" in text for text in _texts(localization)):
         raise ListsError('key "%s": a counted text holds a carriage return' % shown(key))
+    if "variations" in localization and any(placeholders.variables(text)
+                                            for text in plural_texts(localization["variations"]).values()):
+        raise ListsError('key "%s": a plural form names a variable (%%#@name@); make it a substitution' % shown(key))
 
 
 def _check_entry(key, value):
@@ -225,11 +228,9 @@ def stringsdict_entry(key, localization):
         raise ListsError('key "%s": the other form has no whole-number argument to count' % shown(key))
     m, position = count
     value_type = _length(m.group(0)) + m.group(3)
-    if m.group(1):
-        fmt = "%%%d$#@%s@" % (position, COUNT_VARIABLE)
-    elif position != 1:
+    if m.group(1) or position != 1:
         # An unnumbered `%#@count@` selects by argument 1, and Foundation does not format a numbered one with
-        # unnumbered forms: both get their numbers.
+        # unnumbered forms: both get their numbers, also when only some forms number their codes.
         fmt = "%%%d$#@%s@" % (position, COUNT_VARIABLE)
         forms = {c: placeholders.numbered(v, placeholders.body) for c, v in forms.items()}
     else:

@@ -748,7 +748,8 @@ class PushStopsTests(PushCase):
                     self.rest.retried.clear()
                     earlier = len(self.calls())
                     res = self.run_sync("push", FAKE_REST_RETRY="%s:%s:2" % (resource, status))
-                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    # applied after a 5xx: the earlier job may still apply, so uncertain (R166)
+                    self.assertEqual(res.returncode, 0 if status == "429" else 2, res.stdout + res.stderr)
                     sent = [c["content"] for c in self.calls()[earlier:] if c["argv"] == ["upload", resource]]
                     self.assertEqual(len(sent), 3)
                     self.assertEqual(set(sent), {self.served(resource).decode("utf-8")})
@@ -799,6 +800,19 @@ class PushStopsTests(PushCase):
         res = self.run_sync("push", FAKE_REST_RETRY="%s:502:1" % STRINGS, FAKE_REST_FAILED=STRINGS)
         self.assert_stopped(res, "%s, so app-localizable-strings may or may not have reached the service; reached the "
                                  "service: none; did not reach it: app-localizable-strings-dict; %s" % (earlier, BACKUP))
+
+    def test_an_applied_retry_after_a_busy_attempt_is_uncertain(self):  # R166: the earlier job may still apply
+        earlier = "an earlier attempt of the upload may have reached the service"
+        for status in ("502", "503", "504"):
+            with self.subTest(status=status):
+                self.rest.retried.clear()
+                res = self.run_sync("push", FAKE_REST_RETRY="%s:%s:1" % (STRINGS, status))
+                self.assert_stopped(res, "%s, so app-localizable-strings may or may not have reached the service; "
+                                         "reached the service: none; did not reach it: app-localizable-strings-dict; "
+                                         "%s" % (earlier, BACKUP))
+        self.rest.retried.clear()
+        res = self.run_sync("push", FAKE_REST_RETRY="%s:429:1" % STRINGS)  # a 429 takes nothing: applied is applied
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_a_refusal_after_a_busy_429_is_still_not_taken(self):  # R162: a 429 takes nothing
         res = self.run_sync("push", FAKE_REST_RETRY="%s:429:1" % STRINGS, FAKE_REST_THEN="400")
@@ -1016,6 +1030,15 @@ class PushStopsTests(PushCase):
         self.assertEqual(self.push_patched("_upload_one", self.uploading(DICT), self.interrupt), (2, (
             "error: interrupted, so app-localizable-strings-dict may or may not have reached the service; "
             "reached the service: app-localizable-strings; " + BACKUP + "\n")))
+
+    def test_an_interruption_between_the_uploads_names_what_reached_the_service(self):  # R168
+        def read(real, path):
+            if path.endswith(os.path.join("upload", "en.lproj", "Localizable.stringsdict")):  # the second turn
+                raise KeyboardInterrupt()
+            return real(path)
+        self.assertEqual(self.push_patched("_read", lambda c: True, read), (2, (
+            "error: interrupted; reached the service: app-localizable-strings; did not reach it: "
+            "app-localizable-strings-dict; " + BACKUP + "\n")))
 
     def test_an_interrupted_read_back_says_the_upload_reached_the_service(self):  # AC-06b
         self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.interrupt), (2, (

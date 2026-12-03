@@ -25,6 +25,7 @@ Controls, read from `server.env` (the environment of the run under test):
                         <status>
   FAKE_REST_FAILED      "<resource>": the upload of it is accepted, its check says `failed`, and nothing is stored
   FAKE_REST_PENDING     "<n>": the first n status checks of every upload say `processing`
+  FAKE_REST_LANGUAGES   "<code>,<code>...": the project's languages; "<status>" alone: that read answers <status>
 """
 import email.parser
 import email.policy
@@ -151,6 +152,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         env, server = self.server.env, self.server
+        if self.path.endswith("/languages"):
+            self.log({"argv": ["languages"], "path": self.path})
+            if self.refused_all():
+                return self.answer(401)
+            languages = env.get("FAKE_REST_LANGUAGES", "en")
+            if languages.isdigit():
+                return self.answer(int(languages))
+            return self.answer(200, {"data": [{"type": "languages", "attributes": {"code": c}}
+                                              for c in languages.split(",")]})
         upload = self.path.rsplit("/", 1)[-1]
         resource, state = server.status.get(upload, (None, None))
         self.log({"argv": ["status", resource], "path": self.path})

@@ -357,11 +357,32 @@ def _wait(seconds, deadline, cause):
     time.sleep(seconds)
 
 
+def service_locales():
+    """The codes of the languages the service project holds, its source left out, as a download names their .lproj
+    folders (the configuration maps no language): the inventory a backup is checked against, which no download that
+    writes nothing can shrink. ServiceError when they cannot be read, NoToken/BadCredentials as credentials()."""
+    rest, token = credentials()
+    url = rest + "/projects/" + urllib.parse.quote("o:dash:p:" + PROJECT, safe="") + "/languages"
+    try:
+        status, answer, _ = _request("GET", url, token, time.monotonic() + 60)
+        if status != 200:
+            raise ValueError(status)
+        data = json.loads(answer.decode("utf-8"))
+        if (data.get("links") or {}).get("next"):  # a later page would hold languages this read leaves out
+            raise ValueError("paged")
+        codes = {item["attributes"]["code"] for item in data["data"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeDecodeError):
+        raise ServiceError("the service's languages could not be read")
+    if not codes or not all(isinstance(c, str) and re.fullmatch(r"[A-Za-z0-9_@-]+", c) for c in codes):
+        raise ServiceError("the service's languages could not be read")
+    return sorted(codes - {SOURCE_LANG})
+
+
 def _upload_one(rest, token, resource, content, deadline):
     """Upload `content` as `resource`'s English source and wait until the service applied it. Before the service
     accepted a submission: AccessRefused for a refusal of access, _Rejected for any other answer that takes nothing.
     Once a submission may have been accepted, an earlier attempt's included (502/503/504): _Uncertain, whatever a
-    later attempt or the status check answers. Every attempt sends `content` whole."""
+    later attempt or the status check answers, `succeeded` included. Every attempt sends `content` whole."""
     body, content_type = _multipart((("resource", "o:dash:p:%s:r:%s" % (PROJECT, resource)),
                                      ("keep_translations", "true"), ("replace_edited_strings", "false")), content)
     earlier = None  # set once an attempt answered 502/503/504: the service may have taken that one
@@ -411,11 +432,12 @@ def _upload_one(rest, token, resource, content, deadline):
             state = json.loads(answer.decode("utf-8"))["data"]["attributes"]["status"]
         except (ValueError, KeyError, TypeError, UnicodeDecodeError):
             raise _Uncertain("the upload's status could not be read")
-        if state == "succeeded":
-            return
-        if state == "failed":
-            if earlier:  # the job of an earlier attempt may still apply
+        if earlier:  # whatever this job ends as, the job of an earlier attempt may still apply
+            if state in ("succeeded", "failed"):
                 raise _Uncertain(earlier)
+        elif state == "succeeded":
+            return
+        elif state == "failed":
             raise _Rejected()
 
 
@@ -427,20 +449,25 @@ def upload_source(ws):
     that may have reached the service, a Ctrl-C at any point of its turn included, is `uncertain`."""
     _check_english_only(ws.upload_dir)
     rest, token = credentials()
-    reached = []
-    for resource in RESOURCES:
-        others = [r for r in RESOURCES if r not in reached and r != resource]
-        try:
-            content = _read(os.path.join(ws.upload_dir, SOURCE_LANG + ".lproj", FILES[resource][0]))
-            _upload_one(rest, token, resource, content, time.monotonic() + UPLOAD_TIMEOUT)
-        except AccessRefused:
-            if not reached:
-                raise
-            raise PushPartial(reached, [resource] + others, refused=resource)
-        except _Rejected:
-            raise PushPartial(reached, [resource] + others, rejected=resource)
-        except _Uncertain as e:
-            raise PushPartial(reached, others, uncertain=resource, cause=e.cause)
-        except KeyboardInterrupt:
-            raise PushPartial(reached, others, uncertain=resource, cause="interrupted")
-        reached.append(resource)
+    reached, turn = [], None  # turn: the resource from its first submission until it is listed as reached
+    try:
+        for resource in RESOURCES:
+            others = [r for r in RESOURCES if r not in reached and r != resource]
+            try:
+                content = _read(os.path.join(ws.upload_dir, SOURCE_LANG + ".lproj", FILES[resource][0]))
+                turn = resource
+                _upload_one(rest, token, resource, content, time.monotonic() + UPLOAD_TIMEOUT)
+            except AccessRefused:
+                if not reached:
+                    raise
+                raise PushPartial(reached, [resource] + others, refused=resource)
+            except _Rejected:
+                raise PushPartial(reached, [resource] + others, rejected=resource)
+            except _Uncertain as e:
+                raise PushPartial(reached, others, uncertain=resource, cause=e.cause)
+            reached.append(resource)
+            turn = None
+    except KeyboardInterrupt:  # at any point of the loop, between two uploads and after the last one included
+        uncertain = turn if turn not in reached else None
+        raise PushPartial(list(reached), [r for r in RESOURCES if r not in reached and r != uncertain],
+                          uncertain=uncertain, cause="interrupted")

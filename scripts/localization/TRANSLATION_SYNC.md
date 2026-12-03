@@ -52,7 +52,8 @@ upload set's keys (§5).
    instead of the English: `onlytranslated` for `Localizable.strings`, `translator` for `Localizable.stringsdict`, whose
    `onlytranslated` export brings the English text in its place. `tx` can exit 0 without writing a file, so the block
    ends with a check of the new folder: both English files, both lists in every locale folder, in every locale the
-   app ships (`XCSTRINGS_LANGUAGES_TO_COMPILE` at `HEAD`) and in every locale of the last *complete* backup (the newest
+   app ships (`XCSTRINGS_LANGUAGES_TO_COMPILE` at `HEAD`), in every language the service's project lists (read through
+   its REST API before the downloads, so a locale added there since is expected too) and in every locale of the last *complete* backup (the newest
    folder holding a `BACKUP_COMPLETE` file; a failed attempt never gets one, so a retry is checked against the same
    list). It writes that file and prints `BACKUP COMPLETE: <folder>, <n> locales`; on anything else
    (`BACKUP INCOMPLETE:` and the missing files, or a failed command) **stop the routine here**, run the block again,
@@ -66,6 +67,7 @@ upload set's keys (§5).
      repo="$PWD"; root="$HOME/dash-translation-backups"; backup="$root/$(date +%Y-%m-%d-%H%M%S)"
      previous="$(ls -d "$root"/*/BACKUP_COMPLETE 2>/dev/null | sort | tail -n 1 | sed 's#BACKUP_COMPLETE$##')"
      shipped="$(PYTHONPATH="$repo/scripts/localization" python3 -c 'import sys, translation_sync as t; print(" ".join(sorted(t.shipped_locales(sys.argv[1]))))' "$repo")"
+     service="$(PYTHONPATH="$repo/scripts/localization" python3 -c 'import service_tx; print(" ".join(service_tx.service_locales()))')"
      mkdir -p "$root"; mkdir "$backup" "$backup/.tx"   # a new, empty folder: no file of an earlier run can pass the check
      PYTHONPATH="$repo/scripts/localization" python3 -c 'import service_tx; print(service_tx._config(), end="")' > "$backup/.tx/config"
      cd "$backup"
@@ -73,7 +75,7 @@ upload set's keys (§5).
      tx pull --all --mode onlytranslated --force dash-mobile-wallets.app-localizable-strings
      tx pull --all --mode translator --force dash-mobile-wallets.app-localizable-strings-dict
      missing=""
-     expected="en $shipped"
+     expected="en $shipped $service"
      if [ -n "$previous" ]; then
        for d in "$previous"*.lproj; do [ -d "$d" ] && expected="$expected $(basename "$d" .lproj)"; done
      fi
@@ -87,9 +89,14 @@ upload set's keys (§5).
    )
    ```
 
-   A locale the service no longer offers is named as missing too: delete the `BACKUP_COMPLETE` file of the last
-   complete backup holding it only after checking on the service that the locale was removed there on purpose (a
-   shipped locale cannot be left out this way).
+   A locale the service no longer offers is named as missing too. Only after checking on the service that the locale
+   was removed there on purpose, delete the `BACKUP_COMPLETE` file of **every** backup holding it, `<code>` being the
+   locale: an older complete backup holding it would otherwise become the list to check against. A shipped locale
+   cannot be left out this way.
+
+   ```
+   for d in "$HOME/dash-translation-backups"/*/; do [ -d "$d<code>.lproj" ] && rm -f "$d/BACKUP_COMPLETE"; done
+   ```
 
    Before the first real pull, look through that backup once: an untranslated text or plural form must be missing or
    empty, never the English; the pull reads an English one as a translation. Whether a key keeps its translations when its English changes can only be seen after a push: after the
@@ -183,9 +190,10 @@ content or the service's own error text.
 | `push` | the upload set's entry for a key lacks a plural variable the service holds for it (a renamed substitution, or a shape change): the service keys a plural's translations by its key and variable, so they would detach | `key "<key>": the upload drops the plural variable <name>[, <name>] the service holds for it, and the service keys a plural's translations by its key and variable: keep the name in the Catalog, or remove the key in the service's editor first (TRANSLATION_SYNC.md §7.3); nothing was sent` |
 | `push` | the English source read again right before the upload differs from the read the upload set was built from: another push landed meanwhile, and the whole-resource upload would remove the keys it added | `the service's English source changed while this push prepared its upload (another push?); nothing was sent; run push again` |
 | `push` | the service did not take the file of the first resource: it refused the submission (a client error other than access, or busy on every attempt), or its check of the file failed; nothing of it applies | `the service did not take the file of <resource>; nothing changed` |
-| `push` | an upload that may have reached the service did not end as applied: its submission failed (a broken connection, a server error, unavailable on every attempt), it took longer than 15 minutes, its status could not be read once the service had accepted it (a refusal of access then included), or Ctrl-C stopped it | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, where `<cause>` is `the upload failed`, `the upload timed out`, `the upload's status could not be read`, `an earlier attempt of the upload may have reached the service` (an attempt answered 502, 503 or 504 and a later one was refused or its file failed: the earlier one may have queued a job) or `interrupted`, and `did not reach it` names a resource not yet submitted |
+| `push` | an upload that may have reached the service did not end as applied: its submission failed (a broken connection, a server error, unavailable on every attempt), it took longer than 15 minutes, its status could not be read once the service had accepted it (a refusal of access then included), or Ctrl-C stopped it | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, where `<cause>` is `the upload failed`, `the upload timed out`, `the upload's status could not be read`, `an earlier attempt of the upload may have reached the service` (an attempt answered 502, 503 or 504 and a later one was refused, its file failed or it was applied: the earlier one may have queued a job that still applies) or `interrupted`, and `did not reach it` names a resource not yet submitted |
 | `push` | one resource's upload was applied and the service refused access to the other's submission, or did not take its file | `the service refused access to <resource>` or `the service did not take the file of <resource>`, then `; reached the service: <resource>; did not reach it: <resource>; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, but the English source cannot be downloaded again or read (a failed call, a list that cannot be read, a disk error) | `the upload reached the service, but its English source could not be read back; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
+| `push` | Ctrl-C stopped the run between two resources' uploads, or right after the last one, while no upload was under way | `interrupted; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, and Ctrl-C stopped the run before the service was compared with the upload set | `the upload reached the service, but the run was interrupted before the service was checked against the upload set; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, and the service refused access when its English source was downloaded again | `the upload reached the service, but the service refused access when its English source was read back; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | after the upload, the service holds fewer than half of the keys the upload set holds in a resource, and the service then drops that resource's translations. A difference of single keys touches a few; an empty file leaves none | `the upload reached the service, but the service now holds fewer than half of the upload set's keys in <resource>[, <resource>], which drops translations; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |

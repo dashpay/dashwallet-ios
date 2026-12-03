@@ -629,6 +629,8 @@ def push():
                 parts.append("the service did not take the file of %s" % e.rejected)
             if e.uncertain:
                 parts.append("%s, so %s may or may not have reached the service" % (e.cause, e.uncertain))
+            elif e.cause:  # interrupted between two uploads or after the last one
+                parts.append(e.cause)
             parts.append("reached the service: %s" % (", ".join(e.reached) or "none"))
             if e.missing:
                 parts.append("did not reach it: %s" % ", ".join(e.missing))

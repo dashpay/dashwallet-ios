@@ -347,7 +347,11 @@ class UploadTests(FakeService):
                 before = len(self.uploads())
                 with mock.patch.dict(os.environ, FAKE_REST_RETRY="%s:%s:%d" % (STRINGS, status,
                                                                               service_tx.UPLOAD_ATTEMPTS - 1)):
-                    self.upload(strings='"C" = "%s";\n' % status)
+                    if status == "429":
+                        self.upload(strings='"C" = "%s";\n' % status)
+                    else:  # applied, but the job of an earlier attempt may still apply (R166)
+                        with self.assertRaises(service_tx.PushPartial):
+                            self.upload(strings='"C" = "%s";\n' % status)
                 sent = [c["content"] for c in self.uploads()[before:] if c["argv"][1] == STRINGS]
                 self.assertEqual(sent, ['"C" = "%s";\n' % status] * service_tx.UPLOAD_ATTEMPTS)
                 self.assertEqual(self.read_served(STRINGS), ('"C" = "%s";\n' % status).encode())
@@ -445,6 +449,38 @@ class UploadTests(FakeService):
             return real(rest, token, resource, *args)
         with mock.patch.object(service_tx, "_upload_one", upload_one):
             self.assertEqual(self.partial(), ([STRINGS], [], None, None, DICT, "interrupted"))
+
+
+    def test_an_interruption_between_or_after_the_uploads_is_reported(self):  # R168: no window outside the handler
+        real = service_tx._read
+
+        def read(path):
+            if path.endswith(".stringsdict"):  # the second turn begins: nothing of it was sent yet
+                raise KeyboardInterrupt()
+            return real(path)
+        with mock.patch.object(service_tx, "_read", read):
+            self.assertEqual(self.partial(), ([STRINGS], [DICT], None, None, None, "interrupted"))
+        real_one = service_tx._upload_one
+
+        def upload_one(rest, token, resource, *args):
+            real_one(rest, token, resource, *args)
+            if resource == DICT:
+                raise KeyboardInterrupt()
+        with mock.patch.object(service_tx, "_upload_one", upload_one):
+            self.assertEqual(self.partial(), ([STRINGS], [], None, None, DICT, "interrupted"))
+
+class ServiceLocalesTests(FakeService):  # R167: the backup's inventory, read from the service itself
+    def test_reads_the_projects_languages_without_the_source(self):
+        with mock.patch.dict(os.environ, FAKE_REST_LANGUAGES="en,uk,de,pt_BR"):
+            self.assertEqual(service_tx.service_locales(), ["de", "pt_BR", "uk"])
+        self.assertEqual([c["path"] for c in self.calls()],
+                         ["/projects/o%3Adash%3Ap%3Adash-mobile-wallets/languages"])
+
+    def test_an_unreadable_answer_stops(self):
+        for languages in ("500", "403", "", "de,../x"):
+            with self.subTest(languages=languages), mock.patch.dict(os.environ, FAKE_REST_LANGUAGES=languages):
+                with self.assertRaisesRegex(service_tx.ServiceError, "languages could not be read"):
+                    service_tx.service_locales()
 
 
 class NoTranslationSentTests(FakeService):
