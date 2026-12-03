@@ -232,7 +232,8 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
             title: title,
             details: Self.statusLabel(for: order.status),
             iconName: .custom(DashIcon.Transaction.convert.assetName, bundle: .dashUIKit),
-            secondaryIcon: Self.secondaryIcon(for: order.status)
+            secondaryIcon: Self.secondaryIcon(for: order.status),
+            secondaryIconLabel: Self.secondaryIconLabel(for: order.status)
         )
     }
 
@@ -244,6 +245,17 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
         switch status {
         case .refunded, .failed, .expired:
             return .custom(DashIcon.AdditionalInfo.error.assetName, bundle: .dashUIKit)
+        case .notStarted, .pending, .swapping, .unknown, .completed:
+            return nil
+        }
+    }
+
+    /// What VoiceOver reads for the error badge: a failed order has no text label, so the badge is
+    /// the only place that says so.
+    static func secondaryIconLabel(for status: SwapOrderStatus) -> String? {
+        switch status {
+        case .refunded, .failed, .expired:
+            return String(localized: "Failed", comment: "Dash DEX / tx history row: the error badge of a failed swap")
         case .notStarted, .pending, .swapping, .unknown, .completed:
             return nil
         }
@@ -320,6 +332,12 @@ struct BuySwapOrderItem: Identifiable {
     /// row badges (one rule, `secondaryIcon(for:)`), plus a stuck deposit.
     var showsErrorBadge: Bool {
         order.buyPhase == .stuck || SwapOrderMetadataProvider.secondaryIcon(for: order.status) != nil
+    }
+
+    /// What VoiceOver reads for the error badge: "Failed" for a failed order, which has no other
+    /// text saying so; nil for a stuck one, whose status text already says it.
+    var errorBadgeLabel: String? {
+        SwapOrderMetadataProvider.secondaryIconLabel(for: order.status)
     }
 
     /// "150 USDT" — what the user was asked to send.
