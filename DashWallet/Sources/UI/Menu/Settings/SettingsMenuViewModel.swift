@@ -18,6 +18,8 @@
 import Combine
 import UIKit
 
+private let logger = AppLogger(category: "settings-menu-view-model")
+
 enum SettingsMenuNavigationDestination {
     case currencySelector
     case network
@@ -344,7 +346,7 @@ class SettingsMenuViewModel: ObservableObject {
         do {
             _ = try await WalletSendService.shared.sweepCoinJoin()
         } catch {
-            DWLogger.log("SettingsMenuViewModel: sweep failed: \(WalletSendService.coinJoinSweepLogLine(for: error))")
+            WalletSendService.logCoinJoinSweepFailure(error, at: "SettingsMenuViewModel: sweep", to: logger)
             // Auth-cancel is an expected no-op (nil message); a real failure
             // surfaces an alert. The row stays visible so the user can retry.
             coinJoinSweepErrorMessage = WalletSendService.coinJoinSweepUserMessage(for: error)
@@ -403,7 +405,7 @@ class SettingsMenuViewModel: ObservableObject {
                 SwiftDashSDKWalletRuntime.SwitchError.devnetNotConfigured.localizedDescription
             return false
         } catch {
-            DWLogger.log("SettingsMenuViewModel: network switch failed: \(error)")
+            logger.error("SettingsMenuViewModel: network switch failed: \(error)")
             return false
         }
     }

@@ -44535,6 +44535,7 @@
     },
     "A partial withdrawal is limited to %@. Tap Max to withdraw the full balance." : {
       "comment" : "Platform partial withdrawal cap",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -139558,6 +139559,9 @@
         }
       }
     },
+    "Copy Identity ID" : {
+      "comment" : "Receive, Identity option"
+    },
     "Copy Logs" : {
       "comment" : "Log export",
       "localizations" : {
@@ -140608,6 +140612,9 @@
           }
         }
       }
+    },
+    "Copy username" : {
+      "comment" : "Receive, Identity option"
     },
     "Copyright © 2026 Dash Core Group" : {
       "comment" : "AboutDash",
@@ -231626,6 +231633,9 @@
         }
       }
     },
+    "Funds sent to your identity pay for Dash apps and usernames." : {
+      "comment" : "Receive, Identity option warning"
+    },
     "Funds will be traceable to your username" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -247635,7 +247645,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ідентично"
+            "value" : "Ідентифікатор"
           }
         },
         "vi" : {
@@ -253192,6 +253202,9 @@
           }
         }
       }
+    },
+    "If this wallet claimed it before, turn on Advanced mode in Settings, then open More › Identities and tap Find identities to restore your identity." : {
+      "comment" : "DashPay Invitations"
     },
     "If you choose to grant permissions at a later time and you are not in the UK, you can use Coinbase" : {
       "comment" : "Geoblock",
@@ -313401,6 +313414,9 @@
           }
         }
       }
+    },
+    "Most exchanges and many wallets can send only to Core addresses" : {
+      "comment" : "Receive, Identity option warning"
     },
     "Move %@ from shielded balance" : {
       "comment" : "Masternode unban",
@@ -477706,6 +477722,9 @@
         }
       }
     },
+    "Share ID" : {
+      "comment" : "Receive, Identity option"
+    },
     "Share key" : {
       "localizations" : {
         "ar" : {
@@ -537926,6 +537945,9 @@
         }
       }
     },
+    "The most you can withdraw is %@." : {
+      "comment" : "Platform to Core withdrawal: amount above the maximum the wallet reported"
+    },
     "The name is registered directly on your identity. Registration is a network transaction paid from your identity balance." : {
       "comment" : "Username marketplace: register sheet body",
       "localizations" : {
@@ -545315,6 +545337,9 @@
         }
       }
     },
+    "The receive address changed. Enter the amount again." : {
+      "comment" : "Receive — toast after an amount request was dropped because the address changed while the amount was typed"
+    },
     "The recipient identity couldn't be resolved." : {
       "comment" : "Username marketplace",
       "localizations" : {
@@ -548755,6 +548780,9 @@
           }
         }
       }
+    },
+    "The smallest amount you can withdraw is %@." : {
+      "comment" : "Platform to Core withdrawal: amount below the minimum the wallet reported"
     },
     "The status of your %@ swap could not be confirmed" : {
       "comment" : "Dash DEX",
@@ -558487,6 +558515,9 @@
         }
       }
     },
+    "The wallet is still syncing with the network. Try again in a few minutes." : {
+      "comment" : "DashPay Invitations"
+    },
     "The wallet isn't ready yet. Please try again in a moment." : {
       "comment" : "BIP70 payment error",
       "localizations" : {
@@ -566385,6 +566416,9 @@
           }
         }
       }
+    },
+    "This amount cannot be withdrawn right now." : {
+      "comment" : "Platform to Core withdrawal refused without a reason"
     },
     "This amount is below the minimum for this swap. Please enter a larger amount." : {
       "comment" : "Dash DEX / dex_error_amount_too_small",
@@ -589022,6 +589056,12 @@
         }
       }
     },
+    "This wallet already claimed this invitation, but its identity isn't loaded. Turn on Advanced mode in Settings, open More › Identities and tap Find identities, then try again." : {
+      "comment" : "DashPay Invitations"
+    },
+    "This wallet already claimed this invitation. Check it on the Home screen to finish your username." : {
+      "comment" : "DashPay Invitations"
+    },
     "This wallet cannot approve the scanned request (%@)." : {
       "comment" : "DashConnect: the placeholder is the kind of the scanned state transition",
       "localizations" : {
@@ -591914,6 +591954,9 @@
           }
         }
       }
+    },
+    "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it." : {
+      "comment" : "DashPay Invitations"
     },
     "This wallet has no identity to top up." : {
       "comment" : "Asset-lock retry: identity top-up with no identity",
@@ -595861,6 +595904,7 @@
     },
     "This withdraws your entire Platform balance in one transfer. The Dash arrives at the recipient's address once the network processes the withdrawal." : {
       "comment" : "Send confirm sheet",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -596123,6 +596167,7 @@
       }
     },
     "This withdraws your entire Platform balance in one transfer. The Dash arrives in your Transparent balance once the network processes the withdrawal." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -677060,6 +677105,7 @@
     },
     "Withdraws the entire balance" : {
       "comment" : "Full-balance Platform → Transparent withdrawal",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -697050,6 +697096,7 @@
     },
     "Your %@ balance is too low to cover the withdrawal fee." : {
       "comment" : "Platform withdrawal cannot fund its own fee",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

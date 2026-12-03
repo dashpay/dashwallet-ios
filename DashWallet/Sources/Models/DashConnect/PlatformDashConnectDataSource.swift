@@ -83,6 +83,11 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
     /// the consensus error's; Platform's message text is not carried.
     case networkRefused(code: UInt32)
 
+    /// A cancelled PIN prompt: the user declining.
+    static func isUserCancel(_ error: Error) -> Bool {
+        error as? DashConnectPlatformError == .authorizationCancelled
+    }
+
     var errorDescription: String? {
         switch self {
         case .noWallet:
@@ -903,7 +908,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 do {
                     try await authorize()
                 } catch {
-                    Self.logger.error("🔗 DASHCONNECT :: authorization failed — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+                    Self.logAuthorizationFailure(error)
                     throw error
                 }
             })
@@ -2343,7 +2348,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 guard let index = intents.firstIndex(where: { $0.id == intent.id }) else { return }
                 intents[index].publishStartBlockTimeMs = nil
             }
-            DWLogger.log("DashConnect: publish failed for good, its start cleared")
+            logger.error("DashConnect: publish failed for good, its start cleared")
         }
         let documentId: Data
         switch AppConnect.nextStep(after: write, outcome: outcome, at: now()) {
@@ -2417,7 +2422,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     response = try await port.findResponse(requestHash: intent.requestHash)
                 } catch {
                     let reason = AppConnectWriteExecutor.logDescription(of: error)
-                    DWLogger.log("DashConnect: response lookup failed — \(reason)")
+                    Self.logger.warning("DashConnect: response lookup failed — \(reason, privacy: .public)")
                     // A lookup that fails says nothing: while the publish is
                     // unresolved, its response may still appear.
                     if AppConnect.isPublishUnresolved(intent, platformTime: platformTime) {
@@ -2440,7 +2445,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 propertiesJSON = try found.values.propertiesJSON()
             } catch {
                 let reason = AppConnectWriteExecutor.logDescription(of: error)
-                DWLogger.log("DashConnect: response not deleted, its values not encoded — \(reason)")
+                Self.logger.warning("DashConnect: response not deleted, its values not encoded — \(reason, privacy: .public)")
                 continue
             }
             let executor = makeExecutor { [self] _ in
@@ -3653,6 +3658,17 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 expected: supportedNetwork,
                 actual: network
             )
+        }
+    }
+
+    /// A failed authorization is an error; the user's cancelled PIN is info.
+    static func logAuthorizationFailure(_ error: Error) {
+        let line: AppLogMessage =
+            "🔗 DASHCONNECT :: authorization failed — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)"
+        if DashConnectPlatformError.isUserCancel(error) {
+            logger.info(line)
+        } else {
+            logger.error(line)
         }
     }
 

@@ -797,7 +797,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             // `detail` is shown, so it is localized; the exported log gets the English reason.
             let logReason = spv.lastError != nil ? spv.lastErrorLogReason : platform.lastErrorLogReason
             self.lifecycleState.fail(.failedNetworkSwitch(from: from, target: kind, message: detail))
-            DWLogger.log("🔀 NETSWITCH [\(transitionID)] FAILED after \(ms)ms: \(logReason ?? "runtime did not become ready")")
+            Self.logger.error("🔀 NETSWITCH [\(transitionID, privacy: .public)] FAILED after \(ms)ms: \(logReason ?? "runtime did not become ready", privacy: .public)")
             throw SwitchError.startFailed(detail, logReason: logReason)
         }
     }
