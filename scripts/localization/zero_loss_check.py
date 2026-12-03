@@ -263,8 +263,9 @@ def takes_wrong_type(text, args):
     return False
 
 
-# format.swift's inferArgs pattern: `%%` first, no space flag ("100% sure" is prose), no %#@name@.
-_SWIFT_CODE = re.compile(r"%%|%(?:([0-9]+)\$)?[-+0#']*(?:[0-9]+|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp])")
+# format.swift's inferArgs pattern: `%%` first, no space flag ("100% sure" is prose), no %#@name@; a width never starts
+# with 0, the flag, so a scan is linear (placeholders.CODE).
+_SWIFT_CODE = re.compile(r"%%|%(?:([0-9]+)\$)?[-+0#']*(?:[1-9][0-9]*|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp])")
 
 
 def sample_args(text):

@@ -8,7 +8,9 @@ text that takes an argument is refused when it holds a percent CODE does not acc
 """
 import re
 
-CODE = re.compile(r"%(?:([0-9]+)\$)?(?:#@(\w+)@|[-+0#']*(?:[0-9]+|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp]))")
+# A width never starts with 0, which is the flag: with no character that both the flags and the width can take,
+# a failed match gives each character back once, so a scan is linear in the text (a long `%000…` included).
+CODE = re.compile(r"%(?:([0-9]+)\$)?(?:#@(\w+)@|[-+0#']*(?:[1-9][0-9]*|\*)?(?:\.[0-9]+)?(?:hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp]))")
 
 # `%%` first, so an escaped percent is never read as the start of a code; `%arg`, the count of a substitution form,
 # before `%a`.
@@ -20,7 +22,7 @@ OBJECT = "text/object"
 
 ARG = "%arg"  # the count in a form of a substitution
 _COUNT = re.compile(r"%%|(%arg)")  # whatever follows it: `%lldd` of a service form becomes `%argd`
-_ANY_DIGIT = re.compile("%%|" + CODE.pattern.replace("[0-9]", r"\d"))  # a code that may be numbered with digits Foundation does not read
+_ANY_DIGIT = re.compile("%%|" + CODE.pattern.replace("[1-9][0-9]*", r"(?!0)\d+").replace("[0-9]", r"\d"))  # a code that may be numbered with digits Foundation does not read
 _PERCENT = re.compile(r"%%|%arg|" + CODE.pattern + r"|(?P<unread>%\S?[^%]{0,2})")
 
 

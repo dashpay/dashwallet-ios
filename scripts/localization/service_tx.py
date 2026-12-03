@@ -1,16 +1,25 @@
-"""The translation service adapter: drives the Transifex client `tx` against a configuration written
-into a fresh throwaway folder for each run (ADR-0079). The repository's
-.tx/config is neither read nor changed, and no credential is written: `tx` reads the Developer's own
-~/.transifexrc.
+"""The translation service adapter (ADR-0079): downloads drive the Transifex client `tx` against a configuration
+written into a fresh throwaway folder for each run; the source upload calls the service's REST API itself, so every
+attempt sends the whole file (tx 1.6.17 retries an upload with the file already read, transifex/cli#266). The
+repository's .tx/config is neither read nor changed, and no credential is written: both read the Developer's own
+~/.transifexrc (or TX_TOKEN), as tx does.
 
-Only English source files are ever pushed; nothing here passes --translation. tx's own output is
-never carried into an exception, since it may hold a service error body.
+Only English source files are ever uploaded; nothing here sends a translation. Neither tx's output nor a service
+answer is ever carried into an exception, since it may hold a service error body.
 """
+import configparser
+import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
 
 PROJECT = "dash-mobile-wallets"
 STRINGS_RESOURCE = "app-localizable-strings"
@@ -30,14 +39,17 @@ _REFUSED = ("401", "403", "404", "unauthorized", "forbidden", "permission", "not
 _NO_TOKEN = "api token not found"  # tx has no credential for HOST and asks for one
 _NO_RESOURCE = re.compile(r"resource \S+ does not exist")  # a 404 of a resource: tx pull exits 0 with it
 
-# The first tx that knows --keep-translations and the keep_translations key of its configuration: an older
-# one ignores the key, and the service then drops every translation of a key whose English changes.
-MIN_TX_VERSION = (1, 6, 8)
-_TX_VERSION = re.compile(r"version=(\d+)\.(\d+)\.(\d+)")
-
-# Seconds one tx call may take; a call that takes longer is stopped. A download stopped so counts as
-# failed; an upload stopped so may or may not have reached the service.
+# Seconds one tx call may take; a call that takes longer is stopped and counts as failed.
 TX_TIMEOUT = 900
+
+# The source upload (REST API, resource_strings_async_uploads): tx's default API host when ~/.transifexrc names none
+# for HOST, the seconds one resource's upload and its status checks may take, and how often a submission the service
+# answers busy or unavailable is sent again, whole.
+REST_HOST = "https://rest.api.transifex.com"
+UPLOAD_TIMEOUT = 900
+UPLOAD_ATTEMPTS = 5
+_RETRIED = (429, 502, 503, 504)
+_REFUSED_STATUS = (401, 403, 404)
 
 
 class ServiceError(Exception):
@@ -71,23 +83,26 @@ class TimedOut(ServiceError):
 
 
 class PushPartial(ServiceError):
-    """`refused`: the resource whose upload the service refused access to, else None. `uncertain`: the
-    resource whose upload failed without a refusal, timed out or was interrupted (`cause`: "tx failed",
-    "tx timed out" or "interrupted"), which may or may not have reached the service (in neither list).
-    `missing`: the resources never handed to tx, and a refused one."""
+    """`refused`: the resource whose submission the service refused access to, else None; `rejected`: the resource
+    whose file the service did not take (a refused submission other than access, or a check that failed), else None.
+    `uncertain`: the resource whose upload may or may not have reached the service (in neither list), with `cause`:
+    "the upload failed", "the upload timed out", "the upload's status could not be read" or "interrupted".
+    `missing`: the resources never submitted, and a refused or rejected one."""
 
-    def __init__(self, reached, missing, refused=None, uncertain=None, cause=None):
+    def __init__(self, reached, missing, refused=None, uncertain=None, cause=None, rejected=None):
         ServiceError.__init__(self, "reached: %s; did not reach: %s" % (", ".join(reached), ", ".join(missing)))
         self.reached, self.missing, self.refused, self.uncertain = reached, missing, refused, uncertain
+        self.cause, self.rejected = cause, rejected
+
+
+class _Rejected(Exception):
+    """The service did not take the file: nothing of it applies."""
+
+
+class _Uncertain(Exception):
+    def __init__(self, cause):
+        Exception.__init__(self, cause)
         self.cause = cause
-
-
-class OldTx(ServiceError):
-    """tx is older than MIN_TX_VERSION, or its version cannot be read (`version` None)."""
-
-    def __init__(self, version):
-        ServiceError.__init__(self, "tx %s is older than %s" % (version, ".".join(map(str, MIN_TX_VERSION))))
-        self.version = version
 
 
 class NonEnglishUpload(ServiceError):
@@ -102,8 +117,6 @@ def _config():
         name, kind = FILES[resource]
         text += ("\n[o:dash:p:%s:r:%s]\nfile_filter  = <lang>.lproj/%s\nsource_file  = %s.lproj/%s\n"
                  "source_lang  = %s\ntype         = %s\nminimum_perc = 0\n"
-                 # else tx asks the service to drop every translation of a key whose English changes
-                 "keep_translations = true\n"
                  % (PROJECT, resource, name, SOURCE_LANG, name, SOURCE_LANG, kind))
     return text
 
@@ -244,40 +257,136 @@ def _check_english_only(upload_dir):
                 raise NonEnglishUpload(top[:-len(".lproj")] if top.endswith(".lproj") else top)
 
 
-def check_tx_version():
-    """Raise OldTx unless `tx --version` prints a version of at least MIN_TX_VERSION."""
+def credentials():
+    """(REST API host, token) as tx finds them: TX_TOKEN, else the token of the ~/.transifexrc section named HOST, whose
+    rest_hostname is the host (REST_HOST when it names none). NoToken when there is no token."""
+    section = {}
+    parser = configparser.RawConfigParser()
     try:
-        res = _launch(["--version"])
-    except TimedOut:
-        raise OldTx(None)
-    found = _TX_VERSION.search(res.stdout + res.stderr) if res.returncode == 0 else None
-    if found is None:
-        raise OldTx(None)
-    if tuple(int(n) for n in found.groups()) < MIN_TX_VERSION:
-        raise OldTx(".".join(found.groups()))
+        parser.read(os.path.join(os.path.expanduser("~"), ".transifexrc"), encoding="utf-8")
+        if parser.has_section(HOST):
+            section = dict(parser.items(HOST))
+    except (configparser.Error, UnicodeDecodeError):
+        section = {}
+    token = (os.environ.get("TX_TOKEN") or section.get("token") or "").strip()
+    if not token:
+        raise NoToken()
+    return (section.get("rest_hostname") or REST_HOST).strip().rstrip("/"), token
+
+
+def _multipart(fields, content):
+    boundary = "translation-sync-" + uuid.uuid4().hex
+    body = b"".join(b'--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'
+                    % (boundary.encode(), name.encode(), value.encode()) for name, value in fields)
+    body += (b'--%s\r\nContent-Disposition: form-data; name="content"; filename="content.txt"\r\n'
+             b"Content-Type: application/octet-stream\r\n\r\n" % boundary.encode()) + content + b"\r\n"
+    body += b"--%s--\r\n" % boundary.encode()
+    return body, "multipart/form-data; boundary=" + boundary
+
+
+def _request(method, url, token, deadline, body=None, content_type=None):
+    """(status, body, Retry-After seconds or None) of one call. A call past `deadline` raises socket.timeout; one the
+    connection breaks raises OSError."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise socket.timeout("timed out")
+    headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.api+json"}
+    if content_type:
+        headers["Content-Type"] = content_type
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers, method=method),
+                                    timeout=left) as res:
+            return res.status, res.read(), None
+    except urllib.error.HTTPError as e:
+        try:
+            wait = int(e.headers.get("Retry-After", ""))
+        except (TypeError, ValueError):
+            wait = None
+        return e.code, b"", wait
+
+
+def _wait(seconds, deadline, cause):
+    if time.monotonic() + seconds > deadline:
+        raise _Uncertain(cause)
+    time.sleep(seconds)
+
+
+def _upload_one(rest, token, resource, content, deadline):
+    """Upload `content` as `resource`'s English source and wait until the service applied it. Before the service
+    accepted a submission: AccessRefused for a refusal of access, _Rejected for any other answer that takes nothing.
+    Once a submission may have been accepted: _Uncertain. Every attempt sends `content` whole."""
+    body, content_type = _multipart((("resource", "o:dash:p:%s:r:%s" % (PROJECT, resource)),
+                                     ("keep_translations", "true"), ("replace_edited_strings", "false")), content)
+    for attempt in range(UPLOAD_ATTEMPTS):
+        try:
+            status, answer, wait = _request("POST", rest + "/resource_strings_async_uploads", token, deadline,
+                                            body, content_type)
+        except socket.timeout:
+            raise _Uncertain("the upload timed out")
+        except OSError:  # the connection broke: the service may have taken the file
+            raise _Uncertain("the upload failed")
+        if 200 <= status < 300:
+            break
+        if status in _REFUSED_STATUS:
+            raise AccessRefused()
+        if status in _RETRIED and attempt + 1 < UPLOAD_ATTEMPTS:
+            # 429: not taken; 502/503/504: maybe taken, and sending the same file again changes nothing
+            _wait(min(wait if wait is not None else 10, 60), deadline, "the upload timed out")
+            continue
+        if status == 429 or 400 <= status < 500:
+            raise _Rejected()
+        raise _Uncertain("the upload failed")
+    try:
+        upload = json.loads(answer.decode("utf-8"))["data"]["id"]
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        raise _Uncertain("the upload's status could not be read")
+    url = rest + "/resource_strings_async_uploads/" + urllib.parse.quote(str(upload), safe="")
+    delay = 0
+    while True:
+        _wait(delay, deadline, "the upload timed out")
+        delay = min(max(delay * 2, 1), 8)
+        try:
+            status, answer, _ = _request("GET", url, token, deadline)
+        except socket.timeout:
+            raise _Uncertain("the upload timed out")
+        except OSError:
+            raise _Uncertain("the upload's status could not be read")
+        if status in _RETRIED:
+            continue
+        if status != 200:  # a refusal now comes after the service accepted the file
+            raise _Uncertain("the upload's status could not be read")
+        try:
+            state = json.loads(answer.decode("utf-8"))["data"]["attributes"]["status"]
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+            raise _Uncertain("the upload's status could not be read")
+        if state == "succeeded":
+            return
+        if state == "failed":
+            raise _Rejected()
 
 
 def upload_source(ws):
-    """Push the English source of each resource with --keep-translations. Refuses before any tx push when
-    the upload folder holds anything but the two en.lproj files (NonEnglishUpload) or tx is older than
-    MIN_TX_VERSION (OldTx). One resource reached and the service refused access to the other, or tx could
-    not be started for it: PushPartial naming it in `missing`, and in `refused` for a refusal. An upload that failed without a refusal, was stopped
-    by the time limit or by Ctrl-C, the first included: PushPartial naming it in `uncertain`, since tx
-    reports a failure also after the service took the file."""
+    """Upload the English source of each resource through the REST API, keeping translations, the whole file on every
+    attempt. Refuses before any upload when the upload folder holds anything but the two en.lproj files
+    (NonEnglishUpload) or there is no token (NoToken). The first resource refused access: AccessRefused. Else
+    PushPartial: a resource whose submission was refused (`refused`) or not taken (`rejected`) is `missing`; one
+    that may have reached the service, a Ctrl-C at any point of its turn included, is `uncertain`."""
     _check_english_only(ws.upload_dir)
-    check_tx_version()
+    rest, token = credentials()
     reached = []
-    for resource, resource_id in zip(RESOURCES, _resource_ids()):
+    for resource in RESOURCES:
         others = [r for r in RESOURCES if r not in reached and r != resource]
         try:
-            ok = _tx(ws.upload_dir, "push", "--source", "--keep-translations", resource_id)
-        except (TimedOut, KeyboardInterrupt) as e:
-            raise PushPartial(reached, others, uncertain=resource,
-                              cause="interrupted" if isinstance(e, KeyboardInterrupt) else "tx timed out")
-        except Exception as e:  # a refusal, or tx that cannot be started
+            content = _read(os.path.join(ws.upload_dir, SOURCE_LANG + ".lproj", FILES[resource][0]))
+            _upload_one(rest, token, resource, content, time.monotonic() + UPLOAD_TIMEOUT)
+        except AccessRefused:
             if not reached:
                 raise
-            raise PushPartial(reached, [resource] + others, resource if isinstance(e, AccessRefused) else None)
-        if not ok:
-            raise PushPartial(reached, others, uncertain=resource, cause="tx failed")
+            raise PushPartial(reached, [resource] + others, refused=resource)
+        except _Rejected:
+            raise PushPartial(reached, [resource] + others, rejected=resource)
+        except _Uncertain as e:
+            raise PushPartial(reached, others, uncertain=resource, cause=e.cause)
+        except KeyboardInterrupt:
+            raise PushPartial(reached, others, uncertain=resource, cause="interrupted")
         reached.append(resource)

@@ -1,0 +1,51 @@
+# 0078 — Never remove a key in a source push
+
+- **Status:** Proposed
+- **Date:** 2026-11-26, revised 2026-12-03
+- **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`; revised by the owner after PR #1559 review r2
+
+## Context
+
+A source push replaces a resource's source on the service: a key missing from the uploaded file disappears from the resource with its translations. The service still holds the Service translations of the 68 Moved keys under their old keys, and the translation pull takes them into the Catalog under the current keys through the key map (AC-09). A push that sent only the Catalog's keys would delete them, and the loss would be irreversible on the service (at best they survive as translation-memory suggestions).
+
+The first draft of this decision removed keys once the pull record was merged into `develop` ("exact" mode), guarded by fetching `develop` and comparing its Catalog with the one pushed. Review of PR #1559 showed that guard cannot close every race: another release preparer can merge and push a newer Catalog between the check and the upload, and the older push then deletes the newer keys with their translations while its read-back passes. Each further guard narrowed the window without closing it.
+
+## Decision drivers
+
+- AC-01: a push removes no text from the service; every text of the Catalog other than its Unused entries is on the service afterwards.
+- AC-09: a push never removes the Service translations stored under old keys.
+- AC-17: Unused entries are never sent.
+- Removing a key destroys its translations; it is rare (a release removes a few texts) and can wait for a person.
+
+## Considered options
+
+1. **Additive until the pull record is merged, exact after** — the first draft: decide from the pull record's commit and a fresh `origin/develop` whether a push may remove keys.
+2. **Never remove** — every push uploads the Catalog's texts plus every key the service holds that the upload lacks, with the service's English unchanged; the report lists those kept keys, and a person removes the obsolete ones in the service's editor.
+
+## Decision outcome
+
+**Chosen:** option 2 — no push can delete keys or translations, whatever branch it runs from and whatever another preparer does meanwhile, so no check of `develop` is needed. The cost is a manual, occasional clean-up of keys the app no longer uses.
+
+The rules:
+- The push first downloads the service's English source of both resources into the run's throwaway folder (read-only on the service).
+- The upload set is the Catalog's texts other than Unused entries, plus every service key that set lacks — a key only the service has, an Unused entry the service holds, the copy of a key in the resource its shape no longer belongs to — carrying the service's English unchanged. No Catalog text of an Unused entry is sent (AC-17); a key the Catalog sends keeps the Catalog's English.
+- The push stops, sending nothing, when the Catalog on disk is not the one at `HEAD`: only committed texts reach the service.
+- The push reports how many keys it added, updated, left the same and kept, per resource, and one `KEPT` line per kept key (TRANSLATION_SYNC.md §7).
+- A person removes an obsolete key in the service's editor, after the backup of TRANSLATION_SYNC.md §2 (§5 there).
+
+## Consequences
+
+**Positive**
+- No push removes a translation, from any branch, at any time, also when two preparers push at once.
+- A push needs no remote, no fetch of `develop` and no mode; the pull record only tells an emptied service from one never pushed to.
+
+**Negative**
+- Translators also see obsolete texts until someone removes them by hand.
+- A push from a branch whose pull is not merged still updates the English, and the pull record that would refuse a translation of the old English (AC-15) is then only on the unmerged branch: the routine forbids it, the code does not.
+- A translation a Translator saves for the old English after the last pull and before the push is taken by the next pull; the pull directly before every push keeps that time short (TRANSLATION_SYNC.md §2).
+- The push needs a read of the service's source before every upload, which adds time to the routine (within the routine's 5-minute budget).
+
+## Links
+
+- Related ADR: [0077](0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md) (writes the record)
+- Feature summary: [docs/features/translation-sync/README.md](../features/translation-sync/README.md)

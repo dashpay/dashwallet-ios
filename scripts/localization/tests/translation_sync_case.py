@@ -1,6 +1,8 @@
 """Shared setup of the translation sync command tests (test_translation_sync_pull.py and
 test_translation_sync_push.py): a temporary git checkout with a small Catalog, a key map and a project
-file, and a fake translation service served by the fake `tx` (fixtures/translation_sync/fake_tx/).
+file, and a fake translation service: the fake `tx` (fixtures/translation_sync/fake_tx/) serves downloads, the fake
+REST API (fixtures/translation_sync/fake_rest.py) takes uploads, both from one folder; HOME is a folder whose
+~/.transifexrc points the upload at the fake REST API.
 The command runs as a subprocess from the checkout, exactly as a Developer runs it.
 """
 import json
@@ -18,8 +20,10 @@ LOCALIZATION_DIR = os.path.dirname(HERE)
 SCRIPT = os.path.join(LOCALIZATION_DIR, "translation_sync.py")
 FAKE_TX_DIR = os.path.join(LOCALIZATION_DIR, "fixtures", "translation_sync", "fake_tx")
 sys.path.insert(0, LOCALIZATION_DIR)
+sys.path.insert(0, os.path.dirname(FAKE_TX_DIR))
 
 import catalog_io  # noqa: E402
+import fake_rest  # noqa: E402
 
 CATALOG = "DashWallet/Localizable.xcstrings"
 RECORD = "scripts/localization/LAST_TRANSLATION_PULL.md"
@@ -115,16 +119,28 @@ class TranslationSyncCase(unittest.TestCase):
         for lang, (plain, counted) in SERVICE.items():
             self.serve_lists(lang, plain, counted)
         self.log = os.path.join(self.tmp, "tx-calls.jsonl")
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_TX_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("FAKE_TX_", "FAKE_REST_"))
+                    and k != "TX_TOKEN"}
         self.env["PATH"] = FAKE_TX_DIR + os.pathsep + self.env["PATH"]
         self.env["FAKE_TX_LOG"] = self.log
         self.env["FAKE_TX_SERVE"] = self.serve
+        self.rest = fake_rest.FakeRest(self.env)
+        self.addCleanup(self.rest.stop)
+        self.env["HOME"] = os.path.join(self.tmp, "home")
+        self.write_transifexrc("[https://www.transifex.com]\nrest_hostname = %s\ntoken = %s\n"
+                               % (self.rest.url, fake_rest.TOKEN))
+
+    def write_transifexrc(self, text):
+        os.makedirs(self.env["HOME"], exist_ok=True)
+        with open(os.path.join(self.env["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write(text)
 
     def take_env(self):
         """os.environ becomes self.env, so an in-process run sees no FAKE_TX_* the test did not set; the caller
         restores it."""
         os.environ.clear()
         os.environ.update(self.env)
+        self.rest.env = os.environ
 
     def path(self, rel):
         return os.path.join(self.repo, rel)
@@ -167,6 +183,7 @@ class TranslationSyncCase(unittest.TestCase):
         full = dict(self.env)
         full.update(env)
         earlier = len(self.calls())
+        self.rest.env = full
         res = subprocess.run([sys.executable, SCRIPT] + list(args), cwd=self.repo, capture_output=True,
                              text=True, encoding="utf-8", env=full)
         if args == ("push",):
@@ -174,9 +191,9 @@ class TranslationSyncCase(unittest.TestCase):
         return res
 
     def assert_uploaded(self, earlier, code, err):
-        """Every resource a push run says it uploaded was handed to `tx` since the call `earlier`: both for a
+        """Every resource a push run says it uploaded was submitted since the call `earlier`: both for a
         finished push, else those its message names."""
-        pushed = [c["argv"][-1].rsplit(".", 1)[1] for c in self.calls()[earlier:] if c["argv"][0] == "push"]
+        pushed = list(dict.fromkeys(c["argv"][1] for c in self.calls()[earlier:] if c["argv"][0] == "upload"))
         if code == 0 or "the upload reached the service" in err:
             self.assertEqual(pushed, [STRINGS, DICT])
         named = re.search(r"reached the service: ([^;]*)", err)

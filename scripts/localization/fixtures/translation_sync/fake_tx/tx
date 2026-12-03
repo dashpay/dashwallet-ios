@@ -1,42 +1,34 @@
 #!/usr/bin/env python3
 """A stand-in for the Transifex client `tx` in the translation sync tests. Never reaches a network.
 
+Downloads only: the source upload goes through the REST API, faked by ../fake_rest.py, which logs to the same
+FAKE_TX_LOG and stores into the same FAKE_TX_SERVE.
+
 Environment:
   FAKE_TX_LOG        file that gets one JSON line per call: {"argv": [...], "cwd": "..."}
-  FAKE_TX_SERVE      the service's state: <serve>/<resource>/<lang>.lproj/<file> (en = the source);
-                     `push --source` writes the uploaded source there. A locale's file is what a pull in
-                     `translator` mode brings: an untranslated text or form is empty or missing. A pull of a
-                     .stringsdict locale in any other mode brings the English stand-in for each of them
+  FAKE_TX_SERVE      the service's state: <serve>/<resource>/<lang>.lproj/<file> (en = the source). A locale's file
+                     is what a pull in `translator` mode brings: an untranslated text or form is empty or missing.
+                     A pull of a .stringsdict locale in any other mode brings the English stand-in for each of them
                      instead, as Transifex does; a .strings locale comes as served in every mode
-  FAKE_TX_REFUSE     "1": every call fails the way a refused credential does; "push:<resource>": only a
-                     push of that resource does; "after-push": only a pull after a push of this run does
+  FAKE_TX_REFUSE     "1": every call fails the way a refused credential does; "after-push": only a pull after an
+                     upload of this run does
   FAKE_TX_DROP       "<resource>/<lang>": a pull leaves that file out and still exits 0
   FAKE_TX_FAIL_PULL_AFTER "<lang>": a pull that is not of the source stops with an error once both lists of
                      that locale, the last it fetches, are written
-  FAKE_TX_FAIL_SOURCE_AFTER_PUSH "1": a pull of the source after a push of this run fails without writing a file
-  FAKE_TX_DROP_AFTER_PUSH "<resource>/<lang>": a pull after a push of this run leaves that file out and still exits 0
+  FAKE_TX_FAIL_SOURCE_AFTER_PUSH "1": a pull of the source after an upload of this run fails without writing a file
+  FAKE_TX_DROP_AFTER_PUSH "<resource>/<lang>": a pull after an upload of this run leaves that file out and exits 0
   FAKE_TX_SLEEP_AFTER seconds a pull waits after it wrote every file
-  FAKE_TX_FAIL_PUSH  "<resource>": a push of that resource fails
-  FAKE_TX_EMPTY_PUSH "<resource>": a push of that resource stores an empty list, as tx 1.6.17 does when it
-                     retries an upload with the file already read (transifex/cli#266)
-  FAKE_TX_VERSION    the version `tx --version` prints (default 1.6.17); below 1.6.8 a push given
-                     --keep-translations fails on the unknown flag before it sends anything, as tx did
   FAKE_TX_TOUCH      a file every call appends a line to (another program saving it during the run)
   FAKE_TX_PROMPT     "1": every call asks for an API token on stdout and reads stdin, as tx does
                      without ~/.transifexrc; at end of input it fails, else it saves the line it read
                      to <FAKE_TX_LOG>.credential and goes on
   FAKE_TX_NO_RESOURCE "1": every call reports each resource missing and exits 0, as tx pull does on a 404
-  FAKE_TX_SLEEP      seconds every call waits before it acts (a stalled connection)
-  FAKE_TX_SLEEP_ONLY "push:<resource>": only a push of that resource waits FAKE_TX_SLEEP
-  FAKE_TX_EXTRA_KEY  "<key>": a push of app-localizable-strings stores that key as well (the service
-                     holding a text the upload set lacks)
-  FAKE_TX_EDIT       "<resource>/<key>": a push of that resource stores another text for that key (a text edited in
-                     the service's editor): "Edited" in a .strings list, the `other` form of a .stringsdict phrase;
-                     with FAKE_TX_EDIT_LOSES "1" the list loses the key instead
+  FAKE_TX_SLEEP      seconds every call waits before it acts (a stalled connection), unless FAKE_TX_SLEEP_ONLY is
+                     set: that one names an upload, which ../fake_rest.py delays
   FAKE_TX_GARBLE     "1": every call also writes bytes that are not UTF-8 to both its outputs
 
-`tx --version` is logged and answered before any other control applies. A line about one resource is cut to
-78 characters and ".." unless the call passes --silent, as tx 1.6.17 does when its output is not a terminal. Every log line says whether stdin was closed ("stdin_closed"). A push call's log line also lists every file under the folder it runs in ("files", .tx/ aside).
+A line about one resource is cut to 78 characters and ".." unless the call passes --silent, as tx 1.6.17 does when
+its output is not a terminal. Every log line says whether stdin was closed ("stdin_closed").
 """
 import json
 import os
@@ -69,7 +61,7 @@ def pushed_before(log):
     if not os.path.exists(log):
         return False
     with open(log, encoding="utf-8") as f:
-        return any(json.loads(line)["argv"][:1] == ["push"] for line in f)
+        return any(json.loads(line)["argv"][:1] == ["upload"] for line in f)
 
 
 def refused(argv):
@@ -78,33 +70,7 @@ def refused(argv):
         return True
     if how == "after-push":
         return argv[0] == "pull" and pushed_before(os.environ["FAKE_TX_LOG"])
-    return how.startswith("push:") and argv[0] == "push" and PROJECT + "." + how[len("push:"):] in argv
-
-
-def escape(text):
-    """`text` as a quoted string of a .strings list holds it, escaped as the upload set escapes it."""
-    return text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
-
-
-def edit(path, key):
-    with open(path, "rb") as f:
-        data = f.read()
-    if os.environ.get("FAKE_TX_EDIT_LOSES") == "1" and path.endswith(".stringsdict"):
-        plist = plistlib.loads(data)
-        del plist[key]
-        data = plistlib.dumps(plist)
-    elif os.environ.get("FAKE_TX_EDIT_LOSES") == "1":
-        entry = ('"%s" = ' % escape(key)).encode("utf-8")
-        data = b"".join(line for line in data.splitlines(True) if not line.startswith(entry))
-    elif path.endswith(".stringsdict"):
-        plist = plistlib.loads(data)
-        next(v for v in plist[key].values() if isinstance(v, dict))["other"] = "Edited"
-        data = plistlib.dumps(plist)
-    else:
-        data = re.sub(r'(?m)^"%s" = ".*";$' % re.escape(escape(key)), lambda m: '"%s" = "Edited";' % escape(key),
-                      data.decode("utf-8")).encode("utf-8")
-    with open(path, "wb") as f:
-        f.write(data)
+    return False
 
 
 def with_stand_ins(data, source):
@@ -135,30 +101,11 @@ def stdin_closed():
         return True
 
 
-def version():
-    return os.environ.get("FAKE_TX_VERSION", "1.6.17")
-
-
-def old_version():
-    try:
-        return tuple(int(n) for n in version().split(".")) < (1, 6, 8)
-    except ValueError:
-        return True
-
-
 def main(argv):
     cwd = os.getcwd()
-    if argv == ["--version"]:
-        with open(os.environ["FAKE_TX_LOG"], "a", encoding="utf-8") as f:
-            f.write(json.dumps({"argv": argv, "cwd": cwd, "stdin_closed": stdin_closed()}) + "\n")
-        sys.stdout.write("TX Client, version=%s\n" % version())
-        return 0
     refuse = refused(argv)  # read before this call is logged
     after_push = pushed_before(os.environ["FAKE_TX_LOG"])
     entry = {"argv": argv, "cwd": cwd, "stdin_closed": stdin_closed()}
-    if argv[:1] == ["push"]:
-        entry["files"] = sorted(os.path.relpath(os.path.join(d, n), cwd) for d, _, names in os.walk(cwd)
-                                for n in names if not os.path.relpath(d, cwd).startswith(".tx"))
     with open(os.environ["FAKE_TX_LOG"], "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
     if os.environ.get("FAKE_TX_GARBLE") == "1":
@@ -167,9 +114,7 @@ def main(argv):
     if os.environ.get("FAKE_TX_TOUCH"):
         with open(os.environ["FAKE_TX_TOUCH"], "a", encoding="utf-8") as f:
             f.write("\n")
-    only = os.environ.get("FAKE_TX_SLEEP_ONLY", "")
-    if os.environ.get("FAKE_TX_SLEEP") and (not only or (argv[0] == "push" and only.startswith("push:")
-                                                         and PROJECT + "." + only[len("push:"):] in argv)):
+    if os.environ.get("FAKE_TX_SLEEP") and not os.environ.get("FAKE_TX_SLEEP_ONLY"):
         time.sleep(float(os.environ["FAKE_TX_SLEEP"]))
     if os.environ.get("FAKE_TX_PROMPT") == "1":
         sys.stdout.write("API token not found. Please provide it and it will be saved in '~/.transifexrc'.\n")
@@ -223,29 +168,6 @@ def main(argv):
         if last and "--source" not in argv:
             sys.stderr.write("Error: 500 service failed: secret service body\n")
             return 1
-        return 0
-    if argv[0] == "push":
-        if "--keep-translations" in argv and old_version():
-            sys.stderr.write("Incorrect Usage: flag provided but not defined: -keep-translations\n")
-            return 1
-        for resource in wanted:
-            if os.environ.get("FAKE_TX_FAIL_PUSH") == resource:
-                sys.stderr.write("Error: 500 service failed: secret service body\n")
-                return 1
-            spec = sections[resource]
-            dst = os.path.join(serve, resource, "en.lproj", os.path.basename(spec["source_file"]))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(os.path.join(cwd, spec["source_file"]), dst)
-            if os.environ.get("FAKE_TX_EMPTY_PUSH") == resource:
-                with open(dst, "wb") as f:
-                    f.write(plistlib.dumps({}) if dst.endswith(".stringsdict") else b"")
-            extra = os.environ.get("FAKE_TX_EXTRA_KEY")
-            if extra and resource == "app-localizable-strings":
-                with open(dst, "a", encoding="utf-8") as f:
-                    f.write('"%s" = "%s";\n' % (escape(extra), escape(extra)))
-            edited, _, key = os.environ.get("FAKE_TX_EDIT", "").partition("/")
-            if edited == resource:
-                edit(dst, key)
         return 0
     sys.stderr.write("fake tx: unknown command %r\n" % argv[0])
     return 2

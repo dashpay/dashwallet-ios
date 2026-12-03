@@ -119,6 +119,30 @@ def catalog_text(catalog):
             return f.read()
 
 
+class Terminated(BaseException):
+    """A SIGTERM or SIGHUP during a publication: it starts the rollback, as a Ctrl-C does."""
+
+
+def _terminations_roll_back():
+    """Until the returned function restores them, SIGTERM and SIGHUP raise Terminated once instead of ending the run
+    between two files; a second one while the first is handled does nothing."""
+    raised = []
+
+    def handler(signum, frame):
+        if not raised:
+            raised.append(signum)
+            raise Terminated("stopped by %s" % signal.Signals(signum).name)
+    previous = {s: signal.signal(s, handler) for s in (signal.SIGTERM, signal.SIGHUP)}
+
+    def restore():  # held while the handlers change back: one sent meanwhile acts afterwards, as it was set to
+        with catalog_io._interrupts_held():
+            raised.append(None)
+            for s, h in previous.items():
+                if h is not None:  # None: a handler not set from Python, which signal() cannot restore
+                    signal.signal(s, h)
+    return restore
+
+
 def publish_all(files, expect, catalog_path):
     """Put every {path: new bytes} of `files` in place over the bytes in `expect`, all or none, under the
     folder lock of every file of `expect`, each still as read. A file whose bytes do not change is not touched."""
@@ -141,31 +165,42 @@ def publish_all(files, expect, catalog_path):
             return
         saved = _save(changing, expect)
         staged, done = {}, []
+        restore = _terminations_roll_back()
         try:
-            for path, data in sorted(changing.items()):  # every file staged before the first is published
-                staged[path] = _stage(path, data)
-            for path in sorted(changing):
-                done.append(path)  # before the call, so no interrupt after it hides a published file; a put-back reads it
-                catalog_io.publish_file(path, staged.pop(path), expect[path],
-                                        {p: expect[p] for p in expect if p not in done})
-        except BaseException as e:
-            # Ignored, a Ctrl-C cannot end the run on any instruction until the rollback has its message; one
-            # pressed before this call (the entry of this handler) still can, which Python cannot prevent.
-            previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
-            try:
-                with catalog_io._interrupts_held():  # SIGTERM and SIGHUP are delivered after the rollback
-                    unremoved = []
-                    for path, name in staged.items():  # the rollback runs whatever a removal does, and names what it left
-                        try:
-                            catalog_io.remove_left(name, "staged for", path)
-                        except catalog_io.CatalogIOError as left:
-                            unremoved.append(left)
-                    message = _rollback(e, done, changing, expect, unremoved, saved)
-            finally:
-                if previous is not None:  # None: a handler not set from Python, which signal() cannot restore
-                    signal.signal(signal.SIGINT, previous)
-            raise Stop(message)
+            _publish(changing, expect, saved, staged, done)
+        finally:
+            restore()
         shutil.rmtree(saved, ignore_errors=True)
+
+
+def _publish(changing, expect, saved, staged, done):
+    """Stage every changing file, then publish each; on any stop, a signal included, roll back and raise Stop."""
+    try:
+        for path, data in sorted(changing.items()):  # every file staged before the first is published
+            staged[path] = _stage(path, data)
+        for path in sorted(changing):
+            done.append(path)  # before the call, so no interrupt after it hides a published file; a put-back reads it
+            catalog_io.publish_file(path, staged.pop(path), expect[path],
+                                    {p: expect[p] for p in expect if p not in done})
+    except BaseException as e:
+        # Ignored, no Ctrl-C, SIGTERM or SIGHUP can end the run on any instruction until the rollback has its
+        # message; one sent before this call (the entry of this handler) still can, which Python cannot prevent,
+        # unless it follows the SIGTERM or SIGHUP that started the rollback.
+        previous = {s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        try:
+            with catalog_io._interrupts_held():
+                unremoved = []
+                for path, name in staged.items():  # the rollback runs whatever a removal does, and names what it left
+                    try:
+                        catalog_io.remove_left(name, "staged for", path)
+                    except catalog_io.CatalogIOError as left:
+                        unremoved.append(left)
+                message = _rollback(e, done, changing, expect, unremoved, saved)
+        finally:
+            for s, h in previous.items():
+                if h is not None:  # None: a handler not set from Python, which signal() cannot restore
+                    signal.signal(s, h)
+        raise Stop(message)
 
 
 def _save(changing, expect):
@@ -298,17 +333,23 @@ def english_shapes(catalog, key_map):
 
 
 def read_service(translations, source, english):
+    """(service English, {locale: localizations}): a key the service holds in both lists is read, in English and in
+    every locale, from the list of the Catalog's shape (apple_lists.resources_of), so a translation is compared with
+    the English it was made for."""
     def lists(strings_raw, dict_raw, where):
         try:
             text = baseline_lists.decode(strings_raw, where + "/Localizable.strings") \
                 if strings_raw is not None else ""
-            return apple_lists.read_locale(text, dict_raw, where, english)
+            return apple_lists.read_lists(text, dict_raw, where, english)
         except (apple_lists.ListsError, baseline_lists.GenerateError) as e:
             raise Stop("the service sent a list that cannot be read: %s; the Catalog is unchanged" % e)
 
-    service_en = lists(source[service_tx.STRINGS_RESOURCE], source[service_tx.DICT_RESOURCE], "en.lproj")
-    locales = {lang: lists(translations[service_tx.STRINGS_RESOURCE].get(lang),
-                           translations[service_tx.DICT_RESOURCE].get(lang), lang + ".lproj")
+    en_plain, en_counted = lists(source[service_tx.STRINGS_RESOURCE], source[service_tx.DICT_RESOURCE], "en.lproj")
+    resource_of = apple_lists.resources_of(en_plain, en_counted, english)
+    service_en = apple_lists.merge_lists(en_plain, en_counted, resource_of)
+    locales = {lang: apple_lists.merge_lists(*lists(translations[service_tx.STRINGS_RESOURCE].get(lang),
+                                                    translations[service_tx.DICT_RESOURCE].get(lang), lang + ".lproj"),
+                                             resource_of)
                for lang in translations[service_tx.STRINGS_RESOURCE]}
     return service_en, locales
 
@@ -418,34 +459,34 @@ def service_lists(source):
     return {service_tx.STRINGS_RESOURCE: plain, service_tx.DICT_RESOURCE: counted}
 
 
-def upload_set(catalog, service, additive):
+def upload_set(catalog, service):
     """(strings text, stringsdict bytes, {resource: {key: English}} of the upload set, {resource: kept keys}).
-    The Catalog's English other than Unused entries; additive mode adds, per resource, every service key
-    that resource's upload lacks, with the service's English unchanged. A phrase with plural variations
-    whose English the service already holds is sent as the service holds it, so its plural variable keeps its name
-    (AC-12). A substitution is sent as the Catalog spells it: the pull reads its name and its format. Each plain text in use
+    The Catalog's English other than Unused entries, plus, per resource, every service key that resource's upload
+    lacks, with the service's English unchanged: a push never removes a key (ADR-0078); the report lists the kept
+    ones, which a person removes in the service's editor when they are obsolete (TRANSLATION_SYNC.md §7.3). A phrase with plural variations
+    whose English the service already holds is sent as the service holds it, and one whose English changed keeps the
+    service's plural variable name, so its translations stay attached (AC-12). A substitution is sent as the Catalog spells it: the pull reads its name and its format. Each plain text in use
     the Catalog has a comment for is sent with it; a kept key and a .stringsdict list carry none."""
     strings_text, dict_bytes = apple_lists.english_lists(catalog)
     sent = {service_tx.STRINGS_RESOURCE: dict(baseline_lists.parse_strings(strings_text, "upload")),
             service_tx.DICT_RESOURCE: plistlib.loads(dict_bytes)}
     comments = {key: catalog["strings"][key].get("comment") or "" for key in sent[service_tx.STRINGS_RESOURCE]}
-    for key, entry in sent[service_tx.DICT_RESOURCE].items():  # the service may know a plural text by its variable
+    for key, entry in sent[service_tx.DICT_RESOURCE].items():  # the service knows a plural text by key and variable
         had = service[service_tx.DICT_RESOURCE].get(key)
-        if "variations" in catalog["strings"][key]["localizations"]["en"] and isinstance(had, dict) \
-                and apple_lists.same_english_entry(entry, had):
-            sent[service_tx.DICT_RESOURCE][key] = had
-    kept = {r: {} for r in service_tx.RESOURCES}
-    if additive:
-        for resource in service_tx.RESOURCES:
-            kept[resource] = {k: v for k, v in service[resource].items() if k not in sent[resource]}
-            sent[resource].update(kept[resource])
+        if "variations" in catalog["strings"][key]["localizations"]["en"] and isinstance(had, dict):
+            sent[service_tx.DICT_RESOURCE][key] = had if apple_lists.same_english_entry(entry, had) else \
+                apple_lists.with_service_variable(entry, had)
+    kept = {}
+    for resource in service_tx.RESOURCES:
+        kept[resource] = {k: v for k, v in service[resource].items() if k not in sent[resource]}
+        sent[resource].update(kept[resource])
     strings_text = apple_lists.strings_text(sent[service_tx.STRINGS_RESOURCE], comments)
     dict_bytes = plistlib.dumps(sent[service_tx.DICT_RESOURCE], sort_keys=True)
     return strings_text, dict_bytes, sent, kept
 
 
 def push_counts(sent, kept, before):
-    """{resource: (added, updated, same, kept, removed)} against the service's source before the upload."""
+    """{resource: (added, updated, same, kept)} against the service's source before the upload."""
     counts = {}
     for resource in service_tx.RESOURCES:
         ours = {k: v for k, v in sent[resource].items() if k not in kept[resource]}
@@ -453,8 +494,7 @@ def push_counts(sent, kept, before):
         counts[resource] = (sum(1 for k in ours if k not in had),
                             sum(1 for k in ours if k in had and had[k] != ours[k]),
                             sum(1 for k in ours if k in had and had[k] == ours[k]),
-                            len(kept[resource]),
-                            sum(1 for k in had if k not in sent[resource]))
+                            len(kept[resource]))
     return counts
 
 
@@ -473,8 +513,8 @@ def differences(sent, after):
 def emptied(sent, service):
     """The resources whose English source on the service holds fewer than half of the keys of the upload set.
     An upload leaves the service holding the upload set, and a difference of single keys (a text edited on the
-    service, a text parsed otherwise) touches a few; tx 1.6.17 retrying an upload sends an empty file
-    (transifex/cli#266), which leaves none."""
+    service, a text parsed otherwise) touches a few; an empty file, as tx 1.6.17 sends when it retries an upload
+    (transifex/cli#266, a push by hand or by an earlier version of this routine), leaves none."""
     return [r for r in service_tx.RESOURCES if len(service[r]) * 2 < len(sent[r])]
 
 
@@ -483,11 +523,13 @@ CHECK_BACKUP = ("check the service's translations against the backup of TRANSLAT
                 "(~/dash-translation-backups/) before you run push again")
 
 
-def push_report(mode, counts, after, sent):
-    widths = (30, 7, 9, 6, 6)
-    lines = ["source push — project: %s" % service_tx.PROJECT, "mode: %s" % mode,
-             _row(("resource", "added", "updated", "same", "kept", "removed"), widths)]
+def push_report(counts, kept, after, sent):
+    widths = (30, 7, 9, 6)
+    lines = ["source push — project: %s" % service_tx.PROJECT,
+             _row(("resource", "added", "updated", "same", "kept"), widths)]
     lines += [_row((r,) + tuple(str(n) for n in counts[r]), widths) for r in service_tx.RESOURCES]
+    # Keys the service holds and the Catalog does not use: remove an obsolete one by hand (TRANSLATION_SYNC.md §5).
+    lines += ["KEPT resource=%s key=%s" % (r, pull_merge.to_json(k)) for r in service_tx.RESOURCES for k in sorted(kept[r])]
     lines += ["after upload: %d keys on the service, %d in the upload set, 0 differ"
               % (sum(len(after[r]) for r in after), sum(len(sent[r]) for r in sent)),
               "RESULT: DONE"]
@@ -499,7 +541,7 @@ def push():
     check_tools()
     catalog_path = os.path.join(root, CATALOG)
     catalog_bytes = read_published(catalog_path)
-    check_at_head(root, {catalog_path: catalog_bytes}, "push", "nothing was sent")  # an exact push removes what it lacks
+    check_at_head(root, {catalog_path: catalog_bytes}, "push", "nothing was sent")  # only committed texts reach the service
     catalog = json.loads(catalog_bytes.decode("utf-8"))
     control = apple_lists.english_direction_control(catalog)
     if control:
@@ -508,26 +550,13 @@ def push():
         recorded = pull_record.record_commit(root)
     except pull_record.ShallowClone as e:
         raise Stop(str(e))
-    exact = False
-    if recorded is not None:  # an exact push removes what it lacks: only from the Catalog of the current develop
-        if not pull_record.fetch_develop(root):
-            raise Stop("could not fetch develop from origin, which decides whether the push may remove keys; check "
-                       "the remote and the network, then run push again; nothing was sent")
-        exact = pull_record.in_develop(root, recorded)
-        if exact:
-            tip, develop_catalog = pull_record.at_develop(root, CATALOG)
-            if develop_catalog != catalog_bytes:
-                raise Stop("the Catalog differs from origin/develop at %s; push from a checkout of the current "
-                           "develop; nothing was sent" % tip[:12])
-    mode = "additive (no pull record at HEAD)" if recorded is None else \
-        ("exact (pull record %s)" if exact else "additive (pull record %s is not in origin/develop)") % recorded[:12]
 
     with service_tx.Workspace() as ws:
         try:
             before = service_lists(service_call(service_tx.download_source, ws))
         except service_tx.Incomplete:
             raise Stop("could not read the service's English source; nothing was sent")
-        strings_text, dict_bytes, sent, kept = upload_set(catalog, before, not exact)
+        strings_text, dict_bytes, sent, kept = upload_set(catalog, before)
         lost = emptied(sent, before)
         # A service without any key was never pushed to, unless a pull record is at HEAD: a pull read its source.
         if lost and (recorded is not None or any(before[r] for r in service_tx.RESOURCES)):
@@ -542,11 +571,12 @@ def push():
             service_call(service_tx.upload_source, ws)
         except service_tx.NonEnglishUpload as e:
             raise Stop("the upload set carries locale %s; nothing was sent" % e.locale)
-        except service_tx.OldTx as e:
-            raise Stop("tx %s does not keep translations on a source push; install tx %s or later; nothing was sent"
-                       % (e.version or "of an unknown version", ".".join(map(str, service_tx.MIN_TX_VERSION))))
         except service_tx.PushPartial as e:
+            if e.rejected and not e.reached:
+                raise Stop("the service did not take the file of %s; nothing changed" % e.rejected)
             parts = ["the service refused access to %s" % e.refused] if e.refused else []
+            if e.rejected:
+                parts.append("the service did not take the file of %s" % e.rejected)
             if e.uncertain:
                 parts.append("%s, so %s may or may not have reached the service" % (e.cause, e.uncertain))
             parts.append("reached the service: %s" % (", ".join(e.reached) or "none"))
@@ -569,12 +599,12 @@ def push():
     lost = emptied(sent, after)
     if lost:
         raise Stop("the upload reached the service, but the service now holds fewer than half of the upload set's "
-                   "keys in %s: tx may have sent an empty file (transifex/cli#266), which drops translations; %s"
+                   "keys in %s, which drops translations; %s"
                    % (", ".join(lost), CHECK_BACKUP), differ)
     if differ:
         raise Stop("the upload reached the service, but the service differs from the upload set in %d keys; %s"
                    % (len(differ), CHECK_BACKUP), differ)
-    report_output.write(sys.stdout, push_report(mode, push_counts(sent, kept, before), after, sent))
+    report_output.write(sys.stdout, push_report(push_counts(sent, kept, before), kept, after, sent))
     return 0
 
 

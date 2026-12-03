@@ -21,6 +21,7 @@ import os
 import plistlib
 import sys
 import tempfile
+import time
 import unittest
 
 LOCALIZATION_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -259,6 +260,29 @@ class FoundationCodesTests(unittest.TestCase):  # AC-05: every reader takes the 
 class SharedParserTests(unittest.TestCase):
     def test_zero_loss_check_uses_the_shared_format_code_pattern(self):
         self.assertIs(zero_loss_check._CODE, placeholders.CODE)
+
+    def test_every_format_scan_is_linear_on_a_long_malformed_code(self):
+        # 20 000 zeros take seconds when the flags and the width can both take a 0; linear, a few milliseconds.
+        for token in ("%" + "0" * 20000 + "!", "%" + "-0" * 10000 + "!", "%1$" + "0" * 20000 + "!"):
+            translation = "Wert " + token
+            scans = {
+                "unread": lambda: placeholders.unread("%d", translation),
+                "mismatch": lambda: placeholders.mismatch("%d", translation),
+                "words": lambda: placeholders.words(translation),
+                "variables": lambda: placeholders.variables(translation),
+                "sample_args": lambda: zero_loss_check.sample_args(translation),
+            }
+            for name, scan in scans.items():
+                start = time.monotonic()
+                scan()
+                self.assertLess(time.monotonic() - start, 0.5, "%s on %s…" % (name, token[:6]))
+            self.assertIsNotNone(placeholders.unread("%d", translation))  # still refused for that entry
+
+    def test_a_code_with_a_zero_flag_and_a_width_reads_as_before(self):
+        for code in ("%05d", "%-05d", "%0*d", "%010.2f", "%1$010lld", "%00012d"):
+            self.assertIsNotNone(placeholders.CODE.fullmatch(code), code)
+            self.assertIsNotNone(zero_loss_check._SWIFT_CODE.fullmatch(code), code)
+        self.assertEqual(placeholders.arguments("%1$05d %2$@"), {1: placeholders.WHOLE, 2: placeholders.OBJECT})
 
 
 if __name__ == "__main__":

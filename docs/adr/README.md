@@ -67,8 +67,8 @@ where they disagree, ADR-0001 wins.
 | [0075](0075-turn-off-unattributed-dashpay-profile-keys-except-keys-that-cannot-be-checked.md) | Turn off unattributed DashPay profile keys with any disconnect, except keys that cannot be checked | keys | Accepted | |
 | [0076](0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md) | Feed the existing .strings and .stringsdict resources from the Catalog | l10n | Proposed | |
 | [0077](0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md) | Take the wording checks' reference from the Catalog of the last translation pull | l10n | Proposed | |
-| [0078](0078-push-additively-until-the-first-translation-pull-is-recorded.md) | Push additively until the first translation pull is recorded | l10n | Proposed | |
-| [0079](0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) | Drive the service through the tx client with a per-run configuration | l10n | Proposed | |
+| [0078](0078-never-remove-a-key-in-a-source-push.md) | Never remove a key in a source push | l10n | Proposed | |
+| [0079](0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) | Download through the tx client with a per-run configuration, upload the source through the REST API | l10n | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

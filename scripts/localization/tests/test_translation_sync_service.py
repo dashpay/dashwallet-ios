@@ -1,6 +1,7 @@
-"""Tests for the translation service adapter over the `tx` client (docs/features/translation-sync; AC-06,
-AC-06b, AC-07). Every test runs the fake `tx` in fixtures/translation_sync/fake_tx/ on PATH; no test
-reaches the network.
+"""Tests for the translation service adapter: downloads over the `tx` client, the source upload over the REST API
+(docs/features/translation-sync; AC-06, AC-06b, AC-07). Every test runs the fake `tx` in
+fixtures/translation_sync/fake_tx/ on PATH and the fake REST API of fixtures/translation_sync/fake_rest.py, which
+~/.transifexrc in a temporary HOME names; no test reaches the network.
 
 Run from the repository root:
 
@@ -16,12 +17,12 @@ API under test (scripts/localization/service_tx.py):
   download_source(ws)             {resource: bytes} of the English source; a missing one -> Incomplete.
   write_upload(ws, strings_text, stringsdict_bytes)
                                   puts the upload set into ws.upload_dir.
-  upload_source(ws)               refuses with NonEnglishUpload(<locale>) before any tx call when the
-                                  upload folder holds anything but the two en.lproj files; pushes each
-                                  resource's source with --keep-translations, after checking that
-                                  `tx --version` is at least 1.6.8 (else OldTx(<version or None>));
-                                  one reached and one not -> PushPartial(reached, missing, uncertain).
-  ToolMissing("tx"), AccessRefused — the service refused; tx's output is never carried.
+  upload_source(ws)               refuses with NonEnglishUpload(<locale>) before any upload when the
+                                  upload folder holds anything but the two en.lproj files, and with NoToken
+                                  without a token; uploads each resource's source, keeping translations, the
+                                  whole file on every attempt; one reached and one not -> PushPartial(reached,
+                                  missing, refused, uncertain, cause, rejected).
+  ToolMissing("tx"), AccessRefused — the service refused; neither tx's output nor a service answer is carried.
 """
 import json
 import os
@@ -38,7 +39,9 @@ LOCALIZATION_DIR = os.path.dirname(HERE)
 REPO_ROOT = os.path.dirname(os.path.dirname(LOCALIZATION_DIR))
 FAKE_TX_DIR = os.path.join(LOCALIZATION_DIR, "fixtures", "translation_sync", "fake_tx")
 sys.path.insert(0, LOCALIZATION_DIR)
+sys.path.insert(0, os.path.dirname(FAKE_TX_DIR))
 
+import fake_rest  # noqa: E402
 import service_tx  # noqa: E402
 
 STRINGS = "app-localizable-strings"
@@ -55,11 +58,17 @@ class FakeService(unittest.TestCase):
             self.serve_file(STRINGS, lang, "Localizable.strings", ('"A" = "%s";\n' % lang).encode("utf-16"))
             self.serve_file(DICT, lang, "Localizable.stringsdict", PLIST)
         self.env = dict(os.environ)
-        for k in [k for k in os.environ if k.startswith("FAKE_TX_")]:
+        for k in [k for k in os.environ if k.startswith(("FAKE_TX_", "FAKE_REST_")) or k == "TX_TOKEN"]:
             del os.environ[k]
         os.environ["PATH"] = FAKE_TX_DIR + os.pathsep + os.environ["PATH"]
         os.environ["FAKE_TX_LOG"] = self.log
         os.environ["FAKE_TX_SERVE"] = self.serve
+        self.rest = fake_rest.FakeRest(os.environ)
+        self.addCleanup(self.rest.stop)
+        os.environ["HOME"] = os.path.join(self.tmp, "home")
+        os.makedirs(os.environ["HOME"])
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://www.transifex.com]\nrest_hostname = %s\ntoken = %s\n" % (self.rest.url, fake_rest.TOKEN))
 
     def tearDown(self):
         os.environ.clear()
@@ -90,7 +99,6 @@ class WorkspaceTests(FakeService):
                     text = f.read()
                 self.assertIn("[o:dash:p:dash-mobile-wallets:r:app-localizable-strings]", text)
                 self.assertIn("[o:dash:p:dash-mobile-wallets:r:app-localizable-strings-dict]", text)
-                self.assertEqual(text.count("keep_translations = true\n"), 2)  # one per resource
                 self.assertIn("host = %s\n" % service_tx.HOST, text)
                 self.assertNotIn("token", text.lower())
                 self.assertNotIn("password", text.lower())
@@ -98,7 +106,7 @@ class WorkspaceTests(FakeService):
 
     def test_the_configuration_is_exactly_this(self):  # AC-02, AC-14: tx skips no locale however little of it is translated
         section = ("\n[o:dash:p:dash-mobile-wallets:r:%s]\nfile_filter  = <lang>.lproj/%s\nsource_file  = en.lproj/%s\n"
-                   "source_lang  = en\ntype         = %s\nminimum_perc = 0\nkeep_translations = true\n")
+                   "source_lang  = en\ntype         = %s\nminimum_perc = 0\n")
         self.assertEqual(service_tx._config(), "[main]\nhost = %s\n" % service_tx.HOST
                          + section % (STRINGS, "Localizable.strings", "Localizable.strings", "STRINGS")
                          + section % (DICT, "Localizable.stringsdict", "Localizable.stringsdict", "STRINGSDICT"))
@@ -224,8 +232,6 @@ class DownloadTests(FakeService):
         with service_tx.Workspace() as ws:
             service_tx.download_translations(ws)
             service_tx.download_source(ws)
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            service_tx.upload_source(ws)
         self.assertTrue(self.calls())
         self.assertTrue(all(c["stdin_closed"] for c in self.calls()), self.calls())
 
@@ -277,9 +283,7 @@ class DownloadTests(FakeService):
         os.chdir(LOCALIZATION_DIR)
         with service_tx.Workspace() as ws:
             self.assertEqual(set(service_tx.download_source(ws)), {STRINGS, DICT})
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            service_tx.upload_source(ws)
-        self.assertEqual([c["argv"][0] for c in self.calls()], ["pull", "--version", "push", "push"])
+        self.assertEqual([c["argv"][0] for c in self.calls()], ["pull"])
 
     def test_tx_missing(self):
         os.environ["PATH"] = self.tmp
@@ -307,52 +311,77 @@ class FakeTxTests(FakeService):
 
 
 class UploadTests(FakeService):
-    def test_uploads_both_resources_english_only(self):  # AC-07
+    def upload(self, strings='"B" = "B";\n', counted=PLIST):
         with service_tx.Workspace() as ws:
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
+            service_tx.write_upload(ws, strings, counted)
             service_tx.upload_source(ws)
-        with open(os.path.join(self.serve, STRINGS, "en.lproj", "Localizable.strings"), encoding="utf-8") as f:
-            self.assertEqual(f.read(), '"B" = "B";\n')
-        argv = [c["argv"] for c in self.calls()]
-        self.assertEqual(argv, [["--version"],
-                                ["push", "--silent", "--source", "--keep-translations", "dash-mobile-wallets.app-localizable-strings"],
-                                ["push", "--silent", "--source", "--keep-translations",
-                                 "dash-mobile-wallets.app-localizable-strings-dict"]])
 
-    def test_an_old_tx_stops_before_any_upload(self):  # AC-01, AC-12: it would drop translations of a changed English
-        for version, found in (("1.6.7", "1.6.7"), ("1.5.9", "1.5.9"), ("0.13.0", "0.13.0"), ("unknown", None)):
-            with self.subTest(version=version), mock.patch.dict(os.environ, FAKE_TX_VERSION=version):
-                before = len(self.calls())
-                with service_tx.Workspace() as ws:
-                    service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-                    with self.assertRaises(service_tx.OldTx) as caught:
-                        service_tx.upload_source(ws)
-                self.assertEqual(caught.exception.version, found)
-                self.assertEqual([c["argv"] for c in self.calls()[before:]], [["--version"]])
-        self.assertEqual(self.read_served(STRINGS), '"A" = "en";\n'.encode("utf-16"))
+    def partial(self, **env):
+        with mock.patch.dict(os.environ, env), self.assertRaises(service_tx.PushPartial) as caught:
+            self.upload()
+        e = caught.exception
+        self.assertNotIn("secret", str(e))
+        return e.reached, e.missing, e.refused, e.rejected, e.uncertain, e.cause
 
-    def test_a_tx_at_or_above_the_minimum_uploads(self):
-        for version in ("1.6.8", "1.6.17", "1.10.0", "2.0.0"):
-            with self.subTest(version=version), mock.patch.dict(os.environ, FAKE_TX_VERSION=version):
-                with service_tx.Workspace() as ws:
-                    service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-                    service_tx.upload_source(ws)
-                self.assertEqual(self.read_served(STRINGS), b'"B" = "B";\n')
-
-    def test_the_flag_alone_keeps_an_old_tx_from_sending(self):  # a second guard behind the version check
-        os.environ["FAKE_TX_VERSION"] = "1.6.7"
-        with mock.patch.object(service_tx, "check_tx_version", lambda: None), service_tx.Workspace() as ws:
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            with self.assertRaises(service_tx.PushPartial):
-                service_tx.upload_source(ws)
-        self.assertEqual(self.read_served(STRINGS), '"A" = "en";\n'.encode("utf-16"))
+    def uploads(self):
+        return [c for c in self.calls() if c["argv"][0] == "upload"]
 
     def read_served(self, resource):
         name = "Localizable.strings" if resource == STRINGS else "Localizable.stringsdict"
         with open(os.path.join(self.serve, resource, "en.lproj", name), "rb") as f:
             return f.read()
 
-    def test_non_english_file_refused_before_any_tx_call(self):  # AC-07
+    def test_uploads_both_resources_english_only(self):  # AC-07
+        self.upload()
+        self.assertEqual(self.read_served(STRINGS), b'"B" = "B";\n')
+        self.assertEqual(self.read_served(DICT), PLIST)
+        self.assertEqual([(c["argv"][1], c["fields"]) for c in self.uploads()], [
+            (r, {"resource": "o:dash:p:dash-mobile-wallets:r:" + r, "keep_translations": "true",
+                 "replace_edited_strings": "false"}) for r in (STRINGS, DICT)])
+        self.assertEqual([c["argv"][0] for c in self.calls()], ["upload", "status", "upload", "status"])  # no tx
+
+    def test_every_attempt_sends_the_whole_file(self):  # R148, FP1: transifex/cli#266
+        for status in ("429", "502", "503", "504"):
+            with self.subTest(status=status):
+                self.rest.retried.clear()
+                before = len(self.uploads())
+                with mock.patch.dict(os.environ, FAKE_REST_RETRY="%s:%s:%d" % (STRINGS, status,
+                                                                              service_tx.UPLOAD_ATTEMPTS - 1)):
+                    self.upload(strings='"C" = "%s";\n' % status)
+                sent = [c["content"] for c in self.uploads()[before:] if c["argv"][1] == STRINGS]
+                self.assertEqual(sent, ['"C" = "%s";\n' % status] * service_tx.UPLOAD_ATTEMPTS)
+                self.assertEqual(self.read_served(STRINGS), ('"C" = "%s";\n' % status).encode())
+
+    def test_attempts_are_bounded(self):  # R148
+        self.assertEqual(self.partial(FAKE_REST_RETRY="%s:429:99" % STRINGS), ([], [STRINGS, DICT], None, STRINGS,
+                                                                              None, None))
+        self.assertEqual(len(self.uploads()), service_tx.UPLOAD_ATTEMPTS)
+        self.rest.retried.clear()
+        self.assertEqual(self.partial(FAKE_REST_RETRY="%s:502:99" % DICT),
+                         ([STRINGS], [], None, None, DICT, "the upload failed"))
+
+    def test_no_token_sends_nothing(self):  # AC-06
+        for rc in ("", "[https://www.transifex.com]\nrest_hostname = %s\n" % self.rest.url, "[broken\n",
+                   "[https://app.transifex.com]\ntoken = %s\n" % fake_rest.TOKEN):
+            with self.subTest(rc=rc):
+                with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+                    f.write(rc)
+                with self.assertRaises(service_tx.NoToken):
+                    self.upload()
+        self.assertEqual(self.calls(), [])
+
+    def test_the_token_and_the_host_are_the_ones_tx_reads(self):  # AC-06
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://www.transifex.com]\nrest_hostname = %s/\ntoken = other\n" % self.rest.url)
+        self.assertEqual(service_tx.credentials(), (self.rest.url, "other"))
+        with mock.patch.dict(os.environ, TX_TOKEN=fake_rest.TOKEN):
+            self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
+            self.upload()
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://www.transifex.com]\ntoken = t\n")
+        self.assertEqual(service_tx.credentials(), (service_tx.REST_HOST, "t"))
+
+    def test_non_english_file_refused_before_any_upload(self):  # AC-07
         with service_tx.Workspace() as ws:
             service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
             os.makedirs(os.path.join(ws.upload_dir, "de.lproj"))
@@ -372,77 +401,50 @@ class UploadTests(FakeService):
                 service_tx.upload_source(ws)
         self.assertEqual(self.calls(), [])
 
-    def failed_push(self, resource):
-        os.environ["FAKE_TX_FAIL_PUSH"] = resource
-        with service_tx.Workspace() as ws:
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            with self.assertRaises(service_tx.PushPartial) as caught:
-                service_tx.upload_source(ws)
-        self.assertNotIn("secret", str(caught.exception))
-        e = caught.exception
-        return e.reached, e.missing, e.refused, e.uncertain, e.cause
-
-    # tx submits the upload and then waits for the service: a failure it reports without a refusal may come
-    # after the service took the file (AC-06b).
+    # A failure once a submission may have been accepted leaves the outcome unknown (AC-06b, R148).
     def test_a_failed_second_upload_may_or_may_not_have_reached(self):  # AC-06b
-        self.assertEqual(self.failed_push(DICT), ([STRINGS], [], None, DICT, "tx failed"))
+        self.assertEqual(self.partial(FAKE_TX_FAIL_PUSH=DICT), ([STRINGS], [], None, None, DICT, "the upload failed"))
 
     def test_a_failed_first_upload_may_or_may_not_have_reached(self):  # AC-06b
-        self.assertEqual(self.failed_push(STRINGS), ([], [DICT], None, STRINGS, "tx failed"))
+        self.assertEqual(self.partial(FAKE_TX_FAIL_PUSH=STRINGS), ([], [DICT], None, None, STRINGS, "the upload failed"))
 
-    def test_output_of_tx_that_is_not_utf8_stops_nothing(self):  # AC-06b
-        with mock.patch.dict(os.environ, FAKE_TX_GARBLE="1"), service_tx.Workspace() as ws:
-            self.assertEqual(set(service_tx.download_source(ws)), {STRINGS, DICT})
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            service_tx.upload_source(ws)
+    def test_a_refusal_after_the_submission_is_uncertain(self):  # R148, FP8: a 403 while the upload is checked
+        for status in ("401", "403", "404", "500"):
+            with self.subTest(status=status):
+                self.assertEqual(self.partial(FAKE_REST_POLL="%s:%s" % (STRINGS, status)),
+                                 ([], [DICT], None, None, STRINGS, "the upload's status could not be read"))
+
+    def test_a_file_the_service_did_not_take_is_missing(self):  # R148
+        self.assertEqual(self.partial(FAKE_REST_FAILED=DICT), ([STRINGS], [DICT], None, DICT, None, None))
+        self.assertEqual(self.read_served(DICT), PLIST)
 
     def test_upload_refused(self):  # AC-06
-        os.environ["FAKE_TX_REFUSE"] = "1"
-        with service_tx.Workspace() as ws:
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            with self.assertRaises(service_tx.AccessRefused):
-                service_tx.upload_source(ws)
-
-    def test_refused_after_one_resource_reached_is_partial(self):  # AC-06b
-        os.environ["FAKE_TX_REFUSE"] = "push:" + DICT
-        with service_tx.Workspace() as ws:
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            with self.assertRaises(service_tx.PushPartial) as caught:
-                service_tx.upload_source(ws)
-        self.assertEqual((caught.exception.reached, caught.exception.missing, caught.exception.refused,
-                          caught.exception.uncertain), ([STRINGS], [DICT], DICT, None))
+        with mock.patch.dict(os.environ, FAKE_TX_REFUSE="1"), self.assertRaises(service_tx.AccessRefused) as caught:
+            self.upload()
         self.assertNotIn("secret", str(caught.exception))
 
-    def timed_out_push(self, resource):
-        os.environ["FAKE_TX_SLEEP"], os.environ["FAKE_TX_SLEEP_ONLY"] = "30", "push:" + resource
-        with mock.patch.object(service_tx, "TX_TIMEOUT", 1), service_tx.Workspace() as ws:
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            with self.assertRaises(service_tx.PushPartial) as caught:
-                service_tx.upload_source(ws)
-        e = caught.exception
-        self.assertEqual(e.cause, "tx timed out")
-        return e.reached, e.missing, e.uncertain
+    def test_refused_after_one_resource_reached_is_partial(self):  # AC-06b
+        self.assertEqual(self.partial(FAKE_TX_REFUSE="push:" + DICT), ([STRINGS], [DICT], DICT, None, None, None))
+
+    def timed_out(self, resource):
+        with mock.patch.object(service_tx, "UPLOAD_TIMEOUT", 1):
+            return self.partial(FAKE_TX_SLEEP="30", FAKE_TX_SLEEP_ONLY="push:" + resource)
 
     def test_a_timed_out_first_upload_may_or_may_not_have_reached(self):  # AC-06b
-        self.assertEqual(self.timed_out_push(STRINGS), ([], [DICT], STRINGS))
+        self.assertEqual(self.timed_out(STRINGS), ([], [DICT], None, None, STRINGS, "the upload timed out"))
 
     def test_a_timed_out_second_upload_may_or_may_not_have_reached(self):  # AC-06b
-        self.assertEqual(self.timed_out_push(DICT), ([STRINGS], [], DICT))
-
+        self.assertEqual(self.timed_out(DICT), ([STRINGS], [], None, None, DICT, "the upload timed out"))
 
     def test_an_interrupted_upload_may_or_may_not_have_reached(self):  # AC-06b
-        real = service_tx._tx
+        real = service_tx._upload_one
 
-        def tx(cwd, *args):
-            if args[0] == "push" and args[-1].endswith("." + DICT):
+        def upload_one(rest, token, resource, *args):
+            if resource == DICT:
                 raise KeyboardInterrupt()
-            return real(cwd, *args)
-        with mock.patch.object(service_tx, "_tx", tx), service_tx.Workspace() as ws:
-            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
-            with self.assertRaises(service_tx.PushPartial) as caught:
-                service_tx.upload_source(ws)
-        e = caught.exception
-        self.assertEqual((e.reached, e.missing, e.uncertain, e.cause), ([STRINGS], [], DICT, "interrupted"))
+            return real(rest, token, resource, *args)
+        with mock.patch.object(service_tx, "_upload_one", upload_one):
+            self.assertEqual(self.partial(), ([STRINGS], [], None, None, DICT, "interrupted"))
 
 
 class NoTranslationSentTests(FakeService):
@@ -456,9 +458,12 @@ class NoTranslationSentTests(FakeService):
         self.assertTrue(calls)
         for call in calls:
             for arg in call["argv"]:
-                self.assertNotIn(arg, ("--translation", "-t", "--translations"))
-                if arg != "--keep-translations":  # keeps the service's translations, sends none
-                    self.assertNotIn("translation", arg.replace("translated", ""))
+                self.assertNotIn(arg, ("--translation", "-t", "--translations", "push"))
+                self.assertNotIn("translation", arg.replace("translated", ""))
+        # the upload goes to the source endpoint only, never to resource_translations_async_uploads
+        self.assertEqual({(c["path"], c["fields"]["resource"].rsplit(":", 1)[1]) for c in calls
+                          if c["argv"][0] == "upload"},
+                         {("/resource_strings_async_uploads", STRINGS), ("/resource_strings_async_uploads", DICT)})
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ Run from the repository root:
 The command runs from a temporary checkout against the fake `tx` (translation_sync_case.py). A pull
 publishes the Catalog, the pull record and the plural fixture together, or none of them.
 """
+import contextlib
 import json
 import os
 import re
@@ -16,7 +17,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import contextlib
 import io
 import unittest
 from unittest import mock
@@ -68,6 +68,33 @@ class PullTests(TranslationSyncCase):
         self.assertEqual(fixture["locales"], ["de", "en", "uk"])
         words = next(p for p in fixture["phrases"] if p["key"] == "%lld words")
         self.assertEqual(words["forms"]["de"][:2], ["0 Wörter", "1 Wort"])
+
+    def test_a_key_in_both_lists_is_read_from_the_list_of_the_catalogs_shape(self):  # R152, FP5, AC-03, AC-04
+        # The service still holds an obsolete plural copy of the plain text "Sample title"; de translated only the
+        # current plain copy. Its translation is compared with the plain English it was made for, and taken.
+        old_plural = ("%#@count@", {"one": "%d title", "other": "%d titles"})
+        en_plain, en_counted = SERVICE["en"]
+        self.serve_lists("en", en_plain, dict(en_counted, **{"Sample title": old_plural}))
+        de_plain, de_counted = SERVICE["de"]
+        self.serve_lists("de", de_plain, dict(de_counted, **{"Sample title": ("%#@count@", {"one": "%d Titel alt",
+                                                                                         "other": "%d Titel alt"})}))
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.catalog()["strings"]["Sample title"]["localizations"]["de"], unit("Beispieltitel"))
+        record = self.read(RECORD).decode("utf-8")
+        self.assertNotIn('key="Sample title"', "\n".join(l for l in record.splitlines() if "locale=de" in l
+                                                         and l.startswith(("PENDING", "REFUSED"))))
+
+    def test_a_counted_phrase_in_both_lists_is_read_from_the_stringsdict(self):  # R152
+        en_plain, en_counted = SERVICE["en"]
+        self.serve_lists("en", dict(en_plain, **{"%lld words": "%lld words"}),
+                         dict(en_counted, **{"%lld words": ("%#@count@", {"one": "%lld word", "other": "%lld words"})}))
+        de_plain, de_counted = SERVICE["de"]
+        self.serve_lists("de", dict(de_plain, **{"%lld words": "%lld Wörter (alt)"}),
+                         dict(de_counted, **{"%lld words": ("%#@count@", {"one": "%lld Wort", "other": "%lld Wörter"})}))
+        self.assertEqual(self.run_sync("pull").returncode, 0)
+        self.assertEqual(self.catalog()["strings"]["%lld words"]["localizations"]["de"],
+                         plural(one="%lld Wort", other="%lld Wörter"))
 
     def test_catalog_keeps_the_xcode_byte_layout(self):
         self.assertEqual(self.run_sync("pull").returncode, 0)
@@ -1289,6 +1316,56 @@ class PublishAllTests(unittest.TestCase):  # AC-06b
                 self.assertEqual(signal.getsignal(signal.SIGINT), before)
                 self.assertEqual({p: catalog_io.read_bytes(p) for p in paths}, expect, message)
                 self.check(paths, expect, message, message)
+
+    def test_a_sigterm_or_sighup_between_two_publishes_rolls_back(self):  # R153, FP6, spec §8 V14
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            for nth in (1, 2):
+                with self.subTest(signal=sig.name, after=nth):
+                    before = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+                    paths, expect = self.files(False)
+                    real, calls = catalog_io.publish_file, []
+
+                    def publish_file(path, *args, **kw):
+                        real(path, *args, **kw)
+                        calls.append(path)
+                        if len(calls) == nth:
+                            os.kill(os.getpid(), sig)  # a real signal, twice: the second is sent during the rollback
+                            os.kill(os.getpid(), sig)
+                    with mock.patch.object(catalog_io, "publish_file", publish_file):
+                        message = self.publish(paths, expect)
+                    self.assertIsNotNone(message, "the signal did not stop the publication")
+                    self.assertTrue(message.startswith("stopped by %s" % sig.name), message)
+                    self.assertEqual({p: catalog_io.read_bytes(p) for p in paths}, expect, message)
+                    self.check(paths, expect, message, message)
+                    self.assertEqual({s: signal.getsignal(s) for s in before}, before)
+
+    def test_a_publication_leaves_the_termination_handlers_as_they_were(self):  # R153
+        before = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        paths, expect = self.files(False)
+        self.assertIsNone(self.publish(paths, expect))
+        self.assertEqual({s: signal.getsignal(s) for s in before}, before)
+
+    def test_a_sigterm_sent_as_the_publication_ends_acts_after_it_as_it_was_set_to(self):  # R153
+        seen = []
+        previous = signal.signal(signal.SIGTERM, lambda signum, frame: seen.append(
+            {p: catalog_io.read_bytes(p) for p in paths}))
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        paths, expect = self.files(False)
+        real_held = catalog_io._interrupts_held
+        held = []
+
+        @contextlib.contextmanager
+        def interrupts_held():
+            with real_held():
+                if sys._getframe(2).f_code.co_name == "restore":  # the hold of the handlers' restore
+                    held.append(1)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                yield
+        with mock.patch.object(catalog_io, "_interrupts_held", interrupts_held):
+            message = self.publish(paths, expect)
+        self.assertIsNone(message)
+        self.assertEqual(held, [1])
+        self.assertEqual(seen, [{p: b"new " + p[-1:].encode() for p in paths}])
 
     def test_a_put_back_stopped_by_an_interrupt_stops_no_other_put_back(self):
         paths, expect = self.files(False)

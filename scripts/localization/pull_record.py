@@ -2,9 +2,8 @@
 zero-loss check's release mode and the plural-form fixture generator share.
 
 A pull is recorded when a commit at HEAD holds the record; a record written but not committed does
-not count. The newest commit that changed it is the wording checks' reference (ADR-0077), and that
-commit being in a freshly fetched origin/develop whose Catalog is the one pushed makes the source push
-exact (ADR-0078).
+not count. The newest commit that changed it is the wording checks' reference (ADR-0077); the source push
+reads only whether one exists, which tells a service emptied by an upload from one never pushed to.
 """
 import hashlib
 import json
@@ -16,7 +15,6 @@ from baseline_lists import git
 
 RECORD = "scripts/localization/LAST_TRANSLATION_PULL.md"
 CATALOG = "DashWallet/Localizable.xcstrings"
-DEVELOP = "refs/remotes/origin/develop"
 SHALLOW_MESSAGE = "shallow clone, the last translation pull's commit cannot be found; fetch the full history"
 
 
@@ -44,24 +42,6 @@ def record_commit(repo):
         if not sha or sha in boundary:
             raise ShallowClone()
     return sha or None
-
-
-def fetch_develop(repo):
-    """Fetch develop from the remote `origin` into DEVELOP; False when the fetch fails."""
-    return git(_top(repo), "fetch", "-q", "origin", "+refs/heads/develop:" + DEVELOP, check=False).returncode == 0
-
-
-def in_develop(repo, sha):
-    """True when the commit `sha` is in DEVELOP as this clone holds it (push fetches it first); an unknown DEVELOP is False."""
-    return git(_top(repo), "merge-base", "--is-ancestor", sha, DEVELOP, check=False).returncode == 0
-
-
-def at_develop(repo, path):
-    """(DEVELOP's commit, the bytes of `path` there or None)."""
-    top = _top(repo)
-    res = git(top, "show", "%s:%s" % (DEVELOP, path), check=False)
-    return (git(top, "rev-parse", DEVELOP).stdout.decode("utf-8").strip(),
-            res.stdout if res.returncode == 0 else None)
 
 
 def at_head(repo, path):

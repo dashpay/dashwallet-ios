@@ -1,6 +1,6 @@
 # Translation sync
 
-> **ADRs:** [ADR-0076](../../docs/adr/0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md), [ADR-0077](../../docs/adr/0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md), [ADR-0078](../../docs/adr/0078-push-additively-until-the-first-translation-pull-is-recorded.md), [ADR-0079](../../docs/adr/0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) · **Feature:** [Translation sync of the String Catalog](../../docs/features/translation-sync/README.md)
+> **ADRs:** [ADR-0076](../../docs/adr/0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md), [ADR-0077](../../docs/adr/0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md), [ADR-0078](../../docs/adr/0078-never-remove-a-key-in-a-source-push.md), [ADR-0079](../../docs/adr/0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) · **Feature:** [Translation sync of the String Catalog](../../docs/features/translation-sync/README.md)
 
 `translation_sync.py` moves the main app's texts between the String Catalog
 (`DashWallet/Localizable.xcstrings`) and the translation service (Transifex project
@@ -24,20 +24,22 @@ nor changed and keeps only the Watch and App Store resources (ADR-0079). Each ru
 throwaway folder outside the repository, whose `.tx/config` holds no token, and deletes it at the end,
 also on exit 2; only the saved old bytes of a stopped pull may stay (§5, `translation-sync-before-pull-…`). `tx` runs with its input closed, so without a token for the repository's host it cannot
 ask for one: the run stops with `tx has no token for <host>`. A `tx` call that takes longer than
-15 minutes is stopped: a download stopped so counts as failed; an upload stopped so, or by Ctrl-C,
-may or may not have reached the service, and the push says so. So may an upload `tx` reports failed without a
-refusal: `tx` hands the file over and then waits for the service. The script runs `tx` by the absolute path
-found on `PATH`, and passes `--silent` to every `pull` and `push`: `tx` writing to a pipe cuts each line about a
-resource to 78 characters, the line that names a missing resource among them; `--silent` keeps those lines whole.
+15 minutes is stopped and counts as failed. The script runs `tx` by the absolute path found on `PATH`, and
+passes `--silent` to every `pull`: `tx` writing to a pipe cuts each line about a resource to 78 characters, the
+line that names a missing resource among them; `--silent` keeps those lines whole.
 
-`push` needs `tx` 1.6.8 or later: it passes `--keep-translations` on every upload, and an older `tx`
-ignores the configuration's `keep_translations` key, so the service drops every translation of a key whose
-English changes. `push` checks `tx --version` before the first upload and stops on an older or unreadable one.
-`tx` 1.6.17 may send an empty file when it retries an upload after a busy or failing service answer
-([transifex/cli#266](https://github.com/transifex/cli/issues/266)); the read-back after the upload
-finds it. Once an upload may have reached the service, every stop of the push names the backup to check the
-translations against, and a later push stops before it sends anything while a resource still holds fewer than
-half of the upload set's keys (§5).
+`tx` downloads; the push uploads the English source itself, through the service's REST API
+(`resource_strings_async_uploads`), with `keep_translations` set and edited texts kept, because `tx` 1.6.17 retries
+an upload with the file already read and sends an empty file
+([transifex/cli#266](https://github.com/transifex/cli/issues/266), not fixed in any release), which drops that
+resource's translations. The upload reads the token `tx` reads (`TX_TOKEN`, else the `token` of the
+`~/.transifexrc` section named as the repository's `tx` host) and that section's `rest_hostname`
+(`https://rest.api.transifex.com` when it names none); it prints and stores neither. It sends the whole file on
+every attempt: a submission the service answers busy or unavailable (429, 502, 503, 504) is sent again, at most 5
+times, after the wait the service asks for. Each resource's upload, with its status checks, may take 15 minutes.
+Once an upload may have reached the service, every stop of the push names the backup to check the translations
+against, and a later push stops before it sends anything while a resource still holds fewer than half of the
+upload set's keys (§5).
 
 ## 2. The routine before a release
 
@@ -46,20 +48,37 @@ half of the upload set's keys (§5).
 2. **Back up the service** from the repository root; step 6 repeats this immediately before the push. Every `.lproj` folder then holds the two
    lists, `en.lproj` the source. Each list is pulled in the mode that leaves an untranslated text or plural form empty
    instead of the English: `onlytranslated` for `Localizable.strings`, `translator` for `Localizable.stringsdict`, whose
-   `onlytranslated` export brings the English text in its place:
+   `onlytranslated` export brings the English text in its place. `tx` can exit 0 without writing a file, so the block
+   ends with a check of the new folder: both English files, both lists in every locale folder, and every locale the
+   previous backup held. It prints `BACKUP COMPLETE: <folder>, <n> locales`; on anything else (`BACKUP INCOMPLETE:`
+   and the missing files, or a failed command) **stop the routine here**, run the block again, and never pull or push
+   on an incomplete backup:
 
    ```
    (
      set -e
-     repo="$PWD"; backup="$HOME/dash-translation-backups/$(date +%Y-%m-%d-%H%M%S)"
-     mkdir -p "$backup/.tx"
+     repo="$PWD"; root="$HOME/dash-translation-backups"; backup="$root/$(date +%Y-%m-%d-%H%M%S)"
+     previous="$(ls -d "$root"/*/ 2>/dev/null | sort | tail -n 1)"
+     mkdir -p "$root"; mkdir "$backup" "$backup/.tx"   # a new, empty folder: no file of an earlier run can pass the check
      PYTHONPATH="$repo/scripts/localization" python3 -c 'import service_tx; print(service_tx._config(), end="")' > "$backup/.tx/config"
      cd "$backup"
      tx pull --source --force dash-mobile-wallets.app-localizable-strings dash-mobile-wallets.app-localizable-strings-dict
      tx pull --all --mode onlytranslated --force dash-mobile-wallets.app-localizable-strings
      tx pull --all --mode translator --force dash-mobile-wallets.app-localizable-strings-dict
+     missing=""
+     for d in en.lproj *.lproj; do
+       for f in Localizable.strings Localizable.stringsdict; do [ -s "$d/$f" ] || missing="$missing $d/$f"; done
+     done
+     if [ -n "$previous" ]; then
+       for d in "$previous"*.lproj; do [ -d "$(basename "$d")" ] || missing="$missing $(basename "$d")/"; done
+     fi
+     if [ -n "$missing" ]; then echo "BACKUP INCOMPLETE:$missing"; exit 1; fi
+     echo "BACKUP COMPLETE: $backup, $(ls -d *.lproj | grep -vc '^en.lproj$') locales"
    )
    ```
+
+   A locale the service no longer offers is named as missing too: remove that locale's folder from the previous backup
+   only after checking on the service that the locale was removed there on purpose.
 
    Before the first real pull, look through that backup once: an untranslated text or plural form must be missing or
    empty, never the English; the pull reads an English one as a translation. Whether a key keeps its translations when its English changes can only be seen after a push: after the
@@ -76,20 +95,13 @@ half of the upload set's keys (§5).
    `DashWalletTests/Localization/BaselinePluralForms.json` together, in their own pull request. A rejected
    translation is fixed on the service; then run steps 3 and 4 again on a **fresh branch from `origin/develop`** and
    replace the old pull request: a second pull on top of the first would leave a record without the first one's changes.
-   **Before the push, look at the REFUSED rows whose translation the push of step 6 removes from the service**; only the
-   backup keeps them. They are the rows that carry `service_key=` (the old key leaves), and the rows without it of a key
-   the service holds in the list the Catalog's shape is not in: `plural-form-missing` rows that miss every form of a
-   counted phrase (as `%d used`, whose plain copy in `Localizable.strings` of the backup leaves), and every `english-changed`
-   row of a key that the backup's English holds in both lists or in the list the Catalog's shape is not in. A row that misses only some forms or a variable loses
-   nothing. Fix them on the service and pull again as above, or accept their loss.
    **Immediately before the merge, merge `origin/develop` into the branch (do not rebase it), run
    `zero_loss_check.py --release` again and judge its findings**: the branch's reference is still the pull's commit. The squash commit
    on `develop` becomes the reference next, so a plain text changed there while the pull request was open is not found after it.
 6. **`push`**, after that pull request is merged, on an up-to-date `develop` (`git fetch origin`, then
-   `git switch --detach origin/develop`). **Immediately before it, run the backup of step 2 again**: this push removes
-   the old keys of Moved keys, the Unused entries' texts and the copy of a key in the resource its shape no longer belongs
-   to (the plain copies of counted phrases), and work Translators did since the first backup is in neither
-   that backup nor the Catalog.
+   `git switch --detach origin/develop`). **Immediately before it, run the backup of step 2 again**: the push removes no
+   key (ADR-0078), but it changes English texts, and work Translators did since the first backup is in neither that
+   backup nor the Catalog.
    **Before every push, run steps 3 and 4 once more on a fresh branch from `origin/develop`**: the release check, then `pull`.
    When the pull changes none of its three files, push. When it changes one, steps 4 and 5 follow for it too (the review, a pull request of
    its own, the check before its merge), and then this step begins again. Until the push the service shows Translators the old English, and a
@@ -99,11 +111,11 @@ half of the upload set's keys (§5).
    could cost a text its translations, do not push. **After it**, check that a sample of unchanged keys in several locales
    kept their translations and review state, `%d ATM(s) in %@`, `%d merchant(s) in %@` and `%ld used` among them.
    The Catalog must be the one at `HEAD`: an uncommitted edit of it survives that switch, and `push` stops on it.
-   Never push from anywhere else (ADR-0078). From a branch whose own pull is not in `origin/develop` the push removes
-   nothing, but it updates the English, and until the first pull is merged no other branch can then tell that a
-   translation was made for the old English (§6.3). From any other branch whose newest pull is merged the push fetches
-   `develop` from `origin` and is exact only when its Catalog is the one at that tip: one behind `develop`, a hotfix branch
-   or one with Catalog changes of its own stops and sends nothing (§5). The pull compares each Service translation with
+   Never push from anywhere else. From a branch whose own pull is not in `develop` the push updates the English, and
+   until the first pull is merged no other branch can then tell that a translation was made for the old English
+   (§6.3); from a branch behind `develop` it sends older English, which the next push from `develop` puts right. The
+   push lists every key the service holds that the Catalog does not send (`KEPT` lines, §7); removing the obsolete
+   ones is a separate, manual step (§7.3). The pull compares each Service translation with
    the English the service holds now, before a push changes it. After an English change always pull first: otherwise
    a translation made for the new English before the next pull is held back (§6.3) until it is edited again.
 
@@ -112,7 +124,7 @@ half of the upload set's keys (§5).
 | Command | Reads | Writes | Talks to the service |
 |---|---|---|---|
 | `pull` | Catalog, pull record, plural fixture and key map on disk and at `HEAD`, the shipped locales of the project file at `HEAD` | Catalog, pull record, plural fixture — each whose bytes change, all or none (§6.1 step 6) | downloads only: every locale of `Localizable.strings` with `--mode onlytranslated` and of `Localizable.stringsdict` with `--mode translator`, and the English source |
-| `push` | Catalog on disk and at `HEAD`, the pull record's commit at `HEAD`; when there is one, it fetches `develop` from `origin` and reads whether `origin/develop` has that commit and the Catalog at its tip | nothing in the repository | downloads the English source, uploads the English source of both resources, downloads it again |
+| `push` | Catalog on disk and at `HEAD`, whether a commit at `HEAD` holds the pull record | nothing in the repository | downloads the English source, uploads the English source of both resources, downloads it again |
 
 The commands take no flag but `-h` / `--help`; anything else is a usage error (exit 2).
 
@@ -137,7 +149,7 @@ content or the service's own error text.
 | all | `tx`, `xcrun xcstringstool` or `swift` not found | `<tool> not found on PATH` |
 | all | the service refuses the credentials, the project or a resource (a resource `tx` reports missing included) before anything reached it | `the service refused access; nothing changed` |
 | all | `~/.transifexrc` has no section named exactly as the repository's `tx` host (`.tx/config`); the service was not asked | `tx has no token for https://www.transifex.com in ~/.transifexrc; nothing changed` |
-| all | the Catalog, the pull record, the plural fixture or the key map (`pull`), or the Catalog (`push`, in both modes), is not byte for byte the one at `HEAD`: an edit, a Debug build's sync, a removal of the record or the fixture, a pull not committed, staged changes included. Checked before any download; the next record would lose the earlier pull's list, an exact push would remove texts, and a key map of another version would pair a Moved key with another old key or with none | `not as at HEAD: <path>[, <path>…] (see git status and git diff HEAD); set your own edits aside or merge them into develop first, discard only what an earlier pull wrote, then run <command> again; nothing was written` (`push`: `nothing was sent`) |
+| all | the Catalog, the pull record, the plural fixture or the key map (`pull`), or the Catalog (`push`), is not byte for byte the one at `HEAD`: an edit, a Debug build's sync, a removal of the record or the fixture, a pull not committed, staged changes included. Checked before any download; the next record would lose the earlier pull's list, a push would send uncommitted texts, and a key map of another version would pair a Moved key with another old key or with none | `not as at HEAD: <path>[, <path>…] (see git status and git diff HEAD); set your own edits aside or merge them into develop first, discard only what an earlier pull wrote, then run <command> again; nothing was written` (`push`: `nothing was sent`) |
 | all | the Catalog, the pull record, the plural fixture or (`pull`) the key map is missing and a moved-aside file of an interrupted publication is next to it | `<aside file> was left by an interrupted publication of <path> and may hold its only copy; compare it with <path>, keep what is needed, delete it, then run again` |
 | all | any other error reading or writing a local file (the Catalog or the key map cannot be parsed, the Catalog writer fails, a disk error), or any other error a step of the run raises (a Catalog of a shape it cannot read, a Catalog key or text that holds a NUL character, another control character than tab, newline and carriage return, U+FFFE or U+FFFF (`a noncharacter (U+FFFE or U+FFFF)`), or half of a surrogate pair, which push (English of the entries it sends) stops on before the upload and pull (the key and texts of every entry and locale) before the download with `ListsError: key "<key>": the key holds <what>` or `ListsError: key "<key>": a text holds <what>`, or a carriage return in a counted key or text, which an XML list would read back as a newline and both stop on with `ListsError: key "<key>": a counted key holds a carriage return` or `ListsError: key "<key>": a counted text holds a carriage return`, or a comment that holds a NUL character or half of a surrogate pair, which pull stops on with `ListsError: key "<key>": the comment holds <what>`, a tool the pull runs that fails) | `<error type>: <message>`, `scripts/localization/zero_loss_key_map.json is missing` or `DashWallet.xcodeproj/project.pbxproj is missing at HEAD` (`pull`, before the download), or the message of a check the plural fixture builder shares with its own command (`baseline_plural_forms.py`) |
 | `pull` | a download fails, or a locale, a resource or the English source is missing after `tx` returned | `these did not arrive: <resource>/<locale>, …; the Catalog is unchanged` |
@@ -145,22 +157,25 @@ content or the service's own error text.
 | `pull` | the merge would change a Local translation without a Service translation in its place (a defect of the routine) | `the merge would lose Local translations (<locale>/<key>, …); nothing was written` |
 | `pull` | the Catalog changed between the read at the start and the check under the folder lock | `the Catalog changed during the run; nothing was written, run pull again` (the record, the fixture or the key map: `<path> changed during the run; …`) |
 | `pull` | a commit made during the run changed the shipped locales at `HEAD` (the plural fixture was built with the old list); checked directly before the publication and before the report that nothing is new | `the shipped locales in DashWallet.xcodeproj/project.pbxproj changed at HEAD during the run; nothing was written, run pull again` |
-| `pull` | writing the three files fails or is interrupted part-way; the files already written are put back, and a Ctrl-C during the put-back, or just before it, waits for its end | `<why>; nothing was written, run pull again` when every file holds its old bytes and the publication left no file. Before it publishes, the pull saves the old bytes of the files it changes in a fresh folder outside the checkout, `translation-sync-before-pull-…` in the system's temporary folder (when it cannot: `could not save the files as they were before the pull (<why>); nothing was written, run pull again`); the folder is removed unless a file that existed before the pull does not hold its old bytes at the end, and then the system may delete it (a restart, a few days): take the copy out of it at once. Otherwise the line is `<why>[; <state>…][; <paths> were put back to how they were before the pull]: <action>, …, then run pull again`; a file kept other than at `HEAD` stops that pull before it downloads (above). `<why>` is the error that stopped the publication, with the action it names: `merge <conflict file> into <path>` (a write made meanwhile is kept there), `merge <aside file> into <path>, delete <aside file>[, delete <conflict file>]` (that write could not be renamed; the conflict file is its second name), `check <path>` (`a write into <path> made while it was published was in <aside file>, which is gone`), `compare <aside file> with <path>, keep what is needed, delete <aside file>` (an interrupted publication left it: `<aside file> was left by an interrupted publication of <path> and may hold its only copy`; or `<what stopped>; <aside file> may hold the only copy of <path> and could not be read (<why>)` / `… and is empty and could not be identified (<why>)`), `move <aside file> back to <path>` (`[<what stopped>; ]<path> could not be put back (<why>)`, with what is known of the moved-aside file), `delete <file>` (a staged, probe or moved-aside file that could not be removed), or, when the moved-aside file is gone, `restore <path>` (`[<what stopped>; ]<path> is missing, and <aside file>, the file it was moved to while it was published, is gone`) or `check <path>` (`<path> holds another program's save, and …` / `<path> could not be read, and …`). The states: a file a put-back left is `<file> was left beside <path>`, action `check <file>, keep what is needed, delete it`; a file that does not hold its old bytes is `<path> is not as it was before the pull (<what>)`, where `<what>` is `it is missing`, `it could not be read: <why>`, `it holds this pull's result[: <why>]` or `another program changed it`, action `compare <path> with <its copy in that folder>, keep what is needed`, or `keep or delete <path>` for a file that did not exist before the pull. No action restores a file with git |
+| `pull` | writing the three files fails or is interrupted part-way (Ctrl-C, SIGTERM or SIGHUP: `<why>` is `KeyboardInterrupt`, `stopped by SIGTERM` or `stopped by SIGHUP`); the files already written are put back, and a Ctrl-C, SIGTERM or SIGHUP during the put-back, or just before it, is ignored; one sent as the last file is published acts after it, as it was set to. Only SIGKILL or a crash can stop the run between two files: the old bytes of the files it changed are then in the newest `translation-sync-before-pull-…` folder of the system's temporary folder | `<why>; nothing was written, run pull again` when every file holds its old bytes and the publication left no file. Before it publishes, the pull saves the old bytes of the files it changes in a fresh folder outside the checkout, `translation-sync-before-pull-…` in the system's temporary folder (when it cannot: `could not save the files as they were before the pull (<why>); nothing was written, run pull again`); the folder is removed unless a file that existed before the pull does not hold its old bytes at the end, and then the system may delete it (a restart, a few days): take the copy out of it at once. Otherwise the line is `<why>[; <state>…][; <paths> were put back to how they were before the pull]: <action>, …, then run pull again`; a file kept other than at `HEAD` stops that pull before it downloads (above). `<why>` is the error that stopped the publication, with the action it names: `merge <conflict file> into <path>` (a write made meanwhile is kept there), `merge <aside file> into <path>, delete <aside file>[, delete <conflict file>]` (that write could not be renamed; the conflict file is its second name), `check <path>` (`a write into <path> made while it was published was in <aside file>, which is gone`), `compare <aside file> with <path>, keep what is needed, delete <aside file>` (an interrupted publication left it: `<aside file> was left by an interrupted publication of <path> and may hold its only copy`; or `<what stopped>; <aside file> may hold the only copy of <path> and could not be read (<why>)` / `… and is empty and could not be identified (<why>)`), `move <aside file> back to <path>` (`[<what stopped>; ]<path> could not be put back (<why>)`, with what is known of the moved-aside file), `delete <file>` (a staged, probe or moved-aside file that could not be removed), or, when the moved-aside file is gone, `restore <path>` (`[<what stopped>; ]<path> is missing, and <aside file>, the file it was moved to while it was published, is gone`) or `check <path>` (`<path> holds another program's save, and …` / `<path> could not be read, and …`). The states: a file a put-back left is `<file> was left beside <path>`, action `check <file>, keep what is needed, delete it`; a file that does not hold its old bytes is `<path> is not as it was before the pull (<what>)`, where `<what>` is `it is missing`, `it could not be read: <why>`, `it holds this pull's result[: <why>]` or `another program changed it`, action `compare <path> with <its copy in that folder>, keep what is needed`, or `keep or delete <path>` for a file that did not exist before the pull. No action restores a file with git |
 | `push` | the key or the English of an entry in use holds a direction embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069), which the push's read-back refuses; checked before any download. LRM, RLM and ALM (U+200E, U+200F, U+061C) are sent | `key "<key>" holds U+<code>, a direction control (U+202A to U+202E, U+2066 to U+2069); nothing was sent`, or `the English of key "<key>" holds …` |
 | `push` | the service's English source cannot be downloaded or read before the upload (a failed call, or a list that cannot be read, as for `pull`, or one with a key or text that holds a direction embedding, override or isolate: `key "<key>" holds a direction control (U+202A to U+202E, U+2066 to U+2069)`) | `could not read the service's English source[ (<why>)]; nothing was sent`, where a `<why>` about a list starts with that list, `en.lproj/Localizable.strings` or `en.lproj/Localizable.stringsdict` |
-| `push` | the service's English source holds fewer than half of the keys the upload set holds in a resource, and a pull record is at `HEAD` or the service holds a key in either resource: an earlier upload may have left it emptied (transifex/cli#266, also after a push that stopped, and in both resources in one run). Checked after the source is read, before anything is sent; a service that holds no key in either resource while no pull record is at `HEAD` was never pushed to, and its first push goes through. The check cannot tell an emptied resource from a source that grew to more than twice the service's keys, and stops both: if the resource in the service holds as many keys as its English file in the backup, and `git diff` of the Catalog since the last push shows the growth, the growth is real, and the routine has no way past the check; pushing that Catalog takes a reviewed change to `emptied` in `translation_sync.py` | `the service's English source holds fewer than half of the upload set's keys in <resource>[, <resource>]: an earlier upload may have sent an empty file (transifex/cli#266), which drops translations; restore the source and its translations in the service from the backup of TRANSLATION_SYNC.md §2 step 6 taken before that upload (~/dash-translation-backups/) before you run push again; if the service holds the keys of that backup, the source grew to more than twice the service's keys, which this check stops too (TRANSLATION_SYNC.md §5); nothing was sent` |
+| `push` | the service's English source holds fewer than half of the keys the upload set holds in a resource, and a pull record is at `HEAD` or the service holds a key in either resource: an earlier upload may have left it emptied (an upload by `tx`, transifex/cli#266, also in both resources in one run). Checked after the source is read, before anything is sent; a service that holds no key in either resource while no pull record is at `HEAD` was never pushed to, and its first push goes through. The check cannot tell an emptied resource from a source that grew to more than twice the service's keys, and stops both: if the resource in the service holds as many keys as its English file in the backup, and `git diff` of the Catalog since the last push shows the growth, the growth is real, and the routine has no way past the check; pushing that Catalog takes a reviewed change to `emptied` in `translation_sync.py` | `the service's English source holds fewer than half of the upload set's keys in <resource>[, <resource>]: an earlier upload may have sent an empty file (transifex/cli#266), which drops translations; restore the source and its translations in the service from the backup of TRANSLATION_SYNC.md §2 step 6 taken before that upload (~/dash-translation-backups/) before you run push again; if the service holds the keys of that backup, the source grew to more than twice the service's keys, which this check stops too (TRANSLATION_SYNC.md §5); nothing was sent` |
 | `push` | the upload folder holds a file other than `en.lproj/Localizable.strings` and `en.lproj/Localizable.stringsdict` | `the upload set carries locale <code>; nothing was sent` |
-| `push` | `tx --version` is older than 1.6.8 or cannot be read; checked before the first upload | `tx <version> does not keep translations on a source push; install tx 1.6.8 or later; nothing was sent`, where `<version>` is `of an unknown version` when it cannot be read |
-| `push` | an upload failed without a refusal (`tx` hands the file over and then waits for the service, so it may fail after the service took it), took longer than 15 minutes and was stopped, or was stopped by Ctrl-C | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, where `<cause>` is `tx failed`, `tx timed out` or `interrupted`, and `did not reach it` names a resource not yet handed to `tx` |
-| `push` | one resource's upload was accepted and the service refused access to the other, or `tx` could not be started for it | `the service refused access to <resource>; reached the service: <resource>; did not reach it: <resource>; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, without `the service refused access to <resource>` when `tx` could not be started |
+| `push` | the service did not take the file of the first resource: it refused the submission (a client error other than access, or busy on every attempt), or its check of the file failed; nothing of it applies | `the service did not take the file of <resource>; nothing changed` |
+| `push` | an upload that may have reached the service did not end as applied: its submission failed (a broken connection, a server error, unavailable on every attempt), it took longer than 15 minutes, its status could not be read once the service had accepted it (a refusal of access then included), or Ctrl-C stopped it | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, where `<cause>` is `the upload failed`, `the upload timed out`, `the upload's status could not be read` or `interrupted`, and `did not reach it` names a resource not yet submitted |
+| `push` | one resource's upload was applied and the service refused access to the other's submission, or did not take its file | `the service refused access to <resource>` or `the service did not take the file of <resource>`, then `; reached the service: <resource>; did not reach it: <resource>; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, but the English source cannot be downloaded again or read (a failed call, a list that cannot be read, a disk error) | `the upload reached the service, but its English source could not be read back; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, and Ctrl-C stopped the run before the service was compared with the upload set | `the upload reached the service, but the run was interrupted before the service was checked against the upload set; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, and the service refused access when its English source was downloaded again | `the upload reached the service, but the service refused access when its English source was read back; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
-| `push` | after the upload, the service holds fewer than half of the keys the upload set holds in a resource: `tx` may have sent an empty file ([transifex/cli#266](https://github.com/transifex/cli/issues/266)), and the service then drops that resource's translations. A difference of single keys touches a few; an empty file leaves none | `the upload reached the service, but the service now holds fewer than half of the upload set's keys in <resource>[, <resource>]: tx may have sent an empty file (transifex/cli#266), which drops translations; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |
+| `push` | after the upload, the service holds fewer than half of the keys the upload set holds in a resource, and the service then drops that resource's translations. A difference of single keys touches a few; an empty file leaves none | `the upload reached the service, but the service now holds fewer than half of the upload set's keys in <resource>[, <resource>], which drops translations; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |
 | `push` | after the upload, the service's English source differs from the upload set | `the upload reached the service, but the service differs from the upload set in <n> keys; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |
 | `push` | a commit at `HEAD` holds the pull record but a shallow clone cut that commit off | `shallow clone, the last translation pull's commit cannot be found; fetch the full history` |
-| `push` | a commit at `HEAD` holds the pull record and fetching `develop` from `origin` fails (no remote `origin`, no branch `develop` there, no network); checked before any download, after the shallow-clone check | `could not fetch develop from origin, which decides whether the push may remove keys; check the remote and the network, then run push again; nothing was sent` |
-| `push` | the pull record's commit is in the freshly fetched `origin/develop`, but the Catalog is not byte for byte the one at its tip: a branch behind `develop`, a hotfix branch, one with Catalog changes of its own. Checked before any download; an exact push would remove keys a newer `develop` added | `the Catalog differs from origin/develop at <12-hex>; push from a checkout of the current develop; nothing was sent` |
+
+**Restoring from the backup.** Upload the backup's files in the service's web editor, one resource at a time: the
+English source first (`en.lproj/…`), then each locale's list as that locale's translation. Never run `tx push` in the
+backup folder, although it holds a `.tx/config`: `tx` 1.6.17 can send an empty file on a retry (transifex/cli#266),
+the damage the restore is meant to undo. Then run `pull` and `push` again from §2 step 3.
 
 After `the service differs …`, running `push` again may not help: the service parsed a text differently,
 and the `DIFFER` lines name what to fix in the converter.
@@ -181,6 +196,9 @@ change of the Catalog into `develop`, then go on with step 6 of §2.
    `--mode translator` for `Localizable.stringsdict`) and the English source (`tx pull --source`). Anything missing → exit 2.
 3. Reads the lists into Catalog form (ADR-0076) and pairs locales one to one by code: `zh-Hans` takes
    nothing from `zh`. A locale on one side only is listed and left alone.
+   A key the service's English holds in both lists is read, in English and in every locale, from the list of the
+   Catalog's shape (`Localizable.stringsdict` for a counted phrase or a key the Catalog lacks, `Localizable.strings` for
+   a plain text), so a translation is compared with the English it was made for; the other copy is ignored.
 4. Decides each text in use × each shared locale by the merge rule (§6.2). The service key is the
    Catalog key; a Moved key takes the translation under its current key, and only when that key has
    none, the one under its old key from the key map.
@@ -237,7 +255,7 @@ Refusal reasons, checked in this order:
 
 ### 6.3 Pull record — `scripts/localization/LAST_TRANSLATION_PULL.md`
 
-Written only with a pull that exits 0. The newest commit at `HEAD` that changed it being in the freshly fetched `origin/develop` makes the push exact, and the push then sends only the Catalog of that tip (ADR-0078); the newest commit that changed it is the wording checks' reference (ADR-0077). It holds
+Written only with a pull that exits 0. The newest commit that changed it is the wording checks' reference (ADR-0077). It holds
 no date, time, run id or credential. UTF-8, no BOM, `\n` line ends; texts are JSON strings, so every
 line stays one line; a counted phrase's value is a JSON object of category → text, keys sorted
 (substitutions: `{"format": …, "substitutions": {<variable>: {<category>: …}}}`).
@@ -351,42 +369,56 @@ RESULT: DONE (<n> taken, <n> refused)
 
 ## 7. `push`
 
-### 7.1 Modes (ADR-0078)
+### 7.1 Upload set (ADR-0078)
 
-| Mode | When | Upload set |
-|---|---|---|
-| `additive` | the newest commit at `HEAD` that changed the pull record is not in `origin/develop` as the push fetches it just before, or no commit at `HEAD` holds the record (a record written but not committed does not count; after a pull that also wrote the Catalog, the push stops instead); a push without a record does not fetch, and one with a record whose fetch fails stops (§5) | the Catalog's English texts other than Unused entries, plus, in each resource, every service key that resource's upload lacks, with the service's English unchanged (a key the service holds in both resources stays in both) |
-| `exact` | that commit is in that `origin/develop`, and the Catalog is byte for byte the one at its tip; when it is not, the push stops before any download (§5): a branch cut after the merge pushes exactly only while its Catalog is `develop`'s | exactly the Catalog's English texts other than Unused entries |
+A push never removes a key. It uploads the Catalog's English texts other than Unused entries, plus, in each
+resource, every service key that resource's upload lacks, with the service's English unchanged (a key the
+service holds in both resources stays in both). Whether a pull record is at `HEAD` changes only the check for an
+emptied service (§5).
 
 The upload set is `en.lproj/Localizable.strings` (plain texts) and `en.lproj/Localizable.stringsdict`
 (entries with plural variations or substitutions in English): plural variations as `%#@count@` with the
 whole sentence in each form, substitutions with their format and each argument numbered (ADR-0076). A
 phrase with plural variations whose English the service already holds (equal apart from the name of its plural
-variable and how the format numbers it) is sent as the service holds it, in both modes, so its translations stay attached; it counts as `same`.
+variable and how the format numbers it) is sent as the service holds it, so its translations stay attached; it counts as `same`.
+One whose English changed is sent with the new forms under the service's variable name (and its format, when that reads
+the same argument): the service keys a `.stringsdict` text by its key and that name, so a rename would detach its translations.
 Substitutions are sent as the Catalog spells them, because the pull reads their names and their format.
-The push checks the upload folder holds those two files only before it calls `tx`, and never passes
-`--translation` to `tx`, and its configuration sets `keep_translations`, so the service is asked to keep the
-translations of a key whose English changes (ADR-0079). After the upload it downloads the English source again and compares
+The push checks the upload folder holds those two files only before the first upload, sends each to the source
+endpoint only, never a translation, and sets `keep_translations`, so the service is asked to keep the translations of
+a key whose English changes, and `replace_edited_strings` off, so a text edited in the service's editor stays (ADR-0079). After the upload it downloads the English source again and compares
 it with the upload set, key by key: the texts, not the comments.
-Each plain text in use goes with the Catalog's developer comment. A kept key (additive mode) goes with the service's
+Each plain text in use goes with the Catalog's developer comment. A kept key goes with the service's
 English and no comment, also where the Catalog has one; an entry of a `.stringsdict` has none.
 
 ### 7.2 Report (stdout)
 
 ```
 source push — project: dash-mobile-wallets
-mode: <additive (no pull record at HEAD)|additive (pull record <12-hex> is not in origin/develop)|exact (pull record <12-hex>)>
-resource                      added  updated  same  kept  removed
-app-localizable-strings       <n>    <n>      <n>   <n>   <n>
-app-localizable-strings-dict  <n>    <n>      <n>   <n>   <n>
+resource                      added  updated  same  kept
+app-localizable-strings       <n>    <n>      <n>   <n>
+app-localizable-strings-dict  <n>    <n>      <n>   <n>
+KEPT resource=<resource> key=<json>
 after upload: <n> keys on the service, <n> in the upload set, 0 differ
 RESULT: DONE
 ```
 
 Per resource, against the service's English source read before the upload: `added` — keys the service
 lacked; `updated` — keys whose English changed; `same` — keys with the same English; `kept` — service
-keys the Catalog does not send in that resource, kept with the service's English (additive mode only); `removed` —
-service keys the upload set lacks (exact mode only).
+keys the Catalog does not send in that resource, kept with the service's English. One `KEPT` line per kept key
+(sorted by resource, then key) names it for the manual removal (§7.3).
+
+### 7.3 Removing obsolete keys by hand
+
+The push leaves every key the Catalog no longer sends on the service. Removing one deletes its translations, so it
+is a person's decision, made rarely (a release that removed texts), never during the routine's push:
+
+1. Take the backup of §2 step 2; go on only after it prints `BACKUP COMPLETE`.
+2. From the `KEPT` lines of the last push, pick the keys the app no longer uses: the old keys of Moved keys only after
+   the first pull has taken their translations, Unused entries, and the copy of a key in the list its shape no longer
+   belongs to (a counted phrase's plain copy in `Localizable.strings`).
+3. Delete them in the service's editor (the resource's source strings), one resource at a time.
+4. Run `push` once more: those keys are no longer among the `KEPT` lines, and nothing else changed.
 
 `DIFFER` line (stderr, sorted by resource, then key; a counted phrase as its `.stringsdict` entry):
 
@@ -431,16 +463,18 @@ RESULT: DONE (411 taken, 3 refused)
 # after the pull request is merged, the pull of step 6 changed nothing, the backup repeated, on origin/develop
 $ python3 scripts/localization/translation_sync.py push
 source push — project: dash-mobile-wallets
-mode: exact (pull record 3f2a9c0d1e4b)
-resource                      added  updated  same  kept  removed
-app-localizable-strings       3      5        2600  0     80
-app-localizable-strings-dict  0      0        62    0     0
-after upload: 2670 keys on the service, 2670 in the upload set, 0 differ
+resource                      added  updated  same  kept
+app-localizable-strings       3      5        2600  2
+app-localizable-strings-dict  0      0        62    0
+KEPT resource=app-localizable-strings key="Old key"
+KEPT resource=app-localizable-strings key="Old title"
+after upload: 2672 keys on the service, 2672 in the upload set, 0 differ
 RESULT: DONE
 ```
 
 ## 10. Tests
 
 `python3 -m unittest discover -s scripts/localization/tests -p 'test_translation_sync_*.py'` runs the
-routine against a fake `tx` (`scripts/localization/fixtures/translation_sync/fake_tx/`); no test reaches
-the service.
+routine against a fake `tx` (`scripts/localization/fixtures/translation_sync/fake_tx/`) for downloads and a fake REST
+API on 127.0.0.1 (`scripts/localization/fixtures/translation_sync/fake_rest.py`) for uploads, named by a
+`~/.transifexrc` in a temporary `HOME`; no test reaches the service.

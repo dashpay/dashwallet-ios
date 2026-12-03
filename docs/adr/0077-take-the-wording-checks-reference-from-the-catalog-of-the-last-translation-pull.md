@@ -33,7 +33,7 @@ The rules:
 
 **Positive**
 - A reviewed pull leaves both checks green; a wording changed after the pull's commit is still found (counted phrases by both checks, plain texts by the release check).
-- One file marks the pull for every reader: the push's additive rule (ADR-0078), the release check and the fixture generator.
+- One file marks the pull for every reader: the push's check for an emptied service (ADR-0078), the release check and the fixture generator.
 
 **Negative**
 - After the first pull, zero loss is proven against that pull, no longer against the String Catalog move's Baseline. The pull itself is guarded by its own before/after comparison (0 Local translations lost).
@@ -44,5 +44,5 @@ The rules:
 
 ## Links
 
-- Related ADR: [0078](0078-push-additively-until-the-first-translation-pull-is-recorded.md) (reads the same record)
+- Related ADR: [0078](0078-never-remove-a-key-in-a-source-push.md) (reads the same record)
 - Feature summary: [docs/features/translation-sync/README.md](../features/translation-sync/README.md)

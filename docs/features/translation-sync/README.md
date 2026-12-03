@@ -18,10 +18,10 @@ about 3,000 translations made on the service never reached the app.
 - **The wording checks follow the last pull.** The zero-loss check's release mode and the plural-form
   fixture take the Catalog at the commit of `scripts/localization/LAST_TRANSLATION_PULL.md` as their
   reference. [ADR-0077](../../adr/0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md).
-- **The push removes nothing until the newest pull at `HEAD` is merged into `develop`.**
-  [ADR-0078](../../adr/0078-push-additively-until-the-first-translation-pull-is-recorded.md).
-- **The routine drives `tx` from a throwaway folder**; the repository's `.tx/config` keeps only the Watch
-  and App Store resources. [ADR-0079](../../adr/0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md).
+- **The push never removes a key**; it lists the keys the Catalog lacks, and a person removes the obsolete ones in the service's editor.
+  [ADR-0078](../../adr/0078-never-remove-a-key-in-a-source-push.md).
+- **The routine downloads with `tx` from a throwaway folder and uploads the English source through the REST
+  API**, the whole file on every attempt; the repository's `.tx/config` keeps only the Watch and App Store resources. [ADR-0079](../../adr/0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md).
 
 ## Design
 

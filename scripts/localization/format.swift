@@ -31,9 +31,9 @@ func lookup(_ locale: String, _ key: String) -> String {
 // Sample arguments from the format codes of `format`: one distinct value per position.
 func inferArgs(_ format: String) -> [Any] {
     // %[n$][flags][width][.precision][length]conversion; %% (matched first) and %#@var@ are not arguments.
-    // No space flag: "100% sure" is prose.
+    // No space flag: "100% sure" is prose. A width never starts with 0, the flag, so a scan is linear.
     let pattern = "%%|" +
-        "%(?:([0-9]+)\\$)?[-+0#']*(?:[0-9]+|\\*)?(?:\\.[0-9]+)?(hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp])"
+        "%(?:([0-9]+)\\$)?[-+0#']*(?:[1-9][0-9]*|\\*)?(?:\\.[0-9]+)?(hh|h|ll|l|q|z|t|j|L)?([@dDiuUfFeEgGaAxXoOcCsSp])"
     guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
     let ns = format as NSString
     var sequential = 0

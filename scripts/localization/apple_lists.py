@@ -240,6 +240,19 @@ def same_english_entry(ours, service):
     return _whole_variable(ours) is not None and _whole_variable(ours) == _whole_variable(service)
 
 
+def with_service_variable(ours, service):
+    """`ours`, an entry of plural variations, under the name of the whole plural variable `service` holds for the same
+    key, with the service's format when it reads the same argument: the service keys a .stringsdict text by its key and
+    that name, so a rename would detach its translations. `ours` as it is when either is not one whole plural variable."""
+    mine, theirs = _whole_variable(ours), _whole_variable(service)
+    if mine is None or theirs is None:
+        return ours
+    name = baseline_lists.WHOLE_VARIABLE.fullmatch(service[FORMAT_KEY]).group(1)
+    fmt = service[FORMAT_KEY] if mine[0] == theirs[0] else \
+        "%%%d$#@%s@" % (mine[0], name) if "$" in ours[FORMAT_KEY] else "%%#@%s@" % name
+    return {FORMAT_KEY: fmt, name: mine[1]}
+
+
 def _whole_variable(entry):
     """(argument position, body) of an entry that is one whole plural variable and nothing else, else None."""
     fmt = entry.get(FORMAT_KEY)
@@ -254,16 +267,25 @@ def _whole_variable(entry):
 CATEGORIES = ("zero", "one", "two", "few", "many", "other")
 
 
-def read_locale(strings_text, stringsdict_bytes, where, english):
+def read_locale(strings_text, stringsdict_bytes, where, english, resource_of=None):
     """{key: localization} of one locale's service lists, in Catalog form. A missing or empty value is
     no translation. A counted phrase takes the shape of its English localization in `english`
     (substitutions, else plural variations; a key with no English: plural variations when one variable
-    is the whole format); its forms are read by category name."""
+    is the whole format); its forms are read by category name. A key in both lists is read from the list
+    `resource_of` names for it (resources_of), else from the .stringsdict."""
+    plain, counted = read_lists(strings_text, stringsdict_bytes, where, english)
+    return merge_lists(plain, counted, resource_of or {})
+
+
+def read_lists(strings_text, stringsdict_bytes, where, english):
+    """({key: localization} of the .strings list, {key: localization} of the .stringsdict list) of one locale,
+    as read_locale reads them."""
     pairs = list(baseline_lists.parse_strings(strings_text, where + "/Localizable.strings"))
     problem = strings_problem(pairs)
     if problem:
         raise ListsError("%s/Localizable.strings: %s" % (where, problem))
-    out = {key: baseline_lists.unit(value) for key, value in pairs if value}
+    plain = {key: baseline_lists.unit(value) for key, value in pairs if value}
+    counted = {}
     if stringsdict_bytes:
         try:
             plist = plistlib.loads(stringsdict_bytes)
@@ -275,7 +297,35 @@ def read_locale(strings_text, stringsdict_bytes, where, english):
         for key, spec in plist.items():
             localization = _counted(key, spec, english.get(key), where + "/Localizable.stringsdict")
             if localization is not None:
-                out[key] = localization  # .stringsdict wins over .strings, as in baseline_lists
+                counted[key] = localization
+    return plain, counted
+
+
+STRINGS_LIST, DICT_LIST = "Localizable.strings", "Localizable.stringsdict"
+
+
+def resources_of(english_plain, english_counted, english):
+    """{key: STRINGS_LIST or DICT_LIST}: the list of the service's English (read_lists of the source) that a key's
+    translations and its English are both read from. A key in both lists: the one of the Catalog's shape (a counted
+    phrase, substitutions included, or a plain text), the .stringsdict for a key the Catalog lacks."""
+    def counted_shape(key):
+        loc = english.get(key)
+        return loc is None or "variations" in loc or "substitutions" in loc
+    return {key: DICT_LIST if key in english_counted and (key not in english_plain or counted_shape(key)) else STRINGS_LIST
+            for key in set(english_plain) | set(english_counted)}
+
+
+def merge_lists(plain, counted, resource_of):
+    """{key: localization} of one locale: a key `resource_of` names is read from that list alone, so its translation
+    is compared with the English of the same list; any other key from the .stringsdict, else the .strings."""
+    out = {}
+    for key in list(plain) + [k for k in counted if k not in plain]:  # in the order of the lists
+        source = resource_of.get(key)
+        if source == STRINGS_LIST or (source is None and key not in counted):
+            if key in plain:
+                out[key] = plain[key]
+        elif key in counted:
+            out[key] = counted[key]
     return out
 
 
