@@ -259,6 +259,21 @@ class ReleaseAfterAPullTests(ReleaseCase):
         keys = [finding_fields(line)[2] for line in self.findings(res)]
         self.assertIn((key, key, "de"), [(f["baseline_key"], f["current_key"], f["locale"]) for f in keys])
 
+    def test_english_that_was_the_key_changed_after_the_pull_is_a_key_finding(self):  # R161, FQ7
+        self.cat["strings"]["Cancel purchase"] = {"localizations": {}}
+        self.pull()
+        res = self.release()
+        self.assertEqual((res.returncode, self.findings(res)), (0, []), res.stdout + res.stderr)
+        self.cat["strings"]["Cancel purchase"]["localizations"]["en"] = {
+            "stringUnit": {"state": "translated", "value": "Stop the purchase"}}
+        self.install_catalog()
+        self.commit("later change")
+        res = self.release()
+        self.assert_fails_with(res, 1)
+        found = [finding_fields(line)[2] for line in self.findings(res)]
+        self.assertIn(("Cancel purchase", "en", "Cancel purchase", "Stop the purchase"),
+                      [(f["baseline_key"], f["locale"], f["expected"], f["actual"]) for f in found])
+
     def test_every_other_check_compares_with_the_pull(self):  # AC-13
         # The pull's commit holds what the Baseline does not, so a check that still reads the Baseline finds nothing.
         interface = os.path.join(self.repo, "WatchApp/de.lproj/Interface.strings")

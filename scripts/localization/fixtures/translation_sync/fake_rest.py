@@ -18,6 +18,9 @@ Controls, read from `server.env` (the environment of the run under test):
                         resource's
   FAKE_REST_RETRY       "<resource>:<status>:<n>": the first n submissions of it answer <status> with Retry-After: 0
                         and store nothing
+  FAKE_REST_THEN        "<status>": with FAKE_REST_RETRY, every submission after those n answers <status>
+  FAKE_REST_REDIRECT    "1": every submission answers 302 to /redirected of another origin (localhost); a request
+                        that follows it is logged with its path
   FAKE_REST_POLL        "<resource>:<status>": the upload of it is accepted and stored; every status check answers
                         <status>
   FAKE_REST_FAILED      "<resource>": the upload of it is accepted, its check says `failed`, and nothing is stored
@@ -100,6 +103,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         resource = fields.get("resource", "").rsplit(":", 1)[-1]
         self.log({"argv": ["upload", resource], "path": self.path, "fields": fields,
                   "content": None if content is None else content.decode("utf-8", "replace")})
+        if env.get("FAKE_REST_REDIRECT") == "1" and self.path == "/resource_strings_async_uploads":
+            return self.answer(302, None, [("Location", "http://localhost:%d/redirected" % server.server_address[1])])
         if self.path != "/resource_strings_async_uploads":  # the source endpoint only
             return self.answer(404)
         only = env.get("FAKE_TX_SLEEP_ONLY", "")
@@ -115,6 +120,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             server.retried[resource] = server.retried.get(resource, 0) + 1
             if server.retried[resource] <= int(retry[2]):
                 return self.answer(int(retry[1]), None, [("Retry-After", "0")])
+            if env.get("FAKE_REST_THEN"):
+                return self.answer(int(env["FAKE_REST_THEN"]), {"errors": [{"detail": "secret service body"}]})
         if resource not in FILES or content is None:
             return self.answer(400, {"errors": [{"detail": "bad request"}]})
         failed = env.get("FAKE_REST_FAILED") == resource
@@ -146,7 +153,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         env, server = self.server.env, self.server
         upload = self.path.rsplit("/", 1)[-1]
         resource, state = server.status.get(upload, (None, None))
-        self.log({"argv": ["status", resource]})
+        self.log({"argv": ["status", resource], "path": self.path})
         if self.refused_all():
             return self.answer(401)
         poll = env.get("FAKE_REST_POLL", "").split(":")

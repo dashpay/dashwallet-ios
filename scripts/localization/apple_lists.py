@@ -204,10 +204,15 @@ def _variable(value_type, forms):
 
 def stringsdict_entry(key, localization):
     """A counted phrase as one .stringsdict entry: plural variations become `%#@count@` with the whole
-    sentence in each form; substitutions keep their format, each `%arg` numbered by its argNum."""
+    sentence in each form, every code numbered when the count is not argument 1; substitutions keep their
+    format, each `%arg` numbered by its argNum."""
     if "substitutions" in localization:
         entry = {FORMAT_KEY: localization["stringUnit"]["value"]}
         for name, sub in localization["substitutions"].items():
+            if placeholders.variable_positions(entry[FORMAT_KEY]).get(name, {sub["argNum"]}) != {sub["argNum"]}:
+                raise ListsError('key "%s": variable %s reads argument %d but stands where its format reads another; '
+                                 'number it in the Catalog (%%%d$#@%s@)' % (shown(key), name, sub["argNum"],
+                                                                           sub["argNum"], name))
             spelled = "%%%d$%s" % (sub["argNum"], sub["formatSpecifier"])
             forms = {c: v.replace("%arg", spelled) for c, v in _plural_forms(sub["variations"], key).items()}
             entry[name] = _variable(sub["formatSpecifier"], forms)
@@ -220,7 +225,15 @@ def stringsdict_entry(key, localization):
         raise ListsError('key "%s": the other form has no whole-number argument to count' % shown(key))
     m, position = count
     value_type = _length(m.group(0)) + m.group(3)
-    fmt = "%%%d$#@%s@" % (position, COUNT_VARIABLE) if m.group(1) else "%%#@%s@" % COUNT_VARIABLE
+    if m.group(1):
+        fmt = "%%%d$#@%s@" % (position, COUNT_VARIABLE)
+    elif position != 1:
+        # An unnumbered `%#@count@` selects by argument 1, and Foundation does not format a numbered one with
+        # unnumbered forms: both get their numbers.
+        fmt = "%%%d$#@%s@" % (position, COUNT_VARIABLE)
+        forms = {c: placeholders.numbered(v, placeholders.body) for c, v in forms.items()}
+    else:
+        fmt = "%%#@%s@" % COUNT_VARIABLE
     return {FORMAT_KEY: fmt, COUNT_VARIABLE: _variable(value_type, forms)}
 
 

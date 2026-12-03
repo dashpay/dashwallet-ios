@@ -18,6 +18,8 @@ Environment:
   FAKE_TX_FAIL_SOURCE_AFTER_PUSH "1": a pull of the source after an upload of this run fails without writing a file
   FAKE_TX_DROP_AFTER_PUSH "<resource>/<lang>": a pull after an upload of this run leaves that file out and exits 0
   FAKE_TX_SLEEP_AFTER seconds a pull waits after it wrote every file
+  FAKE_TX_ADD_AFTER_SOURCE "<key>": a pull of the source, once it wrote its files, adds <key> to the served English
+                     of app-localizable-strings (another person's push landing right after this read)
   FAKE_TX_TOUCH      a file every call appends a line to (another program saving it during the run)
   FAKE_TX_PROMPT     "1": every call asks for an API token on stdout and reads stdin, as tx does
                      without ~/.transifexrc; at end of input it fails, else it saves the line it read
@@ -164,6 +166,16 @@ def main(argv):
                         out.write(with_stand_ins(f.read(), e.read()))
                 else:
                     shutil.copyfile(src, dst)
+        added = os.environ.get("FAKE_TX_ADD_AFTER_SOURCE")
+        if added and "--source" in argv:
+            path = os.path.join(serve, "app-localizable-strings", "en.lproj", "Localizable.strings")
+            with open(path, "rb") as f:
+                raw = f.read()
+            encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
+            served, line = raw.decode(encoding), '"%s" = "%s";\n' % (added, added)
+            if line not in served:
+                with open(path, "wb") as f:
+                    f.write((served + ("\n" if served and not served.endswith("\n") else "") + line).encode(encoding))
         time.sleep(float(os.environ.get("FAKE_TX_SLEEP_AFTER", "0")))
         if last and "--source" not in argv:
             sys.stderr.write("Error: 500 service failed: secret service body\n")

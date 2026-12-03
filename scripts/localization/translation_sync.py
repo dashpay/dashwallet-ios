@@ -61,6 +61,11 @@ def check_tools():
         raise Stop("xcrun xcstringstool not found on PATH")
     if shutil.which("swift") is None:
         raise Stop("swift not found on PATH")
+    try:  # before any service call: tx would read the override and the upload would not (ADR-0079)
+        service_tx.check_host()
+    except service_tx.HostOverride:
+        raise Stop("TX_HOSTNAME is set; this routine reaches the service named in ~/.transifexrc only: unset it; "
+                   "nothing changed")
 
 
 def read_published(path):
@@ -104,6 +109,10 @@ def service_call(what, *args):
         raise Stop("%s not found on PATH" % e.tool)
     except service_tx.NoToken:
         raise Stop("tx has no token for %s in ~/.transifexrc; nothing changed" % service_tx.HOST)
+    except service_tx.BadCredentials:
+        raise Stop("the token or rest_hostname for %s in ~/.transifexrc (or TX_TOKEN) cannot be used: the token must "
+                   "be one word of printable ASCII and rest_hostname an https address; nothing changed"
+                   % service_tx.HOST)
     except service_tx.AccessRefused:
         raise Stop("the service refused access; nothing changed")
 
@@ -396,11 +405,17 @@ def pull():
     last = pull_record.parse_last(expect[record_path].decode("utf-8")) if expect[record_path] else None
 
     with service_tx.Workspace() as ws:
+        # The English is read before and after the translations: a translation is checked against the English it
+        # was exported with, so a source changed in between stops the pull.
         try:
+            earlier = service_call(service_tx.download_source, ws)
             translations = service_call(service_tx.download_translations, ws)
             source = service_call(service_tx.download_source, ws)
         except service_tx.Incomplete as e:
             raise Stop("these did not arrive: %s; the Catalog is unchanged" % ", ".join(e.missing))
+        if not same_source(earlier, source):
+            raise Stop("the service's English source changed while the translations were read; the Catalog is "
+                       "unchanged; run pull again")
 
     service_en, service_locales = read_service(translations, source, english_shapes(catalog, key_map))
     catalog_locales = {l for e in catalog["strings"].values() for l in e.get("localizations", {})}
@@ -459,13 +474,23 @@ def service_lists(source):
     return {service_tx.STRINGS_RESOURCE: plain, service_tx.DICT_RESOURCE: counted}
 
 
+def same_source(a, b):
+    """True when two reads of the service's English source hold the same texts."""
+    if a == b:
+        return True
+    try:
+        return service_lists(a) == service_lists(b)
+    except Stop:
+        return False
+
+
 def upload_set(catalog, service):
     """(strings text, stringsdict bytes, {resource: {key: English}} of the upload set, {resource: kept keys}).
     The Catalog's English other than Unused entries, plus, per resource, every service key that resource's upload
     lacks, with the service's English unchanged: a push never removes a key (ADR-0078); the report lists the kept
     ones, which a person removes in the service's editor when they are obsolete (TRANSLATION_SYNC.md §7.3). A phrase with plural variations
     whose English the service already holds is sent as the service holds it, and one whose English changed keeps the
-    service's plural variable name, so its translations stay attached (AC-12). A substitution is sent as the Catalog spells it: the pull reads its name and its format. Each plain text in use
+    service's plural variable name, so its translations stay attached (AC-12). A substitution is sent as the Catalog spells it: the pull reads its name and its format; an upload that would drop a variable the service holds for a key stops (Stop), since its translations would detach. Each plain text in use
     the Catalog has a comment for is sent with it; a kept key and a .stringsdict list carry none."""
     strings_text, dict_bytes = apple_lists.english_lists(catalog)
     sent = {service_tx.STRINGS_RESOURCE: dict(baseline_lists.parse_strings(strings_text, "upload")),
@@ -476,6 +501,14 @@ def upload_set(catalog, service):
         if "variations" in catalog["strings"][key]["localizations"]["en"] and isinstance(had, dict):
             sent[service_tx.DICT_RESOURCE][key] = had if apple_lists.same_english_entry(entry, had) else \
                 apple_lists.with_service_variable(entry, had)
+    for key, entry in sorted(sent[service_tx.DICT_RESOURCE].items()):
+        had = service[service_tx.DICT_RESOURCE].get(key)
+        dropped = sorted(_variables(had) - _variables(entry))
+        if dropped:
+            raise Stop("key %s: the upload drops the plural variable %s the service holds for it, and the service "
+                       "keys a plural's translations by its key and variable: keep the name in the Catalog, or "
+                       "remove the key in the service's editor first (TRANSLATION_SYNC.md §7.3); nothing was sent"
+                       % (pull_merge.to_json(key), ", ".join(dropped)))
     kept = {}
     for resource in service_tx.RESOURCES:
         kept[resource] = {k: v for k, v in service[resource].items() if k not in sent[resource]}
@@ -483,6 +516,13 @@ def upload_set(catalog, service):
     strings_text = apple_lists.strings_text(sent[service_tx.STRINGS_RESOURCE], comments)
     dict_bytes = plistlib.dumps(sent[service_tx.DICT_RESOURCE], sort_keys=True)
     return strings_text, dict_bytes, sent, kept
+
+
+def _variables(entry):
+    """The names of the plural variables of a .stringsdict entry."""
+    if not isinstance(entry, dict):
+        return set()
+    return {name for name, body in entry.items() if name != apple_lists.FORMAT_KEY and isinstance(body, dict)}
 
 
 def push_counts(sent, kept, before):
@@ -550,6 +590,7 @@ def push():
         recorded = pull_record.record_commit(root)
     except pull_record.ShallowClone as e:
         raise Stop(str(e))
+    service_call(service_tx.credentials)  # an unusable token or host stops before the service is asked
 
     with service_tx.Workspace() as ws:
         try:
@@ -566,6 +607,15 @@ def push():
                        "taken before that upload (~/dash-translation-backups/) before you run push again; if the "
                        "service holds the keys of that backup, the source grew to more than twice the service's "
                        "keys, which this check stops too (TRANSLATION_SYNC.md §5); nothing was sent" % ", ".join(lost))
+        # The upload replaces each resource whole: a key another push added since `before` would be lost. Read the
+        # source again right before the upload and stop when it changed (ADR-0078); a push in the seconds between
+        # this read and the upload is not seen, which the runbook's one push at a time rules out (TRANSLATION_SYNC.md §5).
+        try:
+            if service_lists(service_call(service_tx.download_source, ws)) != before:
+                raise Stop("the service's English source changed while this push prepared its upload (another "
+                           "push?); nothing was sent; run push again")
+        except service_tx.Incomplete:
+            raise Stop("could not read the service's English source; nothing was sent")
         service_tx.write_upload(ws, strings_text, dict_bytes)
         try:
             service_call(service_tx.upload_source, ws)

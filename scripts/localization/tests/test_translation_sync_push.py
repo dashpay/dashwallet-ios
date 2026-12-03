@@ -144,13 +144,11 @@ class AdditivePushTests(PushCase):
                         entry("%#@m@"), entry("%#@n@", other="x"), {}):
             self.assertFalse(apple_lists.same_english_entry(ours, service), service)
 
-    def test_a_renamed_or_renumbered_substitution_is_sent_and_its_translation_taken(self):  # AC-02, AC-15
+    def test_a_renumbered_substitution_is_sent_and_its_translation_taken(self):  # AC-02, AC-15
         def localization(fmt, name, one, other):
             return dict(unit(fmt), substitutions={name: {
                 "argNum": 1, "formatSpecifier": "lld", "variations": {"plural": {"one": unit(one), "other": unit(other)}}}})
-        for fmt, name, old_fmt, old in (("Got %1$#@days@", "days", "Got %1$#@count@", "count"),
-                                        ("%1$#@days@", "days", "%1$#@count@", "count"),
-                                        ("Got %1$#@count@", "count", "Got %#@count@", "count")):
+        for fmt, name, old_fmt, old in (("Got %1$#@count@", "count", "Got %#@count@", "count"),):
             with self.subTest(fmt=fmt):
                 self.doCleanups()
                 self.setUp()
@@ -173,6 +171,27 @@ class AdditivePushTests(PushCase):
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 self.assertEqual(self.catalog()["strings"]["Got %lld"]["localizations"]["de"],
                                  localization(fmt.replace("Got", "Habe"), name, "%arg Tag", "%arg Tage"))
+
+    def test_a_renamed_plural_variable_stops_before_the_upload(self):  # R163, FQ9: its translations would detach
+        sub = {"argNum": 1, "formatSpecifier": "lld",
+               "variations": {"plural": {"one": unit("%arg day"), "other": unit("%arg days")}}}
+        body = {"NSStringFormatSpecTypeKey": "NSStringPluralRuleType", "NSStringFormatValueTypeKey": "lld",
+                "one": "%1$lld day", "other": "%1$lld days"}
+        for fmt, old_fmt in (("Got %1$#@days@", "Got %1$#@count@"), ("%1$#@days@", "%1$#@count@")):
+            with self.subTest(fmt=fmt):
+                catalog = self.catalog()
+                catalog["strings"]["Got %lld"] = {"localizations": {"en": dict(unit(fmt), substitutions={"days": sub})}}
+                self.install_catalog(catalog)
+                self.commit("a renamed substitution")
+                self.serve_dict({"Got %lld": {"NSStringLocalizedFormatKey": old_fmt, "count": body}})
+                before = self.served(DICT)
+                res = self.run_sync("push")
+                self.assert_stopped(res, 'key "Got %lld": the upload drops the plural variable count the service holds '
+                                         "for it, and the service keys a plural's translations by its key and "
+                                         "variable: keep the name in the Catalog, or remove the key in the service's "
+                                         "editor first (TRANSLATION_SYNC.md §7.3); nothing was sent")
+                self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
+                self.assertEqual(self.served(DICT), before)
 
     def comments(self, **comments):
         catalog = self.catalog()
@@ -332,6 +351,59 @@ class NoRemovalTests(PushCase):  # AC-01, AC-12, ADR-0078: a push never removes 
         res = self.run_sync("push")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('KEPT resource=app-localizable-strings key="Old \\"x\\"\\nline"\n', res.stdout)
+
+
+class ConcurrentPushTests(PushCase):  # R155, FQ1, ADR-0078: a key another push added meanwhile is not removed
+    def test_a_source_changed_after_the_first_read_stops_before_the_upload(self):
+        res = self.run_sync("push", FAKE_TX_ADD_AFTER_SOURCE="Added meanwhile")
+        self.assert_stopped(res, "the service's English source changed while this push prepared its upload (another "
+                                 "push?); nothing was sent; run push again")
+        self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
+        self.assertIn("Added meanwhile", self.service_strings())
+        again = self.run_sync("push")  # the next run keeps it
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertIn('KEPT resource=app-localizable-strings key="Added meanwhile"\n', again.stdout)
+        self.assertIn("Added meanwhile", self.service_strings())
+
+    def test_the_source_is_read_again_right_before_the_upload(self):
+        self.run_sync("push")
+        kinds = [c["argv"][0] + ("-source" if "--source" in c["argv"] else "") for c in self.calls()]
+        self.assertEqual(kinds[:kinds.index("upload") + 1], ["pull-source", "pull-source", "upload"])
+
+
+class CredentialTests(PushCase):  # R157-R159, FQ3-FQ5: one service, the token only in its header
+    UNUSABLE = ("error: the token or rest_hostname for https://www.transifex.com in ~/.transifexrc (or TX_TOKEN) "
+                "cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; "
+                "nothing changed\n")
+
+    def test_a_host_override_stops_before_the_service_is_asked(self):
+        for command in ("push", "pull"):
+            with self.subTest(command=command):
+                earlier = len(self.calls())
+                res = self.run_sync(command, TX_HOSTNAME="https://rest.example.org")
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+                self.assertEqual(res.stderr, "error: TX_HOSTNAME is set; this routine reaches the service named in "
+                                             "~/.transifexrc only: unset it; nothing changed\n")
+                self.assertEqual(self.calls()[earlier:], [])
+
+    def test_an_unusable_token_stops_before_the_service_is_asked_and_is_not_shown(self):
+        for token in ("secret token", "secret\x01token", "secr\u00e9t"):
+            with self.subTest(token=token):
+                earlier = len(self.calls())
+                res = self.run_sync("push", TX_TOKEN=token)
+                self.assertEqual((res.returncode, res.stderr), (2, self.UNUSABLE))
+                self.assertEqual(self.calls()[earlier:], [])
+
+    def test_a_rest_host_other_than_https_stops_before_the_service_is_asked(self):
+        for host in ("http://rest.example.org", "ftp://rest.example.org", "https://user:pw@rest.example.org",
+                     "https://rest.example.org/path", "https://rest.example.org:99999"):
+            with self.subTest(host=host):
+                self.write_transifexrc("[https://www.transifex.com]\nrest_hostname = %s\ntoken = %s\n"
+                                       % (host, fake_rest.TOKEN))
+                earlier = len(self.calls())
+                res = self.run_sync("push")
+                self.assertEqual((res.returncode, res.stderr), (2, self.UNUSABLE))
+                self.assertEqual(self.calls()[earlier:], [])
 
 
 class EnglishOnlyTests(PushCase):
@@ -518,7 +590,7 @@ class PushStopsTests(PushCase):
                     got = real(*args)
                     got[resource] = data
                     return got
-                code, err = self.push_patched("download_source", lambda c: len(c) == 1, served)
+                code, err = self.push_patched("download_source", lambda c: len(c) <= 2, served)
                 self.assertEqual((code, err), (2, "error: could not read the service's English source (%s); nothing "
                                                   "was sent\n" % why))
                 self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
@@ -543,7 +615,7 @@ class PushStopsTests(PushCase):
                     got = real(*args)
                     got[resource] = data
                     return got
-                code, err = self.push_patched("download_source", lambda c: len(c) == 1, served)
+                code, err = self.push_patched("download_source", lambda c: len(c) <= 2, served)
                 self.assertEqual((code, err), (2, "error: could not read the service's English source (%s); nothing "
                                                   "was sent\n" % why))
                 self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
@@ -592,7 +664,7 @@ class PushStopsTests(PushCase):
             got = real(*args)
             got[STRINGS] = (baseline_lists.decode(got[STRINGS], "x") + '"Extra" = "‎‏؜e";\n').encode("utf-8")
             return got
-        code, err = self.push_patched("download_source", lambda c: len(c) == 1, served)
+        code, err = self.push_patched("download_source", lambda c: len(c) <= 2, served)
         self.assertEqual((code, err), (0, ""))
 
     def test_a_source_strings_with_a_nul_character_sends_nothing(self):
@@ -600,7 +672,7 @@ class PushStopsTests(PushCase):
             got = real(*args)
             got[STRINGS] = b'"Extra" = "e\\U0000x";\n'
             return got
-        code, err = self.push_patched("download_source", lambda c: len(c) == 1, nul)
+        code, err = self.push_patched("download_source", lambda c: len(c) <= 2, nul)
         self.assertEqual((code, err), (2, "error: could not read the service's English source (en.lproj/"
                                           "Localizable.strings: key \"Extra\" holds a NUL character); nothing was "
                                           "sent\n"))
@@ -618,7 +690,7 @@ class PushStopsTests(PushCase):
                     got = real(*args)
                     got[resource] = data
                     return got
-                code, err = self.push_patched("download_source", lambda c: len(c) == 1, served)
+                code, err = self.push_patched("download_source", lambda c: len(c) <= 2, served)
                 self.assertEqual((code, err), (2, "error: could not read the service's English source (%s); nothing "
                                                   "was sent\n" % why))
                 self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
@@ -628,7 +700,7 @@ class PushStopsTests(PushCase):
             got = real(*args)
             got[STRINGS] = b'"Extra" = "e\\ud83d";\n'
             return got
-        code, err = self.push_patched("download_source", lambda c: len(c) == 1, broken)
+        code, err = self.push_patched("download_source", lambda c: len(c) <= 2, broken)
         self.assertEqual((code, err), (2, "error: could not read the service's English source (en.lproj/"
                                           "Localizable.strings:1: a \\u escape is half of a surrogate pair); "
                                           "nothing was sent\n"))
@@ -708,6 +780,36 @@ class PushStopsTests(PushCase):
                                          "or may not have reached the service; reached the service: "
                                          "app-localizable-strings; " + BACKUP)
                 self.assertNotIn("secret", res.stderr)
+
+    def test_a_refusal_after_a_busy_attempt_is_uncertain(self):  # R162, FQ8: the earlier attempt may have queued a job
+        earlier = "an earlier attempt of the upload may have reached the service"
+        for then in ("400", "403", "429"):
+            with self.subTest(then=then):
+                self.rest.retried.clear()
+                res = self.run_sync("push", FAKE_REST_RETRY="%s:503:1" % STRINGS, FAKE_REST_THEN=then)
+                self.assert_stopped(res, "%s, so app-localizable-strings may or may not have reached the service; "
+                                         "reached the service: none; did not reach it: app-localizable-strings-dict; "
+                                         "%s" % (earlier, BACKUP))
+                self.rest.retried.clear()
+                res = self.run_sync("push", FAKE_REST_RETRY="%s:503:1" % DICT, FAKE_REST_THEN=then)
+                self.assert_stopped(res, "%s, so app-localizable-strings-dict may or may not have reached the service; "
+                                         "reached the service: app-localizable-strings; %s" % (earlier, BACKUP))
+                self.assertNotIn("secret", res.stderr)
+        self.rest.retried.clear()
+        res = self.run_sync("push", FAKE_REST_RETRY="%s:502:1" % STRINGS, FAKE_REST_FAILED=STRINGS)
+        self.assert_stopped(res, "%s, so app-localizable-strings may or may not have reached the service; reached the "
+                                 "service: none; did not reach it: app-localizable-strings-dict; %s" % (earlier, BACKUP))
+
+    def test_a_refusal_after_a_busy_429_is_still_not_taken(self):  # R162: a 429 takes nothing
+        res = self.run_sync("push", FAKE_REST_RETRY="%s:429:1" % STRINGS, FAKE_REST_THEN="400")
+        self.assert_stopped(res, "the service did not take the file of app-localizable-strings; nothing changed")
+
+    def test_a_redirect_is_not_followed(self):  # R158, FQ4: the token stays with the configured host
+        res = self.run_sync("push", FAKE_REST_REDIRECT="1")
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("may or may not have reached the service", res.stderr)
+        self.assertEqual([c["path"] for c in self.calls() if c.get("path", "").startswith("/re")],
+                         ["/resource_strings_async_uploads"])
 
     def test_a_file_the_service_did_not_take_is_named(self):  # R148, FP8
         before = self.served(STRINGS)
@@ -916,7 +1018,7 @@ class PushStopsTests(PushCase):
             "reached the service: app-localizable-strings; " + BACKUP + "\n")))
 
     def test_an_interrupted_read_back_says_the_upload_reached_the_service(self):  # AC-06b
-        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.interrupt), (2, (
+        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.interrupt), (2, (
             "error: the upload reached the service, but the run was interrupted before the service was checked "
             "against the upload set; " + BACKUP + "\n")))
 
@@ -929,17 +1031,17 @@ class PushStopsTests(PushCase):
     def test_a_read_back_that_fails_on_disk_says_the_upload_reached_the_service(self):  # AC-06b
         def fail(real, *args):
             raise OSError(5, "I/O error")
-        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, fail), (2, (
+        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, fail), (2, (
             "error: the upload reached the service, but its English source could not be read back; "
             + BACKUP + "\n")))
 
     def test_a_malformed_read_back_says_the_upload_reached_the_service(self):  # AC-06b
-        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.broken_dict), (2, (
+        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.broken_dict), (2, (
             "error: the upload reached the service, but its English source could not be read back; "
             + BACKUP + "\n")))
 
     def test_a_malformed_source_before_the_upload_sends_nothing(self):  # AC-06b
-        code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.broken_dict)
+        code, err = self.push_patched("download_source", lambda c: len(c) <= 2, self.broken_dict)
         self.assertEqual(code, 2)
         self.assertTrue(err.startswith("error: could not read the service's English source ("), err)
         self.assertTrue(err.endswith("); nothing was sent\n"), err)
@@ -958,7 +1060,7 @@ class PushStopsTests(PushCase):
     def test_a_read_back_without_a_dictionary_says_the_upload_reached_the_service(self):  # AC-06b
         for root in self.NOT_A_DICTIONARY:
             with self.subTest(root=root):
-                self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(root)),
+                self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.dict_root(root)),
                                  (2, "error: the upload reached the service, but its English source could not be "
                                      "read back; " + BACKUP + "\n"))
 
@@ -969,27 +1071,27 @@ class PushStopsTests(PushCase):
     UNPARSABLE = b"<plist><dict><key>a</key><date>not a date</date></dict></plist>"
 
     def test_an_unparsable_value_before_the_upload_sends_nothing(self):
-        code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.dict_root(self.UNPARSABLE))
+        code, err = self.push_patched("download_source", lambda c: len(c) <= 2, self.dict_root(self.UNPARSABLE))
         self.assertEqual(code, 2)
         self.assertTrue(err.startswith("error: could not read the service's English source ("), err)
         self.assertTrue(err.endswith("); nothing was sent\n"), err)
 
     def test_an_unparsable_value_in_the_read_back_says_the_upload_reached_the_service(self):
-        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(self.UNPARSABLE)),
+        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.dict_root(self.UNPARSABLE)),
                          (2, "error: the upload reached the service, but its English source could not be read back; "
                              + BACKUP + "\n"))
 
     def test_a_read_back_with_a_value_that_is_not_text_says_the_upload_reached_the_service(self):
         for root in self.NOT_TEXT:
             with self.subTest(root=root):
-                self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(root)),
+                self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.dict_root(root)),
                                  (2, "error: the upload reached the service, but its English source could not be "
                                      "read back; " + BACKUP + "\n"))
 
     def test_a_source_with_a_value_that_is_not_text_before_the_upload_sends_nothing(self):
         for root in self.NOT_TEXT:
             with self.subTest(root=root):
-                code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.dict_root(root))
+                code, err = self.push_patched("download_source", lambda c: len(c) <= 2, self.dict_root(root))
                 self.assertEqual((code, err), (2, "error: could not read the service's English source (%s: key "
                                                   "\"a\" holds a value that is not text); nothing was sent\n" % EN_DICT))
                 self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
@@ -1000,28 +1102,28 @@ class PushStopsTests(PushCase):
     def test_a_source_with_a_key_that_is_not_text_sends_nothing_and_its_read_back_says_it_reached(self):
         import plistlib
         data = plistlib.dumps({"\x01": "x"}, fmt=plistlib.FMT_BINARY).replace(b"\x51\x01", b"\x10\x01")
-        code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.dict_root(data))
+        code, err = self.push_patched("download_source", lambda c: len(c) <= 2, self.dict_root(data))
         self.assertEqual((code, err), (2, "error: could not read the service's English source (%s: a key is not "
                                           "text); nothing was sent\n" % EN_DICT))
-        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(data)),
+        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.dict_root(data)),
                          (2, "error: the upload reached the service, but its English source could not be read back; "
                              + BACKUP + "\n"))
 
     def test_a_source_nested_too_deep_before_the_upload_sends_nothing(self):
-        code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.dict_root(self.DEEP))
+        code, err = self.push_patched("download_source", lambda c: len(c) <= 2, self.dict_root(self.DEEP))
         self.assertEqual((code, err), (2, "error: could not read the service's English source (%s: key \"a\" nests "
                                           "dictionaries deeper than 8 levels); nothing was sent\n" % EN_DICT))
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
 
     def test_a_read_back_nested_too_deep_says_the_upload_reached_the_service(self):
-        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 2, self.dict_root(self.DEEP)),
+        self.assertEqual(self.push_patched("download_source", lambda c: len(c) == 3, self.dict_root(self.DEEP)),
                          (2, "error: the upload reached the service, but its English source could not be read back; "
                              + BACKUP + "\n"))
 
     def test_a_source_without_a_dictionary_before_the_upload_sends_nothing(self):  # AC-06b
         for root in self.NOT_A_DICTIONARY:
             with self.subTest(root=root):
-                code, err = self.push_patched("download_source", lambda c: len(c) == 1, self.dict_root(root))
+                code, err = self.push_patched("download_source", lambda c: len(c) <= 2, self.dict_root(root))
                 self.assertEqual(code, 2)
                 self.assertTrue(err.startswith("error: could not read the service's English source ("), err)
                 self.assertTrue(err.endswith("); nothing was sent\n"), err)

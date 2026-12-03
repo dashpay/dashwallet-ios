@@ -1,8 +1,8 @@
 # 0078 — Never remove a key in a source push
 
 - **Status:** Proposed
-- **Date:** 2026-11-26, revised 2026-12-03
-- **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`; revised by the owner after PR #1559 review r2
+- **Date:** 2026-11-26, revised 2026-12-03 (twice)
+- **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`; revised by the owner after PR #1559 reviews r2 and r3
 
 ## Context
 
@@ -24,23 +24,28 @@ The first draft of this decision removed keys once the pull record was merged in
 
 ## Decision outcome
 
-**Chosen:** option 2 — no push can delete keys or translations, whatever branch it runs from and whatever another preparer does meanwhile, so no check of `develop` is needed. The cost is a manual, occasional clean-up of keys the app no longer uses.
+**Chosen:** option 2 — no push deletes a key it read from the service, whatever branch it runs from, so no check of `develop` is needed. The cost is a manual, occasional clean-up of keys the app no longer uses.
+
+One race stays open, and review r3 of PR #1559 named it: the service's source upload replaces a resource whole and takes no condition (no version or `If-Match`), so a key another push adds after this push read the service is not in the upload set and is removed with it. The push narrows that window to seconds by reading the source again right before the upload and stopping when it changed; the routine closes the rest by allowing one push at a time (TRANSLATION_SYNC.md §2 step 6). Closing it in code would take per-string uploads that never remove anything, a different upload path this decision does not take.
 
 The rules:
 - The push first downloads the service's English source of both resources into the run's throwaway folder (read-only on the service).
 - The upload set is the Catalog's texts other than Unused entries, plus every service key that set lacks — a key only the service has, an Unused entry the service holds, the copy of a key in the resource its shape no longer belongs to — carrying the service's English unchanged. No Catalog text of an Unused entry is sent (AC-17); a key the Catalog sends keeps the Catalog's English.
 - The push stops, sending nothing, when the Catalog on disk is not the one at `HEAD`: only committed texts reach the service.
+- Right before the upload the push reads the service's English source again and stops, sending nothing, when it differs from the read the upload set was built from.
+- A plural variable is part of a text's identity on the service (key and variable name): the push keeps the service's name of a whole plural, and stops, sending nothing, when its entry for a key would drop a variable the service holds for it.
 - The push reports how many keys it added, updated, left the same and kept, per resource, and one `KEPT` line per kept key (TRANSLATION_SYNC.md §7).
 - A person removes an obsolete key in the service's editor, after the backup of TRANSLATION_SYNC.md §2 (§5 there).
 
 ## Consequences
 
 **Positive**
-- No push removes a translation, from any branch, at any time, also when two preparers push at once.
+- No push removes a key it read from the service, from any branch, at any time; a push that sees another push's change stops.
 - A push needs no remote, no fetch of `develop` and no mode; the pull record only tells an emptied service from one never pushed to.
 
 **Negative**
 - Translators also see obsolete texts until someone removes them by hand.
+- Two pushes within seconds of each other can still remove the later-added keys of one; only the routine's one push at a time prevents it.
 - A push from a branch whose pull is not merged still updates the English, and the pull record that would refuse a translation of the old English (AC-15) is then only on the unmerged branch: the routine forbids it, the code does not.
 - A translation a Translator saves for the old English after the last pull and before the push is taken by the next pull; the pull directly before every push keeps that time short (TRANSLATION_SYNC.md §2).
 - The push needs a read of the service's source before every upload, which adds time to the routine (within the routine's 5-minute budget).

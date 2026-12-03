@@ -8,6 +8,7 @@ Only English source files are ever uploaded; nothing here sends a translation. N
 answer is ever carried into an exception, since it may hold a service error body.
 """
 import configparser
+import http.client
 import json
 import os
 import re
@@ -71,6 +72,27 @@ class NoToken(AccessRefused):
     """tx has no token for HOST; the service was not asked."""
 
 
+class BadCredentials(ServiceError):
+    """The upload's token or REST host cannot be used: a token that is not one printable ASCII word, or a host
+    other than https (http only on the loopback). Carries neither value."""
+
+    def __init__(self):
+        ServiceError.__init__(self, "the upload's credentials cannot be used")
+
+
+class HostOverride(ServiceError):
+    """TX_HOSTNAME is set: tx would read it and the uploader would not, so the two could reach different services."""
+
+    def __init__(self):
+        ServiceError.__init__(self, "TX_HOSTNAME is set")
+
+
+def check_host():
+    """HostOverride when the environment names a host for tx that the uploader does not read."""
+    if os.environ.get("TX_HOSTNAME"):
+        raise HostOverride()
+
+
 class Incomplete(ServiceError):
     def __init__(self, missing):
         ServiceError.__init__(self, "did not arrive: " + ", ".join(missing))
@@ -86,7 +108,8 @@ class PushPartial(ServiceError):
     """`refused`: the resource whose submission the service refused access to, else None; `rejected`: the resource
     whose file the service did not take (a refused submission other than access, or a check that failed), else None.
     `uncertain`: the resource whose upload may or may not have reached the service (in neither list), with `cause`:
-    "the upload failed", "the upload timed out", "the upload's status could not be read" or "interrupted".
+    "the upload failed", "the upload timed out", "the upload's status could not be read", "an earlier attempt of the
+    upload may have reached the service" or "interrupted".
     `missing`: the resources never submitted, and a refused or rejected one."""
 
     def __init__(self, reached, missing, refused=None, uncertain=None, cause=None, rejected=None):
@@ -259,7 +282,8 @@ def _check_english_only(upload_dir):
 
 def credentials():
     """(REST API host, token) as tx finds them: TX_TOKEN, else the token of the ~/.transifexrc section named HOST, whose
-    rest_hostname is the host (REST_HOST when it names none). NoToken when there is no token."""
+    rest_hostname is the host (REST_HOST when it names none). NoToken when there is no token, BadCredentials when the
+    token is not one printable ASCII word or the host is not https (http only on the loopback, as the tests serve)."""
     section = {}
     parser = configparser.RawConfigParser()
     try:
@@ -271,7 +295,18 @@ def credentials():
     token = (os.environ.get("TX_TOKEN") or section.get("token") or "").strip()
     if not token:
         raise NoToken()
-    return (section.get("rest_hostname") or REST_HOST).strip().rstrip("/"), token
+    rest = (section.get("rest_hostname") or REST_HOST).strip().rstrip("/")
+    try:
+        url = urllib.parse.urlsplit(rest)
+        loopback = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
+        url.port  # a malformed port raises ValueError
+        usable = (url.scheme == "https" or loopback) and bool(url.hostname) and not (url.username or url.password) \
+            and url.path in ("", "/") and not url.query and not url.fragment
+    except ValueError:
+        usable = False
+    if not usable or not re.fullmatch(r"[\x21-\x7e]+", token):
+        raise BadCredentials()
+    return rest, token
 
 
 def _multipart(fields, content):
@@ -284,9 +319,19 @@ def _multipart(fields, content):
     return body, "multipart/form-data; boundary=" + boundary
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is answered as its own status: following it would send the token to another place."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _request(method, url, token, deadline, body=None, content_type=None):
-    """(status, body, Retry-After seconds or None) of one call. A call past `deadline` raises socket.timeout; one the
-    connection breaks raises OSError."""
+    """(status, body, Retry-After seconds or None) of one call; a redirect is its status, never followed. A call past
+    `deadline` raises socket.timeout; one the connection breaks, or whose answer cannot be read, raises OSError."""
     left = deadline - time.monotonic()
     if left <= 0:
         raise socket.timeout("timed out")
@@ -294,9 +339,10 @@ def _request(method, url, token, deadline, body=None, content_type=None):
     if content_type:
         headers["Content-Type"] = content_type
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers, method=method),
-                                    timeout=left) as res:
+        with _OPENER.open(urllib.request.Request(url, data=body, headers=headers, method=method), timeout=left) as res:
             return res.status, res.read(), None
+    except http.client.HTTPException:  # a malformed answer: the request may have been taken
+        raise OSError("the answer could not be read")
     except urllib.error.HTTPError as e:
         try:
             wait = int(e.headers.get("Retry-After", ""))
@@ -314,9 +360,11 @@ def _wait(seconds, deadline, cause):
 def _upload_one(rest, token, resource, content, deadline):
     """Upload `content` as `resource`'s English source and wait until the service applied it. Before the service
     accepted a submission: AccessRefused for a refusal of access, _Rejected for any other answer that takes nothing.
-    Once a submission may have been accepted: _Uncertain. Every attempt sends `content` whole."""
+    Once a submission may have been accepted, an earlier attempt's included (502/503/504): _Uncertain, whatever a
+    later attempt or the status check answers. Every attempt sends `content` whole."""
     body, content_type = _multipart((("resource", "o:dash:p:%s:r:%s" % (PROJECT, resource)),
                                      ("keep_translations", "true"), ("replace_edited_strings", "false")), content)
+    earlier = None  # set once an attempt answered 502/503/504: the service may have taken that one
     for attempt in range(UPLOAD_ATTEMPTS):
         try:
             status, answer, wait = _request("POST", rest + "/resource_strings_async_uploads", token, deadline,
@@ -327,13 +375,17 @@ def _upload_one(rest, token, resource, content, deadline):
             raise _Uncertain("the upload failed")
         if 200 <= status < 300:
             break
-        if status in _REFUSED_STATUS:
-            raise AccessRefused()
+        if status in (502, 503, 504):
+            earlier = "an earlier attempt of the upload may have reached the service"
         if status in _RETRIED and attempt + 1 < UPLOAD_ATTEMPTS:
             # 429: not taken; 502/503/504: maybe taken, and sending the same file again changes nothing
             _wait(min(wait if wait is not None else 10, 60), deadline, "the upload timed out")
             continue
-        if status == 429 or 400 <= status < 500:
+        if 400 <= status < 500:  # this attempt was not taken; an earlier one may have been
+            if earlier:
+                raise _Uncertain(earlier)
+            if status in _REFUSED_STATUS:
+                raise AccessRefused()
             raise _Rejected()
         raise _Uncertain("the upload failed")
     try:
@@ -362,6 +414,8 @@ def _upload_one(rest, token, resource, content, deadline):
         if state == "succeeded":
             return
         if state == "failed":
+            if earlier:  # the job of an earlier attempt may still apply
+                raise _Uncertain(earlier)
             raise _Rejected()
 
 

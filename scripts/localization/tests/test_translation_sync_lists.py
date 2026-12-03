@@ -35,6 +35,7 @@ sys.path.insert(0, LOCALIZATION_DIR)
 
 import apple_lists  # noqa: E402
 import baseline_lists  # noqa: E402
+import pull_merge  # noqa: E402
 
 
 def load_catalog():
@@ -119,6 +120,26 @@ class EnglishListsTests(unittest.TestCase):
             "count": {"NSStringFormatSpecTypeKey": "NSStringPluralRuleType",
                       "NSStringFormatValueTypeKey": "d",
                       "one": "%1$d ATM in %2$@", "other": "%1$d ATMs in %2$@"}})
+
+    def test_an_unnumbered_count_after_another_argument_is_selected_by_its_position(self):  # R156, FQ2
+        # The count is argument 2: an unnumbered `%#@count@` would select the forms by argument 1, the text.
+        catalog = {"sourceLanguage": "en", "strings": {"%@ : %lld words": {"localizations": {"en": {
+            "variations": {"plural": {"one": {"stringUnit": {"state": "translated", "value": "%@ : %lld word"}},
+                                      "other": {"stringUnit": {"state": "translated", "value": "%@ : %lld words"}}}}}}}}}
+        entry = plistlib.loads(apple_lists.english_lists(catalog)[1])["%@ : %lld words"]
+        self.assertEqual(entry["NSStringLocalizedFormatKey"], "%2$#@count@")
+        self.assertEqual((entry["count"]["one"], entry["count"]["other"]), ("%1$@ : %2$lld word", "%1$@ : %2$lld words"))
+        # The pull takes the numbered forms for the Catalog's English, so the push does not change it back and forth.
+        service_en = {"variations": {"plural": {c: baseline_lists.unit(entry["count"][c]) for c in ("one", "other")}}}
+        self.assertTrue(pull_merge._same_english(catalog["strings"]["%@ : %lld words"]["localizations"]["en"], service_en))
+
+    def test_a_substitution_whose_unnumbered_variable_stands_at_another_argument_is_refused(self):  # R156
+        sub = {"argNum": 2, "formatSpecifier": "lld", "variations": {"plural": {
+            "other": {"stringUnit": {"state": "translated", "value": "%arg items"}}}}}
+        catalog = {"sourceLanguage": "en", "strings": {"%#@items@ in %@": {"localizations": {"en": {
+            "stringUnit": {"state": "translated", "value": "%#@items@ in %@"}, "substitutions": {"items": sub}}}}}}
+        with self.assertRaisesRegex(apple_lists.ListsError, "items reads argument 2"):
+            apple_lists.english_lists(catalog)
 
     def test_substitutions_keep_their_format_and_number_their_argument(self):
         self.assertEqual(self.stringsdict["Continue with %1$d vote(s) across %2$d username(s)?"], {

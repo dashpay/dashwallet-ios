@@ -506,10 +506,14 @@ class PullStopsTests(TranslationSyncCase):
         """A pull in process that writes `text` as the project file while it downloads, committed or not."""
         download = translation_sync.service_tx.download_source
 
-        def change_then_download(ws):
-            self.write(PROJECT, text)
-            if commit:
-                git(self.repo, "commit", "-q", "-m", "another shipped list", "--", PROJECT)
+        reads = []
+
+        def change_then_download(ws):  # at the last of the pull's two reads of the source
+            reads.append(ws)
+            if len(reads) == 2:
+                self.write(PROJECT, text)
+                if commit:
+                    git(self.repo, "commit", "-q", "-m", "another shipped list", "--", PROJECT)
             return download(ws)
         with mock.patch.object(translation_sync.service_tx, "download_source", change_then_download):
             return AllOrNoneTests.pull_in_process(self)
@@ -569,6 +573,15 @@ class PullStopsTests(TranslationSyncCase):
     def test_a_failed_download_that_lacks_one_list_names_that_list(self):  # AC-06b
         res = self.run_sync("pull", FAKE_TX_FAIL_PULL_AFTER="de", FAKE_TX_DROP="app-localizable-strings/de")
         self.assert_stopped(res, "these did not arrive: app-localizable-strings/de; the Catalog is unchanged")
+
+    def test_an_english_source_changed_while_the_translations_were_read_stops(self):  # R160, FQ6
+        before = self.snapshot()
+        res = self.run_sync("pull", FAKE_TX_ADD_AFTER_SOURCE="Added meanwhile")
+        self.assert_stopped(res, "the service's English source changed while the translations were read; the "
+                                 "Catalog is unchanged; run pull again")
+        self.assertEqual(self.snapshot(), before)
+        pulls = [c["argv"] for c in self.calls() if c["argv"][0] == "pull"]
+        self.assertEqual(["--source" in a for a in pulls], [True, False, False, True])
 
     def test_the_english_source_that_did_not_arrive(self):
         before = self.snapshot()
@@ -817,7 +830,9 @@ class PullStopsTests(TranslationSyncCase):
     def test_no_service_call_carries_a_translation(self):
         res = self.run_sync("pull")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        source = ["pull", "--silent", "--source", "--force", "dash-mobile-wallets." + STRINGS, "dash-mobile-wallets." + DICT]
         self.assertEqual([c["argv"] for c in self.calls()], [
+            source,
             ["pull", "--silent", "--all", "--mode", "onlytranslated", "--force", "dash-mobile-wallets." + STRINGS],
             ["pull", "--silent", "--all", "--mode", "translator", "--force", "dash-mobile-wallets." + DICT],
             ["pull", "--silent", "--source", "--force", "dash-mobile-wallets." + STRINGS, "dash-mobile-wallets." + DICT]])

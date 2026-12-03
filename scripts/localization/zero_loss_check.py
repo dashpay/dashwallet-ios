@@ -367,7 +367,8 @@ def compare_wording(repo, rev, pairs, base_catalog, locales, catalog_bytes, refe
         for b, c, tag in pairs:
             have = base_strings.get(b, {}).get("localizations", {})
             for locale in sorted(locales):
-                if locale in have:
+                # After a pull, English is compared also where the key is its English (no `en` localization).
+                if locale in have or (reference_bytes is not None and locale == "en" and b in base_strings):
                     jobs.append((b, c, tag, locale, specs.get(b)))
 
         base_reqs, cur_keys = [], []
@@ -389,7 +390,8 @@ def compare_wording(repo, rev, pairs, base_catalog, locales, catalog_bytes, refe
         if args is None:  # the formatter crashed before it could report the arguments it inferred
             english = leaf_values(base_strings[b]["localizations"].get("en", {}))
             args = sample_args(english[0] if english else b)
-        defect = defective_translation(base_strings[b]["localizations"][locale], args)
+        base = base_strings[b].get("localizations", {}).get(locale)
+        defect = defective_translation(base, args) if base is not None else None
         diff = next((i for i in range(n) if base_out[at + i]["text"] != cur_out[at + i]["text"]), None)
         if defect is not None:
             results.append((tag, b, c, locale, (DEFECT, defect)))
@@ -650,7 +652,7 @@ def check_release_after_pull(repo, sha):
     base_strings = base_catalog["strings"]
     cur_strings = json.loads(catalog_bytes.decode("utf-8"))["strings"]
     key_map = {k: [k] for k, e in base_strings.items() if e.get("extractionState") != "stale"}
-    locales = sorted({l for e in base_strings.values() for l in e.get("localizations", {})})
+    locales = sorted({l for e in base_strings.values() for l in e.get("localizations", {})} | {"en"})
 
     rows, wording, defects = release_wording_check(repo, sha, key_map, base_catalog, locales, catalog_bytes,
                                                    reference_bytes)
