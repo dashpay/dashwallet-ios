@@ -254,7 +254,7 @@ extension ExploreDatabaseSyncManager {
                         // Checked and installed in one main actor step, so installs never overlap
                         // and the network and version are judged at the moment the file is replaced.
                         try await MainActor.run {
-                            try wSelf.installIfCurrent(staged: staged, network: network,
+                            try wSelf.installIfCurrent(staged: staged, network: network, schema: schema,
                                                        version: timeIntervalMillesecond / 1000, syncedAt: date)
                         }
                     } catch ExploreDatabaseRefusal.incompleteSchema where schema != exploreDatabaseFallbackSchemaVersion {
@@ -289,11 +289,14 @@ extension ExploreDatabaseSyncManager {
     }
 
     @MainActor
-    private func installIfCurrent(staged: URL, network: String, version: TimeInterval, syncedAt date: Date) throws {
+    private func installIfCurrent(staged: URL, network: String, schema: Int, version: TimeInterval, syncedAt date: Date) throws {
         guard network == currentNetworkName else {
             throw ExploreDatabaseRefusal.networkChanged
         }
-        try refuseUnlessNewer(network: network, version: version)
+        // versions of different schemas are not comparable: a fallback file must not block the schema 5 one
+        if installedDatabaseSchema == schema {
+            try refuseUnlessNewer(network: network, version: version)
+        }
 
         // The open connection lets go first: SQLite corrupts a file replaced under a live connection.
         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
@@ -312,7 +315,12 @@ extension ExploreDatabaseSyncManager {
         exploreDatabaseLastSyncTimestamp = date.timeIntervalSince1970
         exploreDatabaseLastVersion = version
         installedDatabaseNetwork = network
-        ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
+        if schema == exploreDatabaseSchemaVersion {
+            ExploreDatabaseSyncManager.forgetLegacyDatabaseVersions()
+        } else {
+            let legacyKey = ExploreDatabaseSyncManager.legacyVersionKeys[network == "mainnet" ? 0 : 1]
+            UserDefaults.standard.setValue(version, forKey: legacyKey)
+        }
         syncState = .synced(date)
 
         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
