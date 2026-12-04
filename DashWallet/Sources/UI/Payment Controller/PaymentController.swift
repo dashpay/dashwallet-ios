@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 import UIKit
 
 typealias PaymentControllerPresentationAnchor = UIViewController
@@ -32,6 +33,48 @@ protocol PaymentControllerDelegate: AnyObject {
     func paymentControllerDidFinishTransaction(_ controller: PaymentController, txidWire: Data)
     func paymentControllerDidCancelTransaction(_ controller: PaymentController)
     func paymentControllerDidFailTransaction(_ controller: PaymentController)
+    /// The input named a recipient and the payer still has to settle the
+    /// amount — an address or a payment request scanned, pasted, read over
+    /// NFC or opened from a `dash:` link. The delegate opens the Send flow
+    /// prefilled with `intent.address` and `intent.amount` (0 when the request
+    /// named none); this controller's part of the payment ends here.
+    ///
+    /// The intent also carries the request's label, message and callback
+    /// scheme. A Core payment to `intent.address` made from that flow goes
+    /// through `performPayment(with:amount:)` so they are kept.
+    @objc optional func paymentController(_ controller: PaymentController, needsAmountFor intent: PaymentIntent)
+}
+
+// MARK: - PaymentAttempt
+
+/// Where this controller's payments stand, for a screen that can start
+/// another one while an earlier one is still open.
+struct PaymentAttempt: Equatable {
+    /// From the start of a payment until its outcome is known: the build and
+    /// PIN, the confirmation, the broadcast.
+    private(set) var isInProgress = false
+    /// Recipients of payments whose broadcast came back with an unknown
+    /// outcome. The payment may still go through, so another one to the same
+    /// recipient must not be offered from this flow.
+    private(set) var unknownOutcomeAddresses: Set<String> = []
+
+    mutating func start() {
+        isInProgress = true
+    }
+
+    /// The outcome is known: sent, failed, cancelled, or handed on.
+    mutating func finish() {
+        isInProgress = false
+    }
+
+    mutating func finishWithUnknownOutcome(address: String) {
+        isInProgress = false
+        unknownOutcomeAddresses.insert(address)
+    }
+
+    func hasUnknownOutcome(for address: String) -> Bool {
+        unknownOutcomeAddresses.contains(address)
+    }
 }
 
 // MARK: - PaymentControllerPresentationContextProviding
@@ -40,10 +83,6 @@ protocol PaymentControllerDelegate: AnyObject {
 protocol PaymentControllerPresentationContextProviding: AnyObject {
     func presentationAnchorForPaymentController(_ controller: PaymentController) -> PaymentControllerPresentationAnchor
 }
-
-// MARK: - AmountProviding
-
-protocol AmountProviding: ActivityIndicatorPreviewing, ErrorPresentable, PaymentControllerPresentationAnchor { }
 
 // MARK: - PaymentController
 
@@ -57,7 +96,12 @@ final class PaymentController: NSObject {
     private var fiatCurrency: String = App.fiatCurrency
     private weak var paymentOutput: DWPaymentOutput?
     private weak var confirmViewController: ConfirmPaymentViewController?
-    private weak var provideAmountViewController: AmountProviding?
+    /// The recipient of the payment on the confirmation, kept for its outcome:
+    /// `paymentOutput` is weak and may be gone by the time the broadcast ends.
+    private var confirmingAddress: String?
+
+    /// See `PaymentAttempt`. Changes on the main thread, as the payment does.
+    @Published private(set) var attempt = PaymentAttempt()
 
     static func shouldReenableSending(after error: NSError) -> Bool {
         !WalletSendService.isBroadcastUnknownError(error)
@@ -77,14 +121,30 @@ final class PaymentController: NSObject {
 
     @objc
     public func performPayment(with input: DWPaymentInput) {
+        beginAttempt()
         paymentProcessor.reset()
         paymentProcessor.processPaymentInput(input)
+    }
+
+    /// Pay a request that came back through
+    /// `paymentController(_:needsAmountFor:)`, with the amount the payer
+    /// entered. Keeps the request's label and message on the confirmation and
+    /// its callback scheme for a successful broadcast.
+    @objc(performPaymentWithIntent:amount:)
+    public func performPayment(with intent: PaymentIntent, amount: UInt64) {
+        beginAttempt()
+        paymentProcessor.processPaymentIntent(intent, amount: amount)
+    }
+
+    private func beginAttempt() {
+        confirmingAddress = nil
+        attempt.start()
     }
 }
 
 extension PaymentController {
     var presentationAnchor: PaymentControllerPresentationAnchor? {
-        provideAmountViewController ?? presentationContextProvider?.presentationAnchorForPaymentController(self)
+        presentationContextProvider?.presentationAnchorForPaymentController(self)
     }
 
     private func showAlert(with title: String?, message: String?) {
@@ -112,7 +172,7 @@ extension PaymentController: ConfirmPaymentViewControllerDelegate {
     }
 
     func confirmPaymentViewControllerDidCancel(_ controller: ConfirmPaymentViewController) {
-        provideAmountViewController?.hideActivityIndicator()
+        attempt.finish()
         delegate?.paymentControllerDidCancelTransaction(self)
     }
 }
@@ -120,20 +180,25 @@ extension PaymentController: ConfirmPaymentViewControllerDelegate {
 // MARK: DWPaymentProcessorDelegate
 
 extension PaymentController: DWPaymentProcessorDelegate {
-    func paymentProcessor(_ processor: DWPaymentProcessor, requestAmountWithDestination sendingDestination: String, amount: UInt64) {
-        provideAmountViewController = nil
-        let vc = ProvideAmountViewController(address: sendingDestination, amount: amount)
-        vc.locksBalance = locksBalance
-        vc.delegate = self
-        vc.hidesBottomBarWhenPushed = true
-        vc.definesPresentationContext = true
-        // vc.demoMode = self.demoMode; //TODO: demoMode
-        presentationAnchor!.navigationController?.pushViewController(vc, animated: true)
-        provideAmountViewController = vc
+    func paymentProcessor(_ processor: DWPaymentProcessor, requestAmountFor intent: PaymentIntent) {
+        // The Send flow collects the amount, prefilled with the request's,
+        // and pays the intent from there as a new payment.
+        processor.reset()
+        attempt.finish()
+
+        guard let handler = delegate?.paymentController(_:needsAmountFor:) else {
+            // Every host that can receive an input without a settled amount
+            // opens the Send flow. Coinbase's transfer always passes an amount.
+            assertionFailure("PaymentController delegate can't ask for an amount")
+            delegate?.paymentControllerDidFailTransaction(self)
+            return
+        }
+        handler(self, intent)
     }
 
     func paymentProcessor(_ processor: DWPaymentProcessor, confirmPaymentOutput paymentOutput: DWPaymentOutput) {
         self.paymentOutput = paymentOutput
+        confirmingAddress = paymentOutput.address
 
         if let vc = confirmViewController {
             vc.update(with: paymentOutput)
@@ -149,7 +214,7 @@ extension PaymentController: DWPaymentProcessorDelegate {
     }
 
     func paymentProcessorDidCancelTransactionSigning(_ processor: DWPaymentProcessor) {
-        provideAmountViewController?.hideActivityIndicator()
+        attempt.finish()
         delegate?.paymentControllerDidCancelTransaction(self)
         confirmViewController?.isSendingEnabled = true
     }
@@ -159,11 +224,17 @@ extension PaymentController: DWPaymentProcessorDelegate {
         // stay silent here. The DashSync DSErrorDomain special-case is gone — live
         // errors carry WalletSendService / SDK / BIP70 domains.
         guard let error else {
+            attempt.finish()
             return
         }
 
+        if WalletSendService.isBroadcastUnknownError(error as NSError), let address = confirmingAddress {
+            attempt.finishWithUnknownOutcome(address: address)
+        } else {
+            attempt.finish()
+        }
+
         presentationAnchor?.topController().view.dw_hideProgressHUD()
-        provideAmountViewController?.hideActivityIndicator()
 
         confirmViewController?.isSendingEnabled =
             Self.shouldReenableSending(after: error as NSError)
@@ -172,19 +243,10 @@ extension PaymentController: DWPaymentProcessorDelegate {
     }
 
     func paymentProcessor(_ processor: DWPaymentProcessor, didSendWithTxidWire txidWire: Data) {
+        attempt.finish()
         presentationAnchor?.topController().view.dw_hideProgressHUD()
 
         let finishBlock = {
-            // The pop is for the LEGACY amount screen, which the redesigned
-            // send flow never pushes: it collects the amount on its own step
-            // and hands the processor an address and a value together. Telling
-            // the delegate the send finished is not conditional on that screen
-            // — it used to sit inside this check, so a flow without one sent
-            // successfully and then showed nothing at all.
-            if let vc = self.presentationAnchor?.navigationController?.topViewController as? AmountProviding {
-                vc.navigationController?.popViewController(animated: true)
-            }
-
             DispatchQueue.main.async {
                 self.delegate?.paymentControllerDidFinishTransaction(self, txidWire: txidWire)
             }
@@ -206,14 +268,5 @@ extension PaymentController: DWPaymentProcessorDelegate {
 
     func paymentProcessor(_ processor: DWPaymentProcessor, showProgressHUDWithMessage message: String?) {
         presentationAnchor?.topController().view.dw_showProgressHUD(withMessage: message)
-    }
-}
-
-// MARK: ProvideAmountViewControllerDelegate
-
-extension PaymentController: ProvideAmountViewControllerDelegate {
-    func provideAmountViewControllerDidInput(amount: UInt64, selectedCurrency: String) {
-        fiatCurrency = selectedCurrency
-        paymentProcessor.provideAmount(amount)
     }
 }

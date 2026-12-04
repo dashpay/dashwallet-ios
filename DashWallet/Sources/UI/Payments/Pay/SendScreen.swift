@@ -610,7 +610,7 @@ struct ExternalSendAmountScreen: View {
                 ? String(localized: "Send", comment: "")
                 : String(localized: "Continue", comment: ""),
             actionEnabled: viewModel.canContinue,
-            inProgress: isContactSendInFlight || viewModel.isCoreDrainLoading,
+            inProgress: isContactSendInFlight || viewModel.isCoreDrainLoading || viewModel.isCoreSendInProgress,
             actionHandler: continueAction
         )
     }
