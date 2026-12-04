@@ -74,6 +74,12 @@ class SettingsMenuViewModel: ObservableObject {
     var coinJoinLeftoverFormatted: String {
         String(format: "%.6f DASH", Double(coinJoinLeftoverDuffs) / Double(kOneDash))
     }
+
+    /// The network fee and the amount that arrives, for the confirmation; nil
+    /// when the coin count cannot be read.
+    var coinJoinMoveFeeText: String? {
+        CoinJoinMoveDestinationPolicy.transparentMoveFeeText(balanceDuffs: coinJoinLeftoverDuffs)
+    }
     
     var networkName: String {
         return WalletEnvironment.networkDisplayName

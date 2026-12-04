@@ -82,8 +82,9 @@ struct CoinJoinMoveFundsSheet: View {
                         destinationCard(
                             icon: "wallet.pass.fill",
                             title: String(localized: "Dash Wallet balance", comment: "CoinJoin"),
-                            subtitle: String(
+                            subtitle: [String(
                                 localized: "Move to your regular spendable balance.", comment: "CoinJoin"),
+                                       viewModel.walletMoveFeeText].compactMap { $0 }.joined(separator: "\n"),
                             action: { Task { await viewModel.moveToWallet() } })
                         destinationCard(
                             icon: "shield.fill",

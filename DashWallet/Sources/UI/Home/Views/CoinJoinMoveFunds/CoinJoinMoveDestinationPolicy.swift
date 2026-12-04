@@ -91,6 +91,27 @@ enum CoinJoinMoveDestinationPolicy {
         }
     }
 
+    // MARK: - Transparent move
+
+    /// The network fee and the amount that arrives when `balanceDuffs` of
+    /// mixed coins on `inputCount` coins are moved to the spendable balance.
+    /// Every coin is spent, so a coin worth less than its own input fee lowers
+    /// what arrives.
+    static func transparentMoveFigures(balanceDuffs: UInt64, inputCount: Int) -> (feeDuffs: UInt64, receivedDuffs: UInt64) {
+        let fee = SwiftDashSDKTransactionSender.sweepFee(inputCount: inputCount)
+        return (fee, balanceDuffs > fee ? balanceDuffs - fee : 0)
+    }
+
+    /// The fee line every transparent-move confirmation shows, or nil when the
+    /// coin count cannot be read.
+    static func transparentMoveFeeText(balanceDuffs: UInt64) -> String? {
+        guard let inputCount = SwiftDashSDKWalletSource.onMain({ coinJoinInputCount() }) else { return nil }
+        let figures = transparentMoveFigures(balanceDuffs: balanceDuffs, inputCount: inputCount)
+        let fee = String(format: "%.6f DASH", Double(figures.feeDuffs) / Double(kOneDash))
+        let received = String(format: "%.6f DASH", Double(figures.receivedDuffs) / Double(kOneDash))
+        return String(localized: "Network fee ≈ \(fee). You receive ≈ \(received).", comment: "CoinJoin move to the spendable balance")
+    }
+
     // MARK: - Durable menu surfaces
 
     /// Whether the Settings / Tools "Move CoinJoin Funds" row may be shown.

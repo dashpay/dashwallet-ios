@@ -119,6 +119,7 @@ struct SettingsScreen: View {
         .coinJoinSweepAlerts(
             isConfirming: $viewModel.showCoinJoinSweepConfirmation,
             amount: viewModel.coinJoinLeftoverFormatted,
+            feeText: viewModel.coinJoinMoveFeeText,
             onConfirm: { Task { await viewModel.performCoinJoinSweep() } },
             errorMessage: $viewModel.coinJoinSweepErrorMessage)
         .sheet(isPresented: $showCSVExportActivity) {

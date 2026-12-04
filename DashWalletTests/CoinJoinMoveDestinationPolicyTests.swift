@@ -103,6 +103,30 @@ final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
         XCTAssertTrue(shieldedAvailable(poolFeeCredits: 1_000_000, balanceDuffs: floor))
     }
 
+    // MARK: - Transparent move
+
+    /// One output and one input per coin, at 100 duffs per byte: 3 coins are
+    /// 10 + 3 × 148 + 34 = 488 bytes, 48 800 duffs.
+    func testTransparentMoveShowsTheFeeAndWhatArrives() {
+        let figures = CoinJoinMoveDestinationPolicy.transparentMoveFigures(balanceDuffs: 1_000_000, inputCount: 3)
+        XCTAssertEqual(figures.feeDuffs, 48_800)
+        XCTAssertEqual(figures.receivedDuffs, 951_200)
+    }
+
+    /// Coins worth less than their input fee can leave nothing to arrive.
+    func testTransparentMoveOfTinyCoinsReceivesNothing() {
+        let figures = CoinJoinMoveDestinationPolicy.transparentMoveFigures(balanceDuffs: 100_000, inputCount: 10)
+        XCTAssertEqual(figures.feeDuffs, 152_400)
+        XCTAssertEqual(figures.receivedDuffs, 0)
+    }
+
+    /// The fee follows the sweep's balanced chunks: 501 coins are two
+    /// transactions of 251 and 250 inputs.
+    func testSweepFeeCountsEveryChunk() {
+        XCTAssertEqual(SwiftDashSDKTransactionSender.sweepFee(inputCount: 501), 3_719_200 + 3_704_400)
+        XCTAssertEqual(SwiftDashSDKTransactionSender.sweepFee(inputCount: 0), 0)
+    }
+
     // MARK: - Durable menu rows
 
     func testMenuRowNeedsBothALeftoverAndAFinishedSync() {

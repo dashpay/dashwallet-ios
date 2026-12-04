@@ -349,6 +349,7 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             icon: .system("arrow.down.circle"),
             heading: String(localized: "Move your mixed coins", comment: "CoinJoin"),
             textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.", comment: "CoinJoin"),
+            textBlock2: viewModel.coinJoinSweepFeeText,
             positiveButtonText: String(localized: "Move funds", comment: "CoinJoin"),
             positiveButtonAction: {
                 DWLogger.log("HomeViewController: sweep invoked from Home popup")

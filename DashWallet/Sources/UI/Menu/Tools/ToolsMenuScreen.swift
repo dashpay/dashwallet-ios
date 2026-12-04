@@ -139,7 +139,8 @@ struct ToolsMenuScreen: View {
             }
             Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
         } message: {
-            Text(String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"))
+            Text([String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"),
+                  viewModel.coinJoinMoveFeeText].compactMap { $0 }.joined(separator: "\n\n"))
         }
         .alert(
             String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),

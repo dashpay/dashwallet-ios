@@ -321567,6 +321567,17 @@
         }
       }
     },
+    "Network fee ≈ %@. You receive ≈ %@." : {
+      "comment" : "CoinJoin move to the spendable balance",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Network fee ≈ %1$@. You receive ≈ %2$@."
+          }
+        }
+      }
+    },
     "Network fee: %@ DASH" : {
       "localizations" : {
         "ar" : {

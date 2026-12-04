@@ -1032,6 +1032,13 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// chunking (no upstream key-wallet counterpart): `ceil(n / 500)`
     /// near-equal chunks, so no chunk is a lone sub-fee input.
     /// Examples: 500 → [500]; 501 → [251, 250]; 1000 → [500, 500].
+    /// The fee of sweeping `inputCount` P2PKH coins to one output, in the
+    /// balanced chunks `sweepChunks` builds, at `feeRateSatPerKb`.
+    static func sweepFee(inputCount: Int) -> UInt64 {
+        balancedChunks(Array(0..<inputCount), maxPerChunk: maxInputsPerSweep)
+            .reduce(0) { $0 + fee(forBytes: UInt64(10 + $1.count * 148 + 34)) }
+    }
+
     static func balancedChunks<T>(_ utxos: [T], maxPerChunk: Int) -> [[T]] {
         let n = utxos.count
         guard n > 0, maxPerChunk > 0 else { return [] }

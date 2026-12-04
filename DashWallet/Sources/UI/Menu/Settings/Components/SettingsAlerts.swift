@@ -84,6 +84,8 @@ private struct CoinJoinSweepAlerts: ViewModifier {
     @Binding var isConfirming: Bool
     /// Pre-formatted leftover balance — this file does no amount formatting.
     let amount: String
+    /// The network fee and the amount that arrives, pre-formatted; nil when unknown.
+    let feeText: String?
     let onConfirm: () -> Void
     @Binding var errorMessage: String?
 
@@ -96,7 +98,8 @@ private struct CoinJoinSweepAlerts: ViewModifier {
                 Button(String(localized: "Move funds", comment: "CoinJoin"), action: onConfirm)
                 Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
             } message: {
-                Text(String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"))
+                Text([String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"),
+                      feeText].compactMap { $0 }.joined(separator: "\n\n"))
             }
             .alert(
                 String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
@@ -136,12 +139,14 @@ extension View {
     func coinJoinSweepAlerts(
         isConfirming: Binding<Bool>,
         amount: String,
+        feeText: String?,
         onConfirm: @escaping () -> Void,
         errorMessage: Binding<String?>
     ) -> some View {
         modifier(CoinJoinSweepAlerts(
             isConfirming: isConfirming,
             amount: amount,
+            feeText: feeText,
             onConfirm: onConfirm,
             errorMessage: errorMessage))
     }

@@ -108,6 +108,10 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// live balance mid-flow, but the sheet keeps showing what's being moved.
     let amountDuffs: UInt64
 
+    /// The network fee and the amount that arrives for the move to the Dash
+    /// Wallet balance, read when the sheet opens; nil when unknown.
+    let walletMoveFeeText: String?
+
     let coordinator = ShieldedTransferCoordinator()
 
     /// The wallet and network the sheet was opened for (its `amountDuffs`
@@ -138,6 +142,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
 
     init(amountDuffs: UInt64) {
         self.amountDuffs = amountDuffs
+        self.walletMoveFeeText = CoinJoinMoveDestinationPolicy.transparentMoveFeeText(balanceDuffs: amountDuffs)
         // The step checklist reads `coordinator.phase` — republish its
         // changes so SwiftUI re-renders while `stage` itself is stable.
         coordinator.objectWillChange

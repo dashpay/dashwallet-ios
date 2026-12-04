@@ -1321,6 +1321,12 @@ extension HomeViewModel {
         String(format: "%.6f DASH", Double(coinJoinSweepAmountDuffs) / Double(kOneDash))
     }
 
+    /// The network fee and the amount that arrives, for the confirmation; nil
+    /// when the coin count cannot be read.
+    var coinJoinSweepFeeText: String? {
+        CoinJoinMoveDestinationPolicy.transparentMoveFeeText(balanceDuffs: coinJoinSweepAmountDuffs)
+    }
+
     private func observeCoinJoinSweep() {
         // The leftover balance lands after the (wide) recovery scan completes,
         // sometimes just after `.syncDone`; observe it so the popup still
