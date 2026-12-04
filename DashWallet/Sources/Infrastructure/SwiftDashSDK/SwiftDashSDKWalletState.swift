@@ -83,8 +83,11 @@ public struct WalletBalance: Equatable, Sendable {
     /// "Max"/affordability value stays sendable. Approximate — Core has no
     /// pre-build fee-estimate FFI yet (the send path settles the exact fee
     /// when it builds); sized for a realistic multi-input InstantSend
-    /// (10 × DashSync `TX_FEE_PER_INPUT` of 10_000 = 100_000 duffs ≈ 0.001 DASH).
-    public static let sendFeeReserveDuffs: UInt64 = 100_000
+    /// (10 × DashSync `TX_FEE_PER_INPUT` of 10_000), read as 100,000 bytes and
+    /// priced at the SDK's Core fee rate.
+    public static var sendFeeReserveDuffs: UInt64 {
+        SwiftDashSDKTransactionSender.fee(forBytes: 100_000)
+    }
 
     /// Fee-aware max single-tx output — the SwiftDashSDK replacement for
     /// DashSync `DSAccount.maxOutputAmount`: spendable minus a reserved fee,

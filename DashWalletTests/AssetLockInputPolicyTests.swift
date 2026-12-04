@@ -32,7 +32,7 @@ final class AssetLockInputPolicyTests: XCTestCase {
 
     /// Coin size well above the per-input fee step, so the input count a
     /// lock needs is set by the amount alone.
-    private let coin: UInt64 = 10_000
+    private let coin: UInt64 = 1_000_000
 
     /// The lock amount that `inputs` coins of `coin` cover exactly, at the
     /// lowest fee the pre-check prices — so `inputs - 1` coins fall short.
@@ -82,17 +82,17 @@ final class AssetLockInputPolicyTests: XCTestCase {
     // MARK: - Largest first
 
     func testAFewLargeCoinsCoverTheAmountAheadOfManySmallOnes() {
-        let values = Array(repeating: UInt64(1_000), count: 500) + [100_000_000, 100_000_000, 100_000_000]
+        let values = Array(repeating: UInt64(100_000), count: 500) + [10_000_000_000, 10_000_000_000, 10_000_000_000]
         XCTAssertEqual(
-            Policy.verdict(utxoValues: values.shuffled(), amountDuffs: 250_000_000, inputBudget: 100),
+            Policy.verdict(utxoValues: values.shuffled(), amountDuffs: 25_000_000_000, inputBudget: 100),
             .fits)
     }
 
     func testManySmallCoinsBehindOneLargeOneStillCountWhenNeeded() {
         // The large coin goes first, and the rest of the amount takes 150
         // small ones.
-        let values = [50_000_000] + coins(200)
-        let amount: UInt64 = 50_000_000 + 150 * coin - Policy.minimumFeeDuffs(inputCount: 151)
+        let values = [5_000_000_000] + coins(200)
+        let amount: UInt64 = 5_000_000_000 + 150 * coin - Policy.minimumFeeDuffs(inputCount: 151)
         XCTAssertEqual(
             Policy.verdict(utxoValues: values, amountDuffs: amount, inputBudget: 100),
             .needsConsolidation)
@@ -120,16 +120,18 @@ final class AssetLockInputPolicyTests: XCTestCase {
     }
 
     func testTheLowestFeeIsTheNoChangeAssetLock() {
-        // key-wallet's one-credit asset lock without change: 81 bytes + 148 per input.
-        XCTAssertEqual(Policy.minimumFeeDuffs(inputCount: 100), 81 + 100 * 148)
+        // key-wallet's one-credit asset lock without change: 81 bytes + 148 per input,
+        // at 100 duffs per byte.
+        XCTAssertEqual(Policy.minimumFeeDuffs(inputCount: 100), (81 + 100 * 148) * 100)
         XCTAssertLessThan(Policy.minimumFeeDuffs(inputCount: 100), Policy.estimatedFeeDuffs(inputCount: 100))
     }
 
     func testALegalHundredInputLockAtTheBoundaryIsNotRefused() {
-        // 100 coins of 100,000 fund 9,985,100 without change (fee 14,881,
-        // surplus 19); only a fee priced with change would need a 101st.
-        let values = Array(repeating: UInt64(100_000), count: 101)
-        XCTAssertEqual(Policy.verdict(utxoValues: values, amountDuffs: 9_985_100, inputBudget: 100), .fits)
+        // 100 coins of 10,000,000 fund 998,510,000 without change (fee
+        // 1,488,100, surplus 1,900); only a fee priced with change would need
+        // a 101st.
+        let values = Array(repeating: UInt64(10_000_000), count: 101)
+        XCTAssertEqual(Policy.verdict(utxoValues: values, amountDuffs: 998_510_000, inputBudget: 100), .fits)
     }
 
     // MARK: - Insufficient funds
@@ -188,7 +190,7 @@ final class AssetLockInputPolicyTests: XCTestCase {
     func testCombineIsNotOfferedWhenTheCombinedCoinWouldFallShort() {
         // 101 coins hold the lock, but once combined the consolidation fee
         // leaves too little for it.
-        let amount: UInt64 = 994_934
+        let amount: UInt64 = 99_493_400
         XCTAssertEqual(Policy.verdict(utxoValues: coins(101), amountDuffs: amount, inputBudget: 100), .needsConsolidation)
         XCTAssertEqual(
             Policy.verdictAfterCombining(combinable: coins(101), other: [], amountDuffs: amount, inputBudget: 100),

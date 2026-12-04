@@ -63,16 +63,19 @@ enum AssetLockInputPolicy {
     static let noChangeBaseBytes: UInt64 = 81
 
     /// The fee of an asset lock spending `inputCount` inputs with a change
-    /// output: the 1 duff/byte size model of a regular send plus the payload.
-    /// An upper estimate, used where a shortfall would cost the user a fee.
+    /// output: the size model of a regular send plus the payload, at the SDK's
+    /// Core fee rate. An upper estimate, used where a shortfall would cost the
+    /// user a fee.
     static func estimatedFeeDuffs(inputCount: Int) -> UInt64 {
-        SwiftDashSDKTransactionSender.estimatedFee(inputCount: inputCount) + payloadAllowanceBytes
+        SwiftDashSDKTransactionSender.fee(
+            forBytes: SwiftDashSDKTransactionSender.estimatedSizeBytes(inputCount: inputCount)
+                + payloadAllowanceBytes)
     }
 
-    /// The lowest fee an asset lock spending `inputCount` inputs can pay at
-    /// 1 duff/byte: no change output (`noChangeBaseBytes`).
+    /// The lowest fee an asset lock spending `inputCount` inputs can pay at the
+    /// SDK's Core fee rate: no change output (`noChangeBaseBytes`).
     static func minimumFeeDuffs(inputCount: Int) -> UInt64 {
-        noChangeBaseBytes + UInt64(inputCount) * 148
+        SwiftDashSDKTransactionSender.fee(forBytes: noChangeBaseBytes + UInt64(inputCount) * 148)
     }
 
     /// The verdict for locking `amountDuffs` from coins worth `utxoValues`,

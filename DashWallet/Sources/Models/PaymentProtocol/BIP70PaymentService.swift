@@ -461,11 +461,13 @@ final class BIP70PaymentService {
         }
     }
 
-    /// Preview-grade fee estimate (duffs ≈ bytes): version/locktime overhead + one input + one
-    /// output per recipient + a change output. The authoritative fee is the built one.
+    /// Preview-grade fee estimate: version/locktime overhead + one input + one output per
+    /// recipient + a change output, at the SDK's Core fee rate. The authoritative fee is the
+    /// built one.
     static func estimatedFee(recipientCount: Int) -> UInt64 {
         let overhead = 10, perInput = 148, perOutput = 34
-        return UInt64(overhead + perInput + perOutput * (recipientCount + 1))
+        return SwiftDashSDKTransactionSender.fee(
+            forBytes: UInt64(overhead + perInput + perOutput * (recipientCount + 1)))
     }
 
     /// Builds the x-callback-url string L6 opens after a good send. Matches the legacy

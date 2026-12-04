@@ -28,8 +28,8 @@ import SwiftDashSDK
 /// from a wallet that could use it or offers a drain that cannot pay its fee.
 final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
 
-    /// 200 000 credits = 200 duffs of pool fee, so the floor is
-    /// (200 + 100 000) × 2 = 200 400 duffs.
+    /// 200 000 credits = 200 duffs of pool fee, so at 100 duffs per byte the
+    /// floor is (200 + 10 000 000) × 2 = 20 000 400 duffs.
     private let poolFeeCredits: UInt64 = 200_000
     private var floorDuffs: UInt64 { (poolFeeCredits / 1000 + WalletBalance.sendFeeReserveDuffs) * 2 }
 
@@ -73,9 +73,9 @@ final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
     /// Pins the conversion and the headroom factor against a second fee value,
     /// so a change to either arithmetic fails here rather than in the field.
     func testFloorTracksThePoolFeeInCreditsNotDuffs() {
-        // 1 000 000 credits = 1 000 duffs → floor (1 000 + 100 000) × 2 = 202 000.
+        // 1 000 000 credits = 1 000 duffs → floor (1 000 + 10 000 000) × 2 = 20 002 000.
         let floor: UInt64 = (1_000_000 / 1000 + WalletBalance.sendFeeReserveDuffs) * 2
-        XCTAssertEqual(floor, 202_000)
+        XCTAssertEqual(floor, 20_002_000)
         XCTAssertFalse(shieldedAvailable(poolFeeCredits: 1_000_000, balanceDuffs: floor - 1))
         XCTAssertTrue(shieldedAvailable(poolFeeCredits: 1_000_000, balanceDuffs: floor))
     }

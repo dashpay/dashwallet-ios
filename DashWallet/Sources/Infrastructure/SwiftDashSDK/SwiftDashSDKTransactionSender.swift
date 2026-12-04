@@ -41,8 +41,16 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// this cap is a proactive split, and a drifted value still fails safe (an
     /// error) rather than mis-signing.
     static let maxInputsPerSweep = 500
-    /// Relay-minimum fee rate: 1 duff/byte == 1000 duffs per kB.
-    private static let feeRateSatPerKb: UInt64 = 1000
+    /// The Core fee rate, in duffs per kB, that the SDK's builders start at.
+    /// Every fee the app estimates, reserves or sets is priced at it.
+    static var feeRateSatPerKb: UInt64 { CoreTransactionBuilder.defaultFeeRateSatPerKb }
+
+    /// The fee of a transaction of `bytes` bytes at `feeRateSatPerKb`, rounded
+    /// up as the SDK's builder rounds it.
+    static func fee(forBytes bytes: UInt64) -> UInt64 {
+        let (product, overflow) = bytes.multipliedReportingOverflow(by: feeRateSatPerKb)
+        return overflow ? .max : product / 1000 + (product % 1000 == 0 ? 0 : 1)
+    }
     /// `AccountBalance.typeTag` discriminant for CoinJoin (matches
     /// `SwiftDashSDKCoinJoinBalanceReader`).
     private static let coinJoinTypeTag: UInt8 = 1
@@ -415,7 +423,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// cover its amount with fewer inputs (`AssetLockInputPolicy`).
     ///
     /// Same chunk loop as `sweepCoinJoin`: ≤500 inputs per transaction,
-    /// `useOnlyAddedInputs`, `.all`, 1000 sat/kB. The txids are not CoinJoin
+    /// `useOnlyAddedInputs`, `.all`, `feeRateSatPerKb`. The txids are not CoinJoin
     /// withdrawals and must never be recorded as such
     /// (`CoinJoinWithdrawalStore`): they are the wallet paying itself.
     ///
@@ -762,12 +770,16 @@ final class SwiftDashSDKTransactionSender: NSObject {
         }
     }
 
-    /// Size-based fee estimate for a P2PKH send at the relay-minimum
-    /// 1 duff/byte: base 10 + 148/input + 34 × 2 outputs (dest + change).
-    /// Mirrors the legacy `chain.fee(forTxSize: tx.size + TX_OUTPUT_SIZE)`.
-    /// Also the base of `AssetLockInputPolicy.estimatedFeeDuffs`.
-    static func estimatedFee(inputCount: Int) -> UInt64 {
+    /// Size estimate of a P2PKH send: base 10 + 148/input + 34 × 2 outputs
+    /// (dest + change). Also the base of `AssetLockInputPolicy.estimatedFeeDuffs`.
+    static func estimatedSizeBytes(inputCount: Int) -> UInt64 {
         UInt64(10 + inputCount * 148 + 2 * 34)
+    }
+
+    /// Fee estimate of a P2PKH send spending `inputCount` inputs, at
+    /// `feeRateSatPerKb`.
+    static func estimatedFee(inputCount: Int) -> UInt64 {
+        fee(forBytes: estimatedSizeBytes(inputCount: inputCount))
     }
 
     /// `estimatedFee` for `inputCount` inputs plus a +50 % margin, so the
@@ -780,10 +792,10 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// Fee reserve for a "Max" / all-funds core send, sized from the BIP44
     /// pooled accounts' actual spendable-UTXO count instead of a flat constant.
     ///
-    /// The flat `WalletBalance.sendFeeReserveDuffs` (100_000 duffs) is a large
-    /// worst-case over-estimate — a typical send costs ~1–2k duffs, so Max used
-    /// to leave ~0.001 DASH behind as change. Here the reserve is the same
-    /// size model as `estimatedFee` (1 duff/byte over the enumerated
+    /// The flat `WalletBalance.sendFeeReserveDuffs` (the fee of 100,000 bytes)
+    /// is a large worst-case over-estimate — a typical send is a few hundred
+    /// bytes, so Max would leave most of the reserve behind as change. Here the reserve is the same
+    /// size model as `estimatedFee` (`feeRateSatPerKb` over the enumerated
     /// inputs) plus a **+50 % safety margin** so it can never *under*-reserve —
     /// an under-estimate would make the Max send fail to build.
     ///
