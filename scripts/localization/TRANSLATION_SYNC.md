@@ -67,7 +67,7 @@ upload set's keys (§5).
      set -e
      [ -z "${TX_HOSTNAME:-}" ] || { echo "TX_HOSTNAME is set: unset it"; exit 1; }
      repo="$PWD"; root="$HOME/dash-translation-backups"; backup="$root/$(date +%Y-%m-%d-%H%M%S)"
-     previous="$(ls -d "$root"/*/BACKUP_COMPLETE 2>/dev/null | sort | tail -n 1 | sed 's#BACKUP_COMPLETE$##')"
+     previous="$(find "$root" -mindepth 2 -maxdepth 2 -name BACKUP_COMPLETE 2>/dev/null | sort | tail -n 1 | sed 's#BACKUP_COMPLETE$##')"
      retired="$(cat "$root/RETIRED_LOCALES" 2>/dev/null || true)"
      shipped="$(PYTHONPATH="$repo/scripts/localization" python3 -c 'import sys, translation_sync as t; print(" ".join(sorted(t.shipped_locales(sys.argv[1]))))' "$repo")"
      service="$(PYTHONPATH="$repo/scripts/localization" python3 -c 'import service_tx; print(" ".join(service_tx.service_locales()))')"
@@ -89,7 +89,7 @@ upload set's keys (§5).
      for l in $(echo $expected | tr ' ' '\n' | sort -u); do
        for f in Localizable.strings Localizable.stringsdict; do [ -s "$l.lproj/$f" ] || missing="$missing $l.lproj/$f"; done
      done
-     for l in $shipped; do echo " en $service " | grep -q " $l " || local_only="$local_only $l"; done
+     for l in $(echo "$shipped"); do echo " en $service " | grep -q " $l " || local_only="$local_only $l"; done   # zsh splits only this
      [ -z "$local_only" ] || echo "LOCAL ONLY:$local_only"
      if [ -n "$missing" ]; then echo "BACKUP INCOMPLETE:$missing"; exit 1; fi
      if [ -n "$retired" ]; then   # a retired locale this backup holds again is retired no more; before the marker
