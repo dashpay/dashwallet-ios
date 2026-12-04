@@ -158,9 +158,10 @@ class CurrentUserProfileModel: NSObject, ObservableObject {
                 return prefs.inFlightRegistrationUsername?.isEmpty == false
                     || prefs.completedTileUsername?.isEmpty == false
                     || prefs.lostContestUsername?.isEmpty == false
-                    || ShieldedChargedFailureStore().record(
+                    || ShieldedChargedFailureStore().liveRecord(
                         networkRawValue: WalletEnvironment.networkKind.rawValue,
-                        walletIdHex: WalletEnvironment.activeWalletIdHex as String?) != nil
+                        walletIdHex: WalletEnvironment.activeWalletIdHex as String?,
+                        ownsUsername: DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername) != nil
             })
     }
 

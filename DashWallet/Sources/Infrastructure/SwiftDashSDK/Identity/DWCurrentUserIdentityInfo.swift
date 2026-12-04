@@ -120,6 +120,8 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         let publicMessage: String?
 
         var hasIdentity: Bool { identityId != nil }
+        /// The identity holds a registered username (a name in a running vote is not one).
+        var ownsUsername: Bool { hasIdentity && (username != nil || !usernames.isEmpty) }
         var hasKnownZeroBalance: Bool { balanceCredits == 0 }
         var needsUsername: Bool {
             !isLoading && namesAreLoaded && hasIdentity && username == nil && usernames.isEmpty && pendingContestedName == nil

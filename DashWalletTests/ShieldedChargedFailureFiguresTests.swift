@@ -232,6 +232,8 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         var nextReceive: Policy.Candidate?
         /// The Platform balance read fails: the model gets no list, not an empty one.
         var readFails = false
+        /// The wallet's identity holds a registered username.
+        var ownsUsername = false
         var fundingRequests: [Bool] = []
         init(candidates: [Policy.Candidate], nextReceive: Policy.Candidate?) {
             self.candidates = candidates
@@ -254,7 +256,8 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
             fundingDuffs: { isContested in
                 fakes.fundingRequests.append(isContested)
                 return isContested ? contested : standard
-            })
+            },
+            ownsUsername: { fakes.ownsUsername })
     }
 
     /// Fallback at the snapshot balance, another empty address as the next receive address.
@@ -284,6 +287,60 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         model.refresh()
         XCTAssertNil(model.text)
         XCTAssertFalse(model.needsBalanceUpdates)
+    }
+
+    /// A username the wallet owns ends the failure's explanation however it was found (identity
+    /// recovery, a sync, the relaunch ownership check): the record is dropped, so the row and
+    /// the menu banner stop reporting it, and it does not come back once the name is out of view.
+    @MainActor
+    func test_model_ownedUsername_dropsTheRecord() {
+        let store = ShieldedChargedFailureStore(defaults: makeDefaults())
+        saveRecord(store, returnedDuffs: returnedFixed)
+        let fakes = freshFakes()
+
+        let before = makeModel(store, fakes)
+        before.refresh()
+        XCTAssertNotNil(before.text)
+
+        fakes.ownsUsername = true
+        let owned = makeModel(store, fakes)
+        owned.refresh()
+        XCTAssertNil(owned.text)
+        XCTAssertFalse(owned.hasRecord)
+        XCTAssertNil(owned.username)
+        XCTAssertNil(store.record(networkRawValue: network, walletIdHex: walletHex))
+
+        fakes.ownsUsername = false
+        let after = makeModel(store, fakes)
+        after.refresh()
+        XCTAssertNil(after.text, "Dropped, not hidden")
+    }
+
+    func test_store_liveRecord_keepsTheRecordWithoutAUsernameAndDropsItWithOne() {
+        let store = ShieldedChargedFailureStore(defaults: makeDefaults())
+        saveRecord(store)
+        XCTAssertNotNil(store.liveRecord(networkRawValue: network, walletIdHex: walletHex, ownsUsername: false))
+        XCTAssertNotNil(store.record(networkRawValue: network, walletIdHex: walletHex))
+        XCTAssertNil(store.liveRecord(networkRawValue: network, walletIdHex: walletHex, ownsUsername: true))
+        XCTAssertNil(store.record(networkRawValue: network, walletIdHex: walletHex))
+    }
+
+    /// Every reader outside the store and its model reads the record through `liveRecord`, so
+    /// none reports a failure for a wallet that owns a username.
+    func test_store_everyAppReaderGoesThroughLiveRecord() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let sources = root.appendingPathComponent("DashWallet/Sources")
+        let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+        XCTAssertGreaterThan(files.count, 100)
+        var direct: [String] = []
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let isOwner = file.lastPathComponent == "DWUsernameRegistrationRecovery.swift"
+                || file.lastPathComponent == "ShieldedChargedFailureExplanationModel.swift"
+            if !isOwner, text.contains("ShieldedChargedFailureStore().record(") { direct.append(file.lastPathComponent) }
+        }
+        XCTAssertEqual(direct, [])
     }
 
     @MainActor

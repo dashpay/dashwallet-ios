@@ -3539,6 +3539,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             throw shieldedCreateFailureError(
                 unconfirmed, chargedRecord: chargedRecord, walletId: walletId, network: network)
         } catch {
+            // Every outcome of the create refreshes the Shielded balance: a charged failure has
+            // spent the notes, and a refusal before sending has released them.
+            PlatformAddressSyncCoordinator.shared
+                .refreshShieldedBalanceAfterSpend(using: manager)
             throw shieldedCreateFailureError(
                 error, chargedRecord: chargedRecord, walletId: walletId, network: network)
         }

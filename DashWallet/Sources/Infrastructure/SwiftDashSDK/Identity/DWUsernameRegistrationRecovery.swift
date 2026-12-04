@@ -111,6 +111,17 @@ struct ShieldedChargedFailureStore {
         defaults.set(data, forKey: key)
     }
 
+    /// The scope's record while the wallet owns no username. A username the wallet owns, however
+    /// it was found (a registration that succeeded, identity recovery, a sync, the relaunch
+    /// ownership check), ends the failure's explanation: the record is dropped and nil returned.
+    func liveRecord(networkRawValue: Int, walletIdHex: String?, ownsUsername: Bool) -> Record? {
+        guard !ownsUsername else {
+            clear(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
+            return nil
+        }
+        return record(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
+    }
+
     /// Drops the charged-failure record of the scope.
     func clear(networkRawValue: Int, walletIdHex: String?) {
         guard let key = Self.key(networkRawValue: networkRawValue, walletIdHex: walletIdHex) else { return }

@@ -20,7 +20,8 @@ import SwiftDashSDK
 
 /// The explanation of the current wallet's charged Shielded registration failure.
 ///
-/// `refresh()` reads the record of one (network, wallet) scope, fixes the returned amount from the
+/// `refresh()` reads the record of one (network, wallet) scope (none once the wallet owns a
+/// username, which drops it), fixes the returned amount from the
 /// fallback address's balance the first time it is seen, and builds the text from the figures as
 /// they are now. No record in scope means no text.
 @MainActor
@@ -34,6 +35,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
     private let candidates: () -> [Policy.Candidate]?
     private let nextReceive: () -> Policy.Candidate?
     private let fundingDuffs: (_ isContested: Bool) -> UInt64
+    private let ownsUsername: () -> Bool
 
     /// nil when there is no record in scope.
     @Published private(set) var text: (block1: String, block2: String?)?
@@ -50,7 +52,8 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         walletIdHex: String?,
         candidates: @escaping () -> [PlatformPaymentIdentityFundingPolicy.Candidate]?,
         nextReceive: @escaping () -> PlatformPaymentIdentityFundingPolicy.Candidate?,
-        fundingDuffs: @escaping (_ isContested: Bool) -> UInt64
+        fundingDuffs: @escaping (_ isContested: Bool) -> UInt64,
+        ownsUsername: @escaping () -> Bool
     ) {
         self.store = store
         self.networkRawValue = networkRawValue
@@ -58,6 +61,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         self.candidates = candidates
         self.nextReceive = nextReceive
         self.fundingDuffs = fundingDuffs
+        self.ownsUsername = ownsUsername
     }
 
     /// The model of the active network and wallet, reading the live Platform balances.
@@ -81,11 +85,14 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
             },
             fundingDuffs: {
                 ContestedUsernameFee.shared.amounts.newIdentityFundingDuffs(isContested: $0, fromShielded: false)
-            })
+            },
+            ownsUsername: { DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername })
     }
 
     func refresh() {
-        guard var record = store.record(networkRawValue: networkRawValue, walletIdHex: walletIdHex) else {
+        guard var record = store.liveRecord(
+            networkRawValue: networkRawValue, walletIdHex: walletIdHex, ownsUsername: ownsUsername())
+        else {
             text = nil
             needsBalanceUpdates = false
             hasRecord = false
