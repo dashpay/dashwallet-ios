@@ -562,9 +562,10 @@ def emptied(sent, service):
 CHECK_BACKUP = ("check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 "
                 "(~/dash-translation-backups/) before you run push again")
 # An upload that may or may not have reached the service may also have left a job queued that applies later and
-# replaces the resource whole: a push of another Catalog before it settled would lose that push's new keys (ADR-0078).
-HOLD = ("until the service confirms that upload settled, push no other Catalog: run push again only from this same "
-        "commit (TRANSLATION_SYNC.md §5)")
+# replaces the resource whole: it would undo any change of the English source made before it settled, a push from
+# this same commit included, which reads the service again and keeps the keys only the service holds (ADR-0078).
+HOLD = ("until the service confirms every job of that upload finished, change the service's English source in no "
+        "way: no push, from this commit or another, no restore and no edit in its editor (TRANSLATION_SYNC.md §5)")
 
 
 def push_report(counts, kept, after, sent):

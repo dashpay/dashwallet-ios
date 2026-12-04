@@ -32,8 +32,8 @@ import translation_sync  # noqa: E402
 
 BACKUP = ("check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 "
           "(~/dash-translation-backups/) before you run push again")
-HOLD = ("until the service confirms that upload settled, push no other Catalog: run push again only from this same "
-        "commit (TRANSLATION_SYNC.md §5)")
+HOLD = ("until the service confirms every job of that upload finished, change the service's English source in no "
+        "way: no push, from this commit or another, no restore and no edit in its editor (TRANSLATION_SYNC.md §5)")
 BACKUP_HOLD = BACKUP + "; " + HOLD
 
 ADDITIVE = """source push — project: dash-mobile-wallets
