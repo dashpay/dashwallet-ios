@@ -649,10 +649,14 @@ private final class FakeWallet: WalletSending {
     var lastRecipients: [(address: String, amountDuffs: UInt64)] = []
     var buildErrorsRemaining = 0 // throw from build this many times before succeeding (pre-spend failure)
     var broadcastError: BIP70Error?
+    /// Fees of the next builds, in order; `prepared.fee` once they run out.
+    var builtFees: [UInt64] = []
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
         calls.append("build")
         if buildErrorsRemaining > 0 { buildErrorsRemaining -= 1; throw BIP70Error.walletNotReady }
-        lastRecipients = recipients; return prepared
+        lastRecipients = recipients
+        guard !builtFees.isEmpty else { return prepared }
+        return PreparedSend(txData: prepared.txData, fee: builtFees.removeFirst(), txHashDisplay: prepared.txHashDisplay)
     }
     func broadcast(_ p: PreparedSend) async throws -> String {
         calls.append("broadcast")
@@ -869,7 +873,75 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(seenAmount, 100_000)
         XCTAssertEqual(result.amount, 100_000)
         XCTAssertEqual(auth.authorizeCount, 1)
-        XCTAssertEqual(auth.authorizedAmounts, [100_000], "the prompt is for the request's amount")
+        XCTAssertEqual(auth.authorizedAmounts, [100_000 + BIP70PaymentService.estimatedFee(recipientCount: 1)],
+                       "the prompt is for the request's amount and the network fee")
+    }
+
+    /// A build that costs more fee than confirmed reaches neither the merchant nor the network,
+    /// and the same confirmation can be sent again.
+    func testBuildAboveTheConfirmedFeeIsRefusedBeforeSending() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        let svc = service(t, w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        let builtFee = confirmation.estimatedFee + 1
+        w.builtFees = [builtFee]
+
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .feeAboveConfirmed(builtFee: builtFee))
+        XCTAssertEqual(w.calls, ["build"])
+
+        let repriced = confirmation.confirmingFee(builtFee)
+        w.builtFees = [builtFee]
+        let result = try await svc.confirmAndSend(repriced)
+        XCTAssertEqual(result.fee, builtFee)
+        XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+    }
+
+    /// The headless flow puts a higher built fee to the caller's check and the prompt once more,
+    /// then builds again.
+    func testHeadlessFeeRiseIsApprovedAgainBeforeSending() async throws {
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned()), w, auth: auth)
+        let estimate = BIP70PaymentService.estimatedFee(recipientCount: 1)
+        let builtFee = estimate * 3
+        w.builtFees = [builtFee, builtFee]
+        var seenFees: [UInt64] = []
+
+        let result = try await svc.confirmAndSendHeadless(
+            from: url, scheme: "dash", network: .testnet,
+            validate: { seenFees.append($0.estimatedFee) })
+
+        XCTAssertEqual(seenFees, [estimate, builtFee])
+        XCTAssertEqual(auth.authorizedAmounts, [100_000 + estimate, 100_000 + builtFee])
+        XCTAssertEqual(w.calls, ["build", "build", "broadcast"])
+        XCTAssertEqual(result.fee, builtFee)
+    }
+
+    /// A second rise is refused: the flow never sends above a fee it put to the user.
+    func testHeadlessSecondFeeRiseIsRefused() async {
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned()), w)
+        let estimate = BIP70PaymentService.estimatedFee(recipientCount: 1)
+        w.builtFees = [estimate + 1, estimate + 2]
+
+        await assertThrowsBIP70(try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet),
+                                .feeAboveConfirmed(builtFee: estimate + 2))
+        XCTAssertEqual(w.calls, ["build", "build"])
+    }
+
+    /// A declined higher fee ends the flow with nothing sent.
+    func testHeadlessDeclinedFeeRiseSendsNothing() async {
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned()), w, auth: auth)
+        let estimate = BIP70PaymentService.estimatedFee(recipientCount: 1)
+        w.builtFees = [estimate + 1]
+
+        await assertThrowsBIP70(
+            try await svc.confirmAndSendHeadless(
+                from: url, scheme: "dash", network: .testnet,
+                validate: { if $0.estimatedFee > estimate { throw BIP70Error.authCancelled } }),
+            .authCancelled)
+        XCTAssertEqual(w.calls, ["build"])
+        XCTAssertEqual(auth.authorizeCount, 1)
     }
 
     /// A request the caller refuses ends the flow there: no PIN prompt, nothing built or

@@ -185,10 +185,26 @@ final class BIP70InteractiveCoordinator: NSObject {
                     amount: result.amount,
                     fee: result.fee)
                 await MainActor.run { completion(BIP70SendResultBox(result), nil) }
+            } catch BIP70Error.feeAboveConfirmed(let builtFee) {
+                // Nothing was sent. The confirm screen is shown again with the built fee.
+                let repriced = BIP70ConfirmationBox(box.confirmation.confirmingFee(builtFee))
+                await MainActor.run { completion(nil, Self.feeChangedError(repriced)) }
             } catch {
                 await MainActor.run { completion(nil, Self.nsError(error)) }
             }
         }
+    }
+
+    /// The error code of a send refused because the built fee is above the confirmed one. Its
+    /// `repricedConfirmationKey` carries the confirmation to show again.
+    @objc static let feeChangedErrorCode = 4
+    @objc static let repricedConfirmationKey = "DWBIP70RepricedConfirmation"
+
+    static func feeChangedError(_ repriced: BIP70ConfirmationBox) -> NSError {
+        NSError(domain: errorDomain, code: feeChangedErrorCode, userInfo: [
+            NSLocalizedDescriptionKey: BIP70Error.feeAboveConfirmed(builtFee: repriced.estimatedFee).errorDescription ?? "",
+            repricedConfirmationKey: repriced,
+        ])
     }
 
     // MARK: - Helpers

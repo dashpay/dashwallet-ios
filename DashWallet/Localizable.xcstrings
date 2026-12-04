@@ -539000,6 +539000,9 @@
         }
       }
     },
+    "The network fee for this payment is higher than shown. Nothing was sent." : {
+      "comment" : "BIP70 payment error"
+    },
     "The network has not caught up with your identity's keys yet. Try again in a moment." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
