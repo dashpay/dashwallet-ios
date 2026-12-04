@@ -817,6 +817,10 @@ class PushStopsTests(PushCase):
         res = self.run_sync("push", FAKE_REST_RETRY="%s:429:1" % STRINGS)  # a 429 takes nothing: applied is applied
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
+    def test_a_negative_retry_after_is_no_wait(self):  # R177: the answer's delay cannot stop the push
+        res = self.run_sync("push", FAKE_REST_RETRY="%s:429:1" % STRINGS, FAKE_REST_RETRY_AFTER="-1")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
     def test_a_refusal_after_a_busy_429_is_still_not_taken(self):  # R162: a 429 takes nothing
         res = self.run_sync("push", FAKE_REST_RETRY="%s:429:1" % STRINGS, FAKE_REST_THEN="400")
         self.assert_stopped(res, "the service did not take the file of app-localizable-strings; nothing changed")

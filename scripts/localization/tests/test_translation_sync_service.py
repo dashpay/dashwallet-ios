@@ -453,6 +453,19 @@ class UploadTests(FakeService):
             self.assertEqual(self.partial(), ([STRINGS], [], None, None, DICT, "interrupted"))
 
 
+    def test_any_other_error_in_an_upload_may_or_may_not_have_reached(self):  # R177: no generic stop after a submission
+        cause = "the upload stopped on an unexpected error (ValueError)"
+        real = service_tx._upload_one
+        for failing, expected in ((STRINGS, ([], [DICT], None, None, STRINGS, cause)),
+                                  (DICT, ([STRINGS], [], None, None, DICT, cause))):
+            with self.subTest(resource=failing):
+                def upload_one(rest, token, resource, *args):
+                    if resource == failing:
+                        raise ValueError("sleep length must be non-negative")
+                    return real(rest, token, resource, *args)
+                with mock.patch.object(service_tx, "_upload_one", upload_one):
+                    self.assertEqual(self.partial(), expected)
+
     def test_an_interruption_between_or_after_the_uploads_is_reported(self):  # R168: no window outside the handler
         real = service_tx._read
 

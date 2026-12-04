@@ -403,7 +403,7 @@ def _upload_one(rest, token, resource, content, deadline):
             earlier = "an earlier attempt of the upload may have reached the service"
         if status in _RETRIED and attempt + 1 < UPLOAD_ATTEMPTS:
             # 429: not taken; 502/503/504: maybe taken, and sending the same file again changes nothing
-            _wait(min(wait if wait is not None else 10, 60), deadline, "the upload timed out")
+            _wait(min(max(wait, 0) if wait is not None else 10, 60), deadline, "the upload timed out")
             continue
         if 400 <= status < 500:  # this attempt was not taken; an earlier one may have been
             if earlier:
@@ -449,7 +449,7 @@ def upload_source(ws):
     attempt. Refuses before any upload when the upload folder holds anything but the two en.lproj files
     (NonEnglishUpload) or there is no token (NoToken). The first resource refused access: AccessRefused. Else
     PushPartial: a resource whose submission was refused (`refused`) or not taken (`rejected`) is `missing`; one
-    that may have reached the service, a Ctrl-C at any point of its turn included, is `uncertain`."""
+    that may have reached the service, a Ctrl-C or any other error at any point of its turn included, is `uncertain`."""
     _check_english_only(ws.upload_dir)
     rest, token = credentials()
     reached, turn = [], None  # turn: the resource from its first submission until it is listed as reached
@@ -470,7 +470,14 @@ def upload_source(ws):
                 raise PushPartial(reached, others, uncertain=resource, cause=e.cause)
             reached.append(resource)
             turn = None
+    except (PushPartial, AccessRefused):
+        raise
     except KeyboardInterrupt:  # at any point of the loop, between two uploads and after the last one included
         uncertain = turn if turn not in reached else None
         raise PushPartial(list(reached), [r for r in RESOURCES if r not in reached and r != uncertain],
                           uncertain=uncertain, cause="interrupted")
+    except Exception as e:  # any other error in a resource's turn: its submission may have been taken
+        if turn is None or turn in reached:
+            raise
+        raise PushPartial(list(reached), [r for r in RESOURCES if r not in reached and r != turn],
+                          uncertain=turn, cause="the upload stopped on an unexpected error (%s)" % type(e).__name__)

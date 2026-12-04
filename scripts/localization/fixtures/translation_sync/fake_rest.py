@@ -17,7 +17,7 @@ Controls, read from `server.env` (the environment of the run under test):
   FAKE_TX_SLEEP         seconds a submission waits before it answers; FAKE_TX_SLEEP_ONLY "push:<resource>": only that
                         resource's
   FAKE_REST_RETRY       "<resource>:<status>:<n>": the first n submissions of it answer <status> with Retry-After: 0
-                        and store nothing
+                        (FAKE_REST_RETRY_AFTER: that value instead) and store nothing
   FAKE_REST_THEN        "<status>": with FAKE_REST_RETRY, every submission after those n answers <status>
   FAKE_REST_REDIRECT    "1": every submission answers 302 to /redirected of another origin (localhost); a request
                         that follows it is logged with its path
@@ -120,7 +120,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if len(retry) == 3 and retry[0] == resource:
             server.retried[resource] = server.retried.get(resource, 0) + 1
             if server.retried[resource] <= int(retry[2]):
-                return self.answer(int(retry[1]), None, [("Retry-After", "0")])
+                return self.answer(int(retry[1]), None, [("Retry-After", env.get("FAKE_REST_RETRY_AFTER", "0"))])
             if env.get("FAKE_REST_THEN"):
                 return self.answer(int(env["FAKE_REST_THEN"]), {"errors": [{"detail": "secret service body"}]})
         if resource not in FILES or content is None:

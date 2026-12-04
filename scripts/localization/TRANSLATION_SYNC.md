@@ -92,10 +92,10 @@ upload set's keys (§5).
      for l in $shipped; do echo " en $service " | grep -q " $l " || local_only="$local_only $l"; done
      [ -z "$local_only" ] || echo "LOCAL ONLY:$local_only"
      if [ -n "$missing" ]; then echo "BACKUP INCOMPLETE:$missing"; exit 1; fi
-     touch BACKUP_COMPLETE
-     if [ -n "$retired" ]; then   # a retired locale this backup holds again is retired no more
+     if [ -n "$retired" ]; then   # a retired locale this backup holds again is retired no more; before the marker
        echo "$retired" | while read -r l; do [ -z "$l" ] || [ -d "$l.lproj" ] || echo "$l"; done > "$root/RETIRED_LOCALES"
      fi
+     touch BACKUP_COMPLETE
      echo "BACKUP COMPLETE: $backup, $(ls -d *.lproj | grep -vc '^en.lproj$') locales"
    )
    ```
@@ -136,8 +136,9 @@ upload set's keys (§5).
    resource's upload replaces its English whole; the push reads the source again right before the upload and stops
    when another push changed it, but a push landing in the seconds between that read and the upload is not seen, and
    its keys would be removed with their translations (ADR-0078). A push that stopped saying an upload *may or may
-   not have reached the service*, or that ended without `RESULT: DONE` or an `error:` line (killed, crashed, its
-   terminal or machine stopped), extends this hold to every change of the service's English source: until the service
+   not have reached the service*, or that ended any other way than with `RESULT: DONE` or an `error:` line that says
+   what reached the service (`nothing was sent`, `nothing changed`, `reached the service: …` without *may or may not*),
+   such as another `error:` line or no line at all (killed, crashed, its terminal or machine stopped), extends this hold to every change of the service's English source: until the service
    confirms that upload settled, nobody pushes, from that commit or another, restores the backup or edits the source in
    the service's editor (§5, "After an upload that may or may not have reached the service").
    **Before the first push**, look in the service's documentation and editor at how it treats a changed `.strings` comment:
@@ -167,7 +168,7 @@ The commands take no flag but `-h` / `--help`; anything else is a usage error (e
 | Code | Meaning |
 |---|---|
 | `0` | Done. A pull published those of the Catalog, the pull record and the plural fixture whose bytes changed (§6.1 step 6), or found nothing new and left all three byte-identical. Refused translations are listed in the record, not failures. A push brought the service to the upload set. |
-| `2` | Cannot run, or stopped. The reason is one line on stderr (§5) and no report is printed. A pull that exits 2 leaves the Catalog, the pull record and the plural fixture unchanged, except a file the stderr line names as not as it was before the pull, with the copy of its old bytes (§5), or as missing or to be checked. A push that exits 2 before its upload changed nothing on the service; one that exits 2 after it names what reached the service, and what may or may not have when an upload failed without a refusal, timed out or was interrupted; then, until the service confirms that upload settled, nothing changes the service's English source, `push` from the same commit included (§5). |
+| `2` | Cannot run, or stopped. The reason is one line on stderr (§5) and no report is printed. A pull that exits 2 leaves the Catalog, the pull record and the plural fixture unchanged, except a file the stderr line names as not as it was before the pull, with the copy of its old bytes (§5), or as missing or to be checked. A push that exits 2 before its upload changed nothing on the service; one that exits 2 after it names what reached the service, and what may or may not have when an upload failed without a refusal, timed out, was interrupted or stopped on another error; then, until the service confirms that upload settled, nothing changes the service's English source, `push` from the same commit included (§5). |
 
 There is no exit 1 (a Ctrl-C while nothing is being uploaded or published ends the run with Python's own traceback). A report or message that its stream cannot take (closed, a pipe nobody reads) is lost and changes no exit code; a character it cannot encode is written escaped. A key or text in a message, the report or the record shows a direction control (U+202A to U+202E, U+2066 to U+2069) as its `\u` escape, so the line keeps its order.
 
@@ -202,7 +203,7 @@ content or the service's own error text.
 | `push` | the upload set's entry for a key lacks a plural variable the service holds for it (a renamed substitution, or a shape change): the service keys a plural's translations by its key and variable, so they would detach | `key "<key>": the upload drops the plural variable <name>[, <name>] the service holds for it, and the service keys a plural's translations by its key and variable: keep the name in the Catalog, or remove the key in the service's editor first (TRANSLATION_SYNC.md §7.3); nothing was sent` |
 | `push` | the English source read again right before the upload differs from the read the upload set was built from: another push landed meanwhile, and the whole-resource upload would remove the keys it added | `the service's English source changed while this push prepared its upload (another push?); nothing was sent; run push again` |
 | `push` | the service did not take the file of the first resource: it refused the submission (a client error other than access, or busy on every attempt), or its check of the file failed; nothing of it applies | `the service did not take the file of <resource>; nothing changed` |
-| `push` | an upload that may have reached the service did not end as applied: its submission failed (a broken connection, a server error, unavailable on every attempt), it took longer than 15 minutes, its status could not be read once the service had accepted it (a refusal of access then included), or Ctrl-C stopped it | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again; until the service confirms every job of that upload finished, change the service's English source in no way: no push, from this commit or another, no restore and no edit in its editor (TRANSLATION_SYNC.md §5)`, where `<cause>` is `the upload failed`, `the upload timed out`, `the upload's status could not be read`, `an earlier attempt of the upload may have reached the service` (an attempt answered 502, 503 or 504 and a later one was refused, its file failed or it was applied: the earlier one may have queued a job that still applies) or `interrupted`, and `did not reach it` names a resource not yet submitted |
+| `push` | an upload that may have reached the service did not end as applied: its submission failed (a broken connection, a server error, unavailable on every attempt), it took longer than 15 minutes, its status could not be read once the service had accepted it (a refusal of access then included), or Ctrl-C or another error stopped it | `<cause>, so <resource> may or may not have reached the service; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again; until the service confirms every job of that upload finished, change the service's English source in no way: no push, from this commit or another, no restore and no edit in its editor (TRANSLATION_SYNC.md §5)`, where `<cause>` is `the upload failed`, `the upload timed out`, `the upload's status could not be read`, `the upload stopped on an unexpected error (<error type>)` (any other error once its submission began), `an earlier attempt of the upload may have reached the service` (an attempt answered 502, 503 or 504 and a later one was refused, its file failed or it was applied: the earlier one may have queued a job that still applies) or `interrupted`, and `did not reach it` names a resource not yet submitted |
 | `push` | one resource's upload was applied and the service refused access to the other's submission, or did not take its file | `the service refused access to <resource>` or `the service did not take the file of <resource>`, then `; reached the service: <resource>; did not reach it: <resource>; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | the upload went through, but the English source cannot be downloaded again or read (a failed call, a list that cannot be read, a disk error) | `the upload reached the service, but its English source could not be read back; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
 | `push` | Ctrl-C stopped the run between two resources' uploads, or right after the last one, while no upload was under way | `interrupted; reached the service: <resource or none>[; did not reach it: <resource>]; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again` |
@@ -212,8 +213,10 @@ content or the service's own error text.
 | `push` | after the upload, the service's English source differs from the upload set | `the upload reached the service, but the service differs from the upload set in <n> keys; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |
 | `push` | a commit at `HEAD` holds the pull record but a shallow clone cut that commit off | `shallow clone, the last translation pull's commit cannot be found; fetch the full history` |
 
-**After an upload that may or may not have reached the service**, and after a push that ended without
-`RESULT: DONE` or an `error:` line (killed, crashed, its terminal or machine stopped). The service may still hold a job
+**After an upload that may or may not have reached the service**, and after a push that ended any other way than
+with `RESULT: DONE` or an `error:` line that says what reached the service (`nothing was sent`, `nothing changed`,
+`reached the service: …` without *may or may not*): another `error:` line, or none at all (killed, crashed, its
+terminal or machine stopped). The service may still hold a job
 of that upload that has not applied yet; it replaces the resource whole when it does, and the push cannot see it (the
 service names no job of a submission whose answer was lost). Until the service's support confirms that every job of
 that upload has finished, nobody in the team changes the service's English source: no push, **from the same commit
