@@ -15,12 +15,14 @@ final class BIP70PaymentOutputFactory: NSObject {
 
     @objc(paymentOutputFromBox:)
     static func paymentOutput(from box: BIP70ConfirmationBox) -> DWPaymentOutput {
-        DWPaymentOutput(merchantName: box.merchantName,
+        // A repriced confirmation says first that nothing was sent.
+        let lines = [box.notice, box.memo].compactMap { $0 }
+        return DWPaymentOutput(merchantName: box.merchantName,
                         isSecure: box.isSecure,
                         amount: box.amount,
                         fee: box.estimatedFee,
                         address: box.primaryAddress ?? "",
-                        memo: box.memo,
+                        memo: lines.isEmpty ? nil : lines.joined(separator: "\n"),
                         bip70Confirmation: box)
     }
 }

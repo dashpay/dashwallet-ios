@@ -16,7 +16,12 @@ import Foundation
 @objc(DWBIP70ConfirmationBox)
 final class BIP70ConfirmationBox: NSObject {
     let confirmation: Confirmation
-    init(_ confirmation: Confirmation) { self.confirmation = confirmation }
+    /// Why the confirm screen is shown again, for a confirmation repriced after a refused send.
+    let notice: String?
+    init(_ confirmation: Confirmation, notice: String? = nil) {
+        self.confirmation = confirmation
+        self.notice = notice
+    }
 
     @objc var merchantName: String? { confirmation.merchantName }
     @objc var isSecure: Bool { confirmation.isSecure }
@@ -185,10 +190,32 @@ final class BIP70InteractiveCoordinator: NSObject {
                     amount: result.amount,
                     fee: result.fee)
                 await MainActor.run { completion(BIP70SendResultBox(result), nil) }
+            } catch BIP70Error.feeAboveConfirmed(let builtFee) {
+                // Nothing was sent. The confirm screen is shown again with the built fee.
+                do {
+                    let repriced = BIP70ConfirmationBox(
+                        try box.confirmation.confirmingFee(builtFee),
+                        notice: BIP70Error.feeAboveConfirmed(builtFee: builtFee).errorDescription)
+                    await MainActor.run { completion(nil, Self.feeChangedError(repriced)) }
+                } catch {
+                    await MainActor.run { completion(nil, Self.nsError(error)) }
+                }
             } catch {
                 await MainActor.run { completion(nil, Self.nsError(error)) }
             }
         }
+    }
+
+    /// The error code of a send refused because the built fee is above the confirmed one. Its
+    /// `repricedConfirmationKey` carries the confirmation to show again.
+    @objc static let feeChangedErrorCode = 4
+    @objc static let repricedConfirmationKey = "DWBIP70RepricedConfirmation"
+
+    static func feeChangedError(_ repriced: BIP70ConfirmationBox) -> NSError {
+        NSError(domain: errorDomain, code: feeChangedErrorCode, userInfo: [
+            NSLocalizedDescriptionKey: BIP70Error.feeAboveConfirmed(builtFee: repriced.estimatedFee).errorDescription ?? "",
+            repricedConfirmationKey: repriced,
+        ])
     }
 
     // MARK: - Helpers
