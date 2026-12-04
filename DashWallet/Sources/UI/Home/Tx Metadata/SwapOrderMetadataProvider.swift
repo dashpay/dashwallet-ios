@@ -250,12 +250,17 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
         }
     }
 
-    /// What VoiceOver reads for the error badge: a failed order has no text label, so the badge is
-    /// the only place that says so.
+    /// What VoiceOver reads for the error badge: the row has no text label in these states, so the
+    /// badge is the only place that names them. Worded as the swap-order row's status text, so an
+    /// expired order, whose outcome is unknown, does not read as failed.
     static func secondaryIconLabel(for status: SwapOrderStatus) -> String? {
         switch status {
-        case .refunded, .failed, .expired:
+        case .refunded:
+            return String(localized: "Refunded", comment: "Dash DEX")
+        case .failed:
             return String(localized: "Failed", comment: "Dash DEX / tx history row: the error badge of a failed swap")
+        case .expired:
+            return String(localized: "Not confirmed", comment: "Dash DEX")
         case .notStarted, .pending, .swapping, .unknown, .completed:
             return nil
         }
