@@ -987,7 +987,6 @@ struct HomeViewContent<Content: View>: View {
             ) {
                 self.selectedTxDataItem = txDataItem
             }
-            .secondaryIconAccessibilityLabel(item.errorBadgeLabel)
             .frame(minHeight: 66)
         }
     }

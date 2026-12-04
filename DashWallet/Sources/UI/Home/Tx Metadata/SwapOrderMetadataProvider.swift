@@ -334,12 +334,6 @@ struct BuySwapOrderItem: Identifiable {
         order.buyPhase == .stuck || SwapOrderMetadataProvider.secondaryIcon(for: order.status) != nil
     }
 
-    /// What VoiceOver reads for the error badge: "Failed" for a failed order, which has no other
-    /// text saying so; nil for a stuck one, whose status text already says it.
-    var errorBadgeLabel: String? {
-        SwapOrderMetadataProvider.secondaryIconLabel(for: order.status)
-    }
-
     /// "150 USDT" — what the user was asked to send.
     var sendAmountText: String? {
         guard let amount = order.fromAmount?.trimmingCharacters(in: .whitespacesAndNewlines), !amount.isEmpty else {

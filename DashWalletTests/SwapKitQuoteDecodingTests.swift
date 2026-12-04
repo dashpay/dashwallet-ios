@@ -1840,13 +1840,16 @@ final class BuySwapOrderTests: XCTestCase {
         XCTAssertEqual(BuySwapOrderItem(order: buyOrder()).pair, "USDT/DASH")
     }
 
-    /// The error badge is the only sign of a failed order, so VoiceOver names it; every other
-    /// state either has no badge or says it in the status text.
+    /// On the row of a swap whose Dash transaction exists, the error badge is the only sign of a
+    /// failed order, so VoiceOver names it; every other state has no badge. The swap-order row
+    /// says the failure in its status text instead, so its badge stays unnamed.
     func testOnlyAFailedOrderNamesItsErrorBadge() {
-        for status in [SwapOrderStatus.refunded, .failed, .expired] {
+        let statusTexts: [SwapOrderStatus: String] = [.refunded: "Refunded", .failed: "Failed", .expired: "Not confirmed"]
+        for (status, statusText) in statusTexts {
             XCTAssertNotNil(SwapOrderMetadataProvider.secondaryIcon(for: status))
+            XCTAssertNil(SwapOrderMetadataProvider.statusLabel(for: status))
             XCTAssertEqual(SwapOrderMetadataProvider.secondaryIconLabel(for: status), "Failed")
-            XCTAssertEqual(BuySwapOrderItem(order: buyOrder(status: status)).errorBadgeLabel, "Failed")
+            XCTAssertEqual(BuySwapOrderItem(order: buyOrder(status: status)).statusText, statusText)
         }
         for status in [SwapOrderStatus.notStarted, .pending, .swapping, .unknown, .completed] {
             XCTAssertNil(SwapOrderMetadataProvider.secondaryIconLabel(for: status))
