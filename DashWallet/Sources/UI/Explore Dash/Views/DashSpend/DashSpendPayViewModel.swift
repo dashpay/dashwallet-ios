@@ -490,7 +490,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     func beginPurchase(price: Decimal, quantities: [Decimal: Int] = [:]) throws {
         // A wallet still restoring cannot be judged for funds; its notice comes before any other.
         guard !Self.isResyncingWallet else {
-            DWLogger.log("Gift card purchase not opened: the wallet is syncing")
+            logger.error("Gift card purchase not opened: the wallet is syncing")
             error = SendAmountError.syncingChain
             throw SendAmountError.syncingChain
         }
@@ -512,7 +512,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
         // PiggyCards keeps its check on the card's face value.
         if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
-            DWLogger.log("Gift card purchase not opened: \(refusal)")
+            logger.error("Gift card purchase not opened: \(refusal)")
             error = refusal
             throw refusal
         }
