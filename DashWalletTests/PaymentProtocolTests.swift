@@ -1229,6 +1229,63 @@ final class BIP70PaymentServiceTests: XCTestCase {
             for: output, spendingConfirmationDisabled: true, sessionAuthenticated: false))
     }
 
+    /// Runs `body` with the session flag and the spending-confirmation setting as given, and
+    /// puts both back afterwards (the setting is stored in the keychain).
+    private func withAuthState(sessionAuthenticated: Bool, spendingConfirmationDisabled: Bool,
+                               _ body: () throws -> Void) rethrows {
+        let auth = AuthenticationService.shared
+        let options = DWGlobalOptions.sharedInstance()
+        let savedSession = auth.didAuthenticate
+        let savedSetting = options.spendingConfirmationDisabled()
+        auth.didAuthenticate = sessionAuthenticated
+        options.setSpendingConfirmationDisabled(spendingConfirmationDisabled)
+        defer {
+            auth.didAuthenticate = savedSession
+            options.setSpendingConfirmationDisabled(savedSetting)
+        }
+        try body()
+    }
+
+    func testProcessorSkipsThePromptOnlyWhileUnlocked() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        let processor = DWPaymentProcessor()
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: true) {
+            XCTAssertTrue(processor.skipsAuthentication(forBIP70Output: output))
+        }
+        withAuthState(sessionAuthenticated: false, spendingConfirmationDisabled: true) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: false) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+    }
+
+    func testProcessorAlwaysPromptsOnTheLockScreen() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        let processor = DWPaymentProcessor()
+        processor.onLockScreen = true
+        // A PIN given on the lock screen for another payment sets the session flag.
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: true) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+    }
+
+    func testLockScreenPaymentControllerMarksItsProcessor() {
+        let controller = PaymentController()
+        XCTAssertFalse(controller.paymentProcessor.onLockScreen)
+        controller.locksBalance = true
+        XCTAssertTrue(controller.paymentProcessor.onLockScreen)
+    }
+
+    func testLockScreenAmountScreenAsksBeforeShowingTheBalance() {
+        let screen = ProvideAmountViewController(address: "", amount: 0)
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: false) {
+            XCTAssertTrue(screen.sendAmountModel.isUnlocked)
+            screen.locksBalance = true
+            XCTAssertFalse(screen.sendAmountModel.isUnlocked)
+        }
+    }
+
     private var twoAddresses: [PaymentOutput] {
         [PaymentOutput(amount: 100_000, script: p2pkh), PaymentOutput(amount: 200_000, script: p2sh)]
     }

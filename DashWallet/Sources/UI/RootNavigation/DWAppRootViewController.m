@@ -120,10 +120,20 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     if (isLocked) {
         if (self.deferredURLToProcess == nil) {
             self.deferredURLToProcess = url;
+            DWLog(@"URL: deferred until unlock (scheme %@)", url.scheme);
+        }
+        else {
+            DWLog(@"URL: dropped, another one is already waiting for unlock (scheme %@)", url.scheme);
         }
         return;
     }
 
+    [self processURL:url];
+}
+
+/// Acts on `url` without the lock check: callers have checked the wallet is
+/// unlocked.
+- (void)processURL:(NSURL *)url {
     DWURLAction *action = [DWURLParser actionForURL:url];
     if (!action) {
         UIAlertController *alert = [UIAlertController
@@ -351,6 +361,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 - (void)didWipeWallet {
     // Nothing received before the wipe may be acted on after it.
     self.showsInvitationAfterUnlock = NO;
+    self.deferredURLToProcess = nil;
 #if DASHPAY
     [DWInvitationEntry discardHeldNotice];
 #endif
@@ -490,10 +501,13 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             // another invitation pending, could not be saved).
             [DWInvitationEntry presentHeldNoticeFrom:self];
 #endif
-            if (!showsInvitation && self.deferredURLToProcess) {
-                [self handleURL:self.deferredURLToProcess];
-            }
+            // The lock check is skipped on purpose: the lock controller may
+            // still be alive here, and the URL was already held for this unlock.
+            NSURL *deferredURL = self.deferredURLToProcess;
             self.deferredURLToProcess = nil;
+            if (!showsInvitation && deferredURL) {
+                [self processURL:deferredURL];
+            }
 
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];

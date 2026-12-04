@@ -198,6 +198,7 @@ NS_ASSUME_NONNULL_BEGIN
                                      // The Send screen shows every balance and the clipboard; while
                                      // the wallet is locked it stays closed.
                                      if (self.locksBalance) {
+                                         DWLog(@"Scan to Send: Platform/shielded address refused on the lock screen");
                                          [self showUnlockRequiredAlert];
                                      }
                                      else {

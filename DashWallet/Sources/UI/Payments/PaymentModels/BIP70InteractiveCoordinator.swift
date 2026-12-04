@@ -52,8 +52,9 @@ enum BIP70InteractivePolicy {
     }
 
     /// Whether sending must ask for the PIN / biometric first. A signed request follows the
-    /// "spending confirmation" setting only once the PIN or biometric has been given this
-    /// session; an unsigned one, or any request before that, always asks.
+    /// "spending confirmation" setting only while the wallet is unlocked (`sessionAuthenticated`:
+    /// the PIN or biometric was given this session and the payment is not made from the lock
+    /// screen); an unsigned one, or any request while locked, always asks.
     static func requiresAuthentication(isSecure: Bool,
                                        spendingConfirmationDisabled: Bool,
                                        sessionAuthenticated: Bool) -> Bool {
