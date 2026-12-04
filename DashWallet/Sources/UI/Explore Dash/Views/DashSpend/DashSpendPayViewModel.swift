@@ -512,7 +512,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
         // PiggyCards keeps its check on the card's face value.
         if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
-            logger.error("Gift card purchase not opened: \(refusal)")
+            logger.error("Gift card purchase not opened: \(refusal, privacy: .public)")
             error = refusal
             throw refusal
         }
