@@ -77,6 +77,14 @@ class ToolsMenuViewModel: ObservableObject {
         String(format: "%.6f DASH", Double(coinJoinLeftoverDuffs) / Double(kOneDash))
     }
 
+    /// The coins, fee and payout the move confirmation was opened with; its
+    /// move spends exactly these coins.
+    @Published private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    /// What the move confirmation says about `coinJoinMoveQuote`.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
+
     init() {
         setupMenuItems()
         setupCoinJoinObserver()
@@ -200,6 +208,7 @@ class ToolsMenuViewModel: ObservableObject {
         case .destinationChoice:
             showCoinJoinMoveFundsSheet = true
         case .transparentConfirmation:
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepConfirmation = true
         case nil:
             DWLogger.log("ToolsMenuViewModel: move-funds tap ignored — chain not synced")
@@ -214,8 +223,9 @@ class ToolsMenuViewModel: ObservableObject {
     /// threshold.
     func performCoinJoinSweep() async {
         DWLogger.log("ToolsMenuViewModel: sweep invoked from Tools menu")
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
         } catch {
             WalletSendService.logCoinJoinSweepFailure(error, at: "ToolsMenuViewModel: sweep", to: logger)
             // Auth-cancel is an expected no-op (nil message); a real failure

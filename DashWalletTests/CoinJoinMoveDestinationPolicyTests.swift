@@ -103,6 +103,48 @@ final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
         XCTAssertTrue(shieldedAvailable(poolFeeCredits: 1_000_000, balanceDuffs: floor))
     }
 
+    // MARK: - Transparent move
+
+    /// One output and one input per coin, at 100 duffs per byte: 3 coins are
+    /// 10 + 3 × 148 + 34 = 488 bytes, 48 800 duffs.
+    func testMoveSpendsEveryCoinThatPaysItsWay() {
+        let plan = SwiftDashSDKTransactionSender.planCoinJoinMove(values: [500_000, 300_000, 200_000])
+        XCTAssertEqual(plan.spent, [0, 1, 2])
+        XCTAssertEqual(plan.feeDuffs, 48_800)
+        XCTAssertEqual(plan.receivedDuffs, 951_200)
+    }
+
+    /// Coins whose transaction cannot pay its fee and a dust-free output are not
+    /// moved at all, so no fee is shown that nobody pays.
+    func testMoveOfCoinsWorthLessThanTheirFeeSpendsNothing() {
+        let plan = SwiftDashSDKTransactionSender.planCoinJoinMove(values: Array(repeating: 10_000, count: 10))
+        XCTAssertEqual(plan.spent, [])
+        XCTAssertEqual(plan.feeDuffs, 0)
+        XCTAssertEqual(plan.receivedDuffs, 0)
+    }
+
+    /// Each sweep chunk pays its own fee: a chunk that cannot is left out, and
+    /// the rest is chunked again as the sweep will chunk it.
+    func testMoveLeavesOutAChunkThatCannotPayItsFee() {
+        let values = Array(repeating: UInt64(1_000_000), count: 251) + Array(repeating: UInt64(100), count: 250)
+        let plan = SwiftDashSDKTransactionSender.planCoinJoinMove(values: values)
+        XCTAssertEqual(plan.spent, Array(0..<251))
+        XCTAssertEqual(plan.feeDuffs, 3_719_200)
+        XCTAssertEqual(plan.receivedDuffs, 251_000_000 - 3_719_200)
+    }
+
+    /// A move that cannot be priced, or cannot move anything, says so instead of
+    /// showing figures.
+    func testUnpricedOrEmptyMoveExplainsItself() {
+        let unread = CoinJoinMoveDestinationPolicy.transparentMoveText(nil)
+        let empty = CoinJoinMoveDestinationPolicy.transparentMoveText(
+            .init(binding: .init(walletId: Data([1]), network: .testnet), outpoints: [],
+                  feeDuffs: 0, receivedDuffs: 0, leftBehindDuffs: 100_000))
+        XCTAssertNotEqual(unread, empty)
+        XCTAssertFalse(unread.contains("≈"))
+        XCTAssertFalse(empty.contains("≈"))
+    }
+
     // MARK: - Durable menu rows
 
     func testMenuRowNeedsBothALeftoverAndAFinishedSync() {
