@@ -227,12 +227,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             }
             
             // No more decimals than the card currency has; none at all for one like JPY.
-            if let decimalSeparatorCharacter = decimalSeparator.first,
-               let decimalSeparatorIndex = input.firstIndex(of: decimalSeparatorCharacter) {
-                let decimalPart = input[input.index(after: decimalSeparatorIndex)...]
-                if amountFractionDigits == 0 || decimalPart.count > amountFractionDigits {
-                    input = oldValue
-                }
+            if Self.exceedsFractionDigits(input, amountFractionDigits) {
+                input = oldValue
             }
             
             if input.isEmpty {
@@ -489,7 +485,15 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// for the card currency: the sheet could not show a Dash amount, and a provider's quote
     /// could not be compared. For CTX it also throws when the merchant's currency is not
     /// confirmed, and when the selection is not one card of an amount the currency can hold.
+    /// Throws the funds verdict, and shows it, when the wallet cannot send the Dash amount
+    /// the sheet would hold: the order is created on Confirm, so it is refused before that.
     func beginPurchase(price: Decimal, quantities: [Decimal: Int] = [:]) throws {
+        // A wallet still restoring cannot be judged for funds; its notice comes before any other.
+        guard !Self.isResyncingWallet else {
+            DWLogger.log("Gift card purchase not opened: the wallet is syncing")
+            error = SendAmountError.syncingChain
+            throw SendAmountError.syncingChain
+        }
         let discount = displaySavingsFraction
         let currency: String
         let approval: GiftCardPaymentGuard.Approval
@@ -505,6 +509,12 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         } catch {
             logger.error("Gift card purchase not opened: \(error)")
             throw error
+        }
+        // PiggyCards keeps its check on the card's face value.
+        if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
+            DWLogger.log("Gift card purchase not opened: \(refusal)")
+            error = refusal
+            throw refusal
         }
         // Pay was tapped on the screen, so the screen is there, whatever was last reported.
         isScreenGone = false
@@ -681,6 +691,14 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             DWLogger.log("Gift card purchase stopped: the card currency is no longer the one confirmed")
             purchaseSheet = nil
             throw Self.currencyUnconfirmedError
+        }
+
+        // The balance can have fallen while the sheet was open, and the order is created next.
+        if let refusal = fundsRefusal(requestedDuffs: provider == .ctx ? approval.amount : requestedDashDuffs) {
+            DWLogger.log("Gift card purchase stopped: \(refusal). Nothing was ordered")
+            purchaseSheet = nil
+            error = refusal
+            throw refusal
         }
 
         isProcessingPayment = true
@@ -1212,6 +1230,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         case .applied(let clearsSelection):
             let wasFixed = isFixedDenomination
             let offeredBefore = denominations
+            let savingsBefore = savingsFraction
             ctxTerms = answer?.terms
             if let (terms, savings) = answer {
                 savingsFraction = savings
@@ -1221,9 +1240,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 denominations = terms.denominations
                 basketSavingsFraction = nil
 
-                if !terms.isFixed {
-                    selectedDenomination = nil
-                } else if let selected = selectedDenomination, !terms.denominations.contains(Decimal(selected)) {
+                // assigning nil again would reset the amount entered and close its confirmation
+                if let selected = selectedDenomination,
+                   !terms.isFixed || !terms.denominations.contains(Decimal(selected)) {
                     selectedDenomination = nil
                 }
             } else {
@@ -1234,14 +1253,25 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             }
 
             // The cards chosen on screen were offered by the list they were chosen from.
+            // An amount the keypad can no longer type (25.50 once only whole units are sold) is
+            // cleared too, and a confirmation priced at another discount is closed.
+            let amountUntypable = !isFixedDenomination && Self.exceedsFractionDigits(input, amountFractionDigits)
             if clearsSelection || isFixedDenomination != wasFixed
-                || (isFixedDenomination && denominations != offeredBefore) {
+                || (isFixedDenomination && denominations != offeredBefore) || amountUntypable {
                 clearSelection()
-            } else if case .confirm(let shown) = purchaseSheet, ctxTerms?.allows(shown.price) != true {
+            } else if case .confirm(let shown) = purchaseSheet,
+                      ctxTerms?.allows(shown.price) != true || savingsFraction != savingsBefore {
                 purchaseSheet = nil
             }
         }
         return true
+    }
+
+    /// Whether the keypad could not have typed [text]: "25.00" and "25." once only whole units are sold.
+    private static func exceedsFractionDigits(_ text: String, _ fractionDigits: Int) -> Bool {
+        let separator = Locale.current.decimalSeparator ?? "."
+        guard let range = text.range(of: separator) else { return false }
+        return fractionDigits == 0 || text[range.upperBound...].count > fractionDigits
     }
 
     /// Drops the amount and the cards chosen on screen, and a confirmation that showed them:

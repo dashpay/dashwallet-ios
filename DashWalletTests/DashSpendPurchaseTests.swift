@@ -157,8 +157,9 @@ private final class StubPurchaseRecorder: GiftCardPurchaseRecording {
 /// depend on the reachability of the machine the tests run on.
 @MainActor
 private final class OnlineDashSpendPayViewModel: DashSpendPayViewModel {
-    /// The most the wallet can send; `nil` to ask the wallet.
-    var sendableDuffs: UInt64?
+    /// The most the wallet can send; `nil` to ask the wallet. Any amount unless a test sets it:
+    /// the wallet of a test run is empty.
+    var sendableDuffs: UInt64? = .max
 
     override var isNetworkAvailable: Bool { true }
 
@@ -269,7 +270,7 @@ final class DashSpendPurchaseTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
-        let viewModel = DashSpendPayViewModel(
+        let viewModel = OnlineDashSpendPayViewModel(
             merchant: merchant, provider: provider,
             confirmedTerms: CTXMerchantTerms(currency: "USD", denominationsType: "min-max", denominations: ["1", "1000"]),
             exchangeRate: { _ in rate },
@@ -538,11 +539,16 @@ final class DashSpendPurchaseTests: XCTestCase {
             ctx.answeredCurrencies = answered
             payments.requestedByURL = snapshot.approval.amount
 
+            let ordersBefore = ctx.orders.count
             do {
                 _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
                 XCTFail("the order was paid: \(answered)")
-            } catch {}
+            } catch {
+                XCTAssertEqual(error.localizedDescription,
+                               DashSpendPayViewModel.currencyMismatchError.localizedDescription, "\(answered)")
+            }
 
+            XCTAssertEqual(ctx.orders.dropFirst(ordersBefore).map(\.fiatCurrency), ["GBP"], "\(answered)")
             XCTAssertTrue(payments.isEmpty, "\(answered)")
             XCTAssertTrue(recorder.records.isEmpty, "\(answered)")
             XCTAssertNil(viewModel.purchaseSheet, "\(answered)")
@@ -569,10 +575,16 @@ final class DashSpendPurchaseTests: XCTestCase {
             payments.requestedByURL = snapshot.approval.amount
             ctx.answeredCardAmount = { _ in answered }
 
+            let ordersBefore = ctx.orders.count
             do {
                 _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
                 XCTFail("the order was paid: \(answered ?? "nil")")
-            } catch {}
+            } catch {
+                XCTAssertEqual(error.localizedDescription,
+                               DashSpendPayViewModel.cardValueMismatchError.localizedDescription, answered ?? "nil")
+            }
+
+            XCTAssertEqual(ctx.orders.count, ordersBefore + 1, answered ?? "nil")
 
             XCTAssertTrue(payments.isEmpty, answered ?? "nil")
             XCTAssertTrue(recorder.records.isEmpty, answered ?? "nil")
@@ -611,6 +623,64 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(viewModel.input, "5")
         viewModel.input = "5\(separator)5"
         XCTAssertEqual(viewModel.input, "5")
+    }
+
+    func testARefreshToWholeUnitsClearsAFractionalAmount() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        let separator = Locale.current.decimalSeparator ?? "."
+        viewModel.input = "25\(separator)50"
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", type: "min-max-major"))
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertEqual(viewModel.input, "0")
+    }
+
+    func testARefreshToWholeUnitsClearsTrailingZeros() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        let separator = Locale.current.decimalSeparator ?? "."
+        viewModel.input = "25\(separator)00"
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", type: "min-max-major"))
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertEqual(viewModel.input, "0")
+    }
+
+    func testARefreshToWholeUnitsClearsATrailingSeparator() async {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        let separator = Locale.current.decimalSeparator ?? "."
+        viewModel.input = "25\(separator)"
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", type: "min-max-major"))
+        await viewModel.updateMerchantInfo()
+        viewModel.input += "3"
+
+        XCTAssertEqual(viewModel.input, "3", "the next digit is typed, not refused behind the separator")
+    }
+
+    func testARefreshThatChangesTheDiscountClosesTheConfirmation() async throws {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        viewModel.input = "25"
+        _ = try confirmation(of: 25, on: viewModel)
+
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP", savings: 500))
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertNil(viewModel.purchaseSheet)
+    }
+
+    func testARefreshThatStillAllowsTheAmountKeepsItsConfirmation() async throws {
+        let viewModel = await ctxViewModel(loading: StubCTXRepository.merchantJSON(currency: "GBP"))
+        viewModel.input = "25"
+        _ = try confirmation(of: 25, on: viewModel)
+
+        await viewModel.updateMerchantInfo()
+
+        XCTAssertEqual(viewModel.input, "25")
+        guard case .confirm = viewModel.purchaseSheet else {
+            return XCTFail("the confirmation was closed")
+        }
     }
 
     /// The first load shows the explore database's dollars. A retry after a failed load
@@ -931,6 +1001,58 @@ final class DashSpendPurchaseTests: XCTestCase {
     }
 
     // MARK: CTX, a change of the rate
+
+    func testConfirmIsRefusedWhenTheBalanceFellWhileTheSheetWasOpen() async throws {
+        let rates = Rates(Self.rates)
+        let viewModel = ctxViewModel(live: rates)
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP"))
+        await viewModel.updateMerchantInfo()
+        rates.prices["GBP"] = 100
+        viewModel.sendableDuffs = 150_000_000
+        viewModel.input = "100"
+        try viewModel.beginPurchase(price: 100)
+        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else { return XCTFail("the Confirm sheet did not open") }
+
+        viewModel.sendableDuffs = 1
+        do {
+            _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
+            XCTFail("the purchase went on")
+        } catch {
+            XCTAssertEqual(error as? SendAmountError, .insufficientFunds)
+        }
+
+        XCTAssertTrue(ctx.orders.isEmpty)
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+    }
+
+    /// Invariant: no order is created for a Dash amount the wallet cannot send. The rate can
+    /// fall while the screen shows no error, and nothing judges the funds again until Pay.
+    func testPayIsRefusedWhenTheRateFellBelowWhatTheWalletCanSend() async throws {
+        let rates = Rates(Self.rates)
+        let viewModel = ctxViewModel(live: rates)
+        ctx.merchantAnswer = .success(StubCTXRepository.merchantJSON(currency: "GBP"))
+        await viewModel.updateMerchantInfo()
+        rates.prices["GBP"] = 100
+        viewModel.sendableDuffs = 150_000_000
+        viewModel.input = "100"
+        XCTAssertNil(viewModel.error)
+
+        rates.prices["GBP"] = 50
+        viewModel.exchangeRatesDidChange()
+        XCTAssertNil(viewModel.error)
+
+        XCTAssertThrowsError(try viewModel.beginPurchase(price: 100)) { thrown in
+            XCTAssertEqual(thrown as? SendAmountError, .insufficientFunds)
+        }
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds)
+        XCTAssertTrue(ctx.orders.isEmpty)
+
+        viewModel.sendableDuffs = 200_000_000
+        try viewModel.beginPurchase(price: 100)
+        guard case .confirm? = viewModel.purchaseSheet else { return XCTFail("the Confirm sheet did not open") }
+    }
 
     func testAFundsVerdictIsJudgedAgainWhenTheRateChanges() async {
         let rates = Rates(Self.rates)
