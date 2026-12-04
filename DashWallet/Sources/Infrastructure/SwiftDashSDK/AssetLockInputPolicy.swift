@@ -105,6 +105,22 @@ enum AssetLockInputPolicy {
         return .insufficientFunds
     }
 
+    /// The Core miner fee of an asset lock of `amountDuffs` funded from coins
+    /// worth `utxoValues`: the fewest of the largest coins that cover it, with
+    /// a change output (`estimatedFeeDuffs`). Nil when they cannot cover it.
+    static func lockFeeDuffs(utxoValues: [UInt64], amountDuffs: UInt64) -> UInt64? {
+        var total: UInt64 = 0
+        for (index, value) in utxoValues.sorted(by: >).enumerated() {
+            let (sum, overflow) = total.addingReportingOverflow(value)
+            total = overflow ? .max : sum
+            let fee = estimatedFeeDuffs(inputCount: index + 1)
+            let (needed, neededOverflow) = amountDuffs.addingReportingOverflow(fee)
+            guard !neededOverflow else { return nil }
+            if total >= needed { return fee }
+        }
+        return nil
+    }
+
     /// The verdict for a whole-balance drain, which spends every final coin.
     static func drainVerdict(finalCount: Int, inputBudget: Int) -> Verdict {
         guard finalCount > 0 else { return .insufficientFunds }

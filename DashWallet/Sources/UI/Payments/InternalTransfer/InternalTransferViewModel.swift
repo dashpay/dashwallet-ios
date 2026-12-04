@@ -2056,8 +2056,13 @@ final class InternalTransferViewModel: ObservableObject {
         switch route {
         case .coreToShielded:
             // The lock charges the fee rounded UP to a whole duff — display
-            // that, so Amount + Network fee equals Total exactly.
-            return CoreToShieldedAmountPolicy.currentPoolFeeDuffs.map { $0 * 1000 }
+            // that, so Amount + Network fee equals Total exactly. The Core
+            // miner fee of the lock is paid on top of it.
+            guard let poolFeeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let minerFeeDuffs = coreAssetLockFeeDuffs else { return nil }
+            let feeDuffs = poolFeeDuffs.addingReportingOverflow(minerFeeDuffs)
+            let feeCredits = feeDuffs.partialValue.multipliedReportingOverflow(by: 1000)
+            return feeDuffs.overflow || feeCredits.overflow ? nil : feeCredits.partialValue
         case .platformToShielded:
             // Shield (Type 15): base shielded fee. Real metered storage is
             // extra and only knowable on-chain, so this is a lower bound.
@@ -2070,11 +2075,13 @@ final class InternalTransferViewModel: ObservableObject {
             // Display the whole static reserve the lock carries. The actual
             // Platform fee is deducted from the sender-owned remainder output;
             // any unused reserve stays in Platform balance.
-            guard let reserveDuffs = CoreToPlatformAmountPolicy.currentReserveDuffs else {
+            guard let reserveDuffs = CoreToPlatformAmountPolicy.currentReserveDuffs,
+                  let minerFeeDuffs = coreAssetLockFeeDuffs else {
                 return nil
             }
-            let feeCredits = reserveDuffs.multipliedReportingOverflow(by: 1000)
-            return feeCredits.overflow ? nil : feeCredits.partialValue
+            let feeDuffs = reserveDuffs.addingReportingOverflow(minerFeeDuffs)
+            let feeCredits = feeDuffs.partialValue.multipliedReportingOverflow(by: 1000)
+            return feeDuffs.overflow || feeCredits.overflow ? nil : feeCredits.partialValue
         case .platformToCore:
             // The transition fee the SDK reported for this amount; it is
             // paid on top, from what stays on the paying address.
@@ -2096,6 +2103,29 @@ final class InternalTransferViewModel: ObservableObject {
             reserveCredits: reserveCredits)
     }
 
+    /// The asset-lock value a Core-funded route builds for the typed amount.
+    private var coreRouteLockDuffs: UInt64? {
+        switch route {
+        case .coreToShielded:
+            guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits else { return nil }
+            return CoreToShieldedAmountPolicy.lockValueDuffs(forAmountDuffs: dashDuffsUnsigned, poolFeeCredits: poolFeeCredits)
+        case .coreToPlatform:
+            return coreToPlatformLockValueDuffs
+        case .platformToShielded, .shieldedToCore, .shieldedToPlatform, .platformToCore:
+            return nil
+        }
+    }
+
+    /// The Core miner fee of that lock, priced from the final pooled coins
+    /// (`AssetLockInputPolicy.lockFeeDuffs`). An estimate: the build may pick
+    /// other coins. Nil when the coins cannot be read or cannot cover the lock.
+    private var coreAssetLockFeeDuffs: UInt64? {
+        guard let lockDuffs = coreRouteLockDuffs,
+              let utxos = SwiftDashSDKTransactionSender.pooledSpendableUtxos() else { return nil }
+        return AssetLockInputPolicy.lockFeeDuffs(
+            utxoValues: utxos.filter(\.isFinal).map(\.valueDuffs), amountDuffs: lockDuffs)
+    }
+
     /// Resolved "Total" row (duffs) for the confirm sheet — what actually
     /// leaves the source balance. Both Core-funded asset-lock routes charge
     /// their fee/headroom on top of the amount (the executed lock value), and
@@ -2107,16 +2137,11 @@ final class InternalTransferViewModel: ObservableObject {
     var confirmTotalDuffs: Int64? {
         if isCoreShieldedDrain { return coreShieldedDrainConfirmation.flatMap { Int64(exactly: $0.candidateBalanceDuffs) } }
         switch route {
-        case .coreToShielded:
-            guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
-                  let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
-                      forAmountDuffs: dashDuffsUnsigned,
-                      poolFeeCredits: poolFeeCredits)
-            else { return nil }
-            return Int64(exactly: lockDuffs)
-        case .coreToPlatform:
-            guard let lockDuffs = coreToPlatformLockValueDuffs else { return nil }
-            return Int64(exactly: lockDuffs)
+        case .coreToShielded, .coreToPlatform:
+            // The lock value plus the Core miner fee its inputs pay.
+            guard let lockDuffs = coreRouteLockDuffs, let minerFeeDuffs = coreAssetLockFeeDuffs else { return nil }
+            let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
+            return total.overflow ? nil : Int64(exactly: total.partialValue)
         case .platformToCore:
             guard let feeCredits = platformWithdrawalFeeCredits,
                   let total = PlatformWithdrawalAmountPolicy.totalDuffs(

@@ -293,4 +293,14 @@ final class AssetLockInputPolicyTests: XCTestCase {
             XCTAssertFalse(error is Limit.TooManyInputsError)
         }
     }
+
+    /// The miner fee shown with a Core-funded lock is priced for the fewest of
+    /// the largest coins that cover the lock plus that fee.
+    func testLockFeeCountsTheInputsTheLockNeeds() {
+        let one = AssetLockInputPolicy.estimatedFeeDuffs(inputCount: 1)
+        let two = AssetLockInputPolicy.estimatedFeeDuffs(inputCount: 2)
+        XCTAssertEqual(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [50_000_000, 10_000_000], amountDuffs: 30_000_000), one)
+        XCTAssertEqual(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [20_000_000, 20_000_000], amountDuffs: 30_000_000), two)
+        XCTAssertNil(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [10_000_000], amountDuffs: 30_000_000))
+    }
 }
