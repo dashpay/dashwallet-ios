@@ -46679,6 +46679,9 @@
         }
       }
     },
+    "A voting key on this device couldn't be read." : {
+      "comment" : "Voting"
+    },
     "A zero testnet balance cannot prove this wallet is empty on mainnet. Enter the recovery phrase to continue." : {
       "localizations" : {
         "ar" : {
@@ -220583,6 +220586,7 @@
     },
     "Finish syncing." : {
       "comment" : "Voting",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -271338,6 +271342,9 @@
           }
         }
       }
+    },
+    "It has no masternode voting-key account." : {
+      "comment" : "Voting"
     },
     "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash." : {
       "comment" : "DashSpend",
@@ -490349,6 +490356,7 @@
     },
     "Some of your masternodes may be missing from this list — the wallet could not read your full voting-key pool. Finish syncing and reopen this screen." : {
       "comment" : "Voting",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -490609,6 +490617,9 @@
           }
         }
       }
+    },
+    "Some of your masternodes may be missing from this list: a voting key on this device couldn't be read. Pull down to try again." : {
+      "comment" : "Voting"
     },
     "Some of your masternodes may be missing from this list." : {
       "comment" : "Voting",
@@ -709482,6 +709493,9 @@
           }
         }
       }
+    },
+    "Your masternodes can't vote from this wallet." : {
+      "comment" : "Voting"
     },
     "Your mixed coins are being prepared for the Shielded balance. Please try again in a few minutes." : {
       "comment" : "CoinJoin",
