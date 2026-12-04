@@ -126,23 +126,30 @@ struct IgnoreCircleButton: View {
 
 /// Android `round_corners_white_bg` search field: white, 8pt radius,
 /// magnifier leading, 45pt tall (list variant).
+///
+/// UI tests find the text field by `accessibilityIdentifier`, the same in every language; a
+/// screen may pass its own. A tap anywhere on the field focuses it.
 struct ContactsSearchField: View {
     let placeholder: String
     @Binding var text: String
     var height: CGFloat = 45
     var focus: FocusState<Bool>.Binding? = nil
+    var accessibilityIdentifier = "contacts_search_field"
 
     @FocusState private var internalFocus: Bool
 
     var body: some View {
         HStack(spacing: 10) {
+            // Decorative: the placeholder says what the field is for.
             Image(systemName: "magnifyingglass")
                 .foregroundColor(.dash.tertiaryText)
+                .accessibilityHidden(true)
             TextField(placeholder, text: $text)
                 .font(.system(size: 15))
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .focused(focus ?? $internalFocus)
+                .accessibilityIdentifier(accessibilityIdentifier)
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -151,10 +158,15 @@ struct ContactsSearchField: View {
                         .foregroundColor(.dash.tertiaryText)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Clear", comment: "DashPay Contacts"))
             }
         }
         .padding(.horizontal, 14)
         .frame(height: height)
+        // The magnifier and the padding focus the field too, not only its text.
+        .contentShape(Rectangle())
+        // a11y-ignore: A11Y012 it only forwards focus to the text field, itself an element
+        .onTapGesture { (focus ?? $internalFocus).wrappedValue = true }
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.dash.secondaryBackground)
@@ -179,6 +191,16 @@ struct ContactsCard<Content: View>: View {
 // No `avatarURL` here — the placeholder path is the deterministic,
 // offline-renderable one; the letter and its HSV color both derive from
 // `title`, so each initial gets its own hue.
+#Preview("Search field, empty") {
+    ContactsSearchField(placeholder: "Search for a contact", text: .constant(""))
+        .padding()
+}
+
+#Preview("Search field, filled") {
+    ContactsSearchField(placeholder: "Search for a contact", text: .constant("alice"))
+        .padding()
+}
+
 #Preview("Placeholder initials") {
     HStack(spacing: 12) {
         ForEach(["Epsilon2", "Delta", "b-user", "Zoe", "7", "мій"], id: \.self) { title in
