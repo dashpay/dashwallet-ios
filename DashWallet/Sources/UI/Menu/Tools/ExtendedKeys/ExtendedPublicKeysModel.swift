@@ -28,16 +28,18 @@ final class ExtendedPublicKeysModel {
     /// "Not available".
     let bip44AccountXpub: String?
 
+    private static let logger = AppLogger(category: "extended-public-keys")
+
     init() {
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
-            DWLogger.log("Extended public keys: not available, the wallet runtime is not up")
+            Self.logger.info("Extended public keys: not available, the wallet runtime is not up")
             bip44AccountXpub = nil
             return
         }
         do {
             bip44AccountXpub = try wallet.bip44AccountXpub()
         } catch {
-            DWLogger.log("Extended public keys: not available, the BIP44 account 0 xpub read failed: \(type(of: error))")
+            Self.logger.error("Extended public keys: BIP44 account 0 xpub read failed: \(error)")
             bip44AccountXpub = nil
         }
     }
