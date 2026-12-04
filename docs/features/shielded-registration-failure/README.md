@@ -20,8 +20,9 @@ money came back or where, and a retry from Platform Payment failed because 0.029
   text is never trusted. [ADR-0086](../../adr/0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md).
 - **Only the call itself proves it.** The SDK reports a charged failure only from the create call.
   When it cannot read the outcome then (connection lost after the create was sent), the call
-  returns unconfirmed: the form shows the live confirmation warning, and after a relaunch the row
-  reads "Registration was interrupted", both with no amount. A later sync does not turn it into a
+  returns unconfirmed: the registration's row on Home and More shows the live confirmation
+  warning, and after a relaunch, while neither the name nor its vote is found, the same row reads
+  "Registration was interrupted". Neither states an amount. A later sync does not turn it into a
   charged failure.
 - **The registration's row explains it.** On Home and More the row says "The registration did not
   go through." and "Checking where the money went…" until Platform address sync sees the funds.
