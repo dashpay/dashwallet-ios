@@ -18,15 +18,11 @@
 import DashUIKit
 import SwiftUI
 
-/// SwiftUI port of `DWRequestAmountContentView`: the requested amount over the
-/// QR that encodes it, the address under that, and Share.
-///
-/// Same contents and same copy-on-tap behaviour as the original, dressed in the
-/// redesign: the amount is `SwapAmountView`, the same component the amount step
-/// enters it with, and the card below is `PaymentsReceiveContent`'s — same QR
-/// size, same address row, same pill actions — so the sheet reads as the
-/// Receive tab with an amount on it. The original is still in the tree; nothing
-/// routes here yet.
+/// The requested amount over the QR that encodes it, the address under that,
+/// and Share. The amount is `SwapAmountView`, the same component the amount
+/// step enters it with, and the card below is `PaymentsReceiveContent`'s —
+/// same QR size, same address row, same pill actions — so the sheet reads as
+/// the Receive tab with an amount on it.
 ///
 /// Values in, closures out: the model stays with the host, because
 /// `DWReceiveModelProtocol` is an ObjC protocol with a delegate that pushes
@@ -36,6 +32,9 @@ struct RequestAmountScreen: View {
     let fiatAmount: String
     let qrCodeImage: UIImage?
     let paymentAddress: String?
+    /// The caption over the address: Core's by default, the option's own
+    /// (the same as on its Receive card) for Shielded, Platform and Identity.
+    var addressCaption: String = RequestAmountScreen.coreAddressCaption
     /// DashPay only; `nil` everywhere else, and the row is dropped.
     var username: String? = nil
 
@@ -64,6 +63,10 @@ struct RequestAmountScreen: View {
 
     private var hasAddress: Bool { paymentAddress != nil }
 
+    static var coreAddressCaption: String {
+        String(localized: "Your DASH address", comment: "Receive screen")
+    }
+
     var body: some View {
         VStack(spacing: 20) {
             amount
@@ -85,8 +88,7 @@ struct RequestAmountScreen: View {
     /// The same component the amount step draws with, so the number keeps its
     /// size and weight as the user crosses from "Specify amount" into this
     /// sheet. It renders the Dash glyph itself, and scales the whole group down
-    /// to fit rather than truncating the digits — which the fixed-size
-    /// `DWAmountPreviewView` this replaces could not do.
+    /// to fit rather than truncating the digits.
     ///
     /// Interaction is all opt-in and stays off here: no paste, no currency
     /// chevron, no swap. This amount is a result, not an input.
@@ -110,7 +112,7 @@ struct RequestAmountScreen: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .center, spacing: 20) {
-                Text(NSLocalizedString("This QR contains the specified amount", comment: "Receive screen"))
+                Text(String(localized: "This QR contains the specified amount", comment: "Receive screen"))
                     .dashFont(.footnote)
                     .foregroundStyle(Color.dash.primaryText)
 
@@ -118,14 +120,14 @@ struct RequestAmountScreen: View {
 
                 if let paymentAddress {
                     addressRow(
-                        caption: NSLocalizedString("Your DASH address", comment: "Receive screen"),
+                        caption: addressCaption,
                         value: paymentAddress,
                         action: onCopyAddress)
                 }
 
                 if let username {
                     addressRow(
-                        caption: NSLocalizedString("Username", comment: "Receive screen"),
+                        caption: String(localized: "Username", comment: "Receive screen"),
                         value: username,
                         action: onCopyUsername)
                 }
@@ -134,7 +136,7 @@ struct RequestAmountScreen: View {
                 // control bound to it the requested payment could be copied
                 // but never sent to anyone.
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Share", comment: "Receive screen"),
+                    text: String(localized: "Share", comment: "Receive screen"),
                     isEnabled: hasAddress,
                     fillsWidth: true,
                     size: .medium,
@@ -172,8 +174,8 @@ struct RequestAmountScreen: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(NSLocalizedString(
-                "Copy QR code", comment: "Receive: the QR image doubles as a copy control")))
+            .accessibilityLabel(Text(String(
+                localized: "Copy QR code", comment: "Receive: the QR image doubles as a copy control")))
         } else {
             // The same 220pt square the QR occupies, so the rows below do not
             // jump once the address resolves.
@@ -250,6 +252,7 @@ private func requestAmountSheet(
     amountDuffs: UInt64 = 125_000_000,
     fiatAmount: String = "$32.75",
     address: String? = "XyZ8kFqW3nR5tHmB2vJcL7pQaS4dEuG9wN",
+    addressCaption: String = RequestAmountScreen.coreAddressCaption,
     username: String? = nil
 ) -> some View {
     DashUIKit.BottomSheet(
@@ -261,6 +264,7 @@ private func requestAmountSheet(
             fiatAmount: fiatAmount,
             qrCodeImage: address.flatMap { QRCodeGenerator.image(for: $0) },
             paymentAddress: address,
+            addressCaption: addressCaption,
             username: username,
             onCopyAddress: {},
             onCopyQRCode: {},
@@ -303,6 +307,29 @@ private func requestAmountSheet(
 @available(iOS 17, *)
 #Preview("Fractional · no rate") {
     requestAmountSheet(amountDuffs: 12_345_678, fiatAmount: "")
+}
+
+/// Shielded: the bech32m address is twice a Core address's length and wraps
+/// under the card's caption. No username row: only Core's request names one.
+@available(iOS 17, *)
+#Preview("Shielded") {
+    requestAmountSheet(
+        address: "dash1zqqgqrsn5x0cdlh6pxwswpk4uqrhx5jmq7v0nd2a8mrtq9fucyw6a2t7j4zvsq2xknhul8g0xe5e3mjl")
+}
+
+@available(iOS 17, *)
+#Preview("Platform") {
+    requestAmountSheet(address: "dash1krma5z3ttj75la4m93xcndna9ullamq9y5e9n5rs")
+}
+
+/// Identity: the Base58 Identity ID under its own caption, the smallest amount.
+@available(iOS 17, *)
+#Preview("Identity") {
+    requestAmountSheet(
+        amountDuffs: 1,
+        fiatAmount: "$0.00",
+        address: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
+        addressCaption: String(localized: "Identity ID", comment: ""))
 }
 
 #endif

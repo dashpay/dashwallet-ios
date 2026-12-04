@@ -315,8 +315,8 @@ final class CoinJoinShieldPlannerTests: XCTestCase {
     /// Shielded retry and never offers the wallet destination again.
     func testCancelledPromptKeepsTheShieldedRetryWhileALockIsCommitted() {
         // Looked up the way the app does, so it holds in any locale.
-        let message = NSLocalizedString(
-            "Your mixed coins are locked for the Shielded balance. Please try again to finish moving them.",
+        let message = String(
+            localized: "Your mixed coins are locked for the Shielded balance. Please try again to finish moving them.",
             comment: "CoinJoin")
         XCTAssertEqual(
             CoinJoinMoveFundsViewModel.stageAfterAuthCancel(committedLock: true),
@@ -372,6 +372,17 @@ final class CoinJoinSweepFailureTests: XCTestCase {
         XCTAssertTrue(diagnostic.contains("unknown: no peer echo"))
         XCTAssertFalse(diagnostic.contains(txid))
         XCTAssertFalse(error.localizedDescription.contains("no peer echo"))
+    }
+
+    /// The service's own error without a diagnostic is written as its code,
+    /// not its localized description.
+    func testSweepLogLineOmitsTheServiceDescription() {
+        let error = NSError(
+            domain: "org.dashfoundation.dash.wallet-send-service", code: 4,
+            userInfo: [NSLocalizedDescriptionKey: "No CoinJoin balance to move"])
+        let line = WalletSendService.coinJoinSweepLogLine(for: error)
+        XCTAssertEqual(line, AppLogMessage.errorSummary(error))
+        XCTAssertFalse(line.contains("No CoinJoin balance"))
     }
 
     /// Nothing left the wallet: the chunk's own error is reported.

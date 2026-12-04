@@ -18,6 +18,8 @@
 import Combine
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "create-username-view-model")
+
 struct CreateUsernameUIState {
     var lengthRule: UsernameValidationRuleResult
     var allowedCharactersRule: UsernameValidationRuleResult
@@ -161,13 +163,16 @@ class CreateUsernameViewModel: ObservableObject {
     /// owner, fiat price) is visible before committing that much.
     static let directPurchaseMaxDuffs: UInt64 = 10 * 100_000_000
 
+    /// Prevent another purchase on this form while its result is unknown.
+    @Published private(set) var purchaseSubmissionUnconfirmed = false
+
     /// The typed name's listing can be bought right here: priced under
     /// the direct-purchase ceiling, with a wallet balance that covers
     /// the price plus the identity fee headroom. Not offered in
     /// invitation mode (the voucher funds a registration, not a trade)
     /// or while a registration recovery is pending.
     var canPurchaseListedNameDirectly: Bool {
-        guard let credits = takenNameSalePriceCredits,
+        guard !purchaseSubmissionUnconfirmed, let credits = takenNameSalePriceCredits,
               !isInvitationMode,
               !hasPendingRegistrationRecovery else { return false }
         let priceDuffs = credits / 1_000
@@ -370,7 +375,7 @@ class CreateUsernameViewModel: ObservableObject {
     }
 
     /// Shielded-funding readiness for the CURRENT typed name (contested
-    /// names need the 0.25 DASH exit denomination instead of 0.1).
+    /// names need the 0.25 DASH exit denomination instead of 0.03).
     /// Recomputed by `validateUsername` and on every readiness publish.
     /// nil while the SDK host has no hydrated wallet.
     @Published private(set) var shieldedReadiness: ShieldedIdentityFundingReadiness.Snapshot? = nil
@@ -410,8 +415,165 @@ class CreateUsernameViewModel: ObservableObject {
     /// has no shielded top-up route: Shielded can pay only when the identity
     /// needs nothing.
     var hasReadyShieldedFunding: Bool {
-        if let identityTopUpDuffs, identityTopUpDuffs > 0 { return false }
+        if Self.shieldedUnpayableTopUp(identityTopUpDuffs: identityTopUpDuffsOrStandard) != nil { return false }
         return shieldedReadiness?.state == .ready
+    }
+
+    /// `identityTopUpDuffs` for the judged name; before a name is judged
+    /// (the Join DashPay sheet and the privacy page it opens), the top-up a
+    /// standard name needs. nil when there is no existing identity.
+    var identityTopUpDuffsOrStandard: UInt64? {
+        identityTopUpDuffs ?? existingIdentityTopUpDuffs(isContested: false, nameCount: 1)
+    }
+
+    /// Whether Shielded, the chosen source, settles the typed name. An
+    /// existing identity that needs nothing is paid by no source at all, and
+    /// one that falls short cannot be topped up from Shielded.
+    nonisolated static func shieldedPays(identityTopUpDuffs: UInt64?, shieldedReady: Bool) -> Bool {
+        if shieldedUnpayableTopUp(identityTopUpDuffs: identityTopUpDuffs) != nil { return false }
+        return identityTopUpDuffs == 0 || shieldedReady
+    }
+
+    /// Why Shielded, the chosen source, cannot pay for the typed name yet,
+    /// when the reason is its readiness rather than the price itself.
+    enum ShieldedCostBlocker: Equatable {
+        /// Enough is shielded; the covering notes are still resting.
+        case resting(readyAt: Date)
+        /// Not enough is shielded.
+        case short(shortfallDuffs: UInt64)
+        /// The shared pool is below the consensus minimum.
+        case poolTooSmall(current: UInt64)
+        /// The registration reuses an existing identity that is short by
+        /// `topUpDuffs`, and Shielded has no top-up route.
+        case cannotTopUp(topUpDuffs: UInt64)
+    }
+
+    /// nil when Shielded is not the source, can pay, or the registration
+    /// reuses an existing identity that needs nothing. Readiness describes
+    /// the exit that creates a new identity; an existing one is never
+    /// funded from Shielded.
+    var shieldedCostBlocker: ShieldedCostBlocker? {
+        Self.shieldedCostBlocker(
+            source: activeFundingSource,
+            identityTopUpDuffs: identityTopUpDuffs,
+            readiness: shieldedReadiness?.state)
+    }
+
+    /// The top-up an existing identity needs that Shielded cannot pay; nil
+    /// for a new identity or one that needs nothing.
+    nonisolated static func shieldedUnpayableTopUp(identityTopUpDuffs: UInt64?) -> UInt64? {
+        guard let identityTopUpDuffs, identityTopUpDuffs > 0 else { return nil }
+        return identityTopUpDuffs
+    }
+
+    static func shieldedCostBlocker(
+        source: DWIdentityFundingSource?,
+        identityTopUpDuffs: UInt64?,
+        readiness: ShieldedIdentityFundingReadiness.State?
+    ) -> ShieldedCostBlocker? {
+        guard source == .shielded else { return nil }
+        if let topUp = shieldedUnpayableTopUp(identityTopUpDuffs: identityTopUpDuffs) {
+            return .cannotTopUp(topUpDuffs: topUp)
+        }
+        if identityTopUpDuffs != nil { return nil }
+        guard let readiness else { return nil }
+        return shieldedCostBlocker(for: readiness)
+    }
+
+    static func shieldedCostBlocker(
+        for state: ShieldedIdentityFundingReadiness.State
+    ) -> ShieldedCostBlocker? {
+        switch state {
+        case .ready:
+            return nil
+        case .maturing(let readyAt):
+            return .resting(readyAt: readyAt)
+        case .needsFunding(let shortfallCredits):
+            return .short(shortfallDuffs: shieldedShortfallDuffs(shortfallCredits))
+        case .poolTooSmall(let current):
+            return .poolTooSmall(current: current)
+        }
+    }
+
+    /// A Shielded shortfall in duffs, rounded up: shielding the stated
+    /// amount must never leave the balance short of the denomination.
+    nonisolated static func shieldedShortfallDuffs(_ shortfallCredits: UInt64) -> UInt64 {
+        let perDuff = ContestedUsernameFee.Amounts.creditsPerDuff
+        return (shortfallCredits + perDuff - 1) / perDuff
+    }
+
+    /// The cost row when nothing but the price stops the name: the price,
+    /// stated as the least the source must hold.
+    nonisolated static func minimumCostMessage(requiredDuffs: UInt64) -> String {
+        String(localized: "You need at least \(requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash to create this username", comment: "Usernames")
+    }
+
+    /// Why a private registration waits on the shared pool rather than on
+    /// the user's own funds. One wording for every screen that says it.
+    nonisolated static func shieldedPoolTooSmallMessage(current: UInt64) -> String {
+        let count: (UInt64) -> String = { NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal) }
+        return String(localized: "The shared privacy pool holds \(count(current)) of the \(count(ShieldedIdentityFundingReadiness.minimumPoolNotes)) notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later.", comment: "Usernames")
+    }
+
+    /// What a ready Shielded balance pays for, where it changes what the
+    /// Join DashPay sheet says about the price.
+    enum ShieldedOnlyFunding: Equatable {
+        /// A standard name, not a contested one, and the Dash balance pays
+        /// for no name. `matureDuffs`: the shielded balance that can be
+        /// spent now.
+        case standardOnly(matureDuffs: UInt64)
+        /// Any name, contested included, whatever the Dash balance holds.
+        case everyName
+    }
+
+    /// nil when Shielded is not ready to pay, the registration reuses an
+    /// existing identity (Shielded only ever funds a new one), or Shielded
+    /// pays for a standard name only while the Dash balance covers one too.
+    var shieldedOnlyFunding: ShieldedOnlyFunding? {
+        Self.shieldedOnlyFunding(
+            reusesIdentity: existingIdentityCredits != nil,
+            dashBalanceCovers: hasMinimumRequiredCoreBalance,
+            shieldedReady: hasReadyShieldedFunding,
+            matureCredits: shieldedReadiness?.matureCredits ?? 0)
+    }
+
+    static func shieldedOnlyFunding(
+        reusesIdentity: Bool,
+        dashBalanceCovers: Bool,
+        shieldedReady: Bool,
+        matureCredits: UInt64
+    ) -> ShieldedOnlyFunding? {
+        guard !reusesIdentity, shieldedReady else { return nil }
+        if matureCredits >= ShieldedIdentityFundingReadiness.contestedDenominationCredits {
+            return .everyName
+        }
+        guard !dashBalanceCovers else { return nil }
+        return .standardOnly(matureDuffs: matureCredits / ContestedUsernameFee.Amounts.creditsPerDuff)
+    }
+
+    /// What the Join DashPay sheet says above its button.
+    enum JoinBalanceNote: Equatable {
+        /// No source covers a standard name: names the minimum.
+        case minimum
+        /// Only Shielded pays, and only for a standard name.
+        case shielded(matureDuffs: UInt64)
+        /// The Dash balance pays for a standard name, not for every name.
+        case dashBalance
+    }
+
+    /// nil when nothing needs saying: some source covers every name.
+    nonisolated static func joinBalanceNote(
+        canProceed: Bool,
+        transparentCoversEveryName: Bool,
+        shieldedOnlyFunding: ShieldedOnlyFunding?
+    ) -> JoinBalanceNote? {
+        guard canProceed else { return .minimum }
+        guard !transparentCoversEveryName else { return nil }
+        switch shieldedOnlyFunding {
+        case .everyName: return nil
+        case .standardOnly(let matureDuffs): return .shielded(matureDuffs: matureDuffs)
+        case nil: return .dashBalance
+        }
     }
 
     /// Reads the network's protocol version again; the fee subscription
@@ -678,7 +840,7 @@ class CreateUsernameViewModel: ObservableObject {
         if let fiatAmount = try? CurrencyExchanger.shared.convertDash(amount: DWDP_MIN_BALANCE_TO_CREATE_USERNAME.dashAmount, to: App.fiatCurrency) {
             fiat = NumberFormatter.fiatFormatter.string(from: fiatAmount as NSNumber)!
         } else {
-            fiat = NSLocalizedString("Syncing…", comment: "Balance")
+            fiat = String(localized: "Syncing…", comment: "Balance")
         }
 
         return fiat
@@ -780,6 +942,7 @@ class CreateUsernameViewModel: ObservableObject {
     enum UsernameRegistrationOutcome {
         case success
         case completedInOriginalContext(String)
+        case submittedUnconfirmed(String)
         case submittedForVoting(temporaryUsername: String?, temporaryUsernameError: String?)
         case cancelled
         case failure(String)
@@ -854,8 +1017,8 @@ class CreateUsernameViewModel: ObservableObject {
             // The form's rule again, on the name actually submitted: the
             // voucher cannot pay for a name that goes to a vote.
             guard Self.invitationPays(for: submittedUsername, tier: invitationTier) else {
-                return .failure(NSLocalizedString(
-                    "You can only create a non-contested username using this invitation",
+                return .failure(String(
+                    localized: "You can only create a non-contested username using this invitation",
                     comment: "DashPay Invitations"))
             }
             // The card's check again, right before the claim: an identity
@@ -876,7 +1039,7 @@ class CreateUsernameViewModel: ObservableObject {
                 }
                 if let verdict, verdict.isDefinitive {
                     // The case only: the verdict carries the inviter's name.
-                    DWLogger.log("CreateUsername: invitation refused before the claim")
+                    logger.error("CreateUsername: invitation refused before the claim")
                     PendingInvitationViewModel.shared.recheck()
                     return .failure(InvitationClaimFailure.refused.message)
                 }
@@ -913,12 +1076,11 @@ class CreateUsernameViewModel: ObservableObject {
                 // `DWCurrentUserIdentityInfo.reconcileRecoveredIdentity()` does
                 // for identities that arrive outside the bridge's flow.
                 // This wallet has its username, so its copy of the
-                // invitation is done with. A claim that created the identity
-                // already retired every copy; one that finished on an identity
-                // the wallet already had (an earlier claim, or a paid Core
-                // lock) removes nothing, and the card would then read the new
-                // username as "already has one". Only this wallet's copy: on
-                // that route the voucher may still be unspent.
+                // invitation is done with. The coordinator already retired
+                // every copy, both after a new claim and after finishing the
+                // invitation's own earlier claim; this removes this wallet's
+                // copy if that removal failed, so the card does not read the
+                // new username as "already has one".
                 if let pendingInvitation {
                     PendingInvitationStore.shared.retireFinished(pendingInvitation)
                 }
@@ -929,12 +1091,35 @@ class CreateUsernameViewModel: ObservableObject {
             } catch DWIdentityRegistrationCoordinator.CoordinatorError.authCancelled {
                 return .cancelled
             } catch {
+                // The coordinator stopped the claim on what this wallet holds
+                // or on the claim's typed refusal: caught before `classify`,
+                // which would call it a generic refusal.
+                if let stopped = error as? DWIdentityRegistrationCoordinator.CoordinatorError,
+                   let outcome = Self.invitationOutcome(of: stopped) {
+                    DWLogger.log("CreateUsername: invitation not claimed (\(outcome))")
+                    switch outcome {
+                    case .endsThisWalletsCopy:
+                        // Final for this wallet, and decided before anything
+                        // was broadcast: by its own identities, or by the
+                        // claim's proved lookup of the keys' owner.
+                        if let pendingInvitation {
+                            PendingInvitationViewModel.shared.concludeClaimRefusal(
+                                .alreadyHasOtherIdentity, for: pendingInvitation)
+                        }
+                    case .recheck:
+                        // The card's next check says what to do (finish the
+                        // paid registration, finish this wallet's own claim,
+                        // retry).
+                        PendingInvitationViewModel.shared.recheck()
+                    }
+                    return .failure(stopped.localizedDescription)
+                }
                 // A failure about the invitation itself, in its own words;
                 // anything else keeps the generic wording and the invitation.
                 // The registration-activity sink of the Home card re-checks
                 // the invitation once this attempt has ended.
                 if let failure = InvitationClaimFailure.classify(error) {
-                    DWLogger.log("CreateUsername: invitation claim refused (\(failure)): \(String(describing: error))")
+                    logger.error("CreateUsername: invitation claim refused (\(failure, privacy: .public)): \(error)")
                     return .failure(failure.message)
                 }
                 return .failure(
@@ -965,7 +1150,7 @@ class CreateUsernameViewModel: ObservableObject {
                     if error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError {
                         continuation.resume(returning: .cancelled)
                     } else if let check = AssetLockInputLimit.check(for: error) {
-                        DWLogger.log("CreateUsername: registration refused over the asset-lock input limit for '\(submittedUsername)'")
+                        logger.error("CreateUsername: registration refused over the asset-lock input limit")
                         continuation.resume(returning: .needsCoinConsolidation(check))
                     } else {
                         continuation.resume(
@@ -974,6 +1159,35 @@ class CreateUsernameViewModel: ObservableObject {
                     }
                 }
             }
+        }
+    }
+
+    /// What an invitation claim the coordinator stopped means for the stored
+    /// invitation; nil for every other failure.
+    enum InvitationClaimOutcome: Equatable {
+        /// This wallet cannot take the invitation: its copy goes.
+        case endsThisWalletsCopy
+        /// The invitation stays; the card checks it again.
+        case recheck
+    }
+
+    nonisolated static func invitationOutcome(
+        of error: DWIdentityRegistrationCoordinator.CoordinatorError
+    ) -> InvitationClaimOutcome? {
+        switch error {
+        case .invitationOtherIdentity, .invitationKeysTaken:
+            return .endsThisWalletsCopy
+        case .invitationRegistrationPending, .invitationUndetermined, .invitationNotSynced,
+             .invitationOwnClaimRecorded:
+            return .recheck
+        case .noWallet, .noNetwork, .noModelContainer, .noSDK, .authCancelled, .authFailed, .keyDerivation,
+             .identityRegistration, .dpnsRegistration, .availabilityCheck, .purchase,
+             .purchaseCompletedInOriginalContext, .insufficientPlatformCredits, .insufficientShieldedBalance,
+             .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress, .shieldedCreateUnconfirmed,
+             .platformWriteUnconfirmed, .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
+             .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
+             .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed:
+            return nil
         }
     }
 
@@ -987,11 +1201,14 @@ class CreateUsernameViewModel: ObservableObject {
     /// change is refused by consensus and surfaces as a typed failure,
     /// as does a price/name mismatch from a mid-flight edit.
     func purchaseListedUsername(name: String) async -> UsernameRegistrationOutcome {
+        guard !purchaseSubmissionUnconfirmed else {
+            return .submittedUnconfirmed(DWIdentityRegistrationCoordinator.CoordinatorError.platformWriteUnconfirmed.localizedDescription)
+        }
         guard let credits = takenNameSalePriceCredits else {
             // The gate (`canPurchaseListedNameDirectly`) shouldn't let a
             // priceless state reach here; answer with the marketplace's
             // canonical wording rather than crashing.
-            return .failure(NSLocalizedString("This username is not for sale.", comment: "Username marketplace"))
+            return .failure(String(localized: "This username is not for sale.", comment: "Username marketplace"))
         }
         do {
             _ = try await DWIdentityRegistrationCoordinator.shared.startPurchaseUsername(
@@ -1004,23 +1221,33 @@ class CreateUsernameViewModel: ObservableObject {
         } catch DWIdentityRegistrationCoordinator.CoordinatorError.authCancelled {
             return .cancelled
         } catch {
-            DWLogger.log("CreateUsername: purchase failed for '\(name)': \(error.localizedDescription)")
-            if let check = AssetLockInputLimit.check(for: error) {
-                return .needsCoinConsolidation(check)
-            }
-            return .failure(error.localizedDescription)
+            return purchaseFailureOutcome(error)
         }
+    }
+
+    /// Keep an uncertain purchase blocked for the lifetime of this form.
+    func purchaseFailureOutcome(_ error: Error) -> UsernameRegistrationOutcome {
+        if let error = error as? DWIdentityRegistrationCoordinator.CoordinatorError,
+           error.isSubmissionUnconfirmed {
+            purchaseSubmissionUnconfirmed = true
+            return .submittedUnconfirmed(error.localizedDescription)
+        }
+        logger.error("CreateUsername: purchase failed: \(error)")
+        if let check = AssetLockInputLimit.check(for: error) {
+            return .needsCoinConsolidation(check)
+        }
+        return .failure(error.localizedDescription)
     }
 
     /// Human wording for a failed registration — the shared mapping
     /// (`UsernameRegistrationFailureWording`) the Home / More row reports with
-    /// too. The raw text always reaches the log.
+    /// too. The log gets the error's summary, never its text.
     private static func registrationFailureMessage(
         _ error: Error,
         username: String
     ) -> String {
         let raw = error.localizedDescription
-        DWLogger.log("CreateUsername: registration failed for '\(username)': \(raw)")
+        logger.error("CreateUsername: registration failed: \(error)")
         return UsernameRegistrationFailureWording.message(forRaw: raw, username: username)
     }
 
@@ -1135,7 +1362,7 @@ class CreateUsernameViewModel: ObservableObject {
         // What each source spends: Core, BIP44 UTXOs via
         // `registerIdentityWithFunding` (or `topUpIdentityWithFunding`);
         // Platform Payment, DIP-17 credits via `registerIdentityFromAddresses`
-        // (or `topUpFromAddresses`); Shielded, a fixed exit denomination via
+        // (or `topUpIdentityFromAddresses`); Shielded, a fixed exit denomination via
         // `shieldedIdentityCreateFromPool`, viable only when its readiness
         // gates (funding, maturity, pool) all pass — and never for a top-up.
         // All three are measured here; `activeFundingSource` decides which
@@ -1174,7 +1401,7 @@ class CreateUsernameViewModel: ObservableObject {
         case .platformPayment:
             hasEnoughFunding = hasEnoughPlatform
         case .shielded:
-            hasEnoughFunding = hasReadyShieldedFunding
+            hasEnoughFunding = Self.shieldedPays(identityTopUpDuffs: identityTopUpDuffs, shieldedReady: hasReadyShieldedFunding)
         case .invitation, .none:
             hasEnoughFunding = hasEnoughCore || hasEnoughPlatform || hasReadyShieldedFunding
         }
@@ -1235,12 +1462,11 @@ class CreateUsernameViewModel: ObservableObject {
         // Log the funding verdict only after typing settles. Logging it from
         // the local validator did synchronous file work for every keystroke.
         let isContested = DWContestedNameStatusService.isContestedLabel(username)
-        let requiredCost = requiredFundingDuffs(isContested: isContested)
         DWLogger.log(
-            "CreateUsername: checking '\(username)' "
-                + "(contested=\(isContested), required=\(requiredCost) duffs"
+            "CreateUsername: checking "
+                + "(contested=\(isContested)"
                 + "\(identityTopUpDuffs != nil ? " top-up of existing identity" : "")) — "
-                + "core=\(hasMinimumRequiredCoreBalance) [spendable \(coreSpendableDuffs) duffs], "
+                + "core=\(hasMinimumRequiredCoreBalance), "
                 + "platform=\(hasMinimumRequiredPlatformBalance), "
                 + "shielded=\(hasReadyShieldedFunding), "
                 + "recovery=\(hasPendingRegistrationRecovery), voucher=\(isInvitationMode) — "
@@ -1300,7 +1526,7 @@ class CreateUsernameViewModel: ObservableObject {
                     result = .invalidCritical
                 case let .activeContest(contenders, endsAt):
                     DWLogger.log(
-                        "CreateUsername: '\(username)' is in an active vote "
+                        "CreateUsername: the name is in an active vote "
                             + "(\(contenders) contenders, ends \(endsAt.map { "\($0)" } ?? "unknown"))")
                     // Our own running vote shows as "in voting", not as a
                     // joinable contest. The submission bookmark answers first;
@@ -1482,6 +1708,20 @@ class CreateUsernameViewModel: ObservableObject {
                 self.checkBalance()
             }
             .store(in: &cancellableBag)
+        // The readiness service evaluates the standard denomination again
+        // on its own and publishes; the contested one is this model's cache,
+        // which validation evaluates again once it is past its ready time.
+        NotificationCenter.default
+            .publisher(for: UIApplication.willEnterForegroundNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self,
+                      let contested = self.contestedShieldedReadiness,
+                      Self.isPastReadyTime(contested.state, now: Date()) else { return }
+                self.validateUsername(username: self.username)
+                self.checkBalance()
+            }
+            .store(in: &cancellableBag)
         // Fires on create / import / migrate, a wallet switch, a network
         // change and a wipe — not on an ordinary launch, which enqueues
         // `.startIfReady` and publishes nothing. Cold-launch ordering is
@@ -1551,16 +1791,34 @@ class CreateUsernameViewModel: ObservableObject {
     /// typing path. The standard denomination has no equivalent problem: it
     /// reads `ShieldedIdentityFundingReadiness.shared.standardSnapshot`, which
     /// the service itself keeps current.
+    ///
+    /// A cached `.maturing` past its ready time is evaluated again: the
+    /// maturity alarm is armed only for the name being typed, so a contested
+    /// snapshot cached while a standard name was typed has none.
     private func contestedReadiness() -> ShieldedIdentityFundingReadiness.Snapshot? {
-        if let contestedShieldedReadiness { return contestedShieldedReadiness }
+        if let contestedShieldedReadiness, !Self.isPastReadyTime(contestedShieldedReadiness.state, now: Date()) {
+            return contestedShieldedReadiness
+        }
         refreshShieldedReadinessSnapshots()
         return contestedShieldedReadiness
+    }
+
+    /// A `.maturing` state whose ready time has come: its notes may be
+    /// spendable now, and the state no longer says so.
+    nonisolated static func isPastReadyTime(_ state: ShieldedIdentityFundingReadiness.State, now: Date) -> Bool {
+        guard case .maturing(let readyAt) = state else { return false }
+        return readyAt <= now
     }
 
     private func refreshRegistrationRecoverySnapshot() {
         let snapshot = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
         isIdentityLoading = snapshot.isLoading
-        registrationRecovery = DWIdentityRegistrationCoordinator.shared.registrationRecovery()
+        // An invitation never finishes another registration: the coordinator
+        // finishes only the invitation's own identity, so the form offers no
+        // recovery of its own (no banner, no "Finish registration").
+        registrationRecovery = isInvitationMode
+            ? .none
+            : DWIdentityRegistrationCoordinator.shared.registrationRecovery()
         existingIdentityCredits = snapshot.hasIdentity && !isInvitationMode
             ? (snapshot.balanceCredits ?? 0)
             : nil
@@ -1611,9 +1869,11 @@ class CreateUsernameViewModel: ObservableObject {
         // "user has enough to register" without caring about source, Platform
         // included in either mode. The contested-cost caption below counts
         // Platform only where the entry offers it (advanced mode).
-        // Judged at what Core or Platform pay for a contested name; the
+        // Judged at what Core or Platform pay for a contested name: the
+        // existing identity's top-up, or a new identity's funding. The
         // caption it gates names the dearest route (`recommendedBalance`).
-        let contestedCost = newIdentityFundingDuffs(isContested: true, source: .core)
+        let contestedCost = existingIdentityTopUpDuffs(isContested: true, nameCount: 1)
+            ?? newIdentityFundingDuffs(isContested: true, source: .core)
         hasRecommendedBalance = balance >= contestedCost
             || offersPlatform(covering: contestedCost)
     }

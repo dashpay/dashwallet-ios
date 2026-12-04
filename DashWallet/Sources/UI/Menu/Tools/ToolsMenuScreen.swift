@@ -21,7 +21,8 @@ import DashUIKit
 import SafariServices
 
 struct ToolsMenuScreen: View {
-    private let vc: UINavigationController
+    /// Weak: this page sits in `vc`'s own stack.
+    private weak var vc: UINavigationController?
 
     @StateObject private var viewModel = ToolsMenuViewModel()
     @State private var showCSVExportSheet = false
@@ -29,19 +30,24 @@ struct ToolsMenuScreen: View {
     @State private var showZenLedgerSheet = false
     @State private var showExtendedPublicKeySheet = false
 
-    init(vc: UINavigationController) {
+    /// Connections asks it whether the wallet has a username, and starts
+    /// creating one from it.
+    private let dashPayModel: DWDashPayProtocol?
+
+    init(vc: UINavigationController?, dashPayModel: DWDashPayProtocol? = nil) {
         self.vc = vc
+        self.dashPayModel = dashPayModel
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.NavigationBar(leading: {
                 DashUIKit.NavigationBarElement.back.button {
-                    vc.popViewController(animated: true)
+                    vc?.popViewController(animated: true)
                 }
             })
 
-            TopIntro(title: NSLocalizedString("Tools", comment: ""))
+            TopIntro(title: String(localized: "Tools", comment: ""))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
@@ -127,23 +133,23 @@ struct ToolsMenuScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .alert(NSLocalizedString("Move CoinJoin Funds", comment: "CoinJoin"), isPresented: $viewModel.showCoinJoinSweepConfirmation) {
-            Button(NSLocalizedString("Move funds", comment: "CoinJoin")) {
+        .alert(String(localized: "Move CoinJoin Funds", comment: "CoinJoin"), isPresented: $viewModel.showCoinJoinSweepConfirmation) {
+            Button(String(localized: "Move funds", comment: "CoinJoin")) {
                 Task { await viewModel.performCoinJoinSweep() }
             }
-            Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
         } message: {
-            Text(String(format: NSLocalizedString("Move your %@ in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"), viewModel.coinJoinLeftoverFormatted))
+            Text(String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"))
         }
         .alert(
-            NSLocalizedString("Move CoinJoin Funds", comment: "CoinJoin"),
+            String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
             isPresented: Binding(
                 get: { viewModel.coinJoinSweepErrorMessage != nil },
                 set: { if !$0 { viewModel.coinJoinSweepErrorMessage = nil } }
             ),
             presenting: viewModel.coinJoinSweepErrorMessage
         ) { _ in
-            Button(NSLocalizedString("OK", comment: "")) { viewModel.coinJoinSweepErrorMessage = nil }
+            Button(String(localized: "OK", comment: "")) { viewModel.coinJoinSweepErrorMessage = nil }
         } message: { message in
             Text(message)
         }
@@ -163,14 +169,14 @@ struct ToolsMenuScreen: View {
             }
         }
         .alert(
-            NSLocalizedString("Export Logs", comment: "Log export"),
+            String(localized: "Export Logs", comment: "Log export"),
             isPresented: Binding(
                 get: { viewModel.logExportErrorMessage != nil },
                 set: { if !$0 { viewModel.logExportErrorMessage = nil } }
             ),
             presenting: viewModel.logExportErrorMessage
         ) { _ in
-            Button(NSLocalizedString("OK", comment: "")) { viewModel.logExportErrorMessage = nil }
+            Button(String(localized: "OK", comment: "")) { viewModel.logExportErrorMessage = nil }
         } message: { message in
             Text(message)
         }
@@ -252,49 +258,14 @@ struct ToolsMenuScreen: View {
     }
 
     private func showStorageExplorer() {
-        let coordinator = PlatformAddressSyncCoordinator.shared
-        let navController = vc
-        let popRoot: () -> Void = { [weak navController] in
-            _ = navController?.popViewController(animated: true)
-        }
-
-        let hosting: UIHostingController<AnyView>
-        if let container = coordinator.swiftDataContainer {
-            hosting = UIHostingController(
-                rootView: AnyView(
-                    NavigationStack {
-                        StorageExplorerView()
-                            .navigationTitle("Storage Explorer")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar {
-                                ToolbarItem(placement: .navigationBarLeading) {
-                                    Button(action: popRoot) {
-                                        Image(systemName: "chevron.left")
-                                    }
-                                }
-                            }
-                    }
-                    .modelContainer(container)
-                )
-            )
+        guard let vc else { return }
+        let container = PlatformAddressSyncCoordinator.shared.swiftDataContainer
+        let navigator = StorageExplorerNavigator(navigationController: vc, container: container)
+        if container != nil {
+            navigator.push(StorageExplorerView())
         } else {
-            hosting = UIHostingController(
-                rootView: AnyView(
-                    NavigationStack {
-                        StorageExplorerUnavailableView()
-                            .toolbar {
-                                ToolbarItem(placement: .navigationBarLeading) {
-                                    Button(action: popRoot) {
-                                        Image(systemName: "chevron.left")
-                                    }
-                                }
-                            }
-                    }
-                )
-            )
+            navigator.push(StorageExplorerUnavailableView())
         }
-        hosting.hidesBottomBarWhenPushed = true
-        vc.pushViewController(hosting, animated: true)
     }
     
     private func showExtendedPublicKeys() {
@@ -303,13 +274,12 @@ struct ToolsMenuScreen: View {
     
     private func showMasternodeKeys() {
         let controller = KeysOverviewViewController()
-        controller.hidesBottomBarWhenPushed = true
-        vc.pushViewController(controller, animated: true)
+        vc?.pushViewController(controller, animated: true)
     }
 
     private func showConnections() {
-        let controller = DashConnectHostingController(navigationController: vc)
-        controller.hidesBottomBarWhenPushed = true
+        guard let vc else { return }
+        let controller = DashConnectHostingController(navigationController: vc, dashPayModel: dashPayModel)
         vc.pushViewController(controller, animated: true)
     }
 
@@ -326,7 +296,7 @@ struct ToolsMenuScreen: View {
     private func openSafariLink(_ link: String) {
         if let url = URL(string: link) {
             let controller = SFSafariViewController(url: url)
-            vc.present(controller, animated: true, completion: nil)
+            vc?.present(controller, animated: true, completion: nil)
         }
     }
 

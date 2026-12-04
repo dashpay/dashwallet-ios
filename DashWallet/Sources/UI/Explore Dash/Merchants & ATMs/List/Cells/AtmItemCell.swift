@@ -44,7 +44,7 @@ class AtmItemCell: PointOfUseItemCell {
         }
 
         buyTag.isHidden = atm.type == .sell
-        sellTag.isHidden = atm.type != .buySell
+        sellTag.isHidden = atm.type != .sell && atm.type != .buySell
     }
 }
 
@@ -83,8 +83,8 @@ private class AtmOperationTagView: UIView {
 
         var title: String {
             switch self {
-            case .buy: return NSLocalizedString("Buy", comment: "Buy")
-            case .sell: return NSLocalizedString("Sell", comment: "Sell")
+            case .buy: return String(localized: "Buy", comment: "Buy")
+            case .sell: return String(localized: "Sell", comment: "Sell")
             }
         }
 

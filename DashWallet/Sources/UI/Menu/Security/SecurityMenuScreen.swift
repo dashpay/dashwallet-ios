@@ -20,7 +20,8 @@ import DashUIKit
 import UIKit
 
 struct SecurityMenuScreen: View {
-    private let vc: UINavigationController
+    /// Weak: this page sits in `vc`'s own stack.
+    private weak var vc: UINavigationController?
     private let delegateInternal: DelegateInternal
     
     @StateObject private var viewModel = SecurityMenuViewModel()
@@ -31,10 +32,11 @@ struct SecurityMenuScreen: View {
     @State private var showResetWalletInventoryError = false
     @State private var showResetWalletDebugAlert = false
     
-    init(vc: UINavigationController, wipeDelegate: DWWipeDelegate? = nil) {
+    init(vc: UINavigationController?, wipeDelegate: DWWipeDelegate? = nil) {
         self.vc = vc
-        self.delegateInternal = DelegateInternal(onHide: {
-            vc.popViewController(animated: true)
+        // `[weak vc]`: `vc` here is the init parameter, not the weak property.
+        self.delegateInternal = DelegateInternal(onHide: { [weak vc] in
+            vc?.popViewController(animated: true)
         }, wipeDelegate: wipeDelegate)
     }
     
@@ -42,11 +44,11 @@ struct SecurityMenuScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.NavigationBar(leading: {
                 DashUIKit.NavigationBarElement.back.button {
-                    vc.popViewController(animated: true)
+                    vc?.popViewController(animated: true)
                 }
             })
 
-            TopIntro(title: NSLocalizedString("Security", comment: ""))
+            TopIntro(title: String(localized: "Security", comment: ""))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
@@ -91,57 +93,57 @@ struct SecurityMenuScreen: View {
         .onReceive(recoveryPhraseFlow.$navigationEvent.compactMap { $0 }) { event in
             handleRecoveryPhraseNavigation(event)
         }
-        .alert(NSLocalizedString("Biometrics Access Required", comment: ""), isPresented: $showBiometricsAlert) {
-            Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) { }
-            Button(NSLocalizedString("Settings", comment: "")) {
+        .alert(String(localized: "Biometrics Access Required", comment: ""), isPresented: $showBiometricsAlert) {
+            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Settings", comment: "")) {
                 openAppSettings()
             }
         } message: {
             Text(biometricsAlertMessage)
         }
         .alert(
-            NSLocalizedString("Multiple Wallets Found", comment: "Security — reset wallet"),
+            String(localized: "Multiple Wallets Found", comment: "Security — reset wallet"),
             isPresented: $showMultipleWalletsResetAlert
         ) {
-            Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) { }
-            Button(NSLocalizedString("Open Wallets", comment: "Security — reset wallet")) {
+            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Open Wallets", comment: "Security — reset wallet")) {
                 openWallets()
             }
         } message: {
-            Text(NSLocalizedString(
-                "Reset Wallet is unavailable while multiple wallets are stored. Open Wallets and remove each wallet individually using its recovery phrase.",
+            Text(String(
+                localized: "Reset Wallet is unavailable while multiple wallets are stored. Open Wallets and remove each wallet individually using its recovery phrase.",
                 comment: "Security — reset wallet"))
         }
         .alert(
-            NSLocalizedString("No Wallet Found", comment: "Security — reset wallet"),
+            String(localized: "No Wallet Found", comment: "Security — reset wallet"),
             isPresented: $showNoWalletResetAlert
         ) {
-            Button(NSLocalizedString("OK", comment: ""), role: .cancel) { }
+            Button(String(localized: "OK", comment: ""), role: .cancel) { }
         } message: {
-            Text(NSLocalizedString(
-                "There are no wallets stored on this device to reset.",
+            Text(String(
+                localized: "There are no wallets stored on this device to reset.",
                 comment: "Security — reset wallet"))
         }
         .alert(
-            NSLocalizedString("Could Not Read Wallets", comment: "Security — reset wallet"),
+            String(localized: "Could Not Read Wallets", comment: "Security — reset wallet"),
             isPresented: $showResetWalletInventoryError
         ) {
-            Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) { }
-            Button(NSLocalizedString("Retry", comment: "")) {
+            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Retry", comment: "")) {
                 viewModel.beginResetWallet()
             }
         } message: {
-            Text(NSLocalizedString(
-                "The wallets stored on this device could not be verified. Nothing was deleted. Please try again.",
+            Text(String(
+                localized: "The wallets stored on this device could not be verified. Nothing was deleted. Please try again.",
                 comment: "Security — reset wallet"))
         }
-        .alert("Reset All Wallets (Debug)", isPresented: $showResetWalletDebugAlert) {
+        .alert("Reset All Wallets (Debug)" as String, isPresented: $showResetWalletDebugAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Delete All", role: .destructive) {
                 delegateInternal.beginDebugWipeWallet()
             }
         } message: {
-            Text("Deletes all SDK wallets without asking for their recovery phrases. Legacy DashSync seed fixtures are preserved.")
+            Text(verbatim: "Deletes all SDK wallets without asking for their recovery phrases. Legacy DashSync seed fixtures are preserved.")
         }
         .recoveryPhraseFlowAlert(recoveryPhraseFlow)
     }
@@ -155,19 +157,18 @@ struct SecurityMenuScreen: View {
                 if authenticated {
                     let controller = DWSetPinViewController(intent: .changePin)
                     controller.delegate = delegateInternal
-                    controller.hidesBottomBarWhenPushed = true
-                    self.vc.pushViewController(controller, animated: true)
+                    self.vc?.pushViewController(controller, animated: true)
                 }
             }
         case .advancedSecurity:
             viewModel.authenticate { authenticated in
                 if authenticated {
                     #if SNAPSHOT
-                    let controller = DWDemoAdvancedSecurityViewController()
+                    let controller = AdvancedSecurityHostingController.demo()
                     #else
-                    let controller = DWAdvancedSecurityViewController()
+                    let controller = AdvancedSecurityHostingController.live()
                     #endif
-                    self.vc.pushViewController(controller, animated: true)
+                    self.vc?.pushViewController(controller, animated: true)
                 }
             }
         case .resetWalletDebug:
@@ -191,8 +192,9 @@ struct SecurityMenuScreen: View {
                 onCancel: { [weak vc] in
                     vc?.popViewController(animated: true)
                 })
-            vc.pushViewController(controller, animated: true)
+            vc?.pushViewController(controller, animated: true)
         case .phrase(let presentation):
+            guard let vc else { break }
             RecoveryPhraseNavigation.showPhrase(
                 presentation,
                 in: vc,
@@ -207,11 +209,11 @@ struct SecurityMenuScreen: View {
     private var biometricsAlertMessage: String {
         let displayName = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? ""
         if viewModel.hasTouchID {
-            return String(format: NSLocalizedString("%@ is not allowed to access Touch ID. Allow Touch ID access in Settings", comment: ""), displayName)
+            return String(localized: "\(displayName) is not allowed to access Touch ID. Allow Touch ID access in Settings", comment: "")
         } else if viewModel.hasFaceID {
-            return String(format: NSLocalizedString("%@ is not allowed to access Face ID. Allow Face ID access in Settings", comment: ""), displayName)
+            return String(localized: "\(displayName) is not allowed to access Face ID. Allow Face ID access in Settings", comment: "")
         } else {
-            return "Biometrics access required"
+            return String(localized: "Biometrics Access Required", comment: "")
         }
     }
     
@@ -226,7 +228,7 @@ struct SecurityMenuScreen: View {
         switch destination {
         case .reset:
             let controller = ResetWalletInfoHostingController(wipeDelegate: delegateInternal)
-            vc.pushViewController(controller, animated: true)
+            vc?.pushViewController(controller, animated: true)
         case .multipleWallets:
             showMultipleWalletsResetAlert = true
         case .noWallet:
@@ -243,7 +245,7 @@ struct SecurityMenuScreen: View {
             rootView: WalletsScreen(
                 vc: vc,
                 wipeDelegate: delegateInternal.wipeDelegate))
-        vc.pushViewController(controller, animated: true)
+        vc?.pushViewController(controller, animated: true)
     }
 }
 

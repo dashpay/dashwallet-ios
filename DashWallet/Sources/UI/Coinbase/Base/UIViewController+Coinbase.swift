@@ -43,18 +43,17 @@ extension BaseViewController {
                 nav?.dismiss(animated: true) ?? wSelf.dismiss(animated: true)
             }
         }
-        vc.headerText = NSLocalizedString("Transfer successful", comment: "Coinbase")
+        vc.headerText = String(localized: "Transfer successful", comment: "Coinbase")
         vc.descriptionText = text
 
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: true)
     }
 
     public func showFailedTransactionStatus(text: String) {
         let vc = FailedOperationStatusViewController.initiate(from: sb("OperationStatus"))
-        vc.headerText = NSLocalizedString("Transfer Failed", comment: "Coinbase")
+        vc.headerText = String(localized: "Transfer Failed", comment: "Coinbase")
         vc.descriptionText = text
-        vc.supportButtonText = NSLocalizedString("Contact Coinbase Support", comment: "Coinbase")
+        vc.supportButtonText = String(localized: "Contact Coinbase Support", comment: "Coinbase")
         vc.retryHandler = { [weak self] in
             guard let wSelf = self else { return }
             wSelf.navigationController?.popToViewController(wSelf, animated: true)
@@ -64,7 +63,6 @@ extension BaseViewController {
             wSelf.navigationController?.popToViewController(wSelf.previousControllerOnNavigationStack!, animated: true)
         }
         vc.supportHandler = { UIApplication.shared.open(kCoinbaseContactURL) }
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: true)
     }
 }
@@ -90,7 +88,6 @@ extension CoinbaseCodeConfirmationPreviewing where Self: BaseViewController {
         vc.cancelHandler = { [weak self] in
             self?.codeConfirmationControllerDidCancel()
         }
-        vc.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(vc, animated: true)
 
         codeConfirmationController = vc
@@ -134,8 +131,8 @@ extension CoinbaseTransactionHandling where Self: BaseViewController {
     }
 
     func transferFromCoinbaseToWalletDidSucceed() {
-        let successText = NSLocalizedString(
-            "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device",
+        let successText = String(
+            localized: "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device",
             comment: "Coinbase"
         )
 

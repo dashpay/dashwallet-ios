@@ -10,9 +10,8 @@ import SwiftDashSDK
 extension AppConnect {
     // MARK: Limits (profile wallet rule 5)
 
-    /// The most budget the wallet grants a key the app proposes a budget
-    /// for. A binding that asks for none gets none, and the sheet says the
-    /// key can spend without a limit.
+    /// The most a connection's funding limit can be; every key's budget comes
+    /// out of it (`AppConnect.keyBudgets`).
     static let v2BudgetCapCredits: UInt64 = 5 * PlatformCreditsFormatter.creditsPerDash
     /// The longest a key the wallet grants may live.
     static let v2LifetimeCap: TimeInterval = 365 * 24 * 60 * 60
@@ -47,6 +46,10 @@ extension AppConnect {
     ]
     /// The owner of every system contract. No identity has this id.
     static let systemContractOwnerId = Data(count: 32)
+    /// What a contract group with admins is remembered as owned by: its
+    /// admins may add their own contracts to it, so no single owner holds
+    /// what is bound to it. No identity has this id.
+    static let administeredGroupOwnerId = Data(repeating: 0xFF, count: 32)
 
     // MARK: What an approval grants
 
@@ -57,7 +60,8 @@ extension AppConnect {
         /// derivation, so the key does not depend on what else is granted.
         let bindingIndex: Int
         let binding: AppConnectRequest.AuthBinding
-        /// Set exactly when the binding asked for a budget.
+        /// Set when the binding asked for a budget, and on every key once the
+        /// user's terms are applied (`AppConnect.applying(_:to:now:)`).
         let totalBudget: UInt64?
         /// Block time in milliseconds. Always set.
         let expiresAt: UInt64
@@ -102,24 +106,122 @@ extension AppConnect {
         }
     }
 
+    /// What an approval gives an app, as the approval sheet and the
+    /// connection sheet list it.
+    struct GrantedAccess: Equatable {
+        struct Key: Equatable {
+            let bound: StoredBound
+            let isCritical: Bool
+            /// `nil` for a key with no spending limit.
+            let totalBudget: UInt64?
+            /// Milliseconds since the epoch.
+            let expiresAt: UInt64
+            /// The key's group has administrators who can add contracts to it.
+            let isAdministered: Bool
+        }
+
+        let keys: [Key]
+        /// The response carries an encryption key for the app.
+        let receivesMessages: Bool
+
+        init(keys: [Key], receivesMessages: Bool) {
+            self.keys = keys
+            self.receivesMessages = receivesMessages
+        }
+
+        /// The auth keys of `plan`, with their terms. `receivesMessages`: the
+        /// response carries an encryption key, which a plan that asks for one
+        /// may still leave out.
+        init(plan: GrantPlan, receivesMessages: Bool) {
+            self.init(
+                keys: plan.auth.map {
+                    Key(bound: $0.storedBound, isCritical: $0.securityLevel == .critical, totalBudget: $0.totalBudget,
+                        expiresAt: $0.expiresAt, isAdministered: plan.administeredGroupIds.contains($0.binding.id))
+                },
+                receivesMessages: receivesMessages)
+        }
+
+        /// What `intents` gave, in their order: the auth keys each one adds,
+        /// with the terms it submitted them with, a key two intents name
+        /// once. An intent always names a bound and an expiry for an auth
+        /// key; one without is not listed.
+        init(intents: [ConnectionIntent]) {
+            self.init(intents: intents, snapshot: nil)
+        }
+
+        /// `init(intents:)` as the keys on Platform give it, when `snapshot`
+        /// read them: a key that landed gives the limits Platform holds now,
+        /// which an authorized limits update may have raised; a disabled key,
+        /// or one whose id another key holds, gives nothing; a key not there
+        /// yet gives its submitted terms while its intent may still land.
+        /// `unrecorded`: keys on `snapshot` the projection gives the app that
+        /// no intent names, with the limits Platform holds;
+        /// `administeredGroups`: the groups of those keys that may have
+        /// administrators. Message access, with `snapshot`, is what its
+        /// encryption keys still give.
+        init(
+            intents: [ConnectionIntent], snapshot: IdentitySnapshot?, unrecorded: [PlatformKey] = [],
+            administeredGroups: Set<Data> = []
+        ) {
+            var listed = Set<UInt32>()
+            self.init(
+                keys: intents.flatMap { intent in
+                    let mayLand = snapshot.map { AppConnect.status(of: intent, in: $0) == .confirming } ?? true
+                    return intent.authKeys.compactMap { key -> Key? in
+                        guard let bound = key.bound, let submittedExpiry = key.expiresAt else { return nil }
+                        var expiresAt = submittedExpiry
+                        var totalBudget = key.totalBudget
+                        if let snapshot {
+                            switch AppConnect.presence(of: key, in: snapshot) {
+                            case .live, .expired:
+                                // Its bound not read yet: not known to be access.
+                                guard let actual = AppConnect.accessKey(of: key, in: snapshot) else { return nil }
+                                totalBudget = actual.totalBudget
+                                expiresAt = actual.expiresAt ?? submittedExpiry
+                            case .missing:
+                                guard mayLand else { return nil }
+                            case .disabled, .conflicting:
+                                return nil
+                            }
+                        }
+                        guard listed.insert(key.id).inserted else { return nil }
+                        return Key(
+                            bound: bound, isCritical: key.securityLevel == .critical, totalBudget: totalBudget,
+                            expiresAt: expiresAt, isAdministered: intent.isAdministered(bound))
+                    }
+                } + unrecorded.compactMap { key -> Key? in
+                    // The projection lists only keys with an expiry.
+                    guard let bound = key.bound, let expiresAt = key.expiresAt, listed.insert(key.id).inserted else {
+                        return nil
+                    }
+                    var isAdministered = false
+                    if case .contractGroup(let id) = bound { isAdministered = administeredGroups.contains(id) }
+                    return Key(
+                        bound: bound, isCritical: key.securityLevel == .critical, totalBudget: key.totalBudget,
+                        expiresAt: expiresAt, isAdministered: isAdministered)
+                },
+                receivesMessages: intents.contains { intent in
+                    let hasMessageKey = !intent.sentEncryptionKeyIds.isEmpty || intent.keys.contains { !$0.isAuthentication }
+                    guard hasMessageKey else { return false }
+                    return snapshot.map { AppConnect.encryptionKeysGiveAccess(intent, in: $0) } ?? true
+                })
+        }
+    }
+
     /// What approving a v2 request gives the app, as the approval sheet
     /// shows it. The keys are registered with exactly these terms.
     struct GrantPlan: Equatable {
         let appId: Data
         /// `hash160(appEphPub)`: names the request the plan was made for.
         let appEphemeralPubKeyHash: Data
-        let auth: [AuthGrant]
+        /// Set from the request, then from what the user chose on the sheet
+        /// (`AppConnect.applying(_:to:now:)`).
+        var auth: [AuthGrant]
         let encryption: [EncryptionGrant]
         let connectionId: Data?
         let identityHint: Data?
         /// Milliseconds since the epoch.
         let createdAt: UInt64
-        /// Where the wallet returns when it is done; shown on the sheet.
-        let callbackHost: String?
-        /// The app's website in the wallet's brand map, or nil for an app the
-        /// wallet does not know: then the name on the sheet is the one the
-        /// request gives.
-        var brandHost: String? = nil
         /// The groups among the bindings that have administrators besides
         /// their owner, as Platform proves them. Each administrator can add
         /// contracts of its own to the group, and a group key acts in every
@@ -129,6 +231,9 @@ extension AppConnect {
         /// How the app's contract keeps the current key of each encryption
         /// purpose asked, as Platform proves the contract.
         var currentKeyRules: [KeyPurpose: CurrentKeyRule] = [:]
+        /// The proved Platform block time, in milliseconds, the plan was
+        /// made at: the clock its expiries are set from and checked by.
+        var platformTimeMs: UInt64? = nil
 
         /// The largest budget among the keys, for the summary line.
         var totalBudget: UInt64? {
@@ -149,6 +254,12 @@ extension AppConnect {
         case unsupported
         case invalid
         case failed
+    }
+
+    /// Why a request dated ahead of the network's time is refused.
+    static var futureRequestMessage: String {
+        String(localized: "This sign-in request is dated ahead of the network's time. Ask the app for a new code.",
+                          comment: "DashConnect App Connect v2")
     }
 
     /// A v2 request the wallet does not answer, with the status its callback
@@ -172,45 +283,49 @@ extension AppConnect {
         }
     }
 
-    /// The plan for `uri` at `now`: every binding granted, the proposals
-    /// clamped to the caps. A wallet may lower a proposal but must never drop
+    /// The plan for `uri`: every binding granted, the proposals clamped to
+    /// the caps. The request's age, whether a key it asks for has already
+    /// expired, and the default and longest expiry of a granted key are all
+    /// told from `blockTimeMs`, the block time Platform proved, never from
+    /// the phone's clock; without a block time it throws
+    /// `requestAgeUncheckable`. A wallet may lower a proposal but must never drop
     /// a limit the app asked for, and every key gets an expiry.
     ///
     /// A renewal (`MODE = 1`) is answered as a new login carrying the same
     /// connection id, which supersedes the old keys (the profile's phase-1
     /// renewal); raising the limits of existing keys is not implemented.
-    static func grantPlan(for uri: AppConnectUri, now: Date) throws -> GrantPlan {
+    static func grantPlan(for uri: AppConnectUri, blockTimeMs: UInt64?) throws -> GrantPlan {
         let request = uri.request
-        switch request.age(now: now) {
+        switch request.age(blockTimeMs: blockTimeMs) {
         case .fresh: break
-        case .stale: throw Refusal(.stale, NSLocalizedString(
-                "The sign-in request is more than 10 minutes old.",
+        case .stale: throw Refusal(.stale, String(
+                localized: "The sign-in request is more than 10 minutes old.",
                 comment: "DashConnect App Connect v2"))
-        case .future: throw Refusal(.stale, NSLocalizedString(
-                "The sign-in request is dated in the future. Check this device's clock.",
-                comment: "DashConnect App Connect v2"))
+        case .future: throw Refusal(.stale, futureRequestMessage)
+        case .uncheckable: throw DashConnectPlatformError.requestAgeUncheckable
         }
-        let nowMilliseconds = milliseconds(now)
+        guard let blockTimeMs else { throw DashConnectPlatformError.requestAgeUncheckable }
+        let longest = expiry(after: v2LifetimeCap, from: blockTimeMs)
+        let byDefault = expiry(after: v2DefaultLifetime, from: blockTimeMs)
         let auth = try request.authBindings.enumerated().map { index, binding -> AuthGrant in
-            if let expiresAt = binding.expiresAt, expiresAt <= nowMilliseconds {
-                throw Refusal(.invalid, NSLocalizedString(
-                "The app asks for a key that has already expired.",
+            if let expiresAt = binding.expiresAt, expiresAt <= blockTimeMs {
+                throw Refusal(.invalid, String(
+                localized: "The app asks for a key that has already expired.",
                 comment: "DashConnect App Connect v2"))
             }
             return AuthGrant(
                 bindingIndex: index,
                 binding: binding,
                 totalBudget: binding.totalBudget.map { min($0, v2BudgetCapCredits) },
-                expiresAt: binding.expiresAt.map { min($0, milliseconds(now.addingTimeInterval(v2LifetimeCap))) }
-                    ?? milliseconds(now.addingTimeInterval(v2DefaultLifetime))
+                expiresAt: binding.expiresAt.map { min($0, longest) } ?? byDefault
             )
         }
         let encryption = try request.encryptionBindings.enumerated().map { index, binding -> EncryptionGrant in
             // Wallet rule 3: the identity's encryption key for the app lives
             // on the app's own contract.
             guard binding.contractId == request.appId else {
-                throw Refusal(.invalid, NSLocalizedString(
-                "The app asks for an encryption key on a contract other than its own.",
+                throw Refusal(.invalid, String(
+                localized: "The app asks for an encryption key on a contract other than its own.",
                 comment: "DashConnect App Connect v2"))
             }
             return EncryptionGrant(bindingIndex: index, binding: binding)
@@ -223,36 +338,8 @@ extension AppConnect {
             connectionId: request.connectionId,
             identityHint: request.identityHint,
             createdAt: request.createdAt,
-            callbackHost: uri.callback?.host
+            platformTimeMs: blockTimeMs
         )
-    }
-
-    /// What the sheet warns about where a request came from.
-    enum OriginWarning: Equatable {
-        /// The app is not in the wallet's brand map: its name comes from the
-        /// request alone.
-        case unknownApp
-        /// A known app's request carries no callback.
-        case noCallback(website: String)
-        /// A known app's request returns to a host that is not its website.
-        case returnsElsewhere(callbackHost: String)
-    }
-
-    /// The request itself proves nothing about where it came from: anyone
-    /// can put the app's id and the app's host in a QR code. The brand map
-    /// only names an app and never changes which requests are accepted
-    /// (dips#181, App Identity), so what does not agree with it is a
-    /// warning on the sheet, never a refusal.
-    static func originWarning(callbackHost: String?, brandHost: String?) -> OriginWarning? {
-        guard let brandHost else { return .unknownApp }
-        guard let callbackHost else { return .noCallback(website: brandHost) }
-        return isHost(callbackHost, of: brandHost) ? nil : .returnsElsewhere(callbackHost: callbackHost)
-    }
-
-    /// Whether `host` is `brandHost` or one of its subdomains. Both are
-    /// lowercase DNS names: the callback parser takes no other host.
-    static func isHost(_ host: String, of brandHost: String) -> Bool {
-        host == brandHost || host.hasSuffix("." + brandHost)
     }
 
     /// Wallet rule 3, owner consistency, from what the network says:
@@ -273,8 +360,8 @@ extension AppConnect {
         appUnreadableKeyPurposes: Set<KeyPurpose> = []
     ) -> Refusal? {
         if systemContractIds.contains(plan.appId.toBase58String()) || appOwnerId == systemContractOwnerId {
-            return Refusal(.invalid, NSLocalizedString(
-                "The request names a Dash Platform system contract as the app.",
+            return Refusal(.invalid, String(
+                localized: "The request names a Dash Platform system contract as the app.",
                 comment: "DashConnect App Connect v2"))
         }
         for grant in plan.auth {
@@ -282,8 +369,8 @@ extension AppConnect {
             switch binding.kind {
             case .contractGroup:
                 guard groupOwners[binding.id] == appOwnerId else {
-                    return Refusal(.invalid, NSLocalizedString(
-                "The app asks for a key on a contract group it does not own.",
+                    return Refusal(.invalid, String(
+                localized: "The app asks for a key on a contract group it does not own.",
                 comment: "DashConnect App Connect v2"))
                 }
             case .singleContract, .documentType:
@@ -293,20 +380,20 @@ extension AppConnect {
                 }
                 guard !systemContractIds.contains(binding.id.toBase58String()),
                       contractOwners[binding.id] == appOwnerId else {
-                    return Refusal(.invalid, NSLocalizedString(
-                "The app asks for a key on a contract it does not own.",
+                    return Refusal(.invalid, String(
+                localized: "The app asks for a key on a contract it does not own.",
                 comment: "DashConnect App Connect v2"))
                 }
             }
         }
         for grant in plan.encryption where appUnreadableKeyPurposes.contains(grant.keyPurpose) {
-            return Refusal(.unsupported, NSLocalizedString(
-                "This version of the wallet cannot read how the app's contract keeps its keys. Update the wallet.",
+            return Refusal(.unsupported, String(
+                localized: "This version of the wallet cannot read how the app's contract keeps its keys. Update the wallet.",
                 comment: "DashConnect App Connect v2"))
         }
         for grant in plan.encryption where !appBoundedKeyPurposes.contains(grant.keyPurpose) {
-            return Refusal(.invalid, NSLocalizedString(
-                "The app's contract keeps no current key bound to it for the encryption it asks for.",
+            return Refusal(.invalid, String(
+                localized: "The app's contract keeps no current key bound to it for the encryption it asks for.",
                 comment: "DashConnect App Connect v2"))
         }
         return nil
@@ -322,13 +409,13 @@ extension AppConnect {
         for grant in plan.auth where grant.binding.kind == .documentType {
             guard let contract = contracts[grant.binding.id] else { continue }
             guard let schemas = contract["documentSchemas"] as? [String: Any] else {
-                return Refusal(.unsupported, NSLocalizedString(
-                    "This version of the wallet cannot read the document types of the app's contract. Update the wallet.",
+                return Refusal(.unsupported, String(
+                    localized: "This version of the wallet cannot read the document types of the app's contract. Update the wallet.",
                     comment: "DashConnect App Connect v2"))
             }
             guard schemas[grant.binding.documentTypeName ?? ""] != nil else {
-                return Refusal(.invalid, NSLocalizedString(
-                    "The app asks for a key on a document type its contract does not define.",
+                return Refusal(.invalid, String(
+                    localized: "The app asks for a key on a document type its contract does not define.",
                     comment: "DashConnect App Connect v2"))
             }
         }
@@ -389,17 +476,110 @@ extension AppConnect {
         )
     }
 
+    /// One encryption key this wallet derives, as the data source holds it:
+    /// the private key is wiped by whoever owns the array it ends up in.
+    typealias DerivedEncryptionKey = (publicKey: Data, privateKey: Data)
+
+    /// DIP "Encryption Keys": every key this wallet can derive for one
+    /// encryption binding of `purpose`. The first is always rotation `0'` at
+    /// `m/9'/coin'/5'/7'/0'/identityId'/contractId'/purpose'/rotation'`, the
+    /// key a login registers when the identity has none for the binding.
+    /// Rotations are registered in order, so the later ones are found by
+    /// deriving `1'`, `2'`, … and stopping at the first whose key is not on
+    /// the identity in any state; that one is wiped, not kept. No more
+    /// rotations are derived than the identity has keys of `purpose`.
+    ///
+    /// On testnet and devnet the key at the path without the rotation level
+    /// comes last: wallets built before the DIP registered keys there, and a
+    /// current key at that path is still sent. Mainnet never had them, so the
+    /// path is not derived there and such a key reads as another wallet's.
+    static func derivableEncryptionKeys(
+        network: Network,
+        purpose: KeyPurpose,
+        currentIdentityPublicKeys: [ManagedIdentity.IdentityPublicKeyInfo],
+        rotation: (UInt32) throws -> DerivedEncryptionKey,
+        legacy: () throws -> DerivedEncryptionKey
+    ) throws -> [DerivedEncryptionKey] {
+        func isOnIdentity(_ publicKey: Data) -> Bool {
+            currentIdentityPublicKeys.contains { $0.purpose == purpose && $0.data == publicKey }
+        }
+        var keys: [DerivedEncryptionKey] = []
+        var kept = false
+        defer {
+            if !kept { for index in keys.indices { PlatformDashConnectDataSource.zero(&keys[index].privateKey) } }
+        }
+        keys.append(try rotation(0))
+        let maxRotations = max(1, currentIdentityPublicKeys.filter { $0.purpose == purpose }.count)
+        var next: UInt32 = 1
+        while isOnIdentity(keys[keys.count - 1].publicKey), keys.count < maxRotations {
+            var key = try rotation(next)
+            guard isOnIdentity(key.publicKey) else {
+                PlatformDashConnectDataSource.zero(&key.privateKey)
+                break
+            }
+            keys.append(key)
+            next += 1
+        }
+        if derivesLegacyEncryptionPath(network) {
+            keys.append(try legacy())
+        }
+        kept = true
+        return keys
+    }
+
+    /// Whether `network` derives encryption keys at the path without the
+    /// rotation level as well (DIP "Deployment and Compatibility").
+    static func derivesLegacyEncryptionPath(_ network: Network) -> Bool {
+        network == .testnet || network == .devnet
+    }
+
+    /// What a login does with one granted encryption binding.
+    enum EncryptionSlot: Equatable {
+        /// Send the identity's current key, which is `derivedIndex` among
+        /// the keys `derivableEncryptionKeys` returned; register nothing.
+        case send(keyId: UInt32, derivedIndex: Int)
+        /// Register rotation `0'` (the first derivable key) and send it.
+        case register
+        /// Leave the slot out and register nothing.
+        case omit
+    }
+
+    /// The slot a settled `state` comes to, or nil for one that is not
+    /// settled, or a current key that is not among `derivedPublicKeys` as
+    /// the fetched keys show it (a read that is behind).
+    static func encryptionSlot(
+        for state: EncryptionKeyState,
+        derivedPublicKeys: [Data],
+        currentIdentityPublicKeys: [ManagedIdentity.IdentityPublicKeyInfo]
+    ) -> EncryptionSlot? {
+        switch state {
+        case .current(let keyId):
+            guard let key = currentIdentityPublicKeys.first(where: { UInt32(bitPattern: $0.keyId) == keyId }),
+                  let derivedIndex = derivedPublicKeys.firstIndex(of: key.data) else { return nil }
+            return .send(keyId: keyId, derivedIndex: derivedIndex)
+        case .absent:
+            return .register
+        case .notThisWallets:
+            return .omit
+        case .outOfDate, .absentIfSettled, .notThisWalletsIfSettled, .currentIfSettled:
+            return nil
+        }
+    }
+
     /// What the identity holds for the app's encryption key of one purpose
-    /// (wallet rule 7).
+    /// (wallet rule 7, DIP "Encryption Keys").
     enum EncryptionKeyState: Equatable {
-        /// Its current key is the one this wallet derives: send it again.
+        /// Its current key is one this wallet derives: send it again.
         case current(keyId: UInt32)
-        /// It has none: register the one this wallet derives.
+        /// It has no key for the contract and purpose at all: register
+        /// rotation `0'`.
         case absent
-        /// Its current key is another wallet's, or was disabled: leave the
-        /// slot out. Replacing it would be a
-        /// rotation, which orphans what peers encrypted to it; that is an
-        /// explicit user action, never part of a login.
+        /// Its current key is another wallet's, or Platform's current key
+        /// for the contract and purpose is disabled, so none is current:
+        /// leave the slot out.
+        /// Replacing it would be a rotation, which orphans what peers
+        /// encrypted to it; that is an explicit user action, never part of a
+        /// login.
         case notThisWallets
         /// The fetched keys and Platform's current key disagree: one of the
         /// two reads is behind, and nothing can be said until both agree.
@@ -614,21 +794,28 @@ extension AppConnect {
             isDisabled: !(disabledAt == nil || disabledAt is NSNull))
     }
 
-    /// Rotation 0 only: the key at DIP-13 `7'` for (identity, contract,
-    /// purpose). `currentKey` is the key Platform names as current under
-    /// the app's `rule`; this wallet's key is sent only while it is that one
-    /// and live. The fetched keys must show that key as Platform does.
+    /// DIP "Encryption Keys", for one granted binding. `currentKey` is the
+    /// key Platform names as current under the app's `rule`; it is the
+    /// identity's current key only while it is live. `derivedPublicKeys` are
+    /// every key this wallet derives for the binding
+    /// (`derivableEncryptionKeys`). A live current key among them is sent;
+    /// any other live current key is another wallet's and its slot is left
+    /// out (rule 1). A disabled current key means a key for the contract and
+    /// purpose is on the identity and none is current: the slot is left out
+    /// and nothing is registered (rule 2). Only with no current key at all is a
+    /// key registered (rule 3). The fetched keys must show the current key
+    /// as Platform does.
     ///
     /// Every key bound to the app becomes current when it is registered, so
     /// with no current key at all a live key the store places on the app
     /// means Platform's read is behind, and a key it cannot place is
     /// bound elsewhere once a later read agrees. Beside a current key, a
-    /// live key the app may hold was registered before it, or after it with
-    /// Platform's read behind, so the answer waits on a later read. Behind
-    /// a disabled current key the slot is left out: a new key would be a
-    /// rotation, and under `unique` Platform refuses one at all.
+    /// key the app may hold was registered before it, or after it with
+    /// Platform's read behind, so under `latest` the answer waits on a later
+    /// read. Behind a disabled current key the slot is left out: a new key
+    /// would be a rotation, and under `unique` Platform refuses one at all.
     static func encryptionKeyState(
-        derivedPublicKey: Data,
+        derivedPublicKeys: [Data],
         purpose: KeyPurpose,
         contractId: Data,
         rule: CurrentKeyRule,
@@ -650,13 +837,16 @@ extension AppConnect {
                 unplaced = true
             }
         }
-        let holdsTheDerivedKey = currentIdentityPublicKeys.contains(where: { $0.data == derivedPublicKey })
         guard let currentKey else {
             // Registering a key bound to the app makes it current, so a key
             // the store places on the app with no current key at all, live or
-            // disabled, or this wallet's key in any state (it is derived for
-            // the app's contract), is a read from before it landed.
-            if placedInAnyState || holdsTheDerivedKey { return .outOfDate }
+            // disabled, or one of this wallet's keys in any state (they are
+            // derived for the app's contract), is a read from before it
+            // landed.
+            let holdsADerivedKey = currentIdentityPublicKeys.contains(where: {
+                $0.purpose == purpose && derivedPublicKeys.contains($0.data)
+            })
+            if placedInAnyState || holdsADerivedKey { return .outOfDate }
             return unplaced ? .absentIfSettled : .absent
         }
         guard let fetched = currentIdentityPublicKeys.first(where: { UInt32(bitPattern: $0.keyId) == currentKey.keyId }),
@@ -670,127 +860,19 @@ extension AppConnect {
         let mayBeBehind = rule == .latest && (placedInAnyState || unplaced)
         if !currentKey.isDisabled {
             guard fetched.keyType == .ecdsaSecp256k1, currentKey.keyType == .ecdsaSecp256k1,
-                  currentKey.data == derivedPublicKey else {
+                  derivedPublicKeys.contains(currentKey.data) else {
                 return mayBeBehind ? .notThisWalletsIfSettled : .notThisWallets
             }
             return mayBeBehind ? .currentIfSettled(keyId: currentKey.keyId) : .current(keyId: currentKey.keyId)
         }
-        // The identity has a key for the contract and purpose, and none is
-        // current. Under `unique` Platform refuses any other; under `latest`
-        // a new key would be a rotation, which is the user's explicit action
-        // and never part of a login. A later live key with Platform's read
-        // behind is the one exception, so under `latest` the answer waits on
-        // a later read.
+        // Rule 2: the identity has a key for the contract and purpose, and
+        // none is current. Under `unique` Platform refuses any other; under
+        // `latest` a new key would be a rotation, which is the user's
+        // explicit action and never part of a login. A later live key with
+        // Platform's read behind is the one exception, so under `latest`
+        // the answer waits on a later read.
         if rule == .unique { return .notThisWallets }
         return mayBeBehind ? .notThisWalletsIfSettled : .notThisWallets
-    }
-
-    /// Wallet rule 8: the live auth keys of this wallet's earlier grants to
-    /// the app on the same connection, which the new grant replaces in the
-    /// same identity update. None without a connection id. `keeping` holds
-    /// the keys the new grant sends again (a retry of the same request).
-    static func supersededKeyIds(
-        grants: [AppConnectGrant],
-        identityId: String,
-        appId: String,
-        connectionId: String?,
-        keeping: Set<UInt32>,
-        currentIdentityPublicKeys: [ManagedIdentity.IdentityPublicKeyInfo]
-    ) -> [UInt32] {
-        guard let connectionId else { return [] }
-        let previous = Set(grants
-            .filter { $0.identityId == identityId && $0.appContractId == appId && $0.connectionId == connectionId }
-            .flatMap(\.keyIds))
-            .subtracting(keeping)
-        return currentIdentityPublicKeys
-            .filter {
-                previous.contains(UInt32(bitPattern: $0.keyId)) && isLiveGrantedKey($0)
-            }
-            .map { UInt32(bitPattern: $0.keyId) }
-            .sorted()
-    }
-
-    /// The contracts and contract groups that v2-shaped keys no record names
-    /// are bound to (`unrecordedV2Keys`), other than `appContractId`, the
-    /// allowlisted foreign document types and Platform's system contracts
-    /// (never a binding's target): a disconnect looks each one up to tell
-    /// whether the app's owner owns it.
-    static func unrecordedV2KeyBoundIds(
-        appContractId: Data,
-        keys: [(keyId: UInt32, bound: StoredBound)]
-    ) -> (contracts: Set<Data>, groups: Set<Data>) {
-        var contracts: Set<Data> = []
-        var groups: Set<Data> = []
-        for (_, bound) in keys {
-            switch bound {
-            case .singleContract(let id):
-                if id != appContractId, !systemContractIds.contains(id.toBase58String()) { contracts.insert(id) }
-            case .documentType(let id, let name):
-                if id != appContractId, !systemContractIds.contains(id.toBase58String()),
-                   !allowedForeignDocumentTypes.contains("\(id.toBase58String())/\(name)") {
-                    contracts.insert(id)
-                }
-            case .contractGroup(let id):
-                groups.insert(id)
-            }
-        }
-        return (contracts, groups)
-    }
-
-    /// The ids of the keys in `keys` that belong to the app's v2 grants:
-    /// bound to a contract the app's owner owns (`appContractIds`, the app's
-    /// own among them), a document type on one, a contract group that owner
-    /// owns (`appGroupIds`), or a foreign document type v2 allows (DashPay
-    /// `profile`). Those are the bindings `ownershipRefusal` lets a request
-    /// have. The last can be another app's when its record is lost too; it
-    /// is disabled all the same, since a key left on rather than off is what
-    /// a disconnect must not do, and that app's next sign-in adds a new one.
-    static func appsV2KeyIds(
-        appContractIds: Set<Data>,
-        appGroupIds: Set<Data>,
-        keys: [(keyId: UInt32, bound: StoredBound)]
-    ) -> [UInt32] {
-        keys.filter { _, bound in
-            switch bound {
-            case .singleContract(let id): return appContractIds.contains(id)
-            case .documentType(let id, let name):
-                return appContractIds.contains(id) || allowedForeignDocumentTypes.contains("\(id.toBase58String())/\(name)")
-            case .contractGroup(let id): return appGroupIds.contains(id)
-            }
-        }
-        .map(\.keyId)
-        .sorted()
-    }
-
-    /// The live v2-shaped keys on the identity that no grant record of it
-    /// names, as a reinstall or a lost record leaves them: HASH160
-    /// authentication keys at HIGH or CRITICAL with an expiry (every v2
-    /// auth key has one) and a bound the store can read.
-    static func unrecordedV2Keys(
-        recordedKeyIds: Set<UInt32>,
-        bindings: [KeyBinding],
-        currentIdentityPublicKeys: [ManagedIdentity.IdentityPublicKeyInfo]
-    ) -> [(keyId: UInt32, bound: StoredBound)] {
-        currentIdentityPublicKeys.compactMap { key in
-            let keyId = UInt32(bitPattern: key.keyId)
-            guard isLiveAppConnectAuthKey(key), key.expiresAt != nil, !recordedKeyIds.contains(keyId),
-                  let stored = bindings.first(where: { $0.keyId == keyId && $0.data == key.data }),
-                  !stored.hasUnreadableBound, let bound = stored.bound else { return nil }
-            return (keyId, bound)
-        }
-    }
-
-    /// `unrecordedV2Keys` from the store alone, for an identity that is not
-    /// the active one: its keys as last loaded.
-    static func unrecordedV2Keys(
-        recordedKeyIds: Set<UInt32>,
-        bindings: [KeyBinding]
-    ) -> [(keyId: UInt32, bound: StoredBound)] {
-        bindings.compactMap { binding in
-            guard binding.isV2AuthKeyShaped, !binding.isDisabled, !binding.hasUnreadableBound,
-                  !recordedKeyIds.contains(binding.keyId), let bound = binding.bound else { return nil }
-            return (binding.keyId, bound)
-        }
     }
 
     /// The stored form of a bound the wallet registers a key with.
@@ -802,67 +884,18 @@ extension AppConnect {
         }
     }
 
-    /// Whether `key`, found on the identity after an update reported a
-    /// failure, is the key the update added (`added`): the same id and
-    /// payload, live, and everything it was registered with — type,
-    /// purpose, level, read-only flag, limits, and the bound as the store
-    /// reads it
-    /// (`binding`). A key with the same payload but another bound came from
-    /// another request that repeated the ephemeral key, and is not taken.
-    static func isAddedKey(
-        _ key: ManagedIdentity.IdentityPublicKeyInfo,
-        added: ManagedPlatformWallet.IdentityPubkey,
-        binding: KeyBinding?
-    ) -> Bool {
-        guard UInt32(bitPattern: key.keyId) == added.keyId, key.data == added.pubkeyBytes, key.disabledAt == nil,
-              key.keyType == added.keyType, key.purpose == added.purpose, key.securityLevel == added.securityLevel,
-              key.readOnly == added.readOnly,
-              key.totalBudget == added.totalBudget,
-              key.expiresAt.map({ UInt64(max(0, $0)) }) == added.expiresAt else { return false }
-        guard let bounds = added.contractBounds else { return binding == nil || binding?.bound == nil }
-        guard let binding, binding.keyId == added.keyId, binding.data == key.data, !binding.hasUnreadableBound else {
-            return false
-        }
-        return binding.bound == storedBound(of: bounds)
-    }
-
-    /// A live auth key a login could have granted: HASH160 and never MASTER,
-    /// so a damaged record cannot get the identity's own keys disabled.
-    static func isLiveGrantedKey(_ key: ManagedIdentity.IdentityPublicKeyInfo) -> Bool {
-        key.purpose == .authentication && key.keyType == .ecdsaHash160
-            && key.securityLevel != .master && key.disabledAt == nil
-    }
-
-    /// Whether a key already on the identity at this binding's derived
-    /// payload can be sent again for it: an earlier answer to the same
-    /// request (a retry, or an update that landed without confirming). It
-    /// still has to be live, bound as the binding asks (`binding`, the
-    /// store's record of the key; a key the store does not show, or shows
-    /// with another bound, is not sent), carry the level the plan grants,
-    /// and limits no wider than the plan's (`clockTolerance` covers a clock
-    /// moved back between two tries). The payload alone proves nothing: a
-    /// request that repeats another's ephemeral key derives the same one.
-    /// A grant recorded for this request, when there is one, must name
-    /// exactly the keys sent again; the caller checks that.
-    static func canResendAuthKey(
-        _ key: ManagedIdentity.IdentityPublicKeyInfo,
-        for grant: AuthGrant,
-        binding: KeyBinding?,
-        now: Date
-    ) -> Bool {
-        guard let binding, binding.keyId == UInt32(bitPattern: key.keyId), binding.data == key.data,
-              !binding.isDisabled, !binding.hasUnreadableBound, binding.bound == grant.storedBound else { return false }
-        guard isLiveGrantedKey(key), key.securityLevel == grant.securityLevel,
-              key.totalBudget == grant.totalBudget,
-              let expiresAt = key.expiresAt, expiresAt > Int64(milliseconds(now)) else { return false }
-        return UInt64(expiresAt) <= grant.expiresAt + UInt64(clockTolerance * 1000)
-    }
-
     /// `callback` with `ac=<status>` appended, keeping its query.
     static func callbackURL(_ callback: URL, status: CallbackStatus) -> URL? {
         guard var components = URLComponents(url: callback, resolvingAgainstBaseURL: false) else { return nil }
         components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: "ac", value: status.rawValue)]
         return components.url
+    }
+
+    /// `lifetime` after the block time `blockTimeMs`, in milliseconds; the
+    /// largest time there is when the sum does not fit.
+    static func expiry(after lifetime: TimeInterval, from blockTimeMs: UInt64) -> UInt64 {
+        let (sum, overflow) = blockTimeMs.addingReportingOverflow(UInt64(lifetime * 1000))
+        return overflow ? .max : sum
     }
 
     static func milliseconds(_ date: Date) -> UInt64 {
