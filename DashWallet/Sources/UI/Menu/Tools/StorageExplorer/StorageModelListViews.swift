@@ -11,7 +11,7 @@ struct IdentityStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: IdentityStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: IdentityStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.dpnsName ?? record.alias ?? record.identityIdBase58)
                         .font(.body).lineLimit(1)
@@ -20,8 +20,10 @@ struct IdentityStorageListView: View {
                 }
             }
         }
-        .navigationTitle("Identities (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "person.crop.circle") } }
+        .storageExplorerPage("Identities (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "person.crop.circle") }
+        }
     }
 }
 
@@ -33,15 +35,15 @@ struct DocumentStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DocumentStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DocumentStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.displayTitle).font(.body).lineLimit(1)
                     Text(record.documentType).font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Documents (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "doc.text") } }
+        .storageExplorerPage("Documents (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "doc.text") } }
     }
 }
 
@@ -53,15 +55,15 @@ struct DataContractStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DataContractStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DataContractStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.name).font(.body).lineLimit(1)
                     Text(record.idBase58).font(.caption).foregroundColor(Color.dash.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
             }
         }
-        .navigationTitle("Data Contracts (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "doc.plaintext") } }
+        .storageExplorerPage("Data Contracts (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "doc.plaintext") } }
     }
 }
 
@@ -120,37 +122,30 @@ struct PublicKeyStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: PublicKeyStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: PublicKeyStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Key \(record.keyId)").font(.body)
-                    Text("\(record.purpose) / \(record.securityLevel)")
+                    Text(verbatim: "Key \(record.keyId.formatted())").font(.body)
+                    Text(verbatim: "\(record.purpose) / \(record.securityLevel)")
                         .font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Public Keys (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "key") } }
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "key") } }
         #if DASHPAY
         // Pull-to-refresh re-fetches every wallet-owned identity from
         // Platform so keys added on another device appear here — the
-        // list spans identities, not just the current user's. The toolbar
-        // button is the same action with a visible affordance.
+        // list spans identities, not just the current user's. The bar's
+        // refresh circle is the same action with a visible affordance.
         .refreshable { await reloadModel.reloadAllLocalIdentities() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await reloadModel.reloadAllLocalIdentities() }
-                } label: {
-                    if reloadModel.isReloading {
-                        SwiftUI.ProgressView()
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-                .disabled(reloadModel.isReloading)
-                .accessibilityLabel(Text("Refresh from Platform"))
+        .storageExplorerPage("Public Keys (\(records.count))") {
+            StorageExplorerRefreshButton(
+                accessibilityLabel: "Refresh from Platform",
+                isRefreshing: reloadModel.isReloading) {
+                Task { await reloadModel.reloadAllLocalIdentities() }
             }
         }
+        #else
+        .storageExplorerPage("Public Keys (\(records.count))")
         #endif
     }
 }
@@ -163,15 +158,17 @@ struct TokenStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: TokenStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: TokenStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.name).font(.body).lineLimit(1)
                     Text(record.formattedBaseSupply).font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Tokens (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "circle.hexagongrid") } }
+        .storageExplorerPage("Tokens (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "circle.hexagongrid") }
+        }
     }
 }
 
@@ -183,15 +180,15 @@ struct TokenBalanceStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: TokenBalanceStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: TokenBalanceStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.tokenName ?? record.tokenId).font(.body).lineLimit(1)
                     Text(record.displayBalance).font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Token Balances (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "banknote") } }
+        .storageExplorerPage("Token Balances (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "banknote") } }
     }
 }
 
@@ -203,15 +200,17 @@ struct TokenHistoryStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: TokenHistoryStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: TokenHistoryStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.displayTitle).font(.body).lineLimit(1)
                     Text(record.eventTimestamp, style: .date).font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Token History (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "clock.arrow.circlepath") } }
+        .storageExplorerPage("Token History (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "clock.arrow.circlepath") }
+        }
     }
 }
 
@@ -223,15 +222,17 @@ struct DocumentTypeStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DocumentTypeStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DocumentTypeStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.name).font(.body).lineLimit(1)
                     Text(record.contractIdBase58).font(.caption).foregroundColor(Color.dash.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
             }
         }
-        .navigationTitle("Document Types (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "list.bullet.rectangle") } }
+        .storageExplorerPage("Document Types (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "list.bullet.rectangle") }
+        }
     }
 }
 
@@ -243,15 +244,15 @@ struct IndexStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: IndexStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: IndexStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.name).font(.body).lineLimit(1)
                     Text(record.documentTypeName).font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Indices (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "tablecells") } }
+        .storageExplorerPage("Indices (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "tablecells") } }
     }
 }
 
@@ -263,15 +264,17 @@ struct PropertyStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: PropertyStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: PropertyStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.name).font(.body).lineLimit(1)
                     Text(record.type).font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Properties (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "slider.horizontal.3") } }
+        .storageExplorerPage("Properties (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "slider.horizontal.3") }
+        }
     }
 }
 
@@ -283,12 +286,12 @@ struct KeywordStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: KeywordStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: KeywordStorageDetailView(record: record)) {
                 Text(record.keyword).font(.body)
             }
         }
-        .navigationTitle("Keywords (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "tag") } }
+        .storageExplorerPage("Keywords (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "tag") } }
     }
 }
 
@@ -300,21 +303,23 @@ struct SyncStateStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: SyncStateStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: SyncStateStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.network.networkName.capitalized)
                         .font(.body)
-                    Text("Height \(record.syncHeight)")
+                    Text(verbatim: "Height \(record.syncHeight.formatted())")
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
-                    Text("Updated \(record.lastUpdated, style: .relative)")
+                    (Text(verbatim: "Updated ") + Text(record.lastUpdated, style: .relative))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Sync State (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "arrow.triangle.2.circlepath") } }
+        .storageExplorerPage("Sync State (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "arrow.triangle.2.circlepath") }
+        }
     }
 }
 
@@ -326,17 +331,17 @@ struct WalletStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: WalletStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: WalletStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.name ?? record.walletId.map { String(format: "%02x", $0) }.prefix(16).joined())
                         .font(.body).lineLimit(1)
-                    Text("\(record.network) · height \(record.syncedHeight)")
+                    Text(verbatim: "\(record.network) · height \(record.syncedHeight.formatted())")
                         .font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Wallets (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "wallet.pass") } }
+        .storageExplorerPage("Wallets (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "wallet.pass") } }
     }
 }
 
@@ -369,10 +374,10 @@ struct AccountStorageListView: View {
                 Section(header: Text(walletHeader(for: wallet))) {
                     let sorted = sortedAccounts(wallet.accounts)
                     if sorted.isEmpty {
-                        Text("No accounts").font(.caption).foregroundColor(Color.dash.secondaryText)
+                        Text(verbatim: "No accounts").font(.caption).foregroundColor(Color.dash.secondaryText)
                     } else {
                         ForEach(sorted) { account in
-                            NavigationLink(destination: AccountStorageDetailView(record: account)) {
+                            StorageExplorerLink(destination: AccountStorageDetailView(record: account)) {
                                 accountRow(account)
                             }
                         }
@@ -380,19 +385,19 @@ struct AccountStorageListView: View {
                 }
             }
             if !orphanAccounts.isEmpty {
-                Section(header: Text("Unlinked")) {
+                Section(header: Text(verbatim: "Unlinked")) {
                     ForEach(orphanAccounts) { account in
-                        NavigationLink(destination: AccountStorageDetailView(record: account)) {
+                        StorageExplorerLink(destination: AccountStorageDetailView(record: account)) {
                             accountRow(account)
                         }
                     }
                 }
             }
         }
-        .navigationTitle("Accounts (\(totalAccountCount))")
+        .storageExplorerPage("Accounts (\(totalAccountCount))")
         .overlay {
             if totalAccountCount == 0 {
-                ContentUnavailableView("No Records", systemImage: "person.2")
+                ContentUnavailableView("No Records" as String, systemImage: "person.2")
             }
         }
     }
@@ -418,7 +423,7 @@ struct AccountStorageListView: View {
     private func accountRow(_ record: PersistentAccount) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(record.accountTypeName).font(.body).lineLimit(1)
-            Text("Index \(record.accountIndex)")
+            Text(verbatim: "Index \(record.accountIndex.formatted())")
                 .font(.caption).foregroundColor(Color.dash.secondaryText)
         }
     }
@@ -432,7 +437,7 @@ struct TransactionStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: TransactionStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: TransactionStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.txidHex)
                         .font(.system(.caption, design: .monospaced))
@@ -446,8 +451,10 @@ struct TransactionStorageListView: View {
                 }
             }
         }
-        .navigationTitle("Transactions (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "arrow.left.arrow.right.circle") } }
+        .storageExplorerPage("Transactions (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "arrow.left.arrow.right.circle") }
+        }
     }
 }
 
@@ -521,18 +528,18 @@ struct CoreAddressStorageListView: View {
                 let (key, addresses) = pair
                 Section(header: Text(sectionTitle(for: key))) {
                     ForEach(addresses) { record in
-                        NavigationLink(destination: CoreAddressDetailView(record: record)) {
+                        StorageExplorerLink(destination: CoreAddressDetailView(record: record)) {
                             addressRow(record)
                         }
                     }
                 }
             }
         }
-        .navigationTitle("Core Addresses (\(records.count))")
+        .storageExplorerPage("Core Addresses (\(records.count))")
         .overlay {
             if records.isEmpty {
                 ContentUnavailableView(
-                    "No Records",
+                    "No Records" as String,
                     systemImage: "square.and.pencil"
                 )
             }
@@ -575,9 +582,9 @@ struct CoreAddressStorageListView: View {
                 .lineLimit(1).truncationMode(.middle)
             HStack(spacing: 8) {
                 Text(record.poolTypeName)
-                Text("• #\(record.addressIndex)")
-                if record.isUsed { Text("• used") }
-                if record.balance > 0 { Text("• \(record.balance)") }
+                Text(verbatim: "• #\(record.addressIndex.formatted())")
+                if record.isUsed { Text(verbatim: "• used") }
+                if record.balance > 0 { Text(verbatim: "• \(record.balance.formatted())") }
             }
             .font(.caption2)
             .foregroundColor(Color.dash.secondaryText)
@@ -634,18 +641,18 @@ struct PlatformAddressStorageListView: View {
                 let (key, addresses) = pair
                 Section(header: Text(sectionTitle(for: key))) {
                     ForEach(addresses) { record in
-                        NavigationLink(destination: PlatformAddressDetailView(record: record)) {
+                        StorageExplorerLink(destination: PlatformAddressDetailView(record: record)) {
                             addressRow(record)
                         }
                     }
                 }
             }
         }
-        .navigationTitle("Platform Addresses (\(records.count))")
+        .storageExplorerPage("Platform Addresses (\(records.count))")
         .overlay {
             if records.isEmpty {
                 ContentUnavailableView(
-                    "No Records",
+                    "No Records" as String,
                     systemImage: "creditcard"
                 )
             }
@@ -679,9 +686,9 @@ struct PlatformAddressStorageListView: View {
                 .font(.system(.caption, design: .monospaced))
                 .lineLimit(1).truncationMode(.middle)
             HStack(spacing: 8) {
-                Text("#\(record.addressIndex)")
-                if record.isUsed { Text("• used") }
-                if record.balance > 0 { Text("• \(record.balance)") }
+                Text(verbatim: "#\(record.addressIndex.formatted())")
+                if record.isUsed { Text(verbatim: "• used") }
+                if record.balance > 0 { Text(verbatim: "• \(record.balance.formatted())") }
             }
             .font(.caption2)
             .foregroundColor(Color.dash.secondaryText)
@@ -697,7 +704,7 @@ struct UtxoStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: UtxoStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: UtxoStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.outpointHex)
                         .font(.system(.caption, design: .monospaced))
@@ -708,14 +715,16 @@ struct UtxoStorageListView: View {
                         if record.isSpent {
                             Text("Spent").font(.caption2).foregroundColor(.red)
                         } else {
-                            Text("Unspent").font(.caption2).foregroundColor(.green)
+                            Text(verbatim: "Unspent").font(.caption2).foregroundColor(.green)
                         }
                     }
                 }
             }
         }
-        .navigationTitle("UTXOs (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "bitcoinsign.circle") } }
+        .storageExplorerPage("UTXOs (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "bitcoinsign.circle") }
+        }
     }
 }
 
@@ -727,16 +736,17 @@ struct WalletManagerMetadataStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: WalletManagerMetadataStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: WalletManagerMetadataStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.network.networkName).font(.body)
-                    Text("Height \(record.combinedSyncHeight) · \(record.walletCount) wallets")
+                    Text(verbatim: "Height \(record.combinedSyncHeight.formatted()) · "
+                        + "\(record.walletCount.formatted()) wallets")
                         .font(.caption).foregroundColor(Color.dash.secondaryText)
                 }
             }
         }
-        .navigationTitle("Manager Metadata (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "gearshape.2") } }
+        .storageExplorerPage("Manager Metadata (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "gearshape.2") } }
     }
 }
 
@@ -762,9 +772,9 @@ struct DPNSNameStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DPNSNameStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DPNSNameStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(record.label).\(record.parentDomainName)")
+                    Text(verbatim: "\(record.label).\(record.parentDomainName)")
                         .font(.body).lineLimit(1)
                     Text(record.identity.identityIdBase58)
                         .font(.caption).foregroundColor(Color.dash.secondaryText)
@@ -772,8 +782,8 @@ struct DPNSNameStorageListView: View {
                 }
             }
         }
-        .navigationTitle("DPNS Names (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "at") } }
+        .storageExplorerPage("DPNS Names (\(records.count))")
+        .overlay { if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "at") } }
     }
 }
 
@@ -787,7 +797,7 @@ struct DashpayProfileStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DashpayProfileStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DashpayProfileStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.displayName ?? "(no display name)")
                         .font(.body).lineLimit(1)
@@ -797,8 +807,10 @@ struct DashpayProfileStorageListView: View {
                 }
             }
         }
-        .navigationTitle("DashPay Profiles (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "person.text.rectangle") } }
+        .storageExplorerPage("DashPay Profiles (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "person.text.rectangle") }
+        }
     }
 }
 
@@ -811,7 +823,7 @@ struct DashpayContactProfileStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DashpayContactProfileStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DashpayContactProfileStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.displayName ?? "(no display name)")
                         .font(.body).lineLimit(1)
@@ -821,8 +833,10 @@ struct DashpayContactProfileStorageListView: View {
                 }
             }
         }
-        .navigationTitle("Contact Profiles (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "person.crop.circle") } }
+        .storageExplorerPage("Contact Profiles (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "person.crop.circle") }
+        }
     }
 }
 
@@ -847,36 +861,36 @@ struct DashpayContactRequestStorageListView: View {
     var body: some View {
         List {
             if !outgoing.isEmpty {
-                Section("Outgoing (\(outgoing.count))") {
+                Section("Outgoing (\(outgoing.count.formatted()))" as String) {
                     ForEach(outgoing) { record in
                         contactRequestLink(record)
                     }
                 }
             }
             if !incoming.isEmpty {
-                Section("Incoming (\(incoming.count))") {
+                Section("Incoming (\(incoming.count.formatted()))" as String) {
                     ForEach(incoming) { record in
                         contactRequestLink(record)
                     }
                 }
             }
         }
-        .navigationTitle("Contact Requests (\(records.count))")
+        .storageExplorerPage("Contact Requests (\(records.count))")
         .overlay {
             if records.isEmpty {
-                ContentUnavailableView("No Records", systemImage: "person.crop.circle.badge.plus")
+                ContentUnavailableView("No Records" as String, systemImage: "person.crop.circle.badge.plus")
             }
         }
     }
 
     @ViewBuilder
     private func contactRequestLink(_ record: PersistentDashpayContactRequest) -> some View {
-        NavigationLink(destination: DashpayContactRequestStorageDetailView(record: record)) {
+        StorageExplorerLink(destination: DashpayContactRequestStorageDetailView(record: record)) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(shortIdHex(record.contactIdentityId))
                     .font(.system(.body, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
-                Text("from \(shortIdHex(record.ownerIdentityId))")
+                Text(verbatim: "from \(shortIdHex(record.ownerIdentityId))")
                     .font(.caption).foregroundColor(Color.dash.secondaryText)
                     .lineLimit(1).truncationMode(.middle)
             }
@@ -892,7 +906,7 @@ struct DashpayPaymentStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DashpayPaymentStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DashpayPaymentStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(record.direction == .sent ? "Sent" : "Received")
@@ -908,8 +922,10 @@ struct DashpayPaymentStorageListView: View {
                 }
             }
         }
-        .navigationTitle("DashPay Payments (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "arrow.left.arrow.right.circle") } }
+        .storageExplorerPage("DashPay Payments (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "arrow.left.arrow.right.circle") }
+        }
     }
 }
 
@@ -921,7 +937,7 @@ struct InvitationStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: InvitationStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: InvitationStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.outPointHex)
                         .font(.system(.caption, design: .monospaced))
@@ -937,8 +953,10 @@ struct InvitationStorageListView: View {
                 }
             }
         }
-        .navigationTitle("Sent Invitations (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Invitations", systemImage: "paperplane") } }
+        .storageExplorerPage("Sent Invitations (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Invitations" as String, systemImage: "paperplane") }
+        }
     }
 }
 
@@ -950,10 +968,10 @@ struct DashpayIgnoredSenderStorageListView: View {
 
     var body: some View {
         List(records) { record in
-            NavigationLink(destination: DashpayIgnoredSenderStorageDetailView(record: record)) {
+            StorageExplorerLink(destination: DashpayIgnoredSenderStorageDetailView(record: record)) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("ignored sender")
+                        Text(verbatim: "ignored sender")
                             .font(.body)
                         Spacer()
                         Text(record.ignoredAt, style: .date)
@@ -965,7 +983,9 @@ struct DashpayIgnoredSenderStorageListView: View {
                 }
             }
         }
-        .navigationTitle("Ignored Senders (\(records.count))")
-        .overlay { if records.isEmpty { ContentUnavailableView("No Records", systemImage: "person.crop.circle.badge.xmark") } }
+        .storageExplorerPage("Ignored Senders (\(records.count))")
+        .overlay {
+            if records.isEmpty { ContentUnavailableView("No Records" as String, systemImage: "person.crop.circle.badge.xmark") }
+        }
     }
 }

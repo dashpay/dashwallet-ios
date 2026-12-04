@@ -24,6 +24,13 @@ import Foundation
 @objc(DWTxDetailModel)
 class TxDetailModel: NSObject {
     var transaction: Transaction
+    private var recoverySubmittedUnconfirmed = false
+
+    /// A result-unknown retry cannot offer another attempt on this details screen.
+    func recordRecoveryOutcome(_ outcome: AssetLockRecoveryService.Outcome) {
+        if case .submittedAwaitingSync = outcome { recoverySubmittedUnconfirmed = true }
+    }
+
     var transactionId: String
     var txTaxCategory: TxMetadataTaxCategory
 
@@ -80,7 +87,7 @@ class TxDetailModel: NSObject {
             return transaction.stateTitle
         }
         if let route = transaction.internalTransferRoute, route != .coreToCore {
-            return NSLocalizedString("Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
+            return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
         // A DashPay contact payment keeps the plain "Amount Sent" heading: the
         // counterparty is carried by the header avatar and named in full by
@@ -438,12 +445,12 @@ class TxDetailModel: NSObject {
         // Maya-routed legacy orders (retired for new swaps) link to the Maya explorer by Dash txid.
         if provider.contains("maya") || order.service == "maya" {
             return SwapExplorerLink(
-                title: NSLocalizedString("View Maya Explorer", comment: "Dash DEX / tx details action"),
+                title: String(localized: "View Maya Explorer", comment: "Dash DEX / tx details action"),
                 url: MayaConstants.mayaScanTransactionURL(txHash: dashTxId.uppercased()))
         }
 
         // NEAR intents: tracked by the deposit address, not the Dash txid.
-        let title = NSLocalizedString("View NEAR Explorer", comment: "Dash DEX / tx details action")
+        let title = String(localized: "View NEAR Explorer", comment: "Dash DEX / tx details action")
         if let deposit = order.depositAddress?.trimmingCharacters(in: .whitespacesAndNewlines), !deposit.isEmpty {
             return SwapExplorerLink(title: title, url: NearConstants.explorerTransactionURL(depositAddress: deposit))
         }
@@ -586,8 +593,8 @@ extension TxDetailModel {
     /// it replaces would have used.
     var contactRowTitle: String {
         contactParty?.isOutgoing == true
-            ? NSLocalizedString("Sent to", comment: "")
-            : NSLocalizedString("Received from", comment: "")
+            ? String(localized: "Sent to", comment: "")
+            : String(localized: "Received from", comment: "")
     }
 
     func inputAddresses(with font: UIFont) -> [DWTitleDetailItem] {
@@ -598,13 +605,13 @@ extension TxDetailModel {
         let title: String
         switch transaction.direction {
         case .sent:
-            title = NSLocalizedString("Sent from", comment: "");
+            title = String(localized: "Sent from", comment: "");
         case .received:
-            title = NSLocalizedString("Received from", comment: "");
+            title = String(localized: "Received from", comment: "");
         case .moved:
-            title = NSLocalizedString("Moved from", comment: "");
+            title = String(localized: "Moved from", comment: "");
         case .notAccountFunds:
-            title = NSLocalizedString("Registered from", comment: "");
+            title = String(localized: "Registered from", comment: "");
         }
 
         if hasSourceUser {
@@ -622,7 +629,7 @@ extension TxDetailModel {
             guard !address.isEmpty else { return [] }
             let detail = NSAttributedString.dashAddressAttributedString(address, with: font, showingLogo: false)
             return [DWTitleDetailCellModel(style: .truncatedSingleLine,
-                                           title: NSLocalizedString("Received at", comment: ""),
+                                           title: String(localized: "Received at", comment: ""),
                                            attributedDetail: detail, copyableData: address)]
         }
         if !shouldDisplayOutputAddresses {
@@ -632,11 +639,11 @@ extension TxDetailModel {
         let title: String
         switch transaction.direction {
         case .sent:
-            title = NSLocalizedString("Sent to", comment: "")
+            title = String(localized: "Sent to", comment: "")
         case .received:
-            title = NSLocalizedString("Received at", comment: "")
+            title = String(localized: "Received at", comment: "")
         case .moved:
-            title = NSLocalizedString("Internally moved to", comment: "")
+            title = String(localized: "Internally moved to", comment: "")
         case .notAccountFunds: // this should not be possible
             title = ""
         }
@@ -659,11 +666,11 @@ extension TxDetailModel {
             var title: String;
             switch type {
             case 0:
-                title = NSLocalizedString("Owner Address", comment: "")
+                title = String(localized: "Owner Address", comment: "")
             case 1:
-                title = NSLocalizedString("Provider Address", comment: "")
+                title = String(localized: "Provider Address", comment: "")
             case 2:
-                title = NSLocalizedString("Voting Address", comment: "")
+                title = String(localized: "Voting Address", comment: "")
             default:
                 title = ""
             }
@@ -682,63 +689,63 @@ extension TxDetailModel {
         if let swapOrderPlaceholder {
             return [DWTitleDetailCellModel(
                 style: .default,
-                title: NSLocalizedString("Status", comment: "Transaction details"),
+                title: String(localized: "Status", comment: "Transaction details"),
                 plainDetail: swapOrderPlaceholder.statusText)]
         }
-        let transparent = NSLocalizedString("Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
-        let shielded = NSLocalizedString("Shielded balance", comment: "")
+        let transparent = String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+        let shielded = String(localized: "Shielded balance", comment: "")
         if transaction.isShieldedTransfer {
             let source = transaction.isCoinJoinFundedTransfer
-                ? NSLocalizedString("CoinJoin balance", comment: "The wallet's mixed (CoinJoin) funds as the source of an internal transfer")
+                ? String(localized: "CoinJoin balance", comment: "The wallet's mixed (CoinJoin) funds as the source of an internal transfer")
                 : transparent
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: NSLocalizedString("From", comment: ""), plainDetail: source),
-                DWTitleDetailCellModel(style: .default, title: NSLocalizedString("To", comment: ""), plainDetail: shielded),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: source),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: shielded),
             ]
             if let status = shieldedStatusText {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: NSLocalizedString("Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details"),
                     plainDetail: status))
             }
             return rows
         }
         if transaction.isShieldedWithdrawalReceipt {
             return [
-                DWTitleDetailCellModel(style: .default, title: NSLocalizedString("From", comment: ""), plainDetail: shielded),
-                DWTitleDetailCellModel(style: .default, title: NSLocalizedString("To", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: shielded),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
             ]
         }
         if transaction.isPlatformFundingTransfer {
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: NSLocalizedString("From", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),
                 DWTitleDetailCellModel(
                     style: .default,
-                    title: NSLocalizedString("To", comment: ""),
-                    plainDetail: NSLocalizedString("Platform balance", comment: "The Dash Platform credits balance")),
+                    title: String(localized: "To", comment: ""),
+                    plainDetail: String(localized: "Platform balance", comment: "The Dash Platform credits balance")),
             ]
             if let statusRaw = transaction.platformFundingLockInfo?.statusRaw,
                let status = Self.lockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: NSLocalizedString("Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details"),
                     plainDetail: status))
             }
             return rows
         }
         if transaction.isIdentityFundingTransfer {
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: NSLocalizedString("From", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),
                 DWTitleDetailCellModel(
                     style: .default,
-                    title: NSLocalizedString("To", comment: ""),
-                    plainDetail: NSLocalizedString("Identity credits", comment: "Destination of an identity funding asset lock")),
+                    title: String(localized: "To", comment: ""),
+                    plainDetail: String(localized: "Identity credits", comment: "Destination of an identity funding asset lock")),
             ]
             if let statusRaw = transaction.identityFundingLockInfo?.statusRaw,
                let status = Self.lockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: NSLocalizedString("Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details"),
                     plainDetail: status))
             }
             return rows
@@ -757,14 +764,14 @@ extension TxDetailModel {
         }
         // A restored lock we already probed reads as the weaker claim it earns:
         // the network says spent, we could not verify that, and there is
-        // nothing left to try. Bare "Completion unknown" is reserved for locks
+        // a user can retry that same outpoint. "Completion unknown" is for locks
         // nobody has asked about yet.
         if statusRaw == Self.recoveredFromChainStatus, wasProbedAlreadySpent {
             // "Already spent", not "Completed": the network reported the
             // outpoint spent, which is not the same claim as this transfer
             // having completed — and it is the claim the toast and the bulk
             // summary already make. All three surfaces now say one thing.
-            return NSLocalizedString("Already spent — not verified", comment: "A restored asset lock the network reports spent, without a verifiable proof")
+            return String(localized: "Already spent — not verified", comment: "A restored asset lock the network reports spent, without a verifiable proof")
         }
         return Self.lockStatusText(statusRaw)
     }
@@ -772,7 +779,11 @@ extension TxDetailModel {
     /// Whether this transaction's funding lock has already been probed and
     /// answered "already spent" (see `AssetLockProbeStore`).
     private var wasProbedAlreadySpent: Bool {
-        AssetLockProbeStore.shared.contains(transaction.txHashData)
+        let info = transaction.identityFundingLockInfo
+            ?? transaction.platformFundingLockInfo
+            ?? ShieldedTxLookup.shared.info(forTxidHex: transactionId)
+        guard let info else { return false }
+        return AssetLockProbeStore.shared.contains(transaction.txHashData, vout: info.vout)
     }
 
     /// `AssetLockStatus::RecoveredFromChain` as it crosses the FFI. Owned by
@@ -785,11 +796,11 @@ extension TxDetailModel {
     static func lockStatusText(_ statusRaw: Int) -> String? {
         switch statusRaw {
         case 0, 1:
-            return NSLocalizedString("Broadcasting", comment: "")
+            return String(localized: "Broadcasting", comment: "")
         case 2, 3:
-            return NSLocalizedString("Funds locked — finishing transfer", comment: "Shielded transfer status")
+            return String(localized: "Funds locked — finishing transfer", comment: "Shielded transfer status")
         case 4, 6: // Consumed, or a Max drain recorded as completed
-            return NSLocalizedString("Completed", comment: "Shielded transfer status")
+            return String(localized: "Completed", comment: "Shielded transfer status")
         case 5:
             // RecoveredFromChain: the lock is final on Core, but whether it
             // completed on Platform is unknown after a restore or an
@@ -797,7 +808,7 @@ extension TxDetailModel {
             // "Pending" nor "Completed" is deliberate — the "Complete
             // Transfer" action below is what resolves the unknown, by asking
             // Platform rather than by guessing here.
-            return NSLocalizedString("Completion unknown", comment: "Status of a chain-locked asset lock whose Platform-side consumption cannot be authenticated")
+            return String(localized: "Completion unknown", comment: "Status of a chain-locked asset lock whose Platform-side consumption cannot be authenticated")
         default:
             return nil
         }
@@ -823,8 +834,8 @@ extension TxDetailModel {
         /// Platform side finished.
         var actionTitle: String {
             statusRaw <= 1
-                ? NSLocalizedString("Rebroadcast", comment: "Retry a stuck balance transfer whose transaction never confirmed")
-                : NSLocalizedString("Complete Transfer", comment: "Retry a stuck balance transfer whose transaction confirmed but whose Platform side never finished")
+                ? String(localized: "Rebroadcast", comment: "Retry a stuck balance transfer whose transaction never confirmed")
+                : String(localized: "Complete Transfer", comment: "Retry a stuck balance transfer whose transaction confirmed but whose Platform side never finished")
         }
 
         /// Local removal is offered only while the network has shown no
@@ -835,16 +846,103 @@ extension TxDetailModel {
         var supportsRemoval: Bool { statusRaw <= 1 }
     }
 
-    /// True when the "Remove if Not on Network" action applies outside
-    /// the asset-lock retry route: the local store still has this
-    /// transaction in mempool context (`.processing` — never IS-locked,
-    /// never mined), which is exactly the state a network-dropped send
-    /// (e.g. a stalled CoinJoin sweep chunk) is stuck in.
-    /// `UnconfirmedTransactionRemover` re-verifies the local state and
-    /// checks a block explorer before touching anything.
-    var supportsUnconfirmedRemoval: Bool {
-        guard swapOrderPlaceholder == nil else { return false }
-        return transaction.state == .processing
+    /// True when the "Remove if Not on Network" action applies. A funding
+    /// asset lock parked mid-transfer qualifies while the network has shown
+    /// no acceptance (`StuckAssetLockRetry.supportsRemoval`). Any other
+    /// transaction qualifies while the local store still has it in mempool
+    /// context (`.processing` — never IS-locked, never mined), which is
+    /// exactly the state a network-dropped send (e.g. a stalled CoinJoin
+    /// sweep chunk) is stuck in: there is no retry route for it, but deleting
+    /// the local row frees its inputs. `UnconfirmedTransactionRemover`
+    /// re-verifies the local state and checks a block explorer before
+    /// touching anything. Not offered while any transfer builds or consumes
+    /// an asset lock, which the remover refuses: its runtime reload would
+    /// stop that transfer.
+    static func offersUnconfirmedRemoval(retry: StuckAssetLockRetry?,
+                                         transferActive: Bool,
+                                         isInMempool: Bool) -> Bool {
+        !transferActive && (retry.map(\.supportsRemoval) ?? isInMempool)
+    }
+
+    /// `stuckAssetLockRetry`, except while a removal reloads the wallet, when
+    /// a retry would only be refused.
+    var currentRetry: StuckAssetLockRetry? {
+        ShieldedAssetLocksInFlight.shared.isRemovalInProgress ? nil : stuckAssetLockRetry
+    }
+
+    /// The recovery actions for this transaction now: `stuckAssetLockRetry`
+    /// and `offersUnconfirmedRemoval(retry:transferActive:isInMempool:)`,
+    /// both from one read of the retry and of the removal state, and neither
+    /// while a removal reloads the wallet.
+    var recoveryActions: (retry: StuckAssetLockRetry?, offersRemoval: Bool) {
+        guard !recoverySubmittedUnconfirmed else { return (nil, false) }
+        // While a removal reloads the wallet a retry or a removal would only
+        // be refused, so neither is offered; the registry publishes when the
+        // reload ends.
+        guard !ShieldedAssetLocksInFlight.shared.isRemovalInProgress else { return (nil, false) }
+        let retry = stuckAssetLockRetry
+        let offersRemoval = Self.offersUnconfirmedRemoval(
+            retry: retry,
+            transferActive: ShieldedAssetLocksInFlight.shared.hasActivity,
+            // A Buy swap placeholder's stand-in transaction reads as
+            // `.processing` but is no transaction to remove.
+            isInMempool: swapOrderPlaceholder == nil && transaction.state == .processing)
+        return (retry, offersRemoval)
+    }
+
+    /// Which input of the recovery rows changed.
+    enum RecoveryInput {
+        /// What the registry reports changed: an outpoint's or a Max drain's
+        /// first claim or last release, the first funding call starting or the last one
+        /// ending, or a removal's reload starting or ending.
+        case inFlightLocks
+        /// The lock lookup published a changed snapshot or a new consumed
+        /// mark.
+        case lockLookup
+        /// The transaction projection changed (e.g. a shielded transfer
+        /// finished).
+        case projection
+        /// The probe store recorded or cleared an already-spent lock.
+        case probes
+    }
+
+    /// Emits whenever the recovery rows may need a rebuild. The retry and
+    /// removal rows depend on whether a running transfer is consuming this
+    /// transaction's asset lock or any transfer is active, and on the lock
+    /// status `lookup` reports and `probes` holds; every change `registry`,
+    /// `lookup` or `probes` publishes emits (see `RecoveryInput` for what
+    /// each publishes). The
+    /// registry publishes once the change has landed. The defaults are the
+    /// shared instances the rows read; tests pass their own. Each emission
+    /// names its source so a test can tell its own trigger from app-wide
+    /// projection changes.
+    static func recoveryInputChanges(lookup: ShieldedTxLookup = .shared,
+                                     registry: ShieldedAssetLocksInFlight = .shared,
+                                     probes: AssetLockProbeStore = .shared)
+        -> AnyPublisher<RecoveryInput, Never> {
+        let lookupChanged = NotificationCenter.default
+            .publisher(for: .shieldedTxLookupDidChange, object: lookup)
+            .map { _ in RecoveryInput.lockLookup }
+        let projectionChanged = NotificationCenter.default
+            .publisher(for: .swiftDashSDKTransactionProjectionDidChange)
+            .map { _ in RecoveryInput.projection }
+        let probesChanged = NotificationCenter.default
+            .publisher(for: AssetLockProbeStore.didChangeNotification, object: probes)
+            .map { _ in RecoveryInput.probes }
+        return registry.objectWillChange
+            .map { _ in RecoveryInput.inFlightLocks }
+            .merge(with: lookupChanged, projectionChanged, probesChanged)
+            .eraseToAnyPublisher()
+    }
+
+    /// True while a running transfer has claimed an output of this
+    /// transaction — for a new lock from the moment the SDK builds it, before
+    /// the lock's row exists or appears in `ShieldedTxLookup` — or while the
+    /// Max drain that built its lock holds its claim.
+    var isConsumedByRunningTransfer: Bool {
+        ShieldedAssetLocksInFlight.shared.containsTransaction(
+            txidWire: transaction.txHashData,
+            drainOperation: transaction.shieldedDrainOperation)
     }
 
     /// Non-nil when this transaction is a funding asset lock whose transfer
@@ -861,17 +959,29 @@ extension TxDetailModel {
     /// before the app was reinstalled (ticket 32104).
     ///
     /// Only 4 (consumed) never qualifies — that one is done.
-    var stuckAssetLockRetry: StuckAssetLockRetry? {
+    private var stuckAssetLockRetry: StuckAssetLockRetry? {
+        guard !recoverySubmittedUnconfirmed else { return nil }
+        // A transfer still consuming its lock (e.g. waiting for the
+        // ChainLock) is not stuck, and a retry would only be refused.
+        guard !isConsumedByRunningTransfer else { return nil }
+        return assetLockRetryCandidate
+    }
+
+    /// True when this transaction's lock would be offered a retry but a
+    /// running transfer is still consuming it.
+    var isAssetLockRetryInFlight: Bool {
+        isConsumedByRunningTransfer && assetLockRetryCandidate != nil
+    }
+
+    private var assetLockRetryCandidate: StuckAssetLockRetry? {
+        // A Buy swap order shown before its Dash transaction exists has no
+        // asset lock to retry.
         guard swapOrderPlaceholder == nil else { return nil }
         let info = transaction.identityFundingLockInfo
             ?? transaction.platformFundingLockInfo
             ?? ShieldedTxLookup.shared.info(forTxidHex: transactionId)
         guard let info,
               Self.statusAllowsRetry(info.statusRaw),
-              // Asked once, told "already spent": repeating the probe cannot
-              // change the answer, so the action retires instead of standing
-              // on every restored row forever.
-              !wasProbedAlreadySpent,
               AssetLockRecoveryService.supportsRetry(fundingTypeRaw: info.fundingTypeRaw)
         else { return nil }
         return StuckAssetLockRetry(
@@ -897,7 +1007,7 @@ extension TxDetailModel {
     }
 
     func fee(with font: UIFont, tintColor: UIColor) -> DWTitleDetailItem {
-        let title = NSLocalizedString("Network fee", comment: "")
+        let title = String(localized: "Network fee", comment: "")
         if swapOrderPlaceholder != nil {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
         }
@@ -908,7 +1018,7 @@ extension TxDetailModel {
         // their values — and with them the fee — are not recoverable here.
         // Say whose fee it was instead of printing a fabricated zero.
         if feeValue == nil, direction == .received {
-            let detail = NSLocalizedString("Paid by sender", comment: "Network fee on a received transaction")
+            let detail = String(localized: "Paid by sender", comment: "Network fee on a received transaction")
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         }
 
@@ -975,14 +1085,14 @@ extension TxDetailModel {
     }
 
     var date: DWTitleDetailCellModel {
-        let title = NSLocalizedString("Date", comment: "")
+        let title = String(localized: "Date", comment: "")
         let detail = DWDateFormatter.sharedInstance.longString(from: transaction.date)
         let model = DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         return model
     }
 
     var taxCategory: DWTitleDetailCellModel {
-        let title = NSLocalizedString("Tax Category", comment: "")
+        let title = String(localized: "Tax Category", comment: "")
         let detail = txTaxCategory.stringValue
         let model = DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         return model

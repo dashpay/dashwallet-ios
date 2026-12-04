@@ -17,7 +17,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 
 /// Small, testable serial task chain used by the wallet runtime. Keeping the
@@ -175,7 +174,7 @@ protocol WalletRuntimeLifecycleSteps: AnyObject {
         trigger: SwiftDashSDKWalletRuntime.RefreshTrigger,
         runtimeAlreadyStopped: Bool
     ) async -> WalletPreparationFailure?
-    func fullReset(lastError: String?, forWipe: Bool, preservingShieldedRecovery: Bool) async
+    func fullReset(lastError: Error?, forWipe: Bool, preservingShieldedRecovery: Bool) async
     func dropLocalStoreDerivedState()
     func clearLocalStoreMaintenanceFlags()
     func selectSolePersistedNetworkIfNeeded(currentNetwork: Network) -> Bool
@@ -226,9 +225,7 @@ extension SwiftDashSDKWalletRuntime {
 @objc(DWSwiftDashSDKWalletRuntime)
 @MainActor
 final class SwiftDashSDKWalletRuntime: NSObject {
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.wallet-runtime")
+    private static let logger = AppLogger(category: "swift-sdk-migration.wallet-runtime")
 
     private static let seedMigratorDoneKey = "swiftSDKKeyMigration.v1.done"
     private static let seedMigratorDeferredKeys = [
@@ -284,7 +281,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             await runtime.refresh(trigger: trigger, runtimeAlreadyStopped: runtimeAlreadyStopped)
         }
 
-        func fullReset(lastError: String?, forWipe: Bool, preservingShieldedRecovery: Bool) async {
+        func fullReset(lastError: Error?, forWipe: Bool, preservingShieldedRecovery: Bool) async {
             await runtime.fullReset(
                 lastError: lastError, forWipe: forWipe, preservingShieldedRecovery: preservingShieldedRecovery)
         }
@@ -794,11 +791,14 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             self.lifecycleState.finish()
             DWLogger.log("🔀 NETSWITCH [\(transitionID)] ready in \(ms)ms platform=\(platformPhase.logLabel)")
         } else {
-            let detail = SwiftDashSDKSPVCoordinator.shared.lastError
-                ?? PlatformAddressSyncCoordinator.shared.lastError
+            let spv = SwiftDashSDKSPVCoordinator.shared
+            let platform = PlatformAddressSyncCoordinator.shared
+            let detail = spv.lastError ?? platform.lastError
+            // `detail` is shown, so it is localized; the exported log gets the English reason.
+            let logReason = spv.lastError != nil ? spv.lastErrorLogReason : platform.lastErrorLogReason
             self.lifecycleState.fail(.failedNetworkSwitch(from: from, target: kind, message: detail))
-            DWLogger.log("🔀 NETSWITCH [\(transitionID)] FAILED after \(ms)ms: \(detail ?? "runtime did not become ready")")
-            throw SwitchError.startFailed(detail)
+            Self.logger.error("🔀 NETSWITCH [\(transitionID, privacy: .public)] FAILED after \(ms)ms: \(logReason ?? "runtime did not become ready", privacy: .public)")
+            throw SwitchError.startFailed(detail, logReason: logReason)
         }
     }
 
@@ -965,7 +965,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         }.value
     }
 
-    private func enqueueFullReset(lastError: String?, forWipe: Bool) {
+    private func enqueueFullReset(lastError: Error?, forWipe: Bool) {
         enqueue { [weak self] in
             await self?.fullReset(lastError: lastError, forWipe: forWipe)
         }
@@ -982,7 +982,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             do {
                 try await SwiftDashSDKSPVCoordinator.shared.restartAsync()
             } catch {
-                Self.logger.error("🧭 RUNTIME :: Core SPV restart failed: \(String(describing: error), privacy: .public)")
+                Self.logger.error("🧭 RUNTIME :: Core SPV restart failed: \(error)")
             }
         }
     }
@@ -994,7 +994,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         Self.logger.info("🧭 RUNTIME :: refreshing runtime for \(trigger.rawValue, privacy: .public)")
 
         guard await waitForSeedMigratorIfNeeded() else {
-            await fullReset(lastError: "Key migration not complete; SwiftDashSDK runtime cannot start.", forWipe: false)
+            await fullReset(lastError: RuntimeError.keyMigrationIncomplete, forWipe: false)
             return WalletPreparationFailure(error: RuntimeError.keyMigrationIncomplete)
         }
 
@@ -1004,7 +1004,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         let preparationsAtStart = SwiftDashSDKSPVCoordinator.shared.networkSwitchStartToken()
         switch resolveCurrentNetwork() {
         case .failure(let error):
-            await fullReset(lastError: error.localizedDescription, forWipe: false)
+            await fullReset(lastError: error, forWipe: false)
             return WalletPreparationFailure(error: error)
         case .success(let network):
             if shouldSkipRefresh(for: network, trigger: trigger) {
@@ -1093,10 +1093,9 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                     "🧭 RUNTIME :: network switch prepared during the Core start; leaving \(network.rawValue, privacy: .public) to its refresh")
                 return nil
             } catch {
-                Self.logger.error("🧭 RUNTIME :: Core start failed: \(String(describing: error), privacy: .public)")
+                Self.logger.error("🧭 RUNTIME :: Core start failed: \(error)")
                 let failure = self.lifecycleState.preparationFailure ?? WalletPreparationFailure(error: error)
-                // os_log does not reach the diagnostic export; the file log
-                // does. Only a record the open classified names a category:
+                // Only a record the open classified names a category:
                 // the fallback for anything else (SPV start, devnet preflight)
                 // bridges to OtherError codes and would mislabel the cause.
                 if let classified = self.lifecycleState.preparationFailure {
@@ -1104,7 +1103,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                 } else {
                     DWLogger.log("RUNTIME Core start failed outside the wallet open codes=\(failure.codes.joined(separator: ","))")
                 }
-                await fullReset(lastError: error.localizedDescription, forWipe: false)
+                await fullReset(lastError: error, forWipe: false)
                 return failure
             }
 
@@ -1159,7 +1158,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         } catch {
             platformPhase = .degraded(network)
             Self.logger.error(
-                "🧭 RUNTIME :: Platform start failed; Core stays up: \(String(describing: error), privacy: .public)")
+                "🧭 RUNTIME :: Platform start failed; Core stays up: \(error)")
         }
     }
 
@@ -1180,7 +1179,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     /// sync stop, which drains a pass in flight off the main thread while SPV
     /// stops; it is awaited before the host stop.
     private func fullReset(
-        lastError: String?, forWipe: Bool, preservingShieldedRecovery: Bool = false
+        lastError: Error?, forWipe: Bool, preservingShieldedRecovery: Bool = false
     ) async {
         if forWipe {
             await PlatformAddressSyncCoordinator.stopForWipeAsync()
@@ -1215,7 +1214,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             name: SwiftDashSDKWalletState.activeWalletDidChangeNotification,
             object: nil)
         Self.logger.info(
-            "🧭 RUNTIME :: active-wallet change reason=\(reason, privacy: .public) wallet=\(walletId, privacy: .public)")
+            "🧭 RUNTIME :: active-wallet change reason=\(reason, privacy: .public) wallet=\(walletId.prefix(8), privacy: .public)")
     }
 
     private func selectSolePersistedNetworkIfNeeded(currentNetwork: Network) -> Bool {
@@ -1393,11 +1392,11 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         var errorDescription: String? {
             switch self {
             case .unsupportedCurrentNetwork(let name):
-                return "SwiftDashSDK runtime does not support \(name)"
+                return String(localized: "SwiftDashSDK runtime does not support \(name)", comment: "Wallet runtime error")
             case .keyMigrationIncomplete:
-                return "Key migration has not completed."
+                return String(localized: "Key migration has not completed.", comment: "Wallet runtime error")
             case .walletUnavailable:
-                return "The stored wallet could not be read."
+                return String(localized: "The stored wallet could not be read.", comment: "Wallet runtime error")
             }
         }
     }
@@ -1405,7 +1404,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     /// Failure modes of `switchWallet(to:)` / `switchNetwork(to:)`. Surfaced
     /// to the caller rather than logged-and-swallowed so a UI switch flow can
     /// report why it failed.
-    enum SwitchError: LocalizedError {
+    enum SwitchError: LocalizedError, CustomStringConvertible {
         /// The current network isn't SDK-supported.
         case unsupportedNetwork
         /// Devnet was requested without a quorum URL + devnet name
@@ -1423,27 +1422,40 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         case switchInProgress
         /// The switch's teardown+rebuild ran but the destination runtime did
         /// not come up ready; carries the coordinators' last error when one
-        /// was recorded.
-        case startFailed(String?)
+        /// was recorded: the shown (localized) text and its English log reason.
+        case startFailed(String?, logReason: String?)
 
         var errorDescription: String? {
             switch self {
             case .unsupportedNetwork:
-                return "Cannot switch wallet: the current network is not supported."
+                return String(localized: "Cannot switch wallet: the current network is not supported.", comment: "Wallet runtime error")
             case .devnetNotConfigured:
-                return NSLocalizedString(
-                    "Devnet is not configured. Enter a Quorum URL and Devnet Name in Settings → Devnet Settings first.",
+                return String(
+                    localized: "Devnet is not configured. Enter a Quorum URL and Devnet Name in Settings → Devnet Settings first.",
                     comment: "Devnet")
             case .unknownWallet:
-                return "Cannot switch wallet: no wallet with that id is stored on this network."
+                return String(localized: "Cannot switch wallet: no wallet with that id is stored on this network.", comment: "Wallet runtime error")
             case .bindFailed:
-                return "Switching wallet failed: the new wallet could not be loaded."
+                return String(localized: "Switching wallet failed: the new wallet could not be loaded.", comment: "Wallet runtime error")
             case .switchInProgress:
-                return "Another wallet operation is already in progress."
-            case .startFailed(let detail):
-                let base = "Switching networks failed: the runtime did not start."
+                return String(localized: "Another wallet operation is already in progress.", comment: "Wallet runtime error")
+            case .startFailed(let detail, _):
+                let base = String(
+                    localized: "Switching networks failed: the runtime did not start.", comment: "Wallet runtime error")
                 guard let detail, !detail.isEmpty else { return base }
                 return base + " (\(detail))"
+            }
+        }
+
+        /// English, for the exported log: `errorDescription` is localized.
+        var description: String {
+            switch self {
+            case .unsupportedNetwork: return "unsupportedNetwork"
+            case .devnetNotConfigured: return "devnetNotConfigured"
+            case .unknownWallet: return "unknownWallet"
+            case .bindFailed: return "bindFailed"
+            case .switchInProgress: return "switchInProgress"
+            case .startFailed(_, let logReason): return "startFailed(\(logReason ?? "runtime did not become ready"))"
             }
         }
     }

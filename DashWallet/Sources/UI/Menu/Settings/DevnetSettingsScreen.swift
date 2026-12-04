@@ -23,7 +23,7 @@ import UIKit
 
 // MARK: - DevnetSettingsViewModel
 
-/// Settings → Devnet Settings. Edits the three user-editable devnet values
+/// Settings → Devnet Settings. Edits the two user-editable devnet values
 /// (`DevnetConfiguration`) and, when the wallet is already running on
 /// devnet, restarts the runtime so a changed quorum URL / devnet name takes
 /// effect immediately (the SDK reads them only at build/SPV-start time).
@@ -31,7 +31,6 @@ import UIKit
 final class DevnetSettingsViewModel: ObservableObject {
     @Published var quorumURL: String
     @Published var devnetName: String
-    @Published var dashConnectContractId: String
     @Published var statusMessage: String?
     /// Why the typed devnet name was refused, shown under the field. Nil
     /// while the name is usable — including while it is empty, which is how
@@ -53,7 +52,6 @@ final class DevnetSettingsViewModel: ObservableObject {
         let name = DevnetConfiguration.devnetName ?? ""
         quorumURL = quorum
         devnetName = name
-        dashConnectContractId = DevnetConfiguration.dashConnectContractId ?? ""
         initialQuorumURL = quorum
         initialDevnetName = name
     }
@@ -71,7 +69,6 @@ final class DevnetSettingsViewModel: ObservableObject {
         devnetNameError = nil
 
         let newQuorumURL = quorumURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newContractId = dashConnectContractId.trimmingCharacters(in: .whitespacesAndNewlines)
         let networkValuesChanged =
             newQuorumURL != initialQuorumURL || trimmedName != initialDevnetName
         let willBeConfigured = !newQuorumURL.isEmpty && !trimmedName.isEmpty
@@ -79,20 +76,18 @@ final class DevnetSettingsViewModel: ObservableObject {
         initialDevnetName = trimmedName
 
         if !WalletEnvironment.isDevnet {
-            statusMessage = NSLocalizedString(
-                "Saved. The values apply when you switch to Devnet.",
+            statusMessage = String(
+                localized: "Saved. The values apply when you switch to Devnet.",
                 comment: "Devnet")
         } else if !willBeConfigured {
-            statusMessage = NSLocalizedString(
-                "Saved, but Devnet needs both a Quorum URL and a Devnet Name — syncing will fail until both are set.",
+            statusMessage = String(
+                localized: "Saved, but Devnet needs both a Quorum URL and a Devnet Name — syncing will fail until both are set.",
                 comment: "Devnet")
         } else if !networkValuesChanged {
-            // The contract id is read per DashConnect approval; no runtime
-            // restart is needed for it.
-            statusMessage = NSLocalizedString("Saved.", comment: "Devnet")
+            statusMessage = String(localized: "Saved.", comment: "Devnet")
         } else {
-            statusMessage = NSLocalizedString(
-                "Saved. Devnet is reconnecting with the new settings.",
+            statusMessage = String(
+                localized: "Saved. Devnet is reconnecting with the new settings.",
                 comment: "Devnet")
         }
 
@@ -113,7 +108,6 @@ final class DevnetSettingsViewModel: ObservableObject {
             ) {
                 DevnetConfiguration.setQuorumURL(newQuorumURL)
                 DevnetConfiguration.setDevnetName(trimmedName)
-                DevnetConfiguration.setDashConnectContractId(newContractId)
             }
             self?.isApplying = false
         }
@@ -138,7 +132,7 @@ struct DevnetSettingsScreen: View {
                 }
             })
 
-            TopIntro(title: NSLocalizedString("Devnet Settings", comment: "Devnet"))
+            TopIntro(title: String(localized: "Devnet Settings", comment: "Devnet"))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
@@ -147,35 +141,26 @@ struct DevnetSettingsScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     field(
-                        title: NSLocalizedString("Quorum URL", comment: "Devnet"),
+                        title: String(localized: "Quorum URL", comment: "Devnet"),
                         placeholder: "https://quorums.<devnet>.networks.dash.org",
                         text: $viewModel.quorumURL,
                         keyboard: .URL,
-                        helper: NSLocalizedString(
-                            "Base URL of the devnet's quorum-list server. SPV peers and Platform (DAPI) nodes are both auto-discovered from {Quorum URL}/masternodes — no manual peer entry.",
+                        helper: String(
+                            localized: "Base URL of the devnet's quorum-list server. SPV peers and Platform (DAPI) nodes are both auto-discovered from {Quorum URL}/masternodes — no manual peer entry.",
                             comment: "Devnet"))
 
                     field(
-                        title: NSLocalizedString("Devnet Name", comment: "Devnet"),
-                        placeholder: NSLocalizedString("e.g. moutai (matches dashd -devnet=<name>)", comment: "Devnet"),
+                        title: String(localized: "Devnet Name", comment: "Devnet"),
+                        placeholder: String(localized: "e.g. moutai (matches dashd -devnet=<name>)", comment: "Devnet"),
                         text: $viewModel.devnetName,
                         keyboard: .default,
-                        helper: NSLocalizedString(
-                            "The devnet chain name. It is embedded in the sync user agent (devnet.devnet-<name>) — devnet nodes reject connections without it. Each devnet keeps its own chain state, so naming a different one does not reinterpret this one's history.",
+                        helper: String(
+                            localized: "The devnet chain name. It is embedded in the sync user agent (devnet.devnet-<name>) — devnet nodes reject connections without it. Each devnet keeps its own chain state, so naming a different one does not reinterpret this one's history.",
                             comment: "Devnet"),
                         error: viewModel.devnetNameError)
 
-                    field(
-                        title: NSLocalizedString("DashConnect Contract ID", comment: "Devnet"),
-                        placeholder: NSLocalizedString("Base58 identifier (optional)", comment: "Devnet"),
-                        text: $viewModel.dashConnectContractId,
-                        keyboard: .default,
-                        helper: NSLocalizedString(
-                            "The loginKeyResponse data contract id registered on this devnet. Only needed for DashConnect logins; leave empty otherwise.",
-                            comment: "Devnet"))
-
                     DashButton(
-                        text: NSLocalizedString("Save", comment: ""),
+                        text: String(localized: "Save", comment: ""),
                         style: .filled,
                         size: .large
                     ) {
@@ -248,7 +233,7 @@ struct DevnetSettingsScreen: View {
 final class DevnetSettingsHostingViewController: BaseViewController {
     private weak var navController: UINavigationController?
 
-    init(vc: UINavigationController) {
+    init(vc: UINavigationController?) {
         navController = vc
         super.init(nibName: nil, bundle: nil)
     }

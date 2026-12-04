@@ -21,7 +21,9 @@ import SwiftUI
 import DashUIKit
 import SwiftDashSDK
 
-extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
+private let logger = AppLogger(category: "home-view-controller-shortcuts")
+
+extension HomeViewController {
     func performAction(for action: ShortcutAction, sender: UIView?) {
         switch action.type {
         case .secureWallet:
@@ -109,7 +111,6 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
         } else {
             guard let navigationController else { return }
             let controller = UIHostingController(rootView: WalletsScreen(vc: navigationController))
-            controller.hidesBottomBarWhenPushed = true
             navigationController.pushViewController(controller, animated: true)
         }
     }
@@ -120,13 +121,11 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
     /// `viewModel` is captured by the action so it outlives the alert.
     private func confirmWalletSwitch(to row: WalletRow, viewModel: WalletsViewModel) {
         let alert = UIAlertController(
-            title: NSLocalizedString("Switch Wallet", comment: "Wallets"),
-            message: String(
-                format: NSLocalizedString("Would you like to switch to \"%@\"? You can always switch back later.", comment: "Wallets"),
-                row.displayName),
+            title: String(localized: "Switch Wallet", comment: "Wallets"),
+            message: String(localized: "Would you like to switch to \"\(row.displayName)\"? You can always switch back later.", comment: "Wallets"),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel))
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Switch", comment: "Wallets"), style: .default) { _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Switch", comment: "Wallets"), style: .default) { _ in
             viewModel.switchWallet(to: row.walletId)
         })
         present(alert, animated: true)
@@ -166,9 +165,8 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
     }
 
     private func showLocalCurrencyAction() {
-        let controller = DWLocalCurrencyViewController(navigationAppearance: .white, presentationMode: .dialog, currencyCode: nil)
-        controller.delegate = self
-        presentControllerModallyInNavigationController(controller)
+        let controller = LocalCurrencyModalController(currencyCode: nil, changesAppCurrency: true, onSelect: { _ in })
+        present(controller, animated: true)
     }
 
     #if DASHPAY
@@ -181,10 +179,9 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
         guard let uri = invitation.normalizedURI,
               navigationController?.topViewController === self else { return }
         let controller = CreateUsernameViewController(invitation: invitation, invitationURI: uri, invitationAmountDuffs: amountDuffs)
-        controller.hidesBottomBarWhenPushed = true
         controller.completionHandler = { [weak self] result in
             guard result else { return }
-            self?.view.dw_showInfoHUD(withText: NSLocalizedString("Username was successfully requested", comment: "Usernames"), offsetForNavBar: true)
+            self?.view.dw_showInfoHUD(withText: String(localized: "Username was successfully requested", comment: "Usernames"), offsetForNavBar: true)
         }
         navigationController?.pushViewController(controller, animated: true)
     }
@@ -241,12 +238,11 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
     #if DASHPAY
     private func pushCreateUsernameForm(definedUsername: String? = nil) {
         let controller = CreateUsernameViewController(dashPayModel: model.dashPayModel, definedUsername: definedUsername)
-        controller.hidesBottomBarWhenPushed = true
         controller.completionHandler = { result in
             if (result) {
-                self.view.dw_showInfoHUD(withText: NSLocalizedString("Username was successfully requested", comment: "Usernames"), offsetForNavBar:true)
+                self.view.dw_showInfoHUD(withText: String(localized: "Username was successfully requested", comment: "Usernames"), offsetForNavBar:true)
             } else {
-                self.view.dw_showInfoHUD(withText: NSLocalizedString("Your request was cancelled", comment: "Usernames"), offsetForNavBar:true)
+                self.view.dw_showInfoHUD(withText: String(localized: "Your request was cancelled", comment: "Usernames"), offsetForNavBar:true)
             }
         }
         self.navigationController?.pushViewController(controller, animated: true)
@@ -268,7 +264,6 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
             }
         )
         let hostingController = UIHostingController(rootView: screen)
-        hostingController.hidesBottomBarWhenPushed = true
         navController.pushViewController(hostingController, animated: true)
     }
 
@@ -276,7 +271,8 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
         let controller = MerchantListViewController()
         controller.initialSegment = .all
         controller.customNavBar = MerchantListViewController.CustomNavBarConfiguration(
-            title: NSLocalizedString("Where to Spend", comment: ""),
+            title: String(localized: "Where to Spend", comment: ""),
+            leading: .close,
             onBack: { [weak controller] in controller?.dismiss(animated: true) },
             onInfo: nil
         )
@@ -365,7 +361,7 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
             return
         }
 
-        view.dw_showProgressHUD(withMessage: NSLocalizedString("Requesting tDash…", comment: "Testnet faucet"))
+        view.dw_showProgressHUD(withMessage: String(localized: "Requesting tDash…", comment: "Testnet faucet"))
         Task { @MainActor in
             let outcome = await TestnetFaucet().requestCoreDash(address: address)
             self.view.dw_hideProgressHUD()
@@ -375,14 +371,13 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
                     ? String(format: "%.0f", amount)
                     : String(format: "%.4f", amount)
                 self.view.dw_showInfoHUD(
-                    withText: String(
-                        format: NSLocalizedString("%@ tDash requested — it will arrive shortly", comment: "Testnet faucet"),
-                        dash),
+                    withText: String(localized: "\(dash) tDash requested — it will arrive shortly", comment: "Testnet faucet"),
                     offsetForNavBar: true)
-            case .rateLimited(let message):
-                self.openWebFaucetFallback(address: address, reason: message)
-            case .failed(let reason):
-                self.openWebFaucetFallback(address: address, reason: reason)
+            // The server's and the SDK's texts are not logged: they can quote the address.
+            case .rateLimited:
+                self.openWebFaucetFallback(address: address, reason: "rate limited")
+            case .failed:
+                self.openWebFaucetFallback(address: address, reason: "request failed")
             }
         }
     }
@@ -392,7 +387,7 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
     /// reason is logged, not toasted — the Safari sheet covers the HUD.
     private func openWebFaucetFallback(address: String?, reason: String?) {
         if let reason {
-            DWLogger.log("Faucet: falling back to web — \(reason)")
+            logger.error("Faucet: falling back to web — \(reason, privacy: .public)")
         }
         if let address {
             UIPasteboard.general.string = address
@@ -430,7 +425,7 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
 
     private func shortcutSelectionSheetView(for position: Int) -> AnyView {
         let usedTypes = Set(HomeViewModel.shared.shortcutItems.map { $0.type })
-        let sheet = DashUIKit.BottomSheet(title: NSLocalizedString("Select option", comment: ""),
+        let sheet = DashUIKit.BottomSheet(title: String(localized: "Select option", comment: ""),
                                 showBackButton: .constant(false)) {
             ShortcutSelectionView(usedTypes: usedTypes) { [weak self] selectedType in
                 self?.applyShortcutCustomization(type: selectedType, at: position)
@@ -465,27 +460,17 @@ extension HomeViewController: DWLocalCurrencyViewControllerDelegate {
 
     func showBackupWarningThenSelect(position: Int) {
         let alert = UIAlertController(
-            title: NSLocalizedString("Back Up Your Wallet", comment: ""),
-            message: NSLocalizedString("You haven't backed up your recovery phrase yet. Would you like to back up now before removing this shortcut?", comment: ""),
+            title: String(localized: "Back Up Your Wallet", comment: ""),
+            message: String(localized: "You haven't backed up your recovery phrase yet. Would you like to back up now before removing this shortcut?", comment: ""),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Back Up Now", comment: ""), style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Back Up Now", comment: ""), style: .default) { [weak self] _ in
             self?.secureWalletAction()
         })
-        alert.addAction(UIAlertAction(title: NSLocalizedString("Skip", comment: ""), style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Skip", comment: ""), style: .destructive) { [weak self] _ in
             self?.presentShortcutSelection(for: position)
         })
         present(alert, animated: true)
-    }
-
-    // MARK: - DWLocalCurrencyViewControllerDelegate
-
-    func localCurrencyViewController(_ controller: DWLocalCurrencyViewController, didSelectCurrency currencyCode: String) {
-        controller.navigationController?.dismiss(animated: true, completion: nil)
-    }
-
-    func localCurrencyViewControllerDidCancel(_ controller: DWLocalCurrencyViewController) {
-        controller.navigationController?.dismiss(animated: true, completion: nil)
     }
 
 }

@@ -63,7 +63,10 @@ struct SDKIdentityProfileSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        DashUIKit.BottomSheet(
+            title: String(localized: "My Profile", comment: "SDK identity profile sheet — title"),
+            showBackButton: .constant(false)
+        ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header
@@ -72,7 +75,7 @@ struct SDKIdentityProfileSheet: View {
                     infoSection
                     if identityIsLoading {
                         if identityLoadTimedOut {
-                            Button(NSLocalizedString("Retry loading identity", comment: "Identity recovery")) {
+                            Button(String(localized: "Retry loading identity", comment: "Identity recovery")) {
                                 DWCurrentUserIdentityInfo.shared.retryNameRefresh()
                                 identityLoadTimedOut = false
                                 identityLoadAttempt += 1
@@ -83,7 +86,7 @@ struct SDKIdentityProfileSheet: View {
                         }
                     } else if hasIdentity {
                         if dpnsNames.isEmpty && loadedUsername == nil && pendingContestedName == nil {
-                            Button(NSLocalizedString("Finish username registration", comment: "DashPay registration recovery")) {
+                            Button(String(localized: "Finish username registration", comment: "DashPay registration recovery")) {
                                 showingUsernameRecovery = true
                             }
                             .buttonStyle(.borderedProminent)
@@ -104,15 +107,6 @@ struct SDKIdentityProfileSheet: View {
                 .padding(.top, 24)
             }
             .background(Color.dash.primaryBackground)
-            .navigationTitle(NSLocalizedString("My Profile", comment: "SDK identity profile sheet — title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(NSLocalizedString("Done", comment: "")) {
-                        dismiss()
-                    }
-                }
-            }
             .overlay(alignment: .bottom) {
                 if let toast = copyToast {
                     Text(toast)
@@ -165,25 +159,18 @@ struct SDKIdentityProfileSheet: View {
         // and a name registered or bought in the marketplace changes both
         // `dpnsNames` and `hasIdentity`.
         .fullScreenCover(isPresented: $showingUsernameRecovery, onDismiss: reloadIdentitySnapshot) {
-            NavigationStack {
-                CreateUsernameView(
-                    invitationURI: nil,
-                    definedUsername: nil,
-                    // Both exits close the cover: the shielded question moved
-                    // to the Join DashPay sheet's privacy page, and a handoff
-                    // to the status row leaves this screen just the same.
-                    finish: { showingUsernameRecovery = false },
-                    handOffToStatusRow: { showingUsernameRecovery = false },
-                    // The form draws its own back arrow; without this it is a
-                    // visible control that does nothing inside a cover.
-                    onBack: { showingUsernameRecovery = false })
-                .navigationTitle(NSLocalizedString("Finish username registration", comment: "DashPay registration recovery"))
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(NSLocalizedString("Close", comment: "")) { showingUsernameRecovery = false }
-                    }
-                }
-            }
+            CreateUsernameView(
+                invitationURI: nil,
+                definedUsername: nil,
+                // Both exits close the cover: the shielded question moved
+                // to the Join DashPay sheet's privacy page, and a handoff
+                // to the status row leaves this screen just the same.
+                finish: { showingUsernameRecovery = false },
+                handOffToStatusRow: { showingUsernameRecovery = false },
+                // The form is the cover's root, so its bar shows close and
+                // closing it dismisses the cover.
+                onBack: { showingUsernameRecovery = false },
+                leadingElement: .close)
         }
         .fullScreenCover(isPresented: $showingUsernameMarketplace,
                          onDismiss: reloadIdentitySnapshot) {
@@ -233,7 +220,7 @@ struct SDKIdentityProfileSheet: View {
             dismiss()
             onEditTapped?()
         } label: {
-            Text(NSLocalizedString("Edit Profile", comment: "SDK identity profile sheet — edit button"))
+            Text(String(localized: "Edit Profile", comment: "SDK identity profile sheet — edit button"))
                 .font(.body)
                 .fontWeight(.semibold)
                 .foregroundColor(Color.dash.whiteText)
@@ -265,14 +252,12 @@ struct SDKIdentityProfileSheet: View {
             if pendingContestedName != nil {
                 VStack(spacing: 2) {
                     Label(
-                        NSLocalizedString("Voting in progress", comment: "Usernames"),
+                        String(localized: "Voting in progress", comment: "Usernames"),
                         systemImage: "clock")
                         .font(.caption)
                         .foregroundColor(.orange)
                     if let pendingVotingEndTime {
-                        Text(String.localizedStringWithFormat(
-                            NSLocalizedString("Ends around %@", comment: "Usernames"),
-                            DWDateFormatter.sharedInstance.dateAndTime(from: pendingVotingEndTime)))
+                        Text(String(localized: "Ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: pendingVotingEndTime))", comment: "Usernames"))
                             .font(.caption2)
                             .foregroundColor(.dash.secondaryText)
                     }
@@ -287,8 +272,8 @@ struct SDKIdentityProfileSheet: View {
     private var infoSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             infoRow(
-                title: NSLocalizedString("Identity ID", comment: "SDK identity profile sheet"),
-                value: identityIdHex ?? NSLocalizedString("Loading…", comment: ""),
+                title: String(localized: "Identity ID", comment: "SDK identity profile sheet"),
+                value: identityIdHex ?? String(localized: "Loading…", comment: ""),
                 monospaced: true,
                 copyable: identityIdHex != nil
             )
@@ -305,7 +290,7 @@ struct SDKIdentityProfileSheet: View {
     private var identityBalanceRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                Text(NSLocalizedString("Identity Account Balance", comment: "SDK identity profile sheet — the identity's credit balance"))
+                Text(String(localized: "Identity Account Balance", comment: "SDK identity profile sheet — the identity's credit balance"))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                 Button {
@@ -316,7 +301,7 @@ struct SDKIdentityProfileSheet: View {
                         .foregroundColor(.dash.blue)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(NSLocalizedString("About the identity account balance", comment: "SDK identity profile sheet — info button"))
+                .accessibilityLabel(String(localized: "About the identity account balance", comment: "SDK identity profile sheet — info button"))
             }
             HStack(alignment: .center, spacing: 8) {
                 Text(identityBalanceFormatted)
@@ -327,7 +312,7 @@ struct SDKIdentityProfileSheet: View {
                     Button {
                         showingTopUp = true
                     } label: {
-                        Text(NSLocalizedString("Top Up", comment: "SDK identity profile sheet — add credits to the identity"))
+                        Text(String(localized: "Top Up", comment: "SDK identity profile sheet — add credits to the identity"))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.dash.blue)
                             .padding(.horizontal, 12)
@@ -339,13 +324,13 @@ struct SDKIdentityProfileSheet: View {
             }
         }
         .alert(
-            NSLocalizedString("Identity Account Balance", comment: "SDK identity profile sheet — the identity's credit balance"),
+            String(localized: "Identity Account Balance", comment: "SDK identity profile sheet — the identity's credit balance"),
             isPresented: $showingBalanceInfo
         ) {
-            Button(NSLocalizedString("OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: ""), role: .cancel) {}
         } message: {
-            Text(NSLocalizedString(
-                "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Transparent, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits.",
+            Text(String(
+                localized: "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Transparent, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits.",
                 comment: "SDK identity profile sheet — explains the identity credit balance"))
         }
         .sheet(isPresented: $showingTopUp) {
@@ -372,7 +357,7 @@ struct SDKIdentityProfileSheet: View {
     /// with an explicit voting status, never in this owned-names list.
     private var namesSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(NSLocalizedString("DPNS Names", comment: "SDK identity profile sheet — usernames list"))
+            Text(String(localized: "DPNS Names", comment: "SDK identity profile sheet — usernames list"))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
             VStack(alignment: .leading, spacing: 0) {
@@ -408,12 +393,12 @@ struct SDKIdentityProfileSheet: View {
                             .foregroundColor(.dash.blue)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(dpnsNames.isEmpty
-                                ? NSLocalizedString("Get a username", comment: "Username marketplace: profile entry point")
-                                : NSLocalizedString("Get another username", comment: "Username marketplace: profile entry point"))
+                                ? String(localized: "Get a username", comment: "Username marketplace: profile entry point")
+                                : String(localized: "Get another username", comment: "Username marketplace: profile entry point"))
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(.dash.blue)
-                            Text(NSLocalizedString(
-                                "Buy a listed name or register an available one",
+                            Text(String(
+                                localized: "Buy a listed name or register an available one",
                                 comment: "Username marketplace: profile entry point subtitle"))
                                 .font(.caption)
                                 .foregroundColor(.dash.secondaryText)
@@ -469,11 +454,11 @@ struct SDKIdentityProfileSheet: View {
 
     private var identityBalanceFormatted: String {
         guard let credits = identityBalanceCredits else {
-            return NSLocalizedString("Loading…", comment: "")
+            return String(localized: "Loading…", comment: "")
         }
         let duffs = credits / 1000
         if duffs == 0 {
-            return NSLocalizedString("0 DASH", comment: "SDK identity profile sheet — zero Platform credits")
+            return String(localized: "0 DASH", comment: "SDK identity profile sheet — zero Platform credits")
         }
         return "\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH"
     }
@@ -481,7 +466,7 @@ struct SDKIdentityProfileSheet: View {
     // MARK: - Side effects
 
     private func showCopyToast() {
-        copyToast = NSLocalizedString("Copied", comment: "SDK identity profile sheet — copy confirmation")
+        copyToast = String(localized: "Copied", comment: "SDK identity profile sheet — copy confirmation")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             withAnimation { copyToast = nil }
         }
@@ -500,10 +485,10 @@ struct SDKIdentityProfileSheet: View {
 ///   to the wallet's own next Platform receive address
 ///   (`shieldedUnshield`, proven execution). Step 2 claims the landed
 ///   credits minus the policy fee headroom from that address into an
-///   IdentityTopUp (`topUpFromAddresses` — its fee comes out of the
+///   IdentityTopUp (`topUpIdentityFromAddresses` — its fee comes out of the
 ///   supplied credits, so the identity receives "most" of the amount and
 ///   the unclaimed headroom stays in the Platform balance).
-/// - `.platform`: one `topUpFromAddresses` over inputs selected by
+/// - `.platform`: one `topUpIdentityFromAddresses` over inputs selected by
 ///   `PlatformPaymentIdentityFundingPolicy` (same policy the registration
 ///   coordinator uses).
 /// - `.transparent`: one Core asset lock + IdentityTopUp
@@ -530,31 +515,45 @@ final class IdentityTopUpViewModel: ObservableObject {
 
         var title: String {
             switch self {
-            case .shielded: return NSLocalizedString("Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
-            case .platform: return NSLocalizedString("Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
-            case .transparent: return NSLocalizedString("Transparent", comment: "Identity top-up sheet — the Core wallet balance")
+            case .shielded: return String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+            case .platform: return String(localized: "Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
+            case .transparent: return String(localized: "Transparent", comment: "Identity top-up sheet — the Core wallet balance")
             }
         }
     }
 
     @Published var isProcessing = false
     @Published var errorMessage: String?
+    @Published private(set) var submittedUnconfirmed = false
+    @Published private(set) var movedToPlatform = false
     /// Set instead of `errorMessage` when a transparent top-up would need
     /// more inputs than one asset lock may carry: the lock to re-check once
     /// `CoreCoinConsolidationSheet` has combined the coins.
     @Published var inputLimitCheck: AssetLockInputLimit.Check?
     /// User-visible progress for the shielded route's two steps.
     @Published var stepLabel: String?
-
     private let authorizer = DWIdentityAuthorizer()
 
     enum TopUpError: LocalizedError {
         case noPlatformReceiveAddress
+        case movedToPlatform(Error)
+        case secondLegCancelled
+        /// The wallet the top-up runs on is no longer the active one, or does
+        /// not manage the identity. Thrown before anything is sent.
+        case walletChanged
 
         var errorDescription: String? {
             switch self {
+            case .walletChanged:
+                return String(localized: "The active wallet changed. Start the top-up again.", comment: "Identity top-up refused: the identity does not belong to the active wallet")
             case .noPlatformReceiveAddress:
-                return NSLocalizedString("No Platform receive address is available yet — wait for the Platform sync to finish and try again.", comment: "Identity top-up sheet — missing unshield destination")
+                return String(localized: "No Platform receive address is available yet — wait for the Platform sync to finish and try again.", comment: "Identity top-up sheet — missing unshield destination")
+            case .secondLegCancelled:
+                return String(localized: "The identity top-up result could not be confirmed. Check your balances before continuing.", comment: "Identity top-up second leg cancelled")
+            case .movedToPlatform(let error):
+                return String(
+                    localized: "Dash was moved to your Platform balance. Finish the top-up from Platform after reviewing the amount again.",
+                    comment: "Identity top-up stopped after successful unshield") + " " + error.localizedDescription
             }
         }
     }
@@ -599,15 +598,58 @@ final class IdentityTopUpViewModel: ObservableObject {
         return unshieldFee + observedTopUpTransitionFeeCredits
     }
 
+    /// A settled first leg must not unshield again on this screen.
+    func canTopUp(from source: FundingSource) -> Bool {
+        !isProcessing && !submittedUnconfirmed && !(source == .shielded && movedToPlatform)
+    }
+
     /// nil = cancelled or failed (errorMessage carries the failure).
+    ///
+    /// A completed top-up posts `IdentityTopUpDidComplete` with the balance it
+    /// returned, so Receive raises no Receipt for the wallet's own top-up; while
+    /// it runs it is in `IdentityTopUpsInFlight`.
     func topUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
-        guard !isProcessing else { return nil }
+        let wallet = SwiftDashSDKHost.shared.wallet
+        let network = SwiftDashSDKHost.shared.runningNetwork
+        var key: IdentityTopUpsInFlight.Key?
+        if let wallet, let network {
+            key = .init(walletId: wallet.walletId, network: network, identityId: identityId)
+        }
+        if let key { IdentityTopUpsInFlight.shared.begin(key) }
+        defer { if let key { IdentityTopUpsInFlight.shared.end(key) } }
+        let balanceAfter = await executeTopUp(identityId: identityId, amountDuffs: amountDuffs, source: source)
+        if let wallet, let network {
+            IdentityTopUpDidComplete.announce(
+                balanceAfter: balanceAfter,
+                suppliedCredits: Self.suppliedCredits(amountDuffs: amountDuffs, source: source),
+                walletId: wallet.walletId,
+                network: network,
+                identityId: identityId)
+        }
+        return balanceAfter
+    }
+
+    /// The credits `source` hands to the identity for `amountDuffs`, before
+    /// the transition's fee: the whole amount, except on the Shielded route,
+    /// which claims it less the policy's fee headroom (the headroom stays at
+    /// the wallet's own Platform address).
+    static func suppliedCredits(amountDuffs: UInt64, source: FundingSource) -> UInt64 {
+        let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        guard source == .shielded, credits > PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits else {
+            return credits
+        }
+        return credits - PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits
+    }
+
+    private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
+        guard canTopUp(from: source) else { return nil }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
-            errorMessage = NSLocalizedString("Wallet is not ready", comment: "DashPay")
+            errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
             return nil
         }
         isProcessing = true
+        submittedUnconfirmed = false
         defer {
             isProcessing = false
             stepLabel = nil
@@ -626,6 +668,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         }
         do {
+            try requireActiveWallet(wallet, manages: identityId)
             switch source {
             case .transparent:
                 return try await AssetLockInputLimit.mappingRefusal(inputCheck) {
@@ -644,7 +687,7 @@ final class IdentityTopUpViewModel: ObservableObject {
                     candidates: candidates,
                     targetCredits: credits)
                 let signer = KeychainSigner(modelContainer: modelContainer)
-                return try await wallet.topUpFromAddresses(
+                return try await wallet.topUpIdentityFromAddresses(
                     identityId: identityId,
                     inputs: inputs,
                     addressSigner: signer)
@@ -656,12 +699,20 @@ final class IdentityTopUpViewModel: ObservableObject {
                     wallet: wallet,
                     modelContainer: modelContainer)
             }
+        } catch SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
+                PlatformWalletError.shieldedSpendUnconfirmed, TopUpError.secondLegCancelled {
+            submittedUnconfirmed = true
+            errorMessage = String(
+                localized: "The transfer may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your balances and history before making another transfer.",
+                comment: "Identity transfer result unknown")
+            return nil
+        } catch let error as TopUpError {
+            if case .movedToPlatform = error { movedToPlatform = true }
+            errorMessage = error.localizedDescription
+            return nil
         } catch let error as PlatformPaymentIdentityFundingPolicy.PlanningError {
             if case .insufficient(let required, let available) = error {
-                errorMessage = String.localizedStringWithFormat(
-                    NSLocalizedString("Not enough funds in this balance: %@ DASH needed, %@ DASH available.", comment: "Identity top-up sheet — insufficient funding source"),
-                    (required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol,
-                    (available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol)
+                errorMessage = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
             } else {
                 errorMessage = error.localizedDescription
             }
@@ -702,7 +753,7 @@ final class IdentityTopUpViewModel: ObservableObject {
         // waits for proven execution, so the credits are on-chain at the
         // destination when it returns; the unshield's own fee comes from
         // the shielded side on top of `credits`.
-        stepLabel = NSLocalizedString("Step 1 of 2 — moving Dash out of your Shielded balance…", comment: "Identity top-up sheet — shielded route progress")
+        stepLabel = String(localized: "Step 1 of 2 — moving Dash out of your Shielded balance…", comment: "Identity top-up sheet — shielded route progress")
         try await manager.shieldedUnshield(
             walletId: wallet.walletId,
             resolver: MnemonicResolver(),
@@ -717,21 +768,42 @@ final class IdentityTopUpViewModel: ObservableObject {
         // into the identity. The transition's fee is deducted from the
         // supplied credits; the unclaimed headroom stays at the address
         // (it is the wallet's own Platform balance, not lost).
-        stepLabel = NSLocalizedString("Step 2 of 2 — topping up your identity…", comment: "Identity top-up sheet — shielded route progress")
-        let claim = credits > PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits
-            ? credits - PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits
-            : credits
+        stepLabel = String(localized: "Step 2 of 2 — topping up your identity…", comment: "Identity top-up sheet — shielded route progress")
+        let claim = Self.suppliedCredits(amountDuffs: amountDuffs, source: .shielded)
         let input = ManagedPlatformWallet.IdentityAddressInput(
             addressType: storageBytes[storageBytes.startIndex],
             hash: Data(storageBytes.dropFirst()),
             credits: claim)
         let signer = KeychainSigner(modelContainer: modelContainer)
-        let newBalance = try await wallet.topUpFromAddresses(
-            identityId: identityId,
-            inputs: [input],
-            addressSigner: signer)
+        let newBalance: UInt64
+        do {
+            try requireActiveWallet(wallet, manages: identityId)
+            newBalance = try await wallet.topUpIdentityFromAddresses(
+                identityId: identityId,
+                inputs: [input],
+                addressSigner: signer)
+        } catch {
+            // An ambiguous second leg may already have credited the identity.
+            // Never suggest another top-up when its result is unknown.
+            if case SDKError.stateTransitionResultUnconfirmed = error { throw error }
+            if case PlatformWalletError.transactionBroadcastUnconfirmed = error { throw error }
+            if case PlatformWalletError.shieldedSpendUnconfirmed = error { throw error }
+            if error is CancellationError { throw TopUpError.secondLegCancelled }
+            throw TopUpError.movedToPlatform(error)
+        }
         Task { await PlatformAddressSyncCoordinator.shared.syncNow() }
         return newBalance
+    }
+
+    /// Refuses a top-up whose wallet is no longer the active one or does not
+    /// manage the identity. `topUpIdentityFromAddresses` tops up any identity,
+    /// so without this a wallet switch after the identity was read would pay
+    /// another wallet's identity.
+    private func requireActiveWallet(_ wallet: ManagedPlatformWallet, manages identityId: Data) throws {
+        guard SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId,
+              (try? wallet.managedIdentity(identityId: identityId)) != nil else {
+            throw TopUpError.walletChanged
+        }
     }
 }
 
@@ -767,13 +839,13 @@ struct IdentityTopUpSheet: View {
                     .background(Circle().fill(Color.dash.blue.opacity(0.08)))
                     .padding(.top, 28)
 
-                Text(NSLocalizedString("Top Up Identity Balance", comment: "Identity top-up sheet — title"))
+                Text(String(localized: "Top Up Identity Balance", comment: "Identity top-up sheet — title"))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.dash.primaryText)
                     .padding(.top, 16)
 
-                Text(NSLocalizedString(
-                    "Convert Dash into identity credits to pay for Platform actions like contact requests and profile updates.",
+                Text(String(
+                    localized: "Convert Dash into identity credits to pay for Platform actions like contact requests and profile updates.",
                     comment: "Identity top-up sheet — body"))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
@@ -783,26 +855,26 @@ struct IdentityTopUpSheet: View {
                     .padding(.top, 8)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(NSLocalizedString("Pay from", comment: "Identity top-up sheet — funding source picker label"))
+                    Text(String(localized: "Pay from", comment: "Identity top-up sheet — funding source picker label"))
                         .font(.caption)
                         .foregroundColor(.dash.secondaryText)
-                    Picker(NSLocalizedString("Pay from", comment: "Identity top-up sheet — funding source picker label"), selection: $source) {
+                    Picker(String(localized: "Pay from", comment: "Identity top-up sheet — funding source picker label"), selection: $source) {
                         ForEach(IdentityTopUpViewModel.FundingSource.allCases, id: \.self) { candidate in
                             Text(candidate.title).tag(candidate)
                         }
                     }
                     .pickerStyle(.segmented)
                     if source == .shielded {
-                        Text(NSLocalizedString(
-                            "Recommended: a two-step transfer through your own Platform address keeps your identity unlinked from your transparent coins.",
+                        Text(String(
+                            localized: "Recommended: a two-step transfer through your own Platform address keeps your identity unlinked from your transparent coins.",
                             comment: "Identity top-up sheet — shielded source note"))
                             .font(.system(size: 12))
                             .foregroundColor(.dash.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Label {
-                            Text(NSLocalizedString(
-                                "Funding from a transparent balance publicly links those coins to your identity on the Dash chain. For privacy, pay from your Shielded balance.",
+                            Text(String(
+                                localized: "Funding from a transparent balance publicly links those coins to your identity on the Dash chain. For privacy, pay from your Shielded balance.",
                                 comment: "Identity top-up sheet — linkability warning for transparent-side sources"))
                                 .font(.system(size: 12))
                                 .fixedSize(horizontal: false, vertical: true)
@@ -823,7 +895,7 @@ struct IdentityTopUpSheet: View {
                             customFieldFocused = false
                         } content: {
                             VStack(spacing: 2) {
-                                Text("\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol)")
+                                Text(verbatim: "\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol)")
                                     .font(.system(size: 15, weight: .semibold))
                                 Text(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount))
                                     .font(.system(size: 11))
@@ -836,7 +908,7 @@ struct IdentityTopUpSheet: View {
                         customFieldFocused = true
                     } content: {
                         VStack(spacing: 2) {
-                            Text(NSLocalizedString("Custom", comment: "Identity top-up sheet — free amount chip"))
+                            Text(String(localized: "Custom", comment: "Identity top-up sheet — free amount chip"))
                                 .font(.system(size: 15, weight: .semibold))
                             Text(verbatim: "···")
                                 .font(.system(size: 11))
@@ -850,7 +922,7 @@ struct IdentityTopUpSheet: View {
                 if selectedPresetDuffs == nil {
                     VStack(alignment: .leading, spacing: 4) {
                         TextField(
-                            NSLocalizedString("Amount in DASH", comment: "Identity top-up sheet — custom amount placeholder"),
+                            String(localized: "Amount in DASH", comment: "Identity top-up sheet — custom amount placeholder"),
                             text: $customText)
                             .keyboardType(.decimalPad)
                             .focused($customFieldFocused)
@@ -864,9 +936,7 @@ struct IdentityTopUpSheet: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(.dash.secondaryText)
                         } else if !customText.isEmpty {
-                            Text(String.localizedStringWithFormat(
-                                NSLocalizedString("Enter at least %@ DASH", comment: "Identity top-up sheet — custom amount below the floor"),
-                                IdentityTopUpViewModel.customMinimumDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol))
+                            Text(String(localized: "Enter at least \(IdentityTopUpViewModel.customMinimumDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Identity top-up sheet — custom amount below the floor"))
                                 .font(.system(size: 12))
                                 .foregroundColor(.orange)
                         }
@@ -876,7 +946,7 @@ struct IdentityTopUpSheet: View {
                 }
 
                 HStack {
-                    Text(NSLocalizedString("Estimated fees", comment: "Identity top-up sheet — fee estimate line"))
+                    Text(String(localized: "Estimated fees", comment: "Identity top-up sheet — fee estimate line"))
                         .font(.system(size: 13))
                         .foregroundColor(.dash.secondaryText)
                     Spacer()
@@ -887,7 +957,7 @@ struct IdentityTopUpSheet: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 14)
 
-                Text(NSLocalizedString("Fees are taken from the amount; from Shielded, a small remainder may stay in your Platform balance.", comment: "Identity top-up sheet — fee note"))
+                Text(String(localized: "Fees are taken from the amount; from Shielded, a small remainder may stay in your Platform balance.", comment: "Identity top-up sheet — fee note"))
                     .font(.system(size: 12))
                     .foregroundColor(.dash.tertiaryText)
                     .multilineTextAlignment(.center)
@@ -910,7 +980,7 @@ struct IdentityTopUpSheet: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                     } else {
-                        Text(NSLocalizedString("Top Up", comment: "SDK identity profile sheet — add credits to the identity"))
+                        Text(String(localized: "Top Up", comment: "SDK identity profile sheet — add credits to the identity"))
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(Color.dash.whiteText)
                             .frame(maxWidth: .infinity)
@@ -919,15 +989,15 @@ struct IdentityTopUpSheet: View {
                             .cornerRadius(12)
                     }
                 }
-                .disabled(viewModel.isProcessing || effectiveDuffs == nil)
-                .opacity(effectiveDuffs == nil ? 0.55 : 1)
+                .disabled(!viewModel.canTopUp(from: source) || effectiveDuffs == nil)
+                .opacity(!viewModel.canTopUp(from: source) || effectiveDuffs == nil ? 0.55 : 1)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
                 Button {
                     dismiss()
                 } label: {
-                    Text(NSLocalizedString("Cancel", comment: ""))
+                    Text(String(localized: "Cancel", comment: ""))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.dash.blue)
                         .frame(maxWidth: .infinity)
@@ -941,12 +1011,14 @@ struct IdentityTopUpSheet: View {
         .background(Color.dash.primaryBackground)
         .interactiveDismissDisabled(viewModel.isProcessing)
         .alert(
-            NSLocalizedString("Error", comment: ""),
+            viewModel.submittedUnconfirmed
+                ? String(localized: "Confirmation pending", comment: "Identity transfer result unknown")
+                : String(localized: "Error", comment: ""),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(NSLocalizedString("OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: ""), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
@@ -998,10 +1070,7 @@ struct IdentityTopUpSheet: View {
             return "—"
         }
         let duffs = credits / 1000
-        return String.localizedStringWithFormat(
-            NSLocalizedString("~%@ DASH (≈ %@)", comment: "DashPay: estimated network fee — DASH amount, then its local-currency equivalent"),
-            duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol,
-            CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount))
+        return String(localized: "~\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))", comment: "DashPay: estimated network fee — DASH amount, then its local-currency equivalent")
     }
 
     private func confirm() {
@@ -1040,9 +1109,9 @@ final class DWUsernameRecoveryUITestFixture: NSObject {
             })
             .overlay(alignment: .bottom) {
                 HStack {
-                    Button("Load identity fixture") { loading = false }
+                    Button("Load identity fixture" as String) { loading = false }
                         .accessibilityIdentifier("loadIdentityFixture")
-                    Button("Switch identity fixture") {
+                    Button("Switch identity fixture" as String) {
                         loading = true
                         NotificationCenter.default.post(name: .DWCurrentNetworkDidChange, object: nil)
                     }
