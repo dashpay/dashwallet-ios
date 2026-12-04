@@ -194,9 +194,8 @@ final class DashSpendPurchaseTests: XCTestCase {
             website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: nil)
     }
 
-    /// A view model on the stubs, with the Confirm sheet open for a $25 card.
-    private func viewModelWithConfirmSheet(provider: GiftCardProvider) throws
-        -> (DashSpendPayViewModel, GiftCardPurchaseSnapshot) {
+    /// A view model on the stubs, at $40 per Dash.
+    private func viewModelOnTheStubs(provider: GiftCardProvider) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
@@ -204,6 +203,13 @@ final class DashSpendPurchaseTests: XCTestCase {
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
         viewModel.sheetDismissalWait = 0.01
+        return viewModel
+    }
+
+    /// A view model on the stubs, with the Confirm sheet open for a $25 card.
+    private func viewModelWithConfirmSheet(provider: GiftCardProvider) throws
+        -> (DashSpendPayViewModel, GiftCardPurchaseSnapshot) {
+        let viewModel = viewModelOnTheStubs(provider: provider)
 
         try viewModel.beginPurchase(price: 25)
         guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
@@ -651,6 +657,57 @@ final class DashSpendPurchaseTests: XCTestCase {
         let (viewModel, _) = try viewModelWithConfirmSheet(provider: .ctx)
 
         XCTAssertNil(viewModel.unknownOutcomeNotice)
+    }
+
+    // MARK: What Continue buys
+
+    /// The Confirm sheet the view model opened, or nil, failing the test.
+    private func confirmSnapshot(on viewModel: DashSpendPayViewModel,
+                                 file: StaticString = #filePath, line: UInt = #line) -> GiftCardPurchaseSnapshot? {
+        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
+            XCTFail("the Confirm sheet did not open", file: file, line: line)
+            return nil
+        }
+        return snapshot
+    }
+
+    /// Two $50 cards were put in Multiple, then the buyer went back to Single and typed 30:
+    /// Continue buys one $30 card, and the cart is not part of the order.
+    func testSingleBuysTheTypedAmountAndNotACartLeftFromMultiple() throws {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "30"
+
+        try viewModel.beginPurchase(mode: .single, cart: [50: 2])
+
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        XCTAssertEqual(snapshot.price, 30)
+        XCTAssertEqual(snapshot.quantities, [:])
+        XCTAssertEqual(viewModel.amount, 30)
+    }
+
+    /// In Multiple, Continue buys the cart, whatever amount was typed in Single before.
+    func testMultipleBuysTheCartAndNotTheTypedAmount() throws {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "30"
+
+        try viewModel.beginPurchase(mode: .multiple, cart: [50: 2, 25: 0])
+
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        XCTAssertEqual(snapshot.price, 100)
+        XCTAssertEqual(snapshot.quantities, [50: 2])
+        XCTAssertEqual(viewModel.amount, 100)
+    }
+
+    /// CTX has no Multiple: its Continue buys the typed amount.
+    func testCTXBuysTheTypedAmount() throws {
+        let viewModel = viewModelOnTheStubs(provider: .ctx)
+        viewModel.input = "25"
+
+        try viewModel.beginPurchase(mode: .single, cart: [:])
+
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        XCTAssertEqual(snapshot.price, 25)
+        XCTAssertEqual(snapshot.quantities, [:])
     }
 }
 

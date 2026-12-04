@@ -390,6 +390,29 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
     }
     
+    /// Opens the Confirm sheet for what `mode` buys: the typed amount in Single, the cart in
+    /// Multiple. A cart left from Multiple is kept for a buyer who goes back to it, but Single
+    /// never buys it.
+    ///
+    /// Throws what `beginPurchase(price:quantities:)` throws.
+    func beginPurchase(mode: DashSpendMode, cart: [Decimal: Int]) throws {
+        switch mode {
+        case .single:
+            // `input.decimal()` is `Decimal(string:locale:)` with a nil locale, which only
+            // understands "." as the decimal mark: on a comma-decimal locale it truncates
+            // "5,5" to 5. This is the parser `amount` is fed from, so both agree.
+            let price = PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? amount
+            // Keep `amount` in step before the sheet opens, so the screen does not lag behind it.
+            updateTotalAmount(price)
+            try beginPurchase(price: price)
+        case .multiple:
+            let quantities = cart.filter { $0.value > 0 }
+            let total = quantities.reduce(Decimal(0)) { $0 + $1.key * Decimal($1.value) }
+            updateTotalAmount(total, quantities: quantities)
+            try beginPurchase(price: total, quantities: quantities)
+        }
+    }
+
     /// Opens the Confirm sheet for `price`, with the discount on screen and the Dash amount
     /// the price comes to at the wallet's rate.
     ///

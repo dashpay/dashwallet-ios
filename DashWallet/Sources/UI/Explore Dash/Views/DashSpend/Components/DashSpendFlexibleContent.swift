@@ -33,7 +33,8 @@ enum DashSpendMode: CaseIterable, Hashable {
 struct DashSpendFlexibleContent: View {
     @ObservedObject var viewModel: DashSpendPayViewModel
     @Binding var quantities: [Decimal: Int]
-    let onAction: () -> Void
+    /// Continue, with the mode it was tapped in.
+    let onAction: (DashSpendMode) -> Void
 
     @State private var segmentSelection: DashSpendMode = .single
     @State private var goingForward: Bool = true
@@ -150,7 +151,7 @@ struct DashSpendFlexibleContent: View {
                 showCost: viewModel.showCost,
                 costMessage: viewModel.costMessage,
                 onDenominationSelected: { _ in },
-                onAction: onAction
+                onAction: { onAction(.single) }
             )
 //            .ignoresSafeArea(.all, edges: .bottom)
         }
@@ -218,7 +219,7 @@ struct DashSpendFlexibleContent: View {
                     showCost: viewModel.showCost,
                     costMessage: viewModel.costMessage,
                     onDenominationSelected: { _ in },
-                    onAction: onAction
+                    onAction: { onAction(.single) }
                 )
                 .transition(.asymmetric(
                     insertion: .opacity.combined(with: .offset(x: goingForward ? 50 : -50)),
@@ -234,7 +235,7 @@ struct DashSpendFlexibleContent: View {
                     showCost: multipleShowCost,
                     costMessage: viewModel.costMessage,
                     inventoryLimits: [:],
-                    onContinue: onAction,
+                    onContinue: { onAction(.multiple) },
                     onReset: { quantities.removeAll() }
                 )
                 .transition(.asymmetric(
@@ -265,7 +266,7 @@ private struct DashSpendFlexibleContentPreview: View {
         DashSpendFlexibleContent(
             viewModel: FlexiblePreviewViewModel(),
             quantities: $quantities,
-            onAction: {}
+            onAction: { _ in }
         )
     }
 }
