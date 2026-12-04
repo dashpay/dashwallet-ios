@@ -439,27 +439,22 @@ final class WalletSendService: NSObject {
     /// `.broadcastUnknown`) — the caller must not show "moved" over coins that
     /// are still in the account or not yet confirmed.
     ///
-    /// - Returns: the CoinJoin balance (duffs) that was swept, for the success
+    /// - Returns: the value of the coins moved (duffs), for the success
     ///   message; the on-chain amount delivered is this minus the network fee.
-    /// - Parameter binding: the wallet and network to sweep; the sweep refuses
-    ///   to run unless it is still the active one. Nil pins the wallet active
-    ///   on entry.
+    /// - Parameter quote: the coins, fee and payout the user confirmed. The
+    ///   move refuses to run unless its wallet is still the active one, and
+    ///   spends exactly its coins (`SendError.coinJoinMoveQuoteStale` if any
+    ///   of them changed).
     @discardableResult
-    func sweepCoinJoin(
-        expecting binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding? = nil
-    ) async throws -> UInt64 {
-        // The pin and the amount are read in one hop. The amount is the
-        // published CoinJoin balance, which can lag a wallet switch; the
-        // sweep itself spends only the pinned wallet's UTXOs.
-        let (pinned, amount) = try await MainActor.run {
-            () throws -> (SwiftDashSDKTransactionSender.CoinJoinWalletBinding, UInt64) in
-            guard let current = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current(),
-                  binding == nil || binding == current else {
+    func sweepCoinJoin(quote: SwiftDashSDKTransactionSender.CoinJoinMoveQuote) async throws -> UInt64 {
+        let pinned = quote.binding
+        let amount = quote.feeDuffs + quote.receivedDuffs
+        try await MainActor.run {
+            guard SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() == pinned else {
                 throw SwiftDashSDKTransactionSender.SendError.walletNotReady("the active wallet changed")
             }
-            return (current, SwiftDashSDKWalletState.shared.coinJoinBalanceDuffs)
         }
-        guard amount > 0 else {
+        guard quote.canMove, amount > 0 else {
             throw Self.makeError(
                 code: .coinJoinSweepUnavailable,
                 description: String(localized: "No CoinJoin balance to move", comment: "Send error: CoinJoin move funds"),
@@ -487,7 +482,7 @@ final class WalletSendService: NSObject {
         Self.logger.info("💸 TXSEND :: CoinJoin sweep destination resolved \(destination)")
         let outcome: SwiftDashSDKTransactionSender.CoinJoinSweepOutcome
         do {
-            outcome = try SwiftDashSDKTransactionSender.sweepCoinJoin(to: destination, expecting: pinned)
+            outcome = try SwiftDashSDKTransactionSender.sweepCoinJoin(to: destination, quote: quote)
         } catch let error as SwiftDashSDKTransactionSender.CoinJoinSweepUnknownError {
             // These may still land: tag them like accepted ones.
             Self.recordSweepTxids(error.unknownTxids)
@@ -944,6 +939,9 @@ final class WalletSendService: NSObject {
         guard !isAuthenticationCancelledError(nsError) else { return nil }
         if isBroadcastUnknownError(nsError) {
             return nsError.localizedDescription
+        }
+        if case SwiftDashSDKTransactionSender.SendError.coinJoinMoveQuoteStale = error {
+            return error.localizedDescription
         }
         if nsError.domain == errorDomain, nsError.code == ErrorCode.coinJoinSweepPartial.rawValue {
             return String(

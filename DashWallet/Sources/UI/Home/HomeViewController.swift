@@ -349,9 +349,11 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             icon: .system("arrow.down.circle"),
             heading: String(localized: "Move your mixed coins", comment: "CoinJoin"),
             textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.", comment: "CoinJoin"),
-            textBlock2: viewModel.coinJoinSweepFeeText,
-            positiveButtonText: String(localized: "Move funds", comment: "CoinJoin"),
-            positiveButtonAction: {
+            textBlock2: viewModel.coinJoinMoveText,
+            // Without a quote that can move anything there is nothing to confirm.
+            positiveButtonText: viewModel.canMoveCoinJoin
+                ? String(localized: "Move funds", comment: "CoinJoin") : String(localized: "OK", comment: ""),
+            positiveButtonAction: !viewModel.canMoveCoinJoin ? { self.viewModel.showCoinJoinSweepDialog = false } : {
                 DWLogger.log("HomeViewController: sweep invoked from Home popup")
                 self.viewModel.showCoinJoinSweepDialog = false
                 Task { @MainActor in

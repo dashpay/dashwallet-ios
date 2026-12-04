@@ -82,9 +82,10 @@ struct CoinJoinMoveFundsSheet: View {
                         destinationCard(
                             icon: "wallet.pass.fill",
                             title: String(localized: "Dash Wallet balance", comment: "CoinJoin"),
-                            subtitle: [String(
-                                localized: "Move to your regular spendable balance.", comment: "CoinJoin"),
-                                       viewModel.walletMoveFeeText].compactMap { $0 }.joined(separator: "\n"),
+                            subtitle: String(
+                                localized: "Move to your regular spendable balance.", comment: "CoinJoin")
+                                + "\n" + viewModel.walletMoveText,
+                            isEnabled: viewModel.canMoveToWallet,
                             action: { Task { await viewModel.moveToWallet() } })
                         destinationCard(
                             icon: "shield.fill",
@@ -112,7 +113,7 @@ struct CoinJoinMoveFundsSheet: View {
     }
 
     private func destinationCard(
-        icon: String, title: String, subtitle: String, action: @escaping () -> Void
+        icon: String, title: String, subtitle: String, isEnabled: Bool = true, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
@@ -146,8 +147,10 @@ struct CoinJoinMoveFundsSheet: View {
             .padding(14)
             .background(Color.dash.secondaryBackground)
             .cornerRadius(12)
+            .opacity(isEnabled ? 1 : 0.5)
         }
         .buttonStyle(.plain)
+        .disabled(!isEnabled)
     }
 
     // MARK: In flight
@@ -249,7 +252,7 @@ struct CoinJoinMoveFundsSheet: View {
         Task {
             switch destination {
             case .wallet:
-                await viewModel.moveToWallet()
+                viewModel.reviewWalletMoveAgain()
             case .shielded:
                 await viewModel.retryShielded()
             }

@@ -107,24 +107,42 @@ final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
 
     /// One output and one input per coin, at 100 duffs per byte: 3 coins are
     /// 10 + 3 × 148 + 34 = 488 bytes, 48 800 duffs.
-    func testTransparentMoveShowsTheFeeAndWhatArrives() {
-        let figures = CoinJoinMoveDestinationPolicy.transparentMoveFigures(balanceDuffs: 1_000_000, inputCount: 3)
-        XCTAssertEqual(figures.feeDuffs, 48_800)
-        XCTAssertEqual(figures.receivedDuffs, 951_200)
+    func testMoveSpendsEveryCoinThatPaysItsWay() {
+        let plan = SwiftDashSDKTransactionSender.planCoinJoinMove(values: [500_000, 300_000, 200_000])
+        XCTAssertEqual(plan.spent, [0, 1, 2])
+        XCTAssertEqual(plan.feeDuffs, 48_800)
+        XCTAssertEqual(plan.receivedDuffs, 951_200)
     }
 
-    /// Coins worth less than their input fee can leave nothing to arrive.
-    func testTransparentMoveOfTinyCoinsReceivesNothing() {
-        let figures = CoinJoinMoveDestinationPolicy.transparentMoveFigures(balanceDuffs: 100_000, inputCount: 10)
-        XCTAssertEqual(figures.feeDuffs, 152_400)
-        XCTAssertEqual(figures.receivedDuffs, 0)
+    /// Coins whose transaction cannot pay its fee and a dust-free output are not
+    /// moved at all, so no fee is shown that nobody pays.
+    func testMoveOfCoinsWorthLessThanTheirFeeSpendsNothing() {
+        let plan = SwiftDashSDKTransactionSender.planCoinJoinMove(values: Array(repeating: 10_000, count: 10))
+        XCTAssertEqual(plan.spent, [])
+        XCTAssertEqual(plan.feeDuffs, 0)
+        XCTAssertEqual(plan.receivedDuffs, 0)
     }
 
-    /// The fee follows the sweep's balanced chunks: 501 coins are two
-    /// transactions of 251 and 250 inputs.
-    func testSweepFeeCountsEveryChunk() {
-        XCTAssertEqual(SwiftDashSDKTransactionSender.sweepFee(inputCount: 501), 3_719_200 + 3_704_400)
-        XCTAssertEqual(SwiftDashSDKTransactionSender.sweepFee(inputCount: 0), 0)
+    /// Each sweep chunk pays its own fee: a chunk that cannot is left out, and
+    /// the rest is chunked again as the sweep will chunk it.
+    func testMoveLeavesOutAChunkThatCannotPayItsFee() {
+        let values = Array(repeating: UInt64(1_000_000), count: 251) + Array(repeating: UInt64(100), count: 250)
+        let plan = SwiftDashSDKTransactionSender.planCoinJoinMove(values: values)
+        XCTAssertEqual(plan.spent, Array(0..<251))
+        XCTAssertEqual(plan.feeDuffs, 3_719_200)
+        XCTAssertEqual(plan.receivedDuffs, 251_000_000 - 3_719_200)
+    }
+
+    /// A move that cannot be priced, or cannot move anything, says so instead of
+    /// showing figures.
+    func testUnpricedOrEmptyMoveExplainsItself() {
+        let unread = CoinJoinMoveDestinationPolicy.transparentMoveText(nil)
+        let empty = CoinJoinMoveDestinationPolicy.transparentMoveText(
+            .init(binding: .init(walletId: Data([1]), network: .testnet), outpoints: [],
+                  feeDuffs: 0, receivedDuffs: 0, leftBehindDuffs: 100_000))
+        XCTAssertNotEqual(unread, empty)
+        XCTAssertFalse(unread.contains("≈"))
+        XCTAssertFalse(empty.contains("≈"))
     }
 
     // MARK: - Durable menu rows

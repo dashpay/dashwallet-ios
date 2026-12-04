@@ -84,8 +84,10 @@ private struct CoinJoinSweepAlerts: ViewModifier {
     @Binding var isConfirming: Bool
     /// Pre-formatted leftover balance — this file does no amount formatting.
     let amount: String
-    /// The network fee and the amount that arrives, pre-formatted; nil when unknown.
-    let feeText: String?
+    /// What the move costs and delivers, or why it cannot be confirmed.
+    let moveText: String
+    /// Whether the move can be confirmed; otherwise the alert only explains.
+    let canMove: Bool
     let onConfirm: () -> Void
     @Binding var errorMessage: String?
 
@@ -95,11 +97,15 @@ private struct CoinJoinSweepAlerts: ViewModifier {
                 String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
                 isPresented: $isConfirming
             ) {
-                Button(String(localized: "Move funds", comment: "CoinJoin"), action: onConfirm)
-                Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+                if canMove {
+                    Button(String(localized: "Move funds", comment: "CoinJoin"), action: onConfirm)
+                    Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+                } else {
+                    Button(String(localized: "OK", comment: ""), role: .cancel) { }
+                }
             } message: {
-                Text([String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"),
-                      feeText].compactMap { $0 }.joined(separator: "\n\n"))
+                Text(String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin")
+                     + "\n\n" + moveText)
             }
             .alert(
                 String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
@@ -139,14 +145,16 @@ extension View {
     func coinJoinSweepAlerts(
         isConfirming: Binding<Bool>,
         amount: String,
-        feeText: String?,
+        moveText: String,
+        canMove: Bool,
         onConfirm: @escaping () -> Void,
         errorMessage: Binding<String?>
     ) -> some View {
         modifier(CoinJoinSweepAlerts(
             isConfirming: isConfirming,
             amount: amount,
-            feeText: feeText,
+            moveText: moveText,
+            canMove: canMove,
             onConfirm: onConfirm,
             errorMessage: errorMessage))
     }

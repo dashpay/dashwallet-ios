@@ -134,13 +134,17 @@ struct ToolsMenuScreen: View {
             .presentationDetents([.medium, .large])
         }
         .alert(String(localized: "Move CoinJoin Funds", comment: "CoinJoin"), isPresented: $viewModel.showCoinJoinSweepConfirmation) {
-            Button(String(localized: "Move funds", comment: "CoinJoin")) {
-                Task { await viewModel.performCoinJoinSweep() }
+            if viewModel.canMoveCoinJoin {
+                Button(String(localized: "Move funds", comment: "CoinJoin")) {
+                    Task { await viewModel.performCoinJoinSweep() }
+                }
+                Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            } else {
+                Button(String(localized: "OK", comment: ""), role: .cancel) { }
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
         } message: {
-            Text([String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin"),
-                  viewModel.coinJoinMoveFeeText].compactMap { $0 }.joined(separator: "\n\n"))
+            Text(String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin")
+                 + "\n\n" + viewModel.coinJoinMoveText)
         }
         .alert(
             String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),

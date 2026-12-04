@@ -284,6 +284,20 @@ final class SwiftDashSDKTransactionSender: NSObject {
         to address: String, expecting binding: CoinJoinWalletBinding? = nil,
         outpoints: Set<CoinJoinOutpoint>? = nil
     ) throws -> CoinJoinSweepOutcome {
+        try sweepCoinJoin(to: address, expecting: binding, outpoints: outpoints, exactly: false)
+    }
+
+    /// Moves exactly the coins `quote` priced to `address`. Throws
+    /// `coinJoinMoveQuoteStale`, before anything is built, when any of them is
+    /// no longer spendable: the user saw figures for a different set.
+    static func sweepCoinJoin(to address: String, quote: CoinJoinMoveQuote) throws -> CoinJoinSweepOutcome {
+        try sweepCoinJoin(to: address, expecting: quote.binding, outpoints: quote.outpoints, exactly: true)
+    }
+
+    private static func sweepCoinJoin(
+        to address: String, expecting binding: CoinJoinWalletBinding?,
+        outpoints: Set<CoinJoinOutpoint>?, exactly: Bool
+    ) throws -> CoinJoinSweepOutcome {
         logger.info("💸 TXSEND :: sweeping CoinJoin account → spendable balance")
 
         let sweep = { @MainActor () throws -> CoinJoinSweepOutcome in
@@ -296,7 +310,11 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 throw SendError.walletNotReady("the active wallet changed")
             }
             let core = try wallet.coreWallet()
-            let utxos = Self.sweepUtxos(manager: manager, walletId: wallet.walletId, restrictedTo: outpoints)
+            let utxos = Self.sweepUtxos(
+                manager: manager, walletId: wallet.walletId, restrictedTo: outpoints, exactly: exactly)
+            if exactly, utxos.count != outpoints?.count {
+                throw SendError.coinJoinMoveQuoteStale
+            }
             guard !utxos.isEmpty else {
                 return SweepOutcome(txids: [], failedChunkCount: 0, firstFailure: nil, unknownTxids: [])
             }
@@ -554,7 +572,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// no CoinJoin account, or fewer than two of the planned rows left.
     @MainActor
     private static func sweepUtxos(
-        manager: PlatformWalletManager, walletId: Data, restrictedTo outpoints: Set<CoinJoinOutpoint>?
+        manager: PlatformWalletManager, walletId: Data, restrictedTo outpoints: Set<CoinJoinOutpoint>?,
+        exactly: Bool = false
     ) -> [PlatformWalletManager.AccountUtxo] {
         // CoinJoin account-0 balance descriptor (mirrors
         // SwiftDashSDKCoinJoinBalanceReader: typeTag 1, index 0). Used only to
@@ -568,7 +587,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
             manager.accountUtxos(for: walletId, balance: cjBalance).filter { !$0.isLocked },
             restrictedTo: outpoints
         ) { CoinJoinOutpoint(txid: $0.outpointTxid, vout: $0.outpointVout) }
-        if let outpoints, utxos.count < 2 {
+        if let outpoints, !exactly, utxos.count < 2 {
             logger.info(
                 "💸 TXSEND :: coinjoin sweep — \(utxos.count, privacy: .public) of \(outpoints.count, privacy: .public) planned UTXO(s) still spendable, not sweeping")
             return []
@@ -1032,11 +1051,62 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// chunking (no upstream key-wallet counterpart): `ceil(n / 500)`
     /// near-equal chunks, so no chunk is a lone sub-fee input.
     /// Examples: 500 → [500]; 501 → [251, 250]; 1000 → [500, 500].
-    /// The fee of sweeping `inputCount` P2PKH coins to one output, in the
-    /// balanced chunks `sweepChunks` builds, at `feeRateSatPerKb`.
-    static func sweepFee(inputCount: Int) -> UInt64 {
-        balancedChunks(Array(0..<inputCount), maxPerChunk: maxInputsPerSweep)
-            .reduce(0) { $0 + fee(forBytes: UInt64(10 + $1.count * 148 + 34)) }
+    /// What moving the CoinJoin coins to the spendable balance spends and
+    /// delivers, from one read of the account. The move spends exactly
+    /// `outpoints` (`sweepCoinJoin(to:quote:)`).
+    struct CoinJoinMoveQuote: Equatable {
+        let binding: CoinJoinWalletBinding
+        let outpoints: Set<CoinJoinOutpoint>
+        let feeDuffs: UInt64
+        let receivedDuffs: UInt64
+        /// Coins the move leaves in the CoinJoin account: their transaction
+        /// could not pay its own fee and a non-dust output.
+        let leftBehindDuffs: UInt64
+
+        var canMove: Bool { !outpoints.isEmpty }
+    }
+
+    /// The coins a move to the spendable balance spends, as indexes into
+    /// `values` in sweep order, and its fee and payout. The sweep builds
+    /// balanced chunks and each one pays its own fee, so a chunk worth less
+    /// than its fee plus a dust-free output is left out, and the rest is
+    /// chunked again as the sweep will chunk it.
+    static func planCoinJoinMove(values: [UInt64]) -> (spent: [Int], feeDuffs: UInt64, receivedDuffs: UInt64) {
+        var kept = Array(values.indices)
+        while true {
+            var dropped = Set<Int>()
+            var fee: UInt64 = 0
+            var received: UInt64 = 0
+            for chunk in balancedChunks(kept, maxPerChunk: maxInputsPerSweep) {
+                let value = chunk.reduce(UInt64(0)) { $0 + values[$1] }
+                let chunkFee = Self.fee(forBytes: UInt64(10 + chunk.count * 148 + 34))
+                if value >= chunkFee + CoreTxConstants.minOutputAmount {
+                    fee += chunkFee
+                    received += value - chunkFee
+                } else {
+                    dropped.formUnion(chunk)
+                }
+            }
+            if dropped.isEmpty { return (kept, fee, received) }
+            kept.removeAll { dropped.contains($0) }
+        }
+    }
+
+    /// The move's quote for `binding`'s CoinJoin coins, or nil when they
+    /// cannot be read or `binding` is no longer the active wallet.
+    @MainActor
+    static func coinJoinMoveQuote(expecting binding: CoinJoinWalletBinding) -> CoinJoinMoveQuote? {
+        guard let manager = SwiftDashSDKHost.shared.manager, CoinJoinWalletBinding.current() == binding,
+              let rows = coinJoinUtxoRows(manager: manager, walletId: binding.walletId)
+        else { return nil }
+        let utxos = rows.utxos.filter { !$0.isLocked }
+        let plan = planCoinJoinMove(values: utxos.map(\.valueDuffs))
+        let total = utxos.reduce(UInt64(0)) { $0 + $1.valueDuffs }
+        let spentValue = plan.spent.reduce(UInt64(0)) { $0 + utxos[$1].valueDuffs }
+        return CoinJoinMoveQuote(
+            binding: binding,
+            outpoints: Set(plan.spent.map { CoinJoinOutpoint(txid: utxos[$0].outpointTxid, vout: utxos[$0].outpointVout) }),
+            feeDuffs: plan.feeDuffs, receivedDuffs: plan.receivedDuffs, leftBehindDuffs: total - spentValue)
     }
 
     static func balancedChunks<T>(_ utxos: [T], maxPerChunk: Int) -> [[T]] {
@@ -1132,6 +1202,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
         case walletNotReady(String)
         case transactionRejected(txid: String, reason: String)
         case transactionStatusUnknown(txid: String, reason: String)
+        /// The coins a CoinJoin move was priced for changed before it was built.
+        case coinJoinMoveQuoteStale
 
         var errorDescription: String? {
             switch self {
@@ -1145,6 +1217,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 return String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
             case .transactionStatusUnknown(_, let reason):
                 return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+            case .coinJoinMoveQuoteStale:
+                return String(localized: "Your mixed coins changed. Review the move again.", comment: "CoinJoin move: the coins changed after the fee was shown")
             }
         }
     }
