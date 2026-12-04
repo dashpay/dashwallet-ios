@@ -195,10 +195,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// The amount typed in Single, or 0 when the input cannot be read. Every reader of the
     /// typed amount goes through this, so none of them falls back to a total from Multiple.
     ///
-    /// `input.decimal()` is `Decimal(string:locale:)` with a nil locale, which only
-    /// understands "." as the decimal mark: on a comma-decimal locale it truncates "5,5" to 5.
+    /// Only the strict parser: `Decimal(string:)` reads the numeric prefix of malformed input
+    /// ("12abc34" is 12) and truncates "5,5" to 5 on a comma-decimal locale.
     var typedAmount: Decimal {
-        PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? input.decimal(locale: .current) ?? 0
+        PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? 0
     }
 
     func pasteFromClipboard() {

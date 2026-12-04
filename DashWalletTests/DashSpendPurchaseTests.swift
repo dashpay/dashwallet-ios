@@ -710,6 +710,17 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertNil(viewModel.purchaseSheet)
     }
 
+    /// Malformed input is not read by its numeric prefix: "12abc34" is not a $12 card.
+    func testSingleDoesNotBuyTheNumericPrefixOfMalformedInput() {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "12abc34"
+
+        XCTAssertThrowsError(try viewModel.beginPurchase(mode: .single, cart: [:]))
+
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertEqual(viewModel.typedAmount, 0)
+    }
+
     /// The order Multiple confirms reaches PiggyCards as the cart: one line of two $50 cards.
     func testMultipleOrdersTheCartFromPiggyCards() async throws {
         let viewModel = viewModelOnTheStubs(provider: .piggyCards)
