@@ -226,7 +226,8 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                 self.confirmation = CoreShieldedDrainConfirmation(
                     context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
                     estimatedRecipientCredits: quote.estimatedRecipientCredits,
-                    estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits)
+                    estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
+                    estimatedLockDuffs: quote.estimatedLockDuffs)
                 self.dependencies.applyEstimate(estimate.amountDuffs)
             } catch {
                 guard !Task.isCancelled, generation == self.generation else { return }

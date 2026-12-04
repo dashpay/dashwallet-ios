@@ -638,7 +638,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         phase = .locking
         let result = await env.manager.shieldedFundFromWalletDrain(
             walletId: env.walletId, operationId: operation.id,
-            recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient))
+            recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient),
+            minimumLockDuffs: confirmation.estimatedLockDuffs)
         if let outpoint = result.outpoint {
             lastAssetLockOutPoint = .init(txidWire: outpoint.txidWire, vout: outpoint.vout)
         }

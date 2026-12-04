@@ -45,11 +45,10 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// Every fee the app estimates, reserves or sets is priced at it.
     static var feeRateSatPerKb: UInt64 { CoreTransactionBuilder.defaultFeeRateSatPerKb }
 
-    /// The fee of a transaction of `bytes` bytes at `feeRateSatPerKb`, rounded
-    /// up as the SDK's builder rounds it.
+    /// The fee of a transaction of `bytes` bytes at `feeRateSatPerKb`, priced
+    /// by the SDK as its builder prices it.
     static func fee(forBytes bytes: UInt64) -> UInt64 {
-        let (product, overflow) = bytes.multipliedReportingOverflow(by: feeRateSatPerKb)
-        return overflow ? .max : product / 1000 + (product % 1000 == 0 ? 0 : 1)
+        CoreTransactionBuilder.defaultFee(forSizeBytes: bytes)
     }
     /// `AccountBalance.typeTag` discriminant for CoinJoin (matches
     /// `SwiftDashSDKCoinJoinBalanceReader`).
