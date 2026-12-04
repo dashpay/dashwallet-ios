@@ -698,6 +698,34 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(viewModel.amount, 100)
     }
 
+    /// Single with an input that cannot be read, after Multiple set the total to a $100 cart:
+    /// Continue opens nothing, instead of the cart's total.
+    func testSingleWithAnUnreadableInputDoesNotBuyTheCartTotal() {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "abc"
+        viewModel.updateTotalAmount(100, quantities: [50: 2])
+
+        XCTAssertThrowsError(try viewModel.beginPurchase(mode: .single, cart: [50: 2]))
+
+        XCTAssertNil(viewModel.purchaseSheet)
+    }
+
+    /// The order Multiple confirms reaches PiggyCards as the cart: one line of two $50 cards.
+    func testMultipleOrdersTheCartFromPiggyCards() async throws {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "30"
+        try viewModel.beginPurchase(mode: .multiple, cart: [50: 2, 25: 0])
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        // $100 at $40 per Dash.
+        piggyCards.quotedDash = try XCTUnwrap(Decimal(string: "2.5"))
+
+        _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+
+        XCTAssertEqual(piggyCards.orders.count, 1)
+        XCTAssertEqual(piggyCards.orders.first?.map(\.denomination), [50])
+        XCTAssertEqual(piggyCards.orders.first?.map(\.quantity), [2])
+    }
+
     /// CTX has no Multiple: its Continue buys the typed amount.
     func testCTXBuysTheTypedAmount() throws {
         let viewModel = viewModelOnTheStubs(provider: .ctx)

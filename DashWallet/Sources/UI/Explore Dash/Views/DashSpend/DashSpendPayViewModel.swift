@@ -187,9 +187,18 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 input = "0"
             }
             
-            amount = PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? input.decimal(locale: .current) ?? 0
+            amount = typedAmount
             checkAmountForErrors()
         }
+    }
+
+    /// The amount typed in Single, or 0 when the input cannot be read. Every reader of the
+    /// typed amount goes through this, so none of them falls back to a total from Multiple.
+    ///
+    /// `input.decimal()` is `Decimal(string:locale:)` with a nil locale, which only
+    /// understands "." as the decimal mark: on a comma-decimal locale it truncates "5,5" to 5.
+    var typedAmount: Decimal {
+        PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? input.decimal(locale: .current) ?? 0
     }
 
     func pasteFromClipboard() {
@@ -398,10 +407,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     func beginPurchase(mode: DashSpendMode, cart: [Decimal: Int]) throws {
         switch mode {
         case .single:
-            // `input.decimal()` is `Decimal(string:locale:)` with a nil locale, which only
-            // understands "." as the decimal mark: on a comma-decimal locale it truncates
-            // "5,5" to 5. This is the parser `amount` is fed from, so both agree.
-            let price = PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? amount
+            // An input that cannot be read is 0, which `beginPurchase(price:)` refuses.
+            let price = typedAmount
             // Keep `amount` in step before the sheet opens, so the screen does not lag behind it.
             updateTotalAmount(price)
             try beginPurchase(price: price)
