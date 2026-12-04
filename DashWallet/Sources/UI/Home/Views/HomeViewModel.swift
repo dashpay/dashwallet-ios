@@ -1337,8 +1337,8 @@ extension HomeViewModel {
     /// Whether the post-sync popup can offer the Shielded-balance destination:
     /// the wallet's shielded sub-wallet is bound (an Orchard address resolves)
     /// AND the CoinJoin balance is comfortably above the drain's fee overhead
-    /// — the Type 18 pool fee (carved from the locked value) plus an L1-fee
-    /// allowance for the many-input drain transaction — so at least half the
+    /// — the Type 18 pool fee (carved from the locked value) plus the L1 fee
+    /// of spending the account's coins — so at least half the
     /// moved amount survives the fees. Fails closed (BIP44-only popup) when
     /// the fee estimate or the shielded binding is unavailable.
     var coinJoinShieldDestinationAvailable: Bool {
@@ -1362,7 +1362,12 @@ extension HomeViewModel {
         // that can never succeed. Dust leftovers stay visible (and manually
         // sweepable) via the Tools / Settings "Move CoinJoin Funds" rows,
         // which keep the lower `recoveryDustThresholdDuffs` floor.
-        let viableFloor = max(WalletBalance.sendFeeReserveDuffs, CoinJoinRecovery.recoveryDustThresholdDuffs)
+        // The allowance prices the account's actual coin count; an unreadable
+        // count falls back to the flat send reserve.
+        let feeAllowance = SwiftDashSDKWalletSource.onMain { CoinJoinMoveDestinationPolicy.coinJoinInputCount() }
+            .map { CoinJoinMoveDestinationPolicy.l1FeeAllowanceDuffs(inputCount: $0) }
+            ?? WalletBalance.sendFeeReserveDuffs
+        let viableFloor = max(feeAllowance, CoinJoinRecovery.recoveryDustThresholdDuffs)
         let suppressed = WalletEnvironment.network.map {
             CoinJoinRecovery.shared.isSweepPromptSuppressed(currentBalanceDuffs: balance, for: $0)
         } ?? false

@@ -100,10 +100,10 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// use, constructed per flow.
     let topUpCoordinator = ShieldedTransferCoordinator()
 
-    /// Spendable floor that comfortably covers a ~500-byte ProUpServTx at
-    /// the SDK's Core fee rate, with headroom for the wallet's input shapes:
-    /// the fee of 10,000 bytes.
-    static var feeFloorDuffs: UInt64 { SwiftDashSDKTransactionSender.fee(forBytes: 10_000) }
+    /// Spendable floor that covers a ~500-byte ProUpServTx at the SDK's Core
+    /// fee rate with room for a few more inputs: the fee of 1,000 bytes. A
+    /// top-up of the size earlier versions requested still meets it.
+    static var feeFloorDuffs: UInt64 { SwiftDashSDKTransactionSender.fee(forBytes: 1_000) }
     /// Shielded top-up amount: ten fee floors — small, but far above dust and
     /// enough for many unban fees.
     static var topUpDuffs: UInt64 { feeFloorDuffs * 10 }

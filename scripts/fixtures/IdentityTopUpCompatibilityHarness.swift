@@ -113,6 +113,10 @@ enum DWIdentityRegistrationCoordinator {
 enum DWLogger {
     static func log(_ message: String, className: String) {}
 }
+// The SDK prices a size at 100 duffs per byte, rounded up as its builder rounds.
+enum CoreTransactionBuilder {
+    static func defaultFee(forSizeBytes bytes: UInt64) -> UInt64 { (bytes * 100_000 + 999) / 1000 }
+}
 enum SwiftDashSDKTransactionSender {
     static let maxInputsPerSweep = 500
     // PRODUCTION_SENDER_HELPERS
