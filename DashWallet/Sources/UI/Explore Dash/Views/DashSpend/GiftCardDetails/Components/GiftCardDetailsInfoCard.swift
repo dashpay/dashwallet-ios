@@ -269,7 +269,7 @@ struct GiftCardDetailsInfoCard: View {
         isLoadingCardDetails: false,
         hasBeenPollingForLongTime: false,
         loadingError: nil,
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()
@@ -320,7 +320,7 @@ struct GiftCardDetailsInfoCard: View {
         hasBeenPollingForLongTime: false,
         loadingError: DashSpendError.customError("Gift card order expired. Please contact support."),
         orderEndedMessage: "Gift card order expired. Please contact support.",
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()
@@ -335,7 +335,7 @@ struct GiftCardDetailsInfoCard: View {
         hasBeenPollingForLongTime: false,
         loadingError: DashSpendError.networkError,
         onRetryLoading: {},
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()
