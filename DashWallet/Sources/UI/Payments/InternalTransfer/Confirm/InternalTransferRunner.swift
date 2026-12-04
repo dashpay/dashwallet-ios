@@ -38,10 +38,6 @@ struct InternalTransferRequest: Equatable {
     /// never recomputes the reserve, so the Total the user confirmed is
     /// exactly the lock that is broadcast. `nil` fails the transfer closed.
     let coreToPlatformLockDuffs: UInt64?
-    /// `.platformToCore` only: the preflighted transition fee.
-    let withdrawalFeeCredits: UInt64?
-    /// `.platformToCore` only: run the AUTO all-addresses withdrawal.
-    let isFullPlatformWithdrawal: Bool
     /// Shielded reverse routes only: execute the note-aware Max plan.
     let isFullShieldedSweep: Bool
     /// Frozen with the submitted amount, so a capacity refresh only rewrites
@@ -69,8 +65,7 @@ final class InternalTransferRunner: ObservableObject {
     static let shared = InternalTransferRunner()
 
     /// The one lifecycle callers render from, whichever executor is running.
-    /// `submittedUnconfirmed` is route-only — no identity transition lands in
-    /// that state.
+    /// `submittedUnconfirmed` also covers an identity top-up with an unknown result.
     enum Phase: Equatable {
         case idle
         case inFlight
@@ -95,6 +90,14 @@ final class InternalTransferRunner: ObservableObject {
         /// The user backed out of the PIN prompt, or it failed. Not an error
         /// state — the caller returns to what it was showing.
         case notAuthorized
+        /// The transfer's asset lock would need more inputs than the network
+        /// accepts. Refused before the PIN prompt; the caller offers
+        /// `CoreCoinConsolidationSheet` for this lock.
+        case needsCoinConsolidation(AssetLockInputLimit.Check)
+        /// A removal is reloading the wallet, so a transfer from the Dash
+        /// Wallet balance would only be refused. Refused before the PIN
+        /// prompt; the notice says why.
+        case walletReloading
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -132,12 +135,21 @@ final class InternalTransferRunner: ObservableObject {
         case submitted
         case drainPending
         case failed(String)
+        /// The transfer's asset lock would need more inputs than the network
+        /// accepts. Drawn as `CoreCoinConsolidationSheet`, not a toast.
+        case needsCoinConsolidation(AssetLockInputLimit.Check)
 
         /// A failure stays up until the user closes it: its reason is the one
         /// thing the history will not show.
         var isFailure: Bool {
             if case .failed = self { return true }
             return false
+        }
+
+        /// The lock to offer combining coins for, when this notice is that offer.
+        var coinConsolidationCheck: AssetLockInputLimit.Check? {
+            if case .needsCoinConsolidation(let check) = self { return check }
+            return nil
         }
 
         /// How much longer this notice stays up, given when it was raised.
@@ -148,7 +160,8 @@ final class InternalTransferRunner: ObservableObject {
         /// date-stamp an old outcome as current. Anything still inside its
         /// window is shown for the rest of that window.
         func remainingDisplayTime(raisedAt: Date?, now: Date, duration: TimeInterval) -> TimeInterval? {
-            guard !isFailure else { return nil }
+            // The coin-combining offer waits for the user like a failure.
+            guard !isFailure, coinConsolidationCheck == nil else { return nil }
             let age = raisedAt.map { now.timeIntervalSince($0) } ?? 0
             return max(0, duration - age)
         }
@@ -162,7 +175,6 @@ final class InternalTransferRunner: ObservableObject {
     }
 
     private let coordinator = ShieldedTransferCoordinator()
-    private let topUpExecutor = IdentityTopUpViewModel()
     private let withdrawExecutor = IdentityWithdrawViewModel()
     private let authorizer = DWIdentityAuthorizer()
     private var cancellables = Set<AnyCancellable>()
@@ -203,6 +215,26 @@ final class InternalTransferRunner: ObservableObject {
             return .busy
         }
 
+        // Counted before the gate, as the coordinator counts its own call: a
+        // transfer from the Dash Wallet balance started during a removal's
+        // reload is refused without a PIN prompt, and no removal is admitted
+        // while the prompt is up. Held until the executor finishes (`run`).
+        let holdsFundingCall = Self.countsAsFundingCall(request.kind)
+        if holdsFundingCall {
+            guard ShieldedAssetLocksInFlight.shared.beginFundingCall() else {
+                notice = .failed(ShieldedAssetLocksInFlight.walletReloadingMessage)
+                return .walletReloading
+            }
+        }
+
+        // Before the gate: a lock over the input limit is never built, so it
+        // asks for no PIN (`AssetLockInputPolicy`).
+        if let check = Self.assetLockInputCheck(for: request),
+           AssetLockInputLimit.verdict(for: check) == .needsConsolidation {
+            if holdsFundingCall { ShieldedAssetLocksInFlight.shared.endFundingCall() }
+            return .needsCoinConsolidation(check)
+        }
+
         // Claimed BEFORE the gate, not after. `phase` only becomes `.inFlight`
         // once an executor is running, and the PIN prompt sits in between —
         // three entry points build a transfer screen against this one shared
@@ -217,6 +249,7 @@ final class InternalTransferRunner: ObservableObject {
             // Both backing out and a failed prompt leave the caller where it
             // was — the prompt itself has already said whatever there was to
             // say, and nothing has been started to report on.
+            if holdsFundingCall { ShieldedAssetLocksInFlight.shared.endFundingCall() }
             return .notAuthorized
         }
 
@@ -234,8 +267,21 @@ final class InternalTransferRunner: ObservableObject {
         // guards and started a second transfer behind the first.
         phase = .inFlight
         notice = .started
-        run(request)
+        run(request, endingFundingCall: holdsFundingCall)
         return .started
+    }
+
+    /// Whether the request builds a funding lock from the Dash Wallet balance
+    /// that `ShieldedAssetLocksInFlight` counts: Core → Shielded (Max
+    /// included) and Core → Platform address. Identity top-ups do not use the
+    /// registry yet (dashpay/dashwallet-ios#1231).
+    nonisolated static func countsAsFundingCall(_ kind: InternalTransferRequest.Kind) -> Bool {
+        switch kind {
+        case .route(.coreToShielded), .route(.coreToPlatform):
+            return true
+        case .route, .identityTopUp, .identityWithdrawal:
+            return false
+        }
     }
 
     /// Recovery reuses the UUID's exact outpoint. A missing outpoint permits
@@ -246,6 +292,10 @@ final class InternalTransferRunner: ObservableObject {
         defer { isAwaitingAuthorization = false }
         let service = CoreShieldedDrainService()
         var attemptedResume = false
+        // A refused recipient keeps the failure `apply` showed, whatever the
+        // status re-read says or throws: nothing was sent, and the next resume
+        // is refused the same way.
+        var refusedRecipient = false
         do {
             let lookup: (operation: CoreShieldedDrainOperation, outcome: WalletDrainOutcome)?
             if let operation {
@@ -255,13 +305,24 @@ final class InternalTransferRunner: ObservableObject {
                 lookup = try await service.operationStatus(context)
             }
             guard let pending = lookup else { return nil }
-            if pending.outcome.state == .completed {
+            switch pending.outcome.drainVerdict {
+            case .completed:
                 phase = .success
                 notice = .succeeded
                 return pending.outcome
+            case .notSent, .pending(hasOutpoint: false):
+                return nil
+            case .pending(hasOutpoint: true):
+                break
             }
-            guard pending.outcome.state == .pending,
-                  let outpoint = pending.outcome.outpoint else { return nil }
+            guard let outpoint = pending.outcome.outpoint else { return nil }
+            // Counted before the gate, as `start` does, and held until the
+            // resume returns.
+            guard ShieldedAssetLocksInFlight.shared.beginFundingCall() else {
+                notice = .failed(ShieldedAssetLocksInFlight.walletReloadingMessage)
+                return nil
+            }
+            defer { ShieldedAssetLocksInFlight.shared.endFundingCall() }
             do { try await authorizer.authorize() } catch { return nil }
             _ = try service.manager(for: context)
             isCoreDrainRecovery = true
@@ -269,13 +330,19 @@ final class InternalTransferRunner: ObservableObject {
             coordinator.reset()
             phase = .inFlight
             attemptedResume = true
+            // The recipient passed is the marker's, never re-derived: the
+            // coordinator refuses it unless it matches the recipient the SDK
+            // recorded on the lock, and pays the marker's for a drain started
+            // before the SDK recorded one.
             await DWIdentityAuthorizer.preauthorized {
                 await coordinator.resumeAssetLock(
                     outPointTxidWire: outpoint.txidWire, outPointVout: outpoint.vout,
-                    expectedDrainContext: context)
+                    recipientRaw43: pending.operation.recipient.externalRaw43,
+                    expectedDrainContext: context, retryUnverifiedConsumption: true)
             }
+            refusedRecipient = coordinator.lastFailure.map(ShieldedTransferCoordinator.isRecipientMismatch) ?? false
             let status = try await service.status(for: pending.operation)
-            if status.state == .completed {
+            if status.drainVerdict == .completed {
                 // A concurrent resume can consume the lock while authorization
                 // is open. The generic resume reports AlreadyConsumed as
                 // unconfirmed; the UUID lookup reads the SDK's drain receipt
@@ -284,21 +351,47 @@ final class InternalTransferRunner: ObservableObject {
                 // (#1230).
                 phase = .success
                 notice = .succeeded
-            } else if status.state == .pending {
+            } else if case .pending = status.drainVerdict, !refusedRecipient {
                 phase = .submittedUnconfirmed
                 notice = .drainPending
             }
             return status
         } catch {
             if attemptedResume {
-                phase = .submittedUnconfirmed
-                notice = .drainPending
+                if !refusedRecipient {
+                    phase = .submittedUnconfirmed
+                    notice = .drainPending
+                }
             } else {
                 phase = .failed(error.localizedDescription)
                 notice = .failed(error.localizedDescription)
             }
         }
         return nil
+    }
+
+    /// The asset lock `request` builds from Core coins, for the input
+    /// pre-check; nil when it builds none. A Max drain is not pre-checked:
+    /// its preview already warns, and the SDK refuses one over the cap.
+    static func assetLockInputCheck(for request: InternalTransferRequest) -> AssetLockInputLimit.Check? {
+        switch request.kind {
+        case .route(.coreToShielded):
+            guard request.coreShieldedDrain == nil,
+                  let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
+                  let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
+                      forAmountDuffs: request.amountDuffsUnsigned, poolFeeCredits: poolFeeCredits)
+            else { return nil }
+            return ShieldedTransferCoordinator.shieldInputCheck(lockValueDuffs: lockDuffs)
+        case .route(.coreToPlatform):
+            guard let lockDuffs = request.coreToPlatformLockDuffs else { return nil }
+            return AssetLockInputLimit.Check(
+                amountDuffs: lockDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
+        case .identityTopUp(let topUp) where topUp.source == .core:
+            return AssetLockInputLimit.Check(
+                amountDuffs: request.amountDuffsUnsigned, inputBudget: AssetLockInputPolicy.platformInputBudget)
+        case .route, .identityTopUp, .identityWithdrawal:
+            return nil
+        }
     }
 
     // Legacy Core-funded failures are recovered from history. A Core-funded route that fails after committing its asset
@@ -312,8 +405,10 @@ final class InternalTransferRunner: ObservableObject {
     /// held the gate open for this exact transfer. Without it the user would
     /// be asked for the PIN twice: once on the sheet, once again from inside
     /// the coordinator.
-    private func run(_ request: InternalTransferRequest) {
+    private func run(_ request: InternalTransferRequest, endingFundingCall: Bool) {
         Task {
+            // Ends the funding call `start` counted before the PIN prompt.
+            defer { if endingFundingCall { ShieldedAssetLocksInFlight.shared.endFundingCall() } }
             await DWIdentityAuthorizer.preauthorized {
                 switch request.kind {
                 case .route(let route):
@@ -355,9 +450,7 @@ final class InternalTransferRunner: ObservableObject {
                 lockValueDuffs: request.coreToPlatformLockDuffs)
         case .platformToCore:
             await coordinator.performPlatformWithdraw(
-                amountCredits: request.creditsAmount,
-                fullBalance: request.isFullPlatformWithdrawal,
-                feeHeadroomCredits: request.withdrawalFeeCredits)
+                amountCredits: request.creditsAmount)
         }
     }
 
@@ -365,12 +458,22 @@ final class InternalTransferRunner: ObservableObject {
     /// the same way: a result is success, a message is failure, and a bare
     /// nil is neither — the executor declined without anything to say.
     private func runTopUp(_ topUp: IdentityTopUpTransfer, _ request: InternalTransferRequest) async {
+        // This task outlives its sheet, but outcome guards belong to this
+        // authorized request, not to every later request on the shared runner.
+        let topUpExecutor = IdentityTopUpViewModel()
         phase = .inFlight
         let newBalance = await topUpExecutor.topUp(
             identityId: topUp.identityId,
             amountDuffs: request.amountDuffsUnsigned,
             source: .init(spending: topUp.source))
-        phase = outcome(succeeded: newBalance != nil, message: consume(&topUpExecutor.errorMessage))
+        if let check = consume(&topUpExecutor.inputLimitCheck) {
+            phase = .failed(AssetLockInputLimit.message)
+            notice = .needsCoinConsolidation(check)
+            return
+        }
+        let message = consume(&topUpExecutor.errorMessage)
+        phase = topUpExecutor.submittedUnconfirmed ? .submittedUnconfirmed
+            : outcome(succeeded: newBalance != nil, message: message)
         announce(phase)
     }
 
@@ -395,7 +498,8 @@ final class InternalTransferRunner: ObservableObject {
         case .success: notice = .succeeded
         case .failed(let message): notice = .failed(message)
         case .idle: notice = nil
-        case .inFlight, .submittedUnconfirmed: break
+        case .submittedUnconfirmed: notice = .submitted
+        case .inFlight: break
         }
     }
 
@@ -411,7 +515,7 @@ final class InternalTransferRunner: ObservableObject {
 
     /// Clears the executor's message as it reads it, so a later retry cannot
     /// inherit the previous failure.
-    private func consume(_ message: inout String?) -> String? {
+    private func consume<Value>(_ message: inout Value?) -> Value? {
         defer { message = nil }
         return message
     }
@@ -436,7 +540,11 @@ final class InternalTransferRunner: ObservableObject {
             notice = request?.coreShieldedDrain != nil || isCoreDrainRecovery ? .drainPending : .submitted
         case .failed(let message):
             phase = .failed(message)
-            notice = .failed(message)
+            if let check = coordinator.inputLimitCheck {
+                notice = .needsCoinConsolidation(check)
+            } else {
+                notice = .failed(message)
+            }
             notePlatformShieldCapacityChange()
         default:
             phase = .idle

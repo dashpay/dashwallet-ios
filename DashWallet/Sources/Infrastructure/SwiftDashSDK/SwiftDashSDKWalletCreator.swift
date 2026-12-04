@@ -18,7 +18,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 
 @objc(DWSwiftDashSDKWalletCreator)
@@ -26,9 +25,7 @@ final class SwiftDashSDKWalletCreator: NSObject {
 
     // MARK: - Logging
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.wallet-creator")
+    private static let logger = AppLogger(category: "swift-sdk-migration.wallet-creator")
 
     // MARK: - Network
 
@@ -133,13 +130,6 @@ final class SwiftDashSDKWalletCreator: NSObject {
         }
 
         do {
-            // Determinism + length sanity check (matches migrator).
-            let seed = try Mnemonic.toSeed(mnemonic: mnemonic)
-            guard seed.count == 64 else {
-                logger.error("\(label, privacy: .public): seed length invalid: \(seed.count, privacy: .public)")
-                return
-            }
-
             let walletId = try createWalletOnHost(
                 mnemonic: mnemonic,
                 network: appNetwork,
@@ -151,7 +141,7 @@ final class SwiftDashSDKWalletCreator: NSObject {
             // Refresh the app-owned runtime now that wallet material is ready.
             SwiftDashSDKWalletRuntime.handleWalletMaterialChanged()
         } catch {
-            logger.error("\(label, privacy: .public) threw: \(String(describing: error), privacy: .public)")
+            logger.error("\(label, privacy: .public) threw: \(error)")
         }
     }
 

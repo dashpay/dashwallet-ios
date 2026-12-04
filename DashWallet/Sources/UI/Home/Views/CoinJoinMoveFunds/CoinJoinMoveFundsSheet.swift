@@ -27,7 +27,7 @@ struct CoinJoinMoveFundsSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: NSLocalizedString("Move your mixed coins", comment: "CoinJoin"),
+            title: String(localized: "Move your mixed coins", comment: "CoinJoin"),
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(!viewModel.isInFlight),
             // Supplying `onClose` makes the close button live regardless of
@@ -69,10 +69,10 @@ struct CoinJoinMoveFundsSheet: View {
                         showDirection: false)
                         .padding(.top, 14)
 
-                    Text(NSLocalizedString(
-                        "CoinJoin is no longer supported — choose where to move your mixed coins.",
+                    Text(String(
+                        localized: "CoinJoin is no longer supported — choose where to move your mixed coins.",
                         comment: "CoinJoin"))
-                        .font(.system(size: 14))
+                        .scaledSystemFont(size: 14, relativeTo: .subheadline)
                         .foregroundColor(.dash.secondaryText)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
@@ -81,15 +81,15 @@ struct CoinJoinMoveFundsSheet: View {
                     VStack(spacing: 10) {
                         destinationCard(
                             icon: "wallet.pass.fill",
-                            title: NSLocalizedString("Dash Wallet balance", comment: "CoinJoin"),
-                            subtitle: NSLocalizedString(
-                                "Move to your regular spendable balance.", comment: "CoinJoin"),
+                            title: String(localized: "Dash Wallet balance", comment: "CoinJoin"),
+                            subtitle: String(
+                                localized: "Move to your regular spendable balance.", comment: "CoinJoin"),
                             action: { Task { await viewModel.moveToWallet() } })
                         destinationCard(
                             icon: "shield.fill",
-                            title: NSLocalizedString("Shielded balance", comment: "CoinJoin"),
-                            subtitle: NSLocalizedString(
-                                "Keep these coins private. Network and privacy fees apply.",
+                            title: String(localized: "Shielded balance", comment: "CoinJoin"),
+                            subtitle: String(
+                                localized: "Keep these coins private. Network and privacy fees apply.",
                                 comment: "CoinJoin"),
                             action: { Task { await viewModel.moveToShielded() } })
                     }
@@ -101,7 +101,7 @@ struct CoinJoinMoveFundsSheet: View {
             .scrollBounceBehavior(.basedOnSize)
 
             DashButton(
-                text: NSLocalizedString("Later", comment: "CoinJoin"),
+                text: String(localized: "Later", comment: "CoinJoin"),
                 style: .plain,
                 stretch: true,
                 action: onDismiss)
@@ -120,16 +120,17 @@ struct CoinJoinMoveFundsSheet: View {
                         .fill(Color.dash.blue)
                         .frame(width: 34, height: 34)
                     Image(systemName: icon)
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledSystemFont(size: 15, weight: .semibold, relativeTo: .subheadline)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // drawn inside a fixed-size badge
                         .foregroundColor(Color.dash.whiteText)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledSystemFont(size: 15, weight: .semibold, relativeTo: .subheadline)
                         .foregroundColor(.dash.primaryText)
                     Text(subtitle)
-                        .font(.system(size: 13))
+                        .scaledSystemFont(size: 13, relativeTo: .footnote)
                         .foregroundColor(.dash.secondaryText)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -138,7 +139,7 @@ struct CoinJoinMoveFundsSheet: View {
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledSystemFont(size: 13, weight: .semibold, relativeTo: .footnote)
                     .foregroundColor(.dash.secondaryText)
             }
             .padding(14)
@@ -153,7 +154,7 @@ struct CoinJoinMoveFundsSheet: View {
     private var walletInFlightBody: some View {
         VStack(alignment: .leading, spacing: 16) {
             ShieldedTransferStepList(
-                labels: [NSLocalizedString("Moving funds", comment: "CoinJoin")],
+                labels: [String(localized: "Moving funds", comment: "CoinJoin")],
                 currentIndex: 0)
             Spacer(minLength: 12)
         }
@@ -164,19 +165,33 @@ struct CoinJoinMoveFundsSheet: View {
 
     private var shieldInFlightBody: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Same steps as the internal transfer's Core → Shielded route —
-            // the drain is one asset lock, driven by the same coordinator.
-            ShieldedTransferStepList(
-                currentPhase: viewModel.coordinator.phase,
-                steps: [
-                    .init(label: NSLocalizedString("Authorizing", comment: ""), phase: .signing),
-                    .init(label: NSLocalizedString("Locking funds", comment: ""), phase: .locking),
-                    .init(label: NSLocalizedString("Generating proof", comment: ""), phase: .proving),
-                    .init(label: NSLocalizedString("Broadcasting", comment: ""), phase: .broadcasting),
-                ])
+            if viewModel.preparation != nil {
+                // More mixed coins than one drain can safely spend: they are
+                // consolidated first, which adds a step ahead of the lock.
+                ShieldedTransferStepList(
+                    labels: [
+                        String(localized: "Authorizing", comment: ""),
+                        String(localized: "Preparing your coins", comment: "CoinJoin"),
+                        String(localized: "Locking funds", comment: ""),
+                        String(localized: "Generating proof", comment: ""),
+                        String(localized: "Broadcasting", comment: ""),
+                    ],
+                    currentIndex: viewModel.preparedChecklistIndex)
+            } else {
+                // Same steps as the internal transfer's Core → Shielded route —
+                // the drain is one asset lock, driven by the same coordinator.
+                ShieldedTransferStepList(
+                    currentPhase: viewModel.coordinator.phase,
+                    steps: [
+                        .init(label: String(localized: "Authorizing", comment: ""), phase: .signing),
+                        .init(label: String(localized: "Locking funds", comment: ""), phase: .locking),
+                        .init(label: String(localized: "Generating proof", comment: ""), phase: .proving),
+                        .init(label: String(localized: "Broadcasting", comment: ""), phase: .broadcasting),
+                    ])
+            }
 
-            Text(NSLocalizedString(
-                "Building the privacy proof can take up to a minute. Keep the app open.",
+            Text(String(
+                localized: "Building the privacy proof can take up to a minute. Keep the app open.",
                 comment: "InternalTransfer recovery"))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
@@ -200,19 +215,19 @@ struct CoinJoinMoveFundsSheet: View {
                 .foregroundColor(.green)
                 .padding(.top, 24)
 
-            Text(NSLocalizedString("Funds moved", comment: "CoinJoin"))
+            Text(String(localized: "Funds moved", comment: "CoinJoin"))
                 .font(.title3)
                 .fontWeight(.semibold)
                 .foregroundColor(.dash.primaryText)
 
             Text(destination == .shielded
-                ? NSLocalizedString(
-                    "Your mixed coins were moved to your Shielded balance. For best privacy, wait at least 2 hours before using these funds.",
+                ? String(
+                    localized: "Your mixed coins were moved to your Shielded balance. For best privacy, wait at least 2 hours before using these funds.",
                     comment: "CoinJoin")
-                : NSLocalizedString(
-                    "Your mixed coins were moved to your Dash Wallet balance.",
+                : String(
+                    localized: "Your mixed coins were moved to your Dash Wallet balance.",
                     comment: "CoinJoin"))
-                .font(.system(size: 14))
+                .scaledSystemFont(size: 14, relativeTo: .subheadline)
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
@@ -220,7 +235,7 @@ struct CoinJoinMoveFundsSheet: View {
             Spacer(minLength: 12)
 
             DashButton(
-                text: NSLocalizedString("Done", comment: ""),
+                text: String(localized: "Done", comment: ""),
                 style: .filled,
                 stretch: true,
                 action: onDismiss)
@@ -229,7 +244,19 @@ struct CoinJoinMoveFundsSheet: View {
         }
     }
 
-    private func failedBody(message: String, destination: CoinJoinMoveFundsViewModel.Destination) -> some View {
+    private func retry(_ destination: CoinJoinMoveFundsViewModel.Destination) {
+        Task {
+            switch destination {
+            case .wallet:
+                await viewModel.moveToWallet()
+            case .shielded:
+                await viewModel.retryShielded()
+            }
+        }
+    }
+
+    /// A nil `destination` offers no retry, only Close.
+    private func failedBody(message: String, destination: CoinJoinMoveFundsViewModel.Destination?) -> some View {
         VStack(spacing: 0) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .resizable()
@@ -239,7 +266,7 @@ struct CoinJoinMoveFundsSheet: View {
                 .padding(.top, 24)
 
             Text(message)
-                .font(.system(size: 14))
+                .scaledSystemFont(size: 14, relativeTo: .subheadline)
                 .foregroundColor(.dash.primaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
@@ -247,24 +274,25 @@ struct CoinJoinMoveFundsSheet: View {
 
             Spacer(minLength: 12)
 
-            ButtonsGroup(
-                orientation: .horizontal,
-                size: .large,
-                positiveButtonText: NSLocalizedString("Try again", comment: ""),
-                positiveButtonAction: {
-                    Task {
-                        switch destination {
-                        case .wallet:
-                            await viewModel.moveToWallet()
-                        case .shielded:
-                            await viewModel.retryShielded()
-                        }
-                    }
-                },
-                negativeButtonText: NSLocalizedString("Close", comment: ""),
-                negativeButtonAction: onDismiss)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+            if let destination {
+                ButtonsGroup(
+                    orientation: .horizontal,
+                    size: .large,
+                    positiveButtonText: String(localized: "Try again", comment: ""),
+                    positiveButtonAction: { retry(destination) },
+                    negativeButtonText: String(localized: "Close", comment: ""),
+                    negativeButtonAction: onDismiss)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            } else {
+                DashButton(
+                    text: String(localized: "Close", comment: ""),
+                    style: .filled,
+                    stretch: true,
+                    action: onDismiss)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            }
         }
     }
 }
@@ -307,6 +335,14 @@ extension CoinJoinMoveFundsSheet {
 #Preview("Submitted, unconfirmed") {
     CoinJoinMoveFundsSheet(
         previewViewModel: .preview(amountDuffs: 99_000_000, stage: .submittedUnconfirmed))
+}
+
+#Preview("Failed — wallet, no retry") {
+    CoinJoinMoveFundsSheet(
+        previewViewModel: .preview(
+            amountDuffs: 99_000_000,
+            stage: .failed(message: "We couldn't confirm all of your CoinJoin funds reached the network.",
+                           destination: nil)))
 }
 
 #Preview("Failed — shielded") {

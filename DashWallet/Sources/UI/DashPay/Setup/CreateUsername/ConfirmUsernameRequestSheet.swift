@@ -60,6 +60,16 @@ struct ConfirmUsernameRequestSheet: View {
     @State private var hasAccepted = false
 
     var body: some View {
+        content
+            // The acceptance covers the amounts that were on screen: if
+            // either figure moves while the sheet is up, it has to be given
+            // again. An identity that already holds enough keeps its top-up
+            // at zero while the contest fee it pays changes.
+            .onChange(of: amountDuffs) { _, _ in hasAccepted = false }
+            .onChange(of: identityPaidContestFeeDuffs) { _, _ in hasAccepted = false }
+    }
+
+    @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -77,11 +87,7 @@ struct ConfirmUsernameRequestSheet: View {
             }
 
             if let identityPaidContestFeeDuffs {
-                Text(String.localizedStringWithFormat(
-                    NSLocalizedString(
-                        "Added to your identity’s credits, which pay the %@ DASH contest fee.",
-                        comment: "Usernames: confirmation of a top-up for an existing identity"),
-                    identityPaidContestFeeDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol))
+                Text(String(localized: "Added to your identity’s credits, which pay the \(identityPaidContestFeeDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH contest fee.", comment: "Usernames: confirmation of a top-up for an existing identity"))
                     .dashFont(.footnote)
                     .foregroundStyle(Color.dash.secondaryText)
                     .multilineTextAlignment(.center)
@@ -91,8 +97,8 @@ struct ConfirmUsernameRequestSheet: View {
             }
 
             if showsContestFeeNote {
-                Text(NSLocalizedString(
-                    "The contest fee is spent when you submit and is not returned, even if you do not win the name.",
+                Text(String(
+                    localized: "The contest fee is spent when you submit and is not returned, even if you do not win the name.",
                     comment: "Usernames"))
                     .dashFont(.footnote)
                     .foregroundStyle(Color.dash.secondaryText)
@@ -107,7 +113,7 @@ struct ConfirmUsernameRequestSheet: View {
                 .frame(maxWidth: .infinity)
 
             DashUIKit.DashButton(
-                text: NSLocalizedString("Confirm", comment: ""),
+                text: String(localized: "Confirm", comment: ""),
                 isEnabled: hasAccepted,
                 fillsWidth: true,
                 size: .large,
@@ -123,26 +129,18 @@ struct ConfirmUsernameRequestSheet: View {
     private var title: String {
         switch kind {
         case .requested:
-            return NSLocalizedString("Confirm username request", comment: "Usernames")
+            return String(localized: "Confirm username request", comment: "Usernames")
         case .instant:
-            return NSLocalizedString("Confirm instant username", comment: "Usernames")
+            return String(localized: "Confirm instant username", comment: "Usernames")
         }
     }
 
     private var message: String {
         switch kind {
         case .requested:
-            return String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "You have chosen “%@” as your username. Please note that the username can NOT be changed once it is registered.",
-                    comment: "Usernames"),
-                username)
+            return String(localized: "You have chosen “\(username)” as your username. Please note that the username can NOT be changed once it is registered.", comment: "Usernames")
         case .instant:
-            return String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "You chose %@ as an instant username. Please note that the username can NOT be changed once it is registered.",
-                    comment: "Usernames"),
-                username)
+            return String(localized: "You chose \(username) as an instant username. Please note that the username can NOT be changed once it is registered.", comment: "Usernames")
         }
     }
 
@@ -179,7 +177,7 @@ struct ConfirmUsernameRequestSheet: View {
                     .scaledToFit()
                     .frame(width: 20, height: 20)
 
-                Text(NSLocalizedString("I accept", comment: "Usernames"))
+                Text(String(localized: "I accept", comment: "Usernames"))
                     .dashFont(.subheadMedium)
                     .foregroundStyle(Color.dash.primaryText)
             }
@@ -197,13 +195,13 @@ struct ConfirmUsernameRequestSheet: View {
 
 #if DEBUG
 
-/// The contested request: 0.25 DASH and the fee note, nothing accepted yet,
+/// The contested request: its cost and the fee note, nothing accepted yet,
 /// so Confirm is greyed out.
 #Preview("Requested name — contested") {
     ConfirmUsernameRequestSheet(
         kind: .requested,
         username: "TestUser01",
-        amountDuffs: UInt64(DWDP_MIN_BALANCE_FOR_CONTESTED_USERNAME),
+        amountDuffs: ContestedUsernameFee.Amounts.legacy.fundingDuffs,
         showsContestFeeNote: true,
         onConfirm: {})
         .background(Color.dash.primaryBackground)

@@ -59,7 +59,7 @@ final class PhraseRepairCandidateScanTests: XCTestCase {
         // reports 136 checksum-valid words: the 128 English ones plus 8 that pass another
         // wordlist's checksum. The engine needs a language-scoped validate before this
         // invariant can be asserted again.
-        throw XCTSkip("FFI mnemonic_validate is not language-scoped; scan yields 136, not 128")
+        throw XCTSkip("`Mnemonic.validate` is not language-scoped, so the scan yields 136, not 128")
         let scan = await PhraseRepairEngine.scanCandidates(
             remaining: abandon11,
             insertIndex: 11,
@@ -85,7 +85,7 @@ final class PhraseRepairCandidateScanTests: XCTestCase {
         let phrase = (abandon11 + ["about"]).joined(separator: " ")
         let first = PhraseRepairEngine.defaultDeriveFirstAddress(phrase: phrase)
         let second = PhraseRepairEngine.defaultDeriveFirstAddress(phrase: phrase)
-        XCTAssertNotNil(first)
+        XCTAssertEqual(first, "XoJA8qE3N2Y3jMLEtZ3vcN42qseZ8LvFf5")
         XCTAssertEqual(first, second)
     }
 
@@ -252,8 +252,7 @@ final class PhraseRepairEngineTests: XCTestCase {
         XCTAssertEqual(result, ["about": 0])
     }
 
-    /// Non-derivable candidates (today: non-English phrases through the
-    /// English-hardcoded FFI) still reach the distance backup (deviation 5).
+    /// Non-derivable candidates still reach the distance backup (deviation 5).
     func testDerivationFailureStillAllowsDistanceBackup() async {
         let phrase = (abandon11 + ["abouz"]).joined(separator: " ")
         let result = await PhraseRepairEngine.findPotentialWords(
@@ -352,6 +351,10 @@ final class MockURLProtocol: URLProtocol {
     /// validation can be exercised. Consulted before `handler` when set.
     static var responseHandler: ((URLRequest) -> (Int, [String: String], Data))?
 
+    /// When set and it returns a URL for a request, that request answers with a 302 to the URL.
+    /// Consulted first.
+    static var redirectHandler: ((URLRequest) -> URL?)?
+
     static func bodyString(of request: URLRequest) -> String? {
         if let body = request.httpBody {
             return String(data: body, encoding: .utf8)
@@ -397,6 +400,15 @@ final class MockURLProtocol: URLProtocol {
         let statusCode: Int
         let headerFields: [String: String]?
         let data: Data
+        if let target = MockURLProtocol.redirectHandler?(request), let from = request.url {
+            let redirect = HTTPURLResponse(url: from, statusCode: 302, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": target.absoluteString])!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: redirect)
+            // A redirect the session's delegate refuses ends the task with the 302 itself.
+            client?.urlProtocol(self, didReceive: redirect, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         if let responseHandler = MockURLProtocol.responseHandler {
             (statusCode, headerFields, data) = responseHandler(request)
         } else if let handler = MockURLProtocol.handler {

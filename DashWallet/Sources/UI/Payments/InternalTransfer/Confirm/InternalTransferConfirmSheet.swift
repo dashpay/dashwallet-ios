@@ -48,8 +48,6 @@ struct InternalTransferConfirmSheet: View {
         networkFeeCredits: UInt64? = nil,
         totalDuffs: Int64? = nil,
         coreToPlatformLockDuffs: UInt64? = nil,
-        withdrawalFeeCredits: UInt64? = nil,
-        isFullPlatformWithdrawal: Bool = false,
         isFullShieldedSweep: Bool = false,
         platformShieldAmountWasMax: Bool = false,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -70,8 +68,6 @@ struct InternalTransferConfirmSheet: View {
             networkFeeCredits: networkFeeCredits,
             totalDuffs: totalDuffs,
             coreToPlatformLockDuffs: coreToPlatformLockDuffs,
-            withdrawalFeeCredits: withdrawalFeeCredits,
-            isFullPlatformWithdrawal: isFullPlatformWithdrawal,
             isFullShieldedSweep: isFullShieldedSweep,
             platformShieldAmountWasMax: platformShieldAmountWasMax,
             coreShieldedDrain: coreShieldedDrain))
@@ -89,7 +85,7 @@ struct InternalTransferConfirmSheet: View {
         // grow greedily — no `Spacer`, no `maxHeight: .infinity` — or the
         // measurement expands to whatever the sheet was offered.
         DashUIKit.BottomSheet.selfSizing(
-            title: NSLocalizedString("Confirm", comment: "Payments"),
+            title: String(localized: "Confirm", comment: "Payments"),
             showBackButton: .constant(false)
         ) {
             VStack(spacing: 0) {
@@ -119,7 +115,7 @@ struct InternalTransferConfirmSheet: View {
 
                 HStack(spacing: 20) {
                     DashUIKit.DashButton(
-                        text: NSLocalizedString("Cancel", comment: "Payments"),
+                        text: String(localized: "Cancel", comment: "Payments"),
                         isEnabled: !isSubmitting,
                         fillsWidth: true,
                         size: .large,
@@ -128,7 +124,7 @@ struct InternalTransferConfirmSheet: View {
                     )
 
                     DashUIKit.DashButton(
-                        text: NSLocalizedString("Confirm", comment: "Payments"),
+                        text: String(localized: "Confirm", comment: "Payments"),
                         isLoading: isSubmitting,
                         fillsWidth: true,
                         size: .large,
@@ -145,6 +141,9 @@ struct InternalTransferConfirmSheet: View {
                 change.maxShieldableCredits,
                 change.submittedAmountWasMax)
         }
+        // Over the asset-lock input limit: nothing was started, so the
+        // summary stays for Confirm once the coins are combined.
+        .coreCoinConsolidationSheet(check: $viewModel.coinConsolidationCheck)
     }
 
     /// Authorize, then leave — in that order.
@@ -188,16 +187,15 @@ private func confirmSheetSample(
     route: InternalTransferRoute?,
     dash: Decimal = 0.5,
     feeDuffs: Int64 = 56_000,
-    withdrawalFeeCredits: UInt64? = nil,
-    isFullPlatformWithdrawal: Bool = false,
     isFullShieldedSweep: Bool = false,
     identityTopUp: IdentityTopUpTransfer? = nil,
     identityWithdrawal: IdentityWithdrawalTransfer? = nil
 ) -> some View {
     let duffs = Int64(truncating: NSDecimalNumber(decimal: dash * 100_000_000))
-    // Only the Core-funded routes charge on top of the amount; the others'
-    // total is the amount itself, as the ViewModel resolves it.
-    let chargesFeeOnTop = route == .coreToPlatform || route == .coreToShielded
+    // The Core-funded routes and Platform → Core charge on top of the
+    // amount; the others' total is the amount itself, as the ViewModel
+    // resolves it.
+    let chargesFeeOnTop = route == .coreToPlatform || route == .coreToShielded || route == .platformToCore
     let isRoute = identityTopUp == nil && identityWithdrawal == nil
     return InternalTransferConfirmSheet(
         route: route,
@@ -209,8 +207,6 @@ private func confirmSheetSample(
         totalDuffs: isRoute ? (chargesFeeOnTop ? duffs + feeDuffs : duffs) : nil,
         coreToPlatformLockDuffs: route == .coreToPlatform
             ? UInt64(duffs + feeDuffs) : nil,
-        withdrawalFeeCredits: withdrawalFeeCredits,
-        isFullPlatformWithdrawal: isFullPlatformWithdrawal,
         isFullShieldedSweep: isFullShieldedSweep,
         platformShieldAmountWasMax: false,
         identityTopUp: identityTopUp,
@@ -244,16 +240,6 @@ private func identityConfirmSheetSample(source: ChainNetwork) -> some View {
 @available(iOS 17, *)
 #Preview("Shielded → Core · sweep") {
     confirmSheetSample(route: .shieldedToCore, isFullShieldedSweep: true)
-}
-
-/// Full-balance withdrawal: the fee is already netted out of the payout, so the
-/// figure the screen freezes into the fee row is the preflight's.
-@available(iOS 17, *)
-#Preview("Platform → Core · full") {
-    confirmSheetSample(
-        route: .platformToCore,
-        withdrawalFeeCredits: 1_240_000,
-        isFullPlatformWithdrawal: true)
 }
 
 /// Identity destination from the Transparent balance — the linkability

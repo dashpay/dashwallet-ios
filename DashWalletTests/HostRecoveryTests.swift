@@ -115,6 +115,14 @@ final class RecordingCoinJoinRecovery: CoinJoinRecoveryFlagResetting {
 }
 
 @MainActor
+final class RecordingRestoreSyncGate: InitialRestoreSyncGating {
+    /// The scopes the host armed the initial-restore-sync gate for, in order.
+    var armedScopes: [String] = []
+
+    func armInitialRestoreSyncGate(scope: String) { armedScopes.append(scope) }
+}
+
+@MainActor
 final class HostRecoveryTests: XCTestCase {
     private var directory: URL!
     private var roots: WalletLocalStoreRoots!
@@ -122,6 +130,7 @@ final class HostRecoveryTests: XCTestCase {
     private var material: ScriptedWalletMaterial!
     private var registry: InMemoryActiveWalletRegistry!
     private var coinJoin: RecordingCoinJoinRecovery!
+    private var restoreSyncGate: RecordingRestoreSyncGate!
 
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -135,6 +144,7 @@ final class HostRecoveryTests: XCTestCase {
         material = ScriptedWalletMaterial()
         registry = InMemoryActiveWalletRegistry()
         coinJoin = RecordingCoinJoinRecovery()
+        restoreSyncGate = RecordingRestoreSyncGate()
     }
 
     override func tearDown() async throws {
@@ -148,6 +158,7 @@ final class HostRecoveryTests: XCTestCase {
             material: material,
             registry: registry,
             coinJoinRecovery: coinJoin,
+            restoreSyncGate: restoreSyncGate,
             localStoreRoots: { roots }))
     }
 
@@ -209,6 +220,39 @@ final class HostRecoveryTests: XCTestCase {
         persisted.rows[id] = TestWalletRow(walletId: id)
         _ = try await start()
         XCTAssertEqual(coinJoin.resetScopes, [])
+    }
+
+    // MARK: - Initial restore sync gate (ios#1227)
+
+    func testRecreatingWalletRowsArmsTheInitialRestoreSyncGate() async throws {
+        // Rows recreated from the keychain scan from the import floor, so
+        // Core spends must stay blocked until that historical scan is done,
+        // exactly as after a phrase restore.
+        _ = try await start()
+        XCTAssertEqual(restoreSyncGate.armedScopes, ["mainnet"])
+    }
+
+    func testHealthyStoreDoesNotArmTheInitialRestoreSyncGate() async throws {
+        // A normal launch over persisted rows is a foreground catch-up and
+        // must not delay a payment.
+        for mnemonic in ["wallet-a", "wallet-b"] {
+            let id = Data(mnemonic.utf8)
+            persisted.rows[id] = TestWalletRow(walletId: id)
+        }
+        _ = try await start()
+        XCTAssertEqual(restoreSyncGate.armedScopes, [])
+    }
+
+    func testFailedRecoveryDoesNotArmTheGateUntilAWalletOpens() async throws {
+        persisted.failingMnemonic = "wallet-b"
+        do {
+            _ = try await start()
+            XCTFail("One restored wallet must not mask another's failure")
+        } catch {}
+        XCTAssertEqual(restoreSyncGate.armedScopes, [])
+        persisted.failingMnemonic = nil
+        _ = try await start()
+        XCTAssertEqual(restoreSyncGate.armedScopes, ["mainnet"])
     }
 
     private func pendingChainStoreRebuilds() -> [Data]? {
@@ -393,17 +437,52 @@ final class HostRecoveryTests: XCTestCase {
         let resolver = SwiftDashSDKHost.preparationFailure(
             forStartError: HostError.walletBootstrapFailed(SwiftDashSDKWalletDeletionError.unrecognizedWalletNetwork))
         XCTAssertEqual(resolver?.codes, ["Keychain:unclassifiable"])
-        // The resolver constructs a wallet from the stored phrase; its refusal
-        // of material that passed word validation is a keys failure too.
-        for material in [KeyWalletError.invalidMnemonic("bad"), .invalidInput("bad")] {
-            let construction = SwiftDashSDKHost.preparationFailure(
-                forStartError: HostError.walletBootstrapFailed(material))
-            XCTAssertEqual(construction?.codes, ["Keychain:unclassifiable"])
-        }
-        // Its other cases say nothing about the stored material.
+        // The resolver reports a stored phrase whose wallet id cannot be derived
+        // as `.invalidMnemonic`, a keys failure too.
+        let derivation = SwiftDashSDKHost.preparationFailure(
+            forStartError: HostError.walletBootstrapFailed(SwiftDashSDKWalletDeletionError.invalidMnemonic))
+        XCTAssertEqual(derivation?.codes, ["Keychain:unclassifiable"])
+        // A `PlatformWalletError` says nothing about the stored material: store
+        // calls throw it as well.
         XCTAssertEqual(SwiftDashSDKHost.preparationFailure(
-            forStartError: HostError.walletBootstrapFailed(KeyWalletError.invalidState("ffi")))?.kind, .database)
+            forStartError: HostError.walletBootstrapFailed(PlatformWalletError.invalidParameter("ffi")))?.kind, .database)
         XCTAssertNil(SwiftDashSDKHost.preparationFailure(forStartError: HostError.sdkInitFailed(swiftData)))
         XCTAssertNil(SwiftDashSDKHost.keysFailure(in: swiftData))
+    }
+
+    // Two keychain failures while storing or reading
+    // the recovery phrase write their status numbers; any other error writes
+    // the empty status marker.
+    func testMnemonicKeychainFailuresShowTheirStatus() {
+        let notAvailable = SwiftDashSDKHost.mnemonicFailureLine(
+            "mnemonic persistence failed", WalletStorageError.keychainError(-25291)).text
+        let locked = SwiftDashSDKHost.mnemonicFailureLine(
+            "existing mnemonic lookup failed", WalletStorageError.keychainError(-25308)).text
+        XCTAssertTrue(notAvailable.hasPrefix("🪺 HOST :: mnemonic persistence failed: "), notAvailable)
+        XCTAssertTrue(notAvailable.hasSuffix(" status=-25291"), notAvailable)
+        XCTAssertTrue(locked.hasSuffix(" status=-25308"), locked)
+        let other = SwiftDashSDKHost.mnemonicFailureLine(
+            "mnemonic persistence failed", WalletStorageError.mnemonicNotFound).text
+        XCTAssertFalse(other.contains("status="), other)
+    }
+
+    /// The recovery-phrase read before a wallet removal writes the same
+    /// status; a source check, because the line needs a bound wallet.
+    func testWalletRemovalMnemonicReadFailureWritesItsStatus() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(
+            contentsOf: root.appendingPathComponent("DashWallet/Sources/UI/Menu/Security/Wallets/WalletsViewModel.swift"),
+            encoding: .utf8)
+        // Both keychain reads on the removal path: the phrase read and the
+        // last-wallet proof.
+        // The status rides in the Error summary.
+        let status = ": \\(error)\")"
+        for fragment in ["removeWallet mnemonic read failed", "last-wallet proof failed"] {
+            let lines = text.split(separator: "\n").filter { $0.contains(fragment) }
+            XCTAssertEqual(lines.count, 1, fragment)
+            let line = String(lines.first ?? "")
+            XCTAssertTrue(line.contains(status), line)
+            XCTAssertFalse(line.contains("status="), line)
+        }
     }
 }

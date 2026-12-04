@@ -63,7 +63,7 @@ static NSString *DWReversedHexString(NSData *data) {
     // Core Data contact graph (matchingDashpayUserInContext +
     // DSFriendRequestEntity) that no longer syncs. Pay-to-contact
     // now flows through the SwiftUI contacts screen →
-    // WalletSendService.sendToContact, never through this processor.
+    // WalletSendService.prepareContactPayment, never through this processor.
 #endif
 
     self.paymentInput = paymentInput;
@@ -196,7 +196,7 @@ static NSString *DWReversedHexString(NSData *data) {
         self.bip70Coordinator = coordinator;
         [coordinator fetchAndVerifyWithRequestURL:parsed.rURL
                                            scheme:parsed.scheme
-                                   callbackScheme:parsed.callbackScheme
+                                   callbackScheme:self.paymentInput.callbackScheme
                                        completion:^(DWBIP70ConfirmationBox *_Nullable box, NSError *_Nullable error) {
                                            __strong typeof(weakSelf) strongSelf = weakSelf;
                                            if (!strongSelf) {
@@ -233,27 +233,32 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
-    BOOL skipAuth = [[DWGlobalOptions sharedInstance] spendingConfirmationDisabled] ||
-                    paymentOutput.broadcastAuthorizationState == DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized;
+    // An unsigned request always asks for the PIN / biometric, even with spending confirmation
+    // turned off: nothing vouches for its recipient. The prompt is given the amount, so the
+    // biometric spending limit applies to it.
+    BOOL skipAuth = ![DWBIP70InteractiveCoordinator
+        requiresAuthenticationForPaymentOutput:paymentOutput
+                  spendingConfirmationDisabled:[[DWGlobalOptions sharedInstance] spendingConfirmationDisabled]];
 
     if (skipAuth) {
         [self performBIP70Send:paymentOutput];
         return;
     }
 
-    [DWWalletSendService authenticateSpendWithCompletion:^(BOOL authenticated, BOOL cancelled) {
-        if (cancelled) {
-            [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-            return;
-        }
-        if (!authenticated) {
-            [self failedWithError:nil
-                            title:NSLocalizedString(@"Couldn't make payment", nil)
-                          message:NSLocalizedString(@"Authentication failed", nil)];
-            return;
-        }
-        [self performBIP70Send:paymentOutput];
-    }];
+    [DWWalletSendService authenticateSpendOfAmount:paymentOutput.amount + paymentOutput.fee
+                                        completion:^(BOOL authenticated, BOOL cancelled) {
+                                            if (cancelled) {
+                                                [self.delegate paymentProcessorDidCancelTransactionSigning:self];
+                                                return;
+                                            }
+                                            if (!authenticated) {
+                                                [self failedWithError:nil
+                                                                title:NSLocalizedString(@"Couldn't make payment", nil)
+                                                              message:NSLocalizedString(@"Authentication failed", nil)];
+                                                return;
+                                            }
+                                            [self performBIP70Send:paymentOutput];
+                                        }];
 }
 
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
@@ -391,12 +396,9 @@ static NSString *DWReversedHexString(NSData *data) {
     if (callbackScheme) {
         // Same display-order hex as before the txid retype (wire bytes reversed).
         NSString *txid = DWReversedHexString(txidWire);
-        NSString *encodedAddress = [address stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-        NSString *callbackString = [callbackScheme
-            stringByAppendingFormat:@"://callback=payack&address=%@&txid=%@",
-                                    encodedAddress,
-                                    txid];
-        NSURL *callbackURL = [NSURL URLWithString:callbackString];
+        NSURL *callbackURL = [DWCallbackScheme payAckURLWithScheme:callbackScheme
+                                                           address:address
+                                                              txid:txid];
         if (callbackURL) {
             [[UIApplication sharedApplication] openURL:callbackURL
                                                options:@{}

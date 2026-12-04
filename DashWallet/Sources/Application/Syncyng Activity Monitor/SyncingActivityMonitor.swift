@@ -17,7 +17,6 @@
 
 import Combine
 import Foundation
-import OSLog
 import SwiftDashSDK
 
 private let kMaxProgressDelta = 0.1 // 10%
@@ -145,7 +144,25 @@ class SyncingActivityMonitor: NSObject, NetworkReachabilityHandling {
     public var state: State = .unknown {
         didSet {
             if state == .syncDone {
-                DWGlobalOptions.sharedInstance().isResyncingWallet = false
+                // Only the network whose historical scan armed the gate may
+                // clear its arm: a `.syncDone` from an already caught-up
+                // network the user switched to mid-scan leaves it in place,
+                // or the scan would resume ungated on the way back
+                // (ios#1227). The scope is the running SPV client's, not
+                // `WalletEnvironment.network`: a switch flips the key while
+                // the outgoing client's resting snapshot can still be
+                // replayed (`resetPublishedState`, a reachability update),
+                // and that snapshot must be credited to the network it came
+                // from. With no client (nil) a scoped arm stays; an
+                // every-network arm (phrase restore) clears as before. See
+                // `InitialRestoreSyncGate`.
+                // `state` is main-confined (the coordinator publishes on
+                // main); off main, no client is attributed and a scoped arm
+                // simply stays, which is the conservative outcome.
+                let runningScope: String? = Thread.isMainThread
+                    ? MainActor.assumeIsolated { SwiftDashSDKSPVCoordinator.shared.runningScope }
+                    : nil
+                DWGlobalOptions.sharedInstance().clearInitialRestoreSyncGate(scope: runningScope)
             }
 
             guard oldValue != state else {
@@ -417,7 +434,7 @@ extension SyncingActivityMonitor {
             """)
     }
 
-    private static let logger = Logger(subsystem: "org.dashfoundation.dash", category: "sync-state")
+    private static let logger = AppLogger(category: "sync-state")
 
     /// Map SwiftDashSDK's per-phase progress to the snapshot fields the
     /// existing UI consumers expect. The phase priority order

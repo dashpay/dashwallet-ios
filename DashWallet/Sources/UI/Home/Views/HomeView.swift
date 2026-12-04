@@ -50,7 +50,7 @@ protocol HomeViewDelegate: AnyObject {
     func homeViewScanInvitation()
     /// Create on the pending-invitation card: the username form in
     /// invitation mode, paid for by the invitation.
-    func homeViewCreateUsername(with invitation: PendingInvitation, tier: InvitationTier)
+    func homeViewCreateUsername(with invitation: PendingInvitation, amountDuffs: UInt64)
     /// A verdict that ended the pending invitation — present its dialog.
     func homeViewPresentInvitationOutcome(_ outcome: InvitationValidation)
     /// Opens the internal-transfer form with Shielded preselected as the
@@ -265,6 +265,10 @@ struct HomeViewContent<Content: View>: View {
     /// confirm sheet closes the moment it begins — so its outcome is
     /// announced here, where the user lands.
     @ObservedObject private var internalTransfers = InternalTransferRunner.shared
+    /// A pending "to Shielded" row whose lock is still being consumed is not
+    /// stuck: it must not offer "tap to finish", which would start a second
+    /// attempt on the same lock.
+    @ObservedObject private var shieldedLocksInFlight = ShieldedAssetLocksInFlight.shared
     /// Balance whose explainer sheet is up (tap on a breakdown row's body).
     @State private var balanceInfoNetwork: ChainNetwork? = nil
 
@@ -360,6 +364,9 @@ struct HomeViewContent<Content: View>: View {
                             .frame(height: viewModel.headerHeight)
                     }
                     
+                    ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
+                        .padding(.horizontal, 16)
+
                     SyncingHeaderView(onFilterTap: {
                         showFilterDialog = true
                     }, onSyncTap: {
@@ -375,9 +382,10 @@ struct HomeViewContent<Content: View>: View {
                         AcceptInvitationCard(
                             viewModel: pendingInvitationViewModel,
                             isSyncing: viewModel.isSyncing,
-                            onCreate: { invitation, tier in
-                                delegate?.homeViewCreateUsername(with: invitation, tier: tier)
-                            })
+                            onCreate: { invitation, amountDuffs in
+                                delegate?.homeViewCreateUsername(with: invitation, amountDuffs: amountDuffs)
+                            },
+                            onFinishRegistration: { delegate?.homeViewRequestUsername() })
                         .padding(.horizontal, 20)
                     } else if viewModel.showJoinDashpay {
                         JoinDashPayMenuItem(
@@ -455,7 +463,7 @@ struct HomeViewContent<Content: View>: View {
                             // not "no transactions" — the tail sentinel below
                             // renders and keeps paging instead.
                             if !viewModel.canLoadMoreHistory {
-                                Text(NSLocalizedString("There are no transactions to display", comment: ""))
+                                Text(String(localized: "There are no transactions to display", comment: ""))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                                     .padding(.top, 20)
@@ -465,7 +473,7 @@ struct HomeViewContent<Content: View>: View {
                                 SwiftUI.ProgressView()
                                     .progressViewStyle(CircularProgressViewStyle())
 
-                                Text(NSLocalizedString("Loading transactions", comment: "Home"))
+                                Text(String(localized: "Loading transactions", comment: "Home"))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                             }
@@ -504,7 +512,7 @@ struct HomeViewContent<Content: View>: View {
                             SwiftUI.ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle())
 
-                            Text(NSLocalizedString("Loading more transactions", comment: "Home"))
+                            Text(String(localized: "Loading more transactions", comment: "Home"))
                                 .font(.caption)
                                 .foregroundColor(Color.primary.opacity(0.5))
                         }
@@ -803,13 +811,13 @@ struct HomeViewContent<Content: View>: View {
         switch txItem.internalTransferRoute {
         case .coreToShielded:
             if txItem.isCoinJoinFundedTransfer {
-                return NSLocalizedString("CoinJoin → Shielded", comment: "Transfer of own mixed funds into the private shielded balance")
+                return String(localized: "CoinJoin → Shielded", comment: "Transfer of own mixed funds into the private shielded balance")
             }
-            return NSLocalizedString("Transparent → Shielded", comment: "Transfer of own funds into the private shielded balance")
+            return String(localized: "Transparent → Shielded", comment: "Transfer of own funds into the private shielded balance")
         case .shieldedToCore:
-            return NSLocalizedString("Shielded → Transparent", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
+            return String(localized: "Shielded → Transparent", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
         case .coreToPlatform:
-            return NSLocalizedString("Transparent → Platform", comment: "Transfer of own funds into the Platform balance")
+            return String(localized: "Transparent → Platform", comment: "Transfer of own funds into the Platform balance")
         case .coreToIdentity, .coreToCore, nil:
             // Identity fundings carry their purpose in the title
             // ("Identity registration"), so no route pill.
@@ -834,25 +842,12 @@ struct HomeViewContent<Content: View>: View {
         txItem txDataItem: TransactionListDataItem
     ) -> some View {
         switch txDataItem {
-        case .crowdnode(let set):
-            let firstTx = set.transactionMap.values.first
-            DashUIKit.TransactionView(
-                icon: IconName.custom("tx.item.cn.icon").dashIconSource,
-                topText: String.localizedStringWithFormat(NSLocalizedString("%d transaction(s)", comment: "#bc-ignore!"), set.transactionMap.count),
-                title: NSLocalizedString("CrowdNode · Account", comment: "Crowdnode"),
-                subtitle: firstTx?.shortTimeString ?? "",
-                dashAmount: set.amount,
-                amountSign: .none
-            )
-            .onTapGesture { self.selectedTxDataItem = txDataItem }
-            .frame(height: 80)
-
         case .coinjoin(let set):
             let firstTx = set.transactionMap.values.first
             DashUIKit.TransactionView(
                 icon: IconName.custom("tx.item.coinjoin.icon").dashIconSource,
-                topText: String.localizedStringWithFormat(NSLocalizedString("%d transaction(s)", comment: "#bc-ignore!"), set.transactionMap.count),
-                title: NSLocalizedString("Mixing Transactions", comment: "CoinJoin"),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
+                title: String(localized: "Mixing Transactions", comment: "CoinJoin"),
                 subtitle: firstTx?.shortTimeString ?? "",
                 dashAmount: set.amount,
                 amountSign: .none,
@@ -864,9 +859,9 @@ struct HomeViewContent<Content: View>: View {
         case .coinjoinWithdrawal(let set):
             let firstTx = set.transactionMap.values.first
             TransactionPreview(
-                title: NSLocalizedString("CoinJoin Withdrawals", comment: "CoinJoin"),
+                title: String(localized: "CoinJoin Withdrawals", comment: "CoinJoin"),
                 subtitle: firstTx?.shortTimeString ?? "",
-                topText: String.localizedStringWithFormat(NSLocalizedString("%d transaction(s)", comment: "#bc-ignore!"), set.transactionMap.count),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
                 icon: .custom("tx.item.internal.icon"),
                 dashAmount: set.amount
             ) {
@@ -882,6 +877,10 @@ struct HomeViewContent<Content: View>: View {
             // Same precedence for the amount treatment: only a metadata-less
             // internal move drops the +/- sign for the circulating-arrows glyph.
             let isInternalAmount = metadata == nil && txItem.internalTransferRoute != nil
+            let isShieldingInFlight = txItem.isShieldedLockInFlight(in: shieldedLocksInFlight)
+            // A transfer still running reads as an ordinary internal transfer
+            // (its route chip); only a stuck one offers "tap to finish".
+            let offersShieldedFinish = txItem.isPendingShieldedTransfer && !isShieldingInFlight
             // A DashPay contact payment shows the counterparty's avatar
             // (profile image, or the deterministic initial placeholder the
             // contacts screens use).
@@ -910,14 +909,14 @@ struct HomeViewContent<Content: View>: View {
                     ?? (contactAvatar == nil ? nil : icons.primary.dashIconSource),
                 title: metadata?.title ?? txItem.stateTitle,
                 subtitle: txItem.shortTimeString,
-                details: txItem.isPendingShieldedTransfer
-                    ? NSLocalizedString("Pending — tap to finish", comment: "InternalTransfer recovery")
+                details: offersShieldedFinish
+                    ? String(localized: "Pending — tap to finish", comment: "InternalTransfer recovery")
                     : txItem.isPendingIdentityRegistration
-                        ? NSLocalizedString("Pending — tap to finish", comment: "DashPay registration recovery")
+                        ? String(localized: "Pending — tap to finish", comment: "DashPay registration recovery")
                     // A pending top-up has nothing to "finish" in another
                     // flow — it recovers from the tx detail sheet.
                     : txItem.isPendingIdentityFunding || txItem.isPendingPlatformFunding
-                        ? NSLocalizedString("Pending", comment: "")
+                        ? String(localized: "Pending", comment: "")
                         : (metadata?.details?.isEmpty == false
                             ? metadata?.details
                             // Alias-titled contact payments show the
@@ -929,11 +928,11 @@ struct HomeViewContent<Content: View>: View {
                 amountSign: isInternalAmount ? .none : .always,
                 amountAccessorySystemImage: isInternalAmount ? "arrow.triangle.2.circlepath" : nil,
                 fiat: txItem.fiatAmount,
-                trailingStatusText: txItem.state == .locked ? NSLocalizedString("Locked", comment: "Transaction state: coinbase reward locked until 100 confirmations") : nil
+                trailingStatusText: txItem.state == .locked ? String(localized: "Locked", comment: "Transaction state: coinbase reward locked until 100 confirmations") : nil
             ) {
                 // A stuck "to Shielded" transfer opens the recovery sheet
                 // instead of the read-only detail/gift-card sheets.
-                if txItem.isPendingShieldedTransfer {
+                if offersShieldedFinish {
                     self.pendingShieldedRecovery = txItem
                 } else if txItem.isPendingIdentityRegistration {
                     #if DASHPAY
@@ -951,21 +950,9 @@ struct HomeViewContent<Content: View>: View {
             .frame(minHeight: 66)
 
         case .shieldedActivity(let item):
-            DashUIKit.TransactionView(
-                iconView: transferRouteIcon("shield.fill"),
-                secondaryIcon: item.secondarySystemIcon.map { DashIconSource.system($0) },
-                title: item.title,
-                subtitle: item.shortTimeString,
-                details: item.detailsText,
-                dashAmount: item.signedDashAmount,
-                amountSign: item.showsDirectionSign ? .always : .none,
-                amountAccessorySystemImage: item.showsDirectionSign ? nil : "arrow.triangle.2.circlepath",
-                fiat: item.fiatAmount,
-                trailingStatusText: item.trailingStatusText
-            ) {
+            ShieldedActivityHistoryRow(item: item, icon: transferRouteIcon("shield.fill")) {
                 self.selectedTxDataItem = txDataItem
             }
-            .frame(minHeight: 66)
 
         case .platformActivity(let item):
             DashUIKit.TransactionView(
@@ -1057,6 +1044,7 @@ struct GiftCardDetailsSheet: View {
                     isLoadingCardDetails: viewModel.uiState.isLoadingCardDetails,
                     hasBeenPollingForLongTime: viewModel.uiState.hasBeenPollingForLongTime,
                     loadingError: viewModel.uiState.loadingError,
+                    orderEndedMessage: viewModel.uiState.orderEndedMessage,
                     onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
                     onSelectCard: { index in
                         selectedCardIndex = index
@@ -1167,18 +1155,34 @@ private struct TxDetailRoute: Identifiable {
 }
 
 struct TransactionDetailsSheet: View {
-    @State private var showBackButton: Bool = false
-    @State private var backNavigationRequested: Bool = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    
+    /// The transaction opened from a CoinJoin group, shown over the group.
+    @State private var groupedTransaction: Transaction? = nil
+    @AccessibilityFocusState private var focusedGroupRow: String?
     
     var item: TransactionListDataItem
     
     var body: some View {
-        DashUIKit.BottomSheet(showBackButton: $showBackButton, onBackButtonPressed: {
-            backNavigationRequested = true
-        }) {
+        DashUIKit.BottomSheet(
+            showBackButton: .constant(groupedTransaction != nil),
+            onBackButtonPressed: {
+                closeGroupedTransaction()
+            }
+        ) {
             TxDetailsDestination(from: item)
         }
         .background(Color.dash.primaryBackground)
+        // Reaches the SwiftUI elements, the header's Back and Close among them. A grouped
+        // transaction's UIKit detail answers escape itself through `onAccessibilityEscape`.
+        .accessibilityAction(.escape) {
+            if groupedTransaction != nil {
+                closeGroupedTransaction()
+            } else {
+                dismiss()
+            }
+        }
     }
     
     @ViewBuilder
@@ -1186,39 +1190,74 @@ struct TransactionDetailsSheet: View {
         from txDataItem: TransactionListDataItem
     ) -> some View {
         switch txDataItem {
-        case .crowdnode(let set):
-            GroupedTransactionsScreen(
-                model: set,
-                backNavigationRequested: $backNavigationRequested,
-                onShowBackButton: { show in
-                    showBackButton = show
-                }
-            )
         case .coinjoin(let set):
-            GroupedTransactionsScreen(
-                model: set,
-                backNavigationRequested: $backNavigationRequested,
-                onShowBackButton: { show in
-                    showBackButton = show
-                }
-            )
+            groupedTransactionsDestination(model: set)
         case .coinjoinWithdrawal(let set):
-            GroupedTransactionsScreen(
-                model: set,
-                backNavigationRequested: $backNavigationRequested,
-                onShowBackButton: { show in
-                    showBackButton = show
-                }
-            )
+            groupedTransactionsDestination(model: set)
         case .tx(let txItem, _):
-            TXDetailVCWrapper(tx: txItem, navigateBack: $backNavigationRequested)
+            TXDetailVCWrapper(tx: txItem, navigateBack: .constant(false))
         case .shieldedActivity(let item):
             ShieldedActivityDetailsView(item: item)
         case .platformActivity(let item):
             PlatformAddressActivityDetailsView(item: item)
         case .swapOrder(let item):
             // No Dash transaction yet: the standard screen, with what the order knows.
-            TXDetailVCWrapper(swapOrder: item, navigateBack: $backNavigationRequested)
+            TXDetailVCWrapper(swapOrder: item, navigateBack: .constant(false))
+        }
+    }
+    
+    private func groupedTransactionsDestination(model: GroupedTransactions) -> some View {
+        InSheetPushStack(pushed: groupedTransaction) {
+            GroupedTransactionsScreen(
+                model: model,
+                focusedRow: $focusedGroupRow,
+                onOpenTransaction: openGroupedTransaction
+            )
+        } pushedContent: { transaction in
+            // `navigateBack` stays false: the wrapper's own dismiss would close
+            // the whole sheet. Back clears `groupedTransaction` instead.
+            TXDetailVCWrapper(
+                tx: transaction,
+                navigateBack: .constant(false),
+                // Always handled here: a second escape while the detail slides out
+                // must not fall through to the sheet and close it.
+                onAccessibilityEscape: {
+                    closeGroupedTransaction()
+                    return true
+                }
+            )
+            // The table runs under the home indicator and insets its own content, so the
+            // detail's colour reaches the bottom edge as the group's does.
+            .ignoresSafeArea(.container, edges: .bottom)
+            // A fresh detail for each transaction, should one replace another directly.
+            .id(transaction.txHashHexString)
+        }
+    }
+    
+    private func openGroupedTransaction(_ transaction: Transaction) {
+        // Animated here so the header's Back button comes in with the levels.
+        withAnimation(.inSheetPush(reduceMotion: reduceMotion)) {
+            groupedTransaction = transaction
+        }
+        // Cleared so that going back to the same row is a change VoiceOver acts on.
+        focusedGroupRow = nil
+        // After the detail is in the hierarchy, so VoiceOver reads the new screen
+        // from its top.
+        DispatchQueue.main.async {
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+    }
+    
+    private func closeGroupedTransaction() {
+        guard let closed = groupedTransaction else { return }
+        withAnimation(.inSheetPush(reduceMotion: reduceMotion)) {
+            groupedTransaction = nil
+        }
+        // VoiceOver returns to the row that was opened.
+        DispatchQueue.main.async {
+            // Skipped when another transaction opened in the meantime.
+            guard groupedTransaction == nil else { return }
+            focusedGroupRow = closed.txHashHexString
         }
     }
 }

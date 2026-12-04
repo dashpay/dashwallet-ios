@@ -29,9 +29,9 @@
 //
 
 import Foundation
-import OSLog
 import SwiftData
 import SwiftDashSDK
+import UIKit
 
 enum MnemonicFirstWalletCreationError: Error {
     case mnemonicPersistence(Error)
@@ -255,6 +255,48 @@ protocol CoinJoinRecoveryFlagResetting: AnyObject {
 
 extension CoinJoinRecovery: CoinJoinRecoveryFlagResetting {}
 
+/// The app-global "first historical sync after a restore" gate: while it is
+/// armed and `SyncingActivityMonitor` has not reached `.syncDone`, new Core
+/// spends are refused (`WalletSendService.isBlockedByInitialRestoreSync`).
+/// Production is `DWGlobalOptions.isResyncingWallet`; the phrase restore
+/// arms it in `DWRecoverWalletCommand` for every network, keychain recovery
+/// arms it here for one `persistenceScope`, and the monitor clears it at
+/// the first `.syncDone` of the scope that armed it.
+@MainActor
+protocol InitialRestoreSyncGating: AnyObject {
+    func armInitialRestoreSyncGate(scope: String)
+}
+
+extension DWGlobalOptions: InitialRestoreSyncGating {
+    /// The persisted gate: `resyncingWallet` plus `resyncingWalletScopes`.
+    var initialRestoreSyncGate: InitialRestoreSyncGate {
+        get { InitialRestoreSyncGate(isArmed: isResyncingWallet, scopes: resyncingWalletScopes) }
+        set {
+            resyncingWalletScopes = newValue.scopes
+            isResyncingWallet = newValue.isArmed
+        }
+    }
+
+    /// The gate as the current network's send surfaces see it: armed for
+    /// every network, or for the network currently selected. An arm left
+    /// behind by another network's unfinished scan does not block this one.
+    var isResyncingCurrentNetworkWallet: Bool {
+        initialRestoreSyncGate.blocks(scope: WalletEnvironment.network?.persistenceScope)
+    }
+
+    func armInitialRestoreSyncGate(scope: String) {
+        initialRestoreSyncGate = initialRestoreSyncGate.arming(scope: scope)
+    }
+
+    /// `.syncDone` on `scope`. No write while the gate is disarmed, so the
+    /// monitor's per-tick `.syncDone` costs nothing in the common case.
+    func clearInitialRestoreSyncGate(scope: String?) {
+        let gate = initialRestoreSyncGate
+        guard gate.isArmed else { return }
+        initialRestoreSyncGate = gate.clearing(scope: scope)
+    }
+}
+
 extension SwiftDashSDKHost {
     /// What the restore flow and the reset preflight read beside the SDK
     /// runtime. Production reads the keychain, `WalletEnvironment`'s
@@ -265,6 +307,7 @@ extension SwiftDashSDKHost {
         var material: any SwiftDashSDKWalletMaterialReading
         var registry: any SwiftDashSDKActiveWalletRegistry
         var coinJoinRecovery: any CoinJoinRecoveryFlagResetting
+        var restoreSyncGate: any InitialRestoreSyncGating
         var localStoreRoots: () throws -> WalletLocalStoreRoots
 
         @MainActor
@@ -273,6 +316,7 @@ extension SwiftDashSDKHost {
                 material: SwiftDashSDKKeychainWalletMaterial(),
                 registry: WalletEnvironmentActiveWalletRegistry(),
                 coinJoinRecovery: CoinJoinRecovery.shared,
+                restoreSyncGate: DWGlobalOptions.sharedInstance(),
                 localStoreRoots: { try WalletLocalStoreRoots.inDocuments() })
         }
     }
@@ -289,11 +333,13 @@ final class SwiftDashSDKHost {
 
     // MARK: - Logging
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.host")
+    nonisolated private static let logger = AppLogger(category: "swift-sdk-migration.host")
 
     // MARK: - Owned state
+
+    let protocolCompatibility = WalletProtocolCompatibilityController(
+        foregroundNotification: UIApplication.willEnterForegroundNotification,
+        log: { DWLogger.log($0) })
 
     private(set) var sdk: SDK?
     private(set) var manager: PlatformWalletManager?
@@ -369,47 +415,13 @@ final class SwiftDashSDKHost {
 
     // MARK: - Platform protocol version
 
-    /// The `DashSDKConfig.platform_version` to build the SDK with, per network.
-    ///
-    /// **Testnet stays pinned to 13.** Testnet Drive moved past v12 to v13,
-    /// whose validation set changed the shielded identity-create exit
-    /// denominations (v12/V8 `[0.1, 0.3, 0.5, 1.0]` → v13/V9 `[0.03, 0.1,
-    /// 0.25, 0.5, 1.0]`). Staying at v12 made the client build shielded
-    /// transitions against the old set, so a contested (0.25 DASH) shielded
-    /// username create failed client-side ("denomination 25000000000 is not a
-    /// member …") even though the server requires exactly 0.25. Pinning
-    /// explicitly also avoids a race where the shielded build runs before the
-    /// SDK has ratcheted to the network version. Bump this when the agreed
-    /// testnet protocol moves past v13.
-    ///
-    /// **Mainnet uses `0` — auto-detect.** The pin above was chosen for
-    /// testnet but applied to every network, which put the client two versions
-    /// ahead of mainnet. Platform v13 (`DRIVE_VERSION_V8`) switches the
-    /// compacted address-balance proof to the two-proof
-    /// `CompactedAddressBalanceProof` bincode envelope, while "nodes and
-    /// clients on v12 and below keep the legacy single GroveDB proof"
-    /// (rs-platform-version `version/v13.rs`). A v13 client therefore decodes
-    /// mainnet's legacy proof as the envelope, consumes the structure and
-    /// trips on the remainder:
-    ///
-    ///     proof: corrupted error: compacted address balance proof contains trailing bytes
-    ///
-    /// — observed 20× across three nodes on a mainnet device (2026-07-31),
-    /// with testnet clean, and it retries then gives up, so the Platform
-    /// address balance never populates there.
-    ///
-    /// `0` is what the SDK is designed for: it seeds at the per-network
-    /// `min_protocol_version` floor (mainnet 11, testnet 12) with auto-detect
-    /// on, ratcheting up as the network reports newer versions — "so this
-    /// picks the right wire without a Swift-side network→version map"
-    /// (`SDK.init(network:platformVersion:)`). A hard pin also disables
-    /// `refreshProtocolVersion()`, which is documented as a no-op while
-    /// pinned, so the client could never learn the network's real version.
-    ///
-    /// Devnet/regtest follow mainnet's auto-detect: no shielded-denomination
-    /// contract is pinned for them, and `makeRuntime` rejects regtest anyway.
+    /// Use the SDK's automatic protocol selection on every supported network.
+    /// It starts at the network's minimum version and advances after verified
+    /// responses, up to the SDK's supported maximum. The advisory query runs
+    /// independently; operation preparation does not wait for it.
+    /// Regtest is rejected by `makeRuntime` before an SDK is built.
     static func platformVersion(for network: Network) -> UInt32 {
-        network == .testnet ? 13 : 0
+        0
     }
 
     // MARK: - Wallet presence
@@ -426,9 +438,7 @@ final class SwiftDashSDKHost {
         do {
             return try !WalletStorage().listWalletIdsWithMnemonic().isEmpty
         } catch {
-            logger.error("🪺 HOST :: wallet-presence keychain read failed: \(String(describing: error), privacy: .public)")
-            // os_log does not reach the diagnostic export; the file log does.
-            DWLogger.log("HOST wallet-presence keychain read failed: \(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
+            DWLogger.log("HOST wallet-presence keychain read failed: \(AppLogMessage.errorSummary(error))")
             return false
         }
     }
@@ -438,19 +448,31 @@ final class SwiftDashSDKHost {
     /// Consumers: reinstall recovery (`start`'s `walletNotFound` retry),
     /// switchable-wallet discovery, and non-destructive phrase checks. A
     /// keychain error reads as empty (logged); an entry whose mnemonic can't
-    /// be retrieved is skipped. Destructive authorization uses the strict
-    /// variant below.
+    /// be retrieved is skipped and logged with its error summary. Destructive
+    /// authorization uses the strict variant below.
     nonisolated static func persistedMnemonics() -> [(walletId: Data, mnemonic: String)] {
         do {
             let storage = WalletStorage()
-            return try storage.listWalletIdsWithMnemonic().compactMap { walletId in
-                guard let mnemonic = try? storage.retrieveMnemonic(for: walletId),
-                      !mnemonic.isEmpty else { return nil }
+            var skipped: [Error] = []
+            let walletIds = try storage.listWalletIdsWithMnemonic()
+            let entries: [(walletId: Data, mnemonic: String)] = walletIds.compactMap { walletId in
+                let mnemonic: String
+                do {
+                    mnemonic = try storage.retrieveMnemonic(for: walletId)
+                } catch {
+                    skipped.append(error)
+                    return nil
+                }
+                guard !mnemonic.isEmpty else { return nil }
                 return (walletId: walletId, mnemonic: mnemonic)
             }
+            if !skipped.isEmpty {
+                let reasons = skipped.map(AppLogMessage.errorSummary).joined(separator: "; ")
+                DWLogger.log("HOST skipped \(skipped.count) unreadable mnemonic entry/entries: \(reasons)")
+            }
+            return entries
         } catch {
-            logger.error("🪺 HOST :: mnemonic keychain enumeration failed: \(String(describing: error), privacy: .public)")
-            DWLogger.log("HOST mnemonic keychain enumeration failed: \(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
+            DWLogger.log("HOST mnemonic keychain enumeration failed: \(AppLogMessage.errorSummary(error))")
             return []
         }
     }
@@ -578,31 +600,6 @@ final class SwiftDashSDKHost {
         return persistedMnemonics().contains { Mnemonic.normalizePhrase($0.mnemonic) == typed }
     }
 
-    /// Throwaway key-wallet stack (manager + wallet) for path-based key
-    /// derivation, built from the persisted mnemonic of the host's active
-    /// wallet. Separate from the running `PlatformWalletManager` — key
-    /// derivation lives in the `WalletManager`/`Wallet` FFI surface, which
-    /// the runtime handles don't expose. The instances derive keys locally
-    /// (no networking, no persistence); drop them when done.
-    ///
-    /// Consumers: the masternode Owner/Voting key deriver and CrowdNode
-    /// message signing. Returns nil when no wallet is bound/running or the
-    /// mnemonic can't be read (logged).
-    func derivationWallet() -> (manager: WalletManager, wallet: Wallet, walletId: Data)? {
-        guard let hostWalletId = wallet?.walletId, let network = runningNetwork else {
-            Self.logger.warning("🪺 HOST :: derivationWallet — no bound wallet/network")
-            return nil
-        }
-        guard let mnemonic = try? WalletStorage().retrieveMnemonic(for: hostWalletId),
-              let manager = try? WalletManager(network: network),
-              let walletId = try? manager.addWallet(mnemonic: mnemonic),
-              let derivationWallet = (try? manager.getWallet(id: walletId)) ?? nil else {
-            Self.logger.error("🪺 HOST :: derivationWallet — key-wallet bootstrap failed")
-            return nil
-        }
-        return (manager: manager, wallet: derivationWallet, walletId: walletId)
-    }
-
     // MARK: - Lifecycle
 
     enum HostError: LocalizedError {
@@ -624,27 +621,27 @@ final class SwiftDashSDKHost {
         var errorDescription: String? {
             switch self {
             case .unsupportedNetwork(let network):
-                return "Platform SDK does not support \(network.rawValue)"
+                return String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
             case .sdkInitFailed(let error):
-                return "SDK init failed: \(error.localizedDescription)"
+                return String(localized: "SDK init failed: \(error.localizedDescription)", comment: "Wallet setup error")
             case .modelContainerFailed(let error):
-                return "ModelContainer setup failed: \(error.localizedDescription)"
+                return String(localized: "ModelContainer setup failed: \(error.localizedDescription)", comment: "Wallet setup error")
             case .configureFailed(let error):
-                return "PlatformWalletManager configure failed: \(error.localizedDescription)"
+                return String(localized: "PlatformWalletManager configure failed: \(error.localizedDescription)", comment: "Wallet setup error")
             case .walletBootstrapFailed(let error):
-                return "Wallet bootstrap failed: \(error.localizedDescription)"
+                return String(localized: "Wallet bootstrap failed: \(error.localizedDescription)", comment: "Wallet setup error")
             case .walletCreationFailed(let error):
-                return "Wallet creation failed: \(error.localizedDescription)"
+                return String(localized: "Wallet creation failed: \(error.localizedDescription)", comment: "Wallet setup error")
             case .walletNotFound(let network):
-                return "No persisted SwiftDashSDK wallet found for \(network.rawValue)"
+                return String(localized: "No persisted SwiftDashSDK wallet found for \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
             case .invalidMnemonic:
-                return "SwiftDashSDKHost received an invalid mnemonic"
+                return String(localized: "SwiftDashSDKHost received an invalid mnemonic", comment: "Wallet setup error")
             case .mnemonicPersistenceFailed(let error):
-                return "Mnemonic persistence failed: \(error.localizedDescription)"
+                return String(localized: "Mnemonic persistence failed: \(error.localizedDescription)", comment: "Wallet setup error")
             case .mnemonicRoundTripMismatch:
-                return "Mnemonic round-trip mismatch"
+                return String(localized: "Mnemonic round-trip mismatch", comment: "Wallet setup error")
             case .devnetConfigurationChanged:
-                return "Devnet configuration changed while the runtime was starting"
+                return String(localized: "Devnet configuration changed while the runtime was starting", comment: "Wallet setup error")
             }
         }
     }
@@ -682,6 +679,12 @@ final class SwiftDashSDKHost {
         }
     }
 
+    /// A recovery-phrase keychain failure line; the Error summary carries
+    /// the keychain status.
+    nonisolated static func mnemonicFailureLine(_ event: String, _ error: Error) -> AppLogMessage {
+        "🪺 HOST :: \(event, privacy: .public): \(error)"
+    }
+
     /// Only a cause this host knows to be about the keys classifies as one;
     /// every other error is treated as a store failure. Matched by type, not
     /// by NSError domain: app enums bridge to domains carrying the module
@@ -694,14 +697,7 @@ final class SwiftDashSDKHost {
         case WalletStorageError.mnemonicNotFound:
             return (.notFound, nil)
         case SwiftDashSDKWalletDeletionError.invalidMnemonic,
-             SwiftDashSDKWalletDeletionError.unrecognizedWalletNetwork,
-             KeyWalletError.invalidMnemonic,
-             KeyWalletError.invalidInput:
-            // The resolver derives ids by constructing a wallet from the
-            // stored phrase; these two `KeyWalletError` cases are that
-            // construction refusing material that passed word validation.
-            // Its other cases (allocation, network, state) say nothing about
-            // the keys and stay a store failure.
+             SwiftDashSDKWalletDeletionError.unrecognizedWalletNetwork:
             return (.unclassifiable, nil)
         case HostError.mnemonicRoundTripMismatch:
             return (.idMismatch, nil)
@@ -728,7 +724,6 @@ final class SwiftDashSDKHost {
             return (existingManager, existingWallet)
         }
 
-        Self.logger.info("🪺 HOST :: starting for \(network.rawValue, privacy: .public)")
         DWLogger.log("HOST starting for \(network.rawValue)")
 
         let handles = try await buildRuntime(for: network)
@@ -743,7 +738,6 @@ final class SwiftDashSDKHost {
             self?.unlockDashPayContactCrypto(manager: handles.manager, wallet: resolvedWallet)
         }
         Self.logger.info("🪺 HOST :: stage 4/4 wallet restored for \(network.rawValue, privacy: .public)")
-        Self.logger.info("🪺 HOST :: started for \(network.rawValue, privacy: .public)")
         DWLogger.log("HOST started for \(network.rawValue)")
         return (handles.manager, resolvedWallet)
     }
@@ -784,7 +778,8 @@ final class SwiftDashSDKHost {
             // through this branch.
             collaborators.coinJoinRecovery.resetRecoveryFlag(scope: network.persistenceScope)
             do {
-                var recovered = try recoverPersistedWallet(in: rows, network: network)
+                let keychainRecovered = try recoverPersistedWallet(in: rows, network: network)
+                var recovered = keychainRecovered
                 if recovered == nil, network == .devnet {
                     recovered = await provisionDevnet()
                 }
@@ -793,6 +788,18 @@ final class SwiftDashSDKHost {
                 // the marker. First-entry devnet provisioning keeps its
                 // separate policy when no devnet wallet existed yet.
                 try localStoreRecovery(for: network).finish()
+                if keychainRecovered != nil {
+                    // The rows were recreated at the import floor, so the scan
+                    // that follows is a historical one and a Core spend could
+                    // select an input it has not yet seen spent (ios#1227).
+                    // Arm the same gate the phrase restore arms, scoped to this
+                    // network so another network's `.syncDone` cannot lift it
+                    // mid-scan. Armed last, after every step that can throw,
+                    // so a failed start leaves no gate behind. Devnet rows
+                    // provisioned on first entry are not armed (unchanged).
+                    collaborators.restoreSyncGate.armInitialRestoreSyncGate(
+                        scope: network.persistenceScope)
+                }
                 return recovered
             } catch {
                 await rows.shutdown()
@@ -802,7 +809,7 @@ final class SwiftDashSDKHost {
             await rows.shutdown()
             throw error
         } catch {
-            Self.logger.error("🪺 HOST :: wallet bootstrap failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🪺 HOST :: wallet bootstrap failed: \(error)")
             await rows.shutdown()
             throw HostError.walletBootstrapFailed(error)
         }
@@ -1086,9 +1093,9 @@ final class SwiftDashSDKHost {
         do {
             // This is the same deterministic id contract used by addWallet's
             // duplicate guard and PlatformWalletManager.createWallet.
-            walletId = try Wallet(mnemonic: mnemonic, network: network).id
+            walletId = try Mnemonic.walletId(for: mnemonic, network: network)
         } catch {
-            Self.logger.error("🪺 HOST :: walletId derivation failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🪺 HOST :: walletId derivation failed: \(error)")
             throw HostError.walletCreationFailed(error)
         }
 
@@ -1118,7 +1125,6 @@ final class SwiftDashSDKHost {
                     armedRebuildDirectory = directory
                 }
             } catch {
-                Self.logger.error("🪺 HOST :: chain store rebuild marker not persisted: \(String(describing: error), privacy: .public)")
                 DWLogger.log("HOST chain store rebuild marker not persisted: \(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
                 throw HostError.walletCreationFailed(error)
             }
@@ -1131,7 +1137,7 @@ final class SwiftDashSDKHost {
         } catch WalletStorageError.mnemonicNotFound {
             previousMnemonic = nil
         } catch {
-            Self.logger.error("🪺 HOST :: existing mnemonic lookup failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error(Self.mnemonicFailureLine("existing mnemonic lookup failed", error))
             throw HostError.mnemonicPersistenceFailed(error)
         }
 
@@ -1189,15 +1195,15 @@ final class SwiftDashSDKHost {
             Self.logger.error("🪺 HOST :: mnemonic persistence round-trip mismatch")
             throw HostError.mnemonicRoundTripMismatch
         } catch MnemonicFirstWalletCreationError.mnemonicPersistence(let error) {
-            Self.logger.error("🪺 HOST :: mnemonic persistence failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error(Self.mnemonicFailureLine("mnemonic persistence failed", error))
             throw HostError.mnemonicPersistenceFailed(error)
         } catch MnemonicFirstWalletCreationError.walletCreation(let error) {
-            Self.logger.error("🪺 HOST :: createWallet failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🪺 HOST :: createWallet failed: \(error)")
             throw HostError.walletCreationFailed(error)
         } catch {
             // The transaction exhaustively maps its own failures; keep an
             // explicit fallback so a future case cannot escape untyped.
-            Self.logger.error("🪺 HOST :: wallet creation transaction failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🪺 HOST :: wallet creation transaction failed: \(error)")
             if let hostError = error as? HostError {
                 throw hostError
             }
@@ -1231,6 +1237,7 @@ final class SwiftDashSDKHost {
     /// invariant doesn't hold here.
     @discardableResult
     func stopAsync() async -> PlatformWalletShutdownMetrics? {
+        protocolCompatibility.detach()
         let drainWatch = contactCryptoDrainWatch
         contactCryptoDrainWatch = nil
         drainWatch?.cancel()
@@ -1241,8 +1248,7 @@ final class SwiftDashSDKHost {
             let stepSummary = metrics.steps
                 .map { "\($0.name)=\($0.milliseconds)ms(code \($0.ffiCode))" }
                 .joined(separator: " ")
-            // DWLogger on purpose (os_log doesn't reach diagnostic exports):
-            // this line is the field telemetry for how often the native
+            // This line is the field telemetry for how often the native
             // teardown hits its wedged-pass worst case.
             DWLogger.log(
                 "HOST shutdown: total=\(metrics.totalMilliseconds)ms offMain=\(metrics.ranOffMainThread) \(stepSummary)")
@@ -1261,8 +1267,8 @@ final class SwiftDashSDKHost {
         sdk = nil
         modelContainer = nil
         runningNetwork = nil
+        ContestedUsernameFee.shared.runtimeDidStop()
 
-        Self.logger.info("🪺 HOST :: stopped")
         DWLogger.log("HOST stopped")
     }
 
@@ -1358,7 +1364,7 @@ final class SwiftDashSDKHost {
             Self.logger.info(
                 "🪺 HOST :: stage 1/4 SDK created for \(network.rawValue, privacy: .public), protocol \(platformVersion == 0 ? "auto-detect" : "pinned v\(platformVersion)", privacy: .public)")
         } catch {
-            Self.logger.error("🪺 HOST :: SDK init failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🪺 HOST :: SDK init failed: \(error)")
             throw HostError.sdkInitFailed(error)
         }
 
@@ -1381,10 +1387,8 @@ final class SwiftDashSDKHost {
             }
             let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
             container = cached.value
-            Self.logger.info("🪺 HOST :: stage 2/4 ModelContainer \(cached.source.rawValue, privacy: .public) for \(network.rawValue, privacy: .public)")
             DWLogger.log("HOST stage 2/4 ModelContainer \(cached.source.rawValue) for \(network.rawValue) in \(ms)ms")
         } catch {
-            Self.logger.error("🪺 HOST :: ModelContainer build failed: \(String(describing: error), privacy: .public)")
             // Allow-listed `domain:code` pairs only: Core Data errors carry
             // paths and stored values, which never belong in the exported log.
             DWLogger.log(
@@ -1404,10 +1408,9 @@ final class SwiftDashSDKHost {
             let started = CFAbsoluteTimeGetCurrent()
             try newManager.configure(sdk: newSDK, modelContainer: container)
             let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
-            Self.logger.info("🪺 HOST :: stage 3/4 manager configured for \(network.rawValue, privacy: .public)")
             DWLogger.log("HOST stage 3/4 manager configured for \(network.rawValue) in \(ms)ms")
         } catch {
-            Self.logger.error("🪺 HOST :: configure failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🪺 HOST :: configure failed: \(error)")
             throw HostError.configureFailed(error)
         }
 
@@ -1551,9 +1554,7 @@ final class SwiftDashSDKHost {
     /// throws only when the resolved seed does not bind to this wallet, which is
     /// worth a log line but not a launch failure.
     ///
-    /// Logged through `DWLogger` rather than `os_log` on purpose: this line has
-    /// to survive into the `app-logs/` group of a diagnostic export, and the
-    /// `os-log.txt` capture is not on this branch. It reports the three states
+    /// The log line reports the three states
     /// that tell apart the ways the drain can fail to happen — no stored
     /// mnemonic for this wallet id (unlock no-ops), an empty queue (nothing was
     /// deferred), and a seed that does not bind (throws).
@@ -1579,8 +1580,8 @@ final class SwiftDashSDKHost {
             DWLogger.log(
                 "DashPay unlock: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) unlocked=\(unlocked) tookMs=\(ms)")
         } catch {
-            DWLogger.log(
-                "DashPay unlock FAILED: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) error=\(String(describing: error))")
+            Self.logger.warning(
+                "DashPay unlock FAILED: wallet=\(idTag, privacy: .public) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending, privacy: .public) error=\(error)")
         }
 
         // A single unlock at load time is not enough: it schedules the drain
@@ -1624,8 +1625,8 @@ final class SwiftDashSDKHost {
                         "DashPay unlock: wallet=\(idTag) draining \(status.pendingAccountBuilds) deferred build(s); unlocked=\(unlocked) tookMs=\(ms)")
                     drained = true
                 } catch {
-                    DWLogger.log(
-                        "DashPay unlock: wallet=\(idTag) re-unlock failed: \(String(describing: error))")
+                    Self.logger.warning(
+                        "DashPay unlock: wallet=\(idTag, privacy: .public) re-unlock failed: \(error)")
                     return
                 }
                 // Let `draining` publish before the next element is considered,
@@ -1713,7 +1714,6 @@ final class SwiftDashSDKHost {
                 try SPVChainStoreRebuild.arm(
                     walletId: entry.walletId, scope: scope, directory: try chainStoreRebuildDirectory())
             } catch {
-                Self.logger.error("🪺 HOST :: chain store rebuild marker not persisted for a recovered wallet: \(String(describing: error), privacy: .public)")
                 DWLogger.log("HOST keychain recovery: chain store rebuild marker not persisted: \(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
             }
             do {
@@ -1734,12 +1734,10 @@ final class SwiftDashSDKHost {
                     birthHeight: Self.importedWalletBirthHeight(for: network))
                 if created.walletId != entry.walletId {
                     try? rows.deleteWallet(walletId: created.walletId)
-                    Self.logger.error("🪺 HOST :: recovered wallet id did not match its network-scoped Keychain id; discarded created wallet")
                     DWLogger.log("HOST keychain recovery: created wallet id did not match its keychain id; discarded")
                     throw HostError.mnemonicRoundTripMismatch
                 }
             } catch {
-                Self.logger.error("🪺 HOST :: keychain wallet recovery failed for one entry: \(String(describing: error), privacy: .public)")
                 DWLogger.log("HOST keychain recovery failed for one entry: \(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
                 throw error
             }
@@ -1749,7 +1747,6 @@ final class SwiftDashSDKHost {
             DWLogger.log("HOST keychain recovery resolved no active wallet for \(network.networkName) eligible=\(entries.count)")
             return nil
         }
-        Self.logger.info("🪺 HOST :: recovered persisted wallet from keychain mnemonic(s); network=\(network.networkName, privacy: .public) eligible=\(entries.count, privacy: .public) skipped=\(inventory.count - entries.count, privacy: .public)")
         DWLogger.log(
             "HOST recovered \(entries.count) wallet(s) from keychain for \(network.networkName) skipped=\(inventory.count - entries.count) birthHeight=\(Self.importedWalletBirthHeight(for: network))")
         return resolved
@@ -1923,14 +1920,14 @@ final class SwiftDashSDKHost {
         do {
             ids = try storedWalletIds()
         } catch {
-            return .unavailable("keychain enumeration failed: \(error)")
+            return .unavailable("keychain enumeration failed: \(AppLogMessage.errorSummary(error))")
         }
         guard ids.contains(sourceWalletId) else { return .deleted }
         let stored: String
         do {
             stored = try readMnemonic(sourceWalletId)
         } catch {
-            return .unavailable("mnemonic read failed: \(error)")
+            return .unavailable("mnemonic read failed: \(AppLogMessage.errorSummary(error))")
         }
         let phrase = Mnemonic.normalizePhrase(stored)
         guard !phrase.isEmpty, Mnemonic.validate(phrase) else {
@@ -1962,7 +1959,7 @@ final class SwiftDashSDKHost {
             return true
         } catch {
             Self.logger.error(
-                "🪺 HOST :: devnet provisioning failed for one phrase: \(String(describing: error), privacy: .public)")
+                "🪺 HOST :: devnet provisioning failed for one phrase: \(error)")
             return false
         }
     }
@@ -1973,6 +1970,10 @@ final class SwiftDashSDKHost {
         wallet = resolvedWallet
         modelContainer = handles.modelContainer
         runningNetwork = handles.network
+        ContestedUsernameFee.shared.runtimeDidStart()
+        protocolCompatibility.attach(
+            client: SwiftDashSDKProtocolCompatibilityClient(sdk: handles.sdk),
+            network: String(describing: handles.network))
     }
 
     // MARK: - ModelContainer

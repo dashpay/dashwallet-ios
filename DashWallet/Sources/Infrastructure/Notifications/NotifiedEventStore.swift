@@ -19,6 +19,8 @@ import Foundation
 import SQLite
 import SQLiteMigrationManager
 
+private let logger = AppLogger(category: "notified-event-store")
+
 // MARK: - NotifiedEventStoring
 
 /// Persisted dedup and badge truth for posted notifications.
@@ -72,6 +74,20 @@ struct AddNotifiedEventsTable: Migration {
             t.column(S.colCreatedAt)
             t.column(S.colSeenAt)
         })
+    }
+}
+
+/// Marks seen the unseen events of topics the app no longer posts, so the
+/// badge never counts an event that has nowhere to open. The rows stay, so
+/// their ids keep deduplicating until the store prunes them.
+struct MarkRetiredNotificationTopicsSeen: Migration {
+    var version: Int64 = 20261030120000
+
+    func migrateDatabase(_ db: Connection) throws {
+        typealias S = NotifiedEventSchema
+        try db.run(S.table
+            .filter(NotificationTopic.retiredRawValues.contains(S.colTopic) && S.colSeenAt == nil)
+            .update(S.colSeenAt <- Int64(Date().timeIntervalSince1970)))
     }
 }
 
@@ -154,7 +170,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
             }
             return inserted
         } catch {
-            DWLogger.log("NotifiedEventStore: markIfNew(\(id)) failed: \(error)")
+            logger.error("NotifiedEventStore: markIfNew(\(id, privacy: .public)) failed: \(error)")
             // Nothing was recorded. Admit the id once per process (see
             // `admittedWithoutRecord`); a repeat is a duplicate, not a new event.
             return admittedWithoutRecord.insert(id).inserted
@@ -175,7 +191,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
                 S.colCreatedAt <- stamp,
                 S.colSeenAt <- stamp))
         } catch {
-            DWLogger.log("NotifiedEventStore: consume(\(id)) failed: \(error)")
+            logger.error("NotifiedEventStore: consume(\(id, privacy: .public)) failed: \(error)")
         }
     }
 
@@ -183,13 +199,13 @@ actor NotifiedEventStore: NotifiedEventStoring {
         typealias S = NotifiedEventSchema
         // Re-arms the id on both paths `markIfNew` can admit it through —
         // otherwise, while the database is failing, a caller that unmarks
-        // to post the same id again (CrowdNode's single result id) would see
-        // every later result refused as a duplicate.
+        // to post the same id again would see every later post refused as
+        // a duplicate.
         admittedWithoutRecord.remove(id)
         do {
             try connection.run(S.table.filter(S.colId == id).delete())
         } catch {
-            DWLogger.log("NotifiedEventStore: unmark(\(id)) failed: \(error)")
+            logger.error("NotifiedEventStore: unmark(\(id, privacy: .public)) failed: \(error)")
         }
     }
 
@@ -198,7 +214,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
         do {
             return try connection.scalar(S.table.filter(S.colSeenAt == nil).count)
         } catch {
-            DWLogger.log("NotifiedEventStore: unseenCount failed: \(error)")
+            logger.error("NotifiedEventStore: unseenCount failed: \(error)")
             return 0
         }
     }
@@ -210,7 +226,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
                 .filter(S.colTopic == topic.rawValue && S.colSeenAt == nil)
                 .update(S.colSeenAt <- epochSeconds(now())))
         } catch {
-            DWLogger.log("NotifiedEventStore: markAllSeen(\(topic.rawValue)) failed: \(error)")
+            logger.error("NotifiedEventStore: markAllSeen(\(topic.rawValue, privacy: .public)) failed: \(error)")
         }
         pruneExpired()
     }
@@ -222,7 +238,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
                 .filter(S.colSeenAt == nil)
                 .update(S.colSeenAt <- epochSeconds(now())))
         } catch {
-            DWLogger.log("NotifiedEventStore: markAllSeen failed: \(error)")
+            logger.error("NotifiedEventStore: markAllSeen failed: \(error)")
         }
         pruneExpired()
     }
@@ -236,7 +252,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
         do {
             try connection.run(S.table.filter(S.colCreatedAt < cutoff).delete())
         } catch {
-            DWLogger.log("NotifiedEventStore: prune failed: \(error)")
+            logger.error("NotifiedEventStore: prune failed: \(error)")
         }
     }
 

@@ -14,7 +14,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 
 /// Why a caller is allowed to request a global wallet wipe. Requiring an
@@ -89,20 +88,20 @@ enum SwiftDashSDKWalletDeletionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidMnemonic:
-            return NSLocalizedString(
-                "The wallet recovery phrase is invalid. Please try again.",
+            return String(
+                localized: "The wallet recovery phrase is invalid. Please try again.",
                 comment: "Wallets")
         case .managerUnavailable:
-            return NSLocalizedString(
-                "The wallet manager is not available. Please try again.",
+            return String(
+                localized: "The wallet manager is not available. Please try again.",
                 comment: "Wallets")
         case .unrecognizedWalletNetwork:
-            return NSLocalizedString(
-                "The wallet network could not be determined. Please try again.",
+            return String(
+                localized: "The wallet network could not be determined. Please try again.",
                 comment: "Wallets")
         case .walletDeletionIncomplete:
-            return NSLocalizedString(
-                "The wallet could not be fully removed. Please try again.",
+            return String(
+                localized: "The wallet could not be fully removed. Please try again.",
                 comment: "Wallets")
         }
     }
@@ -130,10 +129,11 @@ enum SwiftDashSDKStoredWalletNetworkResolver {
         }
         var ids: [Network: Data] = [:]
         for network in storableNetworks {
-            ids[network] = try SwiftDashSDK.Wallet(
-                mnemonic: mnemonic,
-                network: network
-            ).id
+            do {
+                ids[network] = try Mnemonic.walletId(for: mnemonic, network: network)
+            } catch {
+                throw SwiftDashSDKWalletDeletionError.invalidMnemonic
+            }
         }
         return ids
     }
@@ -175,9 +175,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
 
     // MARK: - Logging
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.wallet-wiper")
+    private static let logger = AppLogger(category: "swift-sdk-migration.wallet-wiper")
 
     private static let wipeExecutor = WalletWipeSerialExecutor()
 
@@ -262,7 +260,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 walletIdsByNetwork = afterCleanup.walletIdsByNetwork
             } catch {
                 logger.error(
-                    "matching legacy mnemonic cleanup failed; refusing SDK wipe: \(String(describing: error), privacy: .public)")
+                    "matching legacy mnemonic cleanup failed; refusing SDK wipe: \(error)")
                 return false
             }
         } else {
@@ -273,7 +271,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                     try SwiftDashSDKKeyMigrator.removeAllLegacyMnemonicAccounts()
                 } catch {
                     logger.error(
-                        "legacy mnemonic cleanup failed; refusing SDK wipe: \(String(describing: error), privacy: .public)")
+                        "legacy mnemonic cleanup failed; refusing SDK wipe: \(error)")
                     return false
                 }
             }
@@ -286,7 +284,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                     storage: storage).walletIdsByNetwork
             } catch {
                 logger.error(
-                    "failed to classify wallet inventory: \(String(describing: error), privacy: .public)")
+                    "failed to classify wallet inventory: \(error)")
                 return false
             }
         }
@@ -311,7 +309,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             try CoreShieldedDrainFileStore().clear()
         } catch {
             logger.error(
-                "Core drain marker cleanup failed; preserving app state for retry: \(String(describing: error), privacy: .public)")
+                "Core drain marker cleanup failed; preserving app state for retry: \(error)")
             return false
         }
 
@@ -326,15 +324,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
             App.shared.cleanUp()
             DWGlobalOptions.sharedInstance().restoreToDefaults()
             DWAppGroupOptions.sharedInstance().restoreToDefaults()
-            CrowdNode.shared.resetForWipe()
         }
 
-        // These stores use UserDefaults + locks and are safe on this queue.
-        CoinJoinRecovery.shared.resetForWipe()
-        CoinJoinWithdrawalStore.shared.resetForWipe()
-        ShieldedWithdrawalStore.shared.resetForWipe()
-        AssetLockProbeStore.shared.resetForWipe()
-        SPVChainResyncMarker.resetForWipe()
+        resetUserDefaultsStoresForWipe()
         // Marker files behind their own lock; safe on this queue too.
         SPVChainStoreRebuild.clearAll()
         // Without this a contested submission outlived the wallet that made it:
@@ -596,7 +588,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             guard network == .devnet else { throw error }
             logger.error(
                 """
-                devnet manager unavailable for deletion                 (\(String(describing: error), privacy: .public));                 deleting devnet material from the store directly
+                devnet manager unavailable for deletion                 (\(error));                 deleting devnet material from the store directly
                 """)
             backend = .offline(try await host.storeOnlyPersistenceHandler(for: network))
         }
@@ -691,6 +683,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                                 deleteWallet: { id in
                                     try backend.delete(id)
                                 },
+                                leavesDashConnectToWipe: true,
                                 scope: network.persistenceScope)
                         } catch {
                             result.recordFailure()
@@ -707,7 +700,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 } catch {
                     result.recordFailure()
                     logger.error(
-                        "failed to prepare \(network.networkName, privacy: .public) manager for wipe: \(String(describing: error), privacy: .public)")
+                        "failed to prepare \(network.networkName, privacy: .public) manager for wipe: \(error)")
                 }
             }
 
@@ -721,7 +714,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             } catch {
                 result.recordFailure()
                 logger.error(
-                    "failed to verify empty SDK wallet inventory: \(String(describing: error), privacy: .public)")
+                    "failed to verify empty SDK wallet inventory: \(error)")
             }
 
             finished.signal()
@@ -771,7 +764,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                         // configured scope's own deletion removes it last.
                         try deleteWalletFromSDK(walletId, deleteWallet: {
                             try backend.delete($0, preservingSharedSecrets: true)
-                        }, keepsWalletOnAnotherScope: true, scope: scope)
+                        }, keepsWalletOnAnotherScope: true, leavesDashConnectToWipe: true, scope: scope)
                     } catch {
                         result.recordFailure()
                         logDeletionFailure(error, walletId: walletId, network: .devnet)
@@ -781,7 +774,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             } catch {
                 result.recordFailure()
                 logger.error(
-                    "failed to open devnet scope \(scope, privacy: .public) for wipe: \(String(describing: error), privacy: .public)")
+                    "failed to open devnet scope \(scope, privacy: .public) for wipe: \(error)")
             }
         }
     }
@@ -795,7 +788,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             .map { String(format: "%02x", $0) }
             .joined()
         logger.error(
-            "deleteWallet failed for \(network.networkName, privacy: .public)/\(walletLabel, privacy: .public)…: \(String(describing: error), privacy: .public)")
+            "deleteWallet failed for \(network.networkName, privacy: .public)/\(walletLabel, privacy: .public)…: \(error)")
     }
 
     /// Delete every SDK representation (mainnet/testnet, plus devnet when
@@ -940,6 +933,21 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
     }
 
+    /// The full wipe's reset of the app stores kept in UserDefaults. These
+    /// stores use UserDefaults + locks and are safe on the wipe queue. The
+    /// retired CrowdNode keys go here too, so a wipe doesn't depend on the
+    /// activation cleanup having run.
+    static func resetUserDefaultsStoresForWipe() {
+        RetiredCrowdNodeDefaults.removeAll(from: .standard)
+        CoinJoinRecovery.shared.resetForWipe()
+        CoinJoinWithdrawalStore.shared.resetForWipe()
+        ShieldedWithdrawalStore.shared.resetForWipe()
+        AssetLockProbeStore.shared.resetForWipe()
+        AssetLockFailureStore.shared.resetForWipe()
+        DashConnectStores.removeAllWallets(in: .standard)
+        SPVChainResyncMarker.resetForWipe()
+    }
+
     /// Full per-wallet SwiftDashSDK deletion of a single wallet: the Rust
     /// manager state + this wallet's SwiftData rows and Keychain mnemonic via
     /// `PlatformWalletManager.deleteWallet(walletId:)`. The app-side cleanup
@@ -958,6 +966,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
         deleteWallet: (@MainActor (Data) throws -> Void)? = nil,
         clearAppState: (@MainActor (Data) -> Void)? = nil,
         keepsWalletOnAnotherScope: Bool = false,
+        leavesDashConnectToWipe: Bool = false,
         scope: String,
         drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore()
     ) throws {
@@ -981,13 +990,14 @@ final class SwiftDashSDKWalletWiper: NSObject {
         do {
             try deleteWallet(walletId)
         } catch {
-            logger.error("deleteWallet failed: \(String(describing: error), privacy: .public)")
+            logger.error("deleteWallet failed: \(error)")
             throw error
         }
 
         // Clear this wallet's per-wallet app-side state that lives outside the
-        // SDK/SwiftData/Keychain teardown above: CrowdNode account state and the
-        // CoinJoin withdrawal tag set are UserDefaults, keyed by walletId hex.
+        // SDK/SwiftData/Keychain teardown above: the retired CrowdNode keys
+        // and the CoinJoin and shielded withdrawal tag sets are UserDefaults,
+        // keyed by walletId hex.
         // Done here (not in the UI) so BOTH the per-wallet Remove flow and the
         // full wipe's per-wallet loop clear them — one shared deletion primitive
         // (guardrail #1). Hex must match `WalletEnvironment.activeWalletIdHex`
@@ -996,7 +1006,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             clearAppState(walletId)
         } else {
             let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
-            CrowdNodeDefaults.shared.clearPerWalletKeys(forWalletIdHex: walletIdHex)
+            RetiredCrowdNodeDefaults.removePerWalletKeys(forWalletIdHex: walletIdHex)
             CoinJoinWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             ShieldedWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             // The full wipe can continue after another scope's deletion fails.
@@ -1010,9 +1020,20 @@ final class SwiftDashSDKWalletWiper: NSObject {
             do { try drainStore.clear(context: .init(walletId: walletId, networkScope: scope)) }
             catch {
                 logger.error(
-                    "Core drain marker cleanup failed: \(String(describing: error), privacy: .public)")
+                    "Core drain marker cleanup failed: \(error)")
             }
             AssetLockProbeStore.shared.clearForWallet(walletIdHex: walletIdHex)
+            // DashConnect connection history, intents and legacy grants of
+            // the wallet on every network scope. One wallet id covers every
+            // devnet scope, so a store-only sweep of one scope leaves them
+            // to the deletion that removes the wallet itself. The full wipe
+            // (`leavesDashConnectToWipe`) goes on after a scope's deletion
+            // fails, so it leaves them to its commit point, which removes
+            // them only once every deletion succeeded. Local only: the keys
+            // given on Platform stay.
+            if !keepsWalletOnAnotherScope && !leavesDashConnectToWipe {
+                DashConnectStores.removeAll(walletIdHex: walletIdHex, in: .standard)
+            }
             // One wallet id covers every devnet scope it has rows in, so
             // only the rebuild pending on the scope whose rows were just
             // deleted is dropped; the wallet's other scopes keep theirs.

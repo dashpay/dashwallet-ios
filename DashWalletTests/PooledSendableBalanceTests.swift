@@ -109,6 +109,563 @@ final class PooledSendableBalanceTests: XCTestCase {
             SwiftDashSDKWalletState.feeAwareMax(spendable: 100_001, reserve: 100_000), 1)
     }
 
+    // MARK: A shortfall that is only waiting on confirmations
+
+    private func pool(confirmed: UInt64, unconfirmed: UInt64) -> SendPoolConfirmationSnapshot {
+        SendPoolConfirmationSnapshot(confirmedDuffs: confirmed, unconfirmedDuffs: unconfirmed)
+    }
+
+    private func judge(
+        _ requested: UInt64, reserve: UInt64 = 0, sendable: UInt64, pool: SendPoolConfirmationSnapshot?
+    ) -> SendFundsVerdict {
+        SwiftDashSDKWalletState.judgeShortfall(
+            requested: requested, sendable: sendable, pool: pool, reserve: { reserve })
+    }
+
+    func testAnAmountThatFitsOnceIncomingFundsConfirmIsNamedAsConfirming() {
+        // Just after a receive: 1 DASH confirmed, 2 DASH more in the pool still
+        // waiting on a block or a lock. 2.5 DASH is on screen and refused.
+        XCTAssertEqual(
+            judge(250_000_000, reserve: 1_000, sendable: 100_000_000,
+                  pool: pool(confirmed: 100_000_000, unconfirmed: 200_000_000)),
+            .confirming(200_000_000))
+    }
+
+    func testAnAmountThatLeavesNoRoomForTheFeeOnceConfirmedIsStillInsufficient() {
+        // The whole pool, once confirmed, still cannot pay amount + fee:
+        // telling the user to wait would promise a send that then fails.
+        let pool = pool(confirmed: 100_000_000, unconfirmed: 200_000_000)
+        XCTAssertEqual(judge(300_000_000, reserve: 1_000, sendable: 100_000_000, pool: pool), .insufficient)
+        XCTAssertEqual(judge(299_999_000, reserve: 1_000, sendable: 100_000_000, pool: pool),
+                       .confirming(200_000_000))
+    }
+
+    func testNothingConfirmedYetStillKeepsTheFeeReserve() {
+        // A fee-aware ceiling floors at 0 here: 1 DASH received, none of it
+        // confirmed, 1 DASH entered — it cannot also pay the fee.
+        let pool = pool(confirmed: 0, unconfirmed: 100_000_000)
+        XCTAssertEqual(judge(100_000_000, reserve: 300, sendable: 0, pool: pool), .insufficient)
+        XCTAssertEqual(judge(99_999_700, reserve: 300, sendable: 0, pool: pool), .confirming(100_000_000))
+    }
+
+    private func coreRouteMessage(
+        requestedDuffs: UInt64,
+        cachedSpendableDuffs: UInt64 = 99_000_000,
+        sendableDuffs: UInt64 = 100_000_000,
+        routeCostDuffs: UInt64,
+        pooledKnown: Bool = true,
+        pool: SendPoolConfirmationSnapshot?
+    ) -> String? {
+        InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: requestedDuffs,
+            ceilingDuffs: SwiftDashSDKWalletState.feeAwareMax(
+                spendable: cachedSpendableDuffs,
+                reserve: routeCostDuffs),
+            sendableDuffs: sendableDuffs,
+            l1ReserveDuffs: 1_000_000,
+            routeCostDuffs: routeCostDuffs,
+            pooledKnown: pooledKnown,
+            pool: { pool })
+    }
+
+    /// The "still confirming" message that names no usable amount.
+    private func confirmingMessage(_ confirmingDuffs: UInt64) -> String? {
+        SendAmountError.fundsStillConfirming(confirmingDuffs, nothingUsableYet: false).errorDescription
+    }
+
+    func testCoreRouteFitDoesNotReadThePoolEvenIfTheReserveOverflows() {
+        var poolReads = 0
+        let message = InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: 50_000_000,
+            ceilingDuffs: 50_000_000,
+            sendableDuffs: 100_000_000,
+            l1ReserveDuffs: UInt64.max,
+            routeCostDuffs: 1,
+            pooledKnown: false,
+            pool: { poolReads += 1; return nil })
+
+        XCTAssertNil(message)
+        XCTAssertEqual(poolReads, 0)
+    }
+
+    func testCoreRouteReserveOverflowFailsClosedWithoutReadingThePool() {
+        var poolReads = 0
+        let message = InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: 50_000_001,
+            ceilingDuffs: 50_000_000,
+            sendableDuffs: 100_000_000,
+            l1ReserveDuffs: UInt64.max,
+            routeCostDuffs: 1,
+            pooledKnown: true,
+            pool: { poolReads += 1; return nil })
+
+        XCTAssertEqual(message, "Insufficient balance")
+        XCTAssertEqual(poolReads, 0)
+    }
+
+    func testCoreRouteUnknownPoolDoesNotReadTheSnapshot() {
+        var poolReads = 0
+        let snapshot = pool(confirmed: 100_000_000, unconfirmed: 100_000_000)
+        let message = InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: 110_000_000,
+            ceilingDuffs: 99_000_000,
+            sendableDuffs: 100_000_000,
+            l1ReserveDuffs: 1_000_000,
+            routeCostDuffs: 1_000_000,
+            pooledKnown: false,
+            pool: { poolReads += 1; return snapshot })
+
+        XCTAssertEqual(message, "Insufficient balance")
+        XCTAssertEqual(poolReads, 0)
+    }
+
+    func testCoreToPlatformRouteUsesTheConversionCappedCeiling() {
+        let ceiling = CoreToPlatformAmountPolicy.maxAmountDuffs(
+            spendableDuffs: UInt64.max,
+            reserveCredits: 1_000)
+        let message = InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: ceiling + 1,
+            ceilingDuffs: ceiling,
+            sendableDuffs: UInt64.max,
+            l1ReserveDuffs: 0,
+            routeCostDuffs: CoreToPlatformAmountPolicy.reserveDuffs(reserveCredits: 1_000),
+            pooledKnown: true,
+            pool: { nil })
+
+        XCTAssertEqual(ceiling, UInt64.max / 1000)
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToShieldedRouteReturnsStillConfirmingWhenThePoolFeeFits() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(20_000_000))
+    }
+
+    // MARK: What a "still confirming" note may name
+
+    /// A Core-funded route's confirming message for a ceiling, with a pool
+    /// that confirms the shortfall.
+    private func coreRouteConfirmingMessage(ceilingDuffs: UInt64, sendableDuffs: UInt64) -> String {
+        InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: ceilingDuffs + 10_000_000,
+            ceilingDuffs: ceilingDuffs,
+            sendableDuffs: sendableDuffs,
+            l1ReserveDuffs: 1_000,
+            routeCostDuffs: 0,
+            pooledKnown: true,
+            pool: { self.pool(confirmed: sendableDuffs, unconfirmed: 50_000_000) }) ?? ""
+    }
+
+    func testACoreFundedRouteNeverSaysNothingIsUsable() {
+        // Whatever the typed ceiling, an asset lock draws only final,
+        // unreserved inputs the app cannot quote: a positive ceiling may be
+        // held by a reservation or pending coins, and a zero one does not
+        // mean the drain Max cannot proceed.
+        for (ceiling, sendable) in [(UInt64(96_000_000), UInt64(100_000_000)), (0, 213_081), (0, 0)] {
+            let message = coreRouteConfirmingMessage(ceilingDuffs: ceiling, sendableDuffs: sendable)
+            XCTAssertEqual(message, confirmingMessage(50_000_000), "ceiling \(ceiling)")
+            XCTAssertFalse(message.contains("Nothing can be sent"), "got: \(message)")
+        }
+    }
+
+    func testAnOrdinarySendAtOrAboveTheOutputMinimumNeverSaysNothingIsUsable() {
+        // Legacy Send and contact Send gate on the pooled figure,
+        // which still counts inputs another payment has reserved, and one
+        // transaction takes at most 500 inputs: no ceiling the gate accepts
+        // is an amount the build is known to take.
+        let minimum = CoreTxConstants.minOutputAmount
+        for ceiling in [minimum, 30_000_000, 501_000_000] {
+            let refusal = SendAmountError.stillConfirming(50_000_000, ceilingDuffs: ceiling)
+            XCTAssertEqual(refusal, .fundsStillConfirming(50_000_000, nothingUsableYet: false), "ceiling \(ceiling)")
+            XCTAssertEqual(refusal.errorDescription, confirmingMessage(50_000_000), "ceiling \(ceiling)")
+        }
+    }
+
+    func testOnlyACeilingBelowTheOutputMinimumSaysNothingIsUsable() {
+        // Reservations only lower what a send can use, so a ceiling that
+        // cannot pay the smallest output certainly leaves nothing usable.
+        for ceiling in [0, CoreTxConstants.minOutputAmount - 1] {
+            XCTAssertEqual(SendAmountError.stillConfirming(50_000_000, ceilingDuffs: ceiling),
+                           .fundsStillConfirming(50_000_000, nothingUsableYet: true), "ceiling \(ceiling)")
+        }
+    }
+
+    func testDashSpendNeverSaysNothingCanBeSentYet() {
+        // A wallet whose gate accepts nothing while 1 DASH confirms. The card
+        // side (sold out, details or limits not loaded, or in stock with only
+        // the wallet short) is not an input: the refusal is the plain line in
+        // every case.
+        let verdict = judge(25_000_000, reserve: 1_000, sendable: 0, pool: pool(confirmed: 0, unconfirmed: 100_000_000))
+        XCTAssertEqual(verdict, .confirming(100_000_000))
+        let refusal = DashSpendPayViewModel.fundsRefusal(verdict)
+        XCTAssertEqual(refusal, .fundsStillConfirming(100_000_000, nothingUsableYet: false))
+        XCTAssertEqual(refusal?.errorDescription, confirmingMessage(100_000_000))
+        XCTAssertNil(DashSpendPayViewModel.fundsRefusal(.fits))
+        XCTAssertEqual(DashSpendPayViewModel.fundsRefusal(.insufficient), .insufficientFunds)
+    }
+
+    func testCoreToShieldedRouteReturnsInsufficientWhenTheAmountCannotFitAfterConfirmation() {
+        let message = coreRouteMessage(
+            requestedDuffs: 121_000_000,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToShieldedRouteReturnsInsufficientWhenThePoolFeeUsesTheLastRoom() {
+        let message = coreRouteMessage(
+            requestedDuffs: 118_000_000,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToShieldedRouteReturnsInsufficientWhenNothingIsConfirming() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 120_000_000, unconfirmed: 0))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToShieldedRouteHandlesTheFirstReceiveIntoAnEmptyWallet() {
+        let message = coreRouteMessage(
+            requestedDuffs: 50_000_000,
+            cachedSpendableDuffs: 0,
+            sendableDuffs: 0,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 0, unconfirmed: 100_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(100_000_000))
+    }
+
+    func testCoreToShieldedRouteHandlesConfirmedFundsBelowTheL1Reserve() {
+        let message = coreRouteMessage(
+            requestedDuffs: 90_000_000,
+            cachedSpendableDuffs: 0,
+            sendableDuffs: 50_000,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 50_000, unconfirmed: 100_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(100_000_000))
+    }
+
+    func testCoreToShieldedRouteDoesNotWaitWhileThePooledFigureIsUnknown() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 3_000_000,
+            pooledKnown: false,
+            pool: nil)
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToPlatformRouteReturnsStillConfirmingWhenTheFundingReserveFits() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 5_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(20_000_000))
+    }
+
+    func testCoreToPlatformRouteReturnsInsufficientWhenTheAmountCannotFitAfterConfirmation() {
+        let message = coreRouteMessage(
+            requestedDuffs: 121_000_000,
+            routeCostDuffs: 5_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToPlatformRouteReturnsInsufficientWhenTheFundingReserveUsesTheLastRoom() {
+        let message = coreRouteMessage(
+            requestedDuffs: 116_000_000,
+            routeCostDuffs: 5_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToPlatformRouteReturnsInsufficientWhenNothingIsConfirming() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 5_000_000,
+            pool: pool(confirmed: 120_000_000, unconfirmed: 0))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testCoreToPlatformRouteHandlesTheFirstReceiveIntoAnEmptyWallet() {
+        let message = coreRouteMessage(
+            requestedDuffs: 50_000_000,
+            cachedSpendableDuffs: 0,
+            sendableDuffs: 0,
+            routeCostDuffs: 5_000_000,
+            pool: pool(confirmed: 0, unconfirmed: 100_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(100_000_000))
+    }
+
+    func testCoreToPlatformRouteHandlesConfirmedFundsBelowTheL1Reserve() {
+        let message = coreRouteMessage(
+            requestedDuffs: 90_000_000,
+            cachedSpendableDuffs: 0,
+            sendableDuffs: 50_000,
+            routeCostDuffs: 5_000_000,
+            pool: pool(confirmed: 50_000, unconfirmed: 100_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(100_000_000))
+    }
+
+    func testCoreToPlatformRouteDoesNotWaitWhileThePooledFigureIsUnknown() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 5_000_000,
+            pooledKnown: false,
+            pool: nil)
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    // The Core → Identity top-up adds no route cost: only the L1 reserve
+    // rides on top of the amount, and the ceiling is the cached envelope.
+
+    func testNoRouteCostReturnsStillConfirmingWhenTheL1ReserveFits() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 0,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(20_000_000))
+    }
+
+    func testNoRouteCostReturnsInsufficientWhenTheL1ReserveUsesTheLastRoom() {
+        let message = coreRouteMessage(
+            requestedDuffs: 119_500_000,
+            routeCostDuffs: 0,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testNoRouteCostHandlesConfirmedFundsBelowTheL1Reserve() {
+        let message = coreRouteMessage(
+            requestedDuffs: 90_000_000,
+            cachedSpendableDuffs: 0,
+            sendableDuffs: 50_000,
+            routeCostDuffs: 0,
+            pool: pool(confirmed: 50_000, unconfirmed: 100_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(100_000_000))
+    }
+
+    func testNoRouteCostHandlesTheFirstReceiveIntoAnEmptyWallet() {
+        // 1.5M of room after confirmation: the 1M L1 reserve fits, any route
+        // cost above 0.5M would not.
+        let message = coreRouteMessage(
+            requestedDuffs: 98_500_000,
+            cachedSpendableDuffs: 0,
+            sendableDuffs: 0,
+            routeCostDuffs: 0,
+            pool: pool(confirmed: 0, unconfirmed: 100_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(100_000_000))
+    }
+
+    func testNoRouteCostReturnsInsufficientWhenTheAmountCannotFitAfterConfirmation() {
+        let message = coreRouteMessage(
+            requestedDuffs: 121_000_000,
+            routeCostDuffs: 0,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, "Insufficient balance")
+    }
+
+    func testNoRouteCostDoesNotWaitWhileThePooledFigureIsUnknown() {
+        // A pool that would answer "still confirming" if it were read.
+        var poolReads = 0
+        let snapshot = pool(confirmed: 100_000_000, unconfirmed: 20_000_000)
+        let message = InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: 110_000_000,
+            ceilingDuffs: 99_000_000,
+            sendableDuffs: 100_000_000,
+            l1ReserveDuffs: 1_000_000,
+            routeCostDuffs: 0,
+            pooledKnown: false,
+            pool: { poolReads += 1; return snapshot })
+
+        XCTAssertEqual(message, "Insufficient balance")
+        XCTAssertEqual(poolReads, 0)
+    }
+
+    func testNoRouteCostReturnsStillConfirmingWhenTheL1ReserveTakesExactlyTheRoomLeft() {
+        let message = coreRouteMessage(
+            requestedDuffs: 119_000_000,
+            routeCostDuffs: 0,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+
+        XCTAssertEqual(message, confirmingMessage(20_000_000))
+    }
+
+    func testAGapWithNothingConfirmingIsNeverCalledAWait() {
+        // The pool holds more than the gate counts, but none of it is
+        // confirming — a pooled figure not re-read yet, or an account the
+        // SDK's pool does not fund from. Waiting changes nothing, so saying
+        // "wait" here would never clear.
+        XCTAssertEqual(
+            judge(250_000_000, sendable: 100_000_000, pool: pool(confirmed: 300_000_000, unconfirmed: 0)),
+            .insufficient)
+    }
+
+    func testOnlyWhatConfirmationAddsCountsTowardTheFit() {
+        // 1 DASH confirmed in the pool but only 0.7 counted, 0.1 confirming:
+        // confirmation frees 0.1, not the whole 0.4 gap, so 1.05 never fits.
+        XCTAssertEqual(
+            judge(105_000_000, sendable: 70_000_000, pool: pool(confirmed: 100_000_000, unconfirmed: 10_000_000)),
+            .insufficient)
+        XCTAssertEqual(
+            judge(80_000_000, sendable: 70_000_000, pool: pool(confirmed: 100_000_000, unconfirmed: 10_000_000)),
+            .confirming(10_000_000))
+    }
+
+    func testCoinJoinFundsDoNotShrinkTheNamedWait() {
+        // Pool: 1 confirmed + 2 waiting; 1.5 DASH of confirmed CoinJoin lifts
+        // the wallet-wide side, so `sendable` is 2.5. What is confirming is
+        // still 2 DASH, and the pool total of 3 is what it fits under.
+        let pool = pool(confirmed: 100_000_000, unconfirmed: 200_000_000)
+        XCTAssertEqual(judge(280_000_000, sendable: 250_000_000, pool: pool), .confirming(200_000_000))
+        XCTAssertEqual(judge(300_000_001, sendable: 250_000_000, pool: pool), .insufficient)
+    }
+
+    func testAPooledFigureThatAlreadyCountsTheUnconfirmedCoinsMeansNoWait() {
+        // Today's pooled figure includes unconfirmed coins; when it is the
+        // smaller of the two (CoinJoin makes the wallet-wide one larger) the
+        // gate already counts them, and waiting changes nothing.
+        XCTAssertEqual(
+            judge(350_000_000, sendable: 300_000_000, pool: pool(confirmed: 100_000_000, unconfirmed: 200_000_000)),
+            .insufficient)
+    }
+
+    func testAReserveAboveEverythingThePoolWillHoldNeverClaimsAWait() {
+        XCTAssertEqual(judge(1, reserve: 100_000, sendable: 0, pool: pool(confirmed: 0, unconfirmed: 50_000)),
+                       .insufficient)
+    }
+
+    func testAnAmountAboveEverythingThePoolWillHoldIsStillInsufficient() {
+        XCTAssertEqual(
+            judge(300_000_001, sendable: 100_000_000, pool: pool(confirmed: 100_000_000, unconfirmed: 200_000_000)),
+            .insufficient, "waiting would not make this fit")
+    }
+
+    func testAnUnreadablePoolNeverClaimsFundsAreConfirming() {
+        XCTAssertEqual(judge(250_000_000, sendable: 100_000_000, pool: nil), .insufficient)
+    }
+
+    func testAnAmountThatCannotFitIsRefusedWithoutReadingTheReserve() {
+        // The reserve is a walk over every pooled UTXO on the main thread;
+        // typing past everything the pool holds must not pay for it per key.
+        var reserveReads = 0
+        let verdict = SwiftDashSDKWalletState.judgeShortfall(
+            requested: 400_000_000,
+            sendable: 100_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 100_000_000),
+            reserve: { reserveReads += 1; return 1_000 })
+        XCTAssertEqual(verdict, .insufficient)
+        XCTAssertEqual(reserveReads, 0)
+    }
+
+    func testAnAmountThatMayFitStillKeepsTheLazyReserve() {
+        var reserveReads = 0
+        let verdict = SwiftDashSDKWalletState.judgeShortfall(
+            requested: 199_999_500,
+            sendable: 100_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 100_000_000),
+            reserve: { reserveReads += 1; return 1_000 })
+        XCTAssertEqual(verdict, .insufficient, "fits only without the reserve")
+        XCTAssertEqual(reserveReads, 1)
+    }
+
+    func testAVerdictMapsToTheRefusalItNames() {
+        XCTAssertNil(SendAmountError(refusing: .fits, ceilingDuffs: 30_000_000))
+        XCTAssertEqual(SendAmountError(refusing: .insufficient, ceilingDuffs: 30_000_000), .insufficientFunds)
+        XCTAssertEqual(SendAmountError(refusing: .confirming(5), ceilingDuffs: 30_000_000),
+                       .fundsStillConfirming(5, nothingUsableYet: false))
+        XCTAssertEqual(SendAmountError(refusing: .confirming(5), ceilingDuffs: 0),
+                       .fundsStillConfirming(5, nothingUsableYet: true))
+    }
+
+    func testTheConfirmingMessageNamesOnlyTheWaitingAmount() {
+        let message = SendAmountError.fundsStillConfirming(200_000_000, nothingUsableYet: false)
+            .errorDescription ?? ""
+        XCTAssertEqual(message, "\(UInt64(200_000_000).formattedDashAmountWithoutCurrencySymbol) DASH is still confirming.")
+    }
+
+    func testTheConfirmingMessageSaysWhenNothingIsAvailableYet() {
+        let message = SendAmountError.fundsStillConfirming(200_000_000, nothingUsableYet: true)
+            .errorDescription ?? ""
+        XCTAssertTrue(message.contains(UInt64(200_000_000).formattedDashAmountWithoutCurrencySymbol),
+                      "got: \(message)")
+        XCTAssertTrue(message.hasPrefix("Nothing can be sent yet"), "got: \(message)")
+        XCTAssertFalse(message.contains("smaller amount"), "got: \(message)")
+    }
+
+    func testOnlyAffordabilityVerdictsCountAsFundsVerdicts() {
+        XCTAssertTrue(SendAmountError.insufficientFunds.isFundsVerdict)
+        XCTAssertTrue(SendAmountError.fundsStillConfirming(1, nothingUsableYet: true).isFundsVerdict)
+        XCTAssertFalse(SendAmountError.maxUnavailable("x").isFundsVerdict,
+                       "a Max explanation must survive a balance change")
+        XCTAssertFalse(SendAmountError.syncingChain.isFundsVerdict)
+    }
+
+    func testAMovedCeilingReJudgesOnlyAnAmountItCouldHaveDecided() {
+        XCTAssertTrue(SendAmountModel.ceilingMoveRechecks(nil))
+        XCTAssertTrue(SendAmountModel.ceilingMoveRechecks(SendAmountError.insufficientFunds))
+        XCTAssertTrue(SendAmountModel.ceilingMoveRechecks(
+            SendAmountError.fundsStillConfirming(1, nothingUsableYet: true)))
+        // `checkAmountForErrors` never sets these again, so clearing them on
+        // a wallet update would leave the screen with no explanation at all.
+        XCTAssertFalse(SendAmountModel.ceilingMoveRechecks(SendAmountError.maxUnavailable("x")),
+                       "a Max explanation must survive a ceiling update")
+        XCTAssertFalse(SendAmountModel.ceilingMoveRechecks(URLError(.notConnectedToInternet)),
+                       "a subclass's own failure is not the ceiling's to clear")
+    }
+
+    func testAVerdictInputRefreshesOnlyAStaleFundsVerdict() {
+        let shown = SendAmountError.fundsStillConfirming(10_000, nothingUsableYet: false)
+        XCTAssertFalse(SendAmountModel.verdictInputsRefresh(shown: shown, refreshed: shown),
+                       "an unchanged note must not be re-presented")
+        XCTAssertTrue(SendAmountModel.verdictInputsRefresh(
+            shown: shown, refreshed: .fundsStillConfirming(20_000, nothingUsableYet: false)))
+        XCTAssertTrue(SendAmountModel.verdictInputsRefresh(
+            shown: shown, refreshed: .fundsStillConfirming(10_000, nothingUsableYet: true)),
+            "a gate that falls below the output minimum switches to wait-only wording")
+        XCTAssertTrue(SendAmountModel.verdictInputsRefresh(shown: shown, refreshed: nil),
+                      "an amount the smaller reserve now fits must clear the note")
+        XCTAssertFalse(SendAmountModel.verdictInputsRefresh(
+            shown: .syncingChain, refreshed: shown),
+            "only a funds verdict is the verdict inputs' to replace")
+        XCTAssertFalse(SendAmountModel.verdictInputsRefresh(
+            shown: .maxUnavailable("x"), refreshed: shown))
+    }
+
+    func testAPooledOutageAndRecoveryRestoresTheConfirmingNote() {
+        // Known → unavailable → known with the ceiling constant: the outage
+        // turns the note into "Insufficient funds", and recovery must turn it
+        // back, since the ceiling observer stays silent throughout.
+        let confirming = SendAmountError.fundsStillConfirming(10_000, nothingUsableYet: false)
+        XCTAssertTrue(SendAmountModel.verdictInputsRefresh(shown: confirming, refreshed: .insufficientFunds))
+        XCTAssertTrue(SendAmountModel.verdictInputsRefresh(shown: .insufficientFunds, refreshed: confirming))
+        XCTAssertFalse(SendAmountModel.verdictInputsRefresh(shown: .insufficientFunds, refreshed: .insufficientFunds))
+    }
+
     // MARK: How Max explains an empty result
 
     func testAConfirmedCoinJoinOnlyBalanceIsNotBlamedOnTheFee() {
@@ -219,6 +776,113 @@ final class PooledSendableBalanceTests: XCTestCase {
         token.cancel()
     }
 
+
+    // MARK: - Internal transfer envelope refreshes
+
+    func testCoreEnvelopeRefreshesOnRepeatedRawBalancePublications() {
+        let snapshot = WalletBalance(confirmed: 100_000_000)
+        let pooled = CurrentValueSubject<UInt64?, Never>(100_000_000)
+        let balance = CurrentValueSubject<WalletBalance?, Never>(snapshot)
+        var reserve: UInt64 = 1_000_000
+        var envelopes: [UInt64] = []
+        let token = InternalTransferViewModel.coreEnvelopeRefreshPublisher(
+            pooled: pooled.eraseToAnyPublisher(),
+            balance: balance.eraseToAnyPublisher())
+            .sink {
+                // Stand in for the reserve read in the production sink. A new
+                // read must not be suppressed by identical balance buckets.
+                envelopes.append(SwiftDashSDKWalletState.feeAwareMax(
+                    spendable: 100_000_000,
+                    reserve: reserve))
+            }
+
+        reserve = 2_000_000
+        balance.send(snapshot)
+        balance.send(snapshot)
+
+        XCTAssertEqual(envelopes, [99_000_000, 98_000_000, 98_000_000])
+        token.cancel()
+    }
+
+    func testCoreEnvelopeRefreshesOnPooledPublicationsWithoutAnotherBalanceEvent() {
+        let pooled = CurrentValueSubject<UInt64?, Never>(nil)
+        let balance = CurrentValueSubject<WalletBalance?, Never>(WalletBalance(confirmed: 100_000_000))
+        var refreshes = 0
+        let token = InternalTransferViewModel.coreEnvelopeRefreshPublisher(
+            pooled: pooled.eraseToAnyPublisher(),
+            balance: balance.eraseToAnyPublisher())
+            .sink { refreshes += 1 }
+
+        pooled.send(80_000_000)
+        pooled.send(80_000_000)
+        pooled.send(nil)
+
+        XCTAssertEqual(refreshes, 4, "initial state and every raw pooled publication must refresh")
+        token.cancel()
+    }
+
+    // MARK: - The verdict publisher
+
+    private func balance(confirmed: UInt64, unconfirmed: UInt64 = 0, locked: UInt64 = 0) -> WalletBalance {
+        WalletBalance(confirmed: confirmed, unconfirmed: unconfirmed, immature: 0, locked: locked)
+    }
+
+    private func verdictEmissions(
+        from start: WalletBalance, then updates: [WalletBalance],
+        pooled: UInt64? = 100_000_000, pooledUpdates: [UInt64?] = []
+    ) -> Int {
+        let pooledSubject = CurrentValueSubject<UInt64?, Never>(pooled)
+        let balanceSubject = CurrentValueSubject<WalletBalance?, Never>(start)
+        var emissions = 0
+        let token = SwiftDashSDKWalletState
+            .sendVerdictInputsPublisher(pooled: pooledSubject.eraseToAnyPublisher(),
+                                        balance: balanceSubject.eraseToAnyPublisher())
+            .sink { emissions += 1 }
+        updates.forEach { balanceSubject.send($0) }
+        pooledUpdates.forEach { pooledSubject.send($0) }
+        token.cancel()
+        return emissions
+    }
+
+    func testTheVerdictIsReJudgedWhenThePooledFigureFirstArrivesWithoutMovingTheCeiling() {
+        // The verdict needs the pooled figure known at all; its arrival can
+        // leave min(pooled, walletSpendable) exactly where the fallback was.
+        XCTAssertEqual(
+            verdictEmissions(from: balance(confirmed: 100_000_000, unconfirmed: 50_000_000), then: [],
+                             pooled: nil, pooledUpdates: [150_000_000]),
+            2, "the current state, then the pooled figure")
+    }
+
+    func testTheVerdictIsReJudgedWhenOnlyTheUnconfirmedBucketMoves() {
+        // Coins arriving or leaving the unconfirmed bucket decide between
+        // "Insufficient funds" and "still confirming" with `spendable` put.
+        XCTAssertEqual(
+            verdictEmissions(from: balance(confirmed: 100_000_000, unconfirmed: 50_000_000),
+                             then: [balance(confirmed: 100_000_000)]),
+            2, "the current state, then the unconfirmed change")
+    }
+
+    func testTheVerdictIsReJudgedWhenCoinsConfirm() {
+        XCTAssertEqual(
+            verdictEmissions(from: balance(confirmed: 100_000_000, unconfirmed: 50_000_000),
+                             then: [balance(confirmed: 150_000_000)]),
+            2, "the current state, then the confirmation")
+    }
+
+    func testTheVerdictIsReJudgedWhenOnlyAnUnspendableBucketMoves() {
+        // A locked or immature coin moves the pool's UTXO count, and with it
+        // the fee reserve, while every spendable figure stays put.
+        XCTAssertEqual(
+            verdictEmissions(from: balance(confirmed: 100_000_000),
+                             then: [balance(confirmed: 100_000_000, locked: 1_000_000)]),
+            2)
+    }
+
+    func testARepeatedBalanceDoesNotChurnTheVerdict() {
+        XCTAssertEqual(
+            verdictEmissions(from: balance(confirmed: 100_000_000), then: [balance(confirmed: 100_000_000)]),
+            1)
+    }
 
     // MARK: Single-flight ownership of the pooled read
 

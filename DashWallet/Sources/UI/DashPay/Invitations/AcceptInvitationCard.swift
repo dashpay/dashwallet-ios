@@ -13,7 +13,11 @@ import SwiftUI
 struct AcceptInvitationCard: View {
     @ObservedObject var viewModel: PendingInvitationViewModel
     var isSyncing: Bool
-    var onCreate: (PendingInvitation, InvitationTier) -> Void
+    /// The invitation and what its voucher funds.
+    var onCreate: (PendingInvitation, UInt64) -> Void
+    /// Opens the ordinary registration form, which finishes a paid
+    /// registration without the invitation.
+    var onFinishRegistration: () -> Void
 
     private var isCreateEnabled: Bool {
         if case .valid = viewModel.cardState { return !isSyncing }
@@ -35,10 +39,10 @@ struct AcceptInvitationCard: View {
                     .frame(width: 30, height: 30)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(NSLocalizedString("Join DashPay", comment: ""))
+                    Text(String(localized: "Join DashPay", comment: ""))
                         .dashFont(.subheadMedium)
                         .foregroundColor(isGreyedOut ? Color.dash.secondaryText : Color.dash.primaryText)
-                    Text(NSLocalizedString("Create a username and say goodbye to numerical addresses", comment: "DashPay Invitations"))
+                    Text(String(localized: "Create a username and say goodbye to numerical addresses", comment: "DashPay Invitations"))
                         .dashFont(.footnote)
                         .foregroundColor(isGreyedOut ? Color.dash.tertiaryText : Color.dash.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -50,14 +54,14 @@ struct AcceptInvitationCard: View {
 
             HStack(spacing: 10) {
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Hide", comment: ""),
+                    text: String(localized: "Hide", comment: ""),
                     fillsWidth: true,
                     size: .small,
                     style: .tintedGray,
                     action: { viewModel.hide() })
 
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Create", comment: "DashPay Invitations"),
+                    text: String(localized: "Create", comment: "DashPay Invitations"),
                     isEnabled: isCreateEnabled,
                     isLoading: viewModel.cardState == .verifying && !isSyncing,
                     fillsWidth: true,
@@ -75,15 +79,24 @@ struct AcceptInvitationCard: View {
     @ViewBuilder
     private var hint: some View {
         if isSyncing || viewModel.cardState == .syncing {
-            hintText(NSLocalizedString("Wait until syncing is finished to create a username", comment: "DashPay Invitations"))
+            hintText(String(localized: "Wait until syncing is finished to create a username", comment: "DashPay Invitations"))
         } else {
             switch viewModel.cardState {
             case .verifying:
-                hintText(NSLocalizedString("Verifying invitation", comment: "DashPay Invitations"))
+                hintText(String(localized: "Verifying invitation", comment: "DashPay Invitations"))
             case .undetermined:
-                hintWithRetry(NSLocalizedString("Couldn't verify the invitation. Check your connection and try again.", comment: "DashPay Invitations"))
+                hintWithRetry(String(localized: "Couldn't verify the invitation. Check your connection and try again.", comment: "DashPay Invitations"))
             case .awaitingChainLock:
-                hintWithRetry(NSLocalizedString("The invitation is still confirming on the network. Try again in a few minutes.", comment: "DashPay Invitations"))
+                hintWithRetry(String(localized: "The invitation is still confirming on the network. Try again in a few minutes.", comment: "DashPay Invitations"))
+            case .pendingPaidRegistration:
+                hintWithAction(
+                    String(localized: "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it.", comment: "DashPay Invitations"),
+                    action: String(localized: "Finish registration", comment: "DashPay registration recovery"),
+                    perform: onFinishRegistration)
+            case .ownClaimNotLoaded:
+                hintWithRetry(String(localized: """
+                    This wallet already claimed this invitation, but its identity isn't loaded. Turn on Advanced mode in Settings, open More › Identities and tap Find identities, then try again.
+                    """, comment: "DashPay Invitations"))
             case .syncing, .valid:
                 EmptyView()
             }
@@ -91,13 +104,17 @@ struct AcceptInvitationCard: View {
     }
 
     private func hintWithRetry(_ text: String) -> some View {
+        hintWithAction(text, action: String(localized: "Retry", comment: ""), perform: { viewModel.retry() })
+    }
+
+    private func hintWithAction(_ text: String, action: String, perform: @escaping () -> Void) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             hintText(text)
             DashUIKit.DashButton(
-                text: NSLocalizedString("Retry", comment: ""),
+                text: action,
                 size: .extraSmall,
                 style: .tintedBlue,
-                action: { viewModel.retry() })
+                action: perform)
         }
     }
 

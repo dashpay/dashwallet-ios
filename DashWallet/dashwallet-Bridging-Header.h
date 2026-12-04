@@ -29,7 +29,6 @@ static const bool _SNAPSHOT = 0;
 #import "DWNumberKeyboardInputViewAudioFeedback.h"
 #import "DWInputValidator.h"
 #import "DWAmountInputValidator.h"
-#import "DWLocalCurrencyViewController.h"
 #import "DWDemoDelegate.h"
 #import "DWModalPopupTransition.h"
 #import "DWModalTransition.h"
@@ -60,7 +59,6 @@ static const bool _SNAPSHOT = 0;
 #import "DWReceiveModelProtocol.h"
 #import "DWReceiveModel.h"
 #import "DWQRScanViewController.h"
-#import "DWRequestAmountViewController.h"
 #import "UIViewController+DWShareReceiveInfo.h"
 #import "DWPaymentProcessor.h"
 #import "DWPaymentOutput.h"
@@ -86,30 +84,21 @@ static const bool _SNAPSHOT = 0;
 //MARK: DashPay
 #import "DWDPAvatarView.h"
 #import "DWDPRegistrationStatus.h"
-#import "DWScrollingViewController.h"
 #import "UIView+DWEmbedding.h"
 #import "DWBasePressableControl.h"
 
 #if DASHPAY
 #import "DPAlertViewController.h"
 #import "DWDashPayConstants.h"
-#import "DWCreateUsernameViewController.h"
-#import "DWConfirmUsernameViewController.h"
-#import "DWUsernamePendingViewController.h"
-#import "DWRegistrationCompletedViewController.h"
-#import "DWUsernameHeaderView.h"
 #import "DWContainerViewController.h"
 #import "DWDashPaySetupModel.h"
 #import "UIViewController+DWDisplayError.h"
 #import "DWEditProfileViewController.h"
 #import "DWSaveAlertViewController.h"
-#import "DWDPWelcomeCollectionViewController.h"
-#import "DWGetStarted.h"
-#import "DWGetStartedContentViewController.h"
 #import "DWDPUpdateProfileModel.h"
 #endif
 
-//MARK: CrowdNode
+//MARK: Seed phrase and utilities
 #import "DWCheckbox.h"
 #import "DWPreviewSeedPhraseModel.h"
 #import "DWSeedPhraseModel.h"
@@ -128,18 +117,13 @@ static const bool _SNAPSHOT = 0;
 
 //MARK: Settings menu
 #import "UIViewController+DWDisplayError.h"
-#import "DWFormTableViewController.h"
 #import "DWSharedUIConstants.h"
 #import "DWDashPayReadyProtocol.h"
 #import "DWSetPinViewController.h"
-#import "DWAdvancedSecurityViewController.h"
 #import "DWBiometricAuthModel.h"
-#import "DWAdvancedSecurityModel.h"
-#import "DWResetWalletInfoViewController.h"
 #import "DWRecoverModel.h"
 #import "DWPreviewSeedPhraseModel.h"
 #import "DWPreviewSeedPhraseViewController.h"
 #import "DWSecureWalletDelegate.h"
 #if SNAPSHOT
-#import "DWDemoAdvancedSecurityViewController.h"
 #endif

@@ -1,3 +1,4 @@
+import DashUIKit
 import MessageUI
 import SwiftUI
 
@@ -37,17 +38,17 @@ final class WalletPreparationSupportViewModel: ObservableObject {
     /// The sheet's first line: what to do, phrased for the failure at hand.
     var guidance: String {
         if kind == .legacyMigration {
-            return NSLocalizedString(
-                "Do not delete the app. Try moving your wallet again, or contact support if the problem continues.",
+            return String(
+                localized: "Do not delete the app. Try moving your wallet again, or contact support if the problem continues.",
                 comment: "Wallet preparation help")
         }
         if kind == .keychain {
-            return NSLocalizedString(
-                "Your wallet keys could not be read from this device. Do not delete the app. Try opening your wallet again, or contact support if the problem continues.",
+            return String(
+                localized: "Your wallet keys could not be read from this device. Do not delete the app. Try opening your wallet again, or contact support if the problem continues.",
                 comment: "Wallet preparation help")
         }
-        return NSLocalizedString(
-            "Your wallet keys are still stored safely on this device. Try opening your wallet again, or contact support if the problem continues.",
+        return String(
+            localized: "Your wallet keys are still stored safely on this device. Try opening your wallet again, or contact support if the problem continues.",
             comment: "Wallet preparation help")
     }
 
@@ -59,20 +60,14 @@ final class WalletPreparationSupportViewModel: ObservableObject {
         let subject: String
         let body: String
         if kind == .legacyMigration {
-            subject = "Dash Wallet — unable to move wallet"
-            body = String(format: NSLocalizedString(
-                "To: %@\n\nI couldn't move my wallet from the previous version of the app.\n\nWhat happened before the error:\n",
-                comment: "Editable wallet support message"), recipient)
+            subject = String(localized: "Dash Wallet — unable to move wallet", comment: "Wallet support message subject")
+            body = String(localized: "To: \(recipient)\n\nI couldn't move my wallet from the previous version of the app.\n\nWhat happened before the error:\n", comment: "Editable wallet support message")
         } else if kind == .keychain {
-            subject = "Dash Wallet — unable to read wallet keys"
-            body = String(format: NSLocalizedString(
-                "To: %@\n\nI couldn't open my wallet. The app says my wallet keys could not be read.\n\nWhat happened before the error:\n",
-                comment: "Editable wallet support message"), recipient)
+            subject = String(localized: "Dash Wallet — unable to read wallet keys", comment: "Wallet support message subject")
+            body = String(localized: "To: \(recipient)\n\nI couldn't open my wallet. The app says my wallet keys could not be read.\n\nWhat happened before the error:\n", comment: "Editable wallet support message")
         } else {
-            subject = "Dash Wallet — unable to open wallet"
-            body = String(format: NSLocalizedString(
-                "To: %@\n\nI couldn't open my wallet.\n\nWhat happened before the error:\n",
-                comment: "Editable wallet support message"), recipient)
+            subject = String(localized: "Dash Wallet — unable to open wallet", comment: "Wallet support message subject")
+            body = String(localized: "To: \(recipient)\n\nI couldn't open my wallet.\n\nWhat happened before the error:\n", comment: "Editable wallet support message")
         }
         draft = Draft(
             recipient: recipient,
@@ -99,50 +94,57 @@ struct WalletPreparationSupportView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            DashUIKit.NavigationBar(
+                central: {
+                    Text(String(localized: "Help", comment: "Wallet preparation support"))
+                        .dashFont(.subheadMedium)
+                        .foregroundColor(.dash.primaryText)
+                },
+                trailing: { DashUIKit.NavigationBarElement.close.button { dismiss() } })
             Form {
                 Section {
                     Text(viewModel.guidance)
-                    Text("Never share your recovery phrase or private keys with anyone, including support.")
+                    Text(String(
+                        localized: "Never share your recovery phrase or private keys with anyone, including support.",
+                        comment: "Wallet preparation support"))
                     if !viewModel.recipient.isEmpty {
                         Text(viewModel.recipient).textSelection(.enabled)
                     }
                 }
                 Section {
-                    Toggle("Include diagnostic report", isOn: $viewModel.includeDiagnostics)
-                    DisclosureGroup("Preview diagnostic report") {
+                    Toggle(String(localized: "Include diagnostic report", comment: "Wallet preparation support"), isOn: $viewModel.includeDiagnostics)
+                    DisclosureGroup(String(localized: "Preview diagnostic report", comment: "Wallet preparation support")) {
                         Text(viewModel.report)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
                     }
                 } footer: {
-                    Text("Only the app and system versions, time and error codes. No wallet data, keys or full logs. Nothing is sent automatically.")
+                    Text(String(
+                        localized: "Only the app and system versions, time and error codes. No wallet data, keys or full logs. Nothing is sent automatically.",
+                        comment: "Wallet preparation support"))
                 }
                 Section {
-                    Button("Contact Support") { viewModel.prepareDraft() }
+                    Button(String(localized: "Contact Support", comment: "Wallet preparation support")) { viewModel.prepareDraft() }
                 } footer: {
-                    Text("Review and send the message in your mail app, or choose a sharing option.")
+                    Text(String(
+                        localized: "Review and send the message in your mail app, or choose a sharing option.",
+                        comment: "Wallet preparation support"))
                 }
             }
-            .navigationTitle(Text("Help"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
+        }
+        .background(Color(UIColor.systemGroupedBackground))
+        .sheet(item: $viewModel.draft) { draft in
+            if draft.useMail {
+                WalletPreparationMailView(draft: draft, onFinish: viewModel.finishMail)
+            } else {
+                ActivityView(activityItems: draft.activityItems)
             }
-            .sheet(item: $viewModel.draft) { draft in
-                if draft.useMail {
-                    WalletPreparationMailView(draft: draft, onFinish: viewModel.finishMail)
-                } else {
-                    ActivityView(activityItems: draft.activityItems)
-                }
-            }
-            .alert("Couldn't prepare the support message", isPresented: $viewModel.showError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("Try again or copy the support address and write to us from your mail app.")
-            }
+        }
+        .alert(String(localized: "Couldn't prepare the support message", comment: "Wallet preparation support"), isPresented: $viewModel.showError) {
+            Button(String(localized: "OK", comment: "Wallet preparation support"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "Try again or copy the support address and write to us from your mail app.", comment: "Wallet preparation support"))
         }
     }
 }

@@ -24,8 +24,8 @@ final class TransferAmountHostingController: BaseViewController, NavigationBarDi
 
     var isNavigationBarHidden: Bool { true }
 
-    private static let transferSuccessText = NSLocalizedString(
-        "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device",
+    private static let transferSuccessText = String(
+        localized: "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device",
         comment: "Coinbase"
     )
 
@@ -96,33 +96,6 @@ final class TransferAmountHostingController: BaseViewController, NavigationBarDi
             let vc = CoinbaseInfoViewController.controller()
             vc.modalPresentationStyle = .overCurrentContext
             self.present(vc, animated: true)
-        }
-
-        viewModel.onNeedsLeftoverWarning = { [weak self] completion in
-            guard let self else { completion(false); return }
-            let title = NSLocalizedString(
-                "Looks like you are emptying your Dash Wallet",
-                comment: "Leftover balance warning"
-            )
-            let message = String.localizedStringWithFormat(
-                NSLocalizedString(
-                    "Please note, you will not be able to withdraw your funds from CowdNode to this wallet until you increase your balance to %@ Dash.",
-                    comment: "Leftover balance warning"
-                ),
-                CrowdNode.minimumLeftoverBalance.formattedDashAmountWithoutCurrencySymbol
-            )
-            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(
-                title: NSLocalizedString("Continue", comment: "Leftover balance warning"),
-                style: .default,
-                handler: { _ in completion(true) }
-            ))
-            alert.addAction(UIAlertAction(
-                title: NSLocalizedString("Cancel", comment: "Leftover balance warning"),
-                style: .cancel,
-                handler: { _ in completion(false) }
-            ))
-            self.present(alert, animated: true)
         }
     }
 }

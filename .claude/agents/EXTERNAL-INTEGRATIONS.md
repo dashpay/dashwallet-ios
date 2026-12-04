@@ -112,47 +112,6 @@ extension UpholdClient {
 }
 ```
 
-### CrowdNode Staking Integration
-**Files**: `DashWallet/Sources/Models/CrowdNode/`
-**Pattern**: Transaction-based API with web interface
-
-**API Integration:**
-```swift
-class CrowdNodeWebService {
-    func createAccount(email: String) async throws -> CrowdNodeAccount {
-        let endpoint = CrowdNodeEndpoint.createAccount
-        let request = CreateAccountRequest(email: email)
-        return try await httpClient.post(endpoint, body: request)
-    }
-    
-    func getStakingInfo() async throws -> StakingInfo {
-        return try await httpClient.get(.stakingInfo)
-    }
-}
-```
-
-**Transaction Monitoring:**
-```swift
-class TransactionObserver {
-    func observeTransactions() {
-        NotificationCenter.default.addObserver(
-            forName: .DSWalletBalanceDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            self?.handleBalanceChange(notification)
-        }
-    }
-    
-    private func handleBalanceChange(_ notification: Notification) {
-        // Check for CrowdNode-related transactions
-        if let crowdNodeTx = identifyCrowdNodeTransaction() {
-            updateStakingStatus(crowdNodeTx)
-        }
-    }
-}
-```
-
 ## Third-Party Libraries
 
 ### Networking Stack
@@ -369,6 +328,7 @@ class ModernService: ServiceProtocol {
 ```
 
 ### Error Handling Patterns
+User-facing texts use `String(localized:)` and live in `DashWallet/Localizable.xcstrings` (the build's "Sync String Catalog" phase keeps it in step). Translation sync pause: app texts are not pushed to or pulled from the translation service until the owner decides how the Catalog travels.
 ```swift
 enum ServiceError: Error, LocalizedError {
     case networkError(underlying: Error)
@@ -381,20 +341,20 @@ enum ServiceError: Error, LocalizedError {
         case .networkError(let error):
             return "Network error: \(error.localizedDescription)"
         case .authenticationRequired:
-            return NSLocalizedString("Authentication required", comment: "")
+            return String(localized: "Authentication required")
         case .invalidResponse:
-            return NSLocalizedString("Invalid response from server", comment: "")
+            return String(localized: "Invalid response from server")
         case .serviceUnavailable:
-            return NSLocalizedString("Service temporarily unavailable", comment: "")
+            return String(localized: "Service temporarily unavailable")
         }
     }
     
     var recoverySuggestion: String? {
         switch self {
         case .authenticationRequired:
-            return NSLocalizedString("Please sign in to continue", comment: "")
+            return String(localized: "Please sign in to continue")
         case .serviceUnavailable:
-            return NSLocalizedString("Please try again later", comment: "")
+            return String(localized: "Please try again later")
         default:
             return nil
         }

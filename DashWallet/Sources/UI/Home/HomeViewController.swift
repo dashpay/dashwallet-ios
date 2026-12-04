@@ -34,10 +34,6 @@ protocol HomeViewControllerDelegate: AnyObject {
 
 class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
     private var cancellableBag = Set<AnyCancellable>()
-    private var isSyncObserverRegistered = false
-    private var pendingCrowdNodeReminder = false
-    private var isCrowdNodeReminderRetryScheduled = false
-    private weak var crowdNodeBalanceReminderController: UIViewController?
     var model: DWHomeProtocol!
     var viewModel: HomeViewModel!
     private var homeView: HomeView!
@@ -65,13 +61,6 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         set { }
     }
     
-    deinit {
-        if isSyncObserverRegistered {
-            SyncingActivityMonitor.shared.remove(observer: self)
-        }
-        print("☠️ \(String(describing: self))")
-    }
-
     override func loadView() {
         let frame = UIScreen.main.bounds
         homeView = HomeView(frame: frame, delegate: self, viewModel: viewModel)
@@ -85,7 +74,6 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
 
         assert(model != nil)
 
-        registerSyncObserverIfNeeded()
         setupView()
         performJailbreakCheck()
         configureObservers()
@@ -143,8 +131,6 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         showWalletBackupReminderIfNeeded()
 
         model.registerForPushNotifications()
-        model.checkCrowdNodeState()
-        presentCrowdNodeBalanceReminderIfNeeded()
     }
 
 
@@ -323,173 +309,33 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
                 self?.viewModel.reclassifyTransactionShown(isShown: true)
             }
             .store(in: &cancellableBag)
-
-        CrowdNodeBalanceReminder.shared.$hasBalance
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] hasBalance in
-                guard let self = self else { return }
-
-                if hasBalance {
-                    self.presentCrowdNodeBalanceReminderIfNeeded()
-                } else {
-                    self.pendingCrowdNodeReminder = false
-                    self.dismissCrowdNodeBalanceReminder(markDismissed: false, animated: true)
-                }
-            }
-            .store(in: &cancellableBag)
     }
 
-    private func registerSyncObserverIfNeeded() {
-        guard !isSyncObserverRegistered else { return }
-
-        SyncingActivityMonitor.shared.add(observer: self)
-        isSyncObserverRegistered = true
-    }
-
-    private func presentCrowdNodeBalanceReminderIfNeeded() {
-        guard isViewLoaded else { return }
-        guard SyncingActivityMonitor.shared.state == .syncDone else { return }
-        guard CrowdNodeBalanceReminder.shared.shouldShowOnActiveScreen else {
-            pendingCrowdNodeReminder = false
-            return
-        }
-        guard crowdNodeBalanceReminderController == nil else {
-            pendingCrowdNodeReminder = false
-            return
-        }
-        // Present on whatever view is currently active (any tab / pushed screen), not just Home.
-        // The sync observer fires even when Home isn't the visible tab, so `self` may be off-screen.
-        //
-        // The top controller may itself be a dialog — the PIN prompt (DSRequestPinViewController)
-        // is a DWAlertController and reports no presentedViewController of its own, so presenting
-        // over it would pass the check. Stacking on top of the PIN breaks its dismissal and lets
-        // its completion fire twice, which trips NSParameterAssert(completion) in DashSync.
-        guard let presenter = activeTopViewController(),
-              presenter.presentedViewController == nil,
-              !(presenter is UIAlertController),
-              !(presenter is DWAlertController) else {
-            pendingCrowdNodeReminder = true
-            scheduleCrowdNodeReminderRetryIfNeeded()
-            return
-        }
-
-        let bottomSheet = DashUIKit.BottomSheet(showBackButton: .constant(false), fillsHeight: false) {
-            CrowdNodeBalanceReminderSheet(
-                onWithdraw: { [weak self] in
-                    self?.openCrowdNodeWithdrawalFromReminder()
-                },
-                onDismiss: { [weak self] in
-                    self?.dismissCrowdNodeBalanceReminder(markDismissed: true, animated: true)
-                }
-            )
-        }
-
-        let hostingController = UIHostingController(rootView: bottomSheet)
-        hostingController.modalPresentationStyle = .pageSheet
-        hostingController.presentationController?.delegate = self
-        // Fill the whole sheet (incl. the bottom safe-area strip) with the sheet background.
-        hostingController.view.backgroundColor = UIColor(Color.dash.primaryBackground)
-
-        if let sheetPC = hostingController.sheetPresentationController {
-            sheetPC.prefersGrabberVisible = false
-            // Custom corner radius only below iOS 26; iOS 26+ keeps the native sheet styling.
-            if #unavailable(iOS 26.0) {
-                sheetPC.preferredCornerRadius = 24
-            }
-
-            // SwiftUI's `.presentationDetents` (used by `.selfSizingSheet()`) does NOT bridge to a
-            // UIHostingController presented via UIKit `present()` — UIKit would fall back to `.large`.
-            // So size the sheet to its content here with a custom UIKit detent.
-            if #available(iOS 16.0, *) {
-                let width = presenter.view.bounds.width
-                let bottomInset = presenter.view.window?.safeAreaInsets.bottom ?? 0
-                let contentHeight = hostingController
-                    .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-                    .height
-                sheetPC.detents = [.custom { context in
-                    min(contentHeight + bottomInset, context.maximumDetentValue)
-                }]
-            } else {
-                sheetPC.detents = [.medium()]
-            }
-        }
-
-        pendingCrowdNodeReminder = false
-        crowdNodeBalanceReminderController = hostingController
-        // Show at most once per session — don't re-present on subsequent HomeView appearances.
-        CrowdNodeBalanceReminder.shared.markActiveScreenReminderShown()
-        presenter.present(hostingController, animated: true)
-    }
-
-    /// The active tab's top-most controller. Resolves via the tab-bar ancestor, which stays
-    /// reachable even when Home isn't the selected tab (so the reminder can appear anywhere).
-    private func activeTopViewController() -> UIViewController? {
-        (tabBarController ?? view.window?.rootViewController)?.topController()
-    }
-
-    private func dismissCrowdNodeBalanceReminder(markDismissed: Bool, animated: Bool, completion: (() -> Void)? = nil) {
-        pendingCrowdNodeReminder = false
-
-        if markDismissed {
-            CrowdNodeBalanceReminder.shared.dismissActiveScreenReminder()
-        }
-
-        guard let controller = crowdNodeBalanceReminderController else {
-            completion?()
-            return
-        }
-
-        crowdNodeBalanceReminderController = nil
-        controller.dismiss(animated: animated, completion: completion)
-    }
-
-    private func openCrowdNodeWithdrawalFromReminder() {
-        dismissCrowdNodeBalanceReminder(markDismissed: false, animated: true) { [weak self] in
-            guard let self = self, let presenter = self.activeTopViewController() else { return }
-            CrowdNodeWithdrawalRouter.openWithdrawal(from: presenter)
-        }
-    }
-
-    private func scheduleCrowdNodeReminderRetryIfNeeded() {
-        guard pendingCrowdNodeReminder, !isCrowdNodeReminderRetryScheduled else { return }
-
-        isCrowdNodeReminderRetryScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self = self else { return }
-
-            self.isCrowdNodeReminderRetryScheduled = false
-            guard self.pendingCrowdNodeReminder else { return }
-
-            self.presentCrowdNodeBalanceReminderIfNeeded()
-        }
-    }
-    
     private func showTimeSkewDialog(diffSeconds: Int64, coinjoin: Bool) {
         let settingsURL = URL(string: UIApplication.openSettingsURLString)
         let hasSettings = settingsURL != nil && UIApplication.shared.canOpenURL(settingsURL!)
         let message: String
         
         if coinjoin {
-            let position = diffSeconds > 0 ? NSLocalizedString("ahead", comment: "TimeSkew") : NSLocalizedString("behind", comment: "TimeSkew")
-            message = String(format: NSLocalizedString("Your device time is %@ by %d seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin.", comment: "TimeSkew"), position, abs(diffSeconds))
+            let position = diffSeconds > 0 ? String(localized: "ahead", comment: "TimeSkew") : String(localized: "behind", comment: "TimeSkew")
+            message = String(localized: "Your device time is \(position) by \(abs(diffSeconds)) seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin.", comment: "TimeSkew")
         } else {
-            message = String(format: NSLocalizedString("Your device time is off by %d minutes. You probably cannot send or receive Dash due to this problem.\n\nYou should check and if necessary correct your date, time and timezone settings.", comment: "TimeSkew"), abs(diffSeconds / 60))
+            message = String(localized: "Your device time is off by \(abs(diffSeconds / 60)) minutes. You probably cannot send or receive Dash due to this problem.\n\nYou should check and if necessary correct your date, time and timezone settings.", comment: "TimeSkew")
         }
         
         showModalDialog(
             style: .warning,
             icon: .system("exclamationmark.triangle"),
-            heading: NSLocalizedString("Check date & time settings", comment: "TimeSkew"),
+            heading: String(localized: "Check date & time settings", comment: "TimeSkew"),
             textBlock1: message,
-            positiveButtonText: NSLocalizedString("Settings", comment: ""),
+            positiveButtonText: String(localized: "Settings", comment: ""),
             positiveButtonAction: hasSettings ? {
                 self.viewModel.showTimeSkewAlertDialog = false
                 if let url = settingsURL {
                     UIApplication.shared.open(url)
                 }
             } : nil,
-            negativeButtonText: NSLocalizedString("Dismiss", comment: ""),
+            negativeButtonText: String(localized: "Dismiss", comment: ""),
             negativeButtonAction: {
                 self.viewModel.showTimeSkewAlertDialog = false
             }
@@ -501,14 +347,14 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         showModalDialog(
             style: .regular,
             icon: .system("arrow.down.circle"),
-            heading: NSLocalizedString("Move your mixed coins", comment: "CoinJoin"),
-            textBlock1: String(format: NSLocalizedString("You have %@ in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.", comment: "CoinJoin"), amount),
-            positiveButtonText: NSLocalizedString("Move funds", comment: "CoinJoin"),
+            heading: String(localized: "Move your mixed coins", comment: "CoinJoin"),
+            textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.", comment: "CoinJoin"),
+            positiveButtonText: String(localized: "Move funds", comment: "CoinJoin"),
             positiveButtonAction: {
-                DWLogger.log("HomeViewController: sweep invoked from Home popup (\(amount))")
+                DWLogger.log("HomeViewController: sweep invoked from Home popup")
                 self.viewModel.showCoinJoinSweepDialog = false
                 Task { @MainActor in
-                    // The post-sync popup (ModalDialog) is mid-dismissal here —
+                    // The post-sync popup (LegacyModalDialog) is mid-dismissal here —
                     // its wrapper calls dismiss(animated:) immediately before
                     // running this action. Presenting the PIN now races that
                     // dismissal: DSAuthenticationManager.presentController:
@@ -529,14 +375,14 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
                     self.showModalDialog(
                         style: .error,
                         icon: .system("exclamationmark.triangle"),
-                        heading: NSLocalizedString("Move CoinJoin Funds", comment: "CoinJoin"),
+                        heading: String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
                         textBlock1: errorMessage,
-                        positiveButtonText: NSLocalizedString("OK", comment: ""),
+                        positiveButtonText: String(localized: "OK", comment: ""),
                         positiveButtonAction: nil
                     )
                 }
             },
-            negativeButtonText: NSLocalizedString("Later", comment: "CoinJoin"),
+            negativeButtonText: String(localized: "Later", comment: "CoinJoin"),
             negativeButtonAction: {
                 // Persisted: stops the per-launch re-prompt until new mixed
                 // coins arrive; the Tools/Settings row stays available.
@@ -608,8 +454,8 @@ extension HomeViewController: HomeViewDelegate {
         }
     }
 
-    func homeViewCreateUsername(with invitation: PendingInvitation, tier: InvitationTier) {
-        showCreateUsername(withInvitation: invitation, tier: tier)
+    func homeViewCreateUsername(with invitation: PendingInvitation, amountDuffs: UInt64) {
+        showCreateUsername(withInvitation: invitation, amountDuffs: amountDuffs)
     }
 
     func homeViewPresentInvitationOutcome(_ outcome: InvitationValidation) {
@@ -646,7 +492,6 @@ extension HomeViewController: HomeViewDelegate {
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },
             onRetryCompanion: { [weak self] name in self?.showCreateUsernameForRecovery(definedUsername: name) })
         let controller = UIHostingController(rootView: screen)
-        controller.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(controller, animated: true)
     }
 
@@ -654,7 +499,6 @@ extension HomeViewController: HomeViewDelegate {
         // Preselected, not pinned — the transfer form still lets the user
         // change their mind about either endpoint.
         let controller = InternalTransferHostingController(transferTo: .balance(.shielded))
-        controller.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(controller, animated: true)
     }
     #endif
@@ -738,25 +582,21 @@ extension HomeViewController: ShortcutsActionDelegate {
     }
 }
 
-// MARK: - SyncingActivityMonitorObserver
+// MARK: - DWQRScanModelDelegate
 
-extension HomeViewController: SyncingActivityMonitorObserver {
-    func syncingActivityMonitorProgressDidChange(_ progress: Double) {
-        // pass
-    }
-
-    func syncingActivityMonitorStateDidChange(previousState: SyncingActivityMonitor.State, state: SyncingActivityMonitor.State) {
-        if state == .syncDone {
-            presentCrowdNodeBalanceReminderIfNeeded()
+extension HomeViewController {
+    /// The Home scanner (the Scan shortcut, `dashwallet://scanqr`) also reads
+    /// DashConnect codes, and opens the Connections screen with them: the
+    /// same place a tapped DashConnect link goes, but as a scan.
+    ///
+    /// The scan delegate is `DWBasePayViewController`; only Home answers this
+    /// optional half, so the lock screen and the Send scanners keep treating
+    /// these codes as not-a-payment.
+    @objc(qrScanModel:didScanDashConnectURI:)
+    func qrScanModel(_ viewModel: DWQRScanModel, didScanDashConnectURI uri: String) {
+        dismiss(animated: true) { [weak self] in
+            (self?.tabBarController as? MainTabbarController)?.openDashConnect(uri, scanned: true)
         }
     }
 }
 
-extension HomeViewController: UIAdaptivePresentationControllerDelegate {
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        guard presentationController.presentedViewController === crowdNodeBalanceReminderController else { return }
-
-        crowdNodeBalanceReminderController = nil
-        CrowdNodeBalanceReminder.shared.dismissActiveScreenReminder()
-    }
-}

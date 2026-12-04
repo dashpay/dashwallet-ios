@@ -87,14 +87,16 @@ extension UIViewController {
         // Zip the recent SwiftDashSDK log sessions off the main actor
         // first (blocking file I/O), then compose. App logs stay as
         // loose attachments — the support workflow already expects
-        // them — while the SDK sessions ride along as one zip. A
-        // failed/empty SDK export (e.g. first launch after the update
-        // that enabled file logging) just omits the zip.
+        // them — while the SDK sessions ride along as one zip. With no
+        // SDK session on disk (e.g. first launch after the update that
+        // enabled file logging) the zip still carries `summary.txt` when
+        // asset locks are tracked; a failed or empty export omits it.
         let network = SwiftDashSDKHost.shared.runningNetwork.map { String(describing: $0) } ?? "unknown"
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         let appVersion = "\(short) (\(build))"
         let currentSession = LoggingPreferences.currentSessionDirectory
+        let assetLocks = DiagnosticLogExporter.captureAssetLocks()
 
         Task { [weak self] in
             let sdkLogsZip = await Task.detached(priority: .userInitiated) { () -> URL? in
@@ -102,7 +104,8 @@ extension UIViewController {
                     network: network,
                     appVersion: appVersion,
                     currentSession: currentSession,
-                    appLogFiles: [])
+                    appLogFiles: [],
+                    assetLocks: assetLocks)
             }.value
             self?.presentSupportEmailController(sdkLogsZip: sdkLogsZip)
         }
@@ -118,7 +121,7 @@ extension UIViewController {
             let email = Bundle.main.infoDictionary?["SupportEmail"] as? String ?? ""
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
             mailComposer.setToRecipients([email])
-            mailComposer.setSubject(String(format: NSLocalizedString("iOS Dash Wallet: %@ Reported issue", comment: ""), version))
+            mailComposer.setSubject(String(localized: "iOS Dash Wallet: \(version) Reported issue", comment: ""))
 
             var totalSize: Int64 = 0
             let maxSize: Int64 = 25 * 1024 * 1024 // 25MB in bytes
@@ -168,7 +171,7 @@ extension UIViewController {
             // only, which is why reports arrived with an empty "To" field.
             let email = Bundle.main.infoDictionary?["SupportEmail"] as? String ?? ""
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-            let subject = String(format: NSLocalizedString("iOS Dash Wallet: %@ Reported issue", comment: ""), version)
+            let subject = String(localized: "iOS Dash Wallet: \(version) Reported issue", comment: "")
 
             var activityItems: [Any] = []
             if !email.isEmpty {
