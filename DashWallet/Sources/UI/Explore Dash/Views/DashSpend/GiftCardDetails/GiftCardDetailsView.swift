@@ -16,12 +16,15 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 import DashUIKit
 
 struct GiftCardDetailsView: View {
     @StateObject private var viewModel: GiftCardDetailsViewModel
     @State private var showHowToUse = false
     @State private var originalBrightness: CGFloat = -1
+    @State private var redeemRoute: RedeemLinkRoute?
+    @State private var isOnScreen = false
     @Binding var backNavigationRequested: Bool
     var onShowBackButton: (Bool) -> Void
     var onOpenTransaction: ((Transaction) -> Void)?
@@ -72,17 +75,25 @@ struct GiftCardDetailsView: View {
     }
     
     var body: some View {
-        VStack(spacing: 20) {
-            merchantHeaderSection
-            giftCardInfoSection
-            transactionDetailsSection
-            howToUseSection
-            poweredBySection
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 20) {
+                merchantHeaderSection
+                giftCardInfoSection
+
+                if viewModel.uiState.needsSignIn && selectedCard?.lacksNumberAndLink == true {
+                    signInNotice
+                }
+
+                transactionDetailsSection
+                howToUseSection
+                poweredBySection
+            }
+            .padding(.horizontal, 20)
         }
-        .padding(.horizontal, 20)
         .background(Color.dash.primaryBackground)
         .onAppear {
             guard !isPreview else { return }
+            isOnScreen = true
             if shouldObserve {
                 viewModel.startObserving()
             }
@@ -90,10 +101,23 @@ struct GiftCardDetailsView: View {
         }
         .onDisappear {
             guard !isPreview else { return }
+            isOnScreen = false
             if shouldObserve {
                 viewModel.stopObserving()
             }
             setMaxBrightness(false)
+        }
+        .fullScreenCover(item: $redeemRoute, onDismiss: {
+            // If the sheet went away together with the browser, nothing would lower the brightness again.
+            guard isOnScreen else { return }
+            setMaxBrightness(true)
+        }) { route in
+            GiftCardRedeemWebScreen(
+                link: route.link,
+                merchantName: viewModel.uiState.merchantName,
+                challenge: route.challenge,
+                onCopyChallenge: { GiftCardSheetFeedback.copySensitive($0) }
+            )
         }
     }
 
@@ -114,9 +138,25 @@ struct GiftCardDetailsView: View {
             loadingError: viewModel.uiState.loadingError,
             orderEndedMessage: viewModel.uiState.orderEndedMessage,
             onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
-            onOpenClaimLink: openClaimLink,
-            onCopy: copyToPasteboard
+            copiesCodeOnRedeem: RedeemLinkPolicy.codeToCopy(
+                route: linkRoute(for: selectedCard?.redeemLink),
+                challenge: selectedCard?.challengeCode
+            ) != nil,
+            onRedeemLink: redeem,
+            onCopy: { GiftCardSheetFeedback.copySensitive($0) }
         )
+    }
+
+    private var signInNotice: some View {
+        Text(String(
+            localized: "Sign in to DashSpend and reopen this purchase to see your gift card.",
+            comment: "DashSpend"
+        ))
+        .font(.subheadline)
+        .foregroundColor(.dash.tertiaryText)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 24)
     }
 
     private var selectedCard: GiftCardDetailsCardItem? {
@@ -166,7 +206,10 @@ struct GiftCardDetailsView: View {
                 }
                 .padding(.horizontal, 16)
             } else {
-                GiftCardDetailsHowToUseSection()
+                GiftCardDetailsHowToUseSection(
+                    isLinkCard: selectedCard?.redeemLink != nil,
+                    hasChallenge: selectedCard?.challengeCode != nil
+                )
             }
         }
         .padding(.vertical, 10)
@@ -175,6 +218,7 @@ struct GiftCardDetailsView: View {
 
     private var poweredBySection: some View {
         GiftCardDetailsPoweredBySection(provider: viewModel.uiState.provider)
+            .padding(.bottom, 8)
     }
 
     private var purchaseDateText: String? {
@@ -182,25 +226,33 @@ struct GiftCardDetailsView: View {
         return dateFormatter.string(from: date)
     }
 
-    private func openClaimLink(_ claimLink: String) {
-        guard let url = URL(string: claimLink) else { return }
-        UIApplication.shared.open(url)
+    private func linkRoute(for link: String?) -> RedeemLinkPolicy.Route {
+        RedeemLinkPolicy.route(
+            link,
+            ctxBaseURL: CTXConstants.baseURI,
+            canRefuseUploads: GiftCardRedeemWebViewModel.canRefuseUploads,
+            canRefuseLocation: GiftCardRedeemWebViewModel.canRefuseLocation
+        )
     }
 
-    private func copyToPasteboard(_ value: String) {
-        UIPasteboard.general.string = value
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    private func redeem(_ link: String) {
+        let destination = linkRoute(for: link)
+        let challenge = selectedCard?.challengeCode
 
-        // Show the same "Copied" HUD used elsewhere (Receive) over the topmost
-        // controller so it appears above this gift card sheet.
-        let windowScene = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first
-        let keyWindow = windowScene?.windows.first(where: { $0.isKeyWindow }) ?? windowScene?.windows.first
-        keyWindow?.rootViewController?.topController().view
-            .dw_showInfoHUD(withText: String(localized: "Copied", comment: ""))
+        switch destination {
+        case .inApp:
+            setMaxBrightness(false)
+            redeemRoute = RedeemLinkRoute(link: link, challenge: challenge)
+        case .browser(let url):
+            if let code = RedeemLinkPolicy.codeToCopy(route: destination, challenge: challenge) {
+                GiftCardSheetFeedback.copySensitive(code)
+            }
+            UIApplication.shared.open(url)
+        case .blocked:
+            GiftCardSheetFeedback.copyBlockedLink(link)
+        }
     }
-    
+
     private func setMaxBrightness(_ enable: Bool) {
         if enable {
             // Save original brightness
@@ -223,6 +275,63 @@ struct GiftCardDetailsView: View {
         // en_US stays "MMMM dd, yyyy 'at' h:mm a"; other locales get their own order, words and clock (`j`).
         formatter.setLocalizedDateFormatFromTemplate("MMMMddyyyyjmm")
         return formatter
+    }
+}
+
+private struct RedeemLinkRoute: Identifiable {
+    let id = UUID()
+    let link: String
+    let challenge: String?
+}
+
+@MainActor
+enum GiftCardSheetFeedback {
+    private static let clipboardLifetime: TimeInterval = 120
+    private static weak var noticeView: UIView?
+
+    /// Copies a card secret so that it stays on this device and leaves the pasteboard after two minutes.
+    static func copySensitive(_ value: String) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: value]],
+            options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(clipboardLifetime),
+            ]
+        )
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        showNotice(String(localized: "Copied", comment: ""))
+    }
+
+    static func showBlockedLinkNotice() {
+        showNotice(String(localized: "This link can't be opened here.", comment: "DashSpend"))
+    }
+
+    /// A paid card behind a link the app will not open stays reachable: the buyer gets the link itself.
+    static func copyBlockedLink(_ link: String) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: link]],
+            options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(clipboardLifetime),
+            ]
+        )
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        showNotice(String(localized: "Link copied. Contact support to redeem.",
+                          comment: "DashSpend"))
+    }
+
+    static func hideNotice() {
+        noticeView?.dw_hideInfoHUD()
+    }
+
+    // Shown over the topmost controller so it appears above the gift card sheet and the redeem screen.
+    private static func showNotice(_ text: String) {
+        let windowScene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first
+        let keyWindow = windowScene?.windows.first(where: { $0.isKeyWindow }) ?? windowScene?.windows.first
+        noticeView = keyWindow?.rootViewController?.topController().view
+        noticeView?.dw_showInfoHUD(withText: text)
     }
 }
 
