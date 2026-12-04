@@ -10,32 +10,27 @@ import XCTest
 #if targetEnvironment(simulator)
 /// NFR (spec §6, public-api G1.6): a fresh shielded address — SDK derivation
 /// plus Bech32m encoding — takes ≤ 500 ms at p95 over 100 calls. Runs the
-/// real SDK offline: an in-memory store, a wallet from the BIP-39 test-vector
-/// phrase, and a bound shielded account. No address is printed.
+/// real SDK offline: an in-memory store, a wallet from a freshly generated
+/// throwaway phrase, and a bound shielded account. No address is printed.
+///
+/// The SDK's resolver reads the phrase only from the keychain `WalletStorage`
+/// the app uses, so the test stores it there and removes it at teardown. A
+/// random phrase can match no wallet anyone imported. The keychain service is
+/// not overridden for the test host: the app's launch would then migrate and
+/// reconcile its wallets against an empty keychain while writing to the app's
+/// own defaults and store.
 @MainActor
 final class ShieldedFreshAddressTimingTests: XCTestCase {
-    /// The BIP-39 test vector for all-zero entropy, never a real wallet's
-    /// phrase. The SDK's resolver reads only the keychain `WalletStorage`, so
-    /// the phrase goes there, under the test keychain service the
-    /// `dashwallet-dashpay` scheme sets (`DASH_KEYCHAIN_SERVICE`): the app's
-    /// own launches never read it, and a run stopped before its teardown
-    /// leaves this known phrase, which the next run removes first.
-    private static let phrase =
-        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
-
     func testFreshAddressDerivationP95IsWithin500ms() async throws {
-        try XCTSkipIf(
-            WalletStorage.keychainService == "org.dashfoundation.wallet",
-            "writes a phrase to the keychain: runs only under the test keychain service")
         let manager = PlatformWalletManager()
         try manager.configure(
             sdk: SDK(network: .testnet),
             modelContainer: ShieldedWithdrawalHistoryFixture.makeContainer())
-        let walletId = try await manager.createWallet(mnemonic: Self.phrase, network: .testnet).walletId
+        let mnemonic = try Mnemonic.generate(wordCount: 12)
+        let walletId = try await manager.createWallet(mnemonic: mnemonic, network: .testnet).walletId
 
         let storage = WalletStorage()
-        try? storage.deleteMnemonic(for: walletId)
-        try storage.storeMnemonic(Self.phrase, for: walletId)
+        try storage.storeMnemonic(mnemonic, for: walletId)
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("fresh-address-timing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
