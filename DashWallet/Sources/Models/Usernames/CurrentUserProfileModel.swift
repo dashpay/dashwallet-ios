@@ -101,6 +101,22 @@ class CurrentUserProfileModel: NSObject, ObservableObject {
     /// identities that synced in without completing registration on this
     /// install, which kept the banner up on a wallet that already has a
     /// username.
+    /// Whether the selected wallet has a charged-failure record to report. The identity's
+    /// username drops it only while the host is bound to that wallet: during a switch the
+    /// identity read can belong to the wallet being bound.
+    @MainActor
+    private static func reportsChargedFailure() -> Bool {
+        let networkRawValue = WalletEnvironment.networkKind.rawValue
+        let walletIdHex = WalletEnvironment.activeWalletIdHex as String?
+        let isBound = walletIdHex.map {
+            ShieldedChargedFailureExplanationModel.currentBoundScope()
+                == .init(networkRawValue: networkRawValue, walletIdHex: $0)
+        } ?? false
+        return ShieldedChargedFailureStore().liveRecord(
+            networkRawValue: networkRawValue, walletIdHex: walletIdHex,
+            ownsUsername: isBound && DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername) != nil
+    }
+
     private func updateShowJoinDashpay() {
         let identityState = MainActor.assumeIsolated {
             let identity = DWCurrentUserIdentityInfo.shared
@@ -158,10 +174,7 @@ class CurrentUserProfileModel: NSObject, ObservableObject {
                 return prefs.inFlightRegistrationUsername?.isEmpty == false
                     || prefs.completedTileUsername?.isEmpty == false
                     || prefs.lostContestUsername?.isEmpty == false
-                    || ShieldedChargedFailureStore().liveRecord(
-                        networkRawValue: WalletEnvironment.networkKind.rawValue,
-                        walletIdHex: WalletEnvironment.activeWalletIdHex as String?,
-                        ownsUsername: DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername) != nil
+                    || Self.reportsChargedFailure()
             })
     }
 

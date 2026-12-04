@@ -1121,7 +1121,8 @@ extension UsernameRegistrationRecoveryTests {
         func relaunchedRow() -> (row: JoinDashPayViewModel.RowFailure, username: String)? {
             let model = ShieldedChargedFailureExplanationModel(
                 store: store, networkRawValue: recordNetwork, walletIdHex: "aa",
-                candidates: { nil }, nextReceive: { nil }, fundingDuffs: { _ in 0 }, ownsUsername: { false })
+                candidates: { nil }, nextReceive: { nil }, fundingDuffs: { _ in 0 }, ownsUsername: { false },
+                boundScope: { [recordNetwork] in .init(networkRawValue: recordNetwork, walletIdHex: "aa") })
             model.refresh()
             return JoinDashPayViewModel.recordRow(recordUsername: model.username, explanation: model.text?.block1)
         }

@@ -20,8 +20,9 @@ money came back or where, and a retry from Platform Payment failed because 0.029
   text is never trusted. [ADR-0086](../../adr/0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md).
 - **Only the call itself proves it.** The SDK reports a charged failure only from the create call.
   When it cannot read the outcome then (connection lost after the create was sent), the call
-  returns unconfirmed and the registration keeps the "still confirming" handling, with no amount.
-  A later sync does not turn it into a charged failure.
+  returns unconfirmed: the form shows the live confirmation warning, and after a relaunch the row
+  reads "Registration was interrupted", both with no amount. A later sync does not turn it into a
+  charged failure.
 - **The registration's row explains it.** On Home and More the row says "The registration did not
   go through." and "Checking where the money went…" until Platform address sync sees the funds.
   Then it states the returned amount, names the Platform balance as where it went, and says how
@@ -43,7 +44,8 @@ money came back or where, and a retry from Platform Payment failed because 0.029
 ## What it guarantees
 
 - The wallet says money came back only after the network has decided the registration failed. An
-  unknown outcome keeps the existing "still confirming" handling, with no amount.
+  unknown outcome keeps the existing handling (the live confirmation warning, after a relaunch the
+  "interrupted" row), with no amount.
 - The stated amount equals the rise of the Platform Payment balance when nothing else moved it.
 - One wallet's figures never show in another wallet or on the other network.
 

@@ -36,6 +36,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
     private let nextReceive: () -> Policy.Candidate?
     private let fundingDuffs: (_ isContested: Bool) -> UInt64
     private let ownsUsername: () -> Bool
+    private let boundScope: () -> BoundScope?
 
     /// nil when there is no record in scope.
     @Published private(set) var text: (block1: String, block2: String?)?
@@ -53,7 +54,8 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         candidates: @escaping () -> [PlatformPaymentIdentityFundingPolicy.Candidate]?,
         nextReceive: @escaping () -> PlatformPaymentIdentityFundingPolicy.Candidate?,
         fundingDuffs: @escaping (_ isContested: Bool) -> UInt64,
-        ownsUsername: @escaping () -> Bool
+        ownsUsername: @escaping () -> Bool,
+        boundScope: @escaping () -> BoundScope?
     ) {
         self.store = store
         self.networkRawValue = networkRawValue
@@ -62,6 +64,24 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         self.nextReceive = nextReceive
         self.fundingDuffs = fundingDuffs
         self.ownsUsername = ownsUsername
+        self.boundScope = boundScope
+    }
+
+    /// A (network, wallet) scope in the record's key form.
+    struct BoundScope: Equatable {
+        let networkRawValue: Int
+        let walletIdHex: String
+    }
+
+    /// The wallet and network the SDK host is bound to now. Its identity and Platform balances
+    /// are what the live reads return, which during a wallet switch can belong to another
+    /// wallet than the one selected; nil while none is bound.
+    static func currentBoundScope() -> BoundScope? {
+        guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
+              let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }
+        return BoundScope(
+            networkRawValue: WalletEnvironment.networkKind(for: network).rawValue,
+            walletIdHex: walletId.hexEncodedString())
     }
 
     /// The model of the active network and wallet, reading the live Platform balances.
@@ -86,12 +106,17 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
             fundingDuffs: {
                 ContestedUsernameFee.shared.amounts.newIdentityFundingDuffs(isContested: $0, fromShielded: false)
             },
-            ownsUsername: { DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername })
+            ownsUsername: { DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername },
+            boundScope: currentBoundScope)
     }
 
     func refresh() {
+        // The live reads (the identity's username, the Platform balances) are this scope's only
+        // while the host is bound to it; otherwise none of them is applied to its record.
+        let isBound = walletIdHex.map { boundScope() == BoundScope(networkRawValue: networkRawValue, walletIdHex: $0) }
+            ?? false
         guard var record = store.liveRecord(
-            networkRawValue: networkRawValue, walletIdHex: walletIdHex, ownsUsername: ownsUsername())
+            networkRawValue: networkRawValue, walletIdHex: walletIdHex, ownsUsername: isBound && ownsUsername())
         else {
             text = nil
             needsBalanceUpdates = false
@@ -101,7 +126,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         }
         hasRecord = true
         username = record.username
-        let current = candidates()
+        let current = isBound ? candidates() : nil
 
         if record.returnedDuffs == nil, let current {
             let fallbackCredits = current.first {

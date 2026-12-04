@@ -234,6 +234,8 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         var readFails = false
         /// The wallet's identity holds a registered username.
         var ownsUsername = false
+        /// The host is bound to another wallet (a switch in progress): its reads are not the model's.
+        var boundToOtherWallet = false
         var fundingRequests: [Bool] = []
         init(candidates: [Policy.Candidate], nextReceive: Policy.Candidate?) {
             self.candidates = candidates
@@ -257,7 +259,10 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
                 fakes.fundingRequests.append(isContested)
                 return isContested ? contested : standard
             },
-            ownsUsername: { fakes.ownsUsername })
+            ownsUsername: { fakes.ownsUsername },
+            boundScope: { [network = network ?? self.network, wallet = wallet ?? walletHex] in
+                .init(networkRawValue: network, walletIdHex: fakes.boundToOtherWallet ? "ffee" : wallet)
+            })
     }
 
     /// Fallback at the snapshot balance, another empty address as the next receive address.
@@ -314,6 +319,31 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         let after = makeModel(store, fakes)
         after.refresh()
         XCTAssertNil(after.text, "Dropped, not hidden")
+    }
+
+    /// During a wallet switch the host is bound to the incoming wallet before the outgoing row
+    /// rebuilds: that wallet's username and balances never touch the outgoing wallet's record.
+    @MainActor
+    func test_model_hostBoundToAnotherWallet_appliesNoneOfItsReads() {
+        let store = ShieldedChargedFailureStore(defaults: makeDefaults())
+        saveRecord(store)
+        let fakes = freshFakes(fallbackBalance: snapshot + returnedCredits)
+        fakes.boundToOtherWallet = true
+        fakes.ownsUsername = true
+
+        let switching = makeModel(store, fakes)
+        switching.refresh()
+        assertText(switching.text, returned: nil, toAdd: nil)
+        let kept = store.record(networkRawValue: network, walletIdHex: walletHex)
+        XCTAssertNotNil(kept, "Not dropped by another wallet's username")
+        XCTAssertNil(kept?.returnedDuffs, "Not fixed from another wallet's balance")
+
+        fakes.boundToOtherWallet = false
+        fakes.ownsUsername = false
+        let back = makeModel(store, fakes)
+        back.refresh()
+        XCTAssertEqual(store.record(networkRawValue: network, walletIdHex: walletHex)?.returnedDuffs, returnedFixed)
+        XCTAssertNotNil(back.text)
     }
 
     func test_store_liveRecord_keepsTheRecordWithoutAUsernameAndDropsItWithOne() {
