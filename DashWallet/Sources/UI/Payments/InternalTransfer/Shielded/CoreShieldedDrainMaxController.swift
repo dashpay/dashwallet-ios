@@ -262,8 +262,9 @@ final class CoreShieldedDrainMaxController: ObservableObject {
         let notice: String
         /// Whole duffs for the amount field; `nil` clears it.
         let amountDuffs: UInt64?
-        /// Whether the preview is carried into a confirmation. Insufficient
-        /// funds carries nothing to confirm.
+        /// Whether the preview is carried into a confirmation. Only a ready
+        /// preview is: it is the one that carries the lock value the drain
+        /// holds the build to.
         let isConfirmable: Bool
     }
 
@@ -291,7 +292,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                 notice: String(
                     localized: "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead.",
                     comment: "Core drain input limit preview"),
-                amountDuffs: amountDuffs, isConfirmable: true)
+                amountDuffs: amountDuffs, isConfirmable: false)
         }
     }
 }
