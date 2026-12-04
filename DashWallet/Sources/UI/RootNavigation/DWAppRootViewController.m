@@ -113,11 +113,14 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 - (void)handleURL:(NSURL *)url {
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
 
-    // Defer URL until unlocked.
+    // Defer URL until unlocked. Only the first one is kept; any later URL
+    // that arrives while locked is dropped, never handled behind the lock.
     // This also prevents an issue with too fast unlocking via Face ID.
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
-    if (isLocked && self.deferredURLToProcess == nil) {
-        self.deferredURLToProcess = url;
+    if (isLocked) {
+        if (self.deferredURLToProcess == nil) {
+            self.deferredURLToProcess = url;
+        }
         return;
     }
 

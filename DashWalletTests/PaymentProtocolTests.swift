@@ -1205,14 +1205,28 @@ final class BIP70PaymentServiceTests: XCTestCase {
     func testUnsignedOutputAlwaysRequiresAuthentication() async throws {
         let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"))
         XCTAssertFalse(output.isSecure)
-        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: false))
-        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: true))
+        for disabled in [false, true] {
+            for unlocked in [false, true] {
+                XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+                    for: output, spendingConfirmationDisabled: disabled, sessionAuthenticated: unlocked))
+            }
+        }
     }
 
-    func testSignedOutputFollowsTheSpendingConfirmationSetting() async throws {
+    func testSignedOutputFollowsTheSpendingConfirmationSettingOnceUnlocked() async throws {
         let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
-        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: false))
-        XCTAssertFalse(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: true))
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: false, sessionAuthenticated: true))
+        XCTAssertFalse(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: true, sessionAuthenticated: true))
+    }
+
+    func testSignedOutputAlwaysRequiresAuthenticationWhileLocked() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: false, sessionAuthenticated: false))
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: true, sessionAuthenticated: false))
     }
 
     private var twoAddresses: [PaymentOutput] {

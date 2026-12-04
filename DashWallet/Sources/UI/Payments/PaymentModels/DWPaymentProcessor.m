@@ -234,11 +234,14 @@ static NSString *DWReversedHexString(NSData *data) {
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
     // An unsigned request always asks for the PIN / biometric, even with spending confirmation
-    // turned off: nothing vouches for its recipient. The prompt is given the amount, so the
+    // turned off: nothing vouches for its recipient. So does any request until the PIN or
+    // biometric has been given this session (Scan to Send on the lock screen, or the first send
+    // after returning from the background), as DashSync did. The prompt is given the amount, so the
     // biometric spending limit applies to it.
     BOOL skipAuth = ![DWBIP70InteractiveCoordinator
         requiresAuthenticationForPaymentOutput:paymentOutput
-                  spendingConfirmationDisabled:[[DWGlobalOptions sharedInstance] spendingConfirmationDisabled]];
+                  spendingConfirmationDisabled:[[DWGlobalOptions sharedInstance] spendingConfirmationDisabled]
+                          sessionAuthenticated:[DWAuthenticationService shared].didAuthenticate];
 
     if (skipAuth) {
         [self performBIP70Send:paymentOutput];

@@ -195,7 +195,14 @@ NS_ASSUME_NONNULL_BEGIN
                                  // scans keep the legacy processor path unchanged.
                                  DWParsedPaymentURI *parsed = paymentInput.parsedURI;
                                  if (parsed.requiresSendScreenRouting && parsed.address != nil) {
-                                     [self routeScannedBech32Address:parsed];
+                                     // The Send screen shows every balance and the clipboard; while
+                                     // the wallet is locked it stays closed.
+                                     if (self.locksBalance) {
+                                         [self showUnlockRequiredAlert];
+                                     }
+                                     else {
+                                         [self routeScannedBech32Address:parsed];
+                                     }
                                  }
                                  else {
                                      [self processPaymentInput:paymentInput];
@@ -226,6 +233,17 @@ NS_ASSUME_NONNULL_BEGIN
     navigationController.navigationBarHidden = YES;
     navigationController.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:navigationController animated:YES completion:nil];
+}
+
+- (void)showUnlockRequiredAlert {
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:NSLocalizedString(@"Unlock with your wallet PIN to continue.", @"Wallet preparation")
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)qrScanModelDidCancel:(DWQRScanModel *)viewModel {
