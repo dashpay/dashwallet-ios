@@ -1046,6 +1046,7 @@ struct GiftCardDetailsSheet: View {
                     loadingError: viewModel.uiState.loadingError,
                     orderEndedMessage: viewModel.uiState.orderEndedMessage,
                     onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
+                    needsSignIn: viewModel.uiState.needsSignIn,
                     onSelectCard: { index in
                         selectedCardIndex = index
                         showBackButton = true
