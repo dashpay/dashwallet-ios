@@ -889,11 +889,25 @@ final class BIP70PaymentServiceTests: XCTestCase {
         await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .feeAboveConfirmed(builtFee: builtFee))
         XCTAssertEqual(w.calls, ["build"])
 
-        let repriced = confirmation.confirmingFee(builtFee)
+        let repriced = try confirmation.confirmingFee(builtFee)
         w.builtFees = [builtFee]
         let result = try await svc.confirmAndSend(repriced)
         XCTAssertEqual(result.fee, builtFee)
         XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+
+        // The revision shares the original's send claim: once one has sent, neither sends again.
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .alreadySent)
+        XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+    }
+
+    /// A request whose amount fits but whose amount plus fee does not is malformed, so no
+    /// caller ever reads an overflowing total.
+    func testAmountPlusFeeOverflowIsMalformed() async {
+        let huge = UInt64.max - BIP70PaymentService.estimatedFee(recipientCount: 1) + 1
+        let t = FakeTransport(unsigned(outputs: [PaymentOutput(amount: huge, script: p2pkh)]))
+        await assertThrowsBIP70(
+            try await service(t, FakeWallet()).prepareForConfirmation(from: url, scheme: "dash", network: .testnet),
+            .malformedRequest)
     }
 
     /// The headless flow puts a higher built fee to the caller's check and the prompt once more,

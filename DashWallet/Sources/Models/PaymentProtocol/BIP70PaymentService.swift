@@ -134,16 +134,20 @@ struct Confirmation {
     /// The original request, for the send-time expiry re-check and audit.
     let request: PaymentRequest
     /// Single-use claim so the same prepared confirmation can't be sent twice (see `confirmAndSend`).
-    /// Default-initialized: a reference shared by every value copy of this `Confirmation`.
-    let sendGuard = BIP70SendGuard()
+    /// Default-initialized: a reference shared by every value copy of this `Confirmation`
+    /// and by its fee revisions (`confirmingFee`).
+    var sendGuard = BIP70SendGuard()
 
     var primaryAddress: String? { recipients.first?.address }
 
-    /// This confirmation with `fee` as the approved network fee, and a fresh send claim.
-    func confirmingFee(_ fee: UInt64) -> Confirmation {
-        Confirmation(merchantName: merchantName, isSecure: isSecure, recipients: recipients, amount: amount,
-                     estimatedFee: fee, network: network, paymentURL: paymentURL, scheme: scheme,
-                     merchantData: merchantData, memo: memo, callbackScheme: callbackScheme, request: request)
+    /// This confirmation with `fee` as the approved network fee. It keeps the same send claim,
+    /// so once either version has sent, neither can send again.
+    func confirmingFee(_ fee: UInt64) throws -> Confirmation {
+        guard !amount.addingReportingOverflow(fee).overflow else { throw BIP70Error.malformedRequest }
+        return Confirmation(merchantName: merchantName, isSecure: isSecure, recipients: recipients, amount: amount,
+                            estimatedFee: fee, network: network, paymentURL: paymentURL, scheme: scheme,
+                            merchantData: merchantData, memo: memo, callbackScheme: callbackScheme, request: request,
+                            sendGuard: sendGuard)
     }
 }
 
@@ -252,12 +256,15 @@ final class BIP70PaymentService {
             guard !overflowed else { throw BIP70Error.malformedRequest }
             amount = sum
         }
+        // The fee is charged on top, so the total must fit too.
+        let estimatedFee = Self.estimatedFee(recipientCount: recipients.count)
+        guard !amount.addingReportingOverflow(estimatedFee).overflow else { throw BIP70Error.malformedRequest }
         return Confirmation(
             merchantName: verdict.commonName,
             isSecure: verdict.isSecure,
             recipients: recipients,
             amount: amount,
-            estimatedFee: Self.estimatedFee(recipientCount: recipients.count),
+            estimatedFee: estimatedFee,
             network: network,
             paymentURL: details.paymentURL.flatMap { URL(string: $0) },
             scheme: scheme,
@@ -427,7 +434,7 @@ final class BIP70PaymentService {
         do {
             return try await approveAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate)
         } catch BIP70Error.feeAboveConfirmed(let builtFee) {
-            return try await approveAndSend(confirmation.confirmingFee(builtFee), now: now,
+            return try await approveAndSend(try confirmation.confirmingFee(builtFee), now: now,
                                             awaitAcceptance: awaitAcceptance, validate: validate)
         }
     }

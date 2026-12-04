@@ -563,6 +563,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 txidWire = try await dependencies.payments.payWithDashUrl(
                     url: url, awaitAcceptance: false,
                     validate: { confirmation in
+                        // A quote that pays nothing toward the card is refused, whatever its fee.
+                        guard confirmation.amount > 0 else { throw GiftCardPaymentGuard.invalidAmountError }
                         // The buyer pays the network fee on top of the provider's quote.
                         try await self.confirmQuote(
                             requested: confirmation.estimatedTotal, approval: approval,
