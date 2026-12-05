@@ -738,7 +738,7 @@ struct CreateUsernameView: View {
                 isAccepted: isUsernameAccepted
             )
             .submitLabel(.done)
-            .onSubmit { isTextInputFocused = false }
+            .submitsOnReturn($viewModel.username) { isTextInputFocused = false }
 
             if !usernameCriteria.isEmpty {
                 DashUIKit.Criteria(usernameCriteria)
@@ -1739,6 +1739,8 @@ struct TemporaryUsernameField: View {
                 label: String(localized: "Temporary username", comment: "Usernames"),
                 placeholder: String(localized: "Enter a username", comment: "Usernames"),
                 hasError: ruleResult == .invalid || ruleResult == .invalidCritical || ruleResult == .error)
+                .submitLabel(.done)
+                .submitsOnReturn($model.text)
 
             if ruleResult != .hidden {
                 DashUIKit.Criteria([
