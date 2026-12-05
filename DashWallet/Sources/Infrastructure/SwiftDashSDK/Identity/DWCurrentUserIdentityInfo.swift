@@ -101,6 +101,56 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         }
     }
 
+    /// Which of the wallet's identities is the main one. Resolution order: the
+    /// user's stored main-identity pick (when it still names one of the
+    /// identities), then the pinned registration slot, then the lowest index —
+    /// so a wallet whose only identity was discovered at a higher slot still
+    /// resolves instead of reading as unregistered.
+    static func resolveMainIdentityId(
+        identities: [(identityId: Data, identityIndex: UInt32)], mainPick: Data?, pinnedIndex: UInt32
+    ) -> Data? {
+        let picked = identities.first(where: { mainPick != nil && $0.identityId == mainPick })
+            ?? identities.first(where: { $0.identityIndex == pinnedIndex })
+            ?? identities.min(by: { $0.identityIndex < $1.identityIndex })
+        return picked?.identityId
+    }
+
+    /// The open wallet's identities as the Identity Shielded scope sees them:
+    /// `isMain` comes from the same resolution as the snapshot, and
+    /// `isRegistered` is false only for the identity a running registration is
+    /// creating. Nil when the host has no wallet or container, or when the
+    /// wallet's persisted row cannot be read.
+    func identityShieldedCandidates() -> [IdentityShieldedIdentityCandidate]? {
+        guard let wallet = SwiftDashSDKHost.shared.wallet,
+              let container = SwiftDashSDKHost.shared.modelContainer else { return nil }
+        let walletId = wallet.walletId
+        var walletDescriptor = FetchDescriptor<PersistentWallet>(
+            predicate: #Predicate { $0.walletId == walletId }
+        )
+        walletDescriptor.fetchLimit = 1
+        guard let persistedWallet = try? container.mainContext.fetch(walletDescriptor).first else { return nil }
+        let identities = persistedWallet.identities
+        let mainId = Self.resolveMainIdentityId(
+            identities: identities.map { ($0.identityId, $0.identityIndex) },
+            mainPick: Self.mainIdentityId(walletId: walletId), pinnedIndex: Self.pinnedIdentityIndex)
+        let registration = DWIdentityRegistrationCoordinator.shared
+        return Self.identityShieldedCandidates(
+            identities: identities.map { ($0.identityId, $0.identityIndex) }, mainId: mainId,
+            creatingIdentityIndex: registration.isAttemptActive ? registration.creatingIdentityIndex : nil)
+    }
+
+    /// Every identity is registered except the one in the slot an attempt is creating an identity in; a name
+    /// registration, a top-up or a name purchase for an existing identity creates none.
+    static func identityShieldedCandidates(
+        identities: [(id: Data, index: UInt32)], mainId: Data?, creatingIdentityIndex: UInt32?
+    ) -> [IdentityShieldedIdentityCandidate] {
+        identities.map {
+            IdentityShieldedIdentityCandidate(
+                identityId: $0.id, identityIndex: $0.index,
+                isRegistered: $0.index != creatingIdentityIndex, isMain: $0.id == mainId)
+        }
+    }
+
     // MARK: - Snapshot
 
     /// Cached read of the SDK's current identity info. Rebuilt lazily
@@ -109,6 +159,8 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         var isLoading = false
         var namesAreLoaded = false
         var balanceCredits: UInt64? = nil
+        /// The credits the last network read of this session answered for the identity; `nil` before one.
+        var networkReadCredits: UInt64?
         var pendingContestedName: String? = nil
         var pendingVotingEndTime: Date? = nil
         let identityId: Data?
@@ -121,6 +173,11 @@ public final class DWCurrentUserIdentityInfo: NSObject {
 
         var hasIdentity: Bool { identityId != nil }
         var hasKnownZeroBalance: Bool { balanceCredits == 0 }
+        /// The credits to show: the cached balance, or zero once a network read this session answered zero.
+        /// `nil` while neither is known: a cached zero alone does not prove Platform was read.
+        var shownCredits: UInt64? {
+            balanceCredits ?? (networkReadCredits == 0 ? 0 : nil)
+        }
         var needsUsername: Bool {
             !isLoading && namesAreLoaded && hasIdentity && username == nil && usernames.isEmpty && pendingContestedName == nil
         }
@@ -161,6 +218,8 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     private var nameRefreshTasks: [UsernameRegistrationDraftStore.Scope: Task<Void, Never>] = [:]
 
     private var cachedSnapshot: Snapshot = .empty
+    /// Per identity, what the last successful network read of this session answered.
+    private var networkReadCredits: [Data: UInt64] = [:]
     private var cachedRevision: Int = -1
     private var currentRevision: Int = 0
     private var cachedNetwork: Network?
@@ -312,7 +371,8 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     func refreshBalanceFromNetwork(
         identityId: Data, wallet: ManagedPlatformWallet, network: Network
     ) async -> Result<UInt64, Error> {
-        await IdentityBalanceRefresh.run(
+        await readNetworkCredits(
+            identityId: identityId,
             isCurrent: {
                 let host = SwiftDashSDKHost.shared
                 return host.wallet === wallet
@@ -321,13 +381,6 @@ public final class DWCurrentUserIdentityInfo: NSObject {
             },
             previousBalance: { try? wallet.managedIdentity(identityId: identityId).getBalance() },
             refresh: { try await wallet.refreshIdentityBalance(identityId: identityId) },
-            publish: { balance in
-                self.invalidate()
-                Self.logger.info("🪪 IDENT-INFO :: refreshed identity balance: \(balance, privacy: .private) credits")
-                NotificationCenter.default.post(
-                    name: Notification.Name("DWDashPayRegistrationStatusUpdatedNotification"),
-                    object: nil)
-            },
             onFailure: { error in
                 if let walletError = error as? PlatformWalletError {
                     switch walletError {
@@ -339,6 +392,59 @@ public final class DWCurrentUserIdentityInfo: NSObject {
                 }
                 Self.logger.warning("🪪 IDENT-INFO :: identity balance refresh failed: \(error)")
             })
+    }
+
+    /// The read `refreshBalanceFromNetwork` runs, over its wallet calls: a changed balance is published, and
+    /// every answer, an unchanged one included, is recorded as read this session.
+    @nonobjc
+    func readNetworkCredits(
+        identityId: Data,
+        isCurrent: () -> Bool,
+        previousBalance: () -> UInt64?,
+        refresh: () async throws -> UInt64,
+        onFailure: (Error) -> Void
+    ) async -> Result<UInt64, Error> {
+        let result = await IdentityBalanceRefresh.run(
+            isCurrent: isCurrent,
+            previousBalance: previousBalance,
+            refresh: refresh,
+            publish: { balance in
+                self.invalidate()
+                Self.logger.info("🪪 IDENT-INFO :: refreshed identity balance: \(balance, privacy: .private) credits")
+                NotificationCenter.default.post(
+                    name: Notification.Name("DWDashPayRegistrationStatusUpdatedNotification"),
+                    object: nil)
+            },
+            onFailure: onFailure)
+        recordNetworkRead(result, identityId: identityId)
+        return result
+    }
+
+    /// Records what a network read answered for the identity, unchanged answers included:
+    /// `IdentityBalanceRefresh.run` publishes only a change, so a zero over a stored zero
+    /// would otherwise never count as read. A failed or dropped read keeps the last answer.
+    @nonobjc
+    func recordNetworkRead(_ result: Result<UInt64, Error>, identityId: Data) {
+        guard case .success(let credits) = result, networkReadCredits[identityId] != credits else { return }
+        networkReadCredits[identityId] = credits
+        invalidate()
+    }
+
+    /// The credits a snapshot of the identity carries. SDK and persisted balances are cached: a successful
+    /// local zero does not prove Platform was read, so it counts only with this session's network read. Let
+    /// submission validate credits.
+    @nonobjc
+    func snapshotCredits(
+        identityId: Data, stored: UInt64?, persisted: Int64
+    ) -> (balanceCredits: UInt64?, networkReadCredits: UInt64?) {
+        (Self.cachedBalanceCredits(stored ?? (persisted > 0 ? UInt64(persisted) : nil)),
+         networkReadCredits(for: identityId))
+    }
+
+    /// What the last network read of this session answered for the identity; `nil` before one.
+    @nonobjc
+    func networkReadCredits(for identityId: Data) -> UInt64? {
+        networkReadCredits[identityId]
     }
 
     @nonobjc
@@ -437,6 +543,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     @nonobjc
     func resetForWalletRemoval() {
         nameReadiness.reset()
+        networkReadCredits = [:]
         currentRevision &+= 1
         cachedSnapshot = .empty
         cachedRevision = currentRevision
@@ -584,6 +691,8 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         if notification.name == .DWCurrentNetworkDidChange
             || notification.name == SwiftDashSDKWalletState.activeWalletDidChangeNotification {
             retryNameRefresh()
+            // The reads were of the previous wallet's or network's identities.
+            networkReadCredits = [:]
         }
         invalidate()
     }
@@ -664,16 +773,12 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         guard let persistedWallet = try? context.fetch(walletDescriptor).first else {
             return nil
         }
-        // Resolution order: the user's stored main-identity pick (when it
-        // still names one of this wallet's identities), then the pinned
-        // registration slot (index 0), then the lowest registered index —
-        // so a wallet whose only identity was discovered at a higher slot
-        // still resolves instead of reading as unregistered.
         let identities = persistedWallet.identities
         let mainPick = Self.mainIdentityId(walletId: walletId)
-        guard let persisted = identities.first(where: { mainPick != nil && $0.identityId == mainPick })
-            ?? identities.first(where: { $0.identityIndex == pinnedIndex })
-            ?? identities.min(by: { $0.identityIndex < $1.identityIndex })
+        guard let mainId = Self.resolveMainIdentityId(
+            identities: identities.map { ($0.identityId, $0.identityIndex) },
+            mainPick: mainPick, pinnedIndex: pinnedIndex),
+            let persisted = identities.first(where: { $0.identityId == mainId })
         else {
             return .empty
         }
@@ -853,14 +958,14 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         if !namesAreLoaded {
             scheduleNameRefresh(wallet: wallet, network: network, container: container, identityId: identityId)
         }
+        let credits = snapshotCredits(
+            identityId: identityId, stored: try? wallet.managedIdentity(identityId: identityId).getBalance(),
+            persisted: persisted.balance)
         return Snapshot(
             isLoading: !namesAreLoaded,
             namesAreLoaded: namesAreLoaded,
-            // SDK and persisted balances are cached: a successful local zero
-            // does not prove Platform was read. Let submission validate credits.
-            balanceCredits: Self.cachedBalanceCredits(
-                (try? wallet.managedIdentity(identityId: identityId).getBalance())
-                    ?? (persisted.balance > 0 ? UInt64(persisted.balance) : nil)),
+            balanceCredits: credits.balanceCredits,
+            networkReadCredits: credits.networkReadCredits,
             pendingContestedName: pendingContested.first,
             pendingVotingEndTime: pendingContested.first.flatMap {
                 guard let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }

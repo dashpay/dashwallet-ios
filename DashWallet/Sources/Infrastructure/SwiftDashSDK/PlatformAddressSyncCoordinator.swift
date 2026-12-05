@@ -209,8 +209,16 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// pointer, so ARC must own it across the bind — mirrors SwiftExampleApp
     /// holding one `shieldedResolver` for the app lifetime. Reads the mnemonic
     /// from the keychain silently (no biometric prompt).
-    private let shieldedResolver = MnemonicResolver()
+    private let shieldedResolver: MnemonicResolver
     private let shieldedBalances = ShieldedBalanceController()
+    /// The active identity's Identity Shielded state for this session. Fed by
+    /// `updateIdentityShieldedScope`, `identityShieldedSyncPassFinished` and
+    /// `resetIdentityShieldedScopeForWipe`.
+    let identityShielded: IdentityShieldedAccountStore
+    private(set) var identityShieldedPassesSinceKnown = 0
+    /// Whether a pass was running when the identity became known: its end is not counted.
+    private var identityShieldedSkipsRunningPass = false
+    private var identityShieldedFirstReadLogged = false
     private let platformBalances = PlatformBalanceController()
     private var platformBalanceSession: PlatformBalanceController.Session?
     private var balanceObservers = Set<AnyCancellable>()
@@ -246,8 +254,49 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     // MARK: - Init
 
-    private override init() {
+    private override convenience init() {
+        let resolver = MnemonicResolver()
+        self.init(
+            identityShieldedStore: IdentityShieldedAccountStore(
+                sdk: SwiftDashSDKIdentityShieldedCalls(
+                    manager: { SwiftDashSDKHost.shared.manager }, resolver: resolver)),
+            shieldedResolver: resolver)
+    }
+
+    /// What the Identity Shielded scope is resolved from: the bound wallet, its network, the SDK manager and the
+    /// wallet's identities.
+    struct IdentityShieldedScopeInputs {
+        let walletId: Data
+        let network: String
+        let managerInstance: ObjectIdentifier
+        let candidates: [IdentityShieldedIdentityCandidate]
+    }
+
+    /// Reads the scope's inputs for the coordinator, `nil` when there is no scope to hold; tests bring their own.
+    typealias IdentityShieldedScopeInputsRead =
+        @MainActor (PlatformAddressSyncCoordinator) -> IdentityShieldedScopeInputs?
+
+    private let identityShieldedScopeInputs: IdentityShieldedScopeInputsRead
+    /// Whether a shielded sync pass is running now.
+    private let isShieldedPassRunning: @MainActor (PlatformAddressSyncCoordinator) -> Bool
+
+    init(
+        identityShieldedStore: IdentityShieldedAccountStore,
+        shieldedResolver: MnemonicResolver = MnemonicResolver(),
+        notificationCenter: NotificationCenter = .default,
+        identityShieldedScopeInputs: @escaping IdentityShieldedScopeInputsRead = {
+            $0.liveIdentityShieldedScopeInputs()
+        },
+        isShieldedPassRunning: @escaping @MainActor (PlatformAddressSyncCoordinator) -> Bool = {
+            $0.walletManager?.shieldedSyncIsSyncing ?? false
+        }
+    ) {
+        self.identityShielded = identityShieldedStore
+        self.shieldedResolver = shieldedResolver
+        self.identityShieldedScopeInputs = identityShieldedScopeInputs
+        self.isShieldedPassRunning = isShieldedPassRunning
         super.init()
+        identityShieldedStore.passRequest = { [weak self] in self?.requestShieldedPass() }
         platformBalances.$state
             .sink { [weak self] state in
                 self?.platformBalanceState = state
@@ -265,6 +314,120 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 self?.shieldedInitializationError = startError ?? restoreError
             }
             .store(in: &balanceObservers)
+        // Registration confirmed, identity recovered, «Set as Main Identity» and
+        // a balance refresh all end in this notification, which
+        // `DWCurrentUserIdentityInfo` posts after it dropped its snapshot.
+        notificationCenter.publisher(for: .DWDashPayRegistrationStatusUpdated)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "identity-change") }
+            .store(in: &balanceObservers)
+        notificationCenter.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "wallet-change") }
+            .store(in: &balanceObservers)
+    }
+
+    /// Asks the running manager for a shielded sync pass now; the identity's store asks once its account is prepared.
+    private func requestShieldedPass() {
+        guard let manager = walletManager else { return }
+        Task { @MainActor in
+            do {
+                try await manager.syncShieldedNow()
+            } catch {
+                DWLogger.log("IDENTITY-SHIELDED pass request failed reason=\(AppLogMessage.errorSummary(error))")
+            }
+        }
+    }
+
+    // MARK: - Identity Shielded scope
+
+    /// Pushes the scope for the bound wallet and its active identity into the store. The scope is nil without a
+    /// bound wallet and manager, without the host's own manager, without a running network on which the wallet is
+    /// selected, without readable identities, or without an active (registered and main) identity. When the
+    /// inputs are missing the scope is reset, and a scope that was set logs `no active identity trigger=reset`.
+    func refreshIdentityShieldedScope(trigger: String) {
+        guard let inputs = identityShieldedScopeInputs(self) else {
+            resetIdentityShieldedScopeForWipe()
+            return
+        }
+        updateIdentityShieldedScope(walletId: inputs.walletId, network: inputs.network,
+                                    candidates: inputs.candidates, managerInstance: inputs.managerInstance,
+                                    trigger: trigger)
+    }
+
+    /// A start that bound shielded sync for `manager` refreshes the scope; one that did not leaves it alone.
+    private func refreshIdentityShieldedScopeAtSyncStart(manager: PlatformWalletManager) {
+        guard shieldedPreparedManager === manager, shieldedBalances.isBound else { return }
+        refreshIdentityShieldedScope(trigger: "sync-start")
+    }
+
+    /// The live inputs: the bound wallet and manager, only while they are the selected wallet's on the running
+    /// network and the host's manager.
+    private func liveIdentityShieldedScopeInputs() -> IdentityShieldedScopeInputs? {
+        let walletId = wallet?.walletId
+        return Self.identityShieldedScopeInputs(
+            managers: (bound: walletManager, host: SwiftDashSDKHost.shared.manager), walletId: walletId,
+            network: runningNetwork,
+            isSelected: { [weak self] in self?.isSelectedWalletScope(walletId: $0, network: $1) ?? false },
+            candidates: { DWCurrentUserIdentityInfo.shared.identityShieldedCandidates() })
+    }
+
+    /// The scope's inputs, or `nil` without a bound manager, wallet or running network, for a wallet that is not
+    /// the selected one on that network, for a manager that is not the host's, or without the wallet's identities.
+    static func identityShieldedScopeInputs(
+        managers: (bound: AnyObject?, host: AnyObject?), walletId: Data?, network: Network?,
+        isSelected: (Data, Network) -> Bool,
+        candidates: () -> [IdentityShieldedIdentityCandidate]?
+    ) -> IdentityShieldedScopeInputs? {
+        guard let manager = managers.bound, let walletId, let network, isSelected(walletId, network),
+              managers.host === manager,
+              let candidates = candidates() else { return nil }
+        return IdentityShieldedScopeInputs(
+            walletId: walletId, network: IdentityShieldedScope.networkKey(network),
+            managerInstance: ObjectIdentifier(manager), candidates: candidates)
+    }
+
+    func updateIdentityShieldedScope(walletId: Data?, network: String?,
+                                     candidates: [IdentityShieldedIdentityCandidate],
+                                     managerInstance: ObjectIdentifier?, trigger: String = "update") {
+        let scope = IdentityShieldedScopeResolver.scope(walletId: walletId, network: network, candidates: candidates,
+                                                        managerInstance: managerInstance)
+        guard scope != identityShielded.scope else { return }
+        identityShielded.setScope(scope)
+        identityShieldedPassesSinceKnown = 0
+        identityShieldedSkipsRunningPass = scope != nil && isShieldedPassRunning(self)
+        identityShieldedFirstReadLogged = false
+        if scope != nil {
+            DWLogger.log("IDENTITY-SHIELDED active identity known trigger=\(trigger)")
+        } else {
+            DWLogger.log("IDENTITY-SHIELDED no active identity trigger=\(trigger)")
+        }
+    }
+
+    /// Called when an account-0 shielded sync pass finished; reads the active
+    /// identity's balance once its scope is known.
+    func identityShieldedSyncPassFinished() async {
+        guard let passScope = identityShielded.scope else { return }
+        // The NFR counts passes that started after the identity became known; the one running then is not one.
+        if identityShieldedSkipsRunningPass {
+            identityShieldedSkipsRunningPass = false
+        } else {
+            identityShieldedPassesSinceKnown += 1
+        }
+        await identityShielded.syncPassFinished()
+        guard !identityShieldedFirstReadLogged, identityShielded.scope == passScope else { return }
+        // The NFR counts passes until a balance is read; a failed read is not one.
+        switch identityShielded.state {
+        case .syncing, .noIdentity, .unknown:
+            return
+        case .available:
+            identityShieldedFirstReadLogged = true
+            DWLogger.log("IDENTITY-SHIELDED balance first read passes=\(identityShieldedPassesSinceKnown)")
+        }
+    }
+
+    func resetIdentityShieldedScopeForWipe() {
+        updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil, trigger: "reset")
     }
 
     /// Publish the selected wallet's persisted Platform amount before the
@@ -447,6 +610,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         if try !manager.isShieldedSyncRunning() { try manager.startShieldedSync() }
         isShieldedRunning = true
         shieldedBalances.recordSyncStarted()
+        // The coordinator holds this manager, wallet and network (checked above): a dropped scope comes back.
+        refreshIdentityShieldedScope(trigger: "shielded-recovery")
     }
 
     /// Shared lifecycle guard: rejects an obsolete wallet/network after an
@@ -1104,6 +1269,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         stopShieldedRecoveryMonitoring()
         detachSyncSubscriptions()
         clearDisplay()
+        resetIdentityShieldedScopeForWipe()
     }
 
     /// Clear the UI counters/display without tearing down the sync loop.
@@ -1324,6 +1490,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         setLastError(platformLoopError ?? addressWalletError,
                      log: platformLoopError != nil ? platformLoopLogReason : addressWalletLogReason)
 
+        // The scope is read from the manager, wallet and network just set: refreshed before them it would drop.
+        refreshIdentityShieldedScopeAtSyncStart(manager: manager)
+
         startShieldedRecoveryMonitoring()
         await subscribeToManager(manager: manager, walletId: resolvedWallet.walletId)
         guard lifecycleGeneration == generation, walletManager === manager,
@@ -1385,6 +1554,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // Everything after this point runs without suspending.
         await cancelAndAwaitIdentityRecovery()
         isShieldedRunning = false
+        resetIdentityShieldedScopeForWipe()
         if preservingRecovery {
             shieldedRecovery.suspendForRuntimeRestart()
         } else {
@@ -1583,19 +1753,21 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         shieldedEventCancellable = manager.$lastShieldedSyncEvent
             .receive(on: RunLoop.main)
             .sink { [weak self] event in
-                guard let self,
-                      self.walletManager === manager,
-                      let network = self.runningNetwork,
-                      self.isSelectedWalletScope(walletId: walletId, network: network),
-                      let result = event?.result(for: walletId) else { return }
-                guard result.success, !result.skipped, !result.cooldownSkip else {
-                    if !result.success { self.shieldedBalances.markStale() }
-                    return
-                }
-                self.lastFullShieldedSyncAt = Date()
-                self.handleShieldedBalanceResult(result, manager: manager)
-                Task { @MainActor in
-                    await ShieldedTxLookup.shared.refresh(reason: "shielded-sync-completed")
+                guard let self else { return }
+                let result = event?.result(for: walletId)
+                let facts = Self.syncEventFacts(
+                    managers: (bound: self.walletManager, event: manager), walletId: walletId,
+                    network: self.runningNetwork,
+                    isSelected: { self.isSelectedWalletScope(walletId: $0, network: $1) },
+                    result: result.map {
+                        .init(success: $0.success, skipped: $0.skipped, cooldownSkip: $0.cooldownSkip)
+                    })
+                self.handleShieldedSyncEvent(facts) {
+                    guard let result else { return }
+                    self.handleShieldedBalanceResult(result, manager: manager)
+                    Task { @MainActor in
+                        await ShieldedTxLookup.shared.refresh(reason: "shielded-sync-completed")
+                    }
                 }
             }
 
@@ -1658,6 +1830,73 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 Self.logger.warning(
                     "🛡️ SHIELD :: post-spend sync failed: \(error)")
             }
+        }
+    }
+
+    /// What a shielded sync event is for the coordinator: whether it is for the manager, wallet and network it
+    /// runs, and how the pass ended.
+    struct ShieldedSyncEventFacts {
+        struct Result {
+            let success: Bool
+            let skipped: Bool
+            let cooldownSkip: Bool
+        }
+
+        let isCurrent: Bool
+        let result: Result?
+    }
+
+    enum ShieldedSyncEventRouting: Equatable {
+        case ignore
+        case failedPass
+        case completedPass
+    }
+
+    /// A pass of the coordinator's own wallet that scanned counts as completed; a failed one marks the balance
+    /// stale; a skipped pass, a cooldown skip, another wallet's or another manager's event is ignored.
+    static func routing(of facts: ShieldedSyncEventFacts) -> ShieldedSyncEventRouting {
+        guard facts.isCurrent, let result = facts.result else { return .ignore }
+        guard result.success else { return .failedPass }
+        return result.skipped || result.cooldownSkip ? .ignore : .completedPass
+    }
+
+    /// Acts on an event's facts: a completed pass applies its balance (`applyBalance`), records the time of the
+    /// last full shielded sync and reads the active identity's balance; a failed pass marks the balance stale;
+    /// anything else is ignored.
+    func handleShieldedSyncEvent(_ facts: ShieldedSyncEventFacts, applyBalance: () -> Void) {
+        let routing = Self.routing(of: facts)
+        // The pass that was running when the identity became known ends here however it ended; a completed one is
+        // skipped by the identity's pass count itself, any other end clears the skip so no later pass is skipped.
+        if facts.isCurrent, facts.result != nil, routing != .completedPass {
+            identityShieldedSkipsRunningPass = false
+        }
+        switch routing {
+        case .ignore:
+            return
+        case .failedPass:
+            shieldedBalances.markStale()
+        case .completedPass:
+            applyBalance()
+            shieldedPassCompleted()
+        }
+    }
+
+    /// The facts of an event raised by `managers.event` for `walletId`: current only while that manager is the
+    /// bound one and the wallet is the selected one on the running network.
+    static func syncEventFacts(
+        managers: (bound: AnyObject?, event: AnyObject), walletId: Data, network: Network?,
+        isSelected: (Data, Network) -> Bool, result: ShieldedSyncEventFacts.Result?
+    ) -> ShieldedSyncEventFacts {
+        let isCurrent = managers.bound === managers.event && network.map { isSelected(walletId, $0) } == true
+        return ShieldedSyncEventFacts(isCurrent: isCurrent, result: result)
+    }
+
+    /// A completed shielded sync pass: records its time and, when a scope is set, reads the active identity's
+    /// balance.
+    func shieldedPassCompleted() {
+        lastFullShieldedSyncAt = Date()
+        Task { @MainActor in
+            await self.identityShieldedSyncPassFinished()
         }
     }
 

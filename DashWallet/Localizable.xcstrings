@@ -248470,7 +248470,7 @@
       }
     },
     "Identity credits" : {
-      "comment" : "Destination of an identity funding asset lock",
+      "comment" : "Destination of an identity funding asset lock\nMore: the active identity's credits balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -250572,6 +250572,9 @@
           }
         }
       }
+    },
+    "Identity Shielded" : {
+      "comment" : "More: the shielded account of the user's identity"
     },
     "Identity top-up" : {
       "comment" : "Asset lock topping up a DashPay identity's credits",
@@ -512173,7 +512176,7 @@
       }
     },
     "Syncing" : {
-      "comment" : "Buy Sell Portal\nShielded balance",
+      "comment" : "Buy Sell Portal\nIdentity Shielded balance not read yet in this session\nShielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -626923,7 +626926,7 @@
       }
     },
     "Unknown" : {
-      "comment" : "Coinbase\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
+      "comment" : "Coinbase\nIdentity balance could not be read; never shown as zero\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

@@ -243,6 +243,11 @@ struct MainMenuScreen: View {
                     .padding(.horizontal, 20)
                 }
 
+                IdentityBalanceCardsGroup(
+                    viewModel: viewModel.identityBalanceCards,
+                    top: viewModel.profileUsername == nil ? 20 : 0,
+                    bottom: viewModel.showJoinDashpay ? 0 : 20)
+
                 if viewModel.showJoinDashpay {
                     JoinDashPayMenuItem(
                         viewModel: joinDPViewModel,
@@ -372,6 +377,11 @@ struct MainMenuScreen: View {
             // check is what notices. It was only triggered from Home, so More
             // kept showing "Voting" — or nothing — long after the result.
             DWIdentityRegistrationCoordinator.shared.checkPendingContestResolution()
+            // The stored credits are as old as their last read.
+            Task {
+                await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork()
+                viewModel.identityBalanceCards.refresh()
+            }
             #endif
         }
         .onReceive(viewModel.$navigationDestination) { destination in

@@ -117,6 +117,11 @@ struct ShieldedActivityItem: Identifiable {
         Self.id(entryId: entryId, accountIndex: accountIndex)
     }
 
+    /// Credits to duffs (the store keeps credits; 1000 credits = 1 duff).
+    static func duffs(fromCredits credits: UInt64) -> UInt64 {
+        credits / 1000
+    }
+
     /// The id a row projects to, for callers that need it without building
     /// the item (`persistedShieldedActivityIds`).
     static func id(entryId: Data, accountIndex: UInt32) -> String {

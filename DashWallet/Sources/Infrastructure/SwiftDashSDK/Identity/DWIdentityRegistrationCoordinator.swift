@@ -448,6 +448,25 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// registered. Reported as the payment step, ahead of
     /// `isRegisteringUsername`, by `DWRegistrationPhaseAdapter`.
     private(set) var isFundingExistingIdentity = false
+    /// The identity slot the running attempt is creating an identity in; `nil` while it registers a name for,
+    /// tops up or buys a name with an identity that already exists. Read by the Identity Shielded scope, which
+    /// treats only that identity as not registered yet.
+    private(set) var creatingIdentityIndex: UInt32?
+
+    /// The kinds of attempt that may create an identity.
+    enum CreatingAttempt {
+        case createIdentity
+        case purchase(existingIdentityId: Data?)
+    }
+
+    /// The slot an attempt creates an identity in: the pinned one for a new identity, `nil` when an existing
+    /// identity buys the name (it stays registered and in the Identity Shielded scope).
+    static func creatingSlot(for attempt: CreatingAttempt) -> UInt32? {
+        switch attempt {
+        case .createIdentity: return pinnedIdentityIndex
+        case .purchase(let existing): return existing == nil ? pinnedIdentityIndex : nil
+        }
+    }
 
     /// Funding source for the in-flight attempt (the value the
     /// coordinator's caller passed into `startCreateUsername(_:fundingSource:)`).
@@ -1042,6 +1061,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         currentUsername = username
         registrationWalletId = wallet.walletId
         registrationNetwork = network
+        creatingIdentityIndex = Self.creatingSlot(for: .createIdentity)
         // A persisted identity-registration lock always wins over the
         // newly-selected funding source. The original Core payment has
         // already happened; presenting PP / shielded progress here would
@@ -1850,6 +1870,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     ) async throws -> Identifier {
         try validateRegistrationContext(walletId: wallet.walletId, network: network)
         isRegisteringUsername = true
+        creatingIdentityIndex = nil
         assetLockPollingTask?.cancel()
         let registrationContainer = SwiftDashSDKHost.shared.modelContainer
         let draftScope = UsernameRegistrationDraftStore.Scope(
@@ -2309,6 +2330,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let signer = KeychainSigner(modelContainer: modelContainer)
 
         let identityId: Identifier
+        creatingIdentityIndex = Self.creatingSlot(for: .purchase(existingIdentityId: selectedIdentityId))
         do {
             if let existingId = selectedIdentityId {
                 identityId = existingId
@@ -2359,6 +2381,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         signer: signer)
                 }
                 identityId = result.0
+                creatingIdentityIndex = nil
             }
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: purchase funding failed: \(error)")
@@ -3119,6 +3142,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         resumedIdentityId = nil
         isRegisteringUsername = false
         isFundingExistingIdentity = false
+        creatingIdentityIndex = nil
         currentFundingSource = .core
         registeredTemporaryUsername = nil
         temporaryUsernameError = nil
