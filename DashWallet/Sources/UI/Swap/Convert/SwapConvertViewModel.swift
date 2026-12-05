@@ -41,7 +41,7 @@ final class SwapConvertViewModel: ObservableObject {
 
     private enum ValidationResult {
         case empty
-        case insufficientBalance
+        case insufficientBalance(available: UInt64)
         case exchangeRateUnavailable
         case valid(dashSatoshis: Int64)
     }
@@ -74,6 +74,9 @@ final class SwapConvertViewModel: ObservableObject {
     private var isSyncingQuotedInput = false
     // Prevents a programmatic input sync from immediately triggering another debounced quote request.
     private var suppressNextDebouncedQuoteFetch = false
+    // An input change whose debounced quote request has not run yet: that request judges the
+    // amount against the funds of its own moment, so a change of funds does not request another.
+    private var isInputQuotePending = false
     private var cancellables = Set<AnyCancellable>()
 
     // MARK: - Computed Properties
@@ -277,8 +280,8 @@ final class SwapConvertViewModel: ObservableObject {
         let satoshis = activeSellSatoshis
         guard satoshis > 0 else { return .empty }
 
-        let accountBalance = Int64(availableDashDuffs)
-        if satoshis > accountBalance { return .insufficientBalance }
+        let available = availableDashDuffs
+        if satoshis > Int64(available) { return .insufficientBalance(available: available) }
 
         return .valid(dashSatoshis: satoshis)
     }
@@ -351,6 +354,7 @@ final class SwapConvertViewModel: ObservableObject {
     private func observeInput() {
         $inputValue
             .sink { [weak self] value in
+                self?.isInputQuotePending = true
                 guard let self, !self.isSwitchingCurrency else { return }
                 guard !self.isSyncingQuotedInput else { return }
 
@@ -369,6 +373,7 @@ final class SwapConvertViewModel: ObservableObject {
             .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                self.isInputQuotePending = false
                 if self.suppressNextDebouncedQuoteFetch {
                     self.suppressNextDebouncedQuoteFetch = false
                     return
@@ -385,10 +390,20 @@ final class SwapConvertViewModel: ObservableObject {
             .dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self, self.isOverBalance else { return }
+                guard let self,
+                      Self.spendableFundsChangeRequestsQuote(
+                          isOverBalance: self.isOverBalance,
+                          isInputQuotePending: self.isInputQuotePending)
+                else { return }
                 self.scheduleQuoteFetch()
             }
             .store(in: &cancellables)
+    }
+
+    /// A change of spendable funds requests a quote only for an amount above the old funds, and
+    /// only when no debounced input request is still to come, which would request it a second time.
+    static func spendableFundsChangeRequestsQuote(isOverBalance: Bool, isInputQuotePending: Bool) -> Bool {
+        isOverBalance && !isInputQuotePending
     }
 
     private func observeCurrencySwitch() {
@@ -418,10 +433,10 @@ final class SwapConvertViewModel: ObservableObject {
             isLoading = false
             clearQuoteState()
             errorMessage = String(localized: "Exchange rate not available", comment: "Dash DEX")
-        case .insufficientBalance:
+        case .insufficientBalance(let available):
             isLoading = false
             clearQuoteState(keepingEffectiveSell: effectiveSellSatoshis != nil)
-            errorMessage = maximumTransactionAmountMessage(available: availableDashDuffs)
+            errorMessage = maximumTransactionAmountMessage(available: available)
         case .valid(let satoshis):
             errorMessage = nil
             isLoading = true

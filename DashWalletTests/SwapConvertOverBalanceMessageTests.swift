@@ -54,4 +54,13 @@ final class SwapConvertOverBalanceMessageTests: XCTestCase {
             XCTAssertFalse(SwapConvertViewModel.showsNoAmount(text), text)
         }
     }
+
+    /// A change of funds re-checks only an amount above the old funds, and leaves it to a debounced
+    /// input request that is still to come, so one input gets one quote request.
+    func testAChangeOfFundsRequestsAQuoteOnlyWithoutAPendingInputRequest() {
+        XCTAssertTrue(SwapConvertViewModel.spendableFundsChangeRequestsQuote(isOverBalance: true, isInputQuotePending: false))
+        XCTAssertFalse(SwapConvertViewModel.spendableFundsChangeRequestsQuote(isOverBalance: true, isInputQuotePending: true))
+        XCTAssertFalse(SwapConvertViewModel.spendableFundsChangeRequestsQuote(isOverBalance: false, isInputQuotePending: false))
+        XCTAssertFalse(SwapConvertViewModel.spendableFundsChangeRequestsQuote(isOverBalance: false, isInputQuotePending: true))
+    }
 }
