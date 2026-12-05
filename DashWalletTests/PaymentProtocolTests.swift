@@ -1599,6 +1599,38 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(BIP70URI("dash:X?r=https://[&r=https://a.b/c")?.paymentRequestCount, 2)
     }
 
+    /// `é` composed and `é` decomposed are equal Strings but different URL paths: two requests, parsed or not.
+    func testURICountsCanonicallyEqualRequestsWithDifferentBytesAsTwo() {
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/caf%C3%A9&req-r=https://a.b/cafe%CC%81")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://[%C3%A9&r=https://[e%CC%81")?.paymentRequestCount, 2)
+        let repeated = BIP70URI("dash:X?r=https://a.b/caf%C3%A9&req-r=https://a.b/caf%C3%A9")
+        XCTAssertEqual(repeated?.paymentRequestCount, 1)
+        XCTAssertNotNil(repeated?.fetchableRequestURL)
+    }
+
+    /// A link naming many different requests is "more than one" (2), however many it names, and a repeat of the first
+    /// after a different one does not make it one again.
+    func testURICountsManyDifferentRequestsAsMoreThanOne() {
+        let requests = (0..<20_000).map { "r=https://a.b/\($0)" }.joined(separator: "&")
+        XCTAssertEqual(BIP70URI("dash:X?\(requests)")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/c&r=https://a.b/d&r=https://a.b/c")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/c&r=https://a.b/c&r=https://a.b/c")?.paymentRequestCount, 1)
+    }
+
+    /// Repeated text fields and amounts are compared with the first value: many repeats after a difference still
+    /// read as a conflict, and identical repeats do not.
+    func testURIComparesRepeatedTextAndAmountWithTheFirstValue() {
+        let labels = (0..<20_000).map { "label=\($0)" }.joined(separator: "&")
+        XCTAssertEqual(BIP70URI("dash:X?req-label=a&\(labels)")?.hasConflictingRequiredText, true)
+        XCTAssertEqual(BIP70URI("dash:X?req-label=a&label=a&label=a")?.hasConflictingRequiredText, false)
+        XCTAssertEqual(BIP70URI("dash:X?req-message=a&message=b&message=a")?.hasConflictingRequiredText, true)
+        let amounts = (1..<20_000).map { "amount=\($0)" }.joined(separator: "&")
+        let manyAmounts = BIP70URI("dash:X?amount=1&\(amounts)")
+        XCTAssertEqual(manyAmounts?.hasInvalidAmount, true)
+        XCTAssertNil(manyAmounts?.amount)
+        XCTAssertEqual(BIP70URI("dash:X?amount=1&req-amount=1")?.amount, 100_000_000)
+    }
+
     func testURIAmountExponent() {
         XCTAssertEqual(BIP70URI("dash:X?amount=1e2")?.amount, 10_000_000_000)
     }
