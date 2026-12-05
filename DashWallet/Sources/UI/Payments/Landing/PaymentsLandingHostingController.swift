@@ -89,6 +89,12 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// (e.g. it is the initial tab) — present the timing sheet from
     /// `viewDidAppear` instead of against a view that isn't on screen yet.
     private var timingSheetPendingAppearance = false
+    /// Whether this appearance already began its Receive session, so a
+    /// repeated `viewWillAppear` within one arrival begins only one.
+    private var hasBegunSessionForAppearance = false
+    /// Set by `didEnterBackground`: only a return from the background is a
+    /// gain of focus, not `willResignActive` (Control Center, banners).
+    private var wentToBackground = false
 
     @objc
     init(activeTab: Int) {
@@ -210,6 +216,8 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
         ])
         hostingController.didMove(toParent: self)
 
+        observeReturnFromBackground()
+
         // Receive sheet: keep the pinned transfer route in lockstep with
         // the receive toggle, so the fixed To card and the executed
         // transfer can never disagree. (`$network` republishes the current
@@ -263,6 +271,49 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
         // Also on the way back from a pushed step, which restored the bar on
         // its own way out.
         applyTabBarVisibility()
+        // Arriving — from another tab, from Home or from the lock screen — is
+        // a gain of focus for Receive. Back from a pushed step is one too, but
+        // it begins in `viewDidAppear`: until the return is complete the step
+        // is still watching the address its amount was typed for, and a swipe
+        // back that is cancelled leaves the user on the step.
+        if !isPushingReceiveStep {
+            beginSessionForAppearance()
+        }
+    }
+
+    private func beginSessionForAppearance() {
+        guard !hasBegunSessionForAppearance else { return }
+        hasBegunSessionForAppearance = true
+        viewModel.beginReceiveSession()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        hasBegunSessionForAppearance = false
+        // Another tab, a pop, a dismissal, or a pushed step of the receive
+        // flow; a sheet this screen presents leaves it in place and never
+        // gets here. Did-, not will-disappear: a cancelled swipe back or
+        // sheet drag never gets here either.
+        viewModel.receiveDidDisappear(pushingReceiveStep: isPushingReceiveStep)
+    }
+
+    /// A return from the background while Receive is on screen with nothing
+    /// over it is a gain of focus. `didBecomeActive` alone is not: Control
+    /// Center, the notification shade and system prompts only resign active.
+    private func observeReturnFromBackground() {
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.wentToBackground = true }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.wentToBackground else { return }
+                self.wentToBackground = false
+                guard self.isSurfaceOnScreen, self.presentedViewController == nil else { return }
+                self.viewModel.beginReceiveSession()
+            }
+            .store(in: &cancellables)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -276,6 +327,7 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
         embeddedSendViewModel.refreshClipboardSuggestion()
         isPushingReceiveStep = false
         receiveStepObservers.removeAll()
+        beginSessionForAppearance()
         viewModel.setReceiveSurfaceVisible(true)
         if destinationChangedToastPending {
             destinationChangedToastPending = false
@@ -327,6 +379,8 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
             activityItems: [address],
             dismissal: { [weak self] in
                 self?.viewModel.setReceiptWatchingObscured(false)
+                // Closing the Share sheet, shared or not, is a gain of focus.
+                self?.viewModel.beginReceiveSession()
             })
     }
 
@@ -750,30 +804,31 @@ extension PaymentsLandingHostingController: SpecifyAmountViewControllerDelegate 
             leaveReceiveStep()
             return
         }
-        let (model, addressCaption) = amountRequest(to: destination, amount: amount)
+        let (model, addressCaption, showsShieldedFallbackWarning) = amountRequest(to: destination, amount: amount)
         let requestController = RequestAmountHostingController.present(
             from: self,
             model: model,
             addressCaption: addressCaption,
+            showsShieldedFallbackWarning: showsShieldedFallbackWarning,
             delegate: self)
         requestAmountController = requestController
         requestController.setWatchingForReceipt(viewModel.isWatchingForReceipt)
         observeReceiptWhileRequestingAmount(requestController)
     }
 
-    /// The model behind the request sheet, and its address caption when it is
-    /// not Core's. Quick Receive runs before unlock, so its Core request
+    /// The model behind the request sheet, its address caption when it is not
+    /// Core's, and whether the sheet warns about a fallback address. Quick Receive runs before unlock, so its Core request
     /// carries no username.
     func amountRequest(
         to destination: AmountRequestDestination,
         amount: UInt64
-    ) -> (model: DWReceiveModelProtocol, addressCaption: String?) {
+    ) -> (model: DWReceiveModelProtocol, addressCaption: String?, showsShieldedFallbackWarning: Bool) {
         switch destination {
         case .core:
-            return (DWReceiveModel(amount: amount, showsUsername: !viewModel.isQuickReceive), nil)
-        case let .option(option, address):
+            return (DWReceiveModel(amount: amount, showsUsername: !viewModel.isQuickReceive), nil, false)
+        case let .option(option, address, isShieldedFallback):
             let request = OptionAmountRequestModel(address: address, amount: amount, option: option)
-            return (request, request.addressCaption)
+            return (request, request.addressCaption, isShieldedFallback)
         }
     }
 }
