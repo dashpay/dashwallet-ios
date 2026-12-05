@@ -114535,6 +114535,7 @@
     },
     "Choose Payment Method" : {
       "comment" : "Coinbase/Payment Methods",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -137721,6 +137722,7 @@
     },
     "Convert Crypto" : {
       "comment" : "Coinbase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -228742,6 +228744,7 @@
     },
     "from your Coinbase account" : {
       "comment" : "Coinbase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -233215,6 +233218,7 @@
     },
     "Get Quote" : {
       "comment" : "Coinbase/Convert Crypto",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -461425,6 +461429,7 @@
     },
     "Select a coin" : {
       "comment" : "Coinbase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -597746,6 +597751,7 @@
     },
     "to Dash Wallet on this device" : {
       "comment" : "Coinbase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -692889,6 +692895,7 @@
     },
     "You receive" : {
       "comment" : "Coinbase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -693152,6 +693159,7 @@
     },
     "You send" : {
       "comment" : "Coinbase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
