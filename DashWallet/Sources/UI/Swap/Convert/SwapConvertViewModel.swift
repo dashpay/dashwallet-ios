@@ -74,8 +74,9 @@ final class SwapConvertViewModel: ObservableObject {
     private var isSyncingQuotedInput = false
     // Prevents a programmatic input sync from immediately triggering another debounced quote request.
     private var suppressNextDebouncedQuoteFetch = false
-    // An input change whose debounced quote request has not run yet: that request judges the
-    // amount against the funds of its own moment, so a change of funds does not request another.
+    // An input change whose debounced quote request has not run yet and will run: that request
+    // judges the amount against the funds of its own moment, so a change of funds does not request
+    // another. A synced quote input, whose debounce is suppressed, leaves it false.
     private var isInputQuotePending = false
     private var cancellables = Set<AnyCancellable>()
 
@@ -354,8 +355,10 @@ final class SwapConvertViewModel: ObservableObject {
     private func observeInput() {
         $inputValue
             .sink { [weak self] value in
-                self?.isInputQuotePending = true
-                guard let self, !self.isSwitchingCurrency else { return }
+                guard let self else { return }
+                // A synced quote input suppresses its debounce, which then requests nothing.
+                self.isInputQuotePending = !self.suppressNextDebouncedQuoteFetch
+                guard !self.isSwitchingCurrency else { return }
                 guard !self.isSyncingQuotedInput else { return }
 
                 self.isMaxFromBalance = false
