@@ -68,10 +68,9 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
             shieldedHoldReading: { [unowned self] _ in
                 guard let wallet = self.readWallet else { return nil }
                 guard let context = try? self.context else { return nil }
-                return ShieldedHoldRead(
-                    scope: self.scope(wallet),
-                    held: ShieldedBalanceHoldPredicate.read(
-                        in: context, walletId: wallet, candidates: [0], owner: { _ in .notOwn }))
+                guard let held = ShieldedBalanceHoldPredicate.read(
+                    in: context, walletId: wallet, candidates: [0], owner: { _ in .notOwn }) else { return nil }
+                return ShieldedHoldRead(scope: self.scope(wallet), held: held)
             },
             holdClock: { [unowned self] in self.now },
             holdLog: { [unowned self] in self.lines.append($0) },

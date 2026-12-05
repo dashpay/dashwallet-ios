@@ -106,13 +106,33 @@ final class IdentityShieldedReviewTests: XCTestCase {
     // MARK: AC-06 the review shows the plan's figures
 
     func testReviewShowsAmountFeeAndTotalOfThePlan() {
-        let plan = plan(amount: 1_000_000_000, fee: 1_141_400)
+        let plan = plan(amount: 1_000_000_000, fee: 1_141_000)
         let model = model(plan: plan, sender: FakeSender([]))
         XCTAssertEqual(model.amountText, (plan.amount / 1000).formattedDashAmountWithoutCurrencySymbol)
         XCTAssertEqual(model.feeText, dash(plan.fee))
         XCTAssertEqual(model.totalText, dash(plan.totalDebited))
         XCTAssertEqual(model.feeTitle, "Transfer fee")
         XCTAssertEqual(model.totalTitle, "Total")
+    }
+
+    // Precheck P2: a fee or total that is not whole duffs is never shown as less than is debited.
+    func testAFeeAndTotalThatAreNotWholeDuffsRoundUpAndTheAmountIsTheirDifference() {
+        let plan = IdentityShieldedSpendPlan(
+            amount: 2_000_000_600, fee: 114_140_700, totalInput: 2_114_141_300, totalDebited: 2_114_141_300,
+            noteCount: 2, digest: Data(repeating: 1, count: 32))
+        let model = model(plan: plan, sender: FakeSender([]))
+        XCTAssertEqual(model.feeText, UInt64(114_141).formattedDashAmount)
+        XCTAssertEqual(model.totalText, UInt64(2_114_142).formattedDashAmount)
+        XCTAssertEqual(model.amountText, UInt64(2_000_001).formattedDashAmountWithoutCurrencySymbol)
+        let shown = IdentityShieldedPlanDuffs(plan)
+        XCTAssertEqual(shown.amount + shown.fee, shown.total, "the three shown figures add up")
+    }
+
+    func testTheSharedConversionRoundsDebitsUpAndWhatIsLeftDown() {
+        XCTAssertEqual(IdentityShieldedCreditsDisplay.duffsRoundedUp(1_000), 1)
+        XCTAssertEqual(IdentityShieldedCreditsDisplay.duffsRoundedUp(1_001), 2)
+        XCTAssertEqual(IdentityShieldedCreditsDisplay.duffsRoundedUp(0), 0)
+        XCTAssertEqual(IdentityShieldedCreditsDisplay.duffsRoundedDown(1_999), 1)
     }
 
     func testReviewNamesFromAndToForBothDirections() {

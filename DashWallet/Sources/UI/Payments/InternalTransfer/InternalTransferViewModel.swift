@@ -1538,7 +1538,9 @@ final class InternalTransferViewModel: ObservableObject {
         identityShieldedPlanner = IdentityShieldedTransferPlanner(
             plan: IdentityShieldedTransferPlanner.livePlanCall(),
             smallestFee: IdentityShieldedTransferPlanner.liveSmallestFee,
-            spendable: { await IdentityShieldedTransferPlanner.liveSpendable($0) })
+            spendable: { await IdentityShieldedTransferPlanner.liveSpendable($0) },
+            noteValues: IdentityShieldedTransferPlanner.liveNoteValues,
+            feeForActions: IdentityShieldedTransferPlanner.liveFee(actions:))
         SyncingActivityMonitor.shared.add(observer: self)
 
         // A nested `ObservableObject` does not announce through its owner.
@@ -2747,13 +2749,13 @@ final class InternalTransferViewModel: ObservableObject {
                     String(
                         localized: "You need %@ DASH more to cover this amount and the transfer fee",
                         comment: "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"),
-                    (credits / 1000).formattedDashAmountWithoutCurrencySymbol)
+                    IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
             case .refusedEmptySource(let credits):
                 return String.localizedStringWithFormat(
                     String(
                         localized: "You need %@ DASH more to cover this amount",
                         comment: "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"),
-                    (credits / 1000).formattedDashAmountWithoutCurrencySymbol)
+                    IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
             case .refusedAboveOneTransfer(let max):
                 return String.localizedStringWithFormat(
                     String(
@@ -2761,7 +2763,7 @@ final class InternalTransferViewModel: ObservableObject {
                         Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer
                         """,
                         comment: "Internal transfer, Identity Shielded: one transfer cannot carry the amount"),
-                    (max / 1000).formattedDashAmountWithoutCurrencySymbol)
+                    IdentityShieldedCreditsDisplay.duffsRoundedDown(max).formattedDashAmountWithoutCurrencySymbol)
             case .refusedUnmovableRemainder:
                 return String(
                     localized: "This balance is not larger than the transfer fee and cannot be moved",
@@ -2903,7 +2905,7 @@ final class InternalTransferViewModel: ObservableObject {
             guard let self, token == self.identityShieldedMaxToken,
                   let plan = self.identityShieldedPlan else { return }
             self.isApplyingMax = true
-            self.applyMaxAmountText(plan.amount / 1000)
+            self.applyMaxAmountText(IdentityShieldedPlanDuffs(plan).amount)
             self.isApplyingMax = false
         }
     }

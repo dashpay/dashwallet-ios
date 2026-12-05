@@ -242,4 +242,32 @@ final class ShieldedBalanceHoldTests: XCTestCase {
                 in: ModelContext(container), walletId: walletId, candidates: candidates, owner: owner),
             expected, "a fresh read of the same rows, as after a relaunch")
     }
+
+    // MARK: A failed read never ends a hold (precheck P1)
+
+    private struct FetchFailure: Error {}
+
+    func testAFailedRowFetchIsNoEmptyRead() {
+        let read = ShieldedBalanceHoldPredicate.read(
+            rows: { throw FetchFailure() }, notes: { [] }, candidates: candidates, owner: owner)
+        XCTAssertNil(read, "a failed fetch of the rows is not an empty store")
+    }
+
+    func testAFailedNoteFetchIsNoEmptyRead() {
+        let read = ShieldedBalanceHoldPredicate.read(
+            rows: { [self.row()] }, notes: { throw FetchFailure() }, candidates: candidates, owner: owner)
+        XCTAssertNil(read, "a failed fetch of the notes is not an empty store")
+    }
+
+    func testAFailedReadKeepsEveryPreviousHoldAndHoldsEveryCandidate() {
+        let earlier = Date(timeIntervalSince1970: 1)
+        let now = Date(timeIntervalSince1970: 50)
+        let held = ShieldedBalanceHoldPredicate.heldAfterFailedRead(
+            previous: [identityAccount: ShieldedBalanceHold(reason: .pending, since: earlier)],
+            candidates: [0, identityAccount], now: now)
+        XCTAssertEqual(held, [
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: now),
+            identityAccount: ShieldedBalanceHold(reason: .pending, since: earlier),
+        ])
+    }
 }

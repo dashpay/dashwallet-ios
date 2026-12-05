@@ -37,9 +37,13 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
 
     /// `smallestFee` is the SDK's estimate of the smallest transfer fee; the fixture's `fee` unless a test says
     /// otherwise (`nil`: the estimate could not be read).
+    /// `notes` are the source's unspent note values (`nil`: not read); the fixture's fee is `feePerAction` per
+    /// action, so the smallest transfer (two actions) costs `fee` (`nil`: the estimate fails).
     private func planner(
         calls: CallLog = CallLog(),
         smallestFee: UInt64?? = nil,
+        notes: [UInt64]? = nil,
+        feePerAction: UInt64? = 500,
         _ answer: @escaping @MainActor (IdentityShieldedSpendAmount) async throws -> Plan
     ) -> IdentityShieldedTransferPlanner {
         let estimate: UInt64? = smallestFee ?? fee
@@ -54,7 +58,9 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
             spendable: { account in
                 spendable.asked.append(account)
                 return spendable.credits
-            })
+            },
+            noteValues: { _ in notes },
+            feeForActions: { actions in feePerAction.map { $0 * UInt64(actions) } })
     }
 
     private final class CallLog {
@@ -110,8 +116,9 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
     }
 
     func testMaxThatLeavesNotesNamesTheMovableAmountThatStays() async {
-        // Balance 100_000; one transfer carries notes worth 60_000, 40_000 stay.
-        let planner = planner { amount in
+        // Balance 100_000; one transfer carries the five largest notes, 60_000; four notes of 10_000 stay.
+        let notes = Array(repeating: UInt64(12_000), count: 5) + Array(repeating: 10_000, count: 4)
+        let planner = planner(notes: notes) { amount in
             switch amount {
             case .sweepAll: return self.plan(amount: 59_000, input: 60_000, notes: 5)
             case .exact: return self.plan(amount: 1, input: 100_000)
@@ -122,8 +129,8 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
     }
 
     func testMaxThatLeavesAnUnmovableRemainderNamesItAsSuch() async {
-        // 500 stays; the smallest transfer fee (what the SDK charges for one note) is 1_000.
-        let planner = planner { amount in
+        // A note of 500 stays; the smallest transfer fee is 1_000.
+        let planner = planner(notes: Array(repeating: 12_000, count: 5) + [500]) { amount in
             switch amount {
             case .sweepAll: return self.plan(amount: 59_000, input: 60_000, notes: 5)
             case .exact: return self.plan(amount: 1)
@@ -134,7 +141,7 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
     }
 
     func testARemainderEqualToTheSmallestFeeIsUnmovable() async {
-        let planner = planner { amount in
+        let planner = planner(notes: Array(repeating: 12_000, count: 5) + [1_000]) { amount in
             switch amount {
             case .sweepAll: return self.plan(amount: 59_000, input: 60_000, notes: 5)
             case .exact: return self.plan(amount: 1)
@@ -145,6 +152,68 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
             return XCTFail("expected fits, got \(String(describing: result))")
         }
         XCTAssertEqual(stays, .unmovableRemainder(1_000))
+    }
+
+    // MARK: - Precheck P3: a remainder is judged on the notes it consists of
+
+    func testARestOfNotesEachWorthLessThanItsActionIsUnmovableThoughLargerThanTheSmallestFee() async {
+        // The sweep takes the two largest notes; five notes of 400 stay, 2_000 in all. Each costs 500 to carry,
+        // so no set of them pays its own fee, although 2_000 is more than the smallest fee of 1_000.
+        let calls = CallLog()
+        let sweep = plan(amount: 59_000, input: 60_000, notes: 2)
+        let planner = planner(calls: calls, notes: [30_000, 30_000] + Array(repeating: 400, count: 5)) { _ in sweep }
+        let result = await run(planner, balance: 62_000, .sweepAll)
+        XCTAssertEqual(result, fits(sweep, stays: .unmovableRemainder(2_000)))
+        XCTAssertEqual(calls.amounts, [.sweepAll], "no plan over the notes the sweep takes")
+    }
+
+    func testARestWhoseNotesCanPayTheirFeeIsMovable() async {
+        let sweep = plan(amount: 59_000, input: 60_000, notes: 2)
+        let planner = planner(notes: [30_000, 30_000, 700, 700]) { _ in sweep }
+        let result = await run(planner, balance: 61_400, .sweepAll)
+        XCTAssertEqual(result, fits(sweep, stays: .movable(1_400)), "two notes of 700 pay 1_000 and move 400")
+    }
+
+    func testNotesThatDoNotAddUpToTheRestLeaveTheEstimateToDecide() async {
+        let sweep = plan(amount: 59_000, input: 60_000, notes: 2)
+        let planner = planner(notes: [30_000, 30_000, 5_000]) { _ in sweep }
+        let result = await run(planner, balance: 62_000, .sweepAll)
+        XCTAssertEqual(result, .failed, "2_000 stays, the notes say 5_000: nothing proves the rest cannot move")
+    }
+
+    func testAMissingFeeEstimateLeavesTheEstimateToDecide() async {
+        let sweep = plan(amount: 59_000, input: 60_000, notes: 2)
+        let planner = planner(notes: [30_000, 30_000] + Array(repeating: 400, count: 5), feePerAction: nil) { _ in
+            sweep
+        }
+        let result = await run(planner, balance: 62_000, .sweepAll)
+        XCTAssertEqual(result, .failed)
+    }
+
+    func testTheSelectionProbeNamesABalanceOfNotesThatCannotPayTheirFeeAsUnmovable() async {
+        let planner = planner(notes: Array(repeating: 400, count: 5)) { _ in
+            throw PlatformWalletError.walletOperation("raw")
+        }
+        spendable.credits = 2_000
+        await planner.probeRemainder(account: account).value
+        XCTAssertEqual(outcome(planner), .refusedUnmovableRemainder)
+    }
+
+    func testTheSelectionProbeSaysNothingOfABalanceThatCanMove() async {
+        let planner = planner(notes: [700, 700]) { _ in throw PlatformWalletError.walletOperation("raw") }
+        spendable.credits = 1_400
+        await planner.probeRemainder(account: account).value
+        XCTAssertEqual(planner.state, .idle)
+    }
+
+    func testARefusedSweepOfNotesThatCannotPayTheirFeeIsUnmovable() async {
+        let planner = planner(notes: Array(repeating: 400, count: 5)) { _ in
+            throw PlatformWalletError.walletOperation("raw")
+        }
+        let max = await run(planner, balance: 2_000, .sweepAll)
+        XCTAssertEqual(max, .refusedUnmovableRemainder)
+        let typed = await run(planner, balance: 2_000, .exact(1_500))
+        XCTAssertEqual(typed, .refusedUnmovableRemainder)
     }
 
     // MARK: - AC-08: refusals
@@ -353,8 +422,8 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         XCTAssertEqual(max, .failed)
     }
 
-    func testARestTheFeeProbeCannotPlanIsUnmovableOnlyWhenNotLargerThanTheSmallestFee() async {
-        // The sweep leaves notes behind and the one-note probe is refused: the estimate decides.
+    func testARestTheNotesCannotJudgeIsUnmovableOnlyWhenNotLargerThanTheSmallestFee() async {
+        // The sweep leaves notes behind and the notes are not read: the estimate decides.
         let sweep = plan(amount: 59_000, input: 60_000, notes: 5)
         let probeRefused = { (smallestFee: UInt64?) in
             self.planner(smallestFee: .some(smallestFee)) { amount in
@@ -478,15 +547,9 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
     }
 
     func testEverySweepCatchSiteLogsTheErrorTypeWithoutPlatformText() async {
-        // Both of the sweep's catch sites: the sweep plan itself, and the one-note fee probe behind a movable
-        // rest.
-        let sweep = plan(amount: 6_000, input: 6_000 + fee)
+        // The sweep's catch site; what stays is judged on its notes, with no second plan (precheck P3).
         let failingSweep = planner { _ in throw PlatformWalletError.invalidHandle("raw platform text") }
-        let failingProbe = planner { amount in
-            if case .exact = amount { throw PlatformWalletError.invalidHandle("raw platform text") }
-            return sweep
-        }
-        for (name, planner) in [("sweep", failingSweep), ("fee probe", failingProbe)] {
+        for (name, planner) in [("sweep", failingSweep)] {
             let capture = CapturingLogger(marker: "Identity shielded transfer plan")
             DDLog.add(capture, with: .all)
             let result = await run(planner, balance: 10_000_000, .sweepAll)
@@ -543,7 +606,7 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         _ = await run(refused, balance: 0, .sweepAll)
         let refusedNoFee = planner(smallestFee: .some(nil)) { _ in throw PlatformWalletError.walletOperation("raw") }
         _ = await run(refusedNoFee, balance: 500, .sweepAll)
-        // Max leaves a rest no one-note plan moves: above the smallest fee, or with no fee estimate.
+        // Max leaves a rest its notes cannot judge (not read): above the smallest fee, or with no fee estimate.
         let restUnplanned = { (smallestFee: UInt64?) in
             self.planner(smallestFee: .some(smallestFee)) { amount in
                 if case .exact = amount { throw PlatformWalletError.walletOperation("raw") }
@@ -561,7 +624,7 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
             "sweep carries the amount", "one credit more fits",
             "sweep refused: credits above the smallest fee", "sweep refused: no free credits",
             "sweep refused: fee estimate unavailable",
-            "rest unplanned: rest above the smallest fee", "rest unplanned: fee estimate unavailable",
+            "rest not judged: rest above the smallest fee", "rest not judged: fee estimate unavailable",
             "no running wallet",
         ]
         for reason in reasons {

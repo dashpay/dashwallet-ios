@@ -409,12 +409,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// completed shielded sync pass, and when a transfer's outcome asks. Logs a hold's start, its end with its age
     /// and, for a wallet read the first time, each hold present. No timer ends a hold.
     func evaluateShieldedHolds(trigger: String) {
-        guard let read = shieldedHoldReading(self) else {
+        guard let fresh = shieldedHoldReading(self) else {
             clearShieldedHolds()
             return
         }
         let now = holdClock()
-        let previous = shieldedHoldScope == read.scope ? shieldedHolds.held : nil
+        let previous = shieldedHoldScope == fresh.scope ? shieldedHolds.held : nil
+        let read = fresh.readFailed
+            ? failedHoldRead(fresh, previous: previous ?? [:], now: now, trigger: trigger) : fresh
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
             let source = IdentityShieldedLog.source(account)
             if previous == nil {
@@ -433,6 +435,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
         shieldedHoldScope = read.scope
         publishShieldedHolds(held: read.held, reconciling: isShieldedBalanceReconciling)
+    }
+
+    /// A read whose rows or notes could not be fetched: the holds published for the same wallet stay, and every
+    /// candidate in `read.held` is held as well.
+    private func failedHoldRead(
+        _ read: ShieldedHoldRead, previous: [UInt32: ShieldedBalanceHold], now: Date, trigger: String
+    ) -> ShieldedHoldRead {
+        holdLog("SHIELDED-HOLD read failed trigger=\(trigger)")
+        return ShieldedHoldRead(
+            scope: read.scope,
+            held: ShieldedBalanceHoldPredicate.heldAfterFailedRead(
+                previous: previous, candidates: Array(read.held.keys), now: now),
+            readFailed: true)
     }
 
     /// The identity's store follows the published read for its own account only.
@@ -492,8 +507,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         owner: (Data, [UInt32]) -> ShieldedAddressOwner
     ) -> ShieldedHoldRead {
         let candidates = shieldedHoldCandidates
-        let held = ShieldedBalanceHoldPredicate.read(in: context, walletId: scope.walletId, candidates: candidates) {
-            owner($0, candidates)
+        guard let held = ShieldedBalanceHoldPredicate.read(
+            in: context, walletId: scope.walletId, candidates: candidates, owner: { owner($0, candidates) })
+        else {
+            // A failed fetch holds every candidate; `evaluateShieldedHolds` keeps the published holds too.
+            return ShieldedHoldRead(
+                scope: scope,
+                held: ShieldedBalanceHoldPredicate.heldAfterFailedRead(
+                    previous: [:], candidates: candidates, now: holdClock()),
+                readFailed: true)
         }
         return ShieldedHoldRead(scope: scope, held: held)
     }

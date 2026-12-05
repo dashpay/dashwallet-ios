@@ -102,11 +102,13 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
 
     // MARK: - Display
 
-    var amountText: String { (plan.amount / 1000).formattedDashAmountWithoutCurrencySymbol }
+    /// The plan's figures in duffs, fee and total rounded up (`IdentityShieldedPlanDuffs`).
+    private var shown: IdentityShieldedPlanDuffs { IdentityShieldedPlanDuffs(plan) }
+    var amountText: String { shown.amount.formattedDashAmountWithoutCurrencySymbol }
     /// The amount in the holder's fiat currency, from duffs.
-    var fiatText: String { fiat(plan.amount / 1000) }
-    var feeText: String { (plan.fee / 1000).formattedDashAmount }
-    var totalText: String { (plan.totalDebited / 1000).formattedDashAmount }
+    var fiatText: String { fiat(shown.amount) }
+    var feeText: String { shown.fee.formattedDashAmount }
+    var totalText: String { shown.total.formattedDashAmount }
     var feeTitle: String { String(localized: "Transfer fee", comment: "") }
     var totalTitle: String { String(localized: "Total", comment: "") }
 
@@ -131,10 +133,12 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
         case .none:
             return nil
         case .movable(let credits):
-            return StaysRow(title: title, amountText: (credits / 1000).formattedDashAmount, note: nil)
+            return StaysRow(
+                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
+                note: nil)
         case .unmovableRemainder(let credits):
             return StaysRow(
-                title: title, amountText: (credits / 1000).formattedDashAmount,
+                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
                 note: String(localized: "cannot be moved", comment: "Identity Shielded review: an unmovable remainder"))
         }
     }

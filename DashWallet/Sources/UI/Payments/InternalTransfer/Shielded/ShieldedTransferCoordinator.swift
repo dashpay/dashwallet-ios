@@ -591,11 +591,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// Values of `account`'s unspent notes, largest first.
+    /// Values of `account`'s unspent notes, largest first; empty when they cannot be read, which plans nothing.
     static func unspentNoteValues(in context: ModelContext, walletId: Data, account: UInt32) -> [UInt64] {
+        unspentNoteValuesIfRead(in: context, walletId: walletId, account: account) ?? []
+    }
+
+    /// Values of `account`'s unspent notes, largest first; `nil` when the fetch fails.
+    static func unspentNoteValuesIfRead(in context: ModelContext, walletId: Data, account: UInt32) -> [UInt64]? {
         let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
             predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
-        return ((try? context.fetch(noteDescriptor)) ?? [])
+        guard let notes = try? context.fetch(noteDescriptor) else { return nil }
+        return notes
             .filter { $0.accountIndex == account }
             .map(\.value)
             .sorted(by: >)

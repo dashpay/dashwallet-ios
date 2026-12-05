@@ -77,10 +77,12 @@ struct ShieldedHoldState: Equatable {
     }
 }
 
-/// One evaluation of the predicate for the wallet in `scope`.
+/// One evaluation of the predicate for the wallet in `scope`. `readFailed`: the stored rows or notes could not be
+/// read, so `held` holds every candidate and the publisher keeps the holds it had as well.
 struct ShieldedHoldRead {
     let scope: ShieldedOwnershipScope
     let held: [UInt32: ShieldedBalanceHold]
+    var readFailed = false
 }
 
 /// A spend row's outcome, from the SDK's raw `status`.
@@ -145,15 +147,50 @@ enum ShieldedBalanceHoldPredicate {
         return held
     }
 
-    /// The held accounts of `walletId` from its stored rows (Failed ones left out) and notes.
+    /// The held accounts of `walletId` from its stored rows (Failed ones left out) and notes; `nil` when either
+    /// fetch fails. A failed read is never an empty one: the caller holds instead (`heldAfterFailedRead`).
     static func read(
         in context: ModelContext, walletId: Data, candidates: [UInt32], owner: (Data) -> ShieldedAddressOwner
-    ) -> [UInt32: ShieldedBalanceHold] {
-        let rows = (try? context.fetch(FetchDescriptor<PersistentShieldedActivity>(
-            predicate: #Predicate { $0.walletId == walletId && $0.status != 2 }))) ?? []
-        let notes = (try? context.fetch(FetchDescriptor<PersistentShieldedNote>(
-            predicate: #Predicate { $0.walletId == walletId }))) ?? []
+    ) -> [UInt32: ShieldedBalanceHold]? {
+        read(
+            rows: {
+                try context.fetch(FetchDescriptor<PersistentShieldedActivity>(
+                    predicate: #Predicate { $0.walletId == walletId && $0.status != 2 }))
+            },
+            notes: {
+                try context.fetch(FetchDescriptor<PersistentShieldedNote>(
+                    predicate: #Predicate { $0.walletId == walletId }))
+            },
+            candidates: candidates, owner: owner)
+    }
+
+    /// The held accounts from the rows and notes `rows` and `notes` fetch; `nil` when either throws.
+    static func read(
+        rows fetchRows: () throws -> [PersistentShieldedActivity],
+        notes fetchNotes: () throws -> [PersistentShieldedNote],
+        candidates: [UInt32], owner: (Data) -> ShieldedAddressOwner
+    ) -> [UInt32: ShieldedBalanceHold]? {
+        let rows: [PersistentShieldedActivity]
+        let notes: [PersistentShieldedNote]
+        do {
+            rows = try fetchRows()
+            notes = try fetchNotes()
+        } catch {
+            return nil
+        }
         return heldAccounts(rows: rows, notes: notes, candidates: candidates, owner: owner)
+    }
+
+    /// What a failed read holds: every hold `previous` had, and every candidate as awaiting a scan since `now`.
+    /// A failed read never ends a hold.
+    static func heldAfterFailedRead(
+        previous: [UInt32: ShieldedBalanceHold], candidates: [UInt32], now: Date
+    ) -> [UInt32: ShieldedBalanceHold] {
+        var held = previous
+        for account in candidates {
+            held[account] = merged(held[account], ShieldedBalanceHold(reason: .awaitingScan, since: now))
+        }
+        return held
     }
 
     /// Why `row` holds and whose its paid output is, or `nil` when it holds nothing. Cheap checks first: the

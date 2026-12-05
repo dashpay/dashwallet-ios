@@ -740,6 +740,35 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(sdk.readCalls.count, 2, "the hold end reads the identity's balance again")
     }
 
+    func testAFailedHoldReadKeepsThePublishedHolds() async throws {
+        let store = makeStore(FakeSDK())
+        let since = Date(timeIntervalSince1970: 1)
+        let scope = ShieldedOwnershipScope(
+            walletId: Data(repeating: 7, count: 32), network: "testnet", managerInstance: ObjectIdentifier(manager))
+        let identityAccount = IdentityShieldedAccountStore.accountBase
+        var read = ShieldedHoldRead(
+            scope: scope, held: [identityAccount: ShieldedBalanceHold(reason: .pending, since: since)])
+        var lines: [String] = []
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
+            shieldedHoldReading: { _ in read },
+            holdLog: { lines.append($0) })
+        coordinator.evaluateShieldedHolds(trigger: "test")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(IdentityShieldedAccountStore.accountBase))
+
+        read = ShieldedHoldRead(
+            scope: scope, held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: since)], readFailed: true)
+        coordinator.evaluateShieldedHolds(trigger: "test")
+
+        XCTAssertEqual(
+            coordinator.shieldedHolds.reason(of: IdentityShieldedAccountStore.accountBase), .pending,
+            "a failed read never ends a hold")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "a failed read holds every candidate")
+        XCTAssertFalse(lines.contains { $0.hasPrefix("SHIELDED-HOLD end") })
+        XCTAssertTrue(lines.contains("SHIELDED-HOLD read failed trigger=test"))
+    }
+
     // MARK: First pass after preparation (T72, AC-03)
 
     func testASuccessfulPreparationAsksForOnePassOncePerScope() async {

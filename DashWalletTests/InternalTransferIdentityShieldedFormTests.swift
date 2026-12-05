@@ -64,6 +64,16 @@ final class IdentityShieldedFormTests: XCTestCase {
             }
         }
 
+        /// The source's notes: the largest one, which the sweep takes, and past one transfer's ceiling smaller
+        /// ones that stay.
+        var notes: [UInt64] {
+            guard let ceiling, ceiling + fee < balance else { return [balance] }
+            let taken = ceiling + fee
+            let rest = balance - taken
+            let count = rest / taken + 1
+            return [taken] + Array(repeating: rest / count, count: Int(count) - 1) + [rest - rest / count * (count - 1)]
+        }
+
         private func make(_ amount: UInt64) -> IdentityShieldedSpendPlan {
             IdentityShieldedSpendPlan(
                 amount: amount, fee: fee, totalInput: amount + fee, totalDebited: amount + fee,
@@ -79,7 +89,9 @@ final class IdentityShieldedFormTests: XCTestCase {
                 return try ledger.plan(amount)
             },
             smallestFee: { ledger.fee },
-            spendable: { _ in ledger.balance })
+            spendable: { _ in ledger.balance },
+            noteValues: { _ in ledger.notes },
+            feeForActions: { _ in ledger.fee })
     }
 
     /// Answers each call only when the test releases it.
@@ -173,14 +185,15 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertEqual(calls.amounts, [.exact(credits(ofDash: "0.01"))])
     }
 
-    func testMaxThatLeavesSpendableCreditsBehindProbesTheSmallestFee() async {
-        // A sweep that spends less than the source's spendable credits makes the planner probe the smallest fee.
+    func testMaxThatLeavesSpendableCreditsBehindAsksForNoSecondPlan() async {
+        // A sweep that spends less than the source's spendable credits: what stays is judged on its notes, not on
+        // a second plan over the notes the sweep takes (precheck P3).
         let calls = Calls()
         let ledger = Ledger(balance: balance, fee: fee, ceiling: 4_000_000_000)
         let model = shieldedToIdentity(planner: planner(calls, ledger: ledger))
         model.fillMaxFromWallet()
         await waitUntil { model.identityShieldedPlan != nil }
-        XCTAssertEqual(calls.amounts, [.sweepAll, .exact(1)])
+        XCTAssertEqual(calls.amounts, [.sweepAll])
 
         let identityCalls = Calls()
         let identity = identityToShielded(
@@ -188,7 +201,7 @@ final class IdentityShieldedFormTests: XCTestCase {
             store: await store(balance: balance))
         identity.fillMaxFromWallet()
         await waitUntil { identity.identityShieldedPlan != nil }
-        XCTAssertEqual(identityCalls.amounts, [.sweepAll, .exact(1)])
+        XCTAssertEqual(identityCalls.amounts, [.sweepAll])
     }
 
     func testAZeroAmountAsksNothing() async {
@@ -266,6 +279,18 @@ final class IdentityShieldedFormTests: XCTestCase {
             "You need \(dash(fee)) DASH more to cover this amount and the transfer fee")
         XCTAssertFalse(model.canContinue)
         XCTAssertNil(model.identityShieldedPlan)
+    }
+
+    // Precheck P2: a missing amount that is not whole duffs is never named as less than it is.
+    func testAMissingAmountThatIsNotWholeDuffsRoundsUp() async {
+        let oddFee: UInt64 = 1_000_500
+        let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: oddFee)))
+        model.amountText = "0.1"
+        await waitUntil { model.amountValidationMessage != nil }
+        XCTAssertEqual(
+            model.amountValidationMessage,
+            "You need \(UInt64(1001).formattedDashAmountWithoutCurrencySymbol) DASH more to cover this amount and the "
+                + "transfer fee")
     }
 
     func testTheMissingAmountIsTheSameInTheReverseDirection() async {
