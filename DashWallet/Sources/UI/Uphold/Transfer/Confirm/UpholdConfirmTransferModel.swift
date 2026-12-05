@@ -67,13 +67,17 @@ class UpholdConfirmTransferModel: ConfirmPaymentModel {
         confirmPayment()
 
         let client = DWUpholdClient.sharedInstance()
+        // The client does not promise the main thread for this callback, and
+        // the model is main-actor isolated.
         client.commitTransaction(transaction, card: card, otpToken: otpToken) { [weak self] success, otpRequired in
-            guard let strongSelf = self else { return }
+            DispatchQueue.main.async {
+                guard let strongSelf = self else { return }
 
-            if otpRequired {
-                strongSelf.state = .otp
-            } else {
-                strongSelf.state = success ? .success : .fail
+                if otpRequired {
+                    strongSelf.state = .otp
+                } else {
+                    strongSelf.state = success ? .success : .fail
+                }
             }
         }
     }
