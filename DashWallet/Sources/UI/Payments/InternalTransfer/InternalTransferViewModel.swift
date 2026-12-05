@@ -2713,7 +2713,8 @@ final class InternalTransferViewModel: ObservableObject {
         guard identityShieldedSide != nil, let credits = identityShieldedSourceCredits, credits > 0 else {
             return false
         }
-        return identityShieldedPlanner.state != .result(.refusedUnmovableRemainder)
+        if case .result(.refusedUnmovableRemainder) = identityShieldedPlanner.state { return false }
+        return true
     }
 
     /// The source balance in credits; `nil` with no pair on screen, while it is not read, or while a balance of the
@@ -2764,10 +2765,16 @@ final class InternalTransferViewModel: ObservableObject {
                         """,
                         comment: "Internal transfer, Identity Shielded: one transfer cannot carry the amount"),
                     IdentityShieldedCreditsDisplay.duffsRoundedDown(max).formattedDashAmountWithoutCurrencySymbol)
-            case .refusedUnmovableRemainder:
+            case .refusedUnmovableRemainder(.notLargerThanFee):
                 return String(
                     localized: "This balance is not larger than the transfer fee and cannot be moved",
                     comment: "Internal transfer, Identity Shielded: the balance cannot leave the account")
+            case .refusedUnmovableRemainder(.splitBelowFee):
+                return String(
+                    localized: """
+                    This balance is split into amounts smaller than their transfer fee, so it cannot be moved.
+                    """,
+                    comment: "Internal transfer, Identity Shielded: each note of the balance costs more than it holds")
             case .fits, .failed:
                 return nil
             }

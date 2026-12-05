@@ -115,17 +115,28 @@ final class IdentityShieldedReviewTests: XCTestCase {
         XCTAssertEqual(model.totalTitle, "Total")
     }
 
-    // Precheck P2: a fee or total that is not whole duffs is never shown as less than is debited.
-    func testAFeeAndTotalThatAreNotWholeDuffsRoundUpAndTheAmountIsTheirDifference() {
+    // Precheck P2: the total is never shown as less than is debited and the amount never as more than arrives;
+    // the fee is their difference.
+    func testATotalThatIsNotWholeDuffsRoundsUpTheAmountDownAndTheFeeIsTheirDifference() {
         let plan = IdentityShieldedSpendPlan(
             amount: 2_000_000_600, fee: 114_140_700, totalInput: 2_114_141_300, totalDebited: 2_114_141_300,
             noteCount: 2, digest: Data(repeating: 1, count: 32))
         let model = model(plan: plan, sender: FakeSender([]))
-        XCTAssertEqual(model.feeText, UInt64(114_141).formattedDashAmount)
         XCTAssertEqual(model.totalText, UInt64(2_114_142).formattedDashAmount)
-        XCTAssertEqual(model.amountText, UInt64(2_000_001).formattedDashAmountWithoutCurrencySymbol)
+        XCTAssertEqual(model.amountText, UInt64(2_000_000).formattedDashAmountWithoutCurrencySymbol)
+        XCTAssertEqual(model.feeText, UInt64(114_142).formattedDashAmount)
         let shown = IdentityShieldedPlanDuffs(plan)
         XCTAssertEqual(shown.amount + shown.fee, shown.total, "the three shown figures add up")
+    }
+
+    func testTheRoundingExampleOfTheSecondRound() {
+        let plan = IdentityShieldedSpendPlan(
+            amount: 10_100, fee: 1_950, totalInput: 12_050, totalDebited: 12_050,
+            noteCount: 1, digest: Data(repeating: 1, count: 32))
+        let model = model(plan: plan, sender: FakeSender([]))
+        XCTAssertEqual(model.totalText, UInt64(13).formattedDashAmount)
+        XCTAssertEqual(model.amountText, UInt64(10).formattedDashAmountWithoutCurrencySymbol)
+        XCTAssertEqual(model.feeText, UInt64(3).formattedDashAmount)
     }
 
     func testTheSharedConversionRoundsDebitsUpAndWhatIsLeftDown() {

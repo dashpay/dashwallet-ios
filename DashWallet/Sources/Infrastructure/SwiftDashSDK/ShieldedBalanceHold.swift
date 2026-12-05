@@ -181,6 +181,13 @@ enum ShieldedBalanceHoldPredicate {
         return heldAccounts(rows: rows, notes: notes, candidates: candidates, owner: owner)
     }
 
+    /// Every hold of `previous` and of `held`, merged per account: a hold `held` lacks stays.
+    static func keeping(
+        _ previous: [UInt32: ShieldedBalanceHold], _ held: [UInt32: ShieldedBalanceHold]
+    ) -> [UInt32: ShieldedBalanceHold] {
+        previous.merging(held) { merged($0, $1) }
+    }
+
     /// What a failed read holds: every hold `previous` had, and every candidate as awaiting a scan since `now`.
     /// A failed read never ends a hold.
     static func heldAfterFailedRead(

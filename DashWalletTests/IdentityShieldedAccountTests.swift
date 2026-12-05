@@ -735,7 +735,8 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(store.state, .syncing)
 
         held = [:]
-        coordinator.evaluateShieldedHolds(trigger: "test")
+        // A completed pass ends a hold (precheck P1, second round).
+        coordinator.evaluateShieldedHolds(trigger: "test", endsHolds: true)
         await waitUntil { sdk.readCalls.count == 2 }
         XCTAssertEqual(sdk.readCalls.count, 2, "the hold end reads the identity's balance again")
     }
@@ -767,6 +768,35 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "a failed read holds every candidate")
         XCTAssertFalse(lines.contains { $0.hasPrefix("SHIELDED-HOLD end") })
         XCTAssertTrue(lines.contains("SHIELDED-HOLD read failed trigger=test"))
+    }
+
+    // Precheck P1, second round: a hold ends only at a completed pass, after its balance was applied; a trigger
+    // without a pass (an outcome, a scope refresh, a finished preparation) never ends one.
+    func testOnlyACompletedPassEndsAHold() async throws {
+        let store = makeStore(FakeSDK())
+        let since = Date(timeIntervalSince1970: 1)
+        let scope = ShieldedOwnershipScope(
+            walletId: Data(repeating: 7, count: 32), network: "testnet", managerInstance: ObjectIdentifier(manager))
+        var held: [UInt32: ShieldedBalanceHold] = [0: ShieldedBalanceHold(reason: .awaitingScan, since: since)]
+        var lines: [String] = []
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in nil },
+            shieldedHoldReading: { _ in ShieldedHoldRead(scope: scope, held: held) },
+            holdLog: { lines.append($0) })
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        held = [:]
+        for trigger in ["outcome", "identity-prepared", "identity-change"] {
+            coordinator.evaluateShieldedHolds(trigger: trigger)
+            XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "\(trigger) ends no hold")
+        }
+        XCTAssertFalse(lines.contains { $0.hasPrefix("SHIELDED-HOLD end") })
+
+        coordinator.shieldedPassCompleted()
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the completed pass ends it")
+        XCTAssertTrue(lines.contains { $0.hasPrefix("SHIELDED-HOLD end") })
     }
 
     // MARK: First pass after preparation (T72, AC-03)

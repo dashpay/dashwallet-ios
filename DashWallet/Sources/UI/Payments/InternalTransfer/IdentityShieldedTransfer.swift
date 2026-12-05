@@ -57,17 +57,17 @@ enum IdentityShieldedCreditsDisplay {
     }
 }
 
-/// A plan's figures as shown, in duffs: the fee and the total round up, and the amount is the total less the fee,
-/// so the three always add up and the total is never less than what is debited.
+/// A plan's figures as shown, in duffs: the total rounds up (never less than is debited), the amount rounds down
+/// (never more than arrives), and the fee is their difference, so the three always add up.
 struct IdentityShieldedPlanDuffs: Equatable {
     let amount: UInt64
     let fee: UInt64
     let total: UInt64
 
     init(_ plan: IdentityShieldedSpendPlan) {
-        fee = IdentityShieldedCreditsDisplay.duffsRoundedUp(plan.fee)
-        total = max(IdentityShieldedCreditsDisplay.duffsRoundedUp(plan.totalDebited), fee)
-        amount = total - fee
+        total = IdentityShieldedCreditsDisplay.duffsRoundedUp(plan.totalDebited)
+        amount = min(IdentityShieldedCreditsDisplay.duffsRoundedDown(plan.amount), total)
+        fee = total - amount
     }
 }
 
@@ -80,6 +80,20 @@ enum IdentityShieldedStays: Equatable {
     case unmovableRemainder(UInt64)
 }
 
+/// Why a balance cannot leave its account.
+enum IdentityShieldedUnmovable: Equatable {
+    /// It is not larger than the smallest transfer fee.
+    case notLargerThanFee
+    /// It is larger, but split into notes that are each worth less than the fee it costs to carry them.
+    case splitBelowFee
+}
+
+/// Whether a balance can leave its account, judged on the notes it consists of.
+private enum IdentityShieldedMovability {
+    case moves
+    case unmovable(IdentityShieldedUnmovable)
+}
+
 /// The closed set of outcomes of planning a transfer. No payload carries Platform's text.
 enum IdentityShieldedPlanOutcome: Equatable {
     case fits(plan: IdentityShieldedSpendPlan, amount: UInt64, fee: UInt64, total: UInt64, stays: IdentityShieldedStays)
@@ -88,7 +102,7 @@ enum IdentityShieldedPlanOutcome: Equatable {
     /// The source is empty: no plan, so no fee to name; the figure is the amount alone.
     case refusedEmptySource(missing: UInt64)
     case refusedAboveOneTransfer(max: UInt64)
-    case refusedUnmovableRemainder
+    case refusedUnmovableRemainder(IdentityShieldedUnmovable)
     case failed
 }
 
@@ -168,16 +182,17 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
             guard let self, let credits = await self.spendable(account), id == self.requestId, credits > 0 else {
                 return
             }
-            let moves = self.canMove(credits, notes: self.noteValues(account), account: account, named: "credits")
-            switch moves {
-            case .some(true):
+            let why: IdentityShieldedUnmovable
+            switch self.canMove(credits, notes: self.noteValues(account), account: account, named: "credits") {
+            case .some(.moves):
                 return
-            case .some(false):
-                break
+            case .some(.unmovable(let reason)):
+                why = reason
             case .none:
                 guard self.notKnownUnmovable(credits, named: "credits") == nil else { return }
+                why = .notLargerThanFee
             }
-            self.state = .result(.refusedUnmovableRemainder)
+            self.state = .result(.refusedUnmovableRemainder(why))
         }
         self.task = task
         return task
@@ -280,9 +295,9 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
             let leftover = noteValues(account).map { Array($0.sorted(by: >).dropFirst(Int(sweep.noteCount))) }
             let stays: IdentityShieldedStays
             switch canMove(rest, notes: leftover, account: account, named: "rest") {
-            case .some(true):
+            case .some(.moves):
                 stays = .movable(rest)
-            case .some(false):
+            case .some(.unmovable):
                 stays = .unmovableRemainder(rest)
             case .none:
                 // Not told by the notes: only the estimate can show the rest cannot move.
@@ -305,9 +320,9 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
 
     private func refusedSweepOutcome(account: UInt32, credits: UInt64) -> IdentityShieldedPlanOutcome {
         switch canMove(credits, notes: noteValues(account), account: account, named: "credits") {
-        case .some(false):
-            return .refusedUnmovableRemainder
-        case .some(true):
+        case .some(.unmovable(let why)):
+            return .refusedUnmovableRemainder(why)
+        case .some(.moves):
             return Self.failed(account, "refused sweep of notes that can move")
         case .none:
             break
@@ -315,7 +330,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         if let reason = notKnownUnmovable(credits, named: "credits") {
             return Self.failed(account, "sweep refused: \(reason)")
         }
-        return .refusedUnmovableRemainder
+        return .refusedUnmovableRemainder(.notLargerThanFee)
     }
 
     /// A failure with no SDK error behind it: the reason is logged, the outcome is a plain failure.
@@ -325,11 +340,14 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         return .failed
     }
 
-    /// Whether `credits`, held in the notes `notes`, can leave in one transfer: `true` when some set of them pays
+    /// Whether `credits`, held in the notes `notes`, can leave in one transfer: `.moves` when some set of them pays
     /// more than its own fee (the SDK's sweep rule: the largest notes first, a note joins only when it adds more
-    /// than the fee it costs), `false` when no set does. `nil` when this cannot be told: the notes are not read,
-    /// they do not add up to `credits`, or a fee estimate is missing. The one rule for every remainder label.
-    private func canMove(_ credits: UInt64, notes: [UInt64]?, account: UInt32, named name: String) -> Bool? {
+    /// than the fee it costs); otherwise unmovable, as not larger than the smallest fee or as split into notes worth
+    /// less than their fee. `nil` when this cannot be told: the notes are not read, they do not add up to `credits`,
+    /// or a fee estimate is missing. The one rule for every remainder label.
+    private func canMove(
+        _ credits: UInt64, notes: [UInt64]?, account: UInt32, named name: String
+    ) -> IdentityShieldedMovability? {
         guard let notes else { return Self.notJudged(account, "\(name) notes not read") }
         let (sum, overflow) = notes.reduce((UInt64(0), false)) { partial, value in
             let next = partial.0.addingReportingOverflow(value)
@@ -347,10 +365,12 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         }
         let payout = ShieldedSweepPlanner.bestCandidate(noteValues: notes, feeForActions: { fees[$0] })?
             .amountCredits ?? 0
-        return payout > 0
+        guard payout == 0 else { return .moves }
+        // `fees[2]` is the smallest transfer fee: one note spent, two actions.
+        return .unmovable(credits <= (fees[2] ?? 0) ? .notLargerThanFee : .splitBelowFee)
     }
 
-    private static func notJudged(_ account: UInt32, _ reason: String) -> Bool? {
+    private static func notJudged(_ account: UInt32, _ reason: String) -> IdentityShieldedMovability? {
         DWLogger.log("Identity shielded transfer plan \(IdentityShieldedLog.source(account)): remainder not judged "
             + "reason=\(reason)")
         return nil

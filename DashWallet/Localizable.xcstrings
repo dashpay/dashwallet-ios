@@ -569103,6 +569103,9 @@
     "This balance is not larger than the transfer fee and cannot be moved" : {
       "comment" : "Internal transfer, Identity Shielded: the balance cannot leave the account"
     },
+    "This balance is split into amounts smaller than their transfer fee, so it cannot be moved." : {
+      "comment" : "Internal transfer, Identity Shielded: each note of the balance costs more than it holds"
+    },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Transparent, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
       "localizations" : {

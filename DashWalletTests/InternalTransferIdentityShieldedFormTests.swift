@@ -48,6 +48,10 @@ final class IdentityShieldedFormTests: XCTestCase {
         var balance: UInt64
         var fee: UInt64
         var ceiling: UInt64?
+        /// The source's notes when a test sets them; otherwise `notes` derives them from the balance.
+        var noteValues: [UInt64]?
+        /// The SDK's fee per action when a test sets it; otherwise every plan costs `fee`.
+        var feePerAction: UInt64?
 
         func plan(_ amount: IdentityShieldedSpendAmount) throws -> IdentityShieldedSpendPlan {
             switch amount {
@@ -67,6 +71,7 @@ final class IdentityShieldedFormTests: XCTestCase {
         /// The source's notes: the largest one, which the sweep takes, and past one transfer's ceiling smaller
         /// ones that stay.
         var notes: [UInt64] {
+            if let noteValues { return noteValues }
             guard let ceiling, ceiling + fee < balance else { return [balance] }
             let taken = ceiling + fee
             let rest = balance - taken
@@ -91,7 +96,7 @@ final class IdentityShieldedFormTests: XCTestCase {
             smallestFee: { ledger.fee },
             spendable: { _ in ledger.balance },
             noteValues: { _ in ledger.notes },
-            feeForActions: { _ in ledger.fee })
+            feeForActions: { actions in ledger.feePerAction.map { $0 * UInt64(actions) } ?? ledger.fee })
     }
 
     /// Answers each call only when the test releases it.
@@ -638,6 +643,31 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertTrue(model.isIdentityShieldedMaxEnabled)
     }
 
+    // Precheck P3, second round: a balance above the smallest fee whose notes are each worth less than the fee they
+    // cost is named as split, not as not larger than the fee.
+    private let splitText = "This balance is split into amounts smaller than their transfer fee, so it cannot be moved."
+
+    private var splitLedger: Ledger {
+        var ledger = Ledger(balance: 2_000, fee: 1_000)
+        ledger.noteValues = Array(repeating: 400, count: 5)
+        ledger.feePerAction = 500
+        return ledger
+    }
+
+    func testSelectingABalanceSplitIntoNotesSmallerThanTheirFeeNamesTheSplit() async {
+        let model = shieldedToIdentity(planner: planner(Calls(), ledger: splitLedger))
+        await waitUntil { model.amountValidationMessage != nil }
+        XCTAssertEqual(model.amountValidationMessage, splitText)
+        XCTAssertFalse(model.isIdentityShieldedMaxEnabled)
+    }
+
+    func testTheSplitIsNamedForIdentityShieldedAsTheSourceToo() async {
+        let model = identityToShielded(
+            planner: planner(Calls(), ledger: splitLedger), store: await store(balance: 2_000))
+        await waitUntil { model.amountValidationMessage != nil }
+        XCTAssertEqual(model.amountValidationMessage, splitText)
+    }
+
     func testZeroFreeCreditsAreNotARemainder() async {
         let box = LedgerBox(Ledger(balance: 0, fee: fee))
         let model = shieldedToIdentity(planner: planner(Calls(), box: box))
@@ -747,6 +777,15 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertEqual(model.dashDuffsUnsigned, planned / 1000)
         XCTAssertTrue(model.canContinue)
         XCTAssertNil(model.amountValidationMessage)
+    }
+
+    // Precheck P2, second round: Max fills the amount rounded down, as the one-transfer limit names it.
+    func testMaxFillsAnAmountThatIsNotWholeDuffsRoundedDown() async {
+        let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: 12_050, fee: 1_950)))
+        model.fillMaxFromWallet()
+        await waitUntil { model.identityShieldedPlan != nil }
+        XCTAssertEqual(model.identityShieldedPlan?.amount, 10_100)
+        XCTAssertEqual(model.amountText, UInt64(10).formattedDashAmountWithoutCurrencySymbol)
     }
 
     func testMaxFromIdentityShieldedUsesItsAccount() async {

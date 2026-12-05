@@ -196,7 +196,15 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         }
         spendable.credits = 2_000
         await planner.probeRemainder(account: account).value
-        XCTAssertEqual(outcome(planner), .refusedUnmovableRemainder)
+        XCTAssertEqual(outcome(planner), .refusedUnmovableRemainder(.splitBelowFee))
+    }
+
+    // Second round: the reason says which of the two it is.
+    func testABalanceOfNotesNotLargerThanTheSmallestFeeIsNamedSoNotAsSplit() async {
+        let planner = planner(notes: [400, 400]) { _ in throw PlatformWalletError.walletOperation("raw") }
+        spendable.credits = 800
+        await planner.probeRemainder(account: account).value
+        XCTAssertEqual(outcome(planner), .refusedUnmovableRemainder(.notLargerThanFee))
     }
 
     func testTheSelectionProbeSaysNothingOfABalanceThatCanMove() async {
@@ -211,9 +219,9 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
             throw PlatformWalletError.walletOperation("raw")
         }
         let max = await run(planner, balance: 2_000, .sweepAll)
-        XCTAssertEqual(max, .refusedUnmovableRemainder)
+        XCTAssertEqual(max, .refusedUnmovableRemainder(.splitBelowFee))
         let typed = await run(planner, balance: 2_000, .exact(1_500))
-        XCTAssertEqual(typed, .refusedUnmovableRemainder)
+        XCTAssertEqual(typed, .refusedUnmovableRemainder(.splitBelowFee))
     }
 
     // MARK: - AC-08: refusals
@@ -263,16 +271,16 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
     func testABalanceNotLargerThanTheFeeIsRefusedAsAnUnmovableRemainder() async {
         let planner = planner { _ in throw PlatformWalletError.walletOperation("raw") }
         let typed = await run(planner, balance: 1_000, .exact(1))
-        XCTAssertEqual(typed, .refusedUnmovableRemainder)
+        XCTAssertEqual(typed, .refusedUnmovableRemainder(.notLargerThanFee))
         let max = await run(planner, balance: 1_000, .sweepAll)
-        XCTAssertEqual(max, .refusedUnmovableRemainder)
+        XCTAssertEqual(max, .refusedUnmovableRemainder(.notLargerThanFee))
     }
 
     func testAnUnmovableRemainderIsNotAMissingAmount() async {
         // Exact refused, and Max refused too: nothing can leave the account.
         let planner = planner { _ in throw PlatformWalletError.walletOperation("raw") }
         let result = await run(planner, balance: 500, .exact(400))
-        XCTAssertEqual(result, .refusedUnmovableRemainder)
+        XCTAssertEqual(result, .refusedUnmovableRemainder(.notLargerThanFee))
     }
 
     func testAZeroBalanceNamesTheWholeAmountAsMissingNotAnUnmovableRemainder() async {
@@ -411,7 +419,7 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
             }
         }
         let result = await run(planner, balance: 900, .exact(1))
-        XCTAssertEqual(result, .refusedUnmovableRemainder)
+        XCTAssertEqual(result, .refusedUnmovableRemainder(.notLargerThanFee))
     }
 
     func testWithoutAKnownSmallestFeeNoBalanceIsCalledUnmovable() async {
@@ -656,8 +664,8 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
     func testAFailedOutcomeCarriesNoErrorText() {
         // `failed` has no payload; the closed set of outcomes cannot hold Platform's text.
         let all: [Outcome] = [
-            .failed, .refusedUnmovableRemainder, .refusedMissing(1), .refusedEmptySource(missing: 1),
-            .refusedAboveOneTransfer(max: 1),
+            .failed, .refusedUnmovableRemainder(.notLargerThanFee), .refusedUnmovableRemainder(.splitBelowFee),
+            .refusedMissing(1), .refusedEmptySource(missing: 1), .refusedAboveOneTransfer(max: 1),
         ]
         for outcome in all {
             switch outcome {

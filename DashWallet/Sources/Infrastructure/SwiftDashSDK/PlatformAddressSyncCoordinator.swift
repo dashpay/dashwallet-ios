@@ -407,16 +407,23 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     /// Evaluates the hold predicate for the bound wallet and publishes it: at launch and sync start, at each
     /// completed shielded sync pass, and when a transfer's outcome asks. Logs a hold's start, its end with its age
-    /// and, for a wallet read the first time, each hold present. No timer ends a hold.
-    func evaluateShieldedHolds(trigger: String) {
+    /// and, for a wallet read the first time, each hold present. No timer ends a hold, and only a completed pass
+    /// (`endsHolds`, after it applied its balance) ends one: another trigger can find the notes in the store before
+    /// the balance that counts them was read, so it keeps every hold already published.
+    func evaluateShieldedHolds(trigger: String, endsHolds: Bool = false) {
         guard let fresh = shieldedHoldReading(self) else {
             clearShieldedHolds()
             return
         }
         let now = holdClock()
         let previous = shieldedHoldScope == fresh.scope ? shieldedHolds.held : nil
-        let read = fresh.readFailed
+        var read = fresh.readFailed
             ? failedHoldRead(fresh, previous: previous ?? [:], now: now, trigger: trigger) : fresh
+        if !endsHolds, let previous {
+            read = ShieldedHoldRead(
+                scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(previous, read.held),
+                readFailed: read.readFailed)
+        }
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
             let source = IdentityShieldedLog.source(account)
             if previous == nil {
@@ -2099,7 +2106,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         lastFullShieldedSyncAt = Date()
         // Counted before the hold is evaluated, so the ownership cache asks again what the last pass could not.
         shieldedPassCount += 1
-        evaluateShieldedHolds(trigger: "sync-pass")
+        evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true)
         Task { @MainActor in
             await self.identityShieldedSyncPassFinished(passCounted: true)
         }
