@@ -336,6 +336,46 @@ final class SendViewModel: ObservableObject {
         return true
     }
 
+    /// The Core → Shielded lock's miner fee, quoted once at Continue
+    /// (`freezeCoreLockMinerFee()`). The confirm sheet shows it and passes it
+    /// to the SDK as the lock's fee ceiling, so the fee shown is the most the
+    /// lock can pay. Nil on every other route and on Max.
+    private(set) var frozenCoreLockMinerFeeDuffs: UInt64?
+
+    /// Freezes the Core → Shielded lock's miner fee. `false` when that route
+    /// is active and no fee can be quoted for the amount on screen now; the
+    /// sheet must not open then.
+    func freezeCoreLockMinerFee() -> Bool {
+        guard route == .coreToShielded, !isCoreShieldedDrain else {
+            frozenCoreLockMinerFeeDuffs = nil
+            return true
+        }
+        guard let feeDuffs = coreToShieldedLockMinerFeeDuffs else {
+            frozenCoreLockMinerFeeDuffs = nil
+            // The screen showed an open Continue for an earlier coin set:
+            // redraw it.
+            objectWillChange.send()
+            return false
+        }
+        frozenCoreLockMinerFeeDuffs = feeDuffs
+        return true
+    }
+
+    /// Core → Shielded: the lock value for the amount on screen, the amount
+    /// plus the pool fee. Nil when the pool fee is unavailable or the sum
+    /// overflows.
+    private var coreToShieldedLockDuffs: UInt64? {
+        guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits else { return nil }
+        return CoreToShieldedAmountPolicy.lockValueDuffs(
+            forAmountDuffs: dashDuffsUnsigned, poolFeeCredits: poolFeeCredits)
+    }
+
+    /// The miner fee `AssetLockFeeQuote` gives for that lock now; nil when the
+    /// coins cannot be read or cannot cover it.
+    private var coreToShieldedLockMinerFeeDuffs: UInt64? {
+        coreToShieldedLockDuffs.flatMap { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) }
+    }
+
     /// Exact duff amount selected by Max. The two-decimal fiat value is only
     /// its display representation and must not be converted back for sending.
     private var maxAmountDuffs: UInt64?
@@ -1787,14 +1827,11 @@ final class SendViewModel: ObservableObject {
             // Fee-on-top: the lock value is amount + pool fee, and the
             // asset-lock funding is an L1 spend — validate against the
             // fee-aware spendable envelope (same basis as Max), not the raw
-            // balance. Fails closed when the estimate is unavailable or the
-            // sum overflows — same policy as the internal transfer.
-            guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
-                  let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
-                      forAmountDuffs: dashDuffsUnsigned,
-                      poolFeeCredits: poolFeeCredits)
-            else { return false }
-            return lockDuffs <= coreSpendableDuffs
+            // balance. Fails closed when the estimate is unavailable, the
+            // sum overflows or no miner fee can be quoted for the lock — same
+            // policy as the internal transfer.
+            guard let lockDuffs = coreToShieldedLockDuffs else { return false }
+            return lockDuffs <= coreSpendableDuffs && coreToShieldedLockMinerFeeDuffs != nil
         case .platformToPlatform:
             guard let reserve = feeReserveCredits else { return false }
             return platformCredits >= reserve

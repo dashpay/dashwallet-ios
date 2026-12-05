@@ -243,6 +243,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastFailure.flatMap(AssetLockInputLimit.check(for:))
     }
 
+    /// The miner fee the SDK reported when the current failure refused a lock
+    /// over its confirmed fee ceiling; nil otherwise.
+    var raisedAssetLockFeeDuffs: UInt64? {
+        guard case CoordinatorError.assetLockFeeRose(let feeDuffs)? = lastFailure else { return nil }
+        return feeDuffs
+    }
+
     /// The input check for a Core → Shielded lock of `lockValueDuffs`.
     static func shieldInputCheck(lockValueDuffs: UInt64) -> AssetLockInputLimit.Check {
         AssetLockInputLimit.Check(amountDuffs: lockValueDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
