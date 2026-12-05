@@ -21,6 +21,8 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "voting-store")
+
 // MARK: - Dependencies
 
 /// Reads the open contests and one contest's vote state from Platform.
@@ -417,7 +419,7 @@ final class VotingStore: ObservableObject {
             didLoadContests = true
         } catch {
             loadFailed = true
-            DWLogger.log("Voting: contest list load failed (\(type(of: error)))")
+            logger.warning("Voting: contest list load failed (\(String(describing: type(of: error)), privacy: .public))")
         }
 
         // After the contests, so every listed contest gets a known history —
@@ -537,7 +539,7 @@ final class VotingStore: ObservableObject {
             // The query failed, so we learned nothing about this contest.
             // Leave the cached row exactly as it was rather than treating a
             // network blip as a resolution.
-            DWLogger.log("Voting: tallies of \(normalizedLabel) unreadable (\(type(of: error)))")
+            logger.warning("Voting: tallies of \(normalizedLabel, privacy: .public) unreadable (\(String(describing: type(of: error)), privacy: .public))")
             return
         }
         // Platform's weighted counts (an evonode's vote counts 4), the numbers
@@ -734,7 +736,7 @@ final class VotingStore: ObservableObject {
                 do {
                     links = try await lookup(label, identities.sorted())
                 } catch {
-                    DWLogger.log("Voting: links of \(label) unreadable (\(type(of: error)))")
+                    logger.warning("Voting: links of \(label, privacy: .public) unreadable (\(String(describing: type(of: error)), privacy: .public))")
                     links = nil
                 }
                 self?.linkLookupFinished(label: label, identities: identities, links: links)
@@ -1006,7 +1008,12 @@ final class VotingStore: ObservableObject {
                 DWLogger.log("Voting: Quick voting finished: \(landed) of \(reports.count) names fully landed")
                 result = Self.runOutcome(QuickVoteRunReport(reports: reports))
             case .failure(let refusal):
-                DWLogger.log("Voting: Quick voting stopped before sending: \(refusal.reason)")
+                let line: AppLogMessage = "Voting: Quick voting stopped before sending: \(refusal.logReason, privacy: .public)"
+                if refusal.isUserCancel {
+                    logger.info(line)
+                } else {
+                    logger.error(line)
+                }
                 result = .failure(refusal.reason)
             }
         }
@@ -1015,7 +1022,12 @@ final class VotingStore: ObservableObject {
     }
 
     private struct RunRefused: Error {
+        /// The sentence the screen shows.
         let reason: String
+        /// The error's summary, for the log.
+        let logReason: String
+        /// The user cancelled the PIN prompt.
+        let isUserCancel: Bool
     }
 
     /// The caster's run with every one of its names sending and the progress
@@ -1036,7 +1048,10 @@ final class VotingStore: ObservableObject {
                 self?.quickVotingProgress = QuickVotingProgress(done: done, total: casts.count)
             }
         } catch {
-            return .failure(RunRefused(reason: VoteErrorMessage.plain(for: error)))
+            var isUserCancel = false
+            if case MasternodeVoteCaster.CastError.authenticationCancelled = error { isUserCancel = true }
+            return .failure(RunRefused(
+                reason: VoteErrorMessage.plain(for: error), logReason: AppLogMessage.errorSummary(error), isUserCancel: isUserCancel))
         }
         // As a single vote's closed answer: no vote starts on the name again,
         // through the load queue so an earlier refresh cannot reopen it.

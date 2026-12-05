@@ -19,6 +19,8 @@ import SwiftUI
 import DashUIKit
 import SDWebImageSwiftUI
 
+private let logger = AppLogger(category: "dash-spend-pay-screen")
+
 struct DashSpendPayScreen: View {
     @Environment(\.presentationMode) private var presentationMode
     @StateObject private var viewModel: DashSpendPayViewModel
@@ -252,7 +254,7 @@ struct DashSpendPayScreen: View {
                 // recorded, so route to the card details exactly like a confirmed purchase —
                 // its poller is what turns the pending order into a card. Reporting "Purchase
                 // Failed" here is what previously left customers paying for an invisible card.
-                DWLogger.log("Gift card purchase pending network confirmation: \(reason)")
+                logger.error("Gift card purchase pending network confirmation: \(reason, privacy: .public)")
                 if let notice = viewModel.unknownOutcomeNotice {
                     // The buyer reads the notice first; its OK goes on to the card details.
                     pendingPurchase = PendingPurchase(txId: txId, notice: notice)
@@ -267,6 +269,7 @@ struct DashSpendPayScreen: View {
     }
 
     private func showPurchaseError(_ error: Error) {
+        DashSpendPayViewModel.logPurchaseFailure(error)
         if let error = error as? DashSpendError {
             errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
             errorMessage = error.errorDescription ?? String(localized: "Error", comment: "")
@@ -280,8 +283,6 @@ struct DashSpendPayScreen: View {
             errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "")
             errorMessage = error.localizedDescription
             showErrorDialog = true
-
-            DWLogger.log("Gift card purchase failed with error: \(error)")
         }
     }
 

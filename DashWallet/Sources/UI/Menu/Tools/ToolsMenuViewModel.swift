@@ -19,6 +19,8 @@ import Foundation
 import Combine
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "tools-menu-view-model")
+
 enum ToolsMenuNavigationDestination {
     case extendedPublicKeys
     case masternodeKeys
@@ -211,11 +213,11 @@ class ToolsMenuViewModel: ObservableObject {
     /// "Move CoinJoin Funds" row self-removes once the balance drops below the
     /// threshold.
     func performCoinJoinSweep() async {
-        DWLogger.log("ToolsMenuViewModel: sweep invoked from Tools menu (\(coinJoinLeftoverFormatted))")
+        DWLogger.log("ToolsMenuViewModel: sweep invoked from Tools menu")
         do {
             _ = try await WalletSendService.shared.sweepCoinJoin()
         } catch {
-            DWLogger.log("ToolsMenuViewModel: sweep failed: \(WalletSendService.coinJoinSweepLogLine(for: error))")
+            WalletSendService.logCoinJoinSweepFailure(error, at: "ToolsMenuViewModel: sweep", to: logger)
             // Auth-cancel is an expected no-op (nil message); a real failure
             // surfaces an alert. The row stays visible so the user can retry.
             coinJoinSweepErrorMessage = WalletSendService.coinJoinSweepUserMessage(for: error)

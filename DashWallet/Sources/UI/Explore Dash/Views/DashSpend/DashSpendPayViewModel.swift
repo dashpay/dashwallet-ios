@@ -21,6 +21,8 @@ import Combine
 import UIKit
 #endif
 
+private let logger = AppLogger(category: "dash-spend-pay-view-model")
+
 private let defaultCurrency = kDefaultCurrencyCode
 
 private struct GiftCardOrderMetadata: Codable {
@@ -399,7 +401,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         do {
             approval = try GiftCardPaymentGuard.approve(price: price, discount: discount, rate: exchangeRate(), now: now())
         } catch {
-            DWLogger.log("Gift card purchase not opened: \(error)")
+            logger.error("Gift card purchase not opened: \(error)")
             throw error
         }
         // Pay was tapped on the screen, so the screen is there, whatever was last reported.
@@ -423,9 +425,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
     /// The buyer's answer on the "Price updated" sheet.
     func resolvePriceChange(pay: Bool) {
-        guard case .priceUpdated(let change) = purchaseSheet else { return }
+        guard case .priceUpdated = purchaseSheet else { return }
         if pay {
-            DWLogger.log("Gift card price change accepted: paying \(change.requestedAmount) duffs, confirmed \(change.confirmedAmount)")
+            DWLogger.log("Gift card price change accepted")
         }
         purchaseSheet = nil
         priceDecision?.resume(returning: pay)
@@ -467,7 +469,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             guard purchaseSheet != nil else { return }
             purchaseSheet = nil
         case .higher(let change):
-            DWLogger.log("Gift card price changed: requested \(requested) duffs, confirmed \(approval.amount)")
+            DWLogger.log("Gift card price changed: the provider asks more than the confirmed amount")
             purchaseSheet = .priceUpdated(change)
             let shownAt = now()
             let pay = await withCheckedContinuation { priceDecision = $0 }
@@ -481,7 +483,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         try endPurchaseIfScreenIsGone()
 
         if answeredLate {
-            DWLogger.log("Gift card purchase ended: the higher price was accepted after the time allowed for it. Nothing was sent")
+            logger.error("Gift card purchase ended: the higher price was accepted after the time allowed for it. Nothing was sent")
             throw GiftCardPaymentGuard.quoteExpiredError
         }
     }
@@ -525,7 +527,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // Read again here: the sheet can stay open past the stale-rate limit, and a quote
         // cannot be compared with a Dash amount computed from a rate that old.
         guard approval.isRateFresh(now: now()) else {
-            DWLogger.log("Gift card purchase stopped: the confirmed rate went stale while the sheet was open")
+            logger.error("Gift card purchase stopped: the confirmed rate went stale while the sheet was open")
             purchaseSheet = nil
             throw GiftCardPaymentGuard.rateUnavailableError
         }
@@ -570,7 +572,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 // Same loss, one step earlier: the network dropped between posting the payment
                 // and reading the acknowledgement. Record the order — CTX may be fulfilling it
                 // already — but keep the error, since we genuinely cannot say it was received.
-                DWLogger.log("Gift card payment unacknowledged, recording the order anyway: \(reason)")
+                logger.error("Gift card payment unacknowledged, recording the order anyway: \(reason, privacy: .public)")
                 recordPurchase(txidWire: unacknowledgedTxIdWire, giftCardNote: giftCardNote, price: confirmedPrice)
                 throw DashSpendError.paymentNotAcknowledged(
                     txIdWire: unacknowledgedTxIdWire, reason: reason)
@@ -579,7 +581,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 // network's acceptance verdict is missing. Record the purchase against the
                 // txid we do have so the order survives — without this the customer pays,
                 // CTX fulfils the order, and the app keeps no trace of the card at all.
-                DWLogger.log("Gift card payment status unknown, recording the order anyway: \(reason)")
+                logger.error("Gift card payment status unknown, recording the order anyway: \(reason, privacy: .public)")
                 recordPurchase(txidWire: unconfirmedTxIdWire, giftCardNote: giftCardNote, price: confirmedPrice)
                 throw DashSpendError.paymentStatusUnknown(txIdWire: unconfirmedTxIdWire, reason: reason)
             }
@@ -622,7 +624,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 // time; the wallet keeps trying while it is open. Record the order against
                 // the txid, as the CTX branch does: without the record a payment that goes
                 // through leaves the buyer with no card, and a second try pays twice.
-                DWLogger.log("Gift card payment status unknown, recording the order anyway: \(reason)")
+                logger.error("Gift card payment status unknown, recording the order anyway: \(reason, privacy: .public)")
                 recordPurchase(txidWire: unconfirmedTxIdWire, giftCardNote: giftCardNote, price: confirmedPrice)
                 throw DashSpendError.paymentStatusUnknown(txIdWire: unconfirmedTxIdWire, reason: reason)
             }
@@ -739,7 +741,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // The screen shows the whole balance, the gate counts confirmed coins
         // only — so right after a receive the shortfall is often just time,
         // and must not read as "Insufficient funds".
-        if let refusal = SendAmountError(refusing: state.sendVerdict(
+        if let refusal = Self.fundsRefusal(state.sendVerdict(
             requestedDuffs: requestedDashDuffs,
             ceilingDuffs: ceilingDuffs,
             reserveDuffs: reserveDuffs)) {
@@ -766,6 +768,13 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         WalletSendService.isBlockedByInitialRestoreSync(
             isResyncingWallet: DWGlobalOptions.sharedInstance().isResyncingCurrentNetworkWallet,
             isChainSynced: SyncingActivityMonitor.shared.state == .syncDone)
+    }
+
+    /// The refusal a wallet verdict gives here. It never says nothing can be
+    /// sent yet: whether a card can be bought also turns on stock, merchant
+    /// limits and the amount, which confirmation does not change.
+    nonisolated static func fundsRefusal(_ verdict: SendFundsVerdict) -> SendAmountError? {
+        SendAmountError(refusing: verdict, ceilingDuffs: nil)
     }
 
     private var requestedDashDuffs: UInt64 {
@@ -962,7 +971,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 self.checkAmountForErrors()
             }
         } catch {
-            DWLogger.log("DashSpend updateMerchantInfo failed for provider \(provider.displayName): \(error.localizedDescription)")
+            logger.warning(
+                "DashSpend updateMerchantInfo failed for provider \(provider.displayName, privacy: .public): \(error)")
 
             await MainActor.run {
                 self.isLoading = false
@@ -996,7 +1006,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         let roundedAmount = NSDecimalNumber(decimal: cardValue)
         let fiatAmountString = formatter.string(from: roundedAmount) ?? "0.00"
 
-        DWLogger.log("Attempting to purchase gift card for merchant \(merchantId) with amount \(cardValue)")
+        DWLogger.log("Attempting to purchase gift card for merchant \(merchantId)")
 
         do {
             let response = try await dependencies.ctx.purchaseGiftCard(
@@ -1120,5 +1130,19 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
 
         return nil
+    }
+}
+
+// MARK: - Purchase failure log line
+
+extension DashSpendPayViewModel {
+    /// A failed purchase is an error; a PIN the user cancelled is info.
+    nonisolated static func logPurchaseFailure(_ error: Error) {
+        let line: AppLogMessage = "Gift card purchase failed with error: \(error)"
+        if WalletSendService.isUserAuthenticationCancel(error) {
+            logger.info(line)
+        } else {
+            logger.error(line)
+        }
     }
 }
