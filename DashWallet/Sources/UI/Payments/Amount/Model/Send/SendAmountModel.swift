@@ -222,10 +222,19 @@ class SendAmountModel: BaseAmountModel {
         error = gateRefusal()
     }
 
+    /// The screen is shown over the lock screen. The PIN or biometric given this session does
+    /// not count there: the wallet stays locked until the lock screen itself is unlocked.
+    var onLockScreen = false
+
+    /// The balance is shown without a prompt only while the wallet is unlocked.
+    var isUnlocked: Bool {
+        AuthenticationService.shared.didAuthenticate && !onLockScreen
+    }
+
     internal func auth(completionBlock: @escaping ((Bool) -> Void)) {
         let authManager = AuthenticationService.shared
 
-        if authManager.didAuthenticate {
+        if isUnlocked {
             completionBlock(true)
         }
         else {
