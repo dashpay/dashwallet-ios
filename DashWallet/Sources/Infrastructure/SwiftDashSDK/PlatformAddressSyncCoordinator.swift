@@ -151,6 +151,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// not reached the local scan yet. During this window `shieldedBalance`
     /// keeps the last reliable value instead of publishing a transient zero.
     @Published public private(set) var isShieldedBalanceReconciling: Bool = false
+    /// The one published read of the shielded holds (identity-shielded T70): every display and plan of a
+    /// shielded balance asks it whether the balance is held.
+    @Published private(set) var shieldedHolds: ShieldedHoldState = .none
     @Published public private(set) var activeAddressCount: Int = 0
     @Published public private(set) var derivedAddresses: [DerivedPlatformAddress] = []
 
@@ -277,6 +280,17 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         @MainActor (PlatformAddressSyncCoordinator) -> IdentityShieldedScopeInputs?
 
     private let identityShieldedScopeInputs: IdentityShieldedScopeInputsRead
+
+    /// Evaluates the hold predicate for the bound wallet, `nil` when there is none; tests bring their own.
+    typealias ShieldedHoldReading = @MainActor (PlatformAddressSyncCoordinator) -> ShieldedHoldRead?
+
+    private let shieldedHoldReading: ShieldedHoldReading
+    private let holdClock: () -> Date
+    private let holdLog: (String) -> Void
+    /// Asks for a shielded sync pass now.
+    private let shieldedPassRequest: @MainActor (PlatformAddressSyncCoordinator) -> Void
+    /// Waits between the passes asked after an outcome.
+    private let outcomeSleep: (TimeInterval) async throws -> Void
     /// Whether a shielded sync pass is running now.
     private let isShieldedPassRunning: @MainActor (PlatformAddressSyncCoordinator) -> Bool
 
@@ -287,16 +301,33 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         identityShieldedScopeInputs: @escaping IdentityShieldedScopeInputsRead = {
             $0.liveIdentityShieldedScopeInputs()
         },
+        shieldedHoldReading: ShieldedHoldReading? = nil,
+        holdClock: @escaping () -> Date = Date.init,
+        holdLog: @escaping (String) -> Void = { DWLogger.log($0) },
         isShieldedPassRunning: @escaping @MainActor (PlatformAddressSyncCoordinator) -> Bool = {
             $0.walletManager?.shieldedSyncIsSyncing ?? false
+        },
+        shieldedPassRequest: (@MainActor (PlatformAddressSyncCoordinator) -> Void)? = nil,
+        outcomeSleep: @escaping (TimeInterval) async throws -> Void = {
+            try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
         }
     ) {
         self.identityShielded = identityShieldedStore
         self.shieldedResolver = shieldedResolver
         self.identityShieldedScopeInputs = identityShieldedScopeInputs
+        self.shieldedHoldReading = shieldedHoldReading ?? { $0.liveShieldedHoldRead() }
+        self.holdClock = holdClock
+        self.holdLog = holdLog
         self.isShieldedPassRunning = isShieldedPassRunning
+        self.shieldedPassRequest = shieldedPassRequest ?? { $0.requestShieldedPass() }
+        self.outcomeSleep = outcomeSleep
         super.init()
-        identityShieldedStore.passRequest = { [weak self] in self?.requestShieldedPass() }
+        identityShieldedStore.passRequest = { [weak self] in
+            guard let self else { return }
+            // The active identity's account can answer now: the hold is evaluated again with it.
+            self.evaluateShieldedHolds(trigger: "identity-prepared")
+            self.shieldedPassRequest(self)
+        }
         platformBalances.$state
             .sink { [weak self] state in
                 self?.platformBalanceState = state
@@ -308,6 +339,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .store(in: &balanceObservers)
         shieldedBalances.$state
             .sink { [weak self] in self?.shieldedBalanceState = $0 }
+            .store(in: &balanceObservers)
+        $isShieldedBalanceReconciling
+            .sink { [weak self] reconciling in
+                guard let self else { return }
+                self.publishShieldedHolds(held: self.shieldedHolds.held, reconciling: reconciling)
+            }
             .store(in: &balanceObservers)
         Publishers.CombineLatest(shieldedBalances.$lastError, shieldedBalances.$syncStartError)
             .sink { [weak self] restoreError, startError in
@@ -339,15 +376,150 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - Shielded holds
+
+    /// The passes asked after the last outcome; cancelled by a new outcome, a wallet switch, a wipe, a stop and a
+    /// network switch.
+    private var outcomePassesTask: Task<Void, Never>?
+
+    /// A shielded spend's outcome (confirmed, rejected or unknown), from every route: evaluates the hold now, reads
+    /// the identity's balance again, asks for a pass now and 4, 12 and 24 s later. The passes end no hold: only a
+    /// pass that finds the notes does.
+    func shieldedSpendOutcome() {
+        evaluateShieldedHolds(trigger: "outcome")
+        if identityShielded.scope != nil {
+            Task { [identityShielded] in await identityShielded.syncPassFinished() }
+        }
+        shieldedPassRequest(self)
+        outcomePassesTask?.cancel()
+        let scope = shieldedHoldScope
+        outcomePassesTask = Task { [weak self, outcomeSleep] in
+            for wait in [TimeInterval(4), 8, 12] {
+                do { try await outcomeSleep(wait) } catch { return }
+                guard let self, !Task.isCancelled, self.shieldedHoldScope == scope else { return }
+                self.shieldedPassRequest(self)
+            }
+        }
+    }
+
+    /// The wallet the published holds belong to; a read for another one replaces them without ending them.
+    private var shieldedHoldScope: ShieldedOwnershipScope?
+
+    /// Evaluates the hold predicate for the bound wallet and publishes it: at launch and sync start, at each
+    /// completed shielded sync pass, and when a transfer's outcome asks. Logs a hold's start, its end with its age
+    /// and, for a wallet read the first time, each hold present. No timer ends a hold.
+    func evaluateShieldedHolds(trigger: String) {
+        guard let read = shieldedHoldReading(self) else {
+            clearShieldedHolds()
+            return
+        }
+        let now = holdClock()
+        let previous = shieldedHoldScope == read.scope ? shieldedHolds.held : nil
+        for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
+            let source = IdentityShieldedLog.source(account)
+            if previous == nil {
+                holdLog("SHIELDED-HOLD present \(source) reason=\(hold.reason.logName) "
+                    + "age_s=\(Self.ageInSeconds(since: hold.since, now: now)) trigger=\(trigger)")
+            } else {
+                holdLog("SHIELDED-HOLD start \(source) reason=\(hold.reason.logName) trigger=\(trigger)")
+            }
+        }
+        for (account, hold) in (previous ?? [:]).sorted(by: { $0.key < $1.key }) where read.held[account] == nil {
+            holdLog("SHIELDED-HOLD end \(IdentityShieldedLog.source(account)) "
+                + "age_s=\(Self.ageInSeconds(since: hold.since, now: now))")
+        }
+        if read.scope != shieldedHoldScope {
+            outcomePassesTask?.cancel()
+        }
+        shieldedHoldScope = read.scope
+        publishShieldedHolds(held: read.held, reconciling: isShieldedBalanceReconciling)
+    }
+
+    /// The identity's store follows the published read for its own account only.
+    private func applyIdentityShieldedHold(_ holds: ShieldedHoldState) {
+        guard let account = identityShielded.accountIndex else { return }
+        identityShielded.setHeld(holds.isHeld(account))
+    }
+
+    /// Wipe, stop and network switch: the published read holds nothing until the next wallet is read.
+    private func clearShieldedHolds() {
+        outcomePassesTask?.cancel()
+        outcomePassesTask = nil
+        shieldedHoldScope = nil
+        publishShieldedHolds(held: [:], reconciling: isShieldedBalanceReconciling)
+    }
+
+    private func publishShieldedHolds(held: [UInt32: ShieldedBalanceHold], reconciling: Bool) {
+        let state = ShieldedHoldState(held: held, shieldedReconciling: reconciling)
+        guard state != shieldedHolds else { return }
+        shieldedHolds = state
+        // After the read is published, so a reader of both sees the hold before the store's Syncing.
+        applyIdentityShieldedHold(state)
+    }
+
+    private static func ageInSeconds(since: Date, now: Date) -> Int {
+        max(0, Int(now.timeIntervalSince(since)))
+    }
+
+    /// The bound wallet's holds, from the model container of the running manager, while that wallet is the
+    /// selected one on the running network. A paid address is the wallet's when one of its shielded accounts
+    /// (Shielded and the registered identities') owns it, asked through History's ownership cache; an account that
+    /// cannot answer leaves it unknown, which keeps the hold.
+    private func liveShieldedHoldRead() -> ShieldedHoldRead? {
+        guard let walletId = wallet?.walletId, let network = runningNetwork,
+              isSelectedWalletScope(walletId: walletId, network: network),
+              let manager = walletManager, SwiftDashSDKHost.shared.manager === manager,
+              let container = modelContainer,
+              let scope = SwiftDashSDKWalletSource.ownershipScope(
+                  walletId: walletId, manager: manager, network: network)
+        else { return nil }
+        let ownership = SwiftDashSDKWalletSource.shieldedAddressOwnership
+        return shieldedHoldRead(in: container.mainContext, scope: scope) { address, accounts in
+            ownership.owner(of: address, accounts: accounts, scope: scope, pass: self.shieldedPassCount)
+        }
+    }
+
+    /// The shielded accounts a paid output is asked about: only those that can answer this session, Shielded and
+    /// the active identity's account once its preparation finished (owner, 2026-12-05).
+    var shieldedHoldCandidates: [UInt32] {
+        [0] + (identityShielded.preparedAccountIndex.map { [$0] } ?? [])
+    }
+
+    /// One evaluation of the predicate over `context` for `scope`'s wallet; `owner` answers a paid address among
+    /// the candidates.
+    func shieldedHoldRead(
+        in context: ModelContext, scope: ShieldedOwnershipScope,
+        owner: (Data, [UInt32]) -> ShieldedAddressOwner
+    ) -> ShieldedHoldRead {
+        let candidates = shieldedHoldCandidates
+        let held = ShieldedBalanceHoldPredicate.read(in: context, walletId: scope.walletId, candidates: candidates) {
+            owner($0, candidates)
+        }
+        return ShieldedHoldRead(scope: scope, held: held)
+    }
+
     // MARK: - Identity Shielded scope
+
+    private static var launchSpendLogDone = false
+
+    /// Logs, once per process, the pending shielded spends of the first selected, bound wallet whose shielded
+    /// sync is started or already running (also when the start fails) while the model container is open.
+    private func logUnsettledSpendsOncePerProcess(walletId: Data) {
+        guard !Self.launchSpendLogDone, let container = SwiftDashSDKHost.shared.modelContainer else { return }
+        Self.launchSpendLogDone = true
+        ShieldedTransferCoordinator.logUnsettledSpendsAtLaunch(
+            in: container.mainContext, walletId: walletId, now: Date())
+    }
 
     /// Pushes the scope for the bound wallet and its active identity into the store. The scope is nil without a
     /// bound wallet and manager, without the host's own manager, without a running network on which the wallet is
     /// selected, without readable identities, or without an active (registered and main) identity. When the
     /// inputs are missing the scope is reset, and a scope that was set logs `no active identity trigger=reset`.
     func refreshIdentityShieldedScope(trigger: String) {
+        defer { evaluateShieldedHolds(trigger: trigger) }
         guard let inputs = identityShieldedScopeInputs(self) else {
-            resetIdentityShieldedScopeForWipe()
+            updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil,
+                                        trigger: "reset")
             return
         }
         updateIdentityShieldedScope(walletId: inputs.walletId, network: inputs.network,
@@ -398,6 +570,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
         guard scope != identityShielded.scope else { return }
         identityShielded.setScope(scope)
+        applyIdentityShieldedHold(shieldedHolds)
         identityShieldedPassesSinceKnown = 0
         identityShieldedSkipsRunningPass = scope != nil && isShieldedPassRunning(self)
         identityShieldedFirstReadLogged = false
@@ -424,8 +597,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     /// Called when an account-0 shielded sync pass finished; reads the active
     /// identity's balance once its scope is known.
-    func identityShieldedSyncPassFinished() async {
-        shieldedPassCount += 1
+    func identityShieldedSyncPassFinished(passCounted: Bool = false) async {
+        if !passCounted { shieldedPassCount += 1 }
         guard let passScope = identityShielded.scope else { return }
         // The NFR counts passes that started after the identity became known; the one running then is not one.
         if identityShieldedSkipsRunningPass {
@@ -447,6 +620,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     func resetIdentityShieldedScopeForWipe() {
         updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil, trigger: "reset")
+        clearShieldedHolds()
     }
 
     /// Publish the selected wallet's persisted Platform amount before the
@@ -1456,6 +1630,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 shieldedBalances.recordSyncStartFailure(error.localizedDescription)
                 Self.logger.error("Shielded sync start failed: \(error)")
             }
+            logUnsettledSpendsOncePerProcess(walletId: resolvedWallet.walletId)
         }
 
 #if DASHPAY
@@ -1838,20 +2013,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         shieldedRecovery.request()
     }
 
-    /// Run an immediate post-spend readback. If the first pass observes spent
-    /// inputs before their change output, `handleShieldedBalanceResult` starts
-    /// a bounded retry sequence and keeps the last reliable balance visible.
-    func refreshShieldedBalanceAfterSpend(using manager: PlatformWalletManager) {
-        Task {
-            do {
-                try await manager.syncShieldedNow()
-            } catch {
-                Self.logger.warning(
-                    "🛡️ SHIELD :: post-spend sync failed: \(error)")
-            }
-        }
-    }
-
     /// What a shielded sync event is for the coordinator: whether it is for the manager, wallet and network it
     /// runs, and how the pass ended.
     struct ShieldedSyncEventFacts {
@@ -1910,12 +2071,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         return ShieldedSyncEventFacts(isCurrent: isCurrent, result: result)
     }
 
-    /// A completed shielded sync pass: records its time, counts the pass and, when a scope is set, reads the
-    /// active identity's balance.
+    /// A completed shielded sync pass: records its time, counts the pass, evaluates the hold with the new pass
+    /// number and, when a scope is set, reads the active identity's balance.
     func shieldedPassCompleted() {
         lastFullShieldedSyncAt = Date()
+        // Counted before the hold is evaluated, so the ownership cache asks again what the last pass could not.
+        shieldedPassCount += 1
+        evaluateShieldedHolds(trigger: "sync-pass")
         Task { @MainActor in
-            await self.identityShieldedSyncPassFinished()
+            await self.identityShieldedSyncPassFinished(passCounted: true)
         }
     }
 

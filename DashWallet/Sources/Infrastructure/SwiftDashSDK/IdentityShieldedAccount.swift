@@ -89,6 +89,11 @@ final class IdentityShieldedAccountStore: ObservableObject {
         scope.map { Self.accountBase + $0.identityIndex }
     }
 
+    /// The account once its preparation finished: the SDK has bound it and can answer for it this session.
+    var preparedAccountIndex: UInt32? {
+        preparedScope.map { Self.accountBase + $0.identityIndex }
+    }
+
     private let sdk: IdentityShieldedSDKCalling
     private var preparedScope: IdentityShieldedScope?
     /// The preparation started when the scope was set; a pass end waits for it before preparing again.
@@ -107,6 +112,9 @@ final class IdentityShieldedAccountStore: ObservableObject {
     func setScope(_ newScope: IdentityShieldedScope?) {
         guard newScope != scope else { return }
         scope = newScope
+        isHeld = false
+        holdEndRead?.cancel()
+        holdEndRead = nil
         preparedScope = nil
         state = newScope == nil ? .noIdentity : .syncing
         preparationTask?.cancel()
@@ -122,6 +130,25 @@ final class IdentityShieldedAccountStore: ObservableObject {
             guard let self, self.scope == newScope else { return }
             self.preparedScope = newScope
             self.passRequest?()
+        }
+    }
+
+    /// Whether the published hold (T70) holds the identity's account; a new scope starts not held.
+    private var isHeld = false
+    private var holdEndRead: Task<Void, Never>?
+
+    /// The published hold of the identity's account: while held the card says Syncing with no amount, the one read
+    /// before included; when the hold ends the balance is read again at once, not at the next pass.
+    func setHeld(_ held: Bool) {
+        guard let heldScope = scope, held != isHeld else { return }
+        isHeld = held
+        if held {
+            state = .syncing
+        } else {
+            holdEndRead = Task { [weak self] in
+                guard let self, self.scope == heldScope else { return }
+                await self.syncPassFinished()
+            }
         }
     }
 
@@ -181,7 +208,10 @@ final class IdentityShieldedAccountStore: ObservableObject {
 
     private func publish(_ newState: IdentityShieldedState, for readScope: IdentityShieldedScope) {
         guard scope == readScope else { return }
-        state = newState
+        switch newState {
+        case .available where isHeld: state = .syncing
+        case .available, .noIdentity, .syncing, .unknown: state = newState
+        }
     }
 }
 

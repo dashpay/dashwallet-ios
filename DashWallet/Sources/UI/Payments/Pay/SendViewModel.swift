@@ -391,6 +391,33 @@ final class SendViewModel: ObservableObject {
     @Published private(set) var shieldedBalanceState: ShieldedBalanceState = .unavailable
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
 
+    /// The sync owner's one published hold read (T70): whether a transfer holds Shielded. Send reads nothing else.
+    @Published private(set) var shieldedHolds: ShieldedHoldState = .none
+
+    /// Shielded is held: its balance reads «Syncing» with no amount (SCR-11).
+    var isShieldedHeld: Bool { shieldedHolds.isHeld(0) }
+
+    /// Shielded is the source and held: nothing is planned or priced from it, Max and Continue are disabled.
+    var isShieldedSourceHeld: Bool { source == .shielded && isShieldedHeld }
+
+    /// Whether the amount step offers Max: not while Shielded is the source and held.
+    var isMaxEnabled: Bool { !isShieldedSourceHeld }
+
+    /// The SCR-04 note while Shielded is the source and held: «still confirming» while a transfer that holds it is
+    /// pending, «updating» otherwise.
+    var heldBannerText: String? {
+        guard isShieldedSourceHeld else { return nil }
+        return shieldedHolds.reason(of: 0)?.heldBannerText
+    }
+
+    /// Applies the published hold; internal so tests drive it. The hold end reads the note set's ceiling again, so
+    /// the amount on screen is checked against the balance read after the transfer.
+    func applyShieldedHolds(_ holds: ShieldedHoldState) {
+        guard holds != shieldedHolds else { return }
+        shieldedHolds = holds
+        refreshShieldedSpendCeiling()
+    }
+
     /// Largest amount the pool can fund inside ONE transition — the same
     /// note-aware number Max produces. A typed amount above this needs more
     /// notes than `ShieldedActionBudget` admits, so the bundle would exceed the
@@ -591,6 +618,12 @@ final class SendViewModel: ObservableObject {
                 self?.refreshShieldedSpendCeiling()
             }
             .store(in: &cancellables)
+
+        shieldedHolds = PlatformAddressSyncCoordinator.shared.shieldedHolds
+        PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .receive(on: RunLoop.main)
+            .sink { [weak self] holds in self?.applyShieldedHolds(holds) }
+            .store(in: &cancellables)
     }
 
     #if DEBUG
@@ -609,7 +642,8 @@ final class SendViewModel: ObservableObject {
         previewCoreDuffs: UInt64,
         previewPlatformCredits: UInt64,
         previewShieldedCredits: UInt64,
-        previewIsChainSynced: Bool
+        previewIsChainSynced: Bool,
+        previewShieldedHolds: ShieldedHoldState
     ) {
         pinnedSource = previewPinnedSource
         isPreviewInstance = true
@@ -619,6 +653,7 @@ final class SendViewModel: ObservableObject {
         coreBalanceDuffs = previewCoreDuffs
         platformCredits = previewPlatformCredits
         shieldedBalanceState = .refreshed(previewShieldedCredits)
+        shieldedHolds = previewShieldedHolds
         isChainSynced = previewIsChainSynced
     }
 
@@ -637,9 +672,12 @@ final class SendViewModel: ObservableObject {
         coreDuffs: UInt64 = 245_000_000,
         platformCredits: UInt64 = 120_000_000_000,
         shieldedCredits: UInt64 = 78_500_000_000,
-        isChainSynced: Bool = true
+        isChainSynced: Bool = true,
+        shieldedHolds: ShieldedHoldState = .none,
+        destination: DestinationKind? = nil,
+        shieldedSpendCeilingCredits: UInt64? = nil
     ) -> SendViewModel {
-        SendViewModel(
+        let model = SendViewModel(
             previewPinnedSource: pinnedSource,
             previewSource: source,
             previewAddressText: addressText,
@@ -647,7 +685,13 @@ final class SendViewModel: ObservableObject {
             previewCoreDuffs: coreDuffs,
             previewPlatformCredits: platformCredits,
             previewShieldedCredits: shieldedCredits,
-            previewIsChainSynced: isChainSynced)
+            previewIsChainSynced: isChainSynced,
+            previewShieldedHolds: shieldedHolds)
+        // A resolved recipient and the note set's one-transfer ceiling, which the live screen reads from the
+        // address parse and SwiftData.
+        model.destination = destination
+        model.shieldedSpendCeilingCredits = shieldedSpendCeilingCredits
+        return model
     }
     #endif
 
@@ -664,11 +708,12 @@ final class SendViewModel: ObservableObject {
     /// Recomputes `shieldedSpendCeilingCredits` from the current note set.
     /// Cached rather than computed per keystroke — it reads SwiftData.
     private func refreshShieldedSpendCeiling() {
-        guard let feeKind = shieldedFeeKind(for: route) else {
+        // A held Shielded is not read or priced.
+        guard !isShieldedSourceHeld, let feeKind = shieldedFeeKind(for: route) else {
             shieldedSpendCeilingCredits = nil
             return
         }
-        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind)
+        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind, account: 0)
     }
 
     // MARK: - Destination classification
@@ -1424,6 +1469,7 @@ final class SendViewModel: ObservableObject {
     }
 
     var shieldedBalanceFormatted: String {
+        if isShieldedHeld { return String(localized: "Syncing", comment: "A shielded balance held after a transfer") }
         guard shieldedBalanceState.isAvailable else { return "—" }
         return InternalTransferViewModel.cardBalanceString(duffs: shieldedBalance / 1000)
     }
@@ -1453,6 +1499,8 @@ final class SendViewModel: ObservableObject {
     /// Fee/selection headroom (credits) the route requires ON TOP of the
     /// amount. `nil` = requirement unavailable → callers fail closed.
     private var feeReserveCredits: UInt64? {
+        // A held Shielded source is not priced.
+        if isShieldedSourceHeld { return nil }
         switch route {
         case .coreToCore, .coreToShielded, .platformToCore, .platformToShielded, nil:
             // L1 send fees are handled by the payment processor; the
@@ -1573,7 +1621,8 @@ final class SendViewModel: ObservableObject {
         if (parsedDashAmount * .duffs).whole > Decimal(UInt64.max) {
             return String(localized: "The amount is too large to transfer.", comment: "InternalTransfer")
         }
-        guard dashDuffsUnsigned > 0, let route else { return nil }
+        // A held Shielded source is explained by the banner: no balance or fee message (AC-17).
+        guard dashDuffsUnsigned > 0, let route, !isShieldedSourceHeld else { return nil }
         if hasUnavailableSourceBalance {
             return String(localized: "Balance unavailable", comment: "Selected source balance not restored")
         }
@@ -1779,7 +1828,8 @@ final class SendViewModel: ObservableObject {
                 && coreShieldedDrainConfirmation?.totalFeeCredits != nil
                 && (try? CoreShieldedDrainService.currentContext()) == coreShieldedDrainConfirmation?.context
         }
-        if hasUnavailableSourceBalance { return false }
+        // A held Shielded source plans nothing (AC-17).
+        if hasUnavailableSourceBalance || isShieldedSourceHeld { return false }
         guard dashDuffsUnsigned > 0, let route, !isBlockedBySync else { return false }
         switch route {
         case .coreToCore:
@@ -1827,6 +1877,15 @@ final class SendViewModel: ObservableObject {
 
     /// Source-aware Max fill — same envelopes as the internal transfer.
     func fillMaxFromWallet() {
+        guard !isShieldedSourceHeld else {
+            // Nothing is planned from a held balance; Max asks again once the hold ends.
+            clearShieldedMaxSelection()
+            return
+        }
+        fillMaxFromSource()
+    }
+
+    private func fillMaxFromSource() {
         if hasUnavailableSourceBalance {
             clearShieldedMaxSelection()
             shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")
@@ -1887,16 +1946,13 @@ final class SendViewModel: ObservableObject {
             // note set. A flat reserve here would price a full-size bundle and
             // hand the unspent difference back as a change note.
             guard let feeKind = shieldedFeeKind(for: route) else { return }
-            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind, account: 0) {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
                 // under the amount carries errors only.
                 isFullShieldedSweep = true
                 shieldedSweepAmountCredits = plan.amountCredits
                 sourceDuffs = plan.amountCredits / 1000
-            case .waitingForConfirmation(let credits):
-                shieldedMaxNotice = Self.shieldedConfirmingMessage(credits)
-                sourceDuffs = 0
             case .unavailable:
                 shieldedMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
@@ -1977,11 +2033,6 @@ final class SendViewModel: ObservableObject {
         isFullShieldedSweep = false
         shieldedSweepAmountCredits = nil
         shieldedMaxNotice = nil
-    }
-
-    private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
-        let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
     private static func shieldedCeilingMessage(_ credits: UInt64) -> String {

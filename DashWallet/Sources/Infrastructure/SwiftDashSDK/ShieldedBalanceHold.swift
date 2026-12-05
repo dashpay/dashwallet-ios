@@ -1,0 +1,241 @@
+//
+//  ShieldedBalanceHold.swift
+//  DashWallet
+//
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+//  The one hold predicate (identity-shielded data-model «Hold predicate», AC-06, AC-10, AC-17): which
+//  shielded balances of the wallet a transfer holds, from its pending state or its outcome until a sync
+//  has found the notes it created for the wallet. Derived from the SDK's activity rows and notes only, so
+//  a relaunch gives the same answer. Every display and plan reads this, never its own copy.
+//
+
+import Foundation
+import SwiftDashSDK
+import SwiftData
+
+/// Why a balance is held.
+enum ShieldedHoldReason: Equatable {
+    /// A transfer that touches it has no settled outcome yet.
+    case pending
+    /// A transfer that touches it settled, and a sync has not found all of its own outputs yet.
+    case awaitingScan
+
+    /// The SCR-04 note for a balance held for this reason.
+    var heldBannerText: String {
+        switch self {
+        case .pending:
+            String(localized: "A transfer is still confirming. Don't resend it.",
+                   comment: "Internal Transfer: a submitted transfer has no settled outcome yet")
+        case .awaitingScan:
+            String(localized: "Balances are updating after your last transfer. This can take a few minutes.",
+                   comment: "Internal Transfer: a balance waits for the sync that finds a transfer's notes")
+        }
+    }
+
+    var logName: String {
+        switch self {
+        case .pending: "pending"
+        case .awaitingScan: "awaitingScan"
+        }
+    }
+}
+
+/// One held balance: its reason (pending wins) and the start time of the oldest row holding it.
+struct ShieldedBalanceHold: Equatable {
+    let reason: ShieldedHoldReason
+    let since: Date
+}
+
+/// The one published read of the holds for the bound wallet (T70): the predicate's held accounts, plus Shielded
+/// while the sync owner keeps develop's transient zero (`isShieldedBalanceReconciling`). Readers ask this only.
+struct ShieldedHoldState: Equatable {
+    static let none = ShieldedHoldState(held: [:], shieldedReconciling: false)
+
+    let held: [UInt32: ShieldedBalanceHold]
+    let shieldedReconciling: Bool
+
+    func isHeld(_ account: UInt32) -> Bool {
+        held[account] != nil || (account == 0 && shieldedReconciling)
+    }
+
+    /// Why `account` is held, `nil` when it is not; develop's transient zero reads as awaiting a scan.
+    func reason(of account: UInt32) -> ShieldedHoldReason? {
+        held[account]?.reason ?? (isHeld(account) ? .awaitingScan : nil)
+    }
+}
+
+/// One evaluation of the predicate for the wallet in `scope`.
+struct ShieldedHoldRead {
+    let scope: ShieldedOwnershipScope
+    let held: [UInt32: ShieldedBalanceHold]
+}
+
+/// A spend row's outcome, from the SDK's raw `status`.
+private enum ShieldedSpendOutcome {
+    case pending
+    case confirmed
+    case failed
+    /// `3` (recovery stopped without proof either way) or a value this build does not know: not rejected for
+    /// certain, so it holds like a settled transfer until its own outputs are found.
+    case unknown
+
+    init(rawStatus: Int) {
+        switch rawStatus {
+        case 0: self = .pending
+        case 1: self = .confirmed
+        case 2: self = .failed
+        default: self = .unknown
+        }
+    }
+}
+
+/// Whose a 43-byte paid address is, as the ownership check answers it.
+enum ShieldedAddressOwner: Equatable {
+    /// The address of this account of the wallet.
+    case own(UInt32)
+    /// No account of the wallet owns it.
+    case notOwn
+    /// The check could not tell (an account not bound, an SDK error): the predicate holds as if it were own.
+    case unknown
+}
+
+enum ShieldedBalanceHoldPredicate {
+    private static let commitmentSize = 32
+    private static let addressSize = 43
+
+    /// The held accounts among the wallet's `rows` (its activity rows) given its `notes` (every note of the
+    /// wallet, spent ones included). `candidates` are the wallet's shielded accounts a paid output could belong to;
+    /// `owner` answers whose a 43-byte address is, and is asked only for a row that can still hold. An unknown
+    /// answer never ends a hold: the row counts its paid output as own and holds every candidate.
+    static func heldAccounts(
+        rows: [PersistentShieldedActivity], notes: [PersistentShieldedNote], candidates: [UInt32],
+        owner: (Data) -> ShieldedAddressOwner
+    ) -> [UInt32: ShieldedBalanceHold] {
+        let noteCmxs = Set(notes.map(\.cmx))
+        let noteValues = Dictionary(notes.map { ($0.nullifier, $0.value) }, uniquingKeysWith: { first, _ in first })
+        var held: [UInt32: ShieldedBalanceHold] = [:]
+        for row in rows where !row.spentNullifiers.isEmpty {
+            guard let hold = hold(of: row, noteCmxs: noteCmxs, noteValues: noteValues, owner: owner) else {
+                continue
+            }
+            let since = Date(timeIntervalSince1970: TimeInterval(row.createdAtMs) / 1000)
+            let paidAccounts: [UInt32]
+            switch hold.paid {
+            case .own(let account): paidAccounts = [account]
+            case .notOwn: paidAccounts = []
+            case .unknown: paidAccounts = candidates
+            }
+            for account in [row.accountIndex] + paidAccounts {
+                held[account] = merged(held[account], ShieldedBalanceHold(reason: hold.reason, since: since))
+            }
+        }
+        return held
+    }
+
+    /// The held accounts of `walletId` from its stored rows (Failed ones left out) and notes.
+    static func read(
+        in context: ModelContext, walletId: Data, candidates: [UInt32], owner: (Data) -> ShieldedAddressOwner
+    ) -> [UInt32: ShieldedBalanceHold] {
+        let rows = (try? context.fetch(FetchDescriptor<PersistentShieldedActivity>(
+            predicate: #Predicate { $0.walletId == walletId && $0.status != 2 }))) ?? []
+        let notes = (try? context.fetch(FetchDescriptor<PersistentShieldedNote>(
+            predicate: #Predicate { $0.walletId == walletId }))) ?? []
+        return heldAccounts(rows: rows, notes: notes, candidates: candidates, owner: owner)
+    }
+
+    /// Why `row` holds and whose its paid output is, or `nil` when it holds nothing. Cheap checks first: the
+    /// status, then whether every visible output is already found; the owner is asked only after that.
+    private static func hold(
+        of row: PersistentShieldedActivity, noteCmxs: Set<Data>, noteValues: [Data: UInt64],
+        owner: (Data) -> ShieldedAddressOwner
+    ) -> (reason: ShieldedHoldReason, paid: ShieldedAddressOwner)? {
+        switch ShieldedSpendOutcome(rawStatus: row.status) {
+        case .pending:
+            return (.pending, paidOwner(of: row, owner: owner))
+        case .failed:
+            return nil
+        case .confirmed, .unknown:
+            // A row rebuilt from a sync: the scan that wrote it found its notes.
+            guard row.hasFee else { return nil }
+            let outputs = chunks(row.noteCmxs)
+            let found = outputs.filter { noteCmxs.contains($0) }.count
+            guard found < outputs.count else { return nil }
+            let change = hasChange(row, noteValues: noteValues) ? 1 : 0
+            // Without a paid output of the wallet the change alone can hold: no need to ask.
+            if found >= change + 1 { return nil }
+            let owner = paidOwner(of: row, owner: owner)
+            let paidOutputs: Int
+            switch owner {
+            case .own, .unknown: paidOutputs = 1
+            case .notOwn: paidOutputs = 0
+            }
+            return found < change + paidOutputs ? (.awaitingScan, owner) : nil
+        }
+    }
+
+    /// Whose `row`'s paid address is; only a 43-byte shielded address can be the wallet's, so nothing else is asked.
+    private static func paidOwner(
+        of row: PersistentShieldedActivity, owner: (Data) -> ShieldedAddressOwner
+    ) -> ShieldedAddressOwner {
+        row.counterparty.count == addressSize ? owner(row.counterparty) : .notOwn
+    }
+
+    /// Whether the notes `row` spent are worth more than what left them: the rest came back as change.
+    private static func hasChange(_ row: PersistentShieldedActivity, noteValues: [Data: UInt64]) -> Bool {
+        let spent = chunks(row.spentNullifiers).reduce(UInt64(0)) { $0 &+ (noteValues[$1] ?? 0) }
+        return spent > leavingValue(of: row)
+    }
+
+    /// What left the spent notes: the amount plus the fee, except for the kinds whose amount is the fee
+    /// itself (`13` PrivateDocumentCreate, `14` PrivateContactRequest).
+    private static func leavingValue(of row: PersistentShieldedActivity) -> UInt64 {
+        switch row.kindTag {
+        case 13, 14: return row.fee
+        default: return row.amount &+ row.fee
+        }
+    }
+
+    private static func merged(_ old: ShieldedBalanceHold?, _ new: ShieldedBalanceHold) -> ShieldedBalanceHold {
+        guard let old else { return new }
+        let reason: ShieldedHoldReason = old.reason == .pending || new.reason == .pending ? .pending : .awaitingScan
+        return ShieldedBalanceHold(reason: reason, since: min(old.since, new.since))
+    }
+
+    private static func chunks(_ data: Data) -> [Data] {
+        stride(from: 0, to: data.count - data.count % commitmentSize, by: commitmentSize).map {
+            data.subdata(in: data.startIndex + $0 ..< data.startIndex + $0 + commitmentSize)
+        }
+    }
+}
+
+/// Runs a shielded spend made outside the transfer coordinator (the profile top-up, the identity creation from
+/// the pool) and tells the sync owner its outcome on every path: success, an unknown outcome, a rejection or any
+/// other error, which is rethrown. `outcome` is the sync owner's `shieldedSpendOutcome()` unless a test brings one.
+@MainActor
+func reportingShieldedSpendOutcome<T>(
+    outcome: (@MainActor () -> Void)? = nil,
+    _ spend: () async throws -> T
+) async rethrows -> T {
+    let tell = outcome ?? { PlatformAddressSyncCoordinator.shared.shieldedSpendOutcome() }
+    do {
+        let value = try await spend()
+        tell()
+        return value
+    } catch {
+        tell()
+        throw error
+    }
+}

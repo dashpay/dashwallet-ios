@@ -128,11 +128,18 @@ struct ShieldedSyncInfoScreen: View {
         .cornerRadius(12)
     }
 
+    /// The Shielded balance row's value: «Syncing» while a transfer holds it, like every other display (AC-17).
+    static func balanceText(credits: UInt64?, isHeld: Bool) -> String {
+        if isHeld { return String(localized: "Syncing", comment: "A shielded balance held after a transfer") }
+        return credits.map(PlatformCreditsFormatter.dashString) ?? "—"
+    }
+
     private var balanceCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             row(
                 title: String(localized: "Total Shielded Balance", comment: "Sync diagnostics"),
-                value: coordinator.shieldedBalanceState.credits.map(PlatformCreditsFormatter.dashString) ?? "—")
+                value: Self.balanceText(
+                    credits: coordinator.shieldedBalanceState.credits, isHeld: coordinator.shieldedHolds.isHeld(0)))
             row(
                 title: String(localized: "Notes Synced", comment: "Sync diagnostics"),
                 value: formattedCount(monitor.notesSynced))

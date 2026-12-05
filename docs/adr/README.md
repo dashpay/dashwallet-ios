@@ -73,7 +73,11 @@ where they disagree, ADR-0001 wins.
 | [0084](0084-write-transient-failures-as-async-warnings.md) | Write transient failures as async warnings | logging | Accepted | |
 | [0085](0085-choose-a-failure-level-by-its-origin.md) | Choose a failure line's level by its origin | logging | Accepted | |
 | [0086](0086-hold-identity-shielded-state-in-one-session-scoped-store.md) | Hold Identity Shielded state in one session-scoped store | platform | Proposed | |
+| [0087](0087-add-identity-shielded-as-a-transfer-endpoint-outside-chainnetwork.md) | Add Identity Shielded as a transfer endpoint outside ChainNetwork | payments | Proposed | |
+| [0088](0088-review-and-send-the-sdk-spend-plan.md) | Review and send the SDK's spend plan | payments | Proposed | |
+| [0089](0089-take-pending-from-the-sdks-reserved-spends.md) | Take pending from the SDK's reserved spends | payments | Proposed | |
 | [0090](0090-pair-own-transfer-rows-by-note-commitments-at-read-time.md) | Pair own-transfer rows by note commitments at read time | payments | Proposed | |
+| [0091](0091-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md) | Send Internal Transfer shielded spends through the coordinator with their source account | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

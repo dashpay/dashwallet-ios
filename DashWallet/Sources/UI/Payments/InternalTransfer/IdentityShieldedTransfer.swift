@@ -1,0 +1,411 @@
+import Combine
+import Foundation
+import SwiftDashSDK
+
+/// App-side mirror of the SDK's `ShieldedSpendAmount`, so the planner and its tests
+/// do not depend on the SDK type.
+enum IdentityShieldedSpendAmount: Equatable, Sendable {
+    case exact(UInt64)
+    case sweepAll
+}
+
+/// App-side mirror of the SDK's `ShieldedSpendPlan`: what the SDK would select and charge,
+/// read as is. The app does no fee arithmetic on it.
+struct IdentityShieldedSpendPlan: Equatable, Sendable {
+    let amount: UInt64
+    let fee: UInt64
+    let totalInput: UInt64
+    let totalDebited: UInt64
+    let noteCount: UInt32
+    let digest: Data
+    /// The SDK's own plan, kept so the coordinator can send exactly it; the SDK type has no public
+    /// initializer. `nil` for a plan not read from the SDK.
+    let sdkPlan: ShieldedSpendPlan?
+
+    init(amount: UInt64, fee: UInt64, totalInput: UInt64, totalDebited: UInt64, noteCount: UInt32, digest: Data) {
+        self.amount = amount
+        self.fee = fee
+        self.totalInput = totalInput
+        self.totalDebited = totalDebited
+        self.noteCount = noteCount
+        self.digest = digest
+        sdkPlan = nil
+    }
+
+    init(_ sdk: ShieldedSpendPlan) {
+        amount = sdk.amount
+        fee = sdk.fee
+        totalInput = sdk.totalInput
+        totalDebited = sdk.totalDebited
+        noteCount = sdk.noteCount
+        digest = sdk.digest
+        sdkPlan = sdk
+    }
+}
+
+/// What remains on the source account after one transfer.
+enum IdentityShieldedStays: Equatable {
+    case none
+    /// Can be moved by further transfers.
+    case movable(UInt64)
+    /// Not larger than the smallest transfer fee: cannot leave the account.
+    case unmovableRemainder(UInt64)
+}
+
+/// The closed set of outcomes of planning a transfer. No payload carries Platform's text.
+enum IdentityShieldedPlanOutcome: Equatable {
+    case fits(plan: IdentityShieldedSpendPlan, amount: UInt64, fee: UInt64, total: UInt64, stays: IdentityShieldedStays)
+    /// The balance cannot carry the amount and its fee; the figure covers both.
+    case refusedMissing(UInt64)
+    /// The source is empty: no plan, so no fee to name; the figure is the amount alone.
+    case refusedEmptySource(missing: UInt64)
+    case refusedAboveOneTransfer(max: UInt64)
+    case refusedUnmovableRemainder
+    case failed
+}
+
+/// Turns the SDK's spend plan into the refusal, the Max amount and what stays. The SDK call is
+/// injected; every figure is read off a plan.
+@MainActor
+final class IdentityShieldedTransferPlanner: ObservableObject {
+    typealias PlanCall = @MainActor (_ account: UInt32, _ amount: IdentityShieldedSpendAmount) async throws
+        -> IdentityShieldedSpendPlan
+
+    enum State: Equatable {
+        case idle
+        case planning
+        case result(IdentityShieldedPlanOutcome)
+    }
+
+    @Published private(set) var state: State = .idle
+
+    private let plan: PlanCall
+    /// The SDK's estimate of the smallest transfer fee; `nil` when it cannot be read. A balance is called
+    /// unmovable only when it is known to be no larger than this fee.
+    private let smallestFee: @MainActor () -> UInt64?
+    /// The SDK's spendable credits of an account (notes a pending spend holds excluded); `nil` when they cannot be
+    /// read. What stays, an unmovable balance and an empty source are named from it, never from a shown balance.
+    private let spendable: @MainActor (UInt32) async -> UInt64?
+    private var requestId = 0
+    private var task: Task<Void, Never>?
+
+    init(
+        plan: @escaping PlanCall,
+        smallestFee: @escaping @MainActor () -> UInt64? = { nil },
+        spendable: @escaping @MainActor (UInt32) async -> UInt64? = { _ in nil }
+    ) {
+        self.plan = plan
+        self.smallestFee = smallestFee
+        self.spendable = spendable
+    }
+
+    /// Plans `amount` for `account`. An answer of an older request never replaces a newer one's state.
+    @discardableResult
+    func request(account: UInt32, amount: IdentityShieldedSpendAmount) -> Task<Void, Never> {
+        task?.cancel()
+        requestId += 1
+        let id = requestId
+        state = .planning
+        let task = Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.outcome(account: account, amount: amount)
+            guard id == self.requestId else { return }
+            let source = IdentityShieldedLog.source(account)
+            DWLogger.log("Identity shielded transfer plan \(source): \(Self.kind(of: outcome))")
+            self.state = .result(outcome)
+        }
+        self.task = task
+        return task
+    }
+
+    /// Before any amount: names an unmovable remainder (`.refusedUnmovableRemainder`) when the account's spendable
+    /// credits are above zero and no larger than the smallest transfer fee; otherwise the state stays idle. Asks the
+    /// SDK for no plan. An older request's answer never replaces it.
+    @discardableResult
+    func probeRemainder(account: UInt32) -> Task<Void, Never> {
+        task?.cancel()
+        requestId += 1
+        let id = requestId
+        state = .idle
+        let task = Task { [weak self] in
+            guard let self, let credits = await self.spendable(account), id == self.requestId,
+                  self.notKnownUnmovable(credits, named: "credits") == nil else { return }
+            self.state = .result(.refusedUnmovableRemainder)
+        }
+        self.task = task
+        return task
+    }
+
+    func clear() {
+        task?.cancel()
+        task = nil
+        requestId += 1
+        state = .idle
+    }
+
+    // MARK: - Planning
+
+    private func outcome(account: UInt32, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome {
+        switch amount {
+        case .exact(let requested):
+            return await exactOutcome(account: account, requested: requested)
+        case .sweepAll:
+            return await sweepOutcome(account: account)
+        }
+    }
+
+    private func exactOutcome(account: UInt32, requested: UInt64) async -> IdentityShieldedPlanOutcome {
+        do {
+            let plan = try await plan(account, .exact(requested))
+            return .fits(plan: plan, amount: plan.amount, fee: plan.fee, total: plan.totalDebited, stays: .none)
+        } catch PlatformWalletError.walletOperation {
+            return await shortfallOutcome(account: account, requested: requested)
+        } catch PlatformWalletError.shieldedSpendTooManyNotes {
+            // The balance covers the amount; one transfer cannot carry it.
+            switch await sweep(account: account) {
+            case .success(let sweep):
+                return .refusedAboveOneTransfer(max: sweep.amount)
+            case .refused:
+                return await refusedSweepOutcome(account: account)
+            case .failed:
+                return .failed
+            }
+        } catch {
+            Self.logPlanError(error, account: account)
+            return .failed
+        }
+    }
+
+    /// The exact plan was refused: the sweep plan says by how much the free notes fall short, when it spends every
+    /// free note. Whether it did is the SDK's answer for one credit more than it carries, never a comparison with
+    /// the shown balance, which may still count notes a pending spend holds. A sweep that carries less than the
+    /// request answers `.refusedAboveOneTransfer` (free notes stay behind the one-transfer limit), `.refusedMissing`
+    /// (what the request exceeds the sweep by) or `.failed`. A refused sweep answers `.refusedEmptySource` with no
+    /// free credits, `.refusedUnmovableRemainder` when they are known to be unmovable, otherwise `.failed`. A
+    /// failed sweep, a sweep that carries the request, or unread credits answer `.failed`.
+    private func shortfallOutcome(account: UInt32, requested: UInt64) async -> IdentityShieldedPlanOutcome {
+        switch await sweep(account: account) {
+        case .success(let sweep):
+            guard requested > sweep.amount else { return Self.failed(account, "sweep carries the amount") }
+            return await notesLeftBehindOutcome(account: account, sweep: sweep, requested: requested)
+        case .refused:
+            // An empty account has no plan and so no fee: the whole amount is what is missing.
+            guard let credits = await spendable(account) else { return .failed }
+            guard credits > 0 else { return .refusedEmptySource(missing: requested) }
+            return refusedSweepOutcome(account: account, credits: credits)
+        case .failed:
+            return .failed
+        }
+    }
+
+    /// One credit more than the sweep: too many notes means free notes stay behind the one-transfer limit; a
+    /// refused plan means the sweep spent every free note, so the shortfall is against it.
+    private func notesLeftBehindOutcome(
+        account: UInt32, sweep: IdentityShieldedSpendPlan, requested: UInt64
+    ) async -> IdentityShieldedPlanOutcome {
+        do {
+            _ = try await plan(account, .exact(sweep.amount + 1))
+            return Self.failed(account, "one credit more fits")
+        } catch PlatformWalletError.shieldedSpendTooManyNotes {
+            return .refusedAboveOneTransfer(max: sweep.amount)
+        } catch PlatformWalletError.walletOperation {
+            return .refusedMissing(requested - sweep.amount)
+        } catch {
+            Self.logPlanError(error, account: account)
+            return .failed
+        }
+    }
+
+    private func sweepOutcome(account: UInt32) async -> IdentityShieldedPlanOutcome {
+        switch await sweep(account: account) {
+        case .refused:
+            return await refusedSweepOutcome(account: account)
+        case .failed:
+            return .failed
+        case .success(let sweep):
+            // What stays is the spendable credits the sweep leaves, never a shown balance with held notes in it.
+            guard let credits = await spendable(account) else { return .failed }
+            let rest = credits > sweep.totalInput ? credits - sweep.totalInput : 0
+            guard rest > 0 else {
+                return .fits(plan: sweep, amount: sweep.amount, fee: sweep.fee, total: sweep.totalDebited, stays: .none)
+            }
+            // The fee of a one-note plan is the smallest transfer fee the SDK charges.
+            let stays: IdentityShieldedStays
+            do {
+                let smallest = try await plan(account, .exact(1))
+                stays = rest <= smallest.fee ? .unmovableRemainder(rest) : .movable(rest)
+            } catch PlatformWalletError.walletOperation {
+                // No one-note plan for the rest: only the estimate can show it cannot move.
+                if let reason = notKnownUnmovable(rest, named: "rest") {
+                    return Self.failed(account, "rest unplanned: \(reason)")
+                }
+                stays = .unmovableRemainder(rest)
+            } catch {
+                Self.logPlanError(error, account: account)
+                return .failed
+            }
+            return .fits(plan: sweep, amount: sweep.amount, fee: sweep.fee, total: sweep.totalDebited, stays: stays)
+        }
+    }
+
+    /// The SDK refused a sweep: unmovable only when the spendable credits are read, above zero, and no larger than
+    /// a known smallest transfer fee. Otherwise (credits unread or zero, no fee estimate, or credits above the fee)
+    /// its notes are not spendable now or the SDK failed: a failure.
+    private func refusedSweepOutcome(account: UInt32) async -> IdentityShieldedPlanOutcome {
+        guard let credits = await spendable(account) else { return .failed }
+        return refusedSweepOutcome(account: account, credits: credits)
+    }
+
+    private func refusedSweepOutcome(account: UInt32, credits: UInt64) -> IdentityShieldedPlanOutcome {
+        if let reason = notKnownUnmovable(credits, named: "credits") {
+            return Self.failed(account, "sweep refused: \(reason)")
+        }
+        return .refusedUnmovableRemainder
+    }
+
+    /// A failure with no SDK error behind it: the reason is logged, the outcome is a plain failure.
+    private static func failed(_ account: UInt32, _ reason: String) -> IdentityShieldedPlanOutcome {
+        let source = IdentityShieldedLog.source(account)
+        DWLogger.log("Identity shielded transfer plan \(source): failed reason=\(reason)")
+        return .failed
+    }
+
+    /// Why `credits` are not known to be unmovable, or `nil` when they are: above zero and no larger than the
+    /// smallest transfer fee. Zero free credits mean a pending transfer holds every note, not a remainder.
+    private func notKnownUnmovable(_ credits: UInt64, named name: String) -> String? {
+        guard credits > 0 else { return "no free credits" }
+        guard let fee = smallestFee() else { return "fee estimate unavailable" }
+        return credits <= fee ? nil : "\(name) above the smallest fee"
+    }
+
+    private enum SweepResult {
+        case success(IdentityShieldedSpendPlan)
+        case refused
+        case failed
+    }
+
+    private func sweep(account: UInt32) async -> SweepResult {
+        do {
+            return .success(try await plan(account, .sweepAll))
+        } catch PlatformWalletError.walletOperation {
+            return .refused
+        } catch {
+            Self.logPlanError(error, account: account)
+            return .failed
+        }
+    }
+
+    /// The error behind a failed plan: its type, case and code, never Platform's text. No running wallet is no
+    /// SDK error: the plan was never asked for.
+    private static func logPlanError(_ error: Error, account: UInt32) {
+        if case LiveError.noRunningWallet = error {
+            _ = failed(account, "no running wallet")
+            return
+        }
+        DWLogger.log("Identity shielded transfer plan \(IdentityShieldedLog.source(account)): SDK error "
+            + AppLogMessage.errorSummary(error))
+    }
+
+    private static func kind(of outcome: IdentityShieldedPlanOutcome) -> String {
+        switch outcome {
+        case .fits: return "fits"
+        case .refusedMissing: return "refused, missing amount"
+        case .refusedEmptySource: return "refused, empty source"
+        case .refusedAboveOneTransfer: return "refused, above one transfer"
+        case .refusedUnmovableRemainder: return "refused, unmovable remainder"
+        case .failed: return "failed"
+        }
+    }
+}
+
+// MARK: - Live SDK call
+
+extension IdentityShieldedTransferPlanner {
+    /// No manager or no wallet runs: the SDK cannot be asked.
+    enum LiveError: Error {
+        case noRunningWallet
+    }
+
+    /// The account's spendable credits in the running SDK's local snapshot, notes a pending spend holds excluded.
+    static func liveSpendable(_ account: UInt32) async -> UInt64? {
+        await spendable(account: account, read: {
+            guard let manager = SwiftDashSDKHost.shared.manager,
+                  let wallet = SwiftDashSDKHost.shared.wallet else { return nil }
+            return try await manager.localShieldedBalanceSnapshot(walletId: wallet.walletId)
+        }, pause: { try? await Task.sleep(nanoseconds: 50_000_000) })
+    }
+
+    /// Reads `account`'s spendable credits through `read` (`nil`: no manager or no wallet runs). The SDK answers a
+    /// busy store (`walletOperation`) or a binding that changed during the read with an error a fresh read may not
+    /// repeat, so the shared snapshot retry reads those again up to twice after `pause`. Every case without credits
+    /// is logged by name and gives `nil`.
+    static func spendable(
+        account: UInt32,
+        read: @MainActor () async throws -> ShieldedLocalBalanceState?,
+        pause: () async -> Void
+    ) async -> UInt64? {
+        let state: ShieldedLocalBalanceState?
+        do {
+            state = try await ShieldedBalanceController.readLocalSnapshot(
+                load: read, isBindingChange: isReadAgain, pause: pause)
+        } catch {
+            return notRead(account, AppLogMessage.errorSummary(error))
+        }
+        guard let state else { return notRead(account, "no running wallet") }
+        switch state {
+        case .unbound:
+            return notRead(account, "unbound")
+        case .restoreIncomplete:
+            return notRead(account, "restore incomplete")
+        case .ready(let snapshot):
+            guard let balance = snapshot.accounts[account] else { return notRead(account, "account missing") }
+            return balance.spendableCredits
+        }
+    }
+
+    private static func isReadAgain(_ error: Error) -> Bool {
+        if case PlatformWalletError.walletOperation = error { return true }
+        if case ShieldedLocalBalanceReadError.bindingChanged = error { return true }
+        return false
+    }
+
+    private static func notRead(_ account: UInt32, _ reason: String) -> UInt64? {
+        let source = IdentityShieldedLog.source(account)
+        DWLogger.log("Identity shielded transfer plan \(source): spendable not read \(reason)")
+        return nil
+    }
+
+    /// The smallest transfer fee the running SDK estimates: a transfer of one note has two actions. `nil` when no
+    /// manager runs or the estimate fails.
+    static func liveSmallestFee() -> UInt64? {
+        liveSmallestFee { try SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .transfer, numActions: 2) }
+    }
+
+    /// `estimate`'s fee; a failed estimate is logged by its type and case and gives `nil`.
+    static func liveSmallestFee(estimate: () throws -> UInt64?) -> UInt64? {
+        do {
+            return try estimate()
+        } catch {
+            let summary = AppLogMessage.errorSummary(error)
+            DWLogger.log("Identity shielded transfer plan: fee estimate failed reason=\(summary)")
+            return nil
+        }
+    }
+
+    /// The plan call over the running SDK for the active wallet; throws when no wallet is running,
+    /// which the planner reports as `.failed`.
+    static func livePlanCall() -> PlanCall {
+        { account, amount in
+            guard let manager = SwiftDashSDKHost.shared.manager,
+                  let wallet = SwiftDashSDKHost.shared.wallet else { throw LiveError.noRunningWallet }
+            let sdkAmount: ShieldedSpendAmount
+            switch amount {
+            case .exact(let value): sdkAmount = .exact(value)
+            case .sweepAll: sdkAmount = .sweepAll
+            }
+            let plan = try await manager.shieldedPlanSpend(
+                walletId: wallet.walletId, account: account, kind: .transfer, amount: sdkAmount)
+            return IdentityShieldedSpendPlan(plan)
+        }
+    }
+}

@@ -95,6 +95,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
     @Published private(set) var spendableDuffs: UInt64 = 0
     @Published private(set) var shieldedBalanceCredits: UInt64 = 0
     @Published private(set) var isShieldedBalanceAvailable = false
+    /// A transfer holds the Shielded balance (the sync owner's published hold): no top-up from it.
+    @Published private(set) var isShieldedHeld = false
 
     /// Drives the shielded→L1 top-up; same coordinator the transfer screens
     /// use, constructed per flow.
@@ -113,6 +115,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
 
     private var balancePollTask: Task<Void, Never>?
     private var shieldedBalanceObserver: AnyCancellable?
+    private var shieldedHoldObserver: AnyCancellable?
 
     init(record: PlatformMasternode, keySource: UnbanOperatorKeySource) {
         self.record = record
@@ -122,6 +125,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 self?.shieldedBalanceCredits = state.credits ?? 0
                 self?.isShieldedBalanceAvailable = state.isAvailable
             }
+        shieldedHoldObserver = PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .sink { [weak self] holds in self?.isShieldedHeld = holds.isHeld(0) }
         if let pending = PendingMasternodeUnbanStore.shared.pending(forProTxHash: record.proTxHash) {
             if let port = pending.platformP2PPort {
                 p2pPortText = String(port)
@@ -158,7 +163,12 @@ final class MasternodeUnbanViewModel: ObservableObject {
     }
 
     var canTopUp: Bool {
-        isShieldedBalanceAvailable && shieldedBalanceCredits >= Self.topUpCredits
+        Self.canTopUp(available: isShieldedBalanceAvailable, credits: shieldedBalanceCredits, held: isShieldedHeld)
+    }
+
+    /// Whether the top-up from Shielded can be offered: a read balance that covers it, and no transfer holding it.
+    static func canTopUp(available: Bool, credits: UInt64, held: Bool) -> Bool {
+        available && !held && credits >= topUpCredits
     }
 
     /// Refresh the funding preflight: spendable L1 balance vs the fee floor,
@@ -207,7 +217,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         errorText = nil
         phase = .toppingUp
 
-        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits)
+        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits, sourceAccount: 0)
 
         switch topUpCoordinator.phase {
         case .success, .submittedUnconfirmed:

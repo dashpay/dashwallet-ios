@@ -150,6 +150,12 @@ struct IdentityBalanceCardsView: View {
         .padding(20)
 }
 
+#Preview("Held") {
+    // A transfer holds Identity Shielded (AC-06, AC-17): the store says Syncing, the earlier amount is not shown.
+    IdentityBalanceCardsView(cards: .init(credits: .amount(duffs: 2_934_567), shielded: .syncing))
+        .padding(20)
+}
+
 #Preview("Error") {
     IdentityBalanceCardsView(cards: .init(credits: .unknown, shielded: .unknown))
         .padding(20)

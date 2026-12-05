@@ -60,7 +60,20 @@ switch.
   «not read yet in this session» (AC-02; G5). `unknown` stays for a missing account and a failed
   read or preparation.
 
+## Amendment (2026-12-05, owner's decisions on the exploratory testnet run)
+
+- While a transfer that touches the identity's account is pending, or confirmed and awaiting scan
+  (its own outputs are not all in the note store yet), the store publishes `syncing`, never the
+  amount read before the transfer; when the hold ends it reads the balance again (AC-02, AC-06,
+  AC-17; run finding E2). The store does not decide the hold: it maps the one hold predicate the
+  sync owner publishes (ADR-0089 amendment of 2026-12-05).
+- After it prepares the account the store asks the sync owner for a pass, and the first-read line
+  counts only passes that started after the identity became known; a pass already running then
+  does not count (NFR first-session balance; run finding E1).
+- The decision stands: the store still holds the active identity's account only. Shielded's
+  displays read the same predicate from the sync owner, not from this store.
+
 ## Links
 
-- Feature summary (acceptance criteria): [identity-shielded](../features/identity-shielded/README.md) AC-01, AC-02, AC-03, AC-04, AC-05, AC-14
+- Feature summary (acceptance criteria): [identity-shielded](../features/identity-shielded/README.md) AC-01, AC-02, AC-03, AC-04, AC-05, AC-14, AC-17
 - Related ADR: [0087 — Add Identity Shielded as a transfer endpoint outside ChainNetwork](0087-add-identity-shielded-as-a-transfer-endpoint-outside-chainnetwork.md), [0090 — Pair own-transfer rows by note commitments at read time](0090-pair-own-transfer-rows-by-note-commitments-at-read-time.md); [0014 — Split voting state into a shared store and per-screen view models](0014-split-voting-state-into-a-shared-store-and-per-screen-view-models.md)

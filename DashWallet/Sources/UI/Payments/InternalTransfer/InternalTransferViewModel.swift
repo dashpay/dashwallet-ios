@@ -52,6 +52,10 @@ enum InternalTransferRoute: Equatable {
 enum TransferDestination: Equatable, Hashable {
     case balance(ChainNetwork)
     case identity
+    /// The shielded account of the wallet's active identity. Reachable only
+    /// from Shielded (`IdentityShieldedEndpointOffering.isPairAllowed`); like
+    /// `.identity` it is not a `ChainNetwork`.
+    case identityShielded
 }
 
 /// Where an internal transfer draws from. The mirror of `TransferDestination`
@@ -60,6 +64,69 @@ enum TransferDestination: Equatable, Hashable {
 enum TransferSource: Equatable, Hashable {
     case balance(ChainNetwork)
     case identity
+    /// The shielded account of the wallet's active identity; the mirror of
+    /// `TransferDestination.identityShielded`.
+    case identityShielded
+}
+
+/// Whether Identity Shielded is offered as an endpoint, and which pairs it may
+/// form. Pure, so the pickers and the view model apply one rule.
+enum IdentityShieldedEndpointOffering {
+    enum Side {
+        case source
+        case destination
+
+        var opposite: Side {
+            switch self {
+            case .source: return .destination
+            case .destination: return .source
+            }
+        }
+    }
+
+    /// No active identity: offered on neither side. Otherwise Advanced offers
+    /// both sides; Simple offers the destination, and the source unless the
+    /// balance is known to be empty (a balance not read yet is offered).
+    static func isOffered(on side: Side, advancedMode: Bool, state: IdentityShieldedState) -> Bool {
+        switch state {
+        case .noIdentity:
+            return false
+        case .syncing, .unknown:
+            return true
+        case .available(let amount):
+            switch side {
+            case .destination: return true
+            case .source: return advancedMode || amount > 0
+            }
+        }
+    }
+
+    /// Only a balance that is not read yet gets a help line.
+    static func helpText(for state: IdentityShieldedState) -> String? {
+        switch state {
+        case .syncing:
+            return String(localized: "Syncing", comment: "Identity Shielded balance not read yet in this session")
+        case .unknown:
+            return String(
+                localized: "Unknown",
+                comment: "Identity Shielded balance could not be read; never shown as zero")
+        case .noIdentity, .available:
+            return nil
+        }
+    }
+
+    /// Identity Shielded pairs with Shielded only. Pairs that do not involve it
+    /// follow the screen's general pair rules.
+    static func isPairAllowed(source: TransferSource, destination: TransferDestination) -> Bool {
+        switch (source, destination) {
+        case (.balance(let network), .identityShielded), (.identityShielded, .balance(let network)):
+            return network == .shielded
+        case (.identityShielded, .identityShielded), (.identityShielded, .identity), (.identity, .identityShielded):
+            return false
+        case (.balance, .balance), (.balance, .identity), (.identity, .balance), (.identity, .identity):
+            return true
+        }
+    }
 }
 
 /// Where identity credits can land in ONE state transition.
@@ -426,6 +493,7 @@ final class InternalTransferViewModel: ObservableObject {
         didSet {
             guard !isApplyingMax else { return }
             clearMaxSelection()
+            planIdentityShieldedAmount()
         }
     }
     @Published private(set) var isFullShieldedSweep = false
@@ -597,6 +665,171 @@ final class InternalTransferViewModel: ObservableObject {
     /// reach. `advancedModeDidChange` is the announcement it exists for.
     @Published private(set) var isAdvancedMode = DWGlobalOptions.sharedInstance().advancedModeEnabled
 
+    /// Which side Identity Shielded is on, if it is selected. An overlay like
+    /// the identity ones: `source` and `sendTarget` keep the pair to return to,
+    /// and `transferSource` / `destination` report the forced Shielded <->
+    /// Identity Shielded pair while it is set.
+    @Published private(set) var identityShieldedSide: IdentityShieldedEndpointOffering.Side? {
+        didSet {
+            guard oldValue != identityShieldedSide else { return }
+            identityShieldedSideDidChange()
+        }
+    }
+
+    /// The live Identity Shielded state, mirrored so views refresh as it publishes.
+    @Published private(set) var identityShieldedState: IdentityShieldedState = .noIdentity
+
+    private let identityShieldedStore: IdentityShieldedAccountStore
+
+    /// Plans the Shielded <-> Identity Shielded transfer; every figure and refusal the form
+    /// shows for that pair is read off its state (ADR-0088).
+    private let identityShieldedPlanner: IdentityShieldedTransferPlanner
+    /// Invalidates a Max answer still on its way when the amount or the pair changes.
+    private var identityShieldedMaxToken = 0
+    /// What the planner was last asked for; the review asks again for the same.
+    private var identityShieldedRequestedAmount: IdentityShieldedSpendAmount?
+
+    /// The SDK account index of the active identity's shielded account.
+    var identityShieldedAccountIndex: UInt32? { identityShieldedStore.accountIndex }
+
+    /// The sync owner's one published hold read (T70): which shielded balances a transfer holds. The form reads
+    /// nothing else to tell a held balance.
+    @Published private(set) var shieldedHolds: ShieldedHoldState = .none
+
+    /// A pending transfer holds a balance of the pair on screen (Shielded or the active identity's account).
+    @Published private(set) var hasPendingForPair = false
+
+    /// Shielded is held (by the predicate or develop's transient zero).
+    var isShieldedHeld: Bool { shieldedHolds.isHeld(0) }
+
+    /// The active identity's Identity Shielded is held.
+    var isIdentityShieldedHeld: Bool { identityShieldedAccountIndex.map(shieldedHolds.isHeld) ?? false }
+
+    /// Shielded is the source of a route other than the pair (to Core, to Platform, to an identity's credits) and a
+    /// transfer holds it: the same held state as the pair, and nothing is planned or priced from it (AC-17).
+    var isShieldedSourceHeld: Bool {
+        identityShieldedSide == nil && !isIdentitySource && sourceBalanceNetwork == .shielded && isShieldedHeld
+    }
+
+    /// Whether «You will transfer» shows an exact amount: the pair moves exactly the planned amount; every other
+    /// route's figure is an estimate.
+    var isTransferPreviewExact: Bool { identityShieldedSide != nil }
+
+    /// Whether a route other than the pair offers Max: not into an identity, not from a held Shielded.
+    var isRouteMaxEnabled: Bool { !isIdentityDestination && !isShieldedSourceHeld }
+
+    /// A balance of the pair on screen is held: nothing is planned from it, Max and Continue are disabled.
+    var isPairHeld: Bool { identityShieldedSide != nil && (isShieldedHeld || isIdentityShieldedHeld) }
+
+    /// The note on the form while the pair on screen is held (SCR-04): «still confirming» while a transfer that
+    /// holds it is pending, «updating» otherwise.
+    var pendingBannerText: String? {
+        if hasPendingForPair || (isShieldedSourceHeld && shieldedHolds.held[0]?.reason == .pending) {
+            return ShieldedHoldReason.pending.heldBannerText
+        }
+        guard isPairHeld || isShieldedSourceHeld else { return nil }
+        return ShieldedHoldReason.awaitingScan.heldBannerText
+    }
+
+    /// Marks the pair only when it is on screen and a pending transfer holds Shielded or the active identity's
+    /// account; other identities' accounts and other pairs do not mark it.
+    func refreshPendingForPair() {
+        guard identityShieldedSide != nil else {
+            hasPendingForPair = false
+            return
+        }
+        var pairAccounts: Set<UInt32> = [0]
+        if let identityAccount = identityShieldedAccountIndex { pairAccounts.insert(identityAccount) }
+        hasPendingForPair = pairAccounts.contains { shieldedHolds.held[$0]?.reason == .pending }
+    }
+
+    /// Applies the coordinator's Shielded balance; internal so the form tests drive it.
+    func applyShieldedBalanceState(_ state: ShieldedBalanceState) {
+        // A balance that goes unavailable and comes back with the same value is the same free notes.
+        let changed = state.credits.map { $0 != (shieldedBalanceState.credits ?? lastKnownShieldedCredits) } ?? false
+        if let credits = shieldedBalanceState.credits { lastKnownShieldedCredits = credits }
+        shieldedBalanceState = state
+        refreshShieldedSpendCeiling()
+        refreshPendingForPair()
+        // Shielded's free notes changed under the pair: plan the amount on screen against them again.
+        if changed, identityShieldedSide == .destination { sourceFreeNotesChanged() }
+    }
+
+    /// The last Shielded balance read, kept across an unavailable spell.
+    private var lastKnownShieldedCredits: UInt64?
+
+    /// Applies the sync owner's published hold read; internal so the form tests drive it.
+    func applyShieldedHolds(_ holds: ShieldedHoldState) {
+        guard holds != shieldedHolds else { return }
+        let wasHeld = isPairHeld
+        shieldedHolds = holds
+        refreshPendingForPair()
+        refreshShieldedSpendCeiling()
+        // A held pair has no plan; a pair no longer held is planned again for the amount on screen.
+        guard identityShieldedSide != nil, wasHeld != isPairHeld else { return }
+        sourceFreeNotesChanged()
+    }
+
+    /// The source's free notes changed (a published balance, a hold's end): the amount on screen is planned again
+    /// against them, and a Max asks for a sweep again instead of keeping the old one.
+    private func sourceFreeNotesChanged() {
+        guard identityShieldedSide != nil else { return }
+        if identityShieldedRequestedAmount == .sweepAll {
+            fillIdentityShieldedMax()
+        } else {
+            planIdentityShieldedAmount()
+        }
+    }
+
+    /// «Syncing» / «Unknown» while the balance is not read; `nil` otherwise.
+    var identityShieldedHelpText: String? {
+        IdentityShieldedEndpointOffering.helpText(for: identityShieldedState)
+    }
+
+    func offersIdentityShielded(on side: IdentityShieldedEndpointOffering.Side) -> Bool {
+        IdentityShieldedEndpointOffering.isOffered(
+            on: side, advancedMode: isAdvancedMode, state: identityShieldedStore.state)
+    }
+
+    /// Releases Identity Shielded when it is no longer offered on its side
+    /// (store went to `noIdentity`, or Simple mode and a known-empty source).
+    private func releaseIdentityShieldedIfNotOffered() {
+        guard let side = identityShieldedSide, !offersIdentityShielded(on: side) else { return }
+        identityShieldedSide = nil
+    }
+
+    private func observeIdentityShieldedStore() {
+        identityShieldedStore.$state
+            .sink { [weak self] state in
+                guard let self else { return }
+                self.identityShieldedState = state
+                self.refreshPendingForPair()
+                // `@Published` emits before the store holds the new value.
+                guard let side = self.identityShieldedSide else { return }
+                if !IdentityShieldedEndpointOffering.isOffered(
+                    on: side, advancedMode: self.isAdvancedMode, state: state) {
+                    self.identityShieldedSide = nil
+                    return
+                }
+                // The source balance is not read any more: no amount can be moved. A held source keeps the
+                // amount on screen; it is planned again when the hold ends.
+                if self.isIdentityShieldedHeld { return }
+                switch (side, state) {
+                case (.source, .syncing), (.source, .unknown), (.source, .noIdentity):
+                    self.amountText = "0"
+                case (.source, .available):
+                    // The identity's free notes changed: planned again once the store holds the new value.
+                    Task { @MainActor [weak self] in self?.sourceFreeNotesChanged() }
+                case (.destination, .syncing), (.destination, .unknown), (.destination, .noIdentity),
+                     (.destination, .available):
+                    // The destination's state does not change a plan of Shielded's notes; the review
+                    // takes the store's scope when it opens and the coordinator checks it at confirm.
+                    break
+                }
+            }
+            .store(in: &cancellables)
+    }
+
     @Published private(set) var identityId: Data?
 
     /// The identity's own credit balance for the destination card (credits,
@@ -690,6 +923,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// can never be the same balance.
     func selectStandaloneSource(_ network: ChainNetwork) {
         applyingRouteChange {
+            identityShieldedSide = nil
             source = network
             sendTarget = Self.sanitizedDestination(from: network, proposed: sendTarget)
         }
@@ -697,6 +931,7 @@ final class InternalTransferViewModel: ObservableObject {
 
     func selectStandaloneTarget(_ network: ChainNetwork) {
         applyingRouteChange {
+            identityShieldedSide = nil
             sendTarget = network
             source = Self.sanitizedSource(into: network, proposed: source)
         }
@@ -707,9 +942,14 @@ final class InternalTransferViewModel: ObservableObject {
     /// every balance is a valid FROM for a top-up, so there is nothing to
     /// sanitise away from.
     func selectStandaloneDestination(_ destination: TransferDestination) {
+        // Picking again the destination already shown changes nothing: the source and the amount stay (E10).
+        guard destination != self.destination else { return }
         applyingRouteChange {
             switch destination {
             case .balance(let network):
+                // The forced Shielded source is already what is shown: no release.
+                if identityShieldedSide == .destination, network == .shielded { return }
+                identityShieldedSide = nil
                 isIdentityDestination = false
                 // With the identity on the FROM side, `source` is not in play
                 // and `selectStandaloneTarget`'s collision sanitising would
@@ -722,9 +962,17 @@ final class InternalTransferViewModel: ObservableObject {
             case .identity:
                 // An identity cannot fund itself: taking the TO side releases
                 // the FROM side back to a balance.
+                identityShieldedSide = nil
                 isIdentitySource = false
                 isIdentityDestination = true
                 refreshIdentitySnapshot()
+            case .identityShielded:
+                // Pairs with Shielded only: `destination` and `transferSource`
+                // report the forced pair, the stored pair is kept to return to.
+                guard offersIdentityShielded(on: .destination) else { return }
+                isIdentitySource = false
+                isIdentityDestination = false
+                identityShieldedSide = .destination
             }
         }
     }
@@ -734,9 +982,13 @@ final class InternalTransferViewModel: ObservableObject {
     /// to a balance and moves it off Shielded, which no single transition
     /// reaches from an identity.
     func selectStandaloneSource(_ source: TransferSource) {
+        // Picking again the source already shown changes nothing: the destination and the amount stay (E10).
+        guard source != transferSource else { return }
         applyingRouteChange {
             switch source {
             case .balance(let network):
+                if identityShieldedSide == .source, network == .shielded { return }
+                identityShieldedSide = nil
                 isIdentitySource = false
                 if isIdentityDestination {
                     // Top-up mode: every balance is a valid funding source,
@@ -747,10 +999,16 @@ final class InternalTransferViewModel: ObservableObject {
                     selectStandaloneSource(network)
                 }
             case .identity:
+                identityShieldedSide = nil
                 isIdentityDestination = false
                 isIdentitySource = true
                 sendTarget = Self.sanitizedWithdrawalTarget(sendTarget)
                 refreshIdentitySnapshot()
+            case .identityShielded:
+                guard offersIdentityShielded(on: .source) else { return }
+                isIdentityDestination = false
+                isIdentitySource = false
+                identityShieldedSide = .source
             }
         }
     }
@@ -762,6 +1020,12 @@ final class InternalTransferViewModel: ObservableObject {
     /// a stale balance while the overlay is on, and would name a target the
     /// transfer does not use.
     var destination: TransferDestination {
+        if let side = identityShieldedSide {
+            switch side {
+            case .destination: return .identityShielded
+            case .source: return .balance(.shielded)
+            }
+        }
         if isIdentityDestination { return .identity }
         if isIdentitySource { return .balance(resolvedWithdrawalTarget.network) }
         return .balance(resolvedSendTarget)
@@ -769,7 +1033,13 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// The standalone source as the screen and the confirm flow see it.
     var transferSource: TransferSource {
-        isIdentitySource ? .identity : .balance(source)
+        if let side = identityShieldedSide {
+            switch side {
+            case .source: return .identityShielded
+            case .destination: return .balance(.shielded)
+            }
+        }
+        return isIdentitySource ? .identity : .balance(source)
     }
 
     /// The TO selection while the identity is the source: `sendTarget`
@@ -809,6 +1079,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// screen shows the static arrow instead of a swap the tap could not
     /// honour. Every other pair reverses into a transfer that exists.
     var canSwapEndpoints: Bool {
+        if let side = identityShieldedSide { return offersIdentityShielded(on: side.opposite) }
         if isIdentitySource { return true }
         if isIdentityDestination { return IdentityWithdrawalTarget(source) != nil }
         return true
@@ -819,6 +1090,11 @@ final class InternalTransferViewModel: ObservableObject {
     /// opposite side away from a collision, and a swap can't collide.
     func swapStandaloneEndpoints() {
         guard canSwapEndpoints else { return }
+
+        if let side = identityShieldedSide {
+            identityShieldedSide = side.opposite
+            return
+        }
 
         // Every branch below moves two or three endpoints; the `return`s exit
         // the batch, exactly as they exited the function before.
@@ -915,6 +1191,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// rewriting the endpoint the user tapped would be a different bug.
     private func applyAdvancedMode() {
         isAdvancedMode = DWGlobalOptions.sharedInstance().advancedModeEnabled
+        releaseIdentityShieldedIfNotOffered()
         guard !isAdvancedMode else { return }
 
         // Withdrawing the mode retires both identity overlays and moves every
@@ -1257,11 +1534,17 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     init() {
+        identityShieldedStore = PlatformAddressSyncCoordinator.shared.identityShielded
+        identityShieldedPlanner = IdentityShieldedTransferPlanner(
+            plan: IdentityShieldedTransferPlanner.livePlanCall(),
+            smallestFee: IdentityShieldedTransferPlanner.liveSmallestFee,
+            spendable: { await IdentityShieldedTransferPlanner.liveSpendable($0) })
         SyncingActivityMonitor.shared.add(observer: self)
 
         // A nested `ObservableObject` does not announce through its owner.
         coreDrainMaxCancellable = coreDrainMax.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
+        forwardIdentityShieldedPlannerChanges()
 
         // `objectWillChange` fires before the change; the hop to the run loop
         // reads the state after it.
@@ -1375,11 +1658,17 @@ final class InternalTransferViewModel: ObservableObject {
         shieldedBalanceState = PlatformAddressSyncCoordinator.shared.shieldedBalanceState
         PlatformAddressSyncCoordinator.shared.$shieldedBalanceState
             .receive(on: RunLoop.main)
-            .sink { [weak self] state in
-                self?.shieldedBalanceState = state
-                self?.refreshShieldedSpendCeiling()
-            }
+            .sink { [weak self] state in self?.applyShieldedBalanceState(state) }
             .store(in: &cancellables)
+
+        // Not deferred to the run loop: the identity's store follows the same read right after it is published,
+        // and its sink reads this mirror.
+        shieldedHolds = PlatformAddressSyncCoordinator.shared.shieldedHolds
+        PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .sink { [weak self] holds in self?.applyShieldedHolds(holds) }
+            .store(in: &cancellables)
+
+        observeIdentityShieldedStore()
 
         // Eager, not deferred to the first Identity pick: the destination
         // picker lists the identity's balance alongside the other three, so
@@ -1388,6 +1677,17 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     #if DEBUG
+    private enum PreviewPlanError: Error {
+        case noWallet
+    }
+
+    /// Stands in for the live store's SDK in previews and tests that bring no store.
+    @MainActor
+    private final class PreviewIdentityShieldedSDK: IdentityShieldedSDKCalling {
+        func prepare(scope: IdentityShieldedScope) async throws {}
+        func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { .noHistory }
+    }
+
     /// Lightweight initializer used only by SwiftUI previews. Assigns the
     /// balances and the endpoint selection directly and skips the wallet /
     /// sync / preflight wiring the real `init()` sets up.
@@ -1408,9 +1708,19 @@ final class InternalTransferViewModel: ObservableObject {
         previewPlatformCredits: UInt64,
         previewShieldedCredits: UInt64,
         previewIsChainSynced: Bool,
-        previewIsResyncingWallet: Bool
+        previewIsResyncingWallet: Bool,
+        previewAdvancedMode: Bool,
+        previewIdentityShieldedStore: IdentityShieldedAccountStore,
+        previewIdentityShieldedPlanner: IdentityShieldedTransferPlanner,
+        previewShieldedHolds: ShieldedHoldState
     ) {
         isPreviewInstance = true
+        shieldedHolds = previewShieldedHolds
+        isAdvancedMode = previewAdvancedMode
+        identityShieldedStore = previewIdentityShieldedStore
+        identityShieldedPlanner = previewIdentityShieldedPlanner
+        forwardIdentityShieldedPlannerChanges()
+        observeIdentityShieldedStore()
         source = previewSource
         sendTarget = previewTarget
         receiveSource = previewSource
@@ -1467,9 +1777,15 @@ final class InternalTransferViewModel: ObservableObject {
         platformCredits: UInt64 = 120_000_000_000,
         shieldedCredits: UInt64 = 78_500_000_000,
         isChainSynced: Bool = true,
-        isResyncingWallet: Bool = false
+        isResyncingWallet: Bool = false,
+        advancedMode: Bool = false,
+        identityShieldedStore: IdentityShieldedAccountStore? = nil,
+        identityShieldedPlanner: IdentityShieldedTransferPlanner? = nil,
+        shieldedHolds: ShieldedHoldState? = nil,
+        shieldedReconciling: Bool = false,
+        shieldedSpendCeilingCredits: UInt64? = nil
     ) -> InternalTransferViewModel {
-        InternalTransferViewModel(
+        let model = InternalTransferViewModel(
             previewSource: source,
             previewTarget: target,
             previewSendFrom: sendFrom,
@@ -1482,7 +1798,17 @@ final class InternalTransferViewModel: ObservableObject {
             previewPlatformCredits: platformCredits,
             previewShieldedCredits: shieldedCredits,
             previewIsChainSynced: isChainSynced,
-            previewIsResyncingWallet: isResyncingWallet)
+            previewIsResyncingWallet: isResyncingWallet,
+            previewAdvancedMode: advancedMode,
+            previewIdentityShieldedStore: identityShieldedStore
+                ?? IdentityShieldedAccountStore(sdk: PreviewIdentityShieldedSDK()),
+            previewIdentityShieldedPlanner: identityShieldedPlanner
+                ?? IdentityShieldedTransferPlanner(plan: { _, _ in throw PreviewPlanError.noWallet }),
+            previewShieldedHolds: shieldedHolds
+                ?? ShieldedHoldState(held: [:], shieldedReconciling: shieldedReconciling))
+        // The note set's one-transfer ceiling, which the live form reads from SwiftData.
+        model.shieldedSpendCeilingCredits = shieldedSpendCeilingCredits
+        return model
     }
     #endif
 
@@ -1509,11 +1835,12 @@ final class InternalTransferViewModel: ObservableObject {
     /// Recomputes `shieldedSpendCeilingCredits` from the current note set.
     /// Cached rather than computed per keystroke — it reads SwiftData.
     private func refreshShieldedSpendCeiling() {
-        guard let feeKind = activeShieldedFeeKind else {
+        // A held Shielded source is not read; the hold's end reads it again.
+        guard !isShieldedSourceHeld, let feeKind = activeShieldedFeeKind else {
             shieldedSpendCeilingCredits = nil
             return
         }
-        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind)
+        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind, account: 0)
     }
 
     /// The raw numeric value the user has typed, with locale comma normalised
@@ -1551,7 +1878,10 @@ final class InternalTransferViewModel: ObservableObject {
     /// which is the same asset-lock L1 spend.
     var isBlockedBySync: Bool {
         let spendsCore: Bool
-        if isIdentitySource {
+        if identityShieldedSide != nil {
+            // Shielded <-> Identity Shielded spends notes, not this wallet's L1 coins.
+            spendsCore = false
+        } else if isIdentitySource {
             // Credits leave the identity; the payout is produced by the
             // network, not by an L1 spend of this wallet's UTXOs, so the
             // restore gate has nothing to protect here.
@@ -1654,7 +1984,9 @@ final class InternalTransferViewModel: ObservableObject {
     /// Zero stays quiet while the user has not entered an amount; a
     /// fee-estimation failure fails closed with a generic retry.
     var amountValidationMessage: String? {
-        if coreDrainCompleted { return nil }
+        if identityShieldedSide != nil { return identityShieldedValidationMessage }
+        // The banner explains a held source; its balance is not checked.
+        if coreDrainCompleted || isShieldedSourceHeld { return nil }
         if isCoreShieldedDrain && !isChainSynced {
             return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription
         }
@@ -1886,6 +2218,7 @@ final class InternalTransferViewModel: ObservableObject {
         comment: "Internal transfer fee estimate unavailable")
 
     var canContinue: Bool {
+        if identityShieldedSide != nil { return identityShieldedReviewInputs != nil }
         if isCoreShieldedDrain {
             return route == .coreToShielded && !isIdentitySource && !isIdentityDestination
                 && isChainSynced && !isCoreDrainLoading && !coreDrainPending
@@ -1895,7 +2228,8 @@ final class InternalTransferViewModel: ObservableObject {
                 && coreShieldedDrainConfirmation?.totalFeeCredits != nil
                 && (try? CoreShieldedDrainService.currentContext()) == coreShieldedDrainConfirmation?.context
         }
-        if hasUnavailableSourceBalance { return false }
+        // A held Shielded source plans nothing (AC-17).
+        if hasUnavailableSourceBalance || isShieldedSourceHeld { return false }
         // Gate on duffs, not raw DASH: a sub-duff amount (e.g. 1e-9 DASH)
         // renders as 0 in the confirm sheet, so it must not enable Continue —
         // otherwise the credit routes would submit a nonzero amount while the
@@ -1993,6 +2327,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// fail closed (block). A literal `0` (the asset-lock route) is NOT `nil` —
     /// that route reserves nothing from the source balance.
     private var feeReserveCredits: UInt64? {
+        // A held Shielded source is not priced.
+        if isShieldedSourceHeld { return nil }
         if isIdentitySource {
             // Charged to the identity on top of the amount, and unpriced by
             // the SDK — the conservative reserve is what bounds the spend.
@@ -2055,6 +2391,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// Continue. `nil` renders as "—".
     var confirmNetworkFeeCredits: UInt64? {
         if isCoreShieldedDrain { return coreShieldedDrainConfirmation?.totalFeeCredits }
+        if isShieldedSourceHeld { return nil }
         switch route {
         case .coreToShielded:
             // The lock charges the fee rounded UP to a whole duff — display
@@ -2242,6 +2579,17 @@ final class InternalTransferViewModel: ObservableObject {
     /// Source-aware Max fill. Keeps the same unit semantics — DASH or fiat —
     /// but draws the upper bound from whichever bucket the user picked.
     func fillMaxFromWallet() {
+        if identityShieldedSide != nil {
+            fillIdentityShieldedMax()
+        } else if isShieldedSourceHeld {
+            // Nothing is planned from a held balance; Max asks again once the hold ends.
+            clearMaxSelection()
+        } else {
+            fillMaxFromRoute()
+        }
+    }
+
+    private func fillMaxFromRoute() {
         if route == .coreToShielded, !isIdentitySource, !isIdentityDestination {
             clearMaxSelection()
             coreDrainMax.select()
@@ -2309,16 +2657,13 @@ final class InternalTransferViewModel: ObservableObject {
         case .shieldedToCore, .shieldedToPlatform:
             let feeKind: PlatformWalletManager.ShieldedFeeKind =
                 route == .shieldedToCore ? .withdrawal : .unshield
-            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind, account: 0) {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice either:
                 // the slot under the amount carries errors only.
                 isFullShieldedSweep = true
                 shieldedSweepAmountCredits = plan.amountCredits
                 sourceDuffs = plan.amountCredits / 1000
-            case .waitingForConfirmation(let credits):
-                routeMaxNotice = Self.shieldedConfirmingMessage(credits)
-                sourceDuffs = 0
             case .unavailable:
                 routeMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
@@ -2333,6 +2678,234 @@ final class InternalTransferViewModel: ObservableObject {
         isApplyingMax = true
         defer { isApplyingMax = false }
         applyMaxAmountText(sourceDuffs)
+    }
+
+    // MARK: - Identity Shielded planning
+
+    private func forwardIdentityShieldedPlannerChanges() {
+        identityShieldedPlanner.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+    }
+
+    var isIdentityShieldedPlanning: Bool {
+        identityShieldedSide != nil && identityShieldedPlanner.state == .planning
+    }
+
+    /// The SDK plan for the entered amount or Max; `nil` unless it fits.
+    var identityShieldedPlan: IdentityShieldedSpendPlan? {
+        guard identityShieldedSide != nil,
+              case .result(.fits(let plan, _, _, _, _)) = identityShieldedPlanner.state else { return nil }
+        return plan
+    }
+
+    /// Plain text for a plan request that failed with something other than a refusal; shown as a Toast.
+    var identityShieldedErrorMessage: String? {
+        guard identityShieldedSide != nil,
+              case .result(.failed) = identityShieldedPlanner.state else { return nil }
+        return Self.feeEstimateUnavailableMessage
+    }
+
+    /// Max needs a read source balance above zero and one that is not an unmovable remainder.
+    var isIdentityShieldedMaxEnabled: Bool {
+        guard identityShieldedSide != nil, let credits = identityShieldedSourceCredits, credits > 0 else {
+            return false
+        }
+        return identityShieldedPlanner.state != .result(.refusedUnmovableRemainder)
+    }
+
+    /// The source balance in credits; `nil` with no pair on screen, while it is not read, or while a balance of the
+    /// pair is held.
+    private var identityShieldedSourceCredits: UInt64? {
+        guard let side = identityShieldedSide, !isPairHeld else { return nil }
+        switch side {
+        case .destination:
+            return shieldedBalanceState.credits
+        case .source:
+            guard case .available(let credits) = identityShieldedStore.state else { return nil }
+            return credits
+        }
+    }
+
+    /// The SDK account the transfer spends from: Shielded is account 0.
+    private var identityShieldedSourceAccount: UInt32? {
+        guard let side = identityShieldedSide else { return nil }
+        switch side {
+        case .destination: return 0
+        case .source: return identityShieldedStore.accountIndex
+        }
+    }
+
+    private var identityShieldedValidationMessage: String? {
+        switch identityShieldedPlanner.state {
+        case .idle, .planning:
+            return nil
+        case .result(let outcome):
+            switch outcome {
+            case .refusedMissing(let credits):
+                return String.localizedStringWithFormat(
+                    String(
+                        localized: "You need %@ DASH more to cover this amount and the transfer fee",
+                        comment: "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"),
+                    (credits / 1000).formattedDashAmountWithoutCurrencySymbol)
+            case .refusedEmptySource(let credits):
+                return String.localizedStringWithFormat(
+                    String(
+                        localized: "You need %@ DASH more to cover this amount",
+                        comment: "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"),
+                    (credits / 1000).formattedDashAmountWithoutCurrencySymbol)
+            case .refusedAboveOneTransfer(let max):
+                return String.localizedStringWithFormat(
+                    String(
+                        localized: """
+                        Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer
+                        """,
+                        comment: "Internal transfer, Identity Shielded: one transfer cannot carry the amount"),
+                    (max / 1000).formattedDashAmountWithoutCurrencySymbol)
+            case .refusedUnmovableRemainder:
+                return String(
+                    localized: "This balance is not larger than the transfer fee and cannot be moved",
+                    comment: "Internal transfer, Identity Shielded: the balance cannot leave the account")
+            case .fits, .failed:
+                return nil
+            }
+        }
+    }
+
+    /// What a review is built from; `nil` unless every part is there. Continue is enabled exactly when it is not
+    /// `nil`, so Continue never opens nothing.
+    private struct IdentityShieldedReviewInputs {
+        let side: IdentityShieldedEndpointOffering.Side
+        let plan: IdentityShieldedSpendPlan
+        let stays: IdentityShieldedStays
+        let scope: IdentityShieldedScope
+        let identityAccount: UInt32
+        let account: UInt32
+        let amount: IdentityShieldedSpendAmount
+    }
+
+    private var identityShieldedReviewInputs: IdentityShieldedReviewInputs? {
+        guard let side = identityShieldedSide,
+              case let .result(.fits(plan, _, _, _, stays)) = identityShieldedPlanner.state,
+              dashDuffsUnsigned > 0,
+              let scope = identityShieldedStore.scope,
+              let identityAccount = identityShieldedAccountIndex,
+              let account = identityShieldedSourceAccount,
+              identityShieldedSourceCredits != nil,
+              let amount = identityShieldedRequestedAmount else { return nil }
+        return IdentityShieldedReviewInputs(
+            side: side, plan: plan, stays: stays, scope: scope, identityAccount: identityAccount, account: account,
+            amount: amount)
+    }
+
+    /// The review of the plan on screen, or `nil` unless the pair is on screen with a plan that fits, an amount
+    /// above zero is typed and requested, an identity is in scope with its account, and the source account and
+    /// its balance are read (not held).
+    /// `replan` asks the planner again for the same amount and answers what it settled on. The review sends
+    /// through the one shared runner, so a route transfer and a review never run together (ADR-0091).
+    func makeIdentityShieldedReview(
+        sender: IdentityShieldedPlanSending = InternalTransferRunner.shared
+    ) -> IdentityShieldedReviewViewModel? {
+        guard let inputs = identityShieldedReviewInputs else { return nil }
+        let (side, plan, stays, scope) = (inputs.side, inputs.plan, inputs.stays, inputs.scope)
+        let (identityAccount, account, amount) = (inputs.identityAccount, inputs.account, inputs.amount)
+        let planner = identityShieldedPlanner
+        let direction: IdentityShieldedDirection
+        let destination: UInt32
+        switch side {
+        case .destination:
+            direction = .shieldedToIdentity
+            destination = identityAccount
+        case .source:
+            direction = .identityToShielded
+            destination = 0
+        }
+        return IdentityShieldedReviewViewModel(
+            plan: plan, stays: stays, direction: direction, sourceAccount: account,
+            destinationAccount: destination, scope: scope,
+            // Planned again only for the review's own account and scope; the balance is read again, it may have
+            // moved since the review opened. Another identity's plan is never shown under this review.
+            replan: { [weak self] in
+                guard let self, self.identityShieldedSourceAccount == account,
+                      self.identityShieldedStore.scope == scope,
+                      self.identityShieldedSourceCredits != nil else { return .failed }
+                await planner.request(account: account, amount: amount).value
+                guard case .result(let outcome) = planner.state else { return .failed }
+                return outcome
+            },
+            sender: sender)
+    }
+
+    /// What a closed or kept review leaves the form with.
+    enum IdentityShieldedReviewEnd: Equatable {
+        /// The sheet stays up (a refused check, a fresh plan shown again).
+        case stays
+        /// Closed with nothing sent (a stale scope, a fresh plan that no longer fits): the plan
+        /// reviewed is dropped and the form plans its current input again.
+        case backToForm
+        /// Closed with an outcome to announce; the screen leaves.
+        case leaves(IdentityShieldedReviewViewModel.Notice)
+    }
+
+    func identityShieldedReviewEnded(
+        _ review: IdentityShieldedReviewViewModel, closes: Bool
+    ) -> IdentityShieldedReviewEnd {
+        guard closes else { return .stays }
+        refreshPendingForPair()
+        if let notice = review.notice { return .leaves(notice) }
+        identityShieldedPlanner.clear()
+        planIdentityShieldedAmount()
+        return .backToForm
+    }
+
+    private func identityShieldedSideDidChange() {
+        refreshPendingForPair()
+        identityShieldedMaxToken += 1
+        if identityShieldedSide == nil {
+            identityShieldedPlanner.clear()
+        } else {
+            planIdentityShieldedAmount()
+        }
+    }
+
+    /// Asks the planner for the typed amount while the pair is on screen; a source balance not read or held asks
+    /// nothing and clears the plan or refusal shown; no amount asks only whether the source is an unmovable remainder.
+    private func planIdentityShieldedAmount() {
+        identityShieldedMaxToken += 1
+        guard identityShieldedSide != nil else { return }
+        guard let account = identityShieldedSourceAccount, identityShieldedSourceCredits != nil else {
+            identityShieldedPlanner.clear()
+            return
+        }
+        // No amount yet: an unmovable remainder is named now, not after an amount or Max (T81).
+        guard dashDuffsUnsigned > 0 else {
+            identityShieldedPlanner.probeRemainder(account: account)
+            return
+        }
+        let (credits, overflow) = dashDuffsUnsigned.multipliedReportingOverflow(by: 1000)
+        let amount = IdentityShieldedSpendAmount.exact(overflow ? UInt64.max : credits)
+        identityShieldedRequestedAmount = amount
+        identityShieldedPlanner.request(account: account, amount: amount)
+    }
+
+    /// Max asks for a sweep and fills the amount from the plan it gets, without asking again.
+    private func fillIdentityShieldedMax() {
+        clearMaxSelection()
+        identityShieldedMaxToken += 1
+        let token = identityShieldedMaxToken
+        guard isIdentityShieldedMaxEnabled,
+              let account = identityShieldedSourceAccount,
+              identityShieldedSourceCredits != nil else { return }
+        identityShieldedRequestedAmount = .sweepAll
+        let request = identityShieldedPlanner.request(account: account, amount: .sweepAll)
+        Task { [weak self] in
+            await request.value
+            guard let self, token == self.identityShieldedMaxToken,
+                  let plan = self.identityShieldedPlan else { return }
+            self.isApplyingMax = true
+            self.applyMaxAmountText(plan.amount / 1000)
+            self.isApplyingMax = false
+        }
     }
 
     /// Identity Max: the credit balance less the fee reserve the transition
@@ -2753,11 +3326,6 @@ final class InternalTransferViewModel: ObservableObject {
 
     nonisolated private static func emptyBalanceMessage(_ source: ChainNetwork) -> String {
         String(localized: "Your \(source.balanceName) balance is empty.", comment: "Max pressed with no funds")
-    }
-
-    private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
-        let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
     private static func shieldedCeilingMessage(_ credits: UInt64) -> String {

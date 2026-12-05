@@ -658,6 +658,88 @@ final class IdentityShieldedAccountTests: XCTestCase {
               candidates: candidates)
     }
 
+    // MARK: Held balance (T71, AC-01, AC-02, AC-06): Syncing while the published hold holds the account
+
+    func testHeldIsSyncingEvenWithAnEarlierAmount() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(12_345)), .success(.scannedThisSession(12_345))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(12_345))
+
+        store.setHeld(true)
+        XCTAssertEqual(store.state, .syncing, "never the amount read before")
+
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .syncing, "a pass that reads while held shows no amount")
+    }
+
+    func testHoldEndReadsAgainAndShowsTheNewAmount() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(12_345)), .success(.scannedThisSession(9_000))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        store.setHeld(true)
+
+        store.setHeld(false)
+        await waitUntil { store.state == .available(9_000) }
+
+        XCTAssertEqual(store.state, .available(9_000))
+        XCTAssertEqual(sdk.readCalls.count, 2, "the hold end read once, without waiting for another pass")
+    }
+
+    func testAScopeChangeDuringAHoldDropsIt() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(4)), .success(.scannedThisSession(5))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        store.setHeld(true)
+        XCTAssertEqual(store.state, .syncing)
+
+        store.setScope(scopeB)
+        await store.syncPassFinished()
+
+        XCTAssertEqual(store.state, .available(5), "the new identity's account is not held")
+    }
+
+    func testTheCoordinatorHoldsOnlyTheIdentitysAccount() async throws {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(7)), .success(.scannedThisSession(7))]
+        let store = makeStore(sdk)
+        var held: [UInt32: ShieldedBalanceHold] = [:]
+        let since = Date(timeIntervalSince1970: 1)
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
+            shieldedHoldReading: { _ in
+                ShieldedHoldRead(
+                    scope: ShieldedOwnershipScope(
+                        walletId: Data(repeating: 7, count: 32), network: "testnet",
+                        managerInstance: ObjectIdentifier(self.manager)),
+                    held: held)
+            },
+            holdLog: { _ in })
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(7))
+
+        held = [0: ShieldedBalanceHold(reason: .awaitingScan, since: since)]
+        coordinator.evaluateShieldedHolds(trigger: "test")
+        XCTAssertEqual(store.state, .available(7), "a hold of Shielded alone leaves the identity's state alone")
+
+        held = [IdentityShieldedAccountStore.accountBase: ShieldedBalanceHold(reason: .pending, since: since)]
+        coordinator.evaluateShieldedHolds(trigger: "test")
+        XCTAssertEqual(store.state, .syncing)
+
+        held = [:]
+        coordinator.evaluateShieldedHolds(trigger: "test")
+        await waitUntil { sdk.readCalls.count == 2 }
+        XCTAssertEqual(sdk.readCalls.count, 2, "the hold end reads the identity's balance again")
+    }
+
     // MARK: First pass after preparation (T72, AC-03)
 
     func testASuccessfulPreparationAsksForOnePassOncePerScope() async {
@@ -694,6 +776,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         PlatformAddressSyncCoordinator(
             identityShieldedStore: store, notificationCenter: NotificationCenter(),
             identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
+            shieldedHoldReading: { _ in nil }, holdLog: { _ in },
             isShieldedPassRunning: { _ in running() })
     }
 

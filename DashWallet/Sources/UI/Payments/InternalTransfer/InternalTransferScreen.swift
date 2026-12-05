@@ -5,6 +5,9 @@
 
 import SwiftUI
 import DashUIKit
+#if DEBUG
+import SwiftDashSDK
+#endif
 
 /// Immutable values the user saw when tapping Continue. Async balance/preflight
 /// refreshes may keep updating the form underneath the sheet, but they must not
@@ -64,6 +67,9 @@ struct InternalTransferScreen: View {
 
     @State private var confirmation: InternalTransferConfirmation?
 
+    /// The review of a Shielded <-> Identity Shielded transfer, while it is open.
+    @State private var identityShieldedReview: IdentityShieldedReviewViewModel?
+
     /// Set when Confirm handed the transfer off, consumed by the sheet's
     /// `onDismiss`. Leaving the screen is what closes it, and doing that in the
     /// same turn as `confirmation = nil` ran the sheet's dismissal and the
@@ -118,6 +124,15 @@ struct InternalTransferScreen: View {
                         )
                         .padding(.horizontal, 20)
 
+                        if let pendingText = viewModel.pendingBannerText {
+                            DashUIKit.SystemMessageView(
+                                title: pendingText,
+                                icon: DashIcon.SystemMessage.timerSmall.source,
+                                backgroundColor: Color.dash.blueAlpha5
+                            )
+                            .padding(.horizontal, 20)
+                        }
+
                         if let completion = viewModel.coreDrainCompletionNotice {
                             Text(completion)
                                 .font(.footnote)
@@ -150,7 +165,9 @@ struct InternalTransferScreen: View {
                                 .padding(.top, 4)
                                 .padding(.horizontal, 20)
                         } else if viewModel.canShowTransferPreview {
-                            TransferPreview(amountFormatted: viewModel.dashAmountFormatted)
+                            TransferPreview(
+                                amountFormatted: viewModel.dashAmountFormatted,
+                                isExact: viewModel.isTransferPreviewExact)
                                 .padding(.top, 4)
                                 .padding(.horizontal, 20)
                         }
@@ -175,6 +192,21 @@ struct InternalTransferScreen: View {
             message: String(
                 localized: "Wait until the chain is fully synced to make transfers",
                 comment: "Transfer blocked during a restored wallet's initial sync"))
+        .conditionToast(
+            isVisible: viewModel.identityShieldedErrorMessage != nil,
+            style: .error,
+            message: viewModel.identityShieldedErrorMessage ?? "")
+        .onAppear { viewModel.refreshPendingForPair() }
+        .sheet(item: $identityShieldedReview, onDismiss: {
+            guard leavesAfterConfirmation else { return }
+            leavesAfterConfirmation = false
+            onCompleted()
+        }, content: { review in
+            IdentityShieldedReviewSheet(
+                viewModel: review,
+                onFinished: { closes in finishIdentityShieldedReview(review, closes: closes) },
+                onCancel: { identityShieldedReview = nil })
+        })
         .sheet(item: $confirmation, onDismiss: {
             guard leavesAfterConfirmation else { return }
             leavesAfterConfirmation = false
@@ -240,13 +272,21 @@ struct InternalTransferScreen: View {
             //
             // TODO(identity-max): price a top-up ceiling per funding source
             // and offer Max here too.
-            onMax: viewModel.isIdentityDestination
-                ? nil
-                : { viewModel.fillMaxFromWallet() },
+            //
+            // Identity Shielded pairs: Max is offered while the source balance is read and
+            // is not an unmovable remainder.
+            onMax: maxAction,
             onSwap: toggleAmountUnit,
             onCurrencyTap: toggleAmountUnit,
             onSelectInputType: selectAmountCurrency
         )
+    }
+
+    private var maxAction: (() -> Void)? {
+        if viewModel.identityShieldedSide != nil {
+            return viewModel.isIdentityShieldedMaxEnabled ? { viewModel.fillMaxFromWallet() } : nil
+        }
+        return viewModel.isRouteMaxEnabled ? { viewModel.fillMaxFromWallet() } : nil
     }
 
     // MARK: - Keyboard
@@ -257,13 +297,19 @@ struct InternalTransferScreen: View {
             showDecimalSeparator: true,
             actionButtonText: String(localized: "Continue", comment: ""),
             actionEnabled: viewModel.canContinue,
-            inProgress: viewModel.isCoreDrainLoading,
+            inProgress: viewModel.isCoreDrainLoading || viewModel.isIdentityShieldedPlanning,
             actionHandler: presentConfirmation
         )
     }
 
     private func presentConfirmation() {
         guard viewModel.canContinue else { return }
+        // The pair's route is a stale balance pair that must not reach the confirm sheet: it has
+        // its own review of the SDK plan.
+        guard viewModel.identityShieldedSide == nil else {
+            identityShieldedReview = viewModel.makeIdentityShieldedReview()
+            return
+        }
         // Either identity side: no route describes it — the sheet runs the
         // identity transfer captured here instead.
         let identityTopUp = viewModel.identityTopUpTransfer
@@ -283,6 +329,24 @@ struct InternalTransferScreen: View {
             coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,
             identityTopUp: identityTopUp,
             identityWithdrawal: identityWithdrawal)
+    }
+
+    /// A closed review with a notice hands it to the toast the screen behind shows and leaves; one
+    /// without (a stale scope, a fresh plan that no longer fits) returns to the form, which plans again.
+    /// Only the review on screen may leave: an outcome whose sheet is already gone is announced and
+    /// never acts on another sheet.
+    private func finishIdentityShieldedReview(_ review: IdentityShieldedReviewViewModel, closes: Bool) {
+        let isOnScreen = identityShieldedReview === review
+        switch viewModel.identityShieldedReviewEnded(review, closes: closes) {
+        case .stays:
+            return
+        case .backToForm:
+            break
+        case .leaves(let notice):
+            InternalTransferRunner.shared.notice = .identityShielded(notice)
+            if isOnScreen { leavesAfterConfirmation = true }
+        }
+        if isOnScreen { identityShieldedReview = nil }
     }
 
     // MARK: - From / To cards
@@ -450,6 +514,156 @@ private func transferScreenSample(
         amountText: "0.1",
         isChainSynced: false,
         isResyncingWallet: true)
+}
+
+// MARK: Identity Shielded previews (fixed fake plans, no SDK)
+
+/// A fixed plan: the requested amount (0.78499 DASH for Max) moved for a 0.00001 DASH fee on one note.
+@MainActor
+private func identityShieldedPreviewPlan(_ amount: IdentityShieldedSpendAmount) throws -> IdentityShieldedSpendPlan {
+    let moved: UInt64
+    switch amount {
+    case .exact(let credits): moved = credits
+    case .sweepAll: moved = 78_499_000_000
+    }
+    return IdentityShieldedSpendPlan(
+        amount: moved, fee: 1_000_000, totalInput: moved + 1_000_000, totalDebited: moved + 1_000_000,
+        noteCount: 1, digest: Data(repeating: 1, count: 32))
+}
+
+private struct IdentityShieldedPreviewFailure: Error {}
+
+/// Shielded to Identity Shielded with `planner` answering; `amountText` is typed once the pair is set.
+@MainActor
+private func identityShieldedFormSample(
+    amountText: String, planner: IdentityShieldedTransferPlanner, shieldedCredits: UInt64 = 78_500_000_000
+) -> some View {
+    let model = InternalTransferViewModel.makeForPreview(
+        shieldedCredits: shieldedCredits, identityShieldedPlanner: planner)
+    model.selectStandaloneDestination(.identityShielded)
+    model.amountText = amountText
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+}
+
+/// The plan fits: Continue is enabled.
+@available(iOS 17, *)
+#Preview("Identity Shielded · fits") {
+    identityShieldedFormSample(
+        amountText: "0.01",
+        planner: IdentityShieldedTransferPlanner(plan: { _, amount in try identityShieldedPreviewPlan(amount) }))
+}
+
+/// The plan is on its way: Continue shows its loading state.
+@available(iOS 17, *)
+#Preview("Identity Shielded · planning") {
+    identityShieldedFormSample(
+        amountText: "0.01",
+        planner: IdentityShieldedTransferPlanner(plan: { _, _ in
+            try await Task.sleep(nanoseconds: UInt64.max)
+            throw IdentityShieldedPreviewFailure()
+        }))
+}
+
+/// The amount plus the transfer fee exceeds the balance: the note names the missing amount.
+@available(iOS 17, *)
+#Preview("Identity Shielded · amount does not fit") {
+    identityShieldedFormSample(
+        amountText: "0.785",
+        planner: IdentityShieldedTransferPlanner(plan: { _, amount in
+            switch amount {
+            case .exact: throw PlatformWalletError.walletOperation("preview")
+            case .sweepAll: return try identityShieldedPreviewPlan(amount)
+            }
+        }))
+}
+
+/// An empty source: no plan and so no fee; the note names the amount alone, Max is gone.
+@available(iOS 17, *)
+#Preview("Identity Shielded · empty source") {
+    identityShieldedFormSample(
+        amountText: "0.01",
+        planner: IdentityShieldedTransferPlanner(
+            plan: { _, _ in throw PlatformWalletError.walletOperation("preview") },
+            spendable: { _ in 0 }),
+        shieldedCredits: 0)
+}
+
+/// The balance is not larger than the smallest transfer fee: the note explains, Max is gone.
+@available(iOS 17, *)
+#Preview("Identity Shielded · unmovable remainder") {
+    identityShieldedFormSample(
+        amountText: "0.00000001",
+        planner: IdentityShieldedTransferPlanner(
+            plan: { _, _ in throw PlatformWalletError.walletOperation("preview") },
+            smallestFee: { 1_000_000 },
+            spendable: { _ in 500_000 }),
+        shieldedCredits: 500_000)
+}
+
+/// A held balance of the pair, for the previews: its reason since a fixed time.
+@MainActor
+private func previewHold(_ account: UInt32, _ reason: ShieldedHoldReason) -> ShieldedHoldState {
+    ShieldedHoldState(
+        held: [account: ShieldedBalanceHold(reason: reason, since: Date(timeIntervalSince1970: 1_800_000_000))],
+        shieldedReconciling: false)
+}
+
+/// Stands in for the SDK in the held previews: the balance is never read, the store stays «Syncing».
+@MainActor
+private final class PendingPreviewSDK: IdentityShieldedSDKCalling {
+    func prepare(scope: IdentityShieldedScope) async throws {}
+    func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { .noHistory }
+}
+
+@MainActor
+private func heldPreviewStore() -> IdentityShieldedAccountStore {
+    let store = IdentityShieldedAccountStore(sdk: PendingPreviewSDK())
+    store.setScope(IdentityShieldedScope(
+        walletId: Data(repeating: 7, count: 32), network: "testnet", identityId: Data(repeating: 1, count: 32),
+        identityIndex: 1, managerInstance: ObjectIdentifier(store)))
+    return store
+}
+
+/// Shielded is held after a transfer: its card says «Syncing» with no amount, the amount stays and nothing is
+/// planned, the note says balances are updating.
+@available(iOS 17, *)
+#Preview("Identity Shielded · Shielded held") {
+    let model = InternalTransferViewModel.makeForPreview(
+        identityShieldedStore: heldPreviewStore(), shieldedHolds: previewHold(0, .awaitingScan))
+    model.selectStandaloneDestination(.identityShielded)
+    model.amountText = "0.01"
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+}
+
+/// Identity Shielded is held after a transfer: its card says «Syncing», nothing is planned.
+@available(iOS 17, *)
+#Preview("Identity Shielded · Identity Shielded held") {
+    let store = heldPreviewStore()
+    let model = InternalTransferViewModel.makeForPreview(
+        identityShieldedStore: store,
+        shieldedHolds: previewHold(IdentityShieldedAccountStore.accountBase + 1, .awaitingScan))
+    store.setHeld(true)
+    model.selectStandaloneDestination(.identityShielded)
+    model.amountText = "0.01"
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+}
+
+/// A transfer of the pair has no settled outcome: it holds the pair, the note says it is still confirming.
+@available(iOS 17, *)
+#Preview("Identity Shielded · pending") {
+    let model = InternalTransferViewModel.makeForPreview(
+        identityShieldedStore: heldPreviewStore(), shieldedHolds: previewHold(0, .pending))
+    model.selectStandaloneDestination(.identityShielded)
+    model.amountText = "0.01"
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+}
+
+/// The plan request failed: a Toast, the input stays.
+@available(iOS 17, *)
+#Preview("Identity Shielded · error") {
+    identityShieldedFormSample(
+        amountText: "0.01",
+        planner: IdentityShieldedTransferPlanner(plan: { _, _ in throw IdentityShieldedPreviewFailure() }))
 }
 
 /// Send-sheet embedding: source pinned, host draws its own title.

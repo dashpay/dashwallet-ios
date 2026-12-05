@@ -27,6 +27,13 @@ enum TransferEndpointSide: Int, Identifiable {
 
     var id: Int { rawValue }
 
+    var offeringSide: IdentityShieldedEndpointOffering.Side {
+        switch self {
+        case .source: return .source
+        case .destination: return .destination
+        }
+    }
+
     var title: String {
         switch self {
         case .source:
@@ -128,8 +135,11 @@ struct TransferEndpointPicker: View {
     /// To side moves THAT side — the view model keeps the endpoints distinct
     /// and coherent, so nothing is filtered out here.
     private var sourceOptions: [TransferSource] {
-        viewModel.availableNetworks.map(TransferSource.balance)
+        // With Identity Shielded as the destination the source can only be Shielded.
+        if viewModel.identityShieldedSide == .destination { return [.balance(.shielded)] }
+        return viewModel.availableNetworks.map(TransferSource.balance)
             + (viewModel.offersIdentityEndpoints ? [.identity] : [])
+            + (viewModel.offersIdentityShielded(on: .source) ? [.identityShielded] : [])
     }
 
     /// The three balances plus Identity — which the payments landing card
@@ -144,25 +154,30 @@ struct TransferEndpointPicker: View {
     /// validation is where that gap is named, the same way the landing card
     /// offers it.
     private var destinationOptions: [TransferDestination] {
+        // With Identity Shielded as the source the destination can only be Shielded.
+        if viewModel.identityShieldedSide == .source { return [.balance(.shielded)] }
         if viewModel.isIdentitySource {
             return IdentityWithdrawalTarget.allCases.map { .balance($0.network) }
         }
         return viewModel.availableNetworks.map(TransferDestination.balance)
             + (viewModel.offersIdentityEndpoints ? [.identity] : [])
+            + (viewModel.offersIdentityShielded(on: .destination) ? [.identityShielded] : [])
     }
 
     // MARK: - Rows
 
     private func sourceRow(_ source: TransferSource) -> some View {
         row(
-            display: display(network: source.balanceNetwork),
+            display: display(source),
+            helpText: source.isIdentityShielded ? viewModel.identityShieldedHelpText : nil,
             selected: viewModel.transferSource == source,
             action: { viewModel.selectStandaloneSource(source) })
     }
 
     private func destinationRow(_ destination: TransferDestination) -> some View {
         row(
-            display: display(network: destination.balanceNetwork),
+            display: display(destination),
+            helpText: destination.isIdentityShielded ? viewModel.identityShieldedHelpText : nil,
             selected: viewModel.destination == destination,
             action: { viewModel.selectStandaloneDestination(destination) })
     }
@@ -176,6 +191,7 @@ struct TransferEndpointPicker: View {
     /// no balance, which the cards behind the sheet are already showing.
     private func row(
         display: TransferEndpointDisplay,
+        helpText: String? = nil,
         selected: Bool,
         action: @escaping () -> Void
     ) -> some View {
@@ -186,6 +202,7 @@ struct TransferEndpointPicker: View {
             DashUIKit.MenuItem(
                 leadingIcon: display.icon,
                 title: display.title,
+                helpText: helpText,
                 accessory: .selection(isSelected: selected)
             )
             .contentShape(Rectangle())
@@ -193,26 +210,44 @@ struct TransferEndpointPicker: View {
         .buttonStyle(.plain)
     }
 
-    /// `nil` is the identity row — the one endpoint that is not a balance.
-    private func display(network: ChainNetwork?) -> TransferEndpointDisplay {
-        guard let network else { return .identity(in: viewModel) }
-        return .network(network, in: viewModel)
+    private func display(network: ChainNetwork) -> TransferEndpointDisplay {
+        .network(network, in: viewModel)
+    }
+
+    private func display(_ source: TransferSource) -> TransferEndpointDisplay {
+        switch source {
+        case .balance(let network): return .network(network, in: viewModel)
+        case .identity: return .identity(in: viewModel)
+        case .identityShielded: return .identityShielded(in: viewModel)
+        }
+    }
+
+    private func display(_ destination: TransferDestination) -> TransferEndpointDisplay {
+        switch destination {
+        case .balance(let network): return .network(network, in: viewModel)
+        case .identity: return .identity(in: viewModel)
+        case .identityShielded: return .identityShielded(in: viewModel)
+        }
     }
 }
 
 // MARK: - Endpoint → balance
 
 private extension TransferSource {
-    var balanceNetwork: ChainNetwork? {
-        if case .balance(let network) = self { return network }
-        return nil
+    var isIdentityShielded: Bool {
+        switch self {
+        case .identityShielded: return true
+        case .balance, .identity: return false
+        }
     }
 }
 
 private extension TransferDestination {
-    var balanceNetwork: ChainNetwork? {
-        if case .balance(let network) = self { return network }
-        return nil
+    var isIdentityShielded: Bool {
+        switch self {
+        case .identityShielded: return true
+        case .balance, .identity: return false
+        }
     }
 }
 
@@ -225,6 +260,103 @@ private func endpointPickerSample(
     options: TransferEndpointPicker.Options = .standalone
 ) -> some View {
     TransferEndpointPicker(viewModel: viewModel, side: side, options: options, onPicked: {})
+}
+
+/// A store in a fixed state, for the Identity Shielded previews. No SDK: the
+/// two settled outcomes come from a stub that answers at once.
+@MainActor
+func previewIdentityShieldedStore(_ state: IdentityShieldedState) -> IdentityShieldedAccountStore {
+    @MainActor
+    final class StubSDK: IdentityShieldedSDKCalling {
+        let amount: UInt64?
+
+        struct Failure: Error {}
+
+        init(amount: UInt64?) { self.amount = amount }
+        func prepare(scope: IdentityShieldedScope) async throws {
+            if amount == nil { throw Failure() }
+        }
+        func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading {
+            .scannedThisSession(amount ?? 0)
+        }
+    }
+    final class Token {}
+
+    let token = Token()
+    let amount: UInt64?
+
+    switch state {
+    case .noIdentity, .syncing, .unknown: amount = nil
+    case .available(let value): amount = value
+    }
+
+    let store = IdentityShieldedAccountStore(sdk: StubSDK(amount: amount))
+
+    switch state {
+    case .noIdentity:
+        break
+    case .syncing, .unknown, .available:
+        store.setScope(IdentityShieldedScope(
+            walletId: Data(repeating: 7, count: 32), network: "testnet",
+            identityId: Data(repeating: 1, count: 32), identityIndex: 0,
+            managerInstance: ObjectIdentifier(token)))
+    }
+    switch state {
+    case .noIdentity, .syncing:
+        break
+    case .unknown, .available:
+        Task { await store.syncPassFinished() }
+    }
+    return store
+}
+
+@MainActor
+func identityShieldedPreviewModel(
+    _ state: IdentityShieldedState,
+    advanced: Bool = false,
+    selected: IdentityShieldedEndpointOffering.Side? = nil
+) -> InternalTransferViewModel {
+    let model = InternalTransferViewModel.makeForPreview(
+        advancedMode: advanced, identityShieldedStore: previewIdentityShieldedStore(state))
+    if let selected {
+        switch selected {
+        case .source: model.selectStandaloneSource(.identityShielded)
+        case .destination: model.selectStandaloneDestination(.identityShielded)
+        }
+    }
+    return model
+}
+
+/// Simple mode, a destination picker: Identity Shielded is offered with no help line.
+@available(iOS 17, *)
+#Preview("To · Identity Shielded") {
+    endpointPickerSample(.destination, viewModel: identityShieldedPreviewModel(.available(5_000_000)))
+}
+
+/// Simple mode, source not read yet: the row carries «Syncing».
+@available(iOS 17, *)
+#Preview("From · Identity Shielded syncing") {
+    endpointPickerSample(.source, viewModel: identityShieldedPreviewModel(.syncing))
+}
+
+/// The last read failed: the row carries «Unknown».
+@available(iOS 17, *)
+#Preview("From · Identity Shielded unknown") {
+    endpointPickerSample(.source, viewModel: identityShieldedPreviewModel(.unknown, advanced: true))
+}
+
+/// Identity Shielded is the destination: the From side narrows to Shielded.
+@available(iOS 17, *)
+#Preview("From · to Identity Shielded") {
+    endpointPickerSample(
+        .source,
+        viewModel: identityShieldedPreviewModel(.syncing, selected: .destination))
+}
+
+/// No active identity: the row is not offered.
+@available(iOS 17, *)
+#Preview("To · no identity") {
+    endpointPickerSample(.destination, viewModel: identityShieldedPreviewModel(.noIdentity, advanced: true))
 }
 
 /// Four rows: the three balances plus Identity, with the current source
