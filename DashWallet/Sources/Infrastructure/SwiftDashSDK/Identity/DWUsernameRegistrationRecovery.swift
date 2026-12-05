@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDashSDK
 
 /// A paid Core lock and a created identity need different recovery operations.
 enum UsernameRegistrationRecovery: Equatable {
@@ -64,6 +65,112 @@ struct UsernameRegistrationDraftStore {
     }
 }
 
+/// The last charged Shielded registration failure of one wallet on one
+/// network: what the form's failure dialog and the Home / More row explain,
+/// after a relaunch too. A charged failure has no identity, so the scope is
+/// (network, wallet) — the same keys as the other registration records, and
+/// cleared with them on wallet deletion and the full wipe.
+struct ShieldedChargedFailureStore {
+    struct Record: Codable, Equatable {
+        let username: String
+        let isContested: Bool
+        let exitDenominationDuffs: UInt64
+        /// `[addressType] + addressHash` of the Type-20 fallback. Never logged.
+        let fallbackAddress: Data
+        /// The fallback address's synced balance just before the Type-20 call.
+        let snapshotCredits: UInt64
+        /// nil while the wallet is still checking where the money went; set once.
+        var returnedDuffs: UInt64?
+
+        /// The record of a charged failure: the returned amount is unknown when it is written.
+        static func charged(
+            username: String, isContested: Bool, denominationCredits: UInt64,
+            fallbackAddress: Data, snapshotCredits: UInt64
+        ) -> Record {
+            Record(
+                username: username, isContested: isContested,
+                exitDenominationDuffs: denominationCredits / ContestedUsernameFee.Amounts.creditsPerDuff,
+                fallbackAddress: fallbackAddress, snapshotCredits: snapshotCredits, returnedDuffs: nil)
+        }
+    }
+
+    static let baseKey = "shieldedChargedFailureRecord"
+
+    var defaults: UserDefaults = .standard
+
+    func record(networkRawValue: Int, walletIdHex: String?) -> Record? {
+        guard let key = Self.key(networkRawValue: networkRawValue, walletIdHex: walletIdHex),
+              let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(Record.self, from: data)
+    }
+
+    /// Replaces any earlier record: a second failure never sums with the first.
+    func save(_ record: Record, networkRawValue: Int, walletIdHex: String?) {
+        guard let key = Self.key(networkRawValue: networkRawValue, walletIdHex: walletIdHex),
+              let data = try? JSONEncoder().encode(record) else { return }
+        defaults.set(data, forKey: key)
+    }
+
+    /// The scope's record while the wallet owns no username. A username the wallet owns, however
+    /// it was found (a registration that succeeded, identity recovery, a sync, the relaunch
+    /// ownership check), ends the failure's explanation: the record is dropped and nil returned.
+    func liveRecord(networkRawValue: Int, walletIdHex: String?, ownsUsername: Bool) -> Record? {
+        guard !ownsUsername else {
+            clear(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
+            return nil
+        }
+        return record(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
+    }
+
+    /// Drops the charged-failure record of the scope.
+    func clear(networkRawValue: Int, walletIdHex: String?) {
+        guard let key = Self.key(networkRawValue: networkRawValue, walletIdHex: walletIdHex) else { return }
+        defaults.removeObject(forKey: key)
+    }
+
+    /// The returned amount, once stated, never changes: the first value wins.
+    func fixReturnedAmount(_ duffs: UInt64, networkRawValue: Int, walletIdHex: String?) {
+        guard var stored = record(networkRawValue: networkRawValue, walletIdHex: walletIdHex),
+              stored.returnedDuffs == nil else { return }
+        stored.returnedDuffs = duffs
+        save(stored, networkRawValue: networkRawValue, walletIdHex: walletIdHex)
+    }
+
+    /// nil for the `unbound` scope, which is no wallet's.
+    private static func key(_ base: String = baseKey, networkRawValue: Int, walletIdHex: String?) -> String? {
+        guard let walletIdHex, !walletIdHex.isEmpty else { return nil }
+        return JoinDashPayDismissalScope.scopedKey(base, networkRawValue: networkRawValue, walletIdHex: walletIdHex)
+    }
+}
+
+/// The words for a charged Shielded registration failure: a fixed first sentence, plus a second block that
+/// says the wallet is still checking, or states the returned amount and, once it is known, what to add.
+enum ShieldedChargedFailureExplanation {
+    static var plain: String {
+        String(localized: "The registration did not go through.", comment: "Usernames")
+    }
+
+    static func text(returnedDuffs: UInt64?, amountToAddDuffs: UInt64?) -> (block1: String, block2: String?) {
+        guard let returnedDuffs else {
+            return (plain, String(localized: "Checking where the money went…", comment: "Usernames"))
+        }
+        let returned = returnedDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+        guard let amountToAddDuffs else {
+            // A returned amount once stated stays stated; no advice until the amount to add is known.
+            return (plain, String(localized: "\(returned) Dash came back to your Platform balance.", comment: "Usernames"))
+        }
+        if amountToAddDuffs == 0 {
+            return (plain, String(
+                localized: "\(returned) Dash came back to your Platform balance — enough to register this username from it now.",
+                comment: "Usernames"))
+        }
+        let toAdd = amountToAddDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+        return (plain, String(
+            localized: "\(returned) Dash came back to your Platform balance. Add \(toAdd) Dash there to try again.",
+            comment: "Usernames"))
+    }
+}
+
 /// Reconciliation and submission share one boundary so a read failure can never
 /// fall through to a broadcast. Funding is not decided here: whatever `register`
 /// does (including topping up an existing identity) runs only after `lookup`
@@ -112,9 +219,32 @@ enum UsernameRegistrationRecoveryFlow {
 /// Platform surfaces its refusals as a Rust debug dump of the whole state
 /// transition — hundreds of characters of `ContestedDocumentResourceVotePoll
 /// { … }` that tell the user nothing. Recognised causes get a sentence; an
-/// unrecognised one is passed through unchanged rather than swallowed.
+/// unrecognised one reads "did not go through" when the registration was paid
+/// from Shielded, and is passed through unchanged otherwise.
 enum UsernameRegistrationFailureWording {
-    static func message(forRaw raw: String, username: String) -> String {
+    /// The words for a failed registration's `error`. A coordinator error with a text of its own
+    /// keeps it after a Shielded payment too; only raw platform or technical text reads plain.
+    static func message(for error: Error, username: String, paidFromShielded: Bool) -> String {
+        message(
+            forRaw: error.localizedDescription, username: username,
+            paidFromShielded: paidFromShielded && !hasOwnText(error))
+    }
+
+    /// A wrapper whose description is the wrapped error's text is judged by that error.
+    static func hasOwnText(_ error: Error) -> Bool {
+        guard let coordinatorError = error as? DWIdentityRegistrationCoordinator.CoordinatorError else {
+            return false
+        }
+        switch coordinatorError {
+        case let .identityRegistration(underlying), let .dpnsRegistration(underlying),
+             let .keyDerivation(underlying), let .identityTopUp(underlying), let .availabilityCheck(underlying):
+            return hasOwnText(underlying)
+        default:
+            return true
+        }
+    }
+
+    static func message(forRaw raw: String, username: String, paidFromShielded: Bool = false) -> String {
         // The vote poll ended in a LOCK: masternodes decided nobody gets the
         // name. Re-submitting can only fail the same way.
         // TODO(platform-error-codes): the wallet layer reports a DPNS
@@ -139,7 +269,59 @@ enum UsernameRegistrationFailureWording {
                 localized: "Not enough identity credits to register this name. Use Top Up in My Profile, then try again. Your existing identity will be reused.",
                 comment: "Identity recovery insufficient credits")
         }
-        return raw
+        // DPNS document rejections, from the platform's consensus error texts.
+        if raw.contains("has duplicate unique properties") || raw.contains("is already present") {
+            return String(localized: "“\(username)” was just taken. Please choose a different username.", comment: "Usernames")
+        }
+        if raw.contains("is not joinable") {
+            return String(
+                localized: "Requests for “\(username)” are closed — its vote has started. Please choose a different username.",
+                comment: "Usernames")
+        }
+        if raw.contains("contenders, the most a contest accepts") {
+            return String(
+                localized: "“\(username)” already has the most requests a vote accepts. Please choose a different username.",
+                comment: "Usernames")
+        }
+        if raw.contains("is already a contestant for the vote_poll") {
+            return String(localized: "You have already requested “\(username)”.", comment: "Usernames")
+        }
+        if raw.contains("are out of block time window") {
+            return String(localized: "Check the date and time on your device, then try again.", comment: "Usernames")
+        }
+        return paidFromShielded ? ShieldedChargedFailureExplanation.plain : raw
+    }
+}
+
+/// What a failed Type-20 create (`shieldedIdentityCreateFromPool`, after the
+/// readiness pre-flight passed) means for the money that left the pool.
+///
+/// Charged when the platform wallet SDK proved, at the node the create went to,
+/// that its inputs are spent and its identity was not created
+/// (`PlatformWalletError.shieldedIdentityCreateInputsConsumed`, ADR-0086). The
+/// usual cause is the paid failure path, which credits the rest to the fallback
+/// address; the returned amount is stated only once that address is seen to rise
+/// (ADR-0087). A node's rejection text proves nothing and is never read. A miss
+/// can only fall to `.notClassified` or `.unknownOutcome`, never to a wrong
+/// "money came back".
+enum ShieldedCreateFailureKind: Equatable {
+    /// No decided result yet: keeps the existing "still confirming" handling.
+    case unknownOutcome
+    case charged
+    case notClassified
+
+    static func classify(_ error: Error) -> ShieldedCreateFailureKind {
+        if error is ShieldedIdentityCreateUnconfirmedError { return .unknownOutcome }
+        if case .shieldedCreateUnconfirmed? = error as? DWIdentityRegistrationCoordinator.CoordinatorError {
+            return .unknownOutcome
+        }
+        if case .stateTransitionResultUnconfirmed? = error as? SDKError { return .unknownOutcome }
+        switch error as? PlatformWalletError {
+        case .shieldedIdentityCreateInputsConsumed?: return .charged
+        case .shieldedBroadcastUnconfirmed?, .transactionBroadcastUnconfirmed?, .shieldedSpendUnconfirmed?:
+            return .unknownOutcome
+        default: return .notClassified
+        }
     }
 }
 

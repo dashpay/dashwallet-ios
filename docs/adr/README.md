@@ -72,6 +72,8 @@ where they disagree, ADR-0001 wins.
 | [0083](0083-enforce-with-swiftlint-regex-rules-and-a-pre-merge-rescan.md) | Enforce with SwiftLint regex rules and a pre-merge rescan | logging | Accepted | |
 | [0084](0084-write-transient-failures-as-async-warnings.md) | Write transient failures as async warnings | logging | Accepted | |
 | [0085](0085-choose-a-failure-level-by-its-origin.md) | Choose a failure line's level by its origin | logging | Accepted | |
+| [0086](0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md) | Classify a charged Shielded registration failure by the SDK's proven outcome | platform | Proposed | |
+| [0087](0087-measure-returned-funds-as-the-fallback-address-increase.md) | Measure returned funds as the fallback address increase | platform | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.
