@@ -28,19 +28,25 @@ import SwiftDashSDK
 /// from a wallet that could use it or offers a drain that cannot pay its fee.
 final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
 
-    /// 200 000 credits = 200 duffs of pool fee, so the floor is
-    /// (200 + 100 000) × 2 = 200 400 duffs.
+    /// 200 000 credits = 200 duffs of pool fee. With 3 coins the transaction is
+    /// 10 + 3 × 148 + 2 × 34 = 522 bytes, 52 200 duffs at 100 duffs per byte,
+    /// so the floor is (200 + 52 200) × 2 = 104 800 duffs.
     private let poolFeeCredits: UInt64 = 200_000
-    private var floorDuffs: UInt64 { (poolFeeCredits / 1000 + WalletBalance.sendFeeReserveDuffs) * 2 }
+    private let inputCount = 3
+    private var floorDuffs: UInt64 {
+        (poolFeeCredits / 1000 + CoinJoinMoveDestinationPolicy.l1FeeAllowanceDuffs(inputCount: inputCount)) * 2
+    }
 
     private func shieldedAvailable(
         hasShieldedAddress: Bool = true,
         poolFeeCredits: UInt64? = 200_000,
+        inputCount: Int = 3,
         balanceDuffs: UInt64
     ) -> Bool {
         CoinJoinMoveDestinationPolicy.shieldedDestinationAvailable(
             hasShieldedAddress: hasShieldedAddress,
             poolFeeCredits: poolFeeCredits,
+            inputCount: inputCount,
             balanceDuffs: balanceDuffs)
     }
 
@@ -52,6 +58,10 @@ final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
 
     func testMissingPoolFeeEstimateFailsClosed() {
         XCTAssertFalse(shieldedAvailable(poolFeeCredits: nil, balanceDuffs: 100 * 100_000_000))
+    }
+
+    func testFloorAtTheSDKRate() {
+        XCTAssertEqual(floorDuffs, 104_800)
     }
 
     func testBalanceBelowTheEconomicFloorIsUnavailable() {
@@ -70,12 +80,25 @@ final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
         XCTAssertFalse(shieldedAvailable(balanceDuffs: 0))
     }
 
+    /// A single mixed coin of 0.1 DASH can be shielded: the floor follows the
+    /// coins being spent, not a worst-case reserve.
+    func testSingleSmallCoinCanBeShielded() {
+        XCTAssertTrue(shieldedAvailable(inputCount: 1, balanceDuffs: 10_000_000))
+    }
+
+    /// More coins cost more to spend, so the same balance can fall below the floor.
+    func testFloorGrowsWithTheCoinCount() {
+        let balance: UInt64 = 1_000_000
+        XCTAssertTrue(shieldedAvailable(inputCount: 3, balanceDuffs: balance))
+        XCTAssertFalse(shieldedAvailable(inputCount: 40, balanceDuffs: balance))
+    }
+
     /// Pins the conversion and the headroom factor against a second fee value,
     /// so a change to either arithmetic fails here rather than in the field.
     func testFloorTracksThePoolFeeInCreditsNotDuffs() {
-        // 1 000 000 credits = 1 000 duffs → floor (1 000 + 100 000) × 2 = 202 000.
-        let floor: UInt64 = (1_000_000 / 1000 + WalletBalance.sendFeeReserveDuffs) * 2
-        XCTAssertEqual(floor, 202_000)
+        // 1 000 000 credits = 1 000 duffs → floor (1 000 + 52 200) × 2 = 106 400.
+        let floor: UInt64 = (1_000_000 / 1000 + CoinJoinMoveDestinationPolicy.l1FeeAllowanceDuffs(inputCount: 3)) * 2
+        XCTAssertEqual(floor, 106_400)
         XCTAssertFalse(shieldedAvailable(poolFeeCredits: 1_000_000, balanceDuffs: floor - 1))
         XCTAssertTrue(shieldedAvailable(poolFeeCredits: 1_000_000, balanceDuffs: floor))
     }

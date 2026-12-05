@@ -32,14 +32,17 @@ public struct WalletDrainPreview: Sendable, Equatable {
     public let poolFeeCredits: UInt64
     public let estimatedL1FeeDuffs: UInt64?
     public let estimatedRecipientCredits: UInt64?
+    public let estimatedLockDuffs: UInt64?
     public let status: Status
     public init(candidateInputCount: UInt64, candidateBalanceDuffs: UInt64, poolFeeCredits: UInt64,
-                estimatedL1FeeDuffs: UInt64?, estimatedRecipientCredits: UInt64?, status: Status) {
+                estimatedL1FeeDuffs: UInt64?, estimatedRecipientCredits: UInt64?,
+                estimatedLockDuffs: UInt64? = nil, status: Status) {
         self.candidateInputCount = candidateInputCount
         self.candidateBalanceDuffs = candidateBalanceDuffs
         self.poolFeeCredits = poolFeeCredits
         self.estimatedL1FeeDuffs = estimatedL1FeeDuffs
         self.estimatedRecipientCredits = estimatedRecipientCredits
+        self.estimatedLockDuffs = estimatedLockDuffs
         self.status = status
     }
 }
@@ -68,6 +71,7 @@ struct CoreShieldedDrainConfirmation: Equatable {
     let estimatedRecipientCredits: UInt64?
     let estimatedL1FeeDuffs: UInt64?
     let poolFeeCredits: UInt64
+    var estimatedLockDuffs: UInt64? = nil
 }
 @MainActor struct CoreShieldedDrainService {
     static var context = CoreShieldedDrainContext(walletId: Data([1]), networkScope: "testnet")
@@ -359,7 +363,8 @@ final class RecoveryFormTests: XCTestCase {
         CoreShieldedDrainService.recorded = nil
         CoreShieldedDrainService.preview = .init(
             candidateInputCount: 2, candidateBalanceDuffs: 2_000_000, poolFeeCredits: 9_000,
-            estimatedL1FeeDuffs: 500, estimatedRecipientCredits: 1_999_500_000, status: .ready)
+            estimatedL1FeeDuffs: 500, estimatedRecipientCredits: 1_999_500_000,
+            estimatedLockDuffs: 1_999_500, status: .ready)
         let form = RecoveryForm()
         form.controller.select()
         await form.controller.task?.value
@@ -367,6 +372,7 @@ final class RecoveryFormTests: XCTestCase {
         XCTAssertEqual(CoreShieldedDrainService.quotes, 1)
         XCTAssertEqual(form.amountText, "1999500")
         XCTAssertEqual(form.controller.confirmation?.candidateBalanceDuffs, 2_000_000)
+        XCTAssertEqual(form.controller.confirmation?.estimatedLockDuffs, 1_999_500)
         XCTAssertNotNil(form.controller.estimateNotice)
         XCTAssertNil(form.controller.actionTitle)
         // An insufficient-funds quote carries nothing to confirm and names the owner's reason.
