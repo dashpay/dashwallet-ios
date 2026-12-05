@@ -64,6 +64,13 @@ enum IdentityShieldedBalanceReading: Equatable {
     case unbound
 }
 
+/// The kind of source an Identity Shielded log line names: never the account number or the identity.
+enum IdentityShieldedLog {
+    static func source(_ account: UInt32) -> String {
+        account == 0 ? "source=shielded" : "source=identityShielded"
+    }
+}
+
 @MainActor
 protocol IdentityShieldedSDKCalling: AnyObject {
     func prepare(scope: IdentityShieldedScope) async throws
