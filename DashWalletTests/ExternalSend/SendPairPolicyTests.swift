@@ -409,13 +409,13 @@ final class SendPairPolicyTests: XCTestCase {
     // Source of the conditions: Pay/SendScreen.swift (confirm sheet) infoTitle/infoBody, lines 1552-1590, and
     // SendViewModel.Route (lines 34-50: the 8 routes among Core, Shielded and Platform). The sheet shows ONE card,
     // chosen in this priority: Core drain (Core -> Shielded Max, `coreShieldedDrain != nil`), then Shielded -> Core
-    // and Platform -> Core ("Processing time"; the Platform one has a full-balance variant, `isFullPlatformWithdrawal`,
-    // SendViewModel.swift:1416), else the wrong-address reminder. So the legacy warnings are mutually exclusive
+    // and Platform -> Core ("Processing time"; since #1549 the Platform one has no full-balance variant), else the
+    // wrong-address reminder. So the legacy warnings are mutually exclusive
     // (wrong-address vs processing/emptying). The wrong-address card is the `default:` branch, so it also applies to
     // pairs the old Send never had; those get no other legacy warning.
 
     private let legacy: Set<ConfirmWarning> = [
-        .wrongAddressReminder, .processingTime, .fullPlatformWithdrawal, .emptyingCoreBalance
+        .wrongAddressReminder, .processingTime, .emptyingCoreBalance
     ]
 
     private func legacyWarnings(_ source: SendSource, _ dest: Destination, isMax: Bool = false) -> Set<ConfirmWarning> {
@@ -458,10 +458,10 @@ final class SendPairPolicyTests: XCTestCase {
         XCTAssertEqual(warnings(.identity, destination(.coreAddress)), [])
     }
 
-    func testPlatformToCoreListsProcessingTimeAndAtMaxTheFullWithdrawal() {
+    /// Max on Platform → Core is an ordinary chosen-amount withdrawal (#1549): the same warning as any amount.
+    func testPlatformToCoreListsProcessingTimeAtAnyAmount() {
         XCTAssertEqual(warnings(.platform, destination(.coreAddress)), [.processingTime])
-        XCTAssertEqual(warnings(.platform, destination(.coreAddress), isMax: true),
-                       [.processingTime, .fullPlatformWithdrawal])
+        XCTAssertEqual(warnings(.platform, destination(.coreAddress), isMax: true), [.processingTime])
     }
 
     func testNewPairsListNoLegacyWarningOtherThanTheDefaultReminder() {
@@ -472,19 +472,6 @@ final class SendPairPolicyTests: XCTestCase {
         for (source, dest) in newPairs {
             let extra = legacyWarnings(source, dest, isMax: true).subtracting([.wrongAddressReminder])
             XCTAssertTrue(extra.isEmpty, "\(source) -> \(dest.type)")
-        }
-    }
-
-    /// Max on Platform → Core withdraws the whole balance (the executor's `fullBalance`), though its amount is the
-    /// balance less the fee.
-    func testFullPlatformWithdrawalOnlyOnAMaxPlatformToCore() {
-        let core = destination(.coreAddress)
-        XCTAssertTrue(warnings(.platform, core, isMax: true).contains(.fullPlatformWithdrawal))
-        XCTAssertTrue(warnings(.platform, core, isMax: true).contains(.processingTime))
-        XCTAssertFalse(warnings(.platform, core).contains(.fullPlatformWithdrawal))
-        for (source, dest) in allAvailablePairs where !(source == .platform && dest.type == .coreAddress) {
-            let label = "\(source) -> \(dest.type)"
-            XCTAssertFalse(warnings(source, dest, isMax: true).contains(.fullPlatformWithdrawal), label)
         }
     }
 

@@ -26,8 +26,6 @@ enum ConfirmWarning: Equatable, Hashable {
     case wrongAddressReminder
     /// "Processing time": Platform to Core.
     case processingTime
-    /// Platform to Core for the whole Platform balance.
-    case fullPlatformWithdrawal
     /// Core to Shielded for the whole Core balance.
     case emptyingCoreBalance
 }
@@ -64,14 +62,6 @@ enum SendWarningText {
         // swiftlint:disable line_length
         String(
             localized: "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes.",
-            comment: "Send confirm sheet")
-        // swiftlint:enable line_length
-    }
-
-    static var fullPlatformWithdrawalBody: String {
-        // swiftlint:disable line_length
-        String(
-            localized: "This withdraws your entire Platform balance in one transfer. The Dash arrives at the recipient's address once the network processes the withdrawal.",
             comment: "Send confirm sheet")
         // swiftlint:enable line_length
     }
