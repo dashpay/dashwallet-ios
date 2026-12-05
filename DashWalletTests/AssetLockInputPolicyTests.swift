@@ -331,4 +331,34 @@ final class AssetLockInputPolicyTests: XCTestCase {
         XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: []), 0)
         XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: [AssetLockInputPolicy.minimumFeeDuffs(inputCount: 1)]), 0)
     }
+
+    /// After the SDK refuses a lock over its fee ceiling, the next
+    /// confirmation of that lock over the same coins shows the SDK's fee;
+    /// another lock or other coins go back to the estimate.
+    @MainActor
+    func testRefusedFeeReplacesTheEstimateForThatLockAndCoins() {
+        AssetLockFeeQuote.resetForTesting()
+        defer { AssetLockFeeQuote.resetForTesting() }
+        let coins: [UInt64] = [300_000, 700_000]
+        let lock: UInt64 = 500_000
+        let estimate = AssetLockInputPolicy.lockFeeDuffs(utxoValues: coins, amountDuffs: lock)
+        XCTAssertEqual(AssetLockFeeQuote.feeDuffs(lockDuffs: lock, finalCoinValues: coins), estimate)
+
+        AssetLockFeeQuote.recordRefusal(lockDuffs: lock, feeDuffs: 45_000, finalCoinValues: coins)
+        XCTAssertEqual(AssetLockFeeQuote.feeDuffs(lockDuffs: lock, finalCoinValues: coins.reversed()), 45_000)
+        XCTAssertEqual(
+            AssetLockFeeQuote.feeDuffs(lockDuffs: lock + 1, finalCoinValues: coins),
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: coins, amountDuffs: lock + 1))
+        XCTAssertEqual(
+            AssetLockFeeQuote.feeDuffs(lockDuffs: lock, finalCoinValues: coins + [50_000]),
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: coins + [50_000], amountDuffs: lock))
+    }
+
+    func testOnlyTheFeeCeilingRefusalCarriesARefusedFee() {
+        XCTAssertEqual(
+            AssetLockFeeQuote.refusedFeeDuffs(
+                PlatformWalletError.assetLockFeeAboveCeiling(feeDuffs: 45_000, maxFeeDuffs: 30_000)),
+            45_000)
+        XCTAssertNil(AssetLockFeeQuote.refusedFeeDuffs(PlatformWalletError.unknown("other")))
+    }
 }

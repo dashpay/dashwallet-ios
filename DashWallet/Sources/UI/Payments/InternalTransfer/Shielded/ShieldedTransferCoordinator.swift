@@ -369,6 +369,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case resumeRecipientMismatch
         /// An external Max would now sweep more than the user confirmed.
         case drainBalanceChanged
+        /// The asset lock's build would pay a higher miner fee than the one
+        /// confirmed. Nothing was sent; the next confirmation shows this fee.
+        case assetLockFeeRose(feeDuffs: UInt64)
         case transferFailed(Error)
 
         var errorDescription: String? {
@@ -444,6 +447,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "Your Transparent balance changed after you reviewed this transfer. Go back and tap Max again.",
                     comment: "Send: external Max drain, balance grew before confirm")
+            case .assetLockFeeRose(let feeDuffs):
+                let fee = feeDuffs.formattedDashAmountWithoutCurrencySymbol
+                return String(
+                    localized: "The network fee for this transfer is now \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
+                    comment: "Core-funded transfer: the asset lock's miner fee rose above the confirmed one")
             case .transferFailed(let underlying):
                 return underlying.localizedDescription
             }
@@ -695,8 +703,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// Amount the shielded recipient receives, coin-selected from the
         /// BIP44 spendable balance — the historical route behind the internal
         /// transfer and Send. The coordinator locks this plus the Type-18
-        /// pool fee on top.
-        case bip44(recipientAmountDuffs: UInt64)
+        /// pool fee on top. `maxFeeDuffs` is the lock's miner fee the user
+        /// confirmed: the SDK refuses a build that pays more, and `nil` fails
+        /// closed.
+        case bip44(recipientAmountDuffs: UInt64, maxFeeDuffs: UInt64?)
         /// Whole-balance drain of the CoinJoin account: every mixed-coin
         /// UTXO funds the lock directly (lock value = Σ inputs − L1 fee,
         /// computed SDK-side) — the post-migration "move mixed coins to
@@ -744,9 +754,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// 43-byte payload. The recipient receives exactly `recipientAmountDuffs`:
     /// the coordinator inflates the lock by the Type-18 pool fee, which the
     /// SDK then subtracts back out (`shield_amount = lock − pool_fee`).
-    func performAssetLock(recipientAmountDuffs: UInt64, recipientRaw43 recipientOverride: Data? = nil) async {
+    func performAssetLock(
+        recipientAmountDuffs: UInt64, recipientRaw43 recipientOverride: Data? = nil, maxFeeDuffs: UInt64?
+    ) async {
         await performAssetLock(
-            funding: .bip44(recipientAmountDuffs: recipientAmountDuffs),
+            funding: .bip44(recipientAmountDuffs: recipientAmountDuffs, maxFeeDuffs: maxFeeDuffs),
             recipientRaw43: recipientOverride)
     }
 
@@ -773,8 +785,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // CoinJoin drain's lock value is computed SDK-side, which preflights
         // it against the pool fee before broadcasting.
         let bip44LockValueDuffs: UInt64?
-        if case .bip44(let recipientAmountDuffs) = funding {
+        let bip44MaxFeeDuffs: UInt64?
+        if case .bip44(let recipientAmountDuffs, let maxFeeDuffs) = funding {
             guard recipientAmountDuffs > 0,
+                  maxFeeDuffs != nil,
                   let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
                   let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
                       forAmountDuffs: recipientAmountDuffs,
@@ -784,9 +798,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return
             }
             bip44LockValueDuffs = lockDuffs
+            bip44MaxFeeDuffs = maxFeeDuffs
             Self.logger.info("🛡️ SHIELD-TX :: fee-on-top lock recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockDuffs, privacy: .private)")
         } else {
             bip44LockValueDuffs = nil
+            bip44MaxFeeDuffs = nil
         }
 
         let env: Environment
@@ -848,7 +864,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                         fundingAccountIndex: 0,
                         amountDuffs: lockValueDuffs,
                         recipients: [recipient],
-                        onAssetLockBuilt: onAssetLockBuilt)
+                        onAssetLockBuilt: onAssetLockBuilt,
+                        maxFeeDuffs: bip44MaxFeeDuffs)
                 }
             case .coinJoinDrain:
                 try await env.manager.shieldedFundFromCoinJoinDrain(
@@ -860,6 +877,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // Records the built lock's outpoint, so "Try again" RESUMES the
             // lock instead of building a second one.
             finishNewAssetLock(newLock, armingRetryAfter: error)
+            if let lockDuffs = bip44LockValueDuffs, handleFeeAboveCeiling(error, lockDuffs: lockDuffs) { return }
             handleSpendError(error, manager: env.manager)
             return
         }
@@ -1589,7 +1607,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `recipientAmountDuffs`. This coordinator executes the frozen value
     /// verbatim and never recomputes it, so the Total the user confirmed is
     /// exactly the lock executed.
-    func performFundPlatform(recipientAmountDuffs: UInt64, lockValueDuffs: UInt64?) async {
+    func performFundPlatform(recipientAmountDuffs: UInt64, lockValueDuffs: UInt64?, maxFeeDuffs: UInt64?) async {
         guard beginTransfer() else { return }
         lastAssetLockOutPoint = nil
 
@@ -1599,7 +1617,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // processing cost).
         guard recipientAmountDuffs > 0,
               let lockValueDuffs,
-              lockValueDuffs > recipientAmountDuffs
+              lockValueDuffs > recipientAmountDuffs,
+              let maxFeeDuffs
         else {
             handleFailure(CoordinatorError.addressFundingFeeUnavailable)
             return
@@ -1646,10 +1665,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 try await PlatformAddressSyncCoordinator.shared.fundFromCore(
                     recipientAmountDuffs: recipientAmountDuffs,
                     lockValueDuffs: lockValueDuffs,
+                    maxFeeDuffs: maxFeeDuffs,
                     onAssetLockBuilt: onAssetLockBuilt)
             }
         } catch {
             finishNewAssetLock(newLock)
+            if handleFeeAboveCeiling(error, lockDuffs: lockValueDuffs) { return }
             handlePlatformSpendError(error)
             return
         }
@@ -2235,6 +2256,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
         } else {
             handlePlatformSpendError(error)
         }
+    }
+
+    /// The SDK refused the lock because its build would pay a higher miner
+    /// fee than the confirmed one. Nothing was sent: keeps the reported fee
+    /// for the next confirmation and fails with it. False for any other error.
+    private func handleFeeAboveCeiling(_ error: Error, lockDuffs: UInt64) -> Bool {
+        guard let feeDuffs = AssetLockFeeQuote.refusedFeeDuffs(error) else { return false }
+        Self.logger.error("🛡️ SHIELD-TX :: asset lock refused — its fee is above the confirmed one")
+        AssetLockFeeQuote.recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs)
+        handleFailure(CoordinatorError.assetLockFeeRose(feeDuffs: feeDuffs))
+        return true
     }
 
     /// An ambiguous broadcast cannot prove the dispatch did not execute.

@@ -2120,12 +2120,12 @@ final class InternalTransferViewModel: ObservableObject {
         }
     }
 
-    /// The Core miner fee of that lock, priced from the final pooled coins
-    /// (`AssetLockInputPolicy.lockFeeDuffs`). An estimate: the build may pick
-    /// other coins. Nil when the coins cannot be read or cannot cover the lock.
-    private var coreAssetLockFeeDuffs: UInt64? {
+    /// The Core miner fee of that lock (`AssetLockFeeQuote`): what the
+    /// confirmation shows and the SDK takes as the lock's fee ceiling. Nil
+    /// when the coins cannot be read or cannot cover the lock.
+    var coreAssetLockFeeDuffs: UInt64? {
         guard let lockDuffs = coreRouteLockDuffs, let values = finalPooledUtxoValues else { return nil }
-        return AssetLockInputPolicy.lockFeeDuffs(utxoValues: values, amountDuffs: lockDuffs)
+        return AssetLockFeeQuote.feeDuffs(lockDuffs: lockDuffs, finalCoinValues: values)
     }
 
     /// The largest asset lock the Core-funded routes can build, or nil when
@@ -2136,7 +2136,7 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// The values of the pooled coins an asset lock may spend (final only).
     private var finalPooledUtxoValues: [UInt64]? {
-        SwiftDashSDKTransactionSender.pooledSpendableUtxos()?.filter(\.isFinal).map(\.valueDuffs)
+        AssetLockFeeQuote.finalPooledCoinValues()
     }
 
     /// Resolved "Total" row (duffs) for the confirm sheet — what actually

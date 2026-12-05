@@ -21,6 +21,9 @@ private struct InternalTransferConfirmation: Identifiable {
     let networkFeeCredits: UInt64?
     let totalDuffs: Int64?
     let coreToPlatformLockDuffs: UInt64?
+    /// Core-funded routes: the asset lock's miner fee the sheet shows, which
+    /// the SDK takes as the lock's fee ceiling.
+    let coreAssetLockFeeDuffs: UInt64?
     let isFullShieldedSweep: Bool
     let platformShieldAmountWasMax: Bool
     let coreShieldedDrain: CoreShieldedDrainConfirmation?
@@ -189,6 +192,7 @@ struct InternalTransferScreen: View {
                 networkFeeCredits: submission.networkFeeCredits,
                 totalDuffs: submission.totalDuffs,
                 coreToPlatformLockDuffs: submission.coreToPlatformLockDuffs,
+                coreAssetLockFeeDuffs: submission.coreAssetLockFeeDuffs,
                 isFullShieldedSweep: submission.isFullShieldedSweep,
                 platformShieldAmountWasMax: submission.platformShieldAmountWasMax,
                 coreShieldedDrain: submission.coreShieldedDrain,
@@ -278,6 +282,7 @@ struct InternalTransferScreen: View {
             networkFeeCredits: viewModel.confirmNetworkFeeCredits,
             totalDuffs: viewModel.confirmTotalDuffs,
             coreToPlatformLockDuffs: viewModel.coreToPlatformLockValueDuffs,
+            coreAssetLockFeeDuffs: viewModel.coreAssetLockFeeDuffs,
             isFullShieldedSweep: viewModel.isFullShieldedSweep,
             platformShieldAmountWasMax: viewModel.platformShieldAmountWasMax,
             coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,

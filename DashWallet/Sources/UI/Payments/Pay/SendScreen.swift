@@ -1475,9 +1475,14 @@ struct SendConfirmSheet: View {
         if let drain = coreShieldedDrain { return drain.totalFeeCredits }
         switch route {
         case .coreToShielded:
-            // The lock charges the fee rounded UP to a whole duff — display
-            // that, so Amount + Network fee equals Total exactly.
-            return CoreToShieldedAmountPolicy.currentPoolFeeDuffs.map { $0 * 1000 }
+            // The pool fee, rounded UP to a whole duff as the lock charges it,
+            // plus the lock's Core miner fee, so Amount + Network fee equals
+            // Total exactly.
+            guard let poolFeeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let minerFeeDuffs = coreLockMinerFeeDuffs else { return nil }
+            let fee = poolFeeDuffs.addingReportingOverflow(minerFeeDuffs)
+            let credits = fee.partialValue.multipliedReportingOverflow(by: 1000)
+            return fee.overflow || credits.overflow ? nil : credits.partialValue
         case .platformToPlatform:
             // Credit transfer: the metered transition fee. The executor
             // states ~0.001 DASH as the conservative max.
@@ -1534,14 +1539,25 @@ struct SendConfirmSheet: View {
         guard route == .coreToShielded else {
             return dashDuffs.formattedDashAmount
         }
-        guard let amountDuffs = UInt64(exactly: dashDuffs),
-              let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
-              let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
-                  forAmountDuffs: amountDuffs,
-                  poolFeeCredits: poolFeeCredits),
-              let signedLockDuffs = Int64(exactly: lockDuffs)
-        else { return "—" }
-        return signedLockDuffs.formattedDashAmount
+        guard let lockDuffs = coreLockDuffs, let minerFeeDuffs = coreLockMinerFeeDuffs else { return "—" }
+        let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
+        guard !total.overflow, let signedTotal = Int64(exactly: total.partialValue) else { return "—" }
+        return signedTotal.formattedDashAmount
+    }
+
+    /// Core → Shielded: the asset-lock value, the amount plus the pool fee.
+    private var coreLockDuffs: UInt64? {
+        guard route == .coreToShielded, !isCoreDrain,
+              let amountDuffs = UInt64(exactly: dashDuffs),
+              let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits
+        else { return nil }
+        return CoreToShieldedAmountPolicy.lockValueDuffs(forAmountDuffs: amountDuffs, poolFeeCredits: poolFeeCredits)
+    }
+
+    /// The lock's Core miner fee (`AssetLockFeeQuote`): shown in the fee rows
+    /// and passed to the SDK as the lock's fee ceiling.
+    private var coreLockMinerFeeDuffs: UInt64? {
+        coreLockDuffs.flatMap { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) }
     }
 
     // MARK: - Info card
@@ -1660,7 +1676,8 @@ struct SendConfirmSheet: View {
                 }
                 await coordinator.performAssetLock(
                     recipientAmountDuffs: UInt64(dashDuffs),
-                    recipientRaw43: destinationRaw43)
+                    recipientRaw43: destinationRaw43,
+                    maxFeeDuffs: coreLockMinerFeeDuffs)
             case .platformToPlatform:
                 await coordinator.performPlatformSend(
                     destination: destinationAddress,

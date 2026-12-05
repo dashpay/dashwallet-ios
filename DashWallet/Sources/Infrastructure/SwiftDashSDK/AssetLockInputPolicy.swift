@@ -342,3 +342,67 @@ enum AssetLockInputLimit {
         }
     }
 }
+
+/// The Core miner fee a confirmation shows for a Core-funded asset lock, and
+/// passes to the SDK as the lock's fee ceiling.
+///
+/// `AssetLockInputPolicy.lockFeeDuffs` estimates it. When the SDK refuses a
+/// lock because its own selection pays more
+/// (`PlatformWalletError.assetLockFeeAboveCeiling`), the fee it reported is
+/// kept for that lock value over the same coins, so the next confirmation
+/// shows it and a build at that ceiling goes through.
+@MainActor
+enum AssetLockFeeQuote {
+
+    private struct Reported: Equatable {
+        let lockDuffs: UInt64
+        let finalCoinValues: [UInt64]
+        let feeDuffs: UInt64
+    }
+
+    private static var reported: Reported?
+
+    /// The fee to confirm for a lock of `lockDuffs` from the final pooled
+    /// coins. Nil when the coins cannot be read or cannot cover the lock.
+    static func feeDuffs(lockDuffs: UInt64) -> UInt64? {
+        guard let values = finalPooledCoinValues() else { return nil }
+        return feeDuffs(lockDuffs: lockDuffs, finalCoinValues: values)
+    }
+
+    static func feeDuffs(lockDuffs: UInt64, finalCoinValues: [UInt64]) -> UInt64? {
+        if let reported, reported.lockDuffs == lockDuffs,
+           reported.finalCoinValues == finalCoinValues.sorted(by: >) {
+            return reported.feeDuffs
+        }
+        return AssetLockInputPolicy.lockFeeDuffs(utxoValues: finalCoinValues, amountDuffs: lockDuffs)
+    }
+
+    /// Keeps the fee the SDK reported when it refused a lock of `lockDuffs`
+    /// built from the coins the wallet holds now.
+    static func recordRefusal(lockDuffs: UInt64, feeDuffs: UInt64) {
+        guard let values = finalPooledCoinValues() else {
+            reported = nil
+            return
+        }
+        recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs, finalCoinValues: values)
+    }
+
+    static func recordRefusal(lockDuffs: UInt64, feeDuffs: UInt64, finalCoinValues: [UInt64]) {
+        reported = Reported(lockDuffs: lockDuffs, finalCoinValues: finalCoinValues.sorted(by: >), feeDuffs: feeDuffs)
+    }
+
+    /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.
+    nonisolated static func refusedFeeDuffs(_ error: Error) -> UInt64? {
+        guard case PlatformWalletError.assetLockFeeAboveCeiling(let feeDuffs, _) = error else { return nil }
+        return feeDuffs
+    }
+
+    /// The values of the pooled coins an asset lock may spend (final only).
+    static func finalPooledCoinValues() -> [UInt64]? {
+        SwiftDashSDKTransactionSender.pooledSpendableUtxos()?.filter(\.isFinal).map(\.valueDuffs)
+    }
+
+    #if DEBUG
+    static func resetForTesting() { reported = nil }
+    #endif
+}
