@@ -392,6 +392,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                                      managerInstance: ObjectIdentifier?, trigger: String = "update") {
         let scope = IdentityShieldedScopeResolver.scope(walletId: walletId, network: network, candidates: candidates,
                                                         managerInstance: managerInstance)
+        identityShieldedWalletAccounts = scope.map { scope in
+            (scope.walletId, candidates.filter(\.isRegistered)
+                .map { IdentityShieldedAccountStore.accountBase + $0.identityIndex }.sorted())
+        }
         guard scope != identityShielded.scope else { return }
         identityShielded.setScope(scope)
         identityShieldedPassesSinceKnown = 0
@@ -404,9 +408,24 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
     }
 
+    /// The shielded accounts of the registered identities of the wallet in scope, main or not; History asks them
+    /// whether an own transfer went to or came from one of them (AC-13).
+    private var identityShieldedWalletAccounts: (walletId: Data, accounts: [UInt32])?
+
+    func identityShieldedAccounts(ofWallet walletId: Data) -> [UInt32] {
+        guard let recorded = identityShieldedWalletAccounts, recorded.walletId == walletId else { return [] }
+        return recorded.accounts
+    }
+
+    /// Account-0 shielded sync passes that completed a scan this process, with or without an identity in scope;
+    /// a failed pass, a skipped pass and a cooldown skip are not counted. History's ownership cache asks again
+    /// once per pass what it could not answer.
+    private(set) var shieldedPassCount = 0
+
     /// Called when an account-0 shielded sync pass finished; reads the active
     /// identity's balance once its scope is known.
     func identityShieldedSyncPassFinished() async {
+        shieldedPassCount += 1
         guard let passScope = identityShielded.scope else { return }
         // The NFR counts passes that started after the identity became known; the one running then is not one.
         if identityShieldedSkipsRunningPass {
@@ -1861,8 +1880,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// Acts on an event's facts: a completed pass applies its balance (`applyBalance`), records the time of the
-    /// last full shielded sync and reads the active identity's balance; a failed pass marks the balance stale;
-    /// anything else is ignored.
+    /// last full shielded sync, counts the pass and reads the active identity's balance; a failed pass marks the
+    /// balance stale; anything else is ignored.
     func handleShieldedSyncEvent(_ facts: ShieldedSyncEventFacts, applyBalance: () -> Void) {
         let routing = Self.routing(of: facts)
         // The pass that was running when the identity became known ends here however it ended; a completed one is
@@ -1891,8 +1910,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         return ShieldedSyncEventFacts(isCurrent: isCurrent, result: result)
     }
 
-    /// A completed shielded sync pass: records its time and, when a scope is set, reads the active identity's
-    /// balance.
+    /// A completed shielded sync pass: records its time, counts the pass and, when a scope is set, reads the
+    /// active identity's balance.
     func shieldedPassCompleted() {
         lastFullShieldedSyncAt = Date()
         Task { @MainActor in

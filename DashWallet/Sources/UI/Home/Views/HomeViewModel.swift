@@ -283,6 +283,7 @@ class HomeViewModel: ObservableObject {
         self.observeCoinJoinSweep()
         self.observeWallet()
         self.observeNetworkChange()
+        self.observeIdentityShielded()
         #if DASHPAY
         self.observeDashPay()
         #endif
@@ -313,6 +314,37 @@ class HomeViewModel: ObservableObject {
         HomeViewModel(previewShortcuts: shortcuts)
     }
     #endif
+
+    /// Reloads the history when the Identity Shielded scope changes or the store turns `available`: until the
+    /// identity's account is prepared its rows read as plain rows.
+    private func observeIdentityShielded() {
+        MainActor.assumeIsolated {
+            Self.historyReloads(for: PlatformAddressSyncCoordinator.shared.identityShielded)
+                .sink { [weak self] in self?.txReloadRequests.send() }
+                .store(in: &cancellableBag)
+        }
+    }
+
+    /// One reload request each time the store's scope changes or its balance turns available.
+    @MainActor
+    static func historyReloads(for store: IdentityShieldedAccountStore) -> AnyPublisher<Void, Never> {
+        var lastScope = store.scope
+        var wasAvailable = false
+        return store.$state
+            .compactMap { state -> Void? in
+                let scope = store.scope
+                let isAvailable: Bool
+                switch state {
+                case .available: isAvailable = true
+                case .noIdentity, .syncing, .unknown: isAvailable = false
+                }
+                let shouldReload = scope != lastScope || (isAvailable && !wasAvailable)
+                lastScope = scope
+                wasAvailable = isAvailable
+                return shouldReload ? () : nil
+            }
+            .eraseToAnyPublisher()
+    }
 
     /// Observes network changes (testnet <-> mainnet) to clear cached transaction data
     private func observeNetworkChange() {
@@ -2134,8 +2166,139 @@ class SwiftDashSDKWalletSource: TransactionSource {
             guard let manager = SwiftDashSDKHost.shared.manager else { return nil }
             return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
         }
+        let accounts = onMain { historyIdentityAccounts(walletId: walletId) }
         return fetchShieldedActivity(container: container, walletId: walletId,
-                                     coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43)
+                                     coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
+                                     activeIdentityAccount: accounts.active,
+                                     walletIdentityAccounts: accounts.wallet,
+                                     answering: ownershipAnswering(walletId: walletId))
+    }
+
+    /// The identity accounts History pairs with: the active identity's, and the wallet's registered identities'
+    /// for the wallet the read is of.
+    @MainActor
+    static func historyIdentityAccounts(
+        walletId: Data, coordinator: PlatformAddressSyncCoordinator = .shared
+    ) -> (active: UInt32?, wallet: [UInt32]) {
+        (coordinator.identityShielded.accountIndex, coordinator.identityShieldedAccounts(ofWallet: walletId))
+    }
+
+    /// History's ownership answers for one read: one main-thread hop for every question of the read, asked of
+    /// the wallet the read is of (whether or not an identity is in scope), in the coordinator's current sync pass.
+    static func ownershipAnswering(
+        walletId: Data,
+        cache: @autoclosure @escaping @MainActor () -> ShieldedAddressOwnership = shieldedAddressOwnership,
+        scope: @escaping @MainActor (Data) -> ShieldedOwnershipScope? = liveOwnershipScope(walletId:),
+        passes: @autoclosure @escaping @MainActor () -> PlatformAddressSyncCoordinator = .shared
+    ) -> OwnershipAnswering {
+        { questions in
+            onMain { cache().answer(questions, scope: scope(walletId), pass: passes().shieldedPassCount) }
+        }
+    }
+
+    /// The wallet `walletId` on the host's running network and its manager; `nil` when the host has no manager or
+    /// no running network.
+    @MainActor
+    private static func liveOwnershipScope(walletId: Data) -> ShieldedOwnershipScope? {
+        ownershipScope(
+            walletId: walletId, manager: SwiftDashSDKHost.shared.manager,
+            network: SwiftDashSDKHost.shared.runningNetwork)
+    }
+
+    /// The wallet on `network` run by `manager`; `nil` without either.
+    static func ownershipScope(walletId: Data, manager: AnyObject?, network: Network?) -> ShieldedOwnershipScope? {
+        guard let manager, let network else { return nil }
+        return ShieldedOwnershipScope(
+            walletId: walletId, network: IdentityShieldedScope.networkKey(network),
+            managerInstance: ObjectIdentifier(manager))
+    }
+
+    /// The ownership cache History's pairing asks. Each read sets its scope (the wallet read) and its sync pass;
+    /// it holds the one SDK read of address ownership outside the Identity Shielded store.
+    @MainActor static let shieldedAddressOwnership = ShieldedAddressOwnership(
+        sdk: SwiftDashSDKShieldedOwnershipCalls(manager: { SwiftDashSDKHost.shared.manager }))
+
+    typealias OwnershipAnswering = ([ShieldedOwnTransferPairing.OwnershipQuestion])
+        -> [ShieldedOwnTransferPairing.OwnershipQuestion: Bool]
+
+    /// Answers each question with `owns`, leaving out the ones it cannot answer.
+    private static func answering(_ owns: @escaping (UInt32, Data) -> Bool?) -> OwnershipAnswering {
+        { questions in
+            var answers: [ShieldedOwnTransferPairing.OwnershipQuestion: Bool] = [:]
+            for question in questions { answers[question] = owns(question.account, question.address) }
+            return answers
+        }
+    }
+
+    /// Every shielded row of the wallet (all accounts, no `entryId` dedupe: Sent and Received can share one
+    /// `entryId`), projected for the pairing and folded by `ShieldedOwnTransferPairing`.
+    static func pairedShieldedActivity(
+        container: ModelContainer,
+        walletId: Data,
+        activeIdentityAccount: UInt32?,
+        walletIdentityAccounts: [UInt32] = [],
+        owns: @escaping (UInt32, Data) -> Bool?
+    ) -> [ShieldedPairedRow] {
+        let descriptor = FetchDescriptor<PersistentShieldedActivity>(
+            predicate: #Predicate { $0.walletId == walletId })
+        guard let rows = try? ModelContext(container).fetch(descriptor) else { return [] }
+        return pairedShieldedActivity(
+            rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
+            answering: answering(owns))
+    }
+
+    /// Pairs rows already read; the ownership questions are asked all at once, each once.
+    private static func pairedShieldedActivity(
+        rows: [PersistentShieldedActivity],
+        activeIdentityAccount: UInt32?,
+        walletIdentityAccounts: [UInt32],
+        answering: OwnershipAnswering
+    ) -> [ShieldedPairedRow] {
+        let pairingRows = rows.map(pairingRow)
+        let answers = answering(ShieldedOwnTransferPairing.ownershipQuestions(
+            rows: pairingRows, activeIdentityAccount: activeIdentityAccount,
+            walletIdentityAccounts: walletIdentityAccounts))
+        return ShieldedOwnTransferPairing.pair(
+            rows: pairingRows, activeIdentityAccount: activeIdentityAccount,
+            walletIdentityAccounts: walletIdentityAccounts,
+            owns: { answers[ShieldedOwnTransferPairing.OwnershipQuestion(account: $0, address: $1)] })
+    }
+
+    /// The own-transfer presentation of each paired row that is one, by `ShieldedActivityItem.id`.
+    private static func ownTransferPresentations(
+        _ paired: [ShieldedPairedRow]
+    ) -> [String: ShieldedOwnTransferPresentation] {
+        var result: [String: ShieldedOwnTransferPresentation] = [:]
+        for row in paired {
+            result[ShieldedActivityItem.id(entryId: row.entryId, accountIndex: row.accountIndex)] =
+                ShieldedOwnTransferPresentation(kind: row.kind)
+        }
+        return result
+    }
+
+    /// The rows the pairing kept: a Received row folded into an own transfer and a rejected own transfer's
+    /// Sent row are left out.
+    private static func rowsThePairingKept(
+        _ rows: [PersistentShieldedActivity], paired: [ShieldedPairedRow]
+    ) -> [PersistentShieldedActivity] {
+        let kept = Set(paired.map { ShieldedActivityItem.id(entryId: $0.entryId, accountIndex: $0.accountIndex) })
+        return rows.filter {
+            kept.contains(ShieldedActivityItem.id(entryId: $0.entryId, accountIndex: $0.accountIndex))
+        }
+    }
+
+    private static func pairingRow(_ row: PersistentShieldedActivity) -> ShieldedPairingRow {
+        let cmxLength = 32
+        let cmxs = stride(from: 0, to: row.noteCmxs.count - cmxLength + 1, by: cmxLength).map {
+            Data(row.noteCmxs.dropFirst($0).prefix(cmxLength))
+        }
+        return ShieldedPairingRow(
+            entryId: row.entryId, accountIndex: row.accountIndex,
+            kind: ShieldedActivityItem.Kind(rawValue: row.kindTag) ?? .shieldedSpend,
+            direction: ShieldedActivityItem.Direction(rawValue: row.direction) ?? .selfTransfer,
+            status: ShieldedActivityItem.Status(rawValue: row.status) ?? .unknown,
+            amount: row.amount, fee: row.hasFee ? row.fee : nil,
+            counterparty: row.counterparty, noteCmxs: cmxs)
     }
 
     /// Explicit snapshot inputs keep the persistence reader usable without starting the wallet runtime.
@@ -2144,12 +2307,42 @@ class SwiftDashSDKWalletSource: TransactionSource {
         walletId: Data,
         coreTransactions: [Transaction] = [],
         ownShieldedRaw43: Data? = nil,
-        withdrawalStore: ShieldedWithdrawalStore = .shared
+        withdrawalStore: ShieldedWithdrawalStore = .shared,
+        activeIdentityAccount: UInt32? = nil,
+        walletIdentityAccounts: [UInt32] = [],
+        owns: @escaping (UInt32, Data) -> Bool? = { _, _ in nil }
+    ) -> [ShieldedActivityItem] {
+        fetchShieldedActivity(
+            container: container, walletId: walletId, coreTransactions: coreTransactions,
+            ownShieldedRaw43: ownShieldedRaw43, withdrawalStore: withdrawalStore,
+            activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
+            answering: answering(owns))
+    }
+
+    /// As above, with every ownership question of the read answered in one call.
+    static func fetchShieldedActivity(
+        container: ModelContainer,
+        walletId: Data,
+        coreTransactions: [Transaction] = [],
+        ownShieldedRaw43: Data? = nil,
+        withdrawalStore: ShieldedWithdrawalStore = .shared,
+        activeIdentityAccount: UInt32?,
+        walletIdentityAccounts: [UInt32] = [],
+        answering: OwnershipAnswering
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
         let descriptor = FetchDescriptor<PersistentShieldedActivity>(
             predicate: #Predicate { $0.walletId == walletId })
         guard let rows = try? context.fetch(descriptor) else { return [] }
+
+        // A Received row the pairing folded into an own transfer is not listed; its Sent row is drawn as the
+        // own-transfer row. A rejected own transfer is not listed at all (AC-16). Rows of every account stay
+        // listed, old identities' included.
+        let paired = pairedShieldedActivity(
+            rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
+            answering: answering)
+        let listedRows = rowsThePairingKept(rows, paired: paired)
+        let ownTransfers = ownTransferPresentations(paired)
 
         var byEntry: [Data: PersistentShieldedActivity] = [:]
         // Entry ids that also produced a Received projection: an
@@ -2157,10 +2350,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
         // operation (see the dedupe doc above), so a surviving Sent row
         // whose entry id is in here paid one of the wallet's own accounts.
         var receivedEntryIds: Set<Data> = []
-        for row in rows where row.kindTag != ShieldedActivityItem.Kind.shieldFromAssetLock.rawValue {
-            if row.kindTag == ShieldedActivityItem.Kind.received.rawValue {
-                receivedEntryIds.insert(row.entryId)
-            }
+        for row in rows where row.kindTag == ShieldedActivityItem.Kind.received.rawValue {
+            receivedEntryIds.insert(row.entryId)
+        }
+        for row in listedRows where row.kindTag != ShieldedActivityItem.Kind.shieldFromAssetLock.rawValue {
             if let existing = byEntry[row.entryId] {
                 if shouldPreferShieldedProjection(row, over: existing) {
                     byEntry[row.entryId] = row
@@ -2308,7 +2501,9 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     row: row,
                     amountCreditsOverride: reconstructedAmountCredits,
                     destinationAddress: address,
-                    isExternalDestination: address != nil && !isOwnDestination))
+                    isExternalDestination: address != nil && !isOwnDestination,
+                    ownTransfer: ownTransfers[
+                        ShieldedActivityItem.id(entryId: row.entryId, accountIndex: row.accountIndex)]))
             default:
                 items.append(ShieldedActivityItem(
                     row: row,

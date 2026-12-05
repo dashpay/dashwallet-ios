@@ -127156,7 +127156,7 @@
       }
     },
     "Confirming" : {
-      "comment" : "DashConnect: an approval whose identity update may still land",
+      "comment" : "DashConnect: an approval whose identity update may still land\nOwn transfer submitted, outcome not known yet",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -250574,7 +250574,10 @@
       }
     },
     "Identity Shielded" : {
-      "comment" : "More: the shielded account of the user's identity"
+      "comment" : "More: the shielded account of the user's identity\nThe identity's own shielded balance"
+    },
+    "Identity Shielded → Shielded" : {
+      "comment" : "Own funds between shielded balances"
     },
     "Identity top-up" : {
       "comment" : "Asset lock topping up a DashPay identity's credits",
@@ -352860,7 +352863,7 @@
       }
     },
     "Not known" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "A value that could not be recovered\nDashConnect connection sheet",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478778,6 +478781,9 @@
           }
         }
       }
+    },
+    "Shielded → Identity Shielded" : {
+      "comment" : "Own funds between shielded balances"
     },
     "Shielded → Platform" : {
       "comment" : "Transfer of own funds from the private shielded balance to the Platform balance",
@@ -610888,6 +610894,9 @@
           }
         }
       }
+    },
+    "Transfer fee" : {
+      "comment" : "Fee of an own shielded transfer"
     },
     "Transfer from" : {
       "comment" : "Internal transfer source picker title",
