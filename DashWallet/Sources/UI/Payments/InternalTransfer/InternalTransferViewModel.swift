@@ -2124,8 +2124,21 @@ final class InternalTransferViewModel: ObservableObject {
     /// confirmation shows and the SDK takes as the lock's fee ceiling. Nil
     /// when the coins cannot be read or cannot cover the lock.
     var coreAssetLockFeeDuffs: UInt64? {
+        if let pinnedCoreAssetLockFeeDuffs { return pinnedCoreAssetLockFeeDuffs }
         guard let lockDuffs = coreRouteLockDuffs, let values = finalPooledUtxoValues else { return nil }
         return AssetLockFeeQuote.feeDuffs(lockDuffs: lockDuffs, finalCoinValues: values)
+    }
+
+    /// Set only while `withOneCoinSnapshot` runs.
+    private var pinnedCoreAssetLockFeeDuffs: UInt64??
+
+    /// Runs `body` with the asset lock's miner fee read once, so the confirm
+    /// sheet's Network fee, its Total and the fee ceiling passed to the SDK
+    /// come from the same coins.
+    func withOneCoinSnapshot<Result>(_ body: () -> Result) -> Result {
+        pinnedCoreAssetLockFeeDuffs = .some(coreAssetLockFeeDuffs)
+        defer { pinnedCoreAssetLockFeeDuffs = nil }
+        return body()
     }
 
     /// The largest asset lock the Core-funded routes can build, or nil when
