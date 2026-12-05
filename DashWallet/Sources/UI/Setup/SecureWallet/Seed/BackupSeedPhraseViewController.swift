@@ -31,7 +31,7 @@ class BackupSeedPhraseViewController: DWPreviewSeedPhraseViewController {
 
         self.contentView.displayType = DWSeedPhraseDisplayType.backup
 
-        (self.actionButton as? UIView)?.accessibilityIdentifier = "seedphrase_continue_button"
+        (self.actionButton as? UIAccessibilityIdentification)?.accessibilityIdentifier = "seedphrase_continue_button"
     }
 
     override var actionButtonTitle: String {
