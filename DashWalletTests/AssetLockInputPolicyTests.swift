@@ -303,4 +303,32 @@ final class AssetLockInputPolicyTests: XCTestCase {
         XCTAssertEqual(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [20_000_000, 20_000_000], amountDuffs: 30_000_000), two)
         XCTAssertNil(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [10_000_000], amountDuffs: 30_000_000))
     }
+
+    /// A coin that covers the lock without change but not with it: the lock
+    /// is built change-free and its whole surplus is the fee.
+    func testLockFeeWithoutRoomForChangeIsTheWholeSurplus() {
+        let noChange = AssetLockInputPolicy.minimumFeeDuffs(inputCount: 1)
+        let withChange = AssetLockInputPolicy.estimatedFeeDuffs(inputCount: 1)
+        let coin: UInt64 = 1_000_000
+        XCTAssertEqual(
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: [coin], amountDuffs: coin - noChange), noChange)
+        XCTAssertEqual(
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: [coin], amountDuffs: coin - withChange - 100), withChange + 100)
+        XCTAssertEqual(
+            AssetLockInputPolicy.lockFeeDuffs(
+                utxoValues: [coin], amountDuffs: coin - withChange - AssetLockInputPolicy.dustThresholdDuffs - 1),
+            withChange)
+        XCTAssertNil(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [coin], amountDuffs: coin - noChange + 1))
+    }
+
+    /// Max locks every coin with no change, and that lock has a fee to show.
+    func testMaxLockSpendsEveryCoinWithoutChange() {
+        let values: [UInt64] = [700_000, 300_000]
+        let fee = AssetLockInputPolicy.minimumFeeDuffs(inputCount: 2)
+        let max = AssetLockInputPolicy.maxLockDuffs(utxoValues: values)
+        XCTAssertEqual(max, 1_000_000 - fee)
+        XCTAssertEqual(AssetLockInputPolicy.lockFeeDuffs(utxoValues: values, amountDuffs: max), fee)
+        XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: []), 0)
+        XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: [AssetLockInputPolicy.minimumFeeDuffs(inputCount: 1)]), 0)
+    }
 }

@@ -1688,12 +1688,13 @@ final class InternalTransferViewModel: ObservableObject {
             // The pool fee rides on top of the amount, so the spendable
             // envelope shrinks by the fee. Mirrors `canContinue`:
             // requested > spendable − fee ⟺ requested + fee > spendable.
-            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs else {
+            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let lockMaxDuffs = coreAssetLockMaxDuffs else {
                 return Self.feeEstimateUnavailableMessage
             }
             return coreRouteFundsMessage(
                 ceilingDuffs: SwiftDashSDKWalletState.feeAwareMax(
-                    spendable: coreSpendableDuffs,
+                    spendable: min(coreSpendableDuffs, lockMaxDuffs),
                     reserve: feeDuffs),
                 routeCostDuffs: feeDuffs)
 
@@ -1701,14 +1702,15 @@ final class InternalTransferViewModel: ObservableObject {
             // The static address-funding reserve rides on top of the amount,
             // so the spendable envelope shrinks by it — same shape as Core →
             // Shielded above. Missing SDK estimate → fail closed with why.
-            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits else {
+            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits,
+                  let lockMaxDuffs = coreAssetLockMaxDuffs else {
                 return Self.feeEstimateUnavailableMessage
             }
             let routeReserveDuffs = CoreToPlatformAmountPolicy.reserveDuffs(
                 reserveCredits: reserveCredits)
             return coreRouteFundsMessage(
                 ceilingDuffs: CoreToPlatformAmountPolicy.maxAmountDuffs(
-                    spendableDuffs: coreSpendableDuffs,
+                    spendableDuffs: min(coreSpendableDuffs, lockMaxDuffs),
                     reserveCredits: reserveCredits),
                 routeCostDuffs: routeReserveDuffs)
 
@@ -2122,10 +2124,19 @@ final class InternalTransferViewModel: ObservableObject {
     /// (`AssetLockInputPolicy.lockFeeDuffs`). An estimate: the build may pick
     /// other coins. Nil when the coins cannot be read or cannot cover the lock.
     private var coreAssetLockFeeDuffs: UInt64? {
-        guard let lockDuffs = coreRouteLockDuffs,
-              let utxos = SwiftDashSDKTransactionSender.pooledSpendableUtxos() else { return nil }
-        return AssetLockInputPolicy.lockFeeDuffs(
-            utxoValues: utxos.filter(\.isFinal).map(\.valueDuffs), amountDuffs: lockDuffs)
+        guard let lockDuffs = coreRouteLockDuffs, let values = finalPooledUtxoValues else { return nil }
+        return AssetLockInputPolicy.lockFeeDuffs(utxoValues: values, amountDuffs: lockDuffs)
+    }
+
+    /// The largest asset lock the Core-funded routes can build, or nil when
+    /// the coins cannot be read.
+    private var coreAssetLockMaxDuffs: UInt64? {
+        finalPooledUtxoValues.map { AssetLockInputPolicy.maxLockDuffs(utxoValues: $0) }
+    }
+
+    /// The values of the pooled coins an asset lock may spend (final only).
+    private var finalPooledUtxoValues: [UInt64]? {
+        SwiftDashSDKTransactionSender.pooledSpendableUtxos()?.filter(\.isFinal).map(\.valueDuffs)
     }
 
     /// Resolved "Total" row (duffs) for the confirm sheet — what actually
@@ -2305,14 +2316,16 @@ final class InternalTransferViewModel: ObservableObject {
             return
         case .coreToPlatform:
             // Fee-on-top Max: the lock is amount + static reserve, so the
-            // largest topup is the L1-fee-aware spendable minus that reserve.
-            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits else {
+            // largest topup is the largest lock the final coins fund (all of
+            // them, no change) minus that reserve.
+            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits,
+                  let lockMaxDuffs = coreAssetLockMaxDuffs else {
                 routeMaxNotice = Self.feeEstimateUnavailableMessage
                 sourceDuffs = 0
                 break
             }
             sourceDuffs = CoreToPlatformAmountPolicy.maxAmountDuffs(
-                spendableDuffs: coreSpendableDuffs,
+                spendableDuffs: min(coreSpendableDuffs, lockMaxDuffs),
                 reserveCredits: reserveCredits)
             if coreSpendableDuffs == 0 {
                 routeMaxNotice = Self.coreZeroMaxMessage(

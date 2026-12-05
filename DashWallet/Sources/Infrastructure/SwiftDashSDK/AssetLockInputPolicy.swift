@@ -106,20 +106,46 @@ enum AssetLockInputPolicy {
     }
 
     /// The Core miner fee of an asset lock of `amountDuffs` funded from coins
-    /// worth `utxoValues`: the fewest of the largest coins that cover it, with
-    /// a change output (`estimatedFeeDuffs`). Nil when they cannot cover it.
+    /// worth `utxoValues`, priced the way key-wallet's selection falls back to
+    /// accumulating: the fewest of the largest coins that cover the lock
+    /// without change. With a change output (`estimatedFeeDuffs`) when the
+    /// change would clear dust; otherwise the whole surplus goes to miners.
+    /// Nil when the coins cannot cover the lock.
+    ///
+    /// An estimate: a change-free match of other coins can pay a different
+    /// fee. The SDK refuses a build whose fee is above the one confirmed.
     static func lockFeeDuffs(utxoValues: [UInt64], amountDuffs: UInt64) -> UInt64? {
         var total: UInt64 = 0
         for (index, value) in utxoValues.sorted(by: >).enumerated() {
             let (sum, overflow) = total.addingReportingOverflow(value)
             total = overflow ? .max : sum
-            let fee = estimatedFeeDuffs(inputCount: index + 1)
-            let (needed, neededOverflow) = amountDuffs.addingReportingOverflow(fee)
+            let inputCount = index + 1
+            let (needed, neededOverflow) = amountDuffs.addingReportingOverflow(minimumFeeDuffs(inputCount: inputCount))
             guard !neededOverflow else { return nil }
-            if total >= needed { return fee }
+            guard total >= needed else { continue }
+            let surplus = total - amountDuffs
+            let changeFee = estimatedFeeDuffs(inputCount: inputCount)
+            if surplus > changeFee, surplus - changeFee > dustThresholdDuffs { return changeFee }
+            return surplus
         }
         return nil
     }
+
+    /// The largest asset lock coins worth `utxoValues` can fund: all of them,
+    /// with no change output.
+    static func maxLockDuffs(utxoValues: [UInt64]) -> UInt64 {
+        guard !utxoValues.isEmpty else { return 0 }
+        var total: UInt64 = 0
+        for value in utxoValues {
+            let (sum, overflow) = total.addingReportingOverflow(value)
+            total = overflow ? .max : sum
+        }
+        let fee = minimumFeeDuffs(inputCount: utxoValues.count)
+        return total > fee ? total - fee : 0
+    }
+
+    /// Change at or below this is not created: key-wallet gives it to miners.
+    static let dustThresholdDuffs: UInt64 = 546
 
     /// The verdict for a whole-balance drain, which spends every final coin.
     static func drainVerdict(finalCount: Int, inputBudget: Int) -> Verdict {
