@@ -7095,6 +7095,291 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertEqual(viewModel.pendingReturn, asked)
     }
 
+    // MARK: Fast link resolution & deferred refresh
+
+    func testResolvingRequestPublishesBusyStateAndDefersRefreshUntilSheetDismisses() async {
+        let spy = ResolvingRequestSpy()
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+
+        viewModel.onURIReceived("dashpay://connect?v=2")
+        await waitUntil { spy.isResolutionSuspended }
+
+        XCTAssertTrue(viewModel.isResolvingRequest)
+
+        await viewModel.refreshConnections()
+        XCTAssertEqual(spy.refreshCount, 0, "refreshConnections must defer while a connect request is resolving")
+
+        spy.releaseResolution()
+        await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
+
+        XCTAssertFalse(viewModel.isResolvingRequest)
+        XCTAssertEqual(spy.refreshCount, 0, "deferred refresh waits until the approve sheet dismisses")
+
+        viewModel.denyPendingRequest(asksToReturn: false)
+        viewModel.approveSheetDismissed()
+        await waitUntil { spy.refreshCount == 1 }
+        XCTAssertEqual(spy.refreshCount, 1)
+    }
+
+    func testDeferredRefreshRunsImmediatelyWhenParseFailsWithoutPresentingSheet() async {
+        let spy = ResolvingRequestSpy()
+        spy.parseFailure = DashConnectMockError.notDashConnectQrCode
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+
+        viewModel.onURIReceived("not-a-connect-link")
+        await waitUntil { spy.isParseSuspended }
+
+        await viewModel.refreshConnections()
+        XCTAssertEqual(spy.refreshCount, 0)
+
+        spy.releaseParse()
+        await waitUntil { viewModel.message != nil && !viewModel.isResolvingRequest }
+        await waitUntil { spy.refreshCount == 1 }
+        XCTAssertEqual(spy.refreshCount, 1)
+    }
+
+    func testOwnerMemoryRemembersContractOwnersPerNetworkScopeAndSeparatesGroups() async {
+        let memory = PlatformDashConnectDataSource.OwnerMemory()
+        let appId = Data(repeating: 0xAA, count: 32)
+        let ownerA = Data(repeating: 0x11, count: 32)
+        let ownerB = Data(repeating: 0x22, count: 32)
+
+        XCTAssertNil(memory.cachedContractOwner(for: appId, network: "testnet "))
+        memory.rememberContractOwner(ownerA, for: appId, network: "testnet ")
+        memory.rememberContractOwner(ownerB, for: appId, network: "mainnet ")
+
+        XCTAssertEqual(memory.cachedContractOwner(for: appId, network: "testnet "), ownerA)
+        XCTAssertEqual(memory.cachedContractOwner(for: appId, network: "mainnet "), ownerB)
+        XCTAssertNil(memory.cachedContractOwner(for: appId, network: "devnet "))
+
+        // A cached group attribution entry under the same ID must not leak into contract lookups.
+        let groupId = Data(repeating: 0xBB, count: 32)
+        _ = await memory.owners(
+            contracts: [], groups: [groupId], network: "testnet ",
+            readContract: { _ in [:] },
+            readGroup: { _ in ["ownerId": ownerA.toBase58String(), "adminIds": [ownerB.toBase58String()]] })
+        XCTAssertNil(memory.cachedContractOwner(for: groupId, network: "testnet "))
+    }
+
+    func testRefreshConnectionsDefersWhenPendingRequestIsAlreadyPresented() async {
+        let spy = ResolvingRequestSpy()
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+        viewModel.pendingRequest = Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)
+
+        await viewModel.refreshConnections()
+        XCTAssertEqual(spy.refreshCount, 0, "refreshConnections must defer while an approve sheet is on screen")
+
+        viewModel.denyPendingRequest(asksToReturn: false)
+        viewModel.approveSheetDismissed()
+        await waitUntil { spy.refreshCount == 1 }
+        XCTAssertEqual(spy.refreshCount, 1)
+    }
+
+    func testDeferredRefreshSurvivesFailingDisconnectAndRunsOnceIdle() async {
+        let connection = MockDashConnectDataSource.sample(.active)
+        let spy = ResolvingRequestSpy(listingSubject: CurrentValueSubject(
+            DashConnectListing(scope: "test", rows: [connection], disconnected: [])))
+        spy.disconnectFailure = DashConnectMockError.notDashConnectQrCode
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+        viewModel.pendingRequest = Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)
+
+        await viewModel.refreshConnections()
+        XCTAssertEqual(spy.refreshCount, 0)
+
+        // Dismiss the sheet (schedules deferred refresh Task), then start a disconnect
+        // synchronously before that Task runs so refreshConnections() hits its busy guard.
+        viewModel.denyPendingRequest(asksToReturn: false)
+        viewModel.approveSheetDismissed()
+        viewModel.disconnect(connection)
+        XCTAssertTrue(viewModel.isDisconnecting)
+
+        await waitUntil { spy.isDisconnectSuspended }
+        XCTAssertEqual(spy.refreshCount, 0, "refresh must wait while disconnect is running")
+
+        spy.releaseDisconnect()
+        await waitUntil { !viewModel.isDisconnecting && spy.refreshCount == 1 }
+        XCTAssertFalse(viewModel.isDisconnecting)
+        XCTAssertEqual(spy.refreshCount, 1, "deferred refresh must survive early disconnect failure")
+    }
+
+    func testNoUsernameRequestArrivingBeforeRowsLoadFollowsADR0058OnceRowsDeliver() async {
+        let emptySubject = CurrentValueSubject<DashConnectListing, Never>(
+            DashConnectListing(scope: "test", rows: [], disconnected: []))
+        let emptyViewModel = ConnectionsViewModel(
+            dataSource: ResolvingRequestSpy(listingSubject: emptySubject),
+            featureUnavailable: false,
+            usernameState: { .missing },
+            now: { Self.phone })
+        XCTAssertFalse(emptyViewModel.hasReadRows)
+        emptyViewModel.onURIReceived("dashpay://connect?v=2")
+        XCTAssertNil(emptyViewModel.message, "must wait for rows before deciding whether to show an alert")
+
+        await waitUntil { emptyViewModel.hasReadRows }
+        XCTAssertNil(emptyViewModel.message, "create-username page must stay silent without an alert (ADR-0058)")
+
+        let connectedSubject = CurrentValueSubject<DashConnectListing, Never>(
+            DashConnectListing(scope: "test", rows: [MockDashConnectDataSource.sample(.active)], disconnected: []))
+        let connectedViewModel = ConnectionsViewModel(
+            dataSource: ResolvingRequestSpy(listingSubject: connectedSubject),
+            featureUnavailable: false,
+            usernameState: { .missing },
+            now: { Self.phone })
+        connectedViewModel.onURIReceived("dashpay://connect?v=2")
+        XCTAssertNil(connectedViewModel.message)
+
+        await waitUntil { connectedViewModel.hasReadRows }
+        XCTAssertEqual(connectedViewModel.message?.text, ConnectionsViewModel.usernameNeededText)
+    }
+
+    func testProvedKeysWatermarkClampsTimeAndRejectsLaggingKeysAcrossIntakeAndApproval() {
+        let identityId = Data(repeating: 0x33, count: 32)
+        let key1 = AppConnect.PlatformKey(
+            id: 1, purpose: .authentication, securityLevel: .high, keyType: .ecdsaHash160,
+            data: Data(repeating: 0x01, count: 20), readOnly: false, bound: nil, boundKnown: false,
+            totalBudget: 100, expiresAt: 5_000, disabledAt: nil)
+        let key2 = AppConnect.PlatformKey(
+            id: 2, purpose: .authentication, securityLevel: .high, keyType: .ecdsaHash160,
+            data: Data(repeating: 0x02, count: 20), readOnly: false, bound: nil, boundKnown: false,
+            totalBudget: 200, expiresAt: 6_000, disabledAt: nil)
+
+        var floor: [Data: AppConnect.IdentitySnapshot] = [:]
+        let intake = AppConnect.IdentitySnapshot(identityId: identityId, revision: 0, keys: [key1, key2], platformTime: 2_000)
+        let admittedIntake = PlatformDashConnectDataSource.admitProvedKeys(intake, against: &floor)
+        XCTAssertEqual(admittedIntake?.platformTime, 2_000)
+
+        // Approval read from a slightly lagging block with identical keys clamps platformTime forward to 2_000.
+        let laggingTime = AppConnect.IdentitySnapshot(identityId: identityId, revision: 5, keys: [key1, key2], platformTime: 1_900)
+        let admittedLaggingTime = PlatformDashConnectDataSource.admitProvedKeys(laggingTime, against: &floor)
+        XCTAssertEqual(admittedLaggingTime?.platformTime, 2_000)
+        XCTAssertEqual(admittedLaggingTime?.revision, 5)
+
+        // Approval read missing key2 that intake already proved is rejected as behind.
+        let missingKey = AppConnect.IdentitySnapshot(identityId: identityId, revision: 5, keys: [key1], platformTime: 2_100)
+        XCTAssertNil(PlatformDashConnectDataSource.admitProvedKeys(missingKey, against: &floor))
+    }
+
+    func testRefreshConnectionsDefersDuringTokenPurchasePreflightAndRunsAfterFailure() async {
+        let spy = ResolvingRequestSpy()
+        spy.parsedResult = .stateTransition(DashStRequest(transitionBytes: Data([0x01]), network: .testnet))
+        spy.stateTransitionFailure = DashConnectMockError.notDashConnectQrCode
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+
+        viewModel.onURIReceived("dash-st:example")
+        await waitUntil { spy.isStateTransitionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+        XCTAssertTrue(viewModel.isProcessingStateTransition)
+
+        await viewModel.refreshConnections()
+        XCTAssertEqual(spy.refreshCount, 0, "refreshConnections must defer while token purchase preflight is running")
+
+        spy.releaseStateTransition()
+        await waitUntil { !viewModel.isProcessingStateTransition && !viewModel.isResolvingRequest && spy.refreshCount == 1 }
+        XCTAssertEqual(spy.refreshCount, 1, "deferred refresh must run once token purchase preflight ends")
+    }
+
+    func testDeferredInitialRequestWhileUsernameUnknownResumesOnceUsernameLoadsOnAppear() async {
+        let spy = ResolvingRequestSpy()
+        var currentState: ConnectionsViewModel.UsernameState = .unknown
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy,
+            featureUnavailable: false,
+            usernameState: { currentState },
+            now: { Self.phone })
+        let controller = DashConnectHostingController(
+            navigationController: UINavigationController(),
+            viewModel: viewModel,
+            uri: "dashpay://connect?v=2",
+            scanned: false)
+
+        // While username is still loading during init, intake is deferred instead of dropping the link.
+        XCTAssertNil(viewModel.message)
+        XCTAssertFalse(viewModel.isResolvingRequest)
+
+        // Username finishes loading before viewDidAppear.
+        currentState = .present
+        controller.viewDidAppear(false)
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+        XCTAssertNil(viewModel.message)
+
+        spy.releaseResolution()
+        await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
+        XCTAssertNotNil(viewModel.pendingRequest)
+    }
+
+    func testDeferredInitialRequestWhileIdentityLoadingAsMissingResumesOnceUsernameLoadsOnAppear() async {
+        let spy = ResolvingRequestSpy()
+        var currentState: ConnectionsViewModel.UsernameState = .missing
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy,
+            featureUnavailable: false,
+            usernameState: { currentState },
+            now: { Self.phone })
+        let controller = DashConnectHostingController(
+            navigationController: UINavigationController(),
+            viewModel: viewModel,
+            uri: "dashpay://connect?v=2",
+            scanned: false)
+
+        // Startup snapshot with no identity yet maps to `.missing`; defer until appearance rechecks.
+        XCTAssertNil(viewModel.message)
+        XCTAssertFalse(viewModel.isResolvingRequest)
+
+        currentState = .present
+        controller.viewDidAppear(false)
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+        XCTAssertNil(viewModel.message)
+
+        spy.releaseResolution()
+        await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
+        XCTAssertNotNil(viewModel.pendingRequest)
+    }
+
+    func testSecondRequestBeforeFirstAppearanceReplacesDeferredInitialRequest() async {
+        let spy = ResolvingRequestSpy()
+        var currentState: ConnectionsViewModel.UsernameState = .unknown
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy,
+            featureUnavailable: false,
+            usernameState: { currentState },
+            now: { Self.phone })
+        let controller = DashConnectHostingController(
+            navigationController: UINavigationController(),
+            viewModel: viewModel,
+            uri: "dashpay://connect?first=1",
+            scanned: false)
+
+        // Second link arrives before viewDidAppear while username is still unknown.
+        controller.handle(uri: "dashpay://connect?second=2", scanned: false)
+        XCTAssertNil(viewModel.message)
+        XCTAssertFalse(viewModel.isResolvingRequest)
+
+        currentState = .present
+        controller.viewDidAppear(false)
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertEqual(spy.lastParsedContent, "dashpay://connect?second=2")
+
+        spy.releaseResolution()
+        await waitUntil { viewModel.pendingRequest != nil && !viewModel.isResolvingRequest }
+        XCTAssertNotNil(viewModel.pendingRequest)
+    }
+
+    func testCancelPendingResolutionCancelsReadOnlyLookupWithoutInterruptingStateTransition() async {
+        let spy = ResolvingRequestSpy()
+        let viewModel = ConnectionsViewModel(dataSource: spy, featureUnavailable: false, now: { Self.phone })
+
+        viewModel.onURIReceived("dashpay://connect?v=2")
+        await waitUntil { spy.isResolutionSuspended }
+        XCTAssertTrue(viewModel.isResolvingRequest)
+
+        viewModel.cancelPendingResolution()
+        XCTAssertFalse(viewModel.isResolvingRequest)
+        spy.releaseResolution()
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertNil(viewModel.pendingRequest, "cancelled resolution must not publish stale pendingRequest")
+    }
+
     private static var platformNow: UInt64 { AppConnect.milliseconds(phone) }
 
     private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async {
@@ -7102,5 +7387,140 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         while !condition(), Date() < deadline {
             try? await Task.sleep(nanoseconds: 2_000_000)
         }
+    }
+}
+
+private final class ResolvingRequestSpy: DashConnectDataSource {
+    private let lock = NSLock()
+    private var storedRefreshCount = 0
+    private var storedLastParsedContent: String?
+    private var storedIsResolutionSuspended = false
+    private var storedIsParseSuspended = false
+    private var storedIsDisconnectSuspended = false
+    private var storedIsStateTransitionSuspended = false
+    private var resolutionGate: CheckedContinuation<Void, Never>?
+    private var parseGate: CheckedContinuation<Void, Never>?
+    private var disconnectGate: CheckedContinuation<Void, Never>?
+    private var stateTransitionGate: CheckedContinuation<Void, Never>?
+    private let listingSubject: CurrentValueSubject<DashConnectListing, Never>
+    var parsedResult: DashConnectQr?
+    var parseFailure: Error?
+    var disconnectFailure: Error?
+    var stateTransitionFailure: Error?
+
+    init(listingSubject: CurrentValueSubject<DashConnectListing, Never> = CurrentValueSubject(
+        DashConnectListing(scope: "test", rows: [], disconnected: []))) {
+        self.listingSubject = listingSubject
+    }
+
+    var refreshCount: Int { lock.withLock { storedRefreshCount } }
+    var lastParsedContent: String? { lock.withLock { storedLastParsedContent } }
+    var isResolutionSuspended: Bool { lock.withLock { storedIsResolutionSuspended } }
+    var isParseSuspended: Bool { lock.withLock { storedIsParseSuspended } }
+    var isDisconnectSuspended: Bool { lock.withLock { storedIsDisconnectSuspended } }
+    var isStateTransitionSuspended: Bool { lock.withLock { storedIsStateTransitionSuspended } }
+
+    var listing: AnyPublisher<DashConnectListing, Never> {
+        listingSubject.eraseToAnyPublisher()
+    }
+
+    func parseQR(_ content: String) async throws -> DashConnectQr {
+        lock.withLock { storedLastParsedContent = content }
+        if let failure = parseFailure {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    storedIsParseSuspended = true
+                    parseGate = continuation
+                }
+            }
+            throw failure
+        }
+        return parsedResult ?? .login(MockDashConnectDataSource.sampleLoginRequest)
+    }
+
+    func makeConnectionRequest(from loginRequest: DashKeyRequest) async -> ConnectionRequest {
+        await withCheckedContinuation { continuation in
+            lock.withLock {
+                storedIsResolutionSuspended = true
+                resolutionGate = continuation
+            }
+        }
+        return ConnectionRequest(loginRequest: loginRequest)
+    }
+
+    func approveLogin(_ request: DashKeyRequest, consent: ConnectionRequest) async throws -> DAppConnection {
+        MockDashConnectDataSource.sample(.active)
+    }
+
+    func handleStateTransition(_ request: DashStRequest, refusesTokenPurchase: Bool) async throws -> DashConnectStAction {
+        if let failure = stateTransitionFailure {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    storedIsStateTransitionSuspended = true
+                    stateTransitionGate = continuation
+                }
+            }
+            throw failure
+        }
+        throw DashConnectMockError.notDashConnectQrCode
+    }
+
+    func approveTokenPurchase(_ request: DashConnectTokenPurchaseRequest) async throws {}
+    func disconnect(id: String, scope: String?) async throws -> DashConnectDisconnectResult {
+        if let failure = disconnectFailure {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    storedIsDisconnectSuspended = true
+                    disconnectGate = continuation
+                }
+            }
+            throw failure
+        }
+        return DashConnectDisconnectResult()
+    }
+    func remove(id: String, scope: String?) async {}
+
+    func refreshConnections() async {
+        lock.withLock { storedRefreshCount += 1 }
+    }
+
+    func releaseDisconnect() {
+        let gate: CheckedContinuation<Void, Never>? = lock.withLock {
+            let current = disconnectGate
+            disconnectGate = nil
+            storedIsDisconnectSuspended = false
+            return current
+        }
+        gate?.resume()
+    }
+
+    func releaseResolution() {
+        let gate: CheckedContinuation<Void, Never>? = lock.withLock {
+            let current = resolutionGate
+            resolutionGate = nil
+            storedIsResolutionSuspended = false
+            return current
+        }
+        gate?.resume()
+    }
+
+    func releaseStateTransition() {
+        let gate: CheckedContinuation<Void, Never>? = lock.withLock {
+            let current = stateTransitionGate
+            stateTransitionGate = nil
+            storedIsStateTransitionSuspended = false
+            return current
+        }
+        gate?.resume()
+    }
+
+    func releaseParse() {
+        let gate: CheckedContinuation<Void, Never>? = lock.withLock {
+            let current = parseGate
+            parseGate = nil
+            storedIsParseSuspended = false
+            return current
+        }
+        gate?.resume()
     }
 }

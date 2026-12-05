@@ -25,17 +25,14 @@ import UIKit
 /// is routed into it instead of pushing a second copy.
 final class DashConnectHostingController: UIHostingController<ConnectionsScreen> {
     private let viewModel: ConnectionsViewModel
-    /// Held until `viewDidAppear`: the approval sheet is presented from the
-    /// screen, which cannot present while it is still being pushed.
-    private var pendingURI: String?
-    /// Whether `pendingURI` was read off a QR code rather than opened as a
-    /// link. A scanned code goes in as a scan, the way the screen's own
-    /// scanner hands one over.
-    private var pendingURIWasScanned = false
+    /// Initial URI deferred until `viewDidAppear` when the active identity's
+    /// usernames are still loading during `init`, so a name read that completes
+    /// during the push does not drop a valid sign-in.
+    private var deferredInitialRequest: (uri: String, scanned: Bool)?
 
     /// `dashPayModel` tells whether the wallet has a username and starts
     /// creating one; without it the page does not ask.
-    init(
+    convenience init(
         navigationController: UINavigationController,
         uri: String? = nil,
         scanned: Bool = false,
@@ -43,15 +40,41 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     ) {
         let viewModel = ConnectionsViewModel(
             usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() })
+        self.init(
+            navigationController: navigationController,
+            viewModel: viewModel,
+            uri: uri,
+            scanned: scanned,
+            onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
+            onTopUpIdentity: Self.topUp(over: navigationController))
+    }
+
+    init(
+        navigationController: UINavigationController,
+        viewModel: ConnectionsViewModel,
+        uri: String? = nil,
+        scanned: Bool = false,
+        onCreateUsername: (() -> Void)? = nil,
+        onTopUpIdentity: (() -> Void)? = nil
+    ) {
+        // Gate modal presentation until `viewDidAppear` so UIKit never tries
+        // to present a sheet mid-push, while starting URI resolution at once.
+        viewModel.isPresentationReady = false
         self.viewModel = viewModel
-        pendingURI = uri
-        pendingURIWasScanned = scanned
 
         super.init(rootView: ConnectionsScreen(
             vc: navigationController,
             viewModel: viewModel,
-            onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
-            onTopUpIdentity: Self.topUp(over: navigationController)))
+            onCreateUsername: onCreateUsername,
+            onTopUpIdentity: onTopUpIdentity))
+
+        if let uri {
+            handle(uri: uri, scanned: scanned)
+        }
+    }
+
+    private var shouldDeferUntilAppearance: Bool {
+        !viewModel.isPresentationReady && (viewModel.needsUsername || viewModel.usernameUnknown)
     }
 
     /// Whether the active identity owns a username. `registrationCompleted`
@@ -108,24 +131,39 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        consumePendingURI()
-    }
-
-    /// Handles a request that arrived for a screen that is already on the
-    /// stack: a link, or with `scanned` a code another screen's scanner read.
-    func handle(uri: String, scanned: Bool = false) {
-        pendingURI = uri
-        pendingURIWasScanned = scanned
-
-        if isViewLoaded, view.window != nil {
-            consumePendingURI()
+        viewModel.isPresentationReady = true
+        if let pending = deferredInitialRequest {
+            deferredInitialRequest = nil
+            viewModel.refreshUsername()
+            handle(uri: pending.uri, scanned: pending.scanned)
         }
     }
 
-    private func consumePendingURI() {
-        guard let uri = pendingURI else { return }
-        pendingURI = nil
-        if pendingURIWasScanned {
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            viewModel.isPresentationReady = false
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            deferredInitialRequest = nil
+            viewModel.cancelPendingResolution()
+        }
+    }
+
+    /// Handles a request immediately when the wallet already has a known
+    /// username; defers pre-appearance requests while the identity or username
+    /// may still be loading so `viewDidAppear` can recheck once visible.
+    func handle(uri: String, scanned: Bool = false) {
+        if shouldDeferUntilAppearance {
+            deferredInitialRequest = (uri, scanned)
+            return
+        }
+        deferredInitialRequest = nil
+        if scanned {
             viewModel.onQRScanned(uri)
         } else {
             viewModel.onURIReceived(uri)

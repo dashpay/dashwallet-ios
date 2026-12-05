@@ -74,7 +74,27 @@ struct ConnectionsScreen: View {
                     }
                 )
 
-                content
+                ZStack {
+                    VStack(alignment: .leading, spacing: 0) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                    let showsResolvingOverlay = viewModel.isResolvingRequest
+                        || (!viewModel.isPresentationReady && (viewModel.pendingRequest != nil || viewModel.pendingTokenPurchase != nil))
+                    if showsResolvingOverlay, !viewModel.isProcessingStateTransition, !viewModel.isDisconnecting {
+                        Color.black.opacity(0.08)
+                            .ignoresSafeArea(edges: .bottom)
+
+                        // The app declares its own `ProgressView: UIView`, which shadows
+                        // SwiftUI's in any file importing both.
+                        SwiftUI.ProgressView(String(localized: "Checking connection request…", comment: "DashConnect"))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(Color.primaryBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                }
             }
 
             if viewModel.isProcessingStateTransition || viewModel.isDisconnecting {
@@ -324,7 +344,7 @@ struct ConnectionsScreen: View {
 
     private var isApproveSheetPresented: Binding<Bool> {
         Binding(
-            get: { viewModel.pendingRequest != nil || viewModel.pendingReturn != nil },
+            get: { viewModel.isPresentationReady && (viewModel.pendingRequest != nil || viewModel.pendingReturn != nil) },
             set: { isPresented in
                 guard !isPresented else { return }
                 if viewModel.pendingRequest == nil {
@@ -341,7 +361,7 @@ struct ConnectionsScreen: View {
 
     private var isTokenPurchaseSheetPresented: Binding<Bool> {
         Binding(
-            get: { viewModel.pendingTokenPurchase != nil },
+            get: { viewModel.isPresentationReady && viewModel.pendingTokenPurchase != nil },
             set: { isPresented in
                 if !isPresented && !viewModel.isApprovingPurchase {
                     viewModel.denyPendingTokenPurchase()
@@ -359,7 +379,7 @@ struct ConnectionsScreen: View {
 
     private var messageBinding: Binding<ConnectionsScreenMessage?> {
         Binding(
-            get: { viewModel.message },
+            get: { viewModel.isPresentationReady ? viewModel.message : nil },
             set: { viewModel.message = $0 }
         )
     }
