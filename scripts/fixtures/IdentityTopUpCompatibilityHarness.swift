@@ -6,6 +6,7 @@ enum PlatformWalletError: Error {
     case shieldedSpendUnconfirmed(String)
     case walletOperation(String)
     case assetLockTooManyInputs
+    case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64)
 }
 
 enum TestBoundaryError: Error { case unusedRoute }
