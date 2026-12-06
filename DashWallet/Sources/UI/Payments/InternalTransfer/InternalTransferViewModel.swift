@@ -1642,8 +1642,11 @@ final class InternalTransferViewModel: ObservableObject {
     /// route's ceiling and the cost the route adds on top of the L1 reserve;
     /// the L1 reserve is the cached one and the pooled figures are read live.
     /// A route that builds its lock from the final coins passes whether the
-    /// coins fund that lock once final, so waiting is advised only then.
-    private func coreRouteFundsMessage(ceilingDuffs: UInt64, routeCostDuffs: UInt64, lockFundedOnceFinal: Bool = true) -> String? {
+    /// coins fund that lock once final, so waiting is advised only then; it is
+    /// evaluated only for a confirming shortfall.
+    private func coreRouteFundsMessage(
+        ceilingDuffs: UInt64, routeCostDuffs: UInt64, lockFundedOnceFinal: () -> Bool = { true }
+    ) -> String? {
         let state = SwiftDashSDKWalletState.shared
         return Self.coreTransferFundsMessage(
             requestedDuffs: dashDuffsUnsigned,
@@ -1653,7 +1656,7 @@ final class InternalTransferViewModel: ObservableObject {
             routeCostDuffs: routeCostDuffs,
             pooledKnown: state.pooledSpendableDuffs != nil,
             pool: SwiftDashSDKTransactionSender.sendPoolConfirmationSnapshot,
-            lockFundedOnceFinal: { lockFundedOnceFinal })
+            lockFundedOnceFinal: lockFundedOnceFinal)
     }
 
     /// Inline, user-facing explanation for an amount rejected before Confirm.
@@ -1707,7 +1710,7 @@ final class InternalTransferViewModel: ObservableObject {
                     spendable: min(coreSpendableDuffs, lockMaxDuffs),
                     reserve: feeDuffs),
                 routeCostDuffs: feeDuffs,
-                lockFundedOnceFinal: coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true)
+                lockFundedOnceFinal: { self.coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true })
 
         case .coreToPlatform:
             // The static address-funding reserve rides on top of the amount,
@@ -1725,7 +1728,7 @@ final class InternalTransferViewModel: ObservableObject {
                     spendableDuffs: min(coreSpendableDuffs, lockMaxDuffs),
                     reserveCredits: reserveCredits),
                 routeCostDuffs: routeReserveDuffs,
-                lockFundedOnceFinal: coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true)
+                lockFundedOnceFinal: { self.coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true })
 
         case .platformToShielded:
             if awaitingPlatformShieldResync {

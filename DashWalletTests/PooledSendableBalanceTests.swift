@@ -190,6 +190,31 @@ final class PooledSendableBalanceTests: XCTestCase {
         XCTAssertEqual(poolReads, 0)
     }
 
+    /// The once-final lock check prices every pooled coin, so it runs only
+    /// for a confirming shortfall: not for an amount that fits, and not for
+    /// one that waiting cannot cover.
+    func testCoreRouteChecksTheLockOnceFinalOnlyForAConfirmingShortfall() {
+        var lockChecks = 0
+        let check = { () -> Bool in lockChecks += 1; return true }
+        let fits = InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: 50_000_000, ceilingDuffs: 50_000_000, sendableDuffs: 100_000_000,
+            l1ReserveDuffs: 1_000_000, routeCostDuffs: 3_000_000, pooledKnown: true,
+            pool: { self.pool(confirmed: 100_000_000, unconfirmed: 20_000_000) }, lockFundedOnceFinal: check)
+        let short = InternalTransferViewModel.coreTransferFundsMessage(
+            requestedDuffs: 500_000_000, ceilingDuffs: 50_000_000, sendableDuffs: 100_000_000,
+            l1ReserveDuffs: 1_000_000, routeCostDuffs: 3_000_000, pooledKnown: true,
+            pool: { self.pool(confirmed: 100_000_000, unconfirmed: 20_000_000) }, lockFundedOnceFinal: check)
+        XCTAssertNil(fits)
+        XCTAssertEqual(short, "Insufficient balance")
+        XCTAssertEqual(lockChecks, 0)
+
+        let confirming = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
+        XCTAssertEqual(confirming, SendAmountError.fundsStillConfirming(20_000_000, nothingUsableYet: false).errorDescription)
+    }
+
     func testCoreRouteReserveOverflowFailsClosedWithoutReadingThePool() {
         var poolReads = 0
         let message = InternalTransferViewModel.coreTransferFundsMessage(
