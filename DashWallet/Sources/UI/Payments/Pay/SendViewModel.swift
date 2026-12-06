@@ -1686,11 +1686,14 @@ final class SendViewModel: ObservableObject {
             let ceilingDuffs = Self.coreToShieldedCeilingDuffs(
                 spendableDuffs: spendableDuffs, finalCoinValues: finalCoinValues, poolFeeDuffs: feeDuffs)
             // The asset lock spends only confirmed or InstantSend-locked coins,
-            // so here waiting genuinely is the fix.
+            // so waiting is the fix when the balance fits once confirmed and
+            // the coins then fund the lock, its miner fee included.
             if case .confirming(let duffs) = state.sendVerdict(
                 requestedDuffs: dashDuffsUnsigned,
                 ceilingDuffs: ceilingDuffs,
-                reserveDuffs: reserveDuffs &+ feeDuffs) {
+                reserveDuffs: reserveDuffs &+ feeDuffs),
+               let lockDuffs = coreToShieldedLockDuffs,
+               AssetLockFeeQuote.fundsOnceFinal(lockDuffs: lockDuffs) {
                 return SendAmountError.fundsStillConfirming(duffs).errorDescription
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(

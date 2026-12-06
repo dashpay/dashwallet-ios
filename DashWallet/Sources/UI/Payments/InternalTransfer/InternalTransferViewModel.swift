@@ -1597,6 +1597,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// The caller supplies its exact route ceiling, including any conversion
     /// cap, so validation uses the same envelope as Continue and Max. The pool
     /// is read only above that ceiling while the pooled figure is known.
+    /// Waiting is advised only when `lockFundedOnceFinal` says the coins fund
+    /// the lock, miner fee included, once they are all final.
     nonisolated static func coreTransferFundsMessage(
         requestedDuffs: UInt64,
         ceilingDuffs: UInt64,
@@ -1604,7 +1606,8 @@ final class InternalTransferViewModel: ObservableObject {
         l1ReserveDuffs: UInt64,
         routeCostDuffs: UInt64,
         pooledKnown: Bool,
-        pool: () -> SendPoolConfirmationSnapshot?
+        pool: () -> SendPoolConfirmationSnapshot?,
+        lockFundedOnceFinal: () -> Bool = { true }
     ) -> String? {
         guard requestedDuffs > ceilingDuffs else { return nil }
         let reserve = l1ReserveDuffs.addingReportingOverflow(routeCostDuffs)
@@ -1623,9 +1626,9 @@ final class InternalTransferViewModel: ObservableObject {
         switch verdict {
         case .fits:
             return nil
-        case .confirming(let duffs):
+        case .confirming(let duffs) where lockFundedOnceFinal():
             return SendAmountError.fundsStillConfirming(duffs).errorDescription
-        case .insufficient:
+        case .confirming, .insufficient:
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: ChainNetwork.core.balanceName,
                 requestedDuffs: requestedDuffs,
@@ -1636,7 +1639,9 @@ final class InternalTransferViewModel: ObservableObject {
     /// `coreTransferFundsMessage` for the typed amount: the caller gives its
     /// route's ceiling and the cost the route adds on top of the L1 reserve;
     /// the L1 reserve is the cached one and the pooled figures are read live.
-    private func coreRouteFundsMessage(ceilingDuffs: UInt64, routeCostDuffs: UInt64) -> String? {
+    /// A route that builds its lock from the final coins passes `lockDuffs`,
+    /// so waiting is advised only when the coins fund that lock once final.
+    private func coreRouteFundsMessage(ceilingDuffs: UInt64, routeCostDuffs: UInt64, lockDuffs: UInt64? = nil) -> String? {
         let state = SwiftDashSDKWalletState.shared
         return Self.coreTransferFundsMessage(
             requestedDuffs: dashDuffsUnsigned,
@@ -1645,7 +1650,8 @@ final class InternalTransferViewModel: ObservableObject {
             l1ReserveDuffs: coreL1FeeReserveDuffs,
             routeCostDuffs: routeCostDuffs,
             pooledKnown: state.pooledSpendableDuffs != nil,
-            pool: SwiftDashSDKTransactionSender.sendPoolConfirmationSnapshot)
+            pool: SwiftDashSDKTransactionSender.sendPoolConfirmationSnapshot,
+            lockFundedOnceFinal: { lockDuffs.map { AssetLockFeeQuote.fundsOnceFinal(lockDuffs: $0) } ?? true })
     }
 
     /// Inline, user-facing explanation for an amount rejected before Confirm.
@@ -1696,7 +1702,8 @@ final class InternalTransferViewModel: ObservableObject {
                 ceilingDuffs: SwiftDashSDKWalletState.feeAwareMax(
                     spendable: min(coreSpendableDuffs, lockMaxDuffs),
                     reserve: feeDuffs),
-                routeCostDuffs: feeDuffs)
+                routeCostDuffs: feeDuffs,
+                lockDuffs: coreRouteLockDuffs)
 
         case .coreToPlatform:
             // The static address-funding reserve rides on top of the amount,
@@ -1712,7 +1719,8 @@ final class InternalTransferViewModel: ObservableObject {
                 ceilingDuffs: CoreToPlatformAmountPolicy.maxAmountDuffs(
                     spendableDuffs: min(coreSpendableDuffs, lockMaxDuffs),
                     reserveCredits: reserveCredits),
-                routeCostDuffs: routeReserveDuffs)
+                routeCostDuffs: routeReserveDuffs,
+                lockDuffs: coreRouteLockDuffs)
 
         case .platformToShielded:
             if awaitingPlatformShieldResync {

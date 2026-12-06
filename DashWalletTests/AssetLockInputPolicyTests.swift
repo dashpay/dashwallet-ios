@@ -369,7 +369,8 @@ final class AssetLockInputPolicyTests: XCTestCase {
     func testEveryCoreToShieldedAmountWithoutAFeeQuoteIsAboveTheMessageCeiling() {
         AssetLockFeeQuote.resetForTesting()
         let poolFeeDuffs: UInt64 = 50_000
-        for coins: [UInt64] in [[10_000_000], [5_000_000, 3_000_000], [4_000_000, 1_000_000, 600_000]] {
+        for coins: [UInt64] in [[10_000_000], [5_000_000, 3_000_000], [4_000_000, 1_000_000, 600_000],
+                                [10_000_000, 1_000], [5_000_000, 3_000_000, 500]] {
             let ceiling = SendViewModel.coreToShieldedCeilingDuffs(
                 spendableDuffs: .max, finalCoinValues: coins, poolFeeDuffs: poolFeeDuffs)
             let total = coins.reduce(0, +)
@@ -393,5 +394,28 @@ final class AssetLockInputPolicyTests: XCTestCase {
         XCTAssertNil(AssetLockFeeQuote.feeDuffs(lockDuffs: amountDuffs + poolFeeDuffs, finalCoinValues: [coin]))
         XCTAssertGreaterThan(amountDuffs, SendViewModel.coreToShieldedCeilingDuffs(
             spendableDuffs: coin, finalCoinValues: [coin], poolFeeDuffs: poolFeeDuffs))
+    }
+
+    /// A final coin worth less than its own input fee: the lock the larger
+    /// coin funds alone has a quote, and the message ceiling admits it.
+    @MainActor
+    func testACoinBelowItsInputFeeDoesNotLowerTheMessageCeiling() {
+        AssetLockFeeQuote.resetForTesting()
+        let coins: [UInt64] = [10_000_000, 1_000]
+        let poolFeeDuffs: UInt64 = 50_000
+        let amountDuffs: UInt64 = 9_970_000 - poolFeeDuffs
+        XCTAssertNotNil(AssetLockFeeQuote.feeDuffs(lockDuffs: amountDuffs + poolFeeDuffs, finalCoinValues: coins))
+        XCTAssertLessThanOrEqual(amountDuffs, SendViewModel.coreToShieldedCeilingDuffs(
+            spendableDuffs: .max, finalCoinValues: coins, poolFeeDuffs: poolFeeDuffs))
+        XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: coins),
+                       AssetLockInputPolicy.maxLockDuffs(utxoValues: [10_000_000]))
+    }
+
+    /// A pending coin worth less than its input fee does not make a lock the
+    /// final coin cannot fund fundable once it confirms.
+    func testAPendingCoinBelowItsInputFeeDoesNotFundTheLockOnceFinal() {
+        let lockDuffs: UInt64 = 9_979_000
+        XCTAssertLessThan(AssetLockInputPolicy.maxLockDuffs(utxoValues: [10_000_000]), lockDuffs)
+        XCTAssertLessThan(AssetLockInputPolicy.maxLockDuffs(utxoValues: [10_000_000, 1_000]), lockDuffs)
     }
 }

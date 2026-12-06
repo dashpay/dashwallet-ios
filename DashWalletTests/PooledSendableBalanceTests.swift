@@ -154,7 +154,8 @@ final class PooledSendableBalanceTests: XCTestCase {
         sendableDuffs: UInt64 = 100_000_000,
         routeCostDuffs: UInt64,
         pooledKnown: Bool = true,
-        pool: SendPoolConfirmationSnapshot?
+        pool: SendPoolConfirmationSnapshot?,
+        lockFundedOnceFinal: Bool = true
     ) -> String? {
         InternalTransferViewModel.coreTransferFundsMessage(
             requestedDuffs: requestedDuffs,
@@ -165,7 +166,8 @@ final class PooledSendableBalanceTests: XCTestCase {
             l1ReserveDuffs: 1_000_000,
             routeCostDuffs: routeCostDuffs,
             pooledKnown: pooledKnown,
-            pool: { pool })
+            pool: { pool },
+            lockFundedOnceFinal: { lockFundedOnceFinal })
     }
 
     func testCoreRouteFitDoesNotReadThePoolEvenIfTheReserveOverflows() {
@@ -238,6 +240,18 @@ final class PooledSendableBalanceTests: XCTestCase {
             pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000))
 
         XCTAssertEqual(message, SendAmountError.fundsStillConfirming(20_000_000).errorDescription)
+    }
+
+    /// The balance fits once the pool confirms, but the coins still cannot
+    /// fund the lock and its miner fee: waiting does not help.
+    func testCoreToShieldedRouteNamesAShortfallWhenTheLockIsUnfundedOnceFinal() {
+        let message = coreRouteMessage(
+            requestedDuffs: 110_000_000,
+            routeCostDuffs: 3_000_000,
+            pool: pool(confirmed: 100_000_000, unconfirmed: 20_000_000),
+            lockFundedOnceFinal: false)
+
+        XCTAssertEqual(message, "Insufficient balance")
     }
 
     func testCoreToShieldedRouteReturnsInsufficientWhenTheAmountCannotFitAfterConfirmation() {

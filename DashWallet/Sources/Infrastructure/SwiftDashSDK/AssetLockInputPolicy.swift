@@ -131,17 +131,21 @@ enum AssetLockInputPolicy {
         return nil
     }
 
-    /// The largest asset lock coins worth `utxoValues` can fund: all of them,
-    /// with no change output.
+    /// The largest asset lock coins worth `utxoValues` can fund, with no
+    /// change output: the best of the largest-first selections `lockFeeDuffs`
+    /// prices, so a lock has a fee quote exactly when it is at most this. A
+    /// coin worth less than its own input fee lowers the sum of all coins, so
+    /// it is left out.
     static func maxLockDuffs(utxoValues: [UInt64]) -> UInt64 {
-        guard !utxoValues.isEmpty else { return 0 }
         var total: UInt64 = 0
-        for value in utxoValues {
+        var best: UInt64 = 0
+        for (index, value) in utxoValues.sorted(by: >).enumerated() {
             let (sum, overflow) = total.addingReportingOverflow(value)
             total = overflow ? .max : sum
+            let fee = minimumFeeDuffs(inputCount: index + 1)
+            if total > fee { best = max(best, total - fee) }
         }
-        let fee = minimumFeeDuffs(inputCount: utxoValues.count)
-        return total > fee ? total - fee : 0
+        return best
     }
 
     /// Change at or below this is not created: key-wallet gives it to miners.
@@ -400,6 +404,14 @@ enum AssetLockFeeQuote {
     /// The values of the pooled coins an asset lock may spend (final only).
     static func finalPooledCoinValues() -> [UInt64]? {
         SwiftDashSDKTransactionSender.pooledSpendableUtxos()?.filter(\.isFinal).map(\.valueDuffs)
+    }
+
+    /// Whether the pooled coins fund a lock of `lockDuffs` once every one of
+    /// them is final: what waiting for confirmations can make possible.
+    /// False when the coins cannot be read.
+    static func fundsOnceFinal(lockDuffs: UInt64) -> Bool {
+        guard let values = SwiftDashSDKTransactionSender.pooledSpendableUtxos()?.map(\.valueDuffs) else { return false }
+        return lockDuffs <= AssetLockInputPolicy.maxLockDuffs(utxoValues: values)
     }
 
     #if DEBUG
