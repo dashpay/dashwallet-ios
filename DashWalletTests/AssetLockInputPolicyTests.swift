@@ -361,4 +361,37 @@ final class AssetLockInputPolicyTests: XCTestCase {
             45_000)
         XCTAssertNil(AssetLockFeeQuote.refusedFeeDuffs(PlatformWalletError.unknown("other")))
     }
+
+    /// Send's Core → Shielded message and its Continue gate read the same
+    /// coins: every amount without a lock miner fee quote is above the
+    /// ceiling the message names, and every amount with one is within it.
+    @MainActor
+    func testEveryCoreToShieldedAmountWithoutAFeeQuoteIsAboveTheMessageCeiling() {
+        AssetLockFeeQuote.resetForTesting()
+        let poolFeeDuffs: UInt64 = 50_000
+        for coins: [UInt64] in [[10_000_000], [5_000_000, 3_000_000], [4_000_000, 1_000_000, 600_000]] {
+            let ceiling = SendViewModel.coreToShieldedCeilingDuffs(
+                spendableDuffs: .max, finalCoinValues: coins, poolFeeDuffs: poolFeeDuffs)
+            let total = coins.reduce(0, +)
+            for amountDuffs in stride(from: total - 200_000, through: total, by: 100) {
+                let quote = AssetLockFeeQuote.feeDuffs(
+                    lockDuffs: amountDuffs + poolFeeDuffs, finalCoinValues: coins)
+                XCTAssertEqual(quote == nil, amountDuffs > ceiling, "coins \(coins), amount \(amountDuffs)")
+            }
+        }
+    }
+
+    /// One coin whose lock would leave 21,000 duffs: more than an ordinary
+    /// one-input send reserves, less than the lock's minimum miner fee. The
+    /// amount has no quote, and the message names the shortfall.
+    @MainActor
+    func testALockLeavingLessThanItsMinerFeeIsNamedAsAShortfall() {
+        AssetLockFeeQuote.resetForTesting()
+        let coin: UInt64 = 10_000_000
+        let poolFeeDuffs: UInt64 = 50_000
+        let amountDuffs = coin - poolFeeDuffs - 21_000
+        XCTAssertNil(AssetLockFeeQuote.feeDuffs(lockDuffs: amountDuffs + poolFeeDuffs, finalCoinValues: [coin]))
+        XCTAssertGreaterThan(amountDuffs, SendViewModel.coreToShieldedCeilingDuffs(
+            spendableDuffs: coin, finalCoinValues: [coin], poolFeeDuffs: poolFeeDuffs))
+    }
 }

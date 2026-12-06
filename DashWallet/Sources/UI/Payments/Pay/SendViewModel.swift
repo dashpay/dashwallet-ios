@@ -376,6 +376,15 @@ final class SendViewModel: ObservableObject {
         coreToShieldedLockDuffs.flatMap { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) }
     }
 
+    /// The largest Core → Shielded amount: the spendable balance and the
+    /// largest lock the final pooled coins fund, less the pool fee. An amount
+    /// above it has no lock miner fee quote (`AssetLockFeeQuote`).
+    static func coreToShieldedCeilingDuffs(spendableDuffs: UInt64, finalCoinValues: [UInt64],
+                                           poolFeeDuffs: UInt64) -> UInt64 {
+        let lockMaxDuffs = AssetLockInputPolicy.maxLockDuffs(utxoValues: finalCoinValues)
+        return SwiftDashSDKWalletState.feeAwareMax(spendable: min(spendableDuffs, lockMaxDuffs), reserve: poolFeeDuffs)
+    }
+
     /// Exact duff amount selected by Max. The two-decimal fiat value is only
     /// its display representation and must not be converted back for sending.
     private var maxAmountDuffs: UInt64?
@@ -1664,12 +1673,18 @@ final class SendViewModel: ObservableObject {
             // The pool fee rides on top of the amount, so the spendable
             // envelope shrinks by the fee. Mirrors `canContinue`:
             // requested > spendable − fee ⟺ requested + fee > spendable.
-            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs else {
+            // The lock also pays its miner fee from the final pooled coins
+            // (`canContinue` needs that fee quoted), so the envelope is
+            // capped at the largest lock those coins fund; coins that cannot
+            // be read leave the fee unknown.
+            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let finalCoinValues = AssetLockFeeQuote.finalPooledCoinValues() else {
                 return Self.feeEstimateUnavailableMessage
             }
             let state = SwiftDashSDKWalletState.shared
             let (spendableDuffs, reserveDuffs) = state.feeAwareMaxSendableAndReserve()
-            let ceilingDuffs = SwiftDashSDKWalletState.feeAwareMax(spendable: spendableDuffs, reserve: feeDuffs)
+            let ceilingDuffs = Self.coreToShieldedCeilingDuffs(
+                spendableDuffs: spendableDuffs, finalCoinValues: finalCoinValues, poolFeeDuffs: feeDuffs)
             // The asset lock spends only confirmed or InstantSend-locked coins,
             // so here waiting genuinely is the fix.
             if case .confirming(let duffs) = state.sendVerdict(
