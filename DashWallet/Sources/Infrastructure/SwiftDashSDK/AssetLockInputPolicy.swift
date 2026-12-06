@@ -403,15 +403,27 @@ enum AssetLockFeeQuote {
 
     /// The values of the pooled coins an asset lock may spend (final only).
     static func finalPooledCoinValues() -> [UInt64]? {
-        SwiftDashSDKTransactionSender.pooledSpendableUtxos()?.filter(\.isFinal).map(\.valueDuffs)
+        pooledCoins()?.finalValues
     }
 
-    /// Whether the pooled coins fund a lock of `lockDuffs` once every one of
-    /// them is final: what waiting for confirmations can make possible.
-    /// False when the coins cannot be read.
-    static func fundsOnceFinal(lockDuffs: UInt64) -> Bool {
-        guard let values = SwiftDashSDKTransactionSender.pooledSpendableUtxos()?.map(\.valueDuffs) else { return false }
-        return lockDuffs <= AssetLockInputPolicy.maxLockDuffs(utxoValues: values)
+    /// One read of the pooled coins: the final ones an asset lock spends now,
+    /// and all of them, which it can spend once they are final.
+    struct PooledCoins: Equatable {
+        let finalValues: [UInt64]
+        let allValues: [UInt64]
+
+        /// Whether these coins fund a lock of `lockDuffs`, miner fee
+        /// included, once every one of them is final: what waiting for
+        /// confirmations can make possible.
+        func fundsOnceFinal(lockDuffs: UInt64) -> Bool {
+            lockDuffs <= AssetLockInputPolicy.maxLockDuffs(utxoValues: allValues)
+        }
+    }
+
+    /// The pooled coins, or nil when they cannot be read.
+    static func pooledCoins() -> PooledCoins? {
+        guard let coins = SwiftDashSDKTransactionSender.pooledSpendableUtxos() else { return nil }
+        return PooledCoins(finalValues: coins.filter(\.isFinal).map(\.valueDuffs), allValues: coins.map(\.valueDuffs))
     }
 
     #if DEBUG

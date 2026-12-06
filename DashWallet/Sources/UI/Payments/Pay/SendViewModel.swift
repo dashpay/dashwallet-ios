@@ -1650,7 +1650,7 @@ final class SendViewModel: ObservableObject {
                requestedDuffs: requestedDuffs,
                ceilingDuffs: gate.ceilingDuffs,
                reserveDuffs: reserveDuffs) {
-            return SendAmountError.fundsStillConfirming(duffs).errorDescription
+            return SendAmountError.stillConfirming(duffs, ceilingDuffs: gate.ceilingDuffs).errorDescription
         }
         return TransferSpendAmountPolicy.insufficientBalanceMessage(
             balanceName: source.balanceName,
@@ -1676,25 +1676,28 @@ final class SendViewModel: ObservableObject {
             // The lock also pays its miner fee from the final pooled coins
             // (`canContinue` needs that fee quoted), so the envelope is
             // capped at the largest lock those coins fund; coins that cannot
-            // be read leave the fee unknown.
+            // be read leave the fee unknown. One read serves the ceiling and
+            // the once-final check below.
             guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
-                  let finalCoinValues = AssetLockFeeQuote.finalPooledCoinValues() else {
+                  let coins = AssetLockFeeQuote.pooledCoins() else {
                 return Self.feeEstimateUnavailableMessage
             }
             let state = SwiftDashSDKWalletState.shared
             let (spendableDuffs, reserveDuffs) = state.feeAwareMaxSendableAndReserve()
             let ceilingDuffs = Self.coreToShieldedCeilingDuffs(
-                spendableDuffs: spendableDuffs, finalCoinValues: finalCoinValues, poolFeeDuffs: feeDuffs)
+                spendableDuffs: spendableDuffs, finalCoinValues: coins.finalValues, poolFeeDuffs: feeDuffs)
             // The asset lock spends only confirmed or InstantSend-locked coins,
             // so waiting is the fix when the balance fits once confirmed and
-            // the coins then fund the lock, its miner fee included.
+            // the coins then fund the lock, its miner fee included. It never
+            // says nothing is usable: this ceiling does not bound what a drain
+            // Max can lock.
             if case .confirming(let duffs) = state.sendVerdict(
                 requestedDuffs: dashDuffsUnsigned,
                 ceilingDuffs: ceilingDuffs,
                 reserveDuffs: reserveDuffs &+ feeDuffs),
                let lockDuffs = coreToShieldedLockDuffs,
-               AssetLockFeeQuote.fundsOnceFinal(lockDuffs: lockDuffs) {
-                return SendAmountError.fundsStillConfirming(duffs).errorDescription
+               coins.fundsOnceFinal(lockDuffs: lockDuffs) {
+                return SendAmountError.fundsStillConfirming(duffs, nothingUsableYet: false).errorDescription
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,

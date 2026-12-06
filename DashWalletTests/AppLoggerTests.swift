@@ -1780,6 +1780,9 @@ final class AppLoggerTests: XCTestCase {
             (sources + "Models/Explore Dash/Infrastructure/DAO Impl/MerchantDAO.swift",
              " failed: \\(error)", error),
             (sources + "Infrastructure/Database/DatabaseConnection.swift", "DatabaseConnection: \\(error)", error),
+            // Opening Tools → Extended public key is a user action.
+            (sources + "UI/Menu/Tools/ExtendedKeys/ExtendedPublicKeysModel.swift",
+             "Extended public keys: BIP44 account 0 xpub read failed", error),
             (sources + "Infrastructure/Notifications/NotifiedEventStore.swift", " failed: \\(error)", error),
             (sources + "Models/Explore Dash/Infrastructure/Database Connection/ExploreDatabaseConnection.swift",
              "ExploreDatabaseConnection: connect failed", error),

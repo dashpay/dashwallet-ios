@@ -416,6 +416,9 @@ final class AssetLockInputPolicyTests: XCTestCase {
     func testAPendingCoinBelowItsInputFeeDoesNotFundTheLockOnceFinal() {
         let lockDuffs: UInt64 = 9_979_000
         XCTAssertLessThan(AssetLockInputPolicy.maxLockDuffs(utxoValues: [10_000_000]), lockDuffs)
-        XCTAssertLessThan(AssetLockInputPolicy.maxLockDuffs(utxoValues: [10_000_000, 1_000]), lockDuffs)
+        let smallPending = AssetLockFeeQuote.PooledCoins(finalValues: [10_000_000], allValues: [10_000_000, 1_000])
+        XCTAssertFalse(smallPending.fundsOnceFinal(lockDuffs: lockDuffs))
+        let largePending = AssetLockFeeQuote.PooledCoins(finalValues: [10_000_000], allValues: [10_000_000, 100_000])
+        XCTAssertTrue(largePending.fundsOnceFinal(lockDuffs: lockDuffs))
     }
 }

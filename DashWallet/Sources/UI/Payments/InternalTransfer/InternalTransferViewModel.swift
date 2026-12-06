@@ -1599,6 +1599,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// is read only above that ceiling while the pooled figure is known.
     /// Waiting is advised only when `lockFundedOnceFinal` says the coins fund
     /// the lock, miner fee included, once they are all final.
+    /// A confirming shortfall never says nothing is usable: the ceiling does
+    /// not bound what a drain Max can lock.
     nonisolated static func coreTransferFundsMessage(
         requestedDuffs: UInt64,
         ceilingDuffs: UInt64,
@@ -1627,7 +1629,7 @@ final class InternalTransferViewModel: ObservableObject {
         case .fits:
             return nil
         case .confirming(let duffs) where lockFundedOnceFinal():
-            return SendAmountError.fundsStillConfirming(duffs).errorDescription
+            return SendAmountError.fundsStillConfirming(duffs, nothingUsableYet: false).errorDescription
         case .confirming, .insufficient:
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: ChainNetwork.core.balanceName,
@@ -1639,9 +1641,9 @@ final class InternalTransferViewModel: ObservableObject {
     /// `coreTransferFundsMessage` for the typed amount: the caller gives its
     /// route's ceiling and the cost the route adds on top of the L1 reserve;
     /// the L1 reserve is the cached one and the pooled figures are read live.
-    /// A route that builds its lock from the final coins passes `lockDuffs`,
-    /// so waiting is advised only when the coins fund that lock once final.
-    private func coreRouteFundsMessage(ceilingDuffs: UInt64, routeCostDuffs: UInt64, lockDuffs: UInt64? = nil) -> String? {
+    /// A route that builds its lock from the final coins passes whether the
+    /// coins fund that lock once final, so waiting is advised only then.
+    private func coreRouteFundsMessage(ceilingDuffs: UInt64, routeCostDuffs: UInt64, lockFundedOnceFinal: Bool = true) -> String? {
         let state = SwiftDashSDKWalletState.shared
         return Self.coreTransferFundsMessage(
             requestedDuffs: dashDuffsUnsigned,
@@ -1651,7 +1653,7 @@ final class InternalTransferViewModel: ObservableObject {
             routeCostDuffs: routeCostDuffs,
             pooledKnown: state.pooledSpendableDuffs != nil,
             pool: SwiftDashSDKTransactionSender.sendPoolConfirmationSnapshot,
-            lockFundedOnceFinal: { lockDuffs.map { AssetLockFeeQuote.fundsOnceFinal(lockDuffs: $0) } ?? true })
+            lockFundedOnceFinal: { lockFundedOnceFinal })
     }
 
     /// Inline, user-facing explanation for an amount rejected before Confirm.
@@ -1694,25 +1696,28 @@ final class InternalTransferViewModel: ObservableObject {
             // The pool fee rides on top of the amount, so the spendable
             // envelope shrinks by the fee. Mirrors `canContinue`:
             // requested > spendable − fee ⟺ requested + fee > spendable.
+            // One coin read serves the ceiling and the once-final check.
             guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
-                  let lockMaxDuffs = coreAssetLockMaxDuffs else {
+                  let coins = AssetLockFeeQuote.pooledCoins() else {
                 return Self.feeEstimateUnavailableMessage
             }
+            let lockMaxDuffs = AssetLockInputPolicy.maxLockDuffs(utxoValues: coins.finalValues)
             return coreRouteFundsMessage(
                 ceilingDuffs: SwiftDashSDKWalletState.feeAwareMax(
                     spendable: min(coreSpendableDuffs, lockMaxDuffs),
                     reserve: feeDuffs),
                 routeCostDuffs: feeDuffs,
-                lockDuffs: coreRouteLockDuffs)
+                lockFundedOnceFinal: coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true)
 
         case .coreToPlatform:
             // The static address-funding reserve rides on top of the amount,
             // so the spendable envelope shrinks by it — same shape as Core →
             // Shielded above. Missing SDK estimate → fail closed with why.
             guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits,
-                  let lockMaxDuffs = coreAssetLockMaxDuffs else {
+                  let coins = AssetLockFeeQuote.pooledCoins() else {
                 return Self.feeEstimateUnavailableMessage
             }
+            let lockMaxDuffs = AssetLockInputPolicy.maxLockDuffs(utxoValues: coins.finalValues)
             let routeReserveDuffs = CoreToPlatformAmountPolicy.reserveDuffs(
                 reserveCredits: reserveCredits)
             return coreRouteFundsMessage(
@@ -1720,7 +1725,7 @@ final class InternalTransferViewModel: ObservableObject {
                     spendableDuffs: min(coreSpendableDuffs, lockMaxDuffs),
                     reserveCredits: reserveCredits),
                 routeCostDuffs: routeReserveDuffs,
-                lockDuffs: coreRouteLockDuffs)
+                lockFundedOnceFinal: coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true)
 
         case .platformToShielded:
             if awaitingPlatformShieldResync {
