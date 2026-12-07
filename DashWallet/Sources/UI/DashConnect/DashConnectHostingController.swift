@@ -159,6 +159,14 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         consumePendingURI()
     }
 
+    /// What kind of code `uri` is, for a log line: one of a few fixed
+    /// labels, so nothing the code carries reaches the log.
+    nonisolated static func logLabel(of uri: String) -> String {
+        if DashConnectUri.isConnectUri(uri) { return "dashpay://connect" }
+        if DashConnectUri.isLegacyUri(uri) { return "dash-key/dash-st" }
+        return "other"
+    }
+
     /// Opens a DashConnect request (a link, or with `scanned` a code the Home
     /// scanner read) on the Connections screen of the More tab:
     /// the one on top of `menuNav`, or a new one (`makeScreen`) pushed there.
@@ -175,8 +183,8 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         moreTabIndex: Int?,
         makeScreen: () -> DashConnectHostingController
     ) {
-        // The scheme only: a string with no `:` would be the payload itself.
-        let scheme = uri.contains(":") ? String(uri.prefix { $0 != ":" }) : "unknown"
+        // A fixed label from the classifiers, never text of the code itself.
+        let scheme = Self.logLabel(of: uri)
         let source = scanned ? "scan" : "link"
 
         if let connections = menuNav.topViewController as? DashConnectHostingController {

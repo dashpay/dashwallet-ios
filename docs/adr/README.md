@@ -71,6 +71,7 @@ where they disagree, ADR-0001 wins.
 | [0077](0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md) | Take the wording checks' reference from the Catalog of the last translation pull | l10n | Accepted | |
 | [0078](0078-never-remove-a-key-in-a-source-push.md) | Never remove a key in a source push | l10n | Accepted | |
 | [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) | Judge request age by the wallet's clock and key expiry by block time | platform | Proposed | |
+| [0080](0080-refuse-dash-key-and-dash-st-codes-on-every-network.md) | Refuse dash-key and dash-st codes on every network | platform | Proposed | |
 | [0081](0081-render-errors-at-the-call-site-through-applogger.md) | Render errors at the call site through AppLogger | logging | Accepted | |
 | [0082](0082-write-error-detail-only-as-codes.md) | Write error detail only as codes | logging | Accepted | |
 | [0083](0083-enforce-with-swiftlint-regex-rules-and-a-pre-merge-rescan.md) | Enforce with SwiftLint regex rules and a pre-merge rescan | logging | Accepted | |
