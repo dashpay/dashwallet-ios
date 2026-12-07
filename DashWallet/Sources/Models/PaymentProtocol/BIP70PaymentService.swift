@@ -320,7 +320,7 @@ final class BIP70PaymentService {
         // abandons the build and releases its inputs.
         guard prepared.fee <= confirmation.estimatedFee else {
             confirmation.sendGuard.reset()
-            logger.info("BIP70: built fee \(prepared.fee) above the approved \(confirmation.estimatedFee); refused before sending")
+            logger.info("BIP70: built fee \(prepared.fee, privacy: .private) above the approved \(confirmation.estimatedFee, privacy: .private); refused before sending")
             throw BIP70Error.feeAboveConfirmed(builtFee: prepared.fee)
         }
 

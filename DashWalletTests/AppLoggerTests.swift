@@ -1418,6 +1418,7 @@ final class AppLoggerTests: XCTestCase {
     /// Values redacted on purpose: an address and the amounts.
     private static let redactedInFile: [String: Set<String>] = [
         "WalletSendService.swift": ["destination", "amount", "Double(amount) / 1e8", "post"],
+        "BIP70PaymentService.swift": ["prepared.fee", "confirmation.estimatedFee"],
         "DWIdentityRegistrationCoordinator.swift": [
             "requiredIdentityFundingDuffs", "targetCredits", "requiredCredits", "heldCredits", "topUpDuffs",
             "priceCredits", "shortfallDuffs", "denomination",
