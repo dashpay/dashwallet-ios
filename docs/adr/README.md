@@ -25,7 +25,7 @@ where they disagree, ADR-0001 wins.
 | [0017](0017-answer-an-app-connect-request-at-most-once.md) | Answer an App Connect request at most once | platform | Accepted | |
 | [0018](0018-run-app-connect-platform-writes-through-one-executor.md) | Run App Connect Platform writes through one executor | platform | Accepted | |
 | [0019](0019-let-one-state-table-decide-what-a-connection-shows-and-offers.md) | Let one state table decide what a connection shows and offers | platform | Accepted | |
-| [0020](0020-judge-request-age-and-expiry-by-proved-platform-block-time.md) | Judge request age and expiry by proved Platform block time | platform | Accepted | |
+| [0020](0020-judge-request-age-and-expiry-by-proved-platform-block-time.md) | Judge request age and expiry by proved Platform block time | platform | Superseded | [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) |
 | [0021](0021-record-a-consensus-refusal-on-the-intent.md) | Record a consensus refusal on the intent and show it as Refused | platform | Accepted | |
 | [0022](0022-derive-disconnected-apps-from-the-intents-a-disconnect-marked.md) | Derive disconnected apps from the intents a disconnect marked | platform | Accepted | |
 | [0023](0023-remove-crowdnode-entirely-as-android-does.md) | Remove CrowdNode entirely, as Android does | ui | Proposed | |
@@ -70,6 +70,7 @@ where they disagree, ADR-0001 wins.
 | [0076](0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md) | Feed the existing .strings and .stringsdict resources from the Catalog | l10n | Proposed | |
 | [0077](0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md) | Take the wording checks' reference from the Catalog of the last translation pull | l10n | Proposed | |
 | [0078](0078-never-remove-a-key-in-a-source-push.md) | Never remove a key in a source push | l10n | Proposed | |
+| [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) | Judge request age by the wallet's clock and key expiry by block time | platform | Proposed | |
 | [0079](0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) | Download through the tx client with a per-run configuration, upload the source through the REST API | l10n | Proposed | |
 | [0081](0081-render-errors-at-the-call-site-through-applogger.md) | Render errors at the call site through AppLogger | logging | Accepted | |
 | [0082](0082-write-error-detail-only-as-codes.md) | Write error detail only as codes | logging | Accepted | |

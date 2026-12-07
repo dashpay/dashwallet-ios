@@ -1084,6 +1084,21 @@ final class VotingStoreTests: XCTestCase {
         XCTAssertTrue(caster.runs.isEmpty)
     }
 
+    /// AC-20: own masternodes that cannot vote are not missing from the list,
+    /// so Quick voting runs with the nodes that can.
+    func testQuickVotingRunsWhenOwnNodesCannotVote() async {
+        let caster = RunCaster()
+        let store = await makeRunStore(caster)
+        let plan = store.quickVotePlan(for: store.contests)
+        nodes.resolution = .init(nodes: [node(1), node(2)], mayBeIncomplete: false, ownNodesCannotVote: true)
+        await store.refresh()
+
+        await store.runQuickVoting(plan)
+
+        XCTAssertEqual(caster.runs.count, 1)
+        XCTAssertEqual(caster.runs.first?.map(\.normalizedLabel), ["alice", "bob"])
+    }
+
     /// AC-20: before the wallet's sync is done the registry may answer only
     /// some of this wallet's masternodes, with nothing marking the list
     /// incomplete; Quick voting sends nothing then either.
@@ -1518,6 +1533,24 @@ final class VotingStoreTests: XCTestCase {
 
         XCTAssertTrue(store.nodeListMayBeIncomplete)
         XCTAssertEqual(store.votableNodes.map(\.proTxHash), [Data([1])])
+    }
+
+    /// Own masternodes without a voting-key account are a lasting state of
+    /// the wallet, not a missing node: the list stays complete.
+    func testOwnNodesCannotVoteLeavesTheNodeListComplete() async {
+        nodes.resolution = .init(nodes: [node(1)], mayBeIncomplete: false, ownNodesCannotVote: true)
+        let store = makeStore()
+
+        await store.refresh()
+
+        XCTAssertTrue(store.ownNodesCannotVote)
+        XCTAssertFalse(store.nodeListMayBeIncomplete)
+        XCTAssertFalse(store.nodeListMayMissNodes)
+        XCTAssertEqual(store.nodeResolution, .complete)
+
+        nodes.resolution = .init(nodes: [node(1)], mayBeIncomplete: false)
+        await store.refresh()
+        XCTAssertFalse(store.ownNodesCannotVote)
     }
 
     func testNodeListCompleteByDefault() async {
