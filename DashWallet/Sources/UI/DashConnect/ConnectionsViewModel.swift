@@ -753,17 +753,17 @@ final class ConnectionsViewModel: ObservableObject {
 
     private func receive(_ content: String, byLink: Bool) {
         guard !featureUnavailable else { return }
-        // Read before the request: the page shows whether to create a
-        // username, and a request needs one.
         // A newer request replaces one still waiting for the names.
-        readUsername()
         _ = takeHeldRequest()
         // Before the sheet, username and busy checks: an older code gets the
-        // same answer whatever the wallet is doing.
+        // same answer whatever the wallet is doing, and starts no name read.
         guard !DashConnectUri.isLegacyUri(content.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             refuseLegacyCode()
             return
         }
+        // Read before the request: the page shows whether to create a
+        // username, and a request needs one.
+        readUsername()
         // A request the user is already looking at owns the screen until they
         // answer it: `pendingRequest` presents the connection approval, and
         // stays set while an approval is in flight.

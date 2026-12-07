@@ -6748,6 +6748,36 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertEqual(spy.resolvedCount, 0)
     }
 
+    /// A refused code does not need the username: it reads no names, on a
+    /// link or a scan, whatever case its scheme is in.
+    func testALegacyCodeReadsNoUsername() {
+        var reads = 0
+        let viewModel = ConnectionsViewModel(
+            dataSource: LoginApprovalSpy(shown: []), featureUnavailable: false,
+            usernameState: { reads += 1; return .unknown }, now: { Self.phone })
+        let readsAtOpen = reads
+
+        viewModel.onURIReceived("dash-key:abc?n=t&v=2")
+        viewModel.onQRScanned("DASH-ST:abc")
+
+        XCTAssertEqual(reads, readsAtOpen, "no name read for a refused code")
+        XCTAssertEqual(viewModel.message?.text, AppConnect.legacyCodeRefusal.localizedDescription)
+    }
+
+    /// The route's log line names the kind of code, never text the code carries.
+    func testTheRouteLogsOnlyAFixedLabel() {
+        let label = DashConnectHostingController.logLabel
+        XCTAssertEqual(label("dashpay://connect?p=abc"), "dashpay://connect")
+        XCTAssertEqual(label("DASHPAY://Connect?p=abc"), "dashpay://connect")
+        XCTAssertEqual(label("dash-key:abc?n=t&v=2"), "dash-key/dash-st")
+        XCTAssertEqual(label("dash-st:abc"), "dash-key/dash-st")
+        // A combining mark after the scheme: the code is still classified, and
+        // no text before a later colon reaches the label.
+        XCTAssertEqual(label("dash-key:\u{0301}secret:rest"), "dash-key/dash-st")
+        XCTAssertEqual(label("secret-text:more"), "other")
+        XCTAssertEqual(label("no colon at all"), "other")
+    }
+
     func testAnIdentityNotKnownYetIsUnknownNotMissing() {
         typealias Host = DashConnectHostingController
         func state(loading: Bool = false, recovering: Bool = false, identity: Bool, loaded: Bool, names: Bool)
