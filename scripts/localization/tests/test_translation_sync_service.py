@@ -466,6 +466,46 @@ class UploadTests(FakeService):
                 with mock.patch.object(service_tx, "_upload_one", upload_one):
                     self.assertEqual(self.partial(), expected)
 
+    def test_a_submission_the_service_answers_busy_is_not_taken(self):  # R181: 409, another upload still processed
+        for failing, reached in ((STRINGS, []), (DICT, [STRINGS])):
+            with self.subTest(resource=failing):
+                with mock.patch.dict(os.environ, FAKE_REST_RETRY="%s:409:1" % failing), \
+                        self.assertRaises(service_tx.PushPartial) as caught:
+                    self.upload()
+                e = caught.exception
+                self.assertEqual((e.reached, e.missing, e.busy, e.uncertain, e.rejected),
+                                 (reached, [r for r in (STRINGS, DICT) if r not in reached], failing, None, None))
+
+    def test_only_a_refusal_tx_prints_counts_as_one(self):  # R182: a local error that says "not found" is no refusal
+        for output, refused in (("Error: 403 Forbidden", True), ("Error: 401 Unauthorized", True),
+                                ('{"status": "404", "code": "not_found"}', True),
+                                ("Error: open en.lproj/Localizable.strings: permission denied", False),
+                                ("Error: lookup rest.api.transifex.com: no such host (not found)", False)):
+            with self.subTest(output=output):
+                done = subprocess.CompletedProcess([], 1, "", output)
+                with mock.patch.object(service_tx, "_launch", return_value=done):
+                    if refused:
+                        self.assertRaises(service_tx.AccessRefused, service_tx._tx, self.tmp, "pull")
+                    else:
+                        self.assertFalse(service_tx._tx(self.tmp, "pull"))
+
+    def test_an_error_before_or_between_the_uploads_says_what_was_sent(self):  # R180: no hold when nothing was sent
+        real = service_tx._read
+        cause = "the upload stopped on an unexpected error (OSError)"
+        for failing in (STRINGS, DICT):
+            with self.subTest(resource=failing):
+                def read(path):
+                    if path.endswith(service_tx.FILES[failing][0]):
+                        raise OSError("disk")
+                    return real(path)
+                with mock.patch.object(service_tx, "_read", read):
+                    if failing == STRINGS:
+                        with self.assertRaises(service_tx.NotSent) as caught:
+                            self.upload()
+                        self.assertEqual(str(caught.exception), "OSError: disk")
+                    else:
+                        self.assertEqual(self.partial(), ([STRINGS], [DICT], None, None, None, cause))
+
     def test_an_interruption_between_or_after_the_uploads_is_reported(self):  # R168: no window outside the handler
         real = service_tx._read
 

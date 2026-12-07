@@ -61,7 +61,7 @@ def check_tools():
         raise Stop("xcrun xcstringstool not found on PATH")
     if shutil.which("swift") is None:
         raise Stop("swift not found on PATH")
-    try:  # before any service call: tx would read the override and the upload would not (ADR-0079)
+    try:  # before any service call: tx would read the override and the upload would not (ADR-0088)
         service_tx.check_host()
     except service_tx.HostOverride:
         raise Stop("TX_HOSTNAME is set; this routine reaches the service named in ~/.transifexrc only: unset it; "
@@ -582,6 +582,24 @@ def push_report(counts, kept, after, sent):
 
 
 def push():
+    """Every error the push did not expect says whether anything was sent: none before the upload began. From then on
+    the upload names what may have reached the service (service_tx.upload_source)."""
+    sending = []
+    try:
+        return _push(sending)
+    except Stop:
+        raise
+    except KeyboardInterrupt:
+        if sending:
+            raise
+        raise Stop("interrupted; nothing was sent")
+    except Exception as e:
+        if sending:
+            raise
+        raise Stop("%s: %s; nothing was sent" % (type(e).__name__, e))
+
+
+def _push(sending):
     root = checkout_root()
     check_tools()
     catalog_path = os.path.join(root, CATALOG)
@@ -622,14 +640,22 @@ def push():
         except service_tx.Incomplete:
             raise Stop("could not read the service's English source; nothing was sent")
         service_tx.write_upload(ws, strings_text, dict_bytes)
+        sending.append(True)
         try:
             service_call(service_tx.upload_source, ws)
         except service_tx.NonEnglishUpload as e:
             raise Stop("the upload set carries locale %s; nothing was sent" % e.locale)
+        except service_tx.NotSent as e:
+            raise Stop("%s; nothing was sent" % e)
         except service_tx.PushPartial as e:
             if e.rejected and not e.reached:
                 raise Stop("the service did not take the file of %s; nothing changed" % e.rejected)
+            busy = "the service is still processing another upload of %s and did not take this one" % e.busy
+            if e.busy and not e.reached:  # that other upload's job may yet apply: the hold covers it
+                raise Stop("%s; nothing was sent; %s" % (busy, HOLD))
             parts = ["the service refused access to %s" % e.refused] if e.refused else []
+            if e.busy:
+                parts.append(busy)
             if e.rejected:
                 parts.append("the service did not take the file of %s" % e.rejected)
             if e.uncertain:
@@ -639,7 +665,7 @@ def push():
             parts.append("reached the service: %s" % (", ".join(e.reached) or "none"))
             if e.missing:
                 parts.append("did not reach it: %s" % ", ".join(e.missing))
-            raise Stop("; ".join(parts + [CHECK_BACKUP] + ([HOLD] if e.uncertain else [])))
+            raise Stop("; ".join(parts + [CHECK_BACKUP] + ([HOLD] if e.uncertain or e.busy else [])))
         # Past the upload, every stop says that it reached the service, never "nothing changed" or "nothing was sent".
         try:
             after = service_lists(service_tx.download_source(ws))

@@ -1,7 +1,7 @@
-# 0079 — Download through the tx client with a per-run configuration, upload the source through the REST API
+# 0088 — Download through the tx client with a per-run configuration, upload the source through the REST API
 
 - **Status:** Proposed
-- **Date:** 2026-11-26, revised 2026-12-03 (the source upload, after PR #1559 review r2)
+- **Date:** 2026-11-26, revised 2026-12-03 (the source upload)
 - **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`
 
 ## Context

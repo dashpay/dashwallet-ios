@@ -1015,6 +1015,36 @@ class PushStopsTests(PushCase):
         self.assert_uploaded(earlier, code, err.getvalue())
         return code, err.getvalue()
 
+    def test_a_busy_first_resource_sends_nothing_and_holds(self):  # R181: another upload's job may yet apply
+        res = self.run_sync("push", FAKE_REST_RETRY="%s:409:1" % STRINGS)
+        self.assert_stopped(res, "the service is still processing another upload of app-localizable-strings and did "
+                                 "not take this one; nothing was sent; " + HOLD)
+
+    def test_a_busy_second_resource_names_what_reached_and_holds(self):  # R181
+        res = self.run_sync("push", FAKE_REST_RETRY="%s:409:1" % DICT)
+        self.assert_stopped(res, "the service is still processing another upload of app-localizable-strings-dict and "
+                                 "did not take this one; reached the service: app-localizable-strings; did not reach "
+                                 "it: app-localizable-strings-dict; " + BACKUP_HOLD)
+
+    def test_an_error_before_the_upload_says_nothing_was_sent(self):  # R180: such a stop needs no hold
+        def full_disk(real, *args):
+            raise OSError(28, "No space left on device")
+        code, err = self.push_patched("write_upload", lambda c: True, full_disk)
+        self.assertEqual((code, err), (2, "error: OSError: [Errno 28] No space left on device; nothing was sent\n"))
+        self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
+
+    def test_a_ctrl_c_before_the_upload_says_nothing_was_sent(self):  # R180
+        code, err = self.push_patched("write_upload", lambda c: True, self.interrupt)
+        self.assertEqual((code, err), (2, "error: interrupted; nothing was sent\n"))
+        self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
+
+    def test_an_error_reading_the_upload_set_says_nothing_was_sent(self):  # R180: inside upload_source, before a submission
+        def unreadable(real, *args):
+            with mock.patch.object(service_tx, "_read", mock.Mock(side_effect=OSError("disk"))):
+                return real(*args)
+        code, err = self.push_patched("upload_source", lambda c: True, unreadable)
+        self.assertEqual((code, err), (2, "error: OSError: disk; nothing was sent\n"))
+
     @staticmethod
     def interrupt(real, *args):
         raise KeyboardInterrupt()

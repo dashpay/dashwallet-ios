@@ -44,5 +44,5 @@ The converter's rules:
 
 ## Links
 
-- Related ADR: [0079](0079-drive-the-service-through-the-tx-client-with-a-per-run-configuration.md) (how the files travel)
+- Related ADR: [0088](0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md) (how the files travel)
 - Feature summary: [docs/features/translation-sync/README.md](../features/translation-sync/README.md)

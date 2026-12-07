@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-26, revised 2026-12-03 (twice)
-- **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`; revised by the owner after PR #1559 reviews r2 and r3
+- **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`; revised by the owner in the review of PR #1559
 
 ## Context
 
@@ -26,7 +26,7 @@ The first draft of this decision removed keys once the pull record was merged in
 
 **Chosen:** option 2 — no push deletes a key it read from the service, whatever branch it runs from, so no check of `develop` is needed. The cost is a manual, occasional clean-up of keys the app no longer uses.
 
-One race stays open, and review r3 of PR #1559 named it: the service's source upload replaces a resource whole and takes no condition (no version or `If-Match`), so a key another push adds after this push read the service is not in the upload set and is removed with it. The push narrows that window to seconds by reading the source again right before the upload and stopping when it changed; the routine closes the rest by allowing one push at a time (TRANSLATION_SYNC.md §2 step 6). Closing it in code would take per-string uploads that never remove anything, a different upload path this decision does not take.
+One race stays open: the service's source upload replaces a resource whole and takes no condition (no version or `If-Match`), so a key another push adds after this push read the service is not in the upload set and is removed with it. The push narrows that window to seconds by reading the source again right before the upload and stopping when it changed; the routine closes the rest by allowing one push at a time (TRANSLATION_SYNC.md §2 step 6). Closing it in code would take per-string uploads that never remove anything, a different upload path this decision does not take.
 
 The rules:
 - The push first downloads the service's English source of both resources into the run's throwaway folder (read-only on the service).
@@ -46,7 +46,7 @@ The rules:
 **Negative**
 - Translators also see obsolete texts until someone removes them by hand.
 - Two pushes within seconds of each other can still remove the later-added keys of one; only the routine's one push at a time prevents it.
-- An upload whose answer was lost (a 502/503/504, a broken connection, a timeout, Ctrl-C) can leave a job on the service that applies later and replaces the resource with that older upload; the push cannot see that job. The push then stops as uncertain and says so, and the routine holds every change of the service's English source until the service confirms the job finished (TRANSLATION_SYNC.md §5): every push, from the same commit too, since it reads the service again and keeps the keys only the service holds, a restore from the backup, and an edit in the service's editor. A push that ended with no outcome at all (killed, crashed), or with an `error:` line that does not say what reached the service, holds the same.
+- An upload whose answer was lost (a 502/503/504, a broken connection, a timeout, Ctrl-C) can leave a job on the service that applies later and replaces the resource with that older upload; the push cannot see that job. The push then stops as uncertain and says so, and the routine holds every change of the service's English source until the service confirms the job finished (TRANSLATION_SYNC.md §5): every push, from the same commit too, since it reads the service again and keeps the keys only the service holds, a restore from the backup, and an edit in the service's editor. A push that ended with no outcome at all (killed, crashed), or with an `error:` line that does not say what reached the service, holds the same, and so does a submission the service answered 409, still processing another upload of the resource. A push that stopped before its upload says `nothing was sent`, and needs no hold.
 - A push from a branch whose pull is not merged still updates the English, and the pull record that would refuse a translation of the old English (AC-15) is then only on the unmerged branch: the routine forbids it, the code does not.
 - A translation a Translator saves for the old English after the last pull and before the push is taken by the next pull; the pull directly before every push keeps that time short (TRANSLATION_SYNC.md §2).
 - The push needs a read of the service's source before every upload, which adds time to the routine (within the routine's 5-minute budget).

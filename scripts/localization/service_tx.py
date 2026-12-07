@@ -1,4 +1,4 @@
-"""The translation service adapter (ADR-0079): downloads drive the Transifex client `tx` against a configuration
+"""The translation service adapter (ADR-0088): downloads drive the Transifex client `tx` against a configuration
 written into a fresh throwaway folder for each run; the source upload calls the service's REST API itself, so every
 attempt sends the whole file (tx 1.6.17 retries an upload with the file already read, transifex/cli#266). The
 repository's .tx/config is neither read nor changed, and no credential is written: both read the Developer's own
@@ -34,9 +34,9 @@ FILES = {STRINGS_RESOURCE: ("Localizable.strings", "STRINGS"),
 SOURCE_LANG = "en"
 HOST = "https://www.transifex.com"  # the host of the repository's .tx/config: tx finds the token by this exact name
 
-# What tx prints when the service refuses the credentials, the project or a resource.
-_REFUSED = ("401", "403", "404", "unauthorized", "forbidden", "permission", "not found", "authenticat",
-            "api token")
+# What tx prints when the service refuses the credentials, the project or a resource: the status as a word, or the
+# service's own wording. Not a bare "not found" or "permission", which a local error (a file tx cannot write) prints too.
+_REFUSED = re.compile(r"\b40[134]\b|unauthori[sz]ed|forbidden|not_found|permission_denied|authenticat|api token")
 _NO_TOKEN = "api token not found"  # tx has no credential for HOST and asks for one
 _NO_RESOURCE = re.compile(r"resource \S+ does not exist")  # a 404 of a resource: tx pull exits 0 with it
 
@@ -106,20 +106,33 @@ class TimedOut(ServiceError):
 
 class PushPartial(ServiceError):
     """`refused`: the resource whose submission the service refused access to, else None; `rejected`: the resource
-    whose file the service did not take (a refused submission other than access, or a check that failed), else None.
+    whose file the service did not take (a refused submission other than access, or a check that failed), else None;
+    `busy`: the resource whose file the service did not take because another upload of it is still being processed.
     `uncertain`: the resource whose upload may or may not have reached the service (in neither list), with `cause`:
     "the upload failed", "the upload timed out", "the upload's status could not be read", "an earlier attempt of the
     upload may have reached the service" or "interrupted".
     `missing`: the resources never submitted, and a refused or rejected one."""
 
-    def __init__(self, reached, missing, refused=None, uncertain=None, cause=None, rejected=None):
+    def __init__(self, reached, missing, refused=None, uncertain=None, cause=None, rejected=None, busy=None):
         ServiceError.__init__(self, "reached: %s; did not reach: %s" % (", ".join(reached), ", ".join(missing)))
         self.reached, self.missing, self.refused, self.uncertain = reached, missing, refused, uncertain
-        self.cause, self.rejected = cause, rejected
+        self.cause, self.rejected, self.busy = cause, rejected, busy
+
+
+class NotSent(ServiceError):
+    """An error before the first submission: nothing reached the service."""
+
+    def __init__(self, error):
+        ServiceError.__init__(self, "%s: %s" % (type(error).__name__, error))
 
 
 class _Rejected(Exception):
     """The service did not take the file: nothing of it applies."""
+
+
+class _Busy(Exception):
+    """409: the service did not take the file, as it still processes another upload of the resource, whose job may yet
+    apply."""
 
 
 class _Uncertain(Exception):
@@ -191,7 +204,7 @@ def _tx(cwd, command, *args):
     if res.returncode != 0:
         if _NO_TOKEN in output:
             raise NoToken()
-        if any(marker in output for marker in _REFUSED):
+        if _REFUSED.search(output):
             raise AccessRefused()
     return res.returncode == 0
 
@@ -256,6 +269,19 @@ def download_source(ws):
     if missing:
         raise Incomplete(missing)
     return got
+
+
+def download_backup(folder):
+    """Write the configuration into the new folder `folder` and download into it the English source and both lists
+    of every locale, in the modes that leave an untranslated text or form empty (TRANSLATION_SYNC.md §2 step 2).
+    False when a tx call failed; what arrived is for the caller to check."""
+    os.makedirs(os.path.join(folder, ".tx"))
+    with open(os.path.join(folder, ".tx", "config"), "w", encoding="utf-8") as f:
+        f.write(_config())
+    ok = _download(folder, "pull", "--source", "--force", *_resource_ids())
+    for resource, resource_id in zip(RESOURCES, _resource_ids()):
+        ok = _download(folder, "pull", "--all", "--mode", PULL_MODES[resource], "--force", resource_id) and ok
+    return ok
 
 
 def write_upload(ws, strings_text, stringsdict_bytes):
@@ -410,6 +436,8 @@ def _upload_one(rest, token, resource, content, deadline):
                 raise _Uncertain(earlier)
             if status in _REFUSED_STATUS:
                 raise AccessRefused()
+            if status == 409:
+                raise _Busy()
             raise _Rejected()
         raise _Uncertain("the upload failed")
     try:
@@ -448,8 +476,10 @@ def upload_source(ws):
     """Upload the English source of each resource through the REST API, keeping translations, the whole file on every
     attempt. Refuses before any upload when the upload folder holds anything but the two en.lproj files
     (NonEnglishUpload) or there is no token (NoToken). The first resource refused access: AccessRefused. Else
-    PushPartial: a resource whose submission was refused (`refused`) or not taken (`rejected`) is `missing`; one
-    that may have reached the service, a Ctrl-C or any other error at any point of its turn included, is `uncertain`."""
+    PushPartial: a resource whose submission was refused (`refused`), not taken (`rejected`) or not taken while another
+    upload of it is still processed (`busy`) is `missing`; one
+    that may have reached the service, a Ctrl-C or any other error at any point of its turn included, is `uncertain`.
+    Any other error before the first submission: NotSent."""
     _check_english_only(ws.upload_dir)
     rest, token = credentials()
     reached, turn = [], None  # turn: the resource from its first submission until it is listed as reached
@@ -466,6 +496,8 @@ def upload_source(ws):
                 raise PushPartial(reached, [resource] + others, refused=resource)
             except _Rejected:
                 raise PushPartial(reached, [resource] + others, rejected=resource)
+            except _Busy:
+                raise PushPartial(reached, [resource] + others, busy=resource)
             except _Uncertain as e:
                 raise PushPartial(reached, others, uncertain=resource, cause=e.cause)
             reached.append(resource)
@@ -476,8 +508,11 @@ def upload_source(ws):
         uncertain = turn if turn not in reached else None
         raise PushPartial(list(reached), [r for r in RESOURCES if r not in reached and r != uncertain],
                           uncertain=uncertain, cause="interrupted")
-    except Exception as e:  # any other error in a resource's turn: its submission may have been taken
-        if turn is None or turn in reached:
-            raise
-        raise PushPartial(list(reached), [r for r in RESOURCES if r not in reached and r != turn],
-                          uncertain=turn, cause="the upload stopped on an unexpected error (%s)" % type(e).__name__)
+    except Exception as e:  # any other error: in a resource's turn its submission may have been taken
+        cause = "the upload stopped on an unexpected error (%s)" % type(e).__name__
+        if turn is not None and turn not in reached:
+            raise PushPartial(list(reached), [r for r in RESOURCES if r not in reached and r != turn],
+                              uncertain=turn, cause=cause)
+        if reached:  # between two uploads: what reached the service is known
+            raise PushPartial(list(reached), [r for r in RESOURCES if r not in reached], cause=cause)
+        raise NotSent(e)
