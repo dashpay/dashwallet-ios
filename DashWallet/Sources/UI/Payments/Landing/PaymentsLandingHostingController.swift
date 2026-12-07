@@ -750,17 +750,7 @@ extension PaymentsLandingHostingController: SpecifyAmountViewControllerDelegate 
             leaveReceiveStep()
             return
         }
-        let model: DWReceiveModelProtocol
-        let addressCaption: String?
-        switch destination {
-        case .core:
-            model = DWReceiveModel(amount: amount)
-            addressCaption = nil
-        case let .option(option, address):
-            let optionRequest = OptionAmountRequestModel(address: address, amount: amount, option: option)
-            model = optionRequest
-            addressCaption = optionRequest.addressCaption
-        }
+        let (model, addressCaption) = amountRequest(to: destination, amount: amount)
         let requestController = RequestAmountHostingController.present(
             from: self,
             model: model,
@@ -769,6 +759,22 @@ extension PaymentsLandingHostingController: SpecifyAmountViewControllerDelegate 
         requestAmountController = requestController
         requestController.setWatchingForReceipt(viewModel.isWatchingForReceipt)
         observeReceiptWhileRequestingAmount(requestController)
+    }
+
+    /// The model behind the request sheet, and its address caption when it is
+    /// not Core's. Quick Receive runs before unlock, so its Core request
+    /// carries no username.
+    func amountRequest(
+        to destination: AmountRequestDestination,
+        amount: UInt64
+    ) -> (model: DWReceiveModelProtocol, addressCaption: String?) {
+        switch destination {
+        case .core:
+            return (DWReceiveModel(amount: amount, showsUsername: !viewModel.isQuickReceive), nil)
+        case let .option(option, address):
+            let request = OptionAmountRequestModel(address: address, amount: amount, option: option)
+            return (request, request.addressCaption)
+        }
     }
 }
 

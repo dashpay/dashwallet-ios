@@ -727,9 +727,26 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// Account index holding the highest-balance Platform address — the
-    /// account `transfer`/`withdrawAllToCore` spend from.
+    /// account `transfer` spends from.
     private func highestBalanceAccountIndex(context: ModelContext, walletId: Data) throws -> UInt32 {
         try highestBalanceRow(context: context, walletId: walletId).accountIndex
+    }
+
+    /// Account the Platform → Core withdrawal and its preflight use: the one
+    /// holding the highest cached Platform address balance, or, when every
+    /// cached balance is zero, the lowest account that has an address. The
+    /// cached balances only choose the account: the SDK reads the real ones
+    /// on chain, so a deposit this cache has not recorded yet does not stop
+    /// the SDK from being asked. Throws when the wallet has no Platform
+    /// address at all.
+    private func withdrawalAccountIndex(context: ModelContext, walletId: Data) throws -> UInt32 {
+        let descriptor = FetchDescriptor<PersistentPlatformAddress>(
+            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
+        let rows = try context.fetch(descriptor)
+        guard let row = rows.max(by: {
+            $0.balance < $1.balance || ($0.balance == $1.balance && $0.accountIndex > $1.accountIndex)
+        }) else { throw SendError.noFundedAddress }
+        return row.accountIndex
     }
 
     /// The highest-balance funded Platform address row.
@@ -786,61 +803,34 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             paymentAccount: paymentAccount)
     }
 
-    /// Preflight of the full-balance Platform → Core withdrawal for the
-    /// account holding the highest Platform address balance (the same
-    /// account `transfer` spends from). See `withdrawAllToCore` for why
-    /// there is no partial-amount form.
-    public func preflightWithdrawal() async throws -> ManagedPlatformAddressWallet.WithdrawalPreflight {
+    /// Preflight of a Platform → Core withdrawal of exactly `amountCredits`
+    /// from the account `withdrawToCore` spends. The SDK chooses the paying addresses and
+    /// reserves the fee; an amount it cannot withdraw comes back with
+    /// `canWithdraw == false`, the SDK's reason and, where it could compute
+    /// them, the smallest and largest amount that would work.
+    public func preflightWithdrawal(
+        amountCredits: UInt64
+    ) async throws -> ManagedPlatformAddressWallet.WithdrawalPreflight {
         guard isRunning,
               let addressWallet = platformAddressWallet,
               let container = modelContainer,
               let walletId = wallet?.walletId
         else { throw SendError.coordinatorNotReady }
-        let accountIndex = try highestBalanceAccountIndex(
+        let accountIndex = try withdrawalAccountIndex(
             context: container.mainContext, walletId: walletId)
-        return try await addressWallet.preflightWithdrawal(accountIndex: accountIndex)
-    }
-
-    /// Withdraw the selected account's ENTIRE withdrawable Platform credit
-    /// balance to `coreAddress`. The SDK's address-credit withdrawal has no
-    /// partial-amount form — AUTO input selection withdraws every non-dust
-    /// input, less the transition fee — so callers must present this as a
-    /// full-balance operation. The L1 payout arrives asynchronously once the
-    /// chain processes the withdrawal.
-    public func withdrawAllToCore(address coreAddress: String) async throws {
-        guard isRunning,
-              let addressWallet = platformAddressWallet,
-              let container = modelContainer,
-              let walletId = wallet?.walletId,
-              let network = runningNetwork
-        else { throw SendError.coordinatorNotReady }
-        let context = container.mainContext
-        let accountIndex = try highestBalanceAccountIndex(context: context, walletId: walletId)
-        let signer = KeychainSigner(modelContainer: container, network: network)
-
-        Self.logger.info("🛰️ PLATFORM-WITHDRAW :: full balance → core account=\(accountIndex)")
-
-        let updated = try await addressWallet.withdraw(
+        return try await addressWallet.preflightWithdrawal(
             accountIndex: accountIndex,
-            coreAddress: coreAddress,
-            signer: signer)
-
-        applyUpdatedBalances(updated, context: context)
-        Task { await self.syncNow() }
+            amountCredits: amountCredits)
     }
 
-    /// Partial Platform → Core withdrawal: pays out exactly `amountCredits`
-    /// to `coreAddress`, drawn from the single largest-balance Platform
-    /// address (explicit input selection). The transition fee is deducted
-    /// from that address's REMAINING balance, so it must retain at least
-    /// `feeHeadroomCredits` after the withdrawal — pass the preflight's
-    /// `estimatedFee` (a conservative bound for a single input), or nil to
-    /// preflight here. Amounts above the single-address cap should go
-    /// through `withdrawAllToCore` (AUTO, all addresses) instead.
+    /// Platform → Core withdrawal: pays out exactly `amountCredits` to
+    /// `coreAddress`. The SDK chooses the paying addresses (largest first)
+    /// and reserves the transition fee on top of the amount; an amount the
+    /// account cannot meet throws before anything is signed. The L1 payout
+    /// arrives asynchronously once the chain processes the withdrawal.
     public func withdrawToCore(
         amountCredits: UInt64,
-        address coreAddress: String,
-        feeHeadroomCredits: UInt64? = nil
+        address coreAddress: String
     ) async throws {
         guard isRunning,
               let addressWallet = platformAddressWallet,
@@ -849,33 +839,16 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               let network = runningNetwork
         else { throw SendError.coordinatorNotReady }
         let context = container.mainContext
-        let senderRow = try highestBalanceRow(context: context, walletId: walletId)
-
-        let headroom: UInt64
-        if let feeHeadroomCredits {
-            headroom = feeHeadroomCredits
-        } else {
-            headroom = try await addressWallet
-                .preflightWithdrawal(accountIndex: senderRow.accountIndex)
-                .estimatedFee
-        }
-        guard senderRow.balance >= headroom,
-              amountCredits <= senderRow.balance - headroom
-        else { throw SendError.noFundedAddress }
-
+        let accountIndex = try withdrawalAccountIndex(context: context, walletId: walletId)
         let signer = KeychainSigner(modelContainer: container, network: network)
-        let input = ManagedPlatformAddressWallet.WithdrawalInput(
-            addressType: 0,
-            hash: senderRow.addressHash,
-            credits: amountCredits)
 
         Self.logger.info(
-            "🛰️ PLATFORM-WITHDRAW :: partial amount=\(amountCredits, privacy: .private) account=\(senderRow.accountIndex)")
+            "🛰️ PLATFORM-WITHDRAW :: amount=\(amountCredits, privacy: .private) account=\(accountIndex)")
 
         let updated = try await addressWallet.withdraw(
-            accountIndex: senderRow.accountIndex,
+            accountIndex: accountIndex,
             coreAddress: coreAddress,
-            inputs: [input],
+            amountCredits: amountCredits,
             signer: signer)
 
         applyUpdatedBalances(updated, context: context)

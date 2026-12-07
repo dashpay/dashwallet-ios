@@ -19,6 +19,8 @@ import Combine
 import CoreData
 import Foundation
 
+private let logger = AppLogger(category: "order-preview-view-model")
+
 private extension Error {
     var isUserAuthenticationCancellation: Bool {
         // `DashSpendError` is not Equatable, so match the case with `if case` instead of `==`.
@@ -281,14 +283,15 @@ final class OrderPreviewViewModel: ObservableObject {
         if remainingSubmitSeconds > 0 {
             await submitSwap()
         } else {
-            await refreshQuoteForDisplay()
+            // The user tapped Refresh on the expired quote.
+            await refreshQuoteForDisplay(origin: .userAction)
         }
     }
 
     func onAppearLoad() async {
         guard !didInitialLoad else { return }
         didInitialLoad = true
-        await refreshQuoteForDisplay()
+        await refreshQuoteForDisplay(origin: .refresh)
     }
 
     func resetToIdle() {
@@ -315,9 +318,9 @@ final class OrderPreviewViewModel: ObservableObject {
         defer { isRetrying = false }
 
         do {
-            let freshQuote = try await fetchFreshQuote()
+            let freshQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis, origin: .userAction)
             if let apiError = freshQuote.error {
-                setFailure(apiError)
+                setFailure(apiError, origin: .userAction)
                 return nil
             }
             return OrderPreviewViewModel(
@@ -333,7 +336,7 @@ final class OrderPreviewViewModel: ObservableObject {
                 swapProvider: swapProvider
             )
         } catch {
-            setFailure(error.localizedDescription)
+            setFailure(error, origin: .userAction)
             return nil
         }
     }
@@ -369,7 +372,7 @@ final class OrderPreviewViewModel: ObservableObject {
 
     // MARK: - Private: Quote Operations
 
-    private func refreshQuoteForDisplay() async {
+    private func refreshQuoteForDisplay(origin: SwapActionOrigin) async {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -377,15 +380,17 @@ final class OrderPreviewViewModel: ObservableObject {
         do {
             let refreshedPoint: QuotePoint
             if let targetReceiveAmount, targetReceiveAmount > 0 {
-                refreshedPoint = try await convergeQuoteToTarget(targetReceiveAmount)
+                refreshedPoint = try await convergeQuoteToTarget(targetReceiveAmount, origin: origin)
             } else {
-                let newQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis)
+                let newQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis, origin: origin)
                 if let apiError = newQuote.error {
-                    setFailure(apiError)
+                    setFailure(apiError, origin: origin)
                     return
                 }
                 guard let point = makeQuotePoint(dashSatoshis: dashSatoshis, quote: newQuote) else {
-                    setFailure(String(localized: "Unable to refresh quote. Please try again.", comment: "Swap"))
+                    setFailure(swapFieldError(
+                        .quoteRefreshFailed, String(localized: "Unable to refresh quote. Please try again.", comment: "Swap")),
+                        origin: origin)
                     return
                 }
                 refreshedPoint = point
@@ -397,19 +402,16 @@ final class OrderPreviewViewModel: ObservableObject {
             resetCountdown()
             startCountdown()
         } catch {
-            setFailure(error.localizedDescription)
+            setFailure(error, origin: origin)
         }
     }
 
-    private func fetchFreshQuote() async throws -> SwapQuoteResult {
-        try await fetchFreshQuote(dashSatoshis: dashSatoshis)
-    }
-
-    private func fetchFreshQuote(dashSatoshis: Int64) async throws -> SwapQuoteResult {
+    private func fetchFreshQuote(dashSatoshis: Int64, origin: SwapActionOrigin) async throws -> SwapQuoteResult {
         try await swapProvider.fetchQuote(
             dashSatoshis: dashSatoshis,
             toAsset: coin.swapAsset,
-            destination: address
+            destination: address,
+            origin: origin
         )
     }
 
@@ -424,9 +426,9 @@ final class OrderPreviewViewModel: ObservableObject {
         do {
             // Refresh quote immediately before commit so vault address and memo are fresh.
             // Mirrors Android's getSwapInfo call in MayaBlockchainApi.commitSwapTransaction.
-            let freshQuote = try await fetchFreshQuote()
+            let freshQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis, origin: .userAction)
             if let apiError = freshQuote.error {
-                setFailure(apiError)
+                setFailure(apiError, origin: .userAction)
                 return
             }
             quote = freshQuote
@@ -449,17 +451,29 @@ final class OrderPreviewViewModel: ObservableObject {
                 swapStatus = .idle
                 return
             }
-            setFailure(error.localizedDescription)
+            setFailure(error, origin: .userAction)
         }
     }
 
-    private func swapFieldError(_ message: String) -> Error {
-        NSError(domain: "DashDEX", code: 0, userInfo: [NSLocalizedDescriptionKey: message])
+    /// Codes of the failures this screen raises itself, so an exported log tells
+    /// them apart; the message is the user-facing copy.
+    private enum SwapFieldFailure: Int {
+        case depositAddressMissing = 1
+        case memoTooLong = 2
+        case belowMayaMinimum = 3
+        case quoteError = 4
+        case quoteRefreshFailed = 5
+    }
+
+    private static let swapFieldErrorDomain = "DashDEX"
+
+    private func swapFieldError(_ failure: SwapFieldFailure, _ message: String) -> Error {
+        NSError(domain: Self.swapFieldErrorDomain, code: failure.rawValue, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     private func resolveExecutionData(from quote: SwapQuoteResult) throws -> SwapExecutionData {
         guard let vaultAddress = quote.inboundAddress, !vaultAddress.isEmpty else {
-            throw swapFieldError(String(localized: "Deposit address is missing. Please refresh and try again.", comment: "Dash DEX"))
+            throw swapFieldError(.depositAddressMissing, String(localized: "Deposit address is missing. Please refresh and try again.", comment: "Dash DEX"))
         }
 
         let trimmedMemo = quote.memo?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -470,7 +484,7 @@ final class OrderPreviewViewModel: ObservableObject {
         // Over the 80-byte standardness limit the memo cannot be encoded at all, so refuse the
         // swap rather than broadcast one the network would treat as a plain send.
         if let resolvedMemo, resolvedMemo.utf8.count > MayaDepositRules.maxMemoBytes {
-            throw swapFieldError(SwapKitErrorCopy.mayaMemoTooLongErrorCode)
+            throw swapFieldError(.memoTooLong, SwapKitErrorCopy.mayaMemoTooLongErrorCode)
         }
 
         // Maya's dust floor applies to memo-bearing deposits. Keyed on the memo alone: every
@@ -479,7 +493,7 @@ final class OrderPreviewViewModel: ObservableObject {
         if resolvedMemo != nil, dashSatoshis < MayaDepositRules.minimumDepositDuffs {
             let minimum = Decimal(MayaDepositRules.minimumDepositDuffs) / Decimal(kOneDash)
             let format = String(localized: "The minimum DASH deposit for this swap is %@.", comment: "Dash DEX")
-            throw swapFieldError(String(format: format, minimum.formattedDashAmount))
+            throw swapFieldError(.belowMayaMinimum, String(format: format, minimum.formattedDashAmount))
         }
 
         let resolvedExecutionNetwork = quote.executionNetwork?
@@ -512,19 +526,36 @@ final class OrderPreviewViewModel: ObservableObject {
 
     // MARK: - Private: State Mutation
 
-    private func setFailure(_ message: String) {
+    /// A thrown error: its type and code reach the log, its text only the screen. A quote error
+    /// this screen rethrew also logs the swap code its message carries.
+    private func setFailure(_ error: Error, origin: SwapActionOrigin) {
+        let nsError = error as NSError
+        let isQuoteError = nsError.domain == Self.swapFieldErrorDomain
+            && nsError.code == SwapFieldFailure.quoteError.rawValue
+        let swapCode = isQuoteError ? " — code: \(SwapKitErrorCopy.logCode(of: nsError.localizedDescription))" : ""
+        origin.log("Swap: conversion failed for \(coin.code, privacy: .public): \(error)\(swapCode, privacy: .public)", to: logger)
+        applyFailure(error.localizedDescription, origin: origin)
+    }
+
+    private func setFailure(_ message: String, origin: SwapActionOrigin) {
         // Log before mapping: `userFacingErrorMessage` collapses anything unrecognised into a
         // generic "something went wrong", so this is the last point at which the real reason
         // still exists. Without it a "Conversion failed" screenshot has no counterpart in the
         // exported logs and cannot be diagnosed.
-        DWLogger.log("Swap: conversion failed for \(coin.code) — raw: \(message)")
-        // Keep Maya failures on the status sheet path so SwiftUI does not try to
-        // present a native alert and a bottom sheet for the same event.
-        swapStatus = .failed(reason: userFacingErrorMessage(for: message))
+        origin.log(
+            "Swap: conversion failed for \(coin.code, privacy: .public) — code: \(SwapKitErrorCopy.logCode(of: message), privacy: .public)",
+            to: logger)
+        applyFailure(message, origin: origin)
     }
 
-    private func userFacingErrorMessage(for message: String) -> String {
-        SwapKitErrorCopy.message(for: message, coin: coin)
+    private func applyFailure(_ message: String, origin: SwapActionOrigin) {
+        // Keep Maya failures on the status sheet path so SwiftUI does not try to
+        // present a native alert and a bottom sheet for the same event.
+        swapStatus = .failed(reason: userFacingErrorMessage(for: message, origin: origin))
+    }
+
+    private func userFacingErrorMessage(for message: String, origin: SwapActionOrigin) -> String {
+        SwapKitErrorCopy.message(for: message, coin: coin, origin: origin)
     }
 
     private func setSubmittedSwap(txidWire: Data, depositAddress: String) {
@@ -706,16 +737,16 @@ final class OrderPreviewViewModel: ObservableObject {
         }
     }
 
-    private func convergeQuoteToTarget(_ target: Decimal) async throws -> QuotePoint {
+    private func convergeQuoteToTarget(_ target: Decimal, origin: SwapActionOrigin) async throws -> QuotePoint {
         let tolerance = max(target * Constants.targetToleranceFraction, Constants.minimumTolerance)
         var points: [QuotePoint] = []
 
-        let firstQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis)
+        let firstQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis, origin: origin)
         if let apiError = firstQuote.error {
-            throw swapFieldError(apiError)
+            throw swapFieldError(.quoteError, apiError)
         }
         guard let firstPoint = makeQuotePoint(dashSatoshis: dashSatoshis, quote: firstQuote) else {
-            throw swapFieldError(String(localized: "Unable to refresh quote. Please try again.", comment: "Swap"))
+            throw swapFieldError(.quoteRefreshFailed, String(localized: "Unable to refresh quote. Please try again.", comment: "Swap"))
         }
         points.append(firstPoint)
 
@@ -725,7 +756,7 @@ final class OrderPreviewViewModel: ObservableObject {
 
         if let secondDashSatoshis = grossedUpDashSatoshis(for: target, from: firstPoint),
            secondDashSatoshis != firstPoint.dashSatoshis,
-           let secondPoint = try await fetchPoint(dashSatoshis: secondDashSatoshis) {
+           let secondPoint = try await fetchPoint(dashSatoshis: secondDashSatoshis, origin: origin) {
             points.append(secondPoint)
 
             if isAcceptable(point: secondPoint, target: target, tolerance: tolerance) {
@@ -734,7 +765,7 @@ final class OrderPreviewViewModel: ObservableObject {
 
             if let thirdDashSatoshis = secantDashSatoshis(previous: firstPoint, current: secondPoint, target: target),
                thirdDashSatoshis != secondPoint.dashSatoshis,
-               let thirdPoint = try await fetchPoint(dashSatoshis: thirdDashSatoshis) {
+               let thirdPoint = try await fetchPoint(dashSatoshis: thirdDashSatoshis, origin: origin) {
                 points.append(thirdPoint)
             }
         }
@@ -742,8 +773,8 @@ final class OrderPreviewViewModel: ObservableObject {
         return bestPoint(from: points, target: target)
     }
 
-    private func fetchPoint(dashSatoshis: Int64) async throws -> QuotePoint? {
-        let freshQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis)
+    private func fetchPoint(dashSatoshis: Int64, origin: SwapActionOrigin) async throws -> QuotePoint? {
+        let freshQuote = try await fetchFreshQuote(dashSatoshis: dashSatoshis, origin: origin)
         guard freshQuote.error == nil else { return nil }
         return makeQuotePoint(dashSatoshis: dashSatoshis, quote: freshQuote)
     }
