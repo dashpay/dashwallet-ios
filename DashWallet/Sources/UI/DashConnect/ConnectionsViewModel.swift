@@ -77,6 +77,26 @@ struct ConnectionSheetItem: Identifiable, Equatable {
 
 @MainActor
 final class ConnectionsViewModel: ObservableObject {
+    /// The wallet a held request came to: its network, and the active
+    /// wallet's id once one is open (nil before a first launch opens it).
+    struct WalletScope: Equatable {
+        /// The chain: `activeChain` when built for the app.
+        let network: String
+        let walletId: String?
+
+        /// The active chain: the network, and on devnet its configured name,
+        /// since two devnets are two chains where one seed has the same
+        /// wallet id. The tab bar's More stack is kept by the same value.
+        static var activeChain: String { WalletEnvironment.network?.persistenceScope ?? "" }
+
+        /// Whether a request held under this scope goes on under `now`: same
+        /// network, and the same wallet, or the first one to open if none was
+        /// open when it came.
+        func admits(_ now: WalletScope) -> Bool {
+            network == now.network && (walletId == nil || walletId == now.walletId)
+        }
+    }
+
     /// What the wallet knows of the active identity's usernames.
     enum UsernameState: Equatable {
         case present
@@ -161,6 +181,24 @@ final class ConnectionsViewModel: ObservableObject {
     /// The active identity's names are not read yet: a login request is
     /// not taken or approved until they are, and is not told to create one.
     private(set) var usernameUnknown = false
+    /// A request that came while the names were unread waits for them
+    /// (`holdUntilTheUsernameIsRead`); the page shows it is working.
+    @Published private(set) var isWaitingForUsername = false
+    /// The waiting request. A newer one replaces it.
+    private var heldRequest: (content: String, byLink: Bool, walletScope: WalletScope)?
+    /// Which hold `heldRequest` is: a check that finishes after a newer
+    /// request replaced it does nothing.
+    private var heldRequestGeneration = 0
+    /// The held request read as a request for this network: only then may
+    /// it ask for the names' read, whose recovery runs are capped.
+    private var heldRequestParsed = false
+    /// The held request already asked for a read that started: it asks for
+    /// one at most, so a link waiting through an outage leaves the capped
+    /// recovery runs to the next link the user sends.
+    private var heldRequestAskedForARead = false
+    private var usernameReadWait: Task<Void, Never>?
+    /// How long a held request waits for the names before it is refused.
+    private let usernameReadTimeout: Duration
     @Published var pendingRequest: ConnectionRequest? {
         didSet {
             // Terms belong to one request, by its ephemeral key: a sheet for
@@ -273,6 +311,13 @@ final class ConnectionsViewModel: ObservableObject {
 
     private let dataSource: any DashConnectDataSource
     private let usernameState: @MainActor () -> UsernameState
+    /// Starts the names' read again when the last one failed; one still
+    /// running is left alone. True when a read or a recovery run was asked
+    /// for, false when none could be (one is running, or the runs are used up).
+    private let rereadUsername: @MainActor () -> Bool
+    /// The active wallet and network. A held request goes on only under the
+    /// ones it came to.
+    private let walletScope: @MainActor () -> WalletScope
     private let now: () -> Date
     private var pendingLoginRequest: DashKeyRequest?
     /// Opens an App Connect request's return URL.
@@ -321,14 +366,20 @@ final class ConnectionsViewModel: ObservableObject {
         featureUnavailable: Bool? = nil,
         openURL: (@MainActor (URL) -> Void)? = nil,
         usernameState: @escaping @MainActor () -> UsernameState = { .present },
+        rereadUsername: @escaping @MainActor () -> Bool = { true },
+        walletScope: @escaping @MainActor () -> WalletScope = { WalletScope(network: "", walletId: nil) },
         now: @escaping () -> Date = Date.init,
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        usernameReadTimeout: Duration = .seconds(30)
     ) {
+        self.usernameReadTimeout = usernameReadTimeout
         // Every network: a request is refused while the network's Platform
         // protocol is below the one App Connect needs (14).
         let computedFeatureUnavailable = featureUnavailable ?? false
         self.featureUnavailable = computedFeatureUnavailable
         self.usernameState = usernameState
+        self.rereadUsername = rereadUsername
+        self.walletScope = walletScope
         let username = usernameState()
         self.needsUsername = username == .missing
         self.usernameUnknown = username == .unknown
@@ -351,11 +402,61 @@ final class ConnectionsViewModel: ObservableObject {
             .store(in: &cancellables)
 
         // The identity's names may still be loading when the page opens:
-        // they are read again once they load, or the identity changes.
-        notificationCenter.publisher(for: .DWDashPayRegistrationStatusUpdated)
+        // they are read again once they load, or the identity changes. On a
+        // cold start from a link the SDK is not running yet either, and its
+        // start is the only signal when the names come from its cache. A
+        // restored wallet's identity is known only once recovery settles.
+        // A held login whose read could not start yet (one was already going,
+        // or recovery was not taking retries) asks on each of them.
+        let identitySignals = [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification]
+        for name in identitySignals {
+            notificationCenter.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.refreshUsername()
+                    self?.askForTheNamesForTheHeldRequest(because: "\(name.rawValue) came without the names")
+                }
+                .store(in: &cancellables)
+        }
+        #if DASHPAY
+        notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshUsername() }
+            .sink { [weak self] _ in self?.identityRecoveryEnded() }
             .store(in: &cancellables)
+        notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.askedReadDroppedNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.askedReadDropped() }
+            .store(in: &cancellables)
+        #endif
+    }
+
+    /// A recovery run ended. With an answer, the names are read again as on
+    /// any other signal. Without one (Platform was down, or a run that was
+    /// already going when the login came), a held login that has not asked
+    /// for a read yet asks now.
+    func identityRecoveryEnded() {
+        refreshUsername()
+        askForTheNamesForTheHeldRequest(because: "a recovery run ended without the names")
+    }
+
+    /// A read the held request asked for was dropped before it ran to its
+    /// end: the hold has not had its read, so it may ask again, now or at
+    /// the next signal.
+    func askedReadDropped() {
+        guard heldRequest != nil else { return }
+        heldRequestAskedForARead = false
+        askForTheNamesForTheHeldRequest(because: "the read it asked for was dropped")
+    }
+
+    /// The held request asks for the names' read, once per hold: only after
+    /// it read as a request for this network, only while it is held for the
+    /// wallet open now and the names are unread, and only until a read
+    /// actually started for it.
+    private func askForTheNamesForTheHeldRequest(because reason: String) {
+        guard let held = heldRequest, heldRequestParsed, !heldRequestAskedForARead, usernameUnknown,
+              held.walletScope.admits(walletScope()) else { return }
+        heldRequestAskedForARead = rereadUsername()
+        DWLogger.log("🔗 DASHCONNECT :: held request asks for the names (\(reason)): \(heldRequestAskedForARead ? "asked" : "none can start now")")
     }
 
     /// The rows of `tab`. A disconnected app is listed while it is not a row.
@@ -621,11 +722,115 @@ final class ConnectionsViewModel: ObservableObject {
     }
 
     /// Reads again whether the wallet has a username, for a page coming back
-    /// from creating one.
+    /// from creating one. A request held for the names goes on once they
+    /// are read.
     func refreshUsername() {
+        bindHeldRequestToTheOpenedWallet()
+        // A login held under a wallet that is no longer open goes now, not at
+        // its timeout, even while this wallet's names are still unread.
+        if let held = heldRequest, !held.walletScope.admits(walletScope()) {
+            _ = takeHeldRequest()
+        }
+        readUsername()
+        guard !usernameUnknown, let held = takeHeldRequest() else { return }
+        DWLogger.log("🔗 DASHCONNECT :: held request goes on: the username was read")
+        receive(held.content, byLink: held.byLink)
+    }
+
+    private func readUsername() {
         let username = usernameState()
         needsUsername = username == .missing
         usernameUnknown = username == .unknown
+    }
+
+    /// A login request while the names are unread (a link that cold-starts
+    /// the wallet comes before the SDK runs) waits for them instead of being
+    /// refused; `refreshUsername` takes it on. If they are still unread after
+    /// `usernameReadTimeout`, it is refused as before.
+    private func holdUntilTheUsernameIsRead(_ content: String, byLink: Bool) {
+        DWLogger.log("🔗 DASHCONNECT :: request held: the username is not read yet")
+        heldRequest = (content, byLink, walletScope())
+        heldRequestGeneration &+= 1
+        heldRequestParsed = false
+        heldRequestAskedForARead = false
+        let generation = heldRequestGeneration
+        isWaitingForUsername = true
+        // A read that failed earlier is not tried again by itself: the
+        // request that waits for it starts it, once it reads as a request
+        // for this wallet's network. The parse is local; one that does not
+        // read is refused now, and never spends a retry of the identity's
+        // recovery (`rereadUsername`), which is capped.
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await dataSource.parseQR(content)
+            } catch {
+                guard isStillHeld(generation) else { return }
+                DWLogger.log("🔗 DASHCONNECT :: held request refused: it does not read (\(type(of: error)))")
+                _ = takeHeldRequest()
+                showRequestFailure(error)
+                return
+            }
+            guard isStillHeld(generation) else { return }
+            heldRequestParsed = true
+            askForTheNamesForTheHeldRequest(because: "it reads as a login for this network")
+        }
+        usernameReadWait?.cancel()
+        let timeout = usernameReadTimeout
+        usernameReadWait = Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            self?.usernameReadTimedOut()
+        }
+    }
+
+    /// Whether the hold `generation` is still the one on the page, under the
+    /// wallet and network it came to. One that is not is dropped here without
+    /// a word: neither its parse error nor a recovery retry is about the
+    /// wallet now open.
+    private func isStillHeld(_ generation: Int) -> Bool {
+        guard generation == heldRequestGeneration, let held = heldRequest else { return false }
+        guard held.walletScope.admits(walletScope()) else {
+            _ = takeHeldRequest()
+            return false
+        }
+        return true
+    }
+
+    private func usernameReadTimedOut() {
+        guard let held = takeHeldRequest() else { return }
+        readUsername()
+        if usernameUnknown {
+            DWLogger.log("🔗 DASHCONNECT :: held request refused: the username was not read in time")
+            answerWithoutUsername()
+        } else {
+            receive(held.content, byLink: held.byLink)
+        }
+    }
+
+    /// A request held before any wallet was open (a first launch that opens
+    /// the kept wallet) belongs to the wallet that opens first: from then on
+    /// a switch to another wallet drops it.
+    private func bindHeldRequestToTheOpenedWallet() {
+        guard let held = heldRequest, held.walletScope.walletId == nil else { return }
+        let now = walletScope()
+        guard now.walletId != nil, held.walletScope.admits(now) else { return }
+        heldRequest = (held.content, held.byLink, now)
+    }
+
+    /// The held request, gone from the page either way. Nil when it came
+    /// under another wallet or network: it is not answered under this one.
+    private func takeHeldRequest() -> (content: String, byLink: Bool)? {
+        guard let held = heldRequest else { return nil }
+        heldRequest = nil
+        isWaitingForUsername = false
+        usernameReadWait?.cancel()
+        usernameReadWait = nil
+        guard held.walletScope.admits(walletScope()) else {
+            DWLogger.log("🔗 DASHCONNECT :: held request dropped: the wallet or network changed")
+            return nil
+        }
+        return (held.content, held.byLink)
     }
 
     /// Why a login is not taken or approved without a known username, or
@@ -640,7 +845,9 @@ final class ConnectionsViewModel: ObservableObject {
         guard !featureUnavailable else { return }
         // Read before the request: the page shows whether to create a
         // username, and a request needs one unless it is a state transition.
-        refreshUsername()
+        // A newer request replaces one still waiting for the names.
+        readUsername()
+        _ = takeHeldRequest()
         // A request the user is already looking at owns the screen until they
         // answer it. Both sheets count: `pendingRequest` presents the connection
         // approval (and stays set while an approval is in flight), and
@@ -671,11 +878,17 @@ final class ConnectionsViewModel: ObservableObject {
         // (`pendingApprovedConnectionForKeyRegistration`). A token purchase
         // is refused once parsed, before the network is read for it
         // (`handleStateTransition`). Any other request is not approved
-        // (`answerWithoutUsername`).
+        // (`answerWithoutUsername`), or waits while the names are unread.
         if needsUsername || usernameUnknown,
            !DashConnectUri.isStUri(content.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            DWLogger.log("🔗 DASHCONNECT :: request not taken: \(needsUsername ? "no username" : "username not read yet")")
-            answerWithoutUsername()
+            // Only with nothing else on the page: a sheet that is up (or
+            // going) or work under way keeps its own answer, as before.
+            if usernameUnknown, !isBusyWithAnotherRequest, !isConnectionSheetOnScreen {
+                holdUntilTheUsernameIsRead(content, byLink: byLink)
+            } else {
+                DWLogger.log("🔗 DASHCONNECT :: request not taken: \(needsUsername ? "no username" : "username not read yet")")
+                answerWithoutUsername()
+            }
             return
         }
 
@@ -762,16 +975,20 @@ final class ConnectionsViewModel: ObservableObject {
                 }
             } catch {
                 guard generation == requestGeneration else { return }
-                DWLogger.log("🔗 DASHCONNECT :: request not read: \(type(of: error))")
-                let failure = ConnectionsScreenMessage(
-                    kind: .error,
-                    text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
-                )
-                // A request that did not read leaves an open connection's
-                // sheet, or the return step, up, and says so on it.
-                answerWhereShown(failure)
+                showRequestFailure(error)
             }
         }
+    }
+
+    private func showRequestFailure(_ error: Error) {
+        DWLogger.log("🔗 DASHCONNECT :: request not read: \(type(of: error))")
+        let failure = ConnectionsScreenMessage(
+            kind: .error,
+            text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+        )
+        // A request that did not read leaves an open connection's
+        // sheet, or the return step, up, and says so on it.
+        answerWhereShown(failure)
     }
 
     /// A login request that came while the wallet has no username: only
