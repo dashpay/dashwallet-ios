@@ -460,4 +460,17 @@ extension UsernameRegistrationRecoveryTests {
         XCTAssertEqual(snapshot.registrationRecovery, .none)
     }
 
+
+    /// A Shielded create whose inputs were spent without an identity gets the
+    /// unconfirmed handling (wait for sync, no immediate paid retry); every
+    /// other wallet failure keeps its own path.
+    func testAShieldedCreateThatSpentItsInputsIsHandledAsUnconfirmed() {
+        let payment = PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)
+        XCTAssertTrue(DWIdentityRegistrationCoordinator.shieldedCreateSpentItsInputs(
+            .shieldedIdentityCreateInputsConsumed("spent", payment: payment)))
+        XCTAssertFalse(DWIdentityRegistrationCoordinator.shieldedCreateSpentItsInputs(
+            .shieldedSpendUnconfirmed("maybe", payment: payment)))
+        XCTAssertFalse(DWIdentityRegistrationCoordinator.shieldedCreateSpentItsInputs(
+            .walletOperation("other")))
+    }
 }
