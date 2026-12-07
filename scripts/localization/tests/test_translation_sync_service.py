@@ -368,7 +368,8 @@ class UploadTests(FakeService):
 
     def test_no_token_sends_nothing(self):  # AC-06
         for rc in ("", "[https://www.transifex.com]\nrest_hostname = %s\n" % self.rest.url, "[broken\n",
-                   "[https://app.transifex.com]\ntoken = %s\n" % fake_rest.TOKEN):
+                   "[https://app.transifex.com]\nrest_hostname = %s\n" % self.rest.url,
+                   "[https://transifex.example]\ntoken = %s\n" % fake_rest.TOKEN):
             with self.subTest(rc=rc):
                 with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
                     f.write(rc)
@@ -386,6 +387,22 @@ class UploadTests(FakeService):
         with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
             f.write("[https://www.transifex.com]\ntoken = t\n")
         self.assertEqual(service_tx.credentials(), (service_tx.REST_HOST, "t"))
+
+    def test_either_name_of_the_service_holds_the_token(self):  # AC-06: tx 1.6 writes the section as app.transifex.com
+        for rc, host in (("[https://app.transifex.com]\nrest_hostname = %s\ntoken = %s\n", "https://app.transifex.com"),
+                         ("[https://www.transifex.com]\nrest_hostname = %s\n\n[https://app.transifex.com]\n"
+                          "rest_hostname = %s\ntoken = %s\n", "https://app.transifex.com"),
+                         ("[https://www.transifex.com]\nrest_hostname = %s\ntoken = %s\n\n[https://app.transifex.com]\n"
+                          "rest_hostname = http://127.0.0.1:9/\ntoken = other\n", "https://www.transifex.com")):
+            with self.subTest(host=host, rc=rc):
+                fill = (self.rest.url, self.rest.url, fake_rest.TOKEN)[3 - rc.count("%s"):]
+                with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+                    f.write(rc % fill)
+                self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
+                self.assertEqual(service_tx._transifexrc()[0], host)
+                with service_tx.Workspace() as ws:
+                    with open(os.path.join(ws.download_dir, ".tx", "config"), encoding="utf-8") as f:
+                        self.assertIn("[main]\nhost = %s\n" % host, f.read())  # tx reads the same section
 
     def test_non_english_file_refused_before_any_upload(self):  # AC-07
         with service_tx.Workspace() as ws:

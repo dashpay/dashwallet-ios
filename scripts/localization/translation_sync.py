@@ -108,11 +108,11 @@ def service_call(what, *args):
     except service_tx.ToolMissing as e:
         raise Stop("%s not found on PATH" % e.tool)
     except service_tx.NoToken:
-        raise Stop("tx has no token for %s in ~/.transifexrc; nothing changed" % service_tx.HOST)
+        raise Stop("tx has no token for %s in ~/.transifexrc; nothing changed" % " or ".join(service_tx.HOSTS))
     except service_tx.BadCredentials:
         raise Stop("the token or rest_hostname for %s in ~/.transifexrc (or TX_TOKEN) cannot be used: the token must "
                    "be one word of printable ASCII and rest_hostname an https address; nothing changed"
-                   % service_tx.HOST)
+                   % " or ".join(service_tx.HOSTS))
     except service_tx.AccessRefused:
         raise Stop("the service refused access; nothing changed")
 

@@ -32,7 +32,10 @@ PULL_MODES = {STRINGS_RESOURCE: "onlytranslated", DICT_RESOURCE: "translator"}
 FILES = {STRINGS_RESOURCE: ("Localizable.strings", "STRINGS"),
          DICT_RESOURCE: ("Localizable.stringsdict", "STRINGSDICT")}
 SOURCE_LANG = "en"
-HOST = "https://www.transifex.com"  # the host of the repository's .tx/config: tx finds the token by this exact name
+HOST = "https://www.transifex.com"  # the host of the repository's .tx/config
+# The names tx has given the ~/.transifexrc section of the service: the older domain, then the current one (tx 1.6 writes
+# this one). tx finds the token by the exact name of its configuration's host, so each run names the section it found.
+HOSTS = (HOST, "https://app.transifex.com")
 
 # What tx prints when the service refuses the credentials, the project or a resource: the status with its reason, or the
 # service's own wording. Not a bare "not found", "permission" or number, which a local error prints too (a file tx
@@ -71,7 +74,7 @@ class AccessRefused(ServiceError):
 
 
 class NoToken(AccessRefused):
-    """tx has no token for HOST; the service was not asked."""
+    """tx has no token for any of HOSTS; the service was not asked."""
 
 
 class BadCredentials(ServiceError):
@@ -150,7 +153,7 @@ class NonEnglishUpload(ServiceError):
 
 
 def _config():
-    text = "[main]\nhost = %s\n" % HOST
+    text = "[main]\nhost = %s\n" % _transifexrc()[0]
     for resource in RESOURCES:
         name, kind = FILES[resource]
         text += ("\n[o:dash:p:%s:r:%s]\nfile_filter  = <lang>.lproj/%s\nsource_file  = %s.lproj/%s\n"
@@ -308,18 +311,28 @@ def _check_english_only(upload_dir):
                 raise NonEnglishUpload(top[:-len(".lproj")] if top.endswith(".lproj") else top)
 
 
-def credentials():
-    """(REST API host, token) as tx finds them: TX_TOKEN, else the token of the ~/.transifexrc section named HOST, whose
-    rest_hostname is the host (REST_HOST when it names none). NoToken when there is no token, BadCredentials when the
-    token is not one printable ASCII word or the host is not https (http only on the loopback, as the tests serve)."""
-    section = {}
+def _transifexrc():
+    """(host, section): the first of HOSTS whose ~/.transifexrc section holds a token, with that section; else HOST and
+    the first of HOSTS that has a section ({} when none). Each run's tx configuration names this host, so tx reads the
+    same section the upload does."""
     parser = configparser.RawConfigParser()
     try:
         parser.read(os.path.join(os.path.expanduser("~"), ".transifexrc"), encoding="utf-8")
-        if parser.has_section(HOST):
-            section = dict(parser.items(HOST))
+        sections = [(h, dict(parser.items(h))) for h in HOSTS if parser.has_section(h)]
     except (configparser.Error, UnicodeDecodeError):
-        section = {}
+        sections = []
+    for host, section in sections:
+        if (section.get("token") or "").strip():
+            return host, section
+    return (HOST, sections[0][1]) if sections else (HOST, {})
+
+
+def credentials():
+    """(REST API host, token) as tx finds them: TX_TOKEN, else the token of the ~/.transifexrc section _transifexrc()
+    finds, whose rest_hostname is the host (REST_HOST when it names none). NoToken when there is no token,
+    BadCredentials when the token is not one printable ASCII word or the host is not https (http only on the loopback,
+    as the tests serve)."""
+    section = _transifexrc()[1]
     token = (os.environ.get("TX_TOKEN") or section.get("token") or "").strip()
     if not token:
         raise NoToken()

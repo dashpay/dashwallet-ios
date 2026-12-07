@@ -375,8 +375,8 @@ class ConcurrentPushTests(PushCase):  # R155, FQ1, ADR-0078: a key another push 
 
 
 class CredentialTests(PushCase):  # R157-R159, FQ3-FQ5: one service, the token only in its header
-    UNUSABLE = ("error: the token or rest_hostname for https://www.transifex.com in ~/.transifexrc (or TX_TOKEN) "
-                "cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; "
+    UNUSABLE = ("error: the token or rest_hostname for https://www.transifex.com or https://app.transifex.com in "
+                "~/.transifexrc (or TX_TOKEN) cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; "
                 "nothing changed\n")
 
     def test_a_host_override_stops_before_the_service_is_asked(self):
@@ -463,7 +463,8 @@ EN_DICT = "en.lproj/Localizable.stringsdict"
 class PushStopsTests(PushCase):
     def test_no_token_for_the_host(self):  # AC-06
         res = self.run_sync("push", FAKE_TX_PROMPT="1")
-        self.assert_stopped(res, "tx has no token for https://www.transifex.com in ~/.transifexrc; nothing changed")
+        self.assert_stopped(res, "tx has no token for https://www.transifex.com or https://app.transifex.com in "
+                                 "~/.transifexrc; nothing changed")
 
     def test_no_token_for_the_upload_sends_nothing(self):  # AC-06: the uploader reads the token tx reads
         before = (self.served(STRINGS), self.served(DICT))
@@ -472,7 +473,7 @@ class PushStopsTests(PushCase):
                 self.write_transifexrc(rc)
                 earlier = len(self.calls())
                 res = self.run_sync("push")
-                self.assert_stopped(res, "tx has no token for https://www.transifex.com in ~/.transifexrc; "
+                self.assert_stopped(res, "tx has no token for https://www.transifex.com or https://app.transifex.com in ~/.transifexrc; "
                                          "nothing changed")
                 self.assertEqual([c for c in self.calls()[earlier:] if c["argv"][0] == "upload"], [])
         self.assertEqual((self.served(STRINGS), self.served(DICT)), before)
