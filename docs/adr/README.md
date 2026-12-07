@@ -25,7 +25,7 @@ where they disagree, ADR-0001 wins.
 | [0017](0017-answer-an-app-connect-request-at-most-once.md) | Answer an App Connect request at most once | platform | Accepted | |
 | [0018](0018-run-app-connect-platform-writes-through-one-executor.md) | Run App Connect Platform writes through one executor | platform | Accepted | |
 | [0019](0019-let-one-state-table-decide-what-a-connection-shows-and-offers.md) | Let one state table decide what a connection shows and offers | platform | Accepted | |
-| [0020](0020-judge-request-age-and-expiry-by-proved-platform-block-time.md) | Judge request age and expiry by proved Platform block time | platform | Accepted | |
+| [0020](0020-judge-request-age-and-expiry-by-proved-platform-block-time.md) | Judge request age and expiry by proved Platform block time | platform | Superseded | [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) |
 | [0021](0021-record-a-consensus-refusal-on-the-intent.md) | Record a consensus refusal on the intent and show it as Refused | platform | Accepted | |
 | [0022](0022-derive-disconnected-apps-from-the-intents-a-disconnect-marked.md) | Derive disconnected apps from the intents a disconnect marked | platform | Accepted | |
 | [0023](0023-remove-crowdnode-entirely-as-android-does.md) | Remove CrowdNode entirely, as Android does | ui | Proposed | |
@@ -68,7 +68,13 @@ where they disagree, ADR-0001 wins.
 | [0074](0074-report-a-kept-response-from-the-write-point-or-from-a-failed-lookup.md) | Report a kept response from the write point, or from the same predicate when the lookup fails | platform | Accepted | |
 | [0075](0075-turn-off-unattributed-dashpay-profile-keys-except-keys-that-cannot-be-checked.md) | Turn off unattributed DashPay profile keys with any disconnect, except keys that cannot be checked | keys | Accepted | |
 | [0078](0078-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) | Hold a login while the username is unknown, and answer it once the names are read | ui | Proposed | |
+| [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) | Judge request age by the wallet's clock and key expiry by block time | platform | Proposed | |
 | [0080](0080-refuse-dash-key-and-dash-st-codes-on-every-network.md) | Refuse dash-key and dash-st codes on every network | platform | Proposed | |
+| [0081](0081-render-errors-at-the-call-site-through-applogger.md) | Render errors at the call site through AppLogger | logging | Accepted | |
+| [0082](0082-write-error-detail-only-as-codes.md) | Write error detail only as codes | logging | Accepted | |
+| [0083](0083-enforce-with-swiftlint-regex-rules-and-a-pre-merge-rescan.md) | Enforce with SwiftLint regex rules and a pre-merge rescan | logging | Accepted | |
+| [0084](0084-write-transient-failures-as-async-warnings.md) | Write transient failures as async warnings | logging | Accepted | |
+| [0085](0085-choose-a-failure-level-by-its-origin.md) | Choose a failure line's level by its origin | logging | Accepted | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

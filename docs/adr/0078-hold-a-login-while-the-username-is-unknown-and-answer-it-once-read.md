@@ -44,10 +44,9 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
   manage): that identity is acted on as found.
 - **What waits:** one login request that reads as a request for the wallet's network (the local
   parse, nothing from the network); one that does not read is refused at once. It waits only when nothing else on the page owns
-  the answer: no approve or return sheet, no connection sheet up or going, no signing,
-  resolving or disconnect under way. Otherwise ADR-0058's answer applies at once. A `dash-key:` or
-  `dash-st:` code never waits: it is refused at once
-  ([ADR-0080](0080-refuse-dash-key-and-dash-st-codes-on-every-network.md)).
+  the answer: no approve, purchase or return sheet, no connection sheet up or going, no signing,
+  resolving or disconnect under way. Otherwise ADR-0058's answer applies at once. A `dash-st:`
+  request never waits (unchanged).
 - **Replacement:** a newer request replaces the held one; the held one is dropped without an answer.
 - **Wake-up:** the SDK runtime start, identity recovery settling, and the registration update read
   the state again. Holding a request starts the names' read again when an earlier one failed;
@@ -63,9 +62,11 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
   and the app has to ask again.
 - **Missing:** once the state reads missing, the held request is refused exactly as ADR-0058
   says for a wallet without a username.
-- **Surviving the tab rebuild:** the DashPay tabs that appear once the name is read, and an
-  active-wallet change that is no switch (the same wallet starting again, the first wallet
-  opening), keep the More tab's navigation and the Connections page on it.
+- **Surviving the tab rebuild:** the DashPay tabs that appear once the name is read, and the
+  first wallet opening on the network the tabs were built for, keep the More tab's navigation and
+  the Connections page on it. Any other active-wallet change (a switch, the same wallet starting
+  again, its local stores reset) rebuilds every tab, and a login held on the page is dropped with
+  it.
 
 ## Consequences
 
@@ -86,7 +87,7 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
   until the next start, not a create-username prompt.
 
 **Neutral**
-- A no-username wallet keeps ADR-0058's answer.
+- A no-username wallet and a token purchase keep ADR-0058's answers.
 
 ## Links
 

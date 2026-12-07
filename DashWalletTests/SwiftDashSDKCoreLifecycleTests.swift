@@ -730,9 +730,13 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
         while !started { await Task.yield() }
 
         await runs.cancelAndAwait()
-        XCTAssertEqual(events, ["start's run saw the cancel"], "nothing writes for the wallet after the wipe's wait")
+        // The wipe's wait and `awaitingStart` both wait on the start's run;
+        // which of them resumes first is not ordered, so only the run's own
+        // line is asserted here.
+        XCTAssertTrue(events.contains("start's run saw the cancel"), "the wiper's cancel reached the start's awaited run")
         XCTAssertNil(runs.task)
         await awaitingStart.value
+        XCTAssertEqual(events, ["start's run saw the cancel", "start went on"])
     }
 
     /// After a stop's, a wipe's or a network switch's cancel, a retry is

@@ -3726,11 +3726,10 @@ extension PlatformDashConnectDataSourceTests {
         XCTAssertNotNil(future, "a future-dated request is a typed refusal")
         let text = future?.reason.lowercased() ?? ""
         XCTAssertFalse(text.contains("expired"), text)
-        XCTAssertFalse(text.contains("clock"), text)
         XCTAssertTrue(text.contains("new"), "it asks the app for a new code: \(text)")
         XCTAssertNotEqual(future?.reason, stale?.reason)
         XCTAssertTrue(text.contains("ahead"), "it gives the reason, the request is dated ahead: \(text)")
-        XCTAssertTrue(text.contains("network"), "it names the network's time: \(text)")
+        XCTAssertTrue(text.contains("device's clock"), "it names the device's clock: \(text)")
     }
 }
 
@@ -6707,6 +6706,59 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertTrue(viewModel.isWaitingForUsername)
     }
 
+    /// A recovery run that ends without the names (Platform was down) leaves
+    /// the held login asking for another; one that ends with them lets it go
+    /// on with no further read.
+    func testAHeldLinkAsksAgainWhenARecoveryRunEndsWithoutTheNames() async {
+        var rereads = 0
+        var username = ConnectionsViewModel.UsernameState.unknown
+        let center = NotificationCenter()
+        let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy, featureUnavailable: false, usernameState: { username }, rereadUsername: { rereads += 1 },
+            now: { Self.phone }, notificationCenter: center)
+
+        viewModel.onURIReceived("login")
+        await waitUntil { rereads == 1 }
+
+        center.post(name: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification, object: nil)
+        await waitUntil { rereads == 2 }
+        XCTAssertEqual(rereads, 2, "a run that ended without the names is asked for again")
+        XCTAssertTrue(viewModel.isWaitingForUsername)
+
+        username = .present
+        center.post(name: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification, object: nil)
+        await waitUntil { viewModel.pendingRequest != nil }
+        XCTAssertEqual(rereads, 2, "names read: nothing more is asked")
+        XCTAssertFalse(viewModel.isWaitingForUsername)
+    }
+
+    /// A held request whose wallet changed while its parse ran is dropped
+    /// without a word: neither its parse error nor a recovery retry belongs
+    /// to the wallet now open.
+    func testAHeldLinkWhoseWalletChangedDuringItsParseIsDroppedQuietly() async {
+        for failsToParse in [false, true] {
+            var rereads = 0
+            var wallet = Self.scope("testnet", "a")
+            let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+            if failsToParse {
+                spy.parseFailure = DashConnectPlatformError.unsupportedRequestNetwork(expected: .testnet, actual: .mainnet)
+            }
+            let viewModel = ConnectionsViewModel(
+                dataSource: spy, featureUnavailable: false, usernameState: { .unknown }, rereadUsername: { rereads += 1 },
+                walletScope: { wallet }, now: { Self.phone })
+
+            viewModel.onURIReceived("login")
+            // Before the parse's task runs.
+            wallet = Self.scope("testnet", "b")
+            await waitUntil { spy.parseCount == 1 && !viewModel.isWaitingForUsername }
+
+            XCTAssertFalse(viewModel.isWaitingForUsername, "failsToParse: \(failsToParse)")
+            XCTAssertEqual(rereads, 0, "no retry of the other wallet's recovery, failsToParse: \(failsToParse)")
+            XCTAssertNil(viewModel.message, "no answer under the other wallet, failsToParse: \(failsToParse)")
+        }
+    }
+
     func testANewerLinkReplacesTheHeldOne() async {
         var username = ConnectionsViewModel.UsernameState.unknown
         let center = NotificationCenter()
@@ -6821,6 +6873,28 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
             XCTAssertEqual(spy.resolvedCount, 0, "a request is answered only under the wallet it came to: \(from) → \(to)")
             XCTAssertNil(viewModel.pendingRequest)
         }
+    }
+
+    /// A wallet switch drops the held login at the next signal, even while
+    /// the new wallet's names are still unread: its overlay does not stay up
+    /// over the other wallet's page until the timeout.
+    func testAHeldLinkGoesAtTheNextSignalAfterASwitchWhileNamesAreUnread() async {
+        var wallet = Self.scope("testnet", "a")
+        let center = NotificationCenter()
+        let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy, featureUnavailable: false, usernameState: { .unknown }, walletScope: { wallet },
+            now: { Self.phone }, notificationCenter: center)
+        viewModel.onURIReceived("login")
+        XCTAssertTrue(viewModel.isWaitingForUsername)
+
+        wallet = Self.scope("testnet", "b")
+        center.post(name: SwiftDashSDKHost.runtimeDidStartNotification, object: nil)
+        await waitUntil { !viewModel.isWaitingForUsername }
+
+        XCTAssertFalse(viewModel.isWaitingForUsername)
+        XCTAssertNil(viewModel.message, "nothing is answered under the other wallet")
+        XCTAssertEqual(spy.resolvedCount, 0)
     }
 
     func testALinkHeldBeforeTheWalletOpensGoesOnUnderTheWalletThatOpens() async {
@@ -7251,6 +7325,15 @@ final class MainTabbarMoreStackTests: XCTestCase {
         XCTAssertFalse(same(("devnet-a", nil), ("devnet-b", "x")))
     }
 
+    func testOnlyTheFirstWalletOpeningKeepsTheMoreStack() {
+        let keeps = MainTabbarController.keepsTheMoreStack
+        XCTAssertTrue(keeps(("testnet", nil), ("testnet", "a")), "the first wallet opening")
+        XCTAssertFalse(keeps(("testnet", "a"), ("testnet", "a")), "the same wallet started again or its stores reset")
+        XCTAssertFalse(keeps(("testnet", "a"), ("testnet", "b")), "a switch")
+        XCTAssertFalse(keeps(("testnet", nil), ("mainnet", "a")), "another chain")
+        XCTAssertFalse(keeps(("testnet", nil), ("testnet", nil)), "no wallet opened yet")
+    }
+
     func testAddingTabsKeepsTheScreensOpenOnMore() {
         let oldMenu = UIViewController()
         let connections = UIViewController()
@@ -7439,6 +7522,36 @@ extension ConnectionsViewModelTermsTests {
 
         XCTAssertNil(other.presentingViewController, "the full-screen flow was not closed")
         XCTAssertTrue(viewModel.isWaitingForUsername, "the request no longer waits for the username")
+    }
+
+    /// An answer the link gets at once (the wallet has no username and the
+    /// page lists a connection, so the refusal goes on the page) is not
+    /// erased when the dismiss's completion runs after the screen is back.
+    func testALinkThatClosesAFullScreenFlowKeepsAnImmediateRefusal() async throws {
+        let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+        spy.rows = [DAppConnection(
+            id: Self.appId, name: "Yappr", url: "yap.pr", status: .active, updatedAt: Self.phone)]
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy, featureUnavailable: false, usernameState: { .missing }, now: { Self.phone })
+        await waitUntil { viewModel.hasReadRows }
+        XCTAssertTrue(viewModel.hasConnectedOrHistory)
+        let (window, tabBar, menuNav) = try Self.connectionsWindow(viewModel: viewModel)
+        defer { window.isHidden = true }
+
+        let other = UIViewController()
+        other.modalPresentationStyle = .fullScreen
+        await withCheckedContinuation { done in tabBar.present(other, animated: false) { done.resume() } }
+        await waitUntil { menuNav.topViewController?.view.window == nil }
+
+        Self.route("login", tabBar: tabBar, menuNav: menuNav)
+        await waitUntil(timeout: 10) { other.presentingViewController == nil }
+        // Past the dismiss's completion.
+        try await Task.sleep(nanoseconds: 500_000_000)
+
+        XCTAssertNil(other.presentingViewController, "the full-screen flow was not closed")
+        XCTAssertFalse(viewModel.isWaitingForUsername, "a missing username is known: nothing waits")
+        XCTAssertEqual(viewModel.message?.text, ConnectionsViewModel.usernameNeededText)
+        XCTAssertNil(viewModel.pendingRequest)
     }
 
     /// The page's own scanner is presented from the More navigation

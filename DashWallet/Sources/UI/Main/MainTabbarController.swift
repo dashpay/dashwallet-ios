@@ -231,7 +231,7 @@ class MainTabbarController: UITabBarController {
         NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.reconfigureDashPayTabsForActiveWalletChange(keepingTheSameWalletsMoreStack: true)
+                self?.reconfigureDashPayTabsForActiveWalletChange(keepingTheFirstWalletsMoreStack: true)
             }
             .store(in: &cancellableBag)
 
@@ -409,11 +409,11 @@ extension MainTabbarController {
     /// wallet's tab set (the +2 shift `reconfigureDashPayTabsPreservingSelection`
     /// applies assumes tabs were added, which doesn't hold on removal).
     ///
-    /// `keepingTheSameWalletsMoreStack`: a change that is no switch — the
-    /// wallet the tabs were built for starts again, or the first wallet opens
-    /// (a first launch that keeps the wallets) — keeps the More tab's screens,
-    /// so a DashConnect page holding a login for that wallet stays.
-    private func reconfigureDashPayTabsForActiveWalletChange(keepingTheSameWalletsMoreStack: Bool = false) {
+    /// `keepingTheFirstWalletsMoreStack`: the first wallet to open on the
+    /// chain the tabs were built for (a launch, or a first launch that keeps
+    /// the wallets) keeps the More tab's screens, so a DashConnect page holding
+    /// a login for that wallet stays. Any other change rebuilds every tab.
+    private func reconfigureDashPayTabsForActiveWalletChange(keepingTheFirstWalletsMoreStack: Bool = false) {
         // A successful full wipe posts the wallet-removed change while the
         // recover/reset flow that initiated it is still awaiting the wiper's
         // barrier inside this tab stack. Rebuilding here would deallocate
@@ -432,7 +432,7 @@ extension MainTabbarController {
         }
         let wallet = Self.activeWallet()
         let builtFor = tabsBuiltForWallet
-        if keepingTheSameWalletsMoreStack, Self.isTheSameWallet(builtFor: builtFor, now: wallet),
+        if keepingTheFirstWalletsMoreStack, Self.keepsTheMoreStack(builtFor: builtFor, now: wallet),
            let previousMore = viewControllers?.first(where: { $0 === menuNavigationController?.navigationController })
                as? BaseNavigationController {
             let moreWasSelected = selectedViewController === previousMore
@@ -459,6 +459,17 @@ extension MainTabbarController {
     ) -> Bool {
         ConnectionsViewModel.WalletScope(network: builtFor.network, walletId: builtFor.walletId)
             .admits(ConnectionsViewModel.WalletScope(network: now.network, walletId: now.walletId))
+    }
+
+    /// Whether a rebuild for `now` keeps the screens open on More: only when
+    /// the tabs were built before any wallet opened and `now` is the first one
+    /// on that chain. The same wallet starting again, its rows changing or its
+    /// local stores being reset rebuild every tab, as a switch does: a screen
+    /// kept there would hold what it read before.
+    nonisolated static func keepsTheMoreStack(
+        builtFor: (network: String, walletId: String?), now: (network: String, walletId: String?)
+    ) -> Bool {
+        builtFor.walletId == nil && now.walletId != nil && isTheSameWallet(builtFor: builtFor, now: now)
     }
 
     /// The same wallet gains its DashPay tabs: a screen open on More (a

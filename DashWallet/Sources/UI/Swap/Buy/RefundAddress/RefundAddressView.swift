@@ -141,11 +141,13 @@ private final class RefundAddressPreviewSwapProvider: SwapProvider {
     func networkLabels(for pools: [SwapPool], direction: SwapDirection) async -> [String: String] { [:] }
     func haltedAssets(from inboundAddresses: [SwapInboundAddress], pools: [SwapPool], direction: SwapDirection) async -> Set<String> { [] }
     func validateAddress(destination: String, toAsset: String) async -> String? { nil }
-    func fetchQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
+    func fetchQuote(
+        dashSatoshis: Int64, toAsset: String, destination: String, origin: SwapActionOrigin
+    ) async throws -> SwapQuoteResult {
         SwapQuoteResult(error: nil, expectedAmountOut: "1000000", fees: nil, inboundAddress: nil, memo: nil, executionNetwork: nil)
     }
     func fetchIndicativeQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
-        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination)
+        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination, origin: .refresh)
     }
     func fetchSwapStatus(txid: String, depositAddress: String?) async throws -> SwapStatusResult {
         SwapStatusResult(error: nil, isObserved: false, observedStatus: nil, outHashes: nil)

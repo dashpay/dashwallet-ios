@@ -21,6 +21,8 @@ import Combine
 import Foundation
 import UIKit
 
+private let logger = AppLogger(category: "connections-view-model")
+
 struct ConnectionsScreenMessage: Identifiable, Equatable {
     enum Kind: String {
         case error
@@ -380,16 +382,30 @@ final class ConnectionsViewModel: ObservableObject {
         // cold start from a link the SDK is not running yet either, and its
         // start is the only signal when the names come from its cache. A
         // restored wallet's identity is known only once recovery settles.
-        var identitySignals = [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification]
-        #if DASHPAY
-        identitySignals.append(DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
-        #endif
+        let identitySignals = [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification]
         for name in identitySignals {
             notificationCenter.publisher(for: name)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.refreshUsername() }
                 .store(in: &cancellables)
         }
+        #if DASHPAY
+        notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.identityRecoveryEnded() }
+            .store(in: &cancellables)
+        #endif
+    }
+
+    /// A recovery run ended. With an answer, the names are read again as on
+    /// any other signal. Without one (Platform was down), a login still
+    /// held for this wallet asks for another run; the identity's recovery
+    /// caps how many it runs, so this cannot loop.
+    func identityRecoveryEnded() {
+        refreshUsername()
+        guard let held = heldRequest, usernameUnknown, held.walletScope.admits(walletScope()) else { return }
+        DWLogger.log("🔗 DASHCONNECT :: held request asks the identity's recovery again: the run ended without the names")
+        rereadUsername()
     }
 
     /// The rows of `tab`. A disconnected app is listed while it is not a row.
@@ -657,6 +673,11 @@ final class ConnectionsViewModel: ObservableObject {
     /// are read.
     func refreshUsername() {
         bindHeldRequestToTheOpenedWallet()
+        // A login held under a wallet that is no longer open goes now, not at
+        // its timeout, even while this wallet's names are still unread.
+        if let held = heldRequest, !held.walletScope.admits(walletScope()) {
+            _ = takeHeldRequest()
+        }
         readUsername()
         guard !usernameUnknown, let held = takeHeldRequest() else { return }
         DWLogger.log("🔗 DASHCONNECT :: held request goes on: the username was read")
@@ -689,13 +710,13 @@ final class ConnectionsViewModel: ObservableObject {
             do {
                 _ = try await dataSource.parseQR(content)
             } catch {
-                guard generation == heldRequestGeneration, heldRequest != nil else { return }
+                guard isStillHeld(generation) else { return }
                 DWLogger.log("🔗 DASHCONNECT :: held request refused: it does not read (\(type(of: error)))")
                 _ = takeHeldRequest()
                 showRequestFailure(error)
                 return
             }
-            guard generation == heldRequestGeneration, heldRequest != nil else { return }
+            guard isStillHeld(generation) else { return }
             rereadUsername()
         }
         usernameReadWait?.cancel()
@@ -705,6 +726,19 @@ final class ConnectionsViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.usernameReadTimedOut()
         }
+    }
+
+    /// Whether the hold `generation` is still the one on the page, under the
+    /// wallet and network it came to. One that is not is dropped here without
+    /// a word: neither its parse error nor a recovery retry is about the
+    /// wallet now open.
+    private func isStillHeld(_ generation: Int) -> Bool {
+        guard generation == heldRequestGeneration, let held = heldRequest else { return false }
+        guard held.walletScope.admits(walletScope()) else {
+            _ = takeHeldRequest()
+            return false
+        }
+        return true
     }
 
     private func usernameReadTimedOut() {
@@ -1086,7 +1120,7 @@ final class ConnectionsViewModel: ObservableObject {
                 self.pendingRequest?.login = .refused(refusal)
                 self.approveError = nil
             } catch let refusal as AppConnect.Refusal {
-                DWLogger.log("🔗 DASHCONNECT :: approval refused: \(refusal.status)")
+                logger.error("🔗 DASHCONNECT :: approval refused: \(refusal.status, privacy: .public)")
                 // A refusal fails the same way on every try: the sheet shows
                 // it as the request's answer, and offers no Approve.
                 self.pendingFailureStatus = refusal.status
@@ -1096,9 +1130,7 @@ final class ConnectionsViewModel: ObservableObject {
                 // Keep the sheet up so the user can retry without rescanning the QR.
                 // A cancelled PIN prompt is the user declining, not a failure,
                 // whatever an earlier attempt ended in.
-                self.pendingFailureStatus = error as? DashConnectPlatformError == .authorizationCancelled
-                    ? nil
-                    : .failed
+                self.pendingFailureStatus = DashConnectPlatformError.isUserCancel(error) ? nil : .failed
                 // Platform refused the identity update, or the response's
                 // publish after it, for the identity's balance. The attempt
                 // was recorded before it was sent, so this request counts as
@@ -1115,17 +1147,24 @@ final class ConnectionsViewModel: ObservableObject {
     }
 
     /// The exported log's line for an approval that did not go through:
-    /// the error's case or type and a consensus code, never its text.
-    private static func logApprovalStopped(_ error: Error, offersTopUp: Bool = false) {
+    /// the error's case or type and a consensus code, never its text. A
+    /// failure is an error; the user's cancel is an info line.
+    static func logApprovalStopped(_ error: Error, offersTopUp: Bool = false) {
         let kind: String
         if case .networkRefused(let code)? = error as? DashConnectPlatformError {
             kind = "networkRefused \(code)"
         } else if error is DashConnectPlatformError {
-            kind = String(String(describing: error).prefix { $0 != "(" })
+            kind = AppLogMessage.caseName(of: error) ?? String(describing: type(of: error))
         } else {
             kind = String(describing: type(of: error))
         }
-        DWLogger.log("🔗 DASHCONNECT :: approval stopped: \(kind)\(offersTopUp ? ", top-up offered" : "")")
+        let line: AppLogMessage =
+            "🔗 DASHCONNECT :: approval stopped: \(kind, privacy: .public)\(offersTopUp ? ", top-up offered" : "", privacy: .public)"
+        if DashConnectPlatformError.isUserCancel(error) {
+            logger.info(line)
+        } else {
+            logger.error(line)
+        }
     }
 
     /// Builds the pending request again, for a sheet that could not tell
