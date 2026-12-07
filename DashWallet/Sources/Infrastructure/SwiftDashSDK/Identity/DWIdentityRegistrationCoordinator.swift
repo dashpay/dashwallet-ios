@@ -1433,7 +1433,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// typed SDK errors for `InvitationClaimFailure.classify`.
     nonisolated static func invitationClaimFailure(_ error: Error) -> Error {
         switch error {
-        case PlatformWalletError.invitationKeysAlreadyRegistered(identityId: _, consensus: nil):
+        case PlatformWalletError.invitationKeysAlreadyRegistered(identityId: _, consensus: nil, payment: _):
             // The claim's proved lookup found the keys' owner and sent
             // nothing. With a consensus error Platform refused the broadcast
             // instead: not proof-verified, so the error stays as it is and
