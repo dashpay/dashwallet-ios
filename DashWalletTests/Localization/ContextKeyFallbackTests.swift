@@ -21,9 +21,10 @@ import XCTest
 
 /// A key that carries its context ("Block (vote)") and shows a plain English word ("Block") never
 /// reaches the screen as the key itself. When a shipped language has no value for it, a lookup
-/// falls back to the key, not to English, so every literal of such a key in the app's Swift passes
-/// the English word as `defaultValue`. A literal without it, `String(localized:)` or a SwiftUI
-/// `Text("Block (vote)")` alike, fails; a key named in a comment is no literal.
+/// falls back to the key, not to English, so every lookup of such a key passes the English word as
+/// `defaultValue`. A lookup without it, `String(localized:)` or a SwiftUI `Text("Block (vote)")`
+/// alike, fails. The lookups are the compiler's own (`CompiledLookups`), so a plain `String` or a
+/// comment with the key's text is none.
 ///
 /// Out of scope: a key whose English is a plural variation ("%llu credits"), which has no plain
 /// English value. `defaultValue` cannot carry a plural, so in a shipped language without a
@@ -37,7 +38,7 @@ final class ContextKeyFallbackTests: XCTestCase {
         let strings = try XCTUnwrap(catalog["strings"] as? [String: [String: Any]])
         let shipped = try shippedLanguages(root)
         XCTAssertTrue(shipped.contains("uk"), "no shipped languages read from the project: \(shipped)")
-        let sources = try swiftSources(root.appendingPathComponent("DashWallet/Sources"))
+        let lookups = try CompiledLookups.all()
         let positional = try NSRegularExpression(pattern: "%[0-9]+\\$")
 
         for (key, entry) in strings where entry["extractionState"] as? String != "stale" {
@@ -55,18 +56,14 @@ final class ContextKeyFallbackTests: XCTestCase {
 
             let withDefault = try NSRegularExpression(
                 pattern: "^\\s*,\\s*defaultValue:\\s*\"\(NSRegularExpression.escapedPattern(for: english))\"")
-            var lookups = 0
-            for (file, literals) in sources {
-                let uses = literals.filter { $0.text == key }
-                let defaulted = uses.filter { use in
-                    let after = use.after
-                    return withDefault.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)) != nil
-                }
-                lookups += uses.count
-                XCTAssertEqual(uses.count, defaulted.count, "\(file): \"\(key)\" has no value in \(untranslated.joined(separator: " ")), "
-                    + "so a literal of it without defaultValue: \"\(english)\" shows the key itself")
+            let uses = lookups.filter { $0.key == key }
+            for use in uses {
+                let after = use.literal.after
+                XCTAssertNotNil(withDefault.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)),
+                    "\(use.file): \"\(key)\" has no value in \(untranslated.joined(separator: " ")), "
+                        + "so a lookup of it without defaultValue: \"\(english)\" shows the key itself")
             }
-            XCTAssertGreaterThan(lookups, 0, "\"\(key)\": no literal of it found in DashWallet/Sources")
+            XCTAssertFalse(uses.isEmpty, "\"\(key)\": the compiler extracted no lookup of it")
         }
     }
 
@@ -80,12 +77,5 @@ final class ContextKeyFallbackTests: XCTestCase {
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\"")) }
             .filter { !$0.isEmpty }
-    }
-
-    private func swiftSources(_ directory: URL) throws -> [(file: String, literals: [SwiftStringLiteral])] {
-        let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "swift" } ?? []
-        return try files.map { ($0.lastPathComponent, SwiftStringLiterals.literals(in: try String(contentsOf: $0, encoding: .utf8))) }
     }
 }

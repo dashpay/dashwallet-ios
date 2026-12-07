@@ -29,8 +29,9 @@ struct SwiftStringLiteral {
     /// while the raw `#"Height \(height)"#`, which interpolates nothing, is `[.text(#"Height \(height)"#)]`.
     let segments: [Segment]
     fileprivate let source: [UInt8]
-    fileprivate let start: Int
-    fileprivate let end: Int
+    /// UTF-8 offsets in the source of the opening delimiter and past the closing one.
+    let start: Int
+    let end: Int
 
     enum Segment: Equatable {
         case text(String)

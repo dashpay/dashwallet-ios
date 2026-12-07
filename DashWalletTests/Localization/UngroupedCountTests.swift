@@ -215,63 +215,15 @@ final class UngroupedCountTests: XCTestCase {
 
     /// No lookup of a `sites` key goes through interpolation: a new `String(localized: "Height \(height)")`
     /// with a `UInt32` height extracts as the existing key "Height %u", so the Catalog check above
-    /// cannot see it, and it would read "Height 2,123,456". `Text`, `Label`, `Button`, `Section`,
-    /// `.navigationTitle` and other SwiftUI initializers look a literal up the same way, so every
-    /// interpolated literal of a `sites` key fails, whatever takes it, in any literal form (one line,
-    /// `"""`, continued lines, an interpolation over several lines). Exempt is only a literal that is
-    /// a plain `String`, which no lookup groups: after `verbatim:`, before `as String`, or passed to a
-    /// function of `plainStringParameters`. A raw `#"…\(…)"#` interpolates nothing and passes.
+    /// cannot see it, and it would read "Height 2,123,456". The lookups are the compiler's own
+    /// (`CompiledLookups`): `Text`, `Label`, `Button`, `Section`, `.navigationTitle` and every other
+    /// localized literal, in any literal form, while a plain `String` with the same text is not one.
     func testNoSiteKeyIsLookedUpByInterpolation() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DashWallet/Sources")
-        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "swift" } ?? []
-        let sources = try files.map { ($0.lastPathComponent, SwiftStringLiterals.literals(in: try String(contentsOf: $0, encoding: .utf8))) }
-        // "%%" is a "%" of the text; any other placeholder stands where an interpolation put it.
-        let placeholder = try NSRegularExpression(pattern: "%%|%(?:hh|h|ll|l|q|z|t|j)?[diuoxX@]")
-        // Functions whose parameter is a `String`, so a literal passed to them is never looked up.
-        let plainStringParameters = ["storageExplorerPage"]
-        let plainBefore = try NSRegularExpression(
-            pattern: #"(?:verbatim:|\b(?:"# + plainStringParameters.joined(separator: "|") + #")\()\s*\z"#)
-        let plainAfter = try NSRegularExpression(pattern: #"^\s*as\s+String\b"#)
-
-        /// The segments of a literal whose interpolations extract as `key`.
-        func interpolatedSegments(_ key: String) -> [SwiftStringLiteral.Segment] {
-            var segments: [SwiftStringLiteral.Segment] = []
-            var chunk = ""
-            var rest = key.startIndex
-            for match in placeholder.matches(in: key, range: NSRange(key.startIndex..., in: key)) {
-                guard let range = Range(match.range, in: key) else { continue }
-                chunk += key[rest ..< range.lowerBound]
-                rest = range.upperBound
-                if key[range] == "%%" {
-                    chunk += "%"
-                } else {
-                    if !chunk.isEmpty { segments.append(.text(chunk)) }
-                    chunk = ""
-                    segments.append(.interpolation)
-                }
-            }
-            chunk += key[rest...]
-            if !chunk.isEmpty { segments.append(.text(chunk)) }
-            return segments
-        }
-
-        // Interpolation never yields a positional "%1$d", so only keys without one can be reached this way.
-        for key in Set(sites.map(\.key)) where !key.contains("$") {
-            let interpolated = interpolatedSegments(key)
-            for (file, literals) in sources {
-                let found = literals.contains { literal in
-                    guard literal.segments == interpolated else { return false }
-                    let before = literal.before, after = literal.after
-                    return plainBefore.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) == nil
-                        && plainAfter.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)) == nil
-                }
-                XCTAssertFalse(found, "\(file): \"\(key.prefix(40))\" through interpolation groups its digits; use "
-                    + "String(format: String(localized: \"\(key.prefix(40))\"), n), or Text(verbatim:) for text never translated")
-            }
+        let siteKeys = Set(sites.map(\.key))
+        for lookup in try CompiledLookups.all() where siteKeys.contains(lookup.key) {
+            XCTAssertFalse(lookup.literal.segments.contains(.interpolation),
+                "\(lookup.file): \"\(lookup.key.prefix(40))\" through interpolation groups its digits; use "
+                    + "String(format: String(localized: \"\(lookup.key.prefix(40))\"), n)")
         }
     }
 
