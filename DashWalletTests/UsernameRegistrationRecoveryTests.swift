@@ -729,9 +729,9 @@ extension UsernameRegistrationRecoveryTests {
             shieldedFailureStore: store, activeFailureRecordScope: { (network, walletHex) }))
     }
 
-    /// The next registration in this wallet starting is enough, whatever it later fails on.
+    /// A registration refused before its PIN was given started nothing: the explanation stays.
     @MainActor
-    func testStartingACreateRegistrationClearsTheChargedFailureRecord() async throws {
+    func testACreateRefusedBeforeThePINKeepsTheChargedFailureRecord() async throws {
         let store = try makeFailureStore()
         saveChargedRecord(store, walletIdHex: recordWalletHex)
         let coordinator = makeCoordinator(store)
@@ -740,11 +740,11 @@ extension UsernameRegistrationRecoveryTests {
             try await coordinator.startCreateUsername("alice123", fundingSource: .core, temporaryUsername: "bob")
             XCTFail("Expected the companion pairing to be refused")
         } catch {}
-        XCTAssertNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
+        XCTAssertNotNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
     }
 
     @MainActor
-    func testStartingAPurchaseClearsTheChargedFailureRecord() async throws {
+    func testAPurchaseRefusedBeforeThePINKeepsTheChargedFailureRecord() async throws {
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "A loaded wallet would let the purchase go on")
         let store = try makeFailureStore()
         saveChargedRecord(store, walletIdHex: recordWalletHex)
@@ -753,11 +753,11 @@ extension UsernameRegistrationRecoveryTests {
             try await coordinator.startPurchaseUsername(name: "alice", priceCredits: 1)
             XCTFail("Expected the purchase to stop without a wallet")
         } catch {}
-        XCTAssertNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
+        XCTAssertNotNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
     }
 
     @MainActor
-    func testResumingARegistrationClearsTheChargedFailureRecord() async throws {
+    func testAResumeRefusedBeforeThePINKeepsTheChargedFailureRecord() async throws {
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "A loaded wallet would let the registration go on")
         let store = try makeFailureStore()
         saveChargedRecord(store, walletIdHex: recordWalletHex)
@@ -766,7 +766,34 @@ extension UsernameRegistrationRecoveryTests {
             try await coordinator.resumeUsernameRegistration(identityId: Data([7]), username: "alice")
             XCTFail("Expected the registration to stop without a wallet")
         } catch {}
-        XCTAssertNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
+        XCTAssertNotNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
+    }
+
+    /// Each registration path (create, resume, purchase) ends the record only after its PIN
+    /// was given and the wallet and network were checked again.
+    func testEveryRecordClearFollowsThePINAndTheContextCheck() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent(
+            "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift")
+        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+        var clears = 0
+        var sawAuthorize = false
+        var sawContextCheck = false
+        for line in lines {
+            if line.contains(" func ") {
+                sawAuthorize = false
+                sawContextCheck = false
+            }
+            if line.contains("authorizer.authorize()") { sawAuthorize = true }
+            if sawAuthorize, line.contains("try validateRegistrationContext(") || line.contains("try validatePurchaseContext(") {
+                sawContextCheck = true
+            }
+            if line.contains("clearShieldedChargedFailureRecord()"), !line.contains("func ") {
+                clears += 1
+                XCTAssertTrue(sawAuthorize && sawContextCheck, "A clear before the PIN or the context check: \(line)")
+            }
+        }
+        XCTAssertEqual(clears, 3, "create, resume and purchase")
     }
 
     @MainActor
@@ -916,9 +943,12 @@ extension UsernameRegistrationRecoveryTests {
                       "\u{201C}alice\u{201D} was just taken. Please choose a different username.")
     }
 
-    func testNameTakenAlreadyPresentWording() {
-        assertWording(nameTakenPresentRaw,
-                      "\u{201C}alice\u{201D} was just taken. Please choose a different username.")
+    /// The same document id went in before: the name may be the user's own, so it is not "taken".
+    func testAlreadyPresentDocumentIsNotReportedAsTaken() {
+        let raw = "Platform error: " + nameTakenPresentRaw
+        XCTAssertEqual(Wording.message(forRaw: raw, username: "alice"), raw)
+        XCTAssertEqual(Wording.message(forRaw: raw, username: "alice", paidFromShielded: true),
+                       ShieldedChargedFailureExplanation.plain)
     }
 
     func testContestClosedWording() {
@@ -971,7 +1001,7 @@ extension UsernameRegistrationRecoveryTests {
     }
 
     func testTwoCausesInOneRawTextFirstInTableOrderWins() {
-        let raw = deviceClockRaw + "; " + nameTakenPresentRaw
+        let raw = deviceClockRaw + "; " + nameTakenDuplicateRaw
         XCTAssertEqual(Wording.message(forRaw: raw, username: "alice", paidFromShielded: true),
                        "\u{201C}alice\u{201D} was just taken. Please choose a different username.")
     }

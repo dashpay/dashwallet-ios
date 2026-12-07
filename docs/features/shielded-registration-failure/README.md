@@ -34,8 +34,8 @@ money came back or where, and a retry from Platform Payment failed because 0.029
   it never changes. The amount to add follows the Platform Payment balance as it is now.
   [ADR-0087](../../adr/0087-measure-returned-funds-as-the-fallback-address-increase.md).
 - **The explanation survives a restart.** A small failure record in the app's defaults, scoped to
-  one wallet on one network, keeps it until the next registration in that wallet starts or one
-  succeeds. A second charged failure replaces it, never adds to it. Deleting a wallet removes only
+  one wallet on one network, keeps it until the next registration in that wallet starts (its PIN
+  given) or one succeeds. A second charged failure replaces it, never adds to it. Deleting a wallet removes only
   that wallet's record.
 - **No raw technical text** for a Shielded-paid registration: a failure the wallet cannot classify
   reads "The registration did not go through.", and the name step's known causes (name taken, vote

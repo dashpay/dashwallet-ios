@@ -822,7 +822,6 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         guard !isAttemptActive else {
             throw CoordinatorError.alreadyInFlight
         }
-        clearShieldedChargedFailureRecord()
 
         // A companion label only makes sense next to a contested main
         // label, and must itself be non-contested — registering a second
@@ -1202,6 +1201,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             newController.enterFailed(error.localizedDescription)
             throw error
         }
+        clearShieldedChargedFailureRecord()
 
         // Step 1: pre-derive identity public keys + persist privates
         // to Keychain. Synchronous on the FFI side; the resolver
@@ -1599,7 +1599,6 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         guard !isAttemptActive else {
             throw CoordinatorError.alreadyInFlight
         }
-        clearShieldedChargedFailureRecord()
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let network = SwiftDashSDKHost.shared.runningNetwork,
               let container = SwiftDashSDKHost.shared.modelContainer,
@@ -1655,6 +1654,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         }
         do {
             try validateRegistrationContext(walletId: wallet.walletId, network: network)
+            clearShieldedChargedFailureRecord()
             // Restore signing material after seed recovery. Use this identity's
             // recorded derivation index, never assume the selected identity is 0.
             guard let index = try wallet.managedIdentity(identityId: identityId).getIdentityIndex() else {
@@ -2313,13 +2313,6 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     @discardableResult
     func startPurchaseUsername(name: String, priceCredits: UInt64) async throws -> Identifier {
         Self.logger.info("🪪 IDENT-COORD :: startPurchaseUsername priceCredits=\(priceCredits, privacy: .private)")
-        // A purchase is the next registration in this wallet, so it ends a charged
-        // failure's explanation like `startCreateUsername` does, before its pre-flight;
-        // an overlapping one is refused below and leaves the record alone.
-        if !isAttemptActive {
-            clearShieldedChargedFailureRecord()
-        }
-
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
             throw CoordinatorError.noWallet
         }
@@ -2396,6 +2389,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             newController.enterFailed(error.localizedDescription)
             throw error
         }
+        clearShieldedChargedFailureRecord()
 
         let signer = KeychainSigner(modelContainer: modelContainer)
 
@@ -3591,7 +3585,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     }
 
     /// Drops the active wallet's charged-failure record on the active network:
-    /// a registration is starting there.
+    /// a registration is starting there. Called only once the PIN was given and
+    /// the wallet and network were checked again, so a cancelled prompt or a
+    /// refused pre-flight keeps the explanation.
     private func clearShieldedChargedFailureRecord() {
         let scope = collaborators.activeFailureRecordScope()
         collaborators.shieldedFailureStore.clear(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)

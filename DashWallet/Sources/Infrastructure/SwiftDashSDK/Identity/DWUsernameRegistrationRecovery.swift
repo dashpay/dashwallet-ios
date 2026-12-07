@@ -270,7 +270,12 @@ enum UsernameRegistrationFailureWording {
                 comment: "Identity recovery insufficient credits")
         }
         // DPNS document rejections, from the platform's consensus error texts.
-        if raw.contains("has duplicate unique properties") || raw.contains("is already present") {
+        // An id that is "already present" means this same document went in
+        // before, so the name may be the user's own: only a duplicate of the
+        // unique label is a taken name.
+        // TODO(platform-error-codes): the same gap as above for the DPNS
+        // rejections below (40105, 40111, 40141, 40112, 40104).
+        if raw.contains("has duplicate unique properties") {
             return String(localized: "“\(username)” was just taken. Please choose a different username.", comment: "Usernames")
         }
         if raw.contains("is not joinable") {
