@@ -100,11 +100,10 @@ upload set's keys (§5).
    **One push at a time**: agree in the team channel who pushes, and start no push while another person's runs. Each
    resource's upload replaces its English whole; the push reads the source again right before the upload and stops
    when another push changed it, but a push landing in the seconds between that read and the upload is not seen, and
-   its keys would be removed with their translations (ADR-0078). A push whose `error:` line ends with the hold (an upload that *may or
-   may not have reached the service*, or a service *still processing another upload*), or that ended any other way
-   than with `RESULT: DONE` or an `error:` line that says what reached the service (`nothing was sent`,
-   `nothing changed`, `reached the service: …`),
-   such as another `error:` line or no line at all (killed, crashed, its terminal or machine stopped), extends this hold to every change of the service's English source: until the service
+   its keys would be removed with their translations (ADR-0078). A push whose `error:` line ends with the hold (`… no restore and no edit
+   in its editor (TRANSLATION_SYNC.md §5)`: an upload that *may or may not have reached the service*, a service *still
+   processing another upload*, or any error the push did not expect once its upload began), or that ended with neither
+   `RESULT: DONE` nor an `error:` line (killed, crashed, its terminal or machine stopped), extends this hold to every change of the service's English source: until the service
    confirms that upload settled, nobody pushes, from that commit or another, restores the backup or edits the source in
    the service's editor (§5, "After an upload that may or may not have reached the service").
    **Before the first push**, look in the service's documentation and editor at how it treats a changed `.strings` comment:
@@ -166,7 +165,8 @@ content or the service's own error text.
 | `push` | the token is not one word of printable ASCII, or `rest_hostname` is not an `https` address without user, path or query (`http` only on the loopback); checked before any download. Neither value is shown | `the token or rest_hostname for https://www.transifex.com in ~/.transifexrc (or TX_TOKEN) cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; nothing changed` |
 | `push` | the service's English source cannot be downloaded or read before the upload (a failed call, or a list that cannot be read, as for `pull`, or one with a key or text that holds a direction embedding, override or isolate: `key "<key>" holds a direction control (U+202A to U+202E, U+2066 to U+2069)`) | `could not read the service's English source[ (<why>)]; nothing was sent`, where a `<why>` about a list starts with that list, `en.lproj/Localizable.strings` or `en.lproj/Localizable.stringsdict` |
 | `push` | the service's English source holds fewer than half of the keys the upload set holds in a resource, and a pull record is at `HEAD` or the service holds a key in either resource: an earlier upload may have left it emptied (an upload by `tx`, transifex/cli#266, also in both resources in one run). Checked after the source is read, before anything is sent; a service that holds no key in either resource while no pull record is at `HEAD` was never pushed to, and its first push goes through. The check cannot tell an emptied resource from a source that grew to more than twice the service's keys, and stops both: if the resource in the service holds as many keys as its English file in the backup, and `git diff` of the Catalog since the last push shows the growth, the growth is real, and the routine has no way past the check; pushing that Catalog takes a reviewed change to `emptied` in `translation_sync.py` | `the service's English source holds fewer than half of the upload set's keys in <resource>[, <resource>]: an earlier upload may have sent an empty file (transifex/cli#266), which drops translations; restore the source and its translations in the service from the backup of TRANSLATION_SYNC.md §2 step 6 taken before that upload (~/dash-translation-backups/) before you run push again; if the service holds the keys of that backup, the source grew to more than twice the service's keys, which this check stops too (TRANSLATION_SYNC.md §5); nothing was sent` |
-| `push` | Ctrl-C before the upload began | `interrupted; nothing was sent` |
+| `push` | Ctrl-C or another error the push did not expect, before the upload began | `interrupted; nothing was sent` or `<error type>: <message>; nothing was sent` |
+| `push` | Ctrl-C or another error the push did not expect, once the upload began, where no line below applies | `interrupted` or `<error type>: <message>`, then `; the upload may or may not have reached the service; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again; until the service confirms every job of that upload finished, …` as below |
 | `push` | the upload folder holds a file other than `en.lproj/Localizable.strings` and `en.lproj/Localizable.stringsdict` | `the upload set carries locale <code>; nothing was sent` |
 | `push` | the upload set's entry for a key lacks a plural variable the service holds for it (a renamed substitution, or a shape change): the service keys a plural's translations by its key and variable, so they would detach | `key "<key>": the upload drops the plural variable <name>[, <name>] the service holds for it, and the service keys a plural's translations by its key and variable: keep the name in the Catalog, or remove the key in the service's editor first (TRANSLATION_SYNC.md §7.3); nothing was sent` |
 | `push` | the English source read again right before the upload differs from the read the upload set was built from: another push landed meanwhile, and the whole-resource upload would remove the keys it added | `the service's English source changed while this push prepared its upload (another push?); nothing was sent; run push again` |
@@ -182,11 +182,11 @@ content or the service's own error text.
 | `push` | after the upload, the service's English source differs from the upload set | `the upload reached the service, but the service differs from the upload set in <n> keys; check the service's translations against the backup of TRANSLATION_SYNC.md §2 step 6 (~/dash-translation-backups/) before you run push again`, then one `DIFFER` line per key (§7.2) |
 | `push` | a commit at `HEAD` holds the pull record but a shallow clone cut that commit off | `shallow clone, the last translation pull's commit cannot be found; fetch the full history` |
 
-**After an upload that may or may not have reached the service**, after a submission the service did not take while
-it is *still processing another upload* of the resource, and after a push that ended any other way than with
-`RESULT: DONE` or an `error:` line that says what reached the service (`nothing was sent`, `nothing changed`,
-`reached the service: …`): another `error:` line, or none at all (killed, crashed, its terminal or machine stopped).
-Every `error:` line that ends with this hold holds, whatever else it says. The service may still hold a job
+**After an upload that may or may not have reached the service**: a push whose `error:` line ends with this hold
+(an upload that may or may not have reached the service, a submission the service did not take while it is *still
+processing another upload* of the resource, or any error the push did not expect once its upload began, a Ctrl-C
+included), and a push that ended with neither `RESULT: DONE` nor an `error:` line (killed, crashed, its terminal or
+machine stopped). Every other `error:` line says what reached the service, and needs no hold. The service may still hold a job
 of that upload that has not applied yet; it replaces the resource whole when it does, and the push cannot see it (the
 service names no job of a submission whose answer was lost). Until the service's support confirms that every job of
 that upload has finished, nobody in the team changes the service's English source: no push, **from the same commit

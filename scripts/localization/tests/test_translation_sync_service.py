@@ -480,7 +480,9 @@ class UploadTests(FakeService):
         for output, refused in (("Error: 403 Forbidden", True), ("Error: 401 Unauthorized", True),
                                 ('{"status": "404", "code": "not_found"}', True),
                                 ("Error: open en.lproj/Localizable.strings: permission denied", False),
-                                ("Error: lookup rest.api.transifex.com: no such host (not found)", False)):
+                                ("Error: lookup rest.api.transifex.com: no such host (not found)", False),
+                                ("Error: lookup rest.api.transifex.com on [fd00::404]:53: no such host", False),
+                                ("Error: 407 Proxy Authentication Required", False)):
             with self.subTest(output=output):
                 done = subprocess.CompletedProcess([], 1, "", output)
                 with mock.patch.object(service_tx, "_launch", return_value=done):

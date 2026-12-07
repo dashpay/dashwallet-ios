@@ -1038,6 +1038,23 @@ class PushStopsTests(PushCase):
         self.assertEqual((code, err), (2, "error: interrupted; nothing was sent\n"))
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
 
+    def test_an_error_once_the_upload_began_holds(self):  # R180: every unexpected stop after it ends with the hold
+        for error, what in ((ValueError("unexpected"), "ValueError: unexpected"), (KeyboardInterrupt(), "interrupted")):
+            with self.subTest(what=what):
+                err, cwd, env = io.StringIO(), os.getcwd(), dict(os.environ)
+                try:
+                    os.chdir(self.repo)
+                    self.take_env()
+                    with mock.patch.object(translation_sync, "push_counts", mock.Mock(side_effect=error)), \
+                            mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
+                        code = translation_sync.main(["push"])
+                finally:
+                    os.chdir(cwd)
+                    os.environ.clear()
+                    os.environ.update(env)
+                self.assertEqual((code, err.getvalue()), (2, "error: %s; the upload may or may not have reached the "
+                                                             "service; %s\n" % (what, BACKUP_HOLD)))
+
     def test_an_error_reading_the_upload_set_says_nothing_was_sent(self):  # R180: inside upload_source, before a submission
         def unreadable(real, *args):
             with mock.patch.object(service_tx, "_read", mock.Mock(side_effect=OSError("disk"))):

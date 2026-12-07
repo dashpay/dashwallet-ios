@@ -582,21 +582,21 @@ def push_report(counts, kept, after, sent):
 
 
 def push():
-    """Every error the push did not expect says whether anything was sent: none before the upload began. From then on
-    the upload names what may have reached the service (service_tx.upload_source)."""
+    """Every stop ends with one `error:` line, and the line ends with the hold whenever a job of an upload may still
+    apply (TRANSLATION_SYNC.md §5): an error the push did not expect once its upload began, a Ctrl-C included, holds;
+    one before it says nothing was sent."""
     sending = []
     try:
         return _push(sending)
     except Stop:
         raise
-    except KeyboardInterrupt:
-        if sending:
+    except BaseException as e:
+        if not isinstance(e, (Exception, KeyboardInterrupt)):
             raise
-        raise Stop("interrupted; nothing was sent")
-    except Exception as e:
-        if sending:
-            raise
-        raise Stop("%s: %s; nothing was sent" % (type(e).__name__, e))
+        what = "interrupted" if isinstance(e, KeyboardInterrupt) else "%s: %s" % (type(e).__name__, e)
+        if not sending:
+            raise Stop("%s; nothing was sent" % what)
+        raise Stop("%s; the upload may or may not have reached the service; %s; %s" % (what, CHECK_BACKUP, HOLD))
 
 
 def _push(sending):

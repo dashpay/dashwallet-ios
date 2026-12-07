@@ -34,9 +34,11 @@ FILES = {STRINGS_RESOURCE: ("Localizable.strings", "STRINGS"),
 SOURCE_LANG = "en"
 HOST = "https://www.transifex.com"  # the host of the repository's .tx/config: tx finds the token by this exact name
 
-# What tx prints when the service refuses the credentials, the project or a resource: the status as a word, or the
-# service's own wording. Not a bare "not found" or "permission", which a local error (a file tx cannot write) prints too.
-_REFUSED = re.compile(r"\b40[134]\b|unauthori[sz]ed|forbidden|not_found|permission_denied|authenticat|api token")
+# What tx prints when the service refuses the credentials, the project or a resource: the status with its reason, or the
+# service's own wording. Not a bare "not found", "permission" or number, which a local error prints too (a file tx
+# cannot write, a resolver address), nor a proxy's authentication.
+_REFUSED = re.compile(r'\b40[134] (?:unauthori[sz]ed|forbidden|not found)|"status": *"40[134]"|unauthori[sz]ed|forbidden|'
+                      r"not_found|permission_denied|(?<!proxy )authenticat|api token")
 _NO_TOKEN = "api token not found"  # tx has no credential for HOST and asks for one
 _NO_RESOURCE = re.compile(r"resource \S+ does not exist")  # a 404 of a resource: tx pull exits 0 with it
 
