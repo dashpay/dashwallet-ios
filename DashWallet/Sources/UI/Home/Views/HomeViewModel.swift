@@ -1321,7 +1321,7 @@ extension HomeViewModel {
 
     /// Formatted leftover amount for the popup message.
     var coinJoinSweepAmountFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinSweepAmountDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinSweepAmountDuffs)
     }
 
     /// What the popup says about moving the coins it was opened for.

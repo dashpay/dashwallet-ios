@@ -1052,11 +1052,6 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
     // MARK: - Helpers
 
-    /// Partition `utxos` into balanced chunks each ≤ `maxPerChunk`
-    /// (`maxInputsPerSweep` in production), preserving order — app-side
-    /// chunking (no upstream key-wallet counterpart): `ceil(n / 500)`
-    /// near-equal chunks, so no chunk is a lone sub-fee input.
-    /// Examples: 500 → [500]; 501 → [251, 250]; 1000 → [500, 500].
     /// What moving the CoinJoin coins to the spendable balance spends and
     /// delivers, from one read of the account. The move spends exactly
     /// `outpoints` (`sweepCoinJoin(to:quote:)`).
@@ -1076,7 +1071,9 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// `values` in sweep order, and its fee and payout. The sweep builds
     /// balanced chunks and each one pays its own fee, so a chunk worth less
     /// than its fee plus a dust-free output is left out, and the rest is
-    /// chunked again as the sweep will chunk it.
+    /// chunked again as the sweep will chunk it. The payout must be above
+    /// the dust threshold, as key-wallet's drain selection requires
+    /// (`deliverable > 546`).
     static func planCoinJoinMove(values: [UInt64]) -> (spent: [Int], feeDuffs: UInt64, receivedDuffs: UInt64) {
         var kept = Array(values.indices)
         while true {
@@ -1086,7 +1083,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
             for chunk in balancedChunks(kept, maxPerChunk: maxInputsPerSweep) {
                 let value = chunk.reduce(UInt64(0)) { $0 + values[$1] }
                 let chunkFee = Self.fee(forBytes: UInt64(10 + chunk.count * 148 + 34))
-                if value >= chunkFee + CoreTxConstants.minOutputAmount {
+                if value > chunkFee + CoreTxConstants.minOutputAmount {
                     fee += chunkFee
                     received += value - chunkFee
                 } else {
@@ -1115,6 +1112,11 @@ final class SwiftDashSDKTransactionSender: NSObject {
             feeDuffs: plan.feeDuffs, receivedDuffs: plan.receivedDuffs, leftBehindDuffs: total - spentValue)
     }
 
+    /// Partition `utxos` into balanced chunks each ≤ `maxPerChunk`
+    /// (`maxInputsPerSweep` in production), preserving order — app-side
+    /// chunking (no upstream key-wallet counterpart): `ceil(n / 500)`
+    /// near-equal chunks, so no chunk is a lone sub-fee input.
+    /// Examples: 500 → [500]; 501 → [251, 250]; 1000 → [500, 500].
     static func balancedChunks<T>(_ utxos: [T], maxPerChunk: Int) -> [[T]] {
         let n = utxos.count
         guard n > 0, maxPerChunk > 0 else { return [] }

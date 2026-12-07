@@ -72,7 +72,7 @@ class SettingsMenuViewModel: ObservableObject {
 
     /// Formatted leftover amount for the confirmation dialog.
     var coinJoinLeftoverFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinLeftoverDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinLeftoverDuffs)
     }
 
     /// The coins, fee and payout the move confirmation was opened with; its

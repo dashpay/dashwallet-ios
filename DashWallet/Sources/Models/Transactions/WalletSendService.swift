@@ -423,8 +423,9 @@ final class WalletSendService: NSObject {
         }
     }
 
-    /// Sweep the entire CoinJoin-account balance into the user's own BIP44
-    /// spendable balance. The shared flow behind both post-migration sweep
+    /// Move the CoinJoin coins `quote` priced into the user's own BIP44
+    /// spendable balance; coins too small to pay their way stay in the
+    /// CoinJoin account (`planCoinJoinMove`). The shared flow behind both post-migration sweep
     /// surfaces (the Home popup and the Settings row): authorize
     /// (PIN/biometric, reusing `sendAuthorizer`) → resolve the user's own
     /// receive address → sweep via `SwiftDashSDKTransactionSender` → force a

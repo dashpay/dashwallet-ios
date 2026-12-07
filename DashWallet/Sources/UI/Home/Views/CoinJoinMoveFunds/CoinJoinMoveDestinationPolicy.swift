@@ -125,7 +125,8 @@ enum CoinJoinMoveDestinationPolicy {
                                    comment: "CoinJoin move: value of the coins the move leaves behind")
     }
 
-    private static func dashText(_ duffs: UInt64) -> String {
+    /// A CoinJoin amount as the move surfaces show it: six decimals and "DASH".
+    static func dashText(_ duffs: UInt64) -> String {
         String(format: "%.6f DASH", Double(duffs) / Double(kOneDash))
     }
 

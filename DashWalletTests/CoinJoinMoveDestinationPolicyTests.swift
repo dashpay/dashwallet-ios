@@ -123,6 +123,20 @@ final class CoinJoinMoveDestinationPolicyTests: XCTestCase {
         XCTAssertEqual(plan.receivedDuffs, 0)
     }
 
+    /// key-wallet's drain needs a payout above the dust threshold (546): a
+    /// one-coin chunk worth its fee (19 200 duffs) plus 546 is not moved, one
+    /// worth a duff more is.
+    func testMoveNeedsAPayoutAboveTheDustThreshold() {
+        let fee: UInt64 = 19_200
+        let atDust = SwiftDashSDKTransactionSender.planCoinJoinMove(values: [fee + 546])
+        XCTAssertEqual(atDust.spent, [])
+        XCTAssertEqual(atDust.receivedDuffs, 0)
+        let aboveDust = SwiftDashSDKTransactionSender.planCoinJoinMove(values: [fee + 547])
+        XCTAssertEqual(aboveDust.spent, [0])
+        XCTAssertEqual(aboveDust.feeDuffs, fee)
+        XCTAssertEqual(aboveDust.receivedDuffs, 547)
+    }
+
     /// Each sweep chunk pays its own fee: a chunk that cannot is left out, and
     /// the rest is chunked again as the sweep will chunk it.
     func testMoveLeavesOutAChunkThatCannotPayItsFee() {
