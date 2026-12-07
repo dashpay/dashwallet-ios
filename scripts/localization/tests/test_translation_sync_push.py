@@ -502,22 +502,22 @@ class PushStopsTests(PushCase):
         res = self.run_sync("push")
         self.assertEqual(res.returncode, 2, res.stderr)
         self.assertNotIn("Traceback", res.stderr)
-        self.assertEqual(res.stderr, 'error: ListsError: key "Kept text": a text holds half of a surrogate pair\n')
+        self.assertEqual(res.stderr, 'error: ListsError: key "Kept text": a text holds half of a surrogate pair; nothing was sent\n')
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
 
     def test_a_catalog_key_or_text_the_lists_cannot_carry_sends_nothing(self):
         with open(self.path(CATALOG), "rb") as f:
             good = f.read()
         cases = ((b'"Kept text" : {', b'"Kept \\ud83d" : {',
-                  'error: ListsError: key "Kept \\ud83d": the key holds half of a surrogate pair\n'),
+                  'error: ListsError: key "Kept \\ud83d": the key holds half of a surrogate pair; nothing was sent\n'),
                  (b'"value" : "Kept text"', b'"value" : "Kept \\u0000"',
-                  'error: ListsError: key "Kept text": a text holds a NUL character\n'),
+                  'error: ListsError: key "Kept text": a text holds a NUL character; nothing was sent\n'),
                  (b'"Kept text" : {', b'"Kept \\u0000" : {',
-                  'error: ListsError: key "Kept \\0": the key holds a NUL character\n'),
+                  'error: ListsError: key "Kept \\0": the key holds a NUL character; nothing was sent\n'),
                  (b'"value" : "Kept text"', b'"value" : "Kept \\u0001"',
-                  'error: ListsError: key "Kept text": a text holds a control character\n'),
+                  'error: ListsError: key "Kept text": a text holds a control character; nothing was sent\n'),
                  (b'"Kept text" : {', b'"Kept \\u001f" : {',
-                  'error: ListsError: key "Kept \\u001f": the key holds a control character\n'))
+                  'error: ListsError: key "Kept \\u001f": the key holds a control character; nothing was sent\n'))
         for old, new, message in cases:
             with self.subTest(new=new):
                 self.assertEqual(good.count(old), 1)
@@ -561,7 +561,7 @@ class PushStopsTests(PushCase):
                     json.dump(catalog, f, ensure_ascii=False)
                 self.commit(why)
                 res = self.run_sync("push")
-                self.assertEqual((res.returncode, res.stderr), (2, "error: ListsError: %s\n" % why))
+                self.assertEqual((res.returncode, res.stderr), (2, "error: ListsError: %s; nothing was sent\n" % why))
                 self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
 
     def test_a_plain_catalog_text_may_hold_a_carriage_return(self):  # a .strings list carries it
