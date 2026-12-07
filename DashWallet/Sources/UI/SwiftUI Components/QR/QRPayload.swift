@@ -62,7 +62,7 @@ enum QRScanResult {
     case dashPayUser(DashPayUserLink)
     case invitation(URL)
     #endif
-    /// A DashConnect request (`dash-key:`, `dash-st:` or `dashpay://connect`).
+    /// A DashConnect code (`dashpay://connect`, or a refused `dash-key:` / `dash-st:`).
     /// Only a payment scanner that reads them produces one: Home's.
     case dashConnect(String)
     /// Raw captured string — only produced by `.addressInput` and

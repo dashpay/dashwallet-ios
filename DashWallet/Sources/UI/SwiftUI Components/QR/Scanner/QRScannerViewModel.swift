@@ -146,8 +146,9 @@ final class QRScannerViewModel: ObservableObject {
             finish(.text(value))
 
         case .payment:
-            // A DashConnect request is not a payment: it goes over whole, before the payment
-            // parse rejects it. The Connections screen reports a malformed one, as for a link.
+            // A DashConnect code is not a payment: it goes over whole, before the payment
+            // parse rejects it. The Connections screen reports a malformed or refused one, as
+            // for a link.
             if readsDashConnect, let uri = DashConnectDeepLink.uri(from: value) {
                 if !refusesWhileLocked() { finish(.dashConnect(uri)) }
             } else {
