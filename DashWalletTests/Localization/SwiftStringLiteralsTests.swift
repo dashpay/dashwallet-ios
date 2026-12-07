@@ -47,20 +47,27 @@ struct SwiftStringLiteral {
 enum SwiftStringLiterals {
     /// Every string literal of `source` outside comments, including those nested in interpolations.
     static func literals(in source: String) -> [SwiftStringLiteral] {
+        scan(source).literals
+    }
+
+    /// The literals of `source`, and the UTF-8 offsets of its `{` and `}` outside comments and literals.
+    static func scan(_ source: String) -> (literals: [SwiftStringLiteral], braces: [Int]) {
         var lexer = Lexer(bytes: Array(source.utf8))
         lexer.code(inInterpolation: false)
-        return lexer.found
+        return (lexer.found, lexer.braces)
     }
 
     private struct Lexer {
         let bytes: [UInt8]
         var i = 0
         var found: [SwiftStringLiteral] = []
+        var braces: [Int] = []
 
         private static let quote = UInt8(ascii: "\""), hash = UInt8(ascii: "#"), slash = UInt8(ascii: "/")
         private static let star = UInt8(ascii: "*"), backslash = UInt8(ascii: "\\"), newline = UInt8(ascii: "\n")
         private static let open = UInt8(ascii: "("), close = UInt8(ascii: ")")
         private static let space = UInt8(ascii: " "), tab = UInt8(ascii: "\t")
+        private static let openBrace = UInt8(ascii: "{"), closeBrace = UInt8(ascii: "}")
 
         /// A byte of the literal's text, or an interpolation as written from its `\`.
         private enum Piece: Equatable {
@@ -88,8 +95,11 @@ enum SwiftStringLiterals {
                     i += 1
                     if inInterpolation, depth == 0 { return }
                     depth -= 1
+                case Self.openBrace, Self.closeBrace:
+                    braces.append(i)
+                    i += 1
                 case Self.hash, Self.quote:
-                    if !stringLiteral() { i += 1 }
+                    if !stringLiteral(), !extendedRegexLiteral() { i += 1 }
                 default:
                     i += 1
                 }
@@ -110,6 +120,26 @@ enum SwiftStringLiterals {
                     i += 1
                 }
             }
+        }
+
+        /// Skips the extended regex literal at `i` (`#/[a-z]+/*/#`), whose `/*` or `"` opens no comment
+        /// or string; false when `i` starts none.
+        private mutating func extendedRegexLiteral() -> Bool {
+            var hashes = 0
+            while at(hashes) == Self.hash { hashes += 1 }
+            guard hashes > 0, at(hashes) == Self.slash else { return false }
+            i += hashes + 1
+            while i < bytes.count {
+                if bytes[i] == Self.backslash {
+                    i += 2
+                } else if bytes[i] == Self.slash, (1 ... hashes).allSatisfy({ at($0) == Self.hash }) {
+                    i += 1 + hashes
+                    return true
+                } else {
+                    i += 1
+                }
+            }
+            return true
         }
 
         /// Reads the literal at `i`, `#`-delimited or not; false when `i` starts no literal.
@@ -286,6 +316,23 @@ final class SwiftStringLiteralsTests: XCTestCase {
         XCTAssertEqual(segments(##"Text(#"Height \(height)"#)"##), [[.text(#"Height \(height)"#)]])
         XCTAssertEqual(segments(#"Text("Height \\(height)")"#), [[.text(#"Height \(height)"#)]])
         XCTAssertEqual(segments(#"Text("\(a)%\(b)")"#), [[.interpolation, .text("%"), .interpolation]])
+    }
+
+    func testAnExtendedRegexHidesNoLiteral() {
+        let source = ##"""
+        let r = #/[a-z]+/*"/#
+        let a = "Cancel"
+        """##
+        XCTAssertEqual(texts(source), ["Cancel"])
+    }
+
+    func testBracesAreThoseOfTheCode() {
+        let source = #"""
+        f { "{" } // }
+        /* { */ g(#"}"#) {}
+        """#
+        let offsets = Array(source.utf8.enumerated().filter { $0.element == UInt8(ascii: "{") || $0.element == UInt8(ascii: "}") }.map(\.offset))
+        XCTAssertEqual(SwiftStringLiterals.scan(source).braces, [offsets[0], offsets[2], offsets[6], offsets[7]])
     }
 
     func testBeforeAndAfterAreTheSurroundingCode() throws {

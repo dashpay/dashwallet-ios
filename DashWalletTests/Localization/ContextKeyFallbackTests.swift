@@ -26,6 +26,9 @@ import XCTest
 /// alike, fails. The lookups are the compiler's own (`CompiledLookups`), so a plain `String` or a
 /// comment with the key's text is none.
 ///
+/// Only the lookups the `dashpay` Debug build compiles are checked: a key looked up only in other
+/// builds (`#if !DASHPAY`, `#if !targetEnvironment(simulator)`) has none here and passes unchecked.
+///
 /// Out of scope: a key whose English is a plural variation ("%llu credits"), which has no plain
 /// English value. `defaultValue` cannot carry a plural, so in a shipped language without a
 /// translation such a key reads as the key itself ("1 credits") until translators deliver one.
@@ -38,9 +41,9 @@ final class ContextKeyFallbackTests: XCTestCase {
         let strings = try XCTUnwrap(catalog["strings"] as? [String: [String: Any]])
         let shipped = try shippedLanguages(root)
         XCTAssertTrue(shipped.contains("uk"), "no shipped languages read from the project: \(shipped)")
-        let lookups = try CompiledLookups.all()
         let positional = try NSRegularExpression(pattern: "%[0-9]+\\$")
 
+        var contextKeys: [(key: String, english: String, untranslated: [String])] = []
         for (key, entry) in strings where entry["extractionState"] as? String != "stale" {
             let localizations = entry["localizations"] as? [String: [String: Any]] ?? [:]
             guard let english = (localizations["en"]?["stringUnit"] as? [String: Any])?["value"] as? String else { continue }
@@ -53,17 +56,19 @@ final class ContextKeyFallbackTests: XCTestCase {
                 return (value ?? "").isEmpty && localization?["variations"] == nil
             }
             guard !untranslated.isEmpty else { continue }
+            contextKeys.append((key, english, untranslated))
+        }
 
+        let lookups = try CompiledLookups.all(keys: Set(contextKeys.map(\.key)))
+        for (key, english, untranslated) in contextKeys {
             let withDefault = try NSRegularExpression(
                 pattern: "^\\s*,\\s*defaultValue:\\s*\"\(NSRegularExpression.escapedPattern(for: english))\"")
-            let uses = lookups.filter { $0.key == key }
-            for use in uses {
+            for use in lookups where use.key == key {
                 let after = use.literal.after
                 XCTAssertNotNil(withDefault.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)),
                     "\(use.file): \"\(key)\" has no value in \(untranslated.joined(separator: " ")), "
                         + "so a lookup of it without defaultValue: \"\(english)\" shows the key itself")
             }
-            XCTAssertFalse(uses.isEmpty, "\"\(key)\": the compiler extracted no lookup of it")
         }
     }
 

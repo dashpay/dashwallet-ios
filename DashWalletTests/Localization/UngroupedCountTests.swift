@@ -220,7 +220,7 @@ final class UngroupedCountTests: XCTestCase {
     /// localized literal, in any literal form, while a plain `String` with the same text is not one.
     func testNoSiteKeyIsLookedUpByInterpolation() throws {
         let siteKeys = Set(sites.map(\.key))
-        for lookup in try CompiledLookups.all() where siteKeys.contains(lookup.key) {
+        for lookup in try CompiledLookups.all(keys: siteKeys) {
             XCTAssertFalse(lookup.literal.segments.contains(.interpolation),
                 "\(lookup.file): \"\(lookup.key.prefix(40))\" through interpolation groups its digits; use "
                     + "String(format: String(localized: \"\(lookup.key.prefix(40))\"), n)")
