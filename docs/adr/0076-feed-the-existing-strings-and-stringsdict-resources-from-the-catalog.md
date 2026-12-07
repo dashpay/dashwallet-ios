@@ -1,6 +1,6 @@
 # 0076 — Feed the existing .strings and .stringsdict resources from the Catalog
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-26
 - **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`
 

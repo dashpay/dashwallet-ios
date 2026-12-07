@@ -1,6 +1,6 @@
 # 0078 — Never remove a key in a source push
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-26, revised 2026-12-03 (twice)
 - **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`; revised by the owner in the review of PR #1559
 

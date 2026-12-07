@@ -1,6 +1,6 @@
 # 0077 — Take the wording checks' reference from the Catalog of the last translation pull
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-26
 - **Deciders:** Roman Chornyi (owner), recorded with Claude during `design`
 - **Amends:** [ADR-0072](0072-check-releases-through-the-key-map.md) — for release runs after the first translation pull.
