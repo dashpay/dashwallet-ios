@@ -406,17 +406,26 @@ final class ConnectionsViewModel: ObservableObject {
         // cold start from a link the SDK is not running yet either, and its
         // start is the only signal when the names come from its cache. A
         // restored wallet's identity is known only once recovery settles.
+        // A held login whose read could not start yet (one was already going,
+        // or recovery was not taking retries) asks on each of them.
         let identitySignals = [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification]
         for name in identitySignals {
             notificationCenter.publisher(for: name)
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in self?.refreshUsername() }
+                .sink { [weak self] _ in
+                    self?.refreshUsername()
+                    self?.askForTheNamesForTheHeldRequest(because: "\(name.rawValue) came without the names")
+                }
                 .store(in: &cancellables)
         }
         #if DASHPAY
         notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.identityRecoveryEnded() }
+            .store(in: &cancellables)
+        notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.askedReadDroppedNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.askedReadDropped() }
             .store(in: &cancellables)
         #endif
     }
@@ -428,6 +437,15 @@ final class ConnectionsViewModel: ObservableObject {
     func identityRecoveryEnded() {
         refreshUsername()
         askForTheNamesForTheHeldRequest(because: "a recovery run ended without the names")
+    }
+
+    /// A read the held request asked for was dropped before it ran to its
+    /// end: the hold has not had its read, so it may ask again, now or at
+    /// the next signal.
+    func askedReadDropped() {
+        guard heldRequest != nil else { return }
+        heldRequestAskedForARead = false
+        askForTheNamesForTheHeldRequest(because: "the read it asked for was dropped")
     }
 
     /// The held request asks for the names' read, once per hold: only after

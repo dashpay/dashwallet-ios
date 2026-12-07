@@ -466,10 +466,15 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     }
 
     @nonobjc func retryNameRefresh() {
+        let dropsReads = !nameRefreshTasks.isEmpty
         for task in nameRefreshTasks.values { task.cancel() }
         nameRefreshTasks.removeAll()
         nameReadiness.retry()
         invalidate()
+        // A replaced read posts nothing when it returns.
+        if dropsReads {
+            NotificationCenter.default.post(name: DWSameSeedIdentityRecoveryCoordinator.askedReadDroppedNotification, object: nil)
+        }
     }
 
     @discardableResult
@@ -1299,6 +1304,12 @@ final class DWSameSeedIdentityRecoveryCoordinator {
     /// the identity again. An adopted identity also posts the registration
     /// update (`reconcileRecoveredIdentity`).
     static let didSettleNotification = Notification.Name("org.dashfoundation.dash.identityRecoveryDidSettle")
+
+    /// Posted on the main actor when a recovery retry or a names read that
+    /// a waiting reader asked for was dropped before it ran to its end (a
+    /// stop, a wipe or a switch refused it, or a newer read replaced it):
+    /// that reader has not had its read, and may ask again.
+    static let askedReadDroppedNotification = Notification.Name("org.dashfoundation.dash.identityAskedReadDropped")
 
     private static let logger = AppLogger(category: "swift-sdk-migration.identity-recovery")
 

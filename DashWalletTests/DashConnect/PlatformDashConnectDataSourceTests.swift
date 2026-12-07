@@ -1436,14 +1436,26 @@ private final class LoginApprovalSpy: DashConnectDataSource {
             return storedParseFailure
         }
         if let failure { throw failure }
+        if let login = lock.withLock({ storedLoginsByContent[content] }) { return .login(login) }
         return parsed ?? .login(loginRequest)
     }
 
+    private var storedLoginsByContent: [String: DashKeyRequest] = [:]
+
+    /// What a given scanned content reads as, ahead of `parsed`.
+    var loginsByContent: [String: DashKeyRequest] {
+        get { lock.withLock { storedLoginsByContent } }
+        set { lock.withLock { storedLoginsByContent = newValue } }
+    }
+
     private var storedResolvedCount = 0
+    private var storedResolvedLogins: [DashKeyRequest] = []
     /// Requests that went past the parse to be resolved for the sheet. A
     /// held request is parsed once before it waits, so the parse count does
     /// not tell whether it was taken.
     var resolvedCount: Int { lock.withLock { storedResolvedCount } }
+    /// The logins that were resolved for the sheet, in order.
+    var resolvedLogins: [DashKeyRequest] { lock.withLock { storedResolvedLogins } }
 
     private var storedHoldsRebuild = false
     private var rebuildGate: CheckedContinuation<Void, Never>?
@@ -1468,7 +1480,10 @@ private final class LoginApprovalSpy: DashConnectDataSource {
     }
 
     func makeConnectionRequest(from loginRequest: DashKeyRequest) async -> ConnectionRequest {
-        lock.withLock { storedResolvedCount += 1 }
+        lock.withLock {
+            storedResolvedCount += 1
+            storedResolvedLogins.append(loginRequest)
+        }
         if holdsRebuild {
             await withCheckedContinuation { continuation in
                 lock.withLock { rebuildGate = continuation }
@@ -7131,10 +7146,11 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         var asks = 0
         var aReadCanStart = false
         var username = ConnectionsViewModel.UsernameState.unknown
+        var namesChecks = 0
         let center = NotificationCenter()
         let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
         let viewModel = ConnectionsViewModel(
-            dataSource: spy, featureUnavailable: false, usernameState: { username },
+            dataSource: spy, featureUnavailable: false, usernameState: { namesChecks += 1; return username },
             rereadUsername: { asks += 1; return aReadCanStart },
             now: { Self.phone }, notificationCenter: center)
 
@@ -7146,10 +7162,13 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         await waitUntil { asks == 2 }
         XCTAssertEqual(asks, 2, "the run going when it came ended without the names: it asks now")
 
+        // Each signal checks the names first: both are handled once the
+        // checks are counted, while the names are still unread.
+        let checksBefore = namesChecks
         center.post(name: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification, object: nil)
-        center.post(name: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification, object: nil)
-        await Task.yield()
-        await Task.yield()
+        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
+        await waitUntil { namesChecks >= checksBefore + 2 }
+        XCTAssertGreaterThanOrEqual(namesChecks, checksBefore + 2)
         XCTAssertEqual(asks, 2, "the run it asked for ended without the names: it does not ask again")
         XCTAssertTrue(viewModel.isWaitingForUsername)
 
@@ -7176,6 +7195,70 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         await waitUntil { asks == 2 }
         await Task.yield()
         XCTAssertEqual(asks, 2)
+    }
+
+    /// A held login whose read could not start because a names read was
+    /// already going asks again when that read ends without the names, on
+    /// either identity signal; a read that ends with them lets it go on
+    /// without asking.
+    func testAHeldLinkAsksAgainWhenAReadGoingWhenItCameFails() async {
+        for signal in [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification] {
+            var asks = 0
+            var aReadCanStart = false
+            var username = ConnectionsViewModel.UsernameState.unknown
+            let center = NotificationCenter()
+            let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+            let viewModel = ConnectionsViewModel(
+                dataSource: spy, featureUnavailable: false, usernameState: { username },
+                rereadUsername: { asks += 1; return aReadCanStart },
+                now: { Self.phone }, notificationCenter: center)
+
+            viewModel.onURIReceived("login")
+            await waitUntil { asks == 1 }
+
+            aReadCanStart = true
+            center.post(name: signal, object: nil)
+            await waitUntil { asks == 2 }
+            XCTAssertEqual(asks, 2, "the read going when it came failed: it asks now, \(signal.rawValue)")
+
+            username = .present
+            center.post(name: signal, object: nil)
+            await waitUntil { viewModel.pendingRequest != nil }
+            XCTAssertEqual(asks, 2, "names read: nothing more is asked, \(signal.rawValue)")
+        }
+    }
+
+    /// A read the held login asked for that was dropped before it ran (a
+    /// stop, a wipe or a switch refused the queued retry, or a newer read
+    /// replaced it) gives the hold its ask back: it asks again, at once or
+    /// at the next signal, and still once per read that starts.
+    func testAHeldLinkAsksAgainWhenItsReadWasDropped() async {
+        var asks = 0
+        var aReadCanStart = true
+        var namesChecks = 0
+        let center = NotificationCenter()
+        let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy, featureUnavailable: false, usernameState: { namesChecks += 1; return .unknown },
+            rereadUsername: { asks += 1; return aReadCanStart },
+            now: { Self.phone }, notificationCenter: center)
+
+        viewModel.onURIReceived("login")
+        await waitUntil { asks == 1 }
+
+        aReadCanStart = false
+        center.post(name: DWSameSeedIdentityRecoveryCoordinator.askedReadDroppedNotification, object: nil)
+        await waitUntil { asks == 2 }
+        XCTAssertEqual(asks, 2, "its read was dropped: it asks, and none can start during the stop")
+
+        aReadCanStart = true
+        center.post(name: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification, object: nil)
+        await waitUntil { asks == 3 }
+        let checksBefore = namesChecks
+        center.post(name: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification, object: nil)
+        await waitUntil { namesChecks > checksBefore }
+        XCTAssertEqual(asks, 3, "the read that started is its one ask")
+        XCTAssertTrue(viewModel.isWaitingForUsername)
     }
 
     /// A recovery run that ends while the held request's parse is still
@@ -7233,18 +7316,24 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         var username = ConnectionsViewModel.UsernameState.unknown
         let center = NotificationCenter()
         let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+        let sample = MockDashConnectDataSource.sampleLoginRequest
+        func login(_ label: String) -> DashKeyRequest {
+            DashKeyRequest(appEphemeralPubKey: sample.appEphemeralPubKey, contractId: sample.contractId,
+                           label: label, network: sample.network, appConnect: sample.appConnect)
+        }
+        spy.loginsByContent = ["first": login("first"), "second": login("second")]
         let viewModel = ConnectionsViewModel(
             dataSource: spy, featureUnavailable: false, usernameState: { username }, now: { Self.phone },
             notificationCenter: center)
         viewModel.onURIReceived("first")
         viewModel.onURIReceived("second")
+        await waitUntil { spy.parseCount == 2 }
 
         username = .present
         center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         await waitUntil { viewModel.pendingRequest != nil }
 
-        XCTAssertEqual(spy.resolvedCount, 1)
-        XCTAssertEqual(spy.parsedContents.last, "second")
+        XCTAssertEqual(spy.resolvedLogins.map(\.label), ["second"], "only the newer hold reaches the sheet")
     }
 
     func testAnIdentityNotKnownYetIsUnknownNotMissing() {
