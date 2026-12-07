@@ -12,7 +12,9 @@ and writes no such file.
 import datetime
 import os
 import shutil
+import stat
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -28,19 +30,35 @@ RETIRED = "RETIRED_LOCALES"
 FILES = [service_tx.FILES[r][0] for r in service_tx.RESOURCES]
 
 
+def mode(path, follow=True):
+    """The st_mode of `path`, or None when nothing is there. Any other error (no permission, an I/O error) raises
+    OSError: a lookup that failed must not read as an absent file and leave a locale out of the check."""
+    try:
+        return os.stat(path, follow_symlinks=follow).st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def is_dir(path, follow=True):
+    found = mode(path, follow)
+    return found is not None and stat.S_ISDIR(found)
+
+
 def folder_locales(folder):
     """The locale codes of the .lproj folders in `folder`."""
     return {name[:-len(".lproj")] for name in os.listdir(folder)
-            if name.endswith(".lproj") and os.path.isdir(os.path.join(folder, name))}
+            if name.endswith(".lproj") and is_dir(os.path.join(folder, name))}
 
 
 def last_complete(root):
     """The newest backup folder of `root` (by its timestamp name) that holds MARKER, else None. A folder inside `root`
-    reached through a link is skipped; `root` itself may be a link. A listing that fails raises OSError."""
+    reached through a link is skipped; `root` itself may be a link. A listing or a lookup that fails raises OSError."""
     for name in sorted(os.listdir(root), reverse=True):
         path = os.path.join(root, name)
-        if not os.path.islink(path) and os.path.isfile(os.path.join(path, MARKER)):
-            return path
+        if is_dir(path, follow=False):
+            marker = mode(os.path.join(path, MARKER))
+            if marker is not None and stat.S_ISREG(marker):
+                return path
     return None
 
 
@@ -87,12 +105,17 @@ def backup():
         return 2
     # A retired locale this backup holds again is retired no more: rewritten before the marker, so a stop between
     # the two leaves no complete backup that still trusts the old list.
+    # Each file is created new under a name nobody else can have prepared (a link there would be written through).
     if retired:
-        path = os.path.join(root, RETIRED)
-        with open(path + ".new", "w", encoding="utf-8") as f:
-            f.write("".join(l + "\n" for l in retired if l not in got))
-        os.replace(path + ".new", path)
-    open(os.path.join(folder, MARKER), "w").close()
+        fd, staged = tempfile.mkstemp(prefix=RETIRED + ".", dir=root)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write("".join(l + "\n" for l in retired if l not in got))
+            os.replace(staged, os.path.join(root, RETIRED))
+        except BaseException:
+            os.unlink(staged)
+            raise
+    os.close(os.open(os.path.join(folder, MARKER), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
     report_output.write(sys.stdout, "BACKUP COMPLETE: %s, %d locales\n"
                         % (folder, len(got - {service_tx.SOURCE_LANG})))
     return 0

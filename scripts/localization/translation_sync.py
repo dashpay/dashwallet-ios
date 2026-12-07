@@ -583,23 +583,26 @@ def push_report(counts, kept, after, sent):
 
 def push():
     """Every stop ends with one `error:` line, and the line ends with the hold whenever a job of an upload may still
-    apply (TRANSLATION_SYNC.md §5): an error the push did not expect once its upload began, a Ctrl-C included, holds;
-    one before it says nothing was sent."""
-    sending = []
+    apply (TRANSLATION_SYNC.md §5): an error the push did not expect while its upload was under way, a Ctrl-C
+    included, holds; one before it says nothing was sent; one after both uploads were applied says they reached the
+    service."""
+    phase = []  # "sending" once the upload began, then "settled" once upload_source returned: both jobs applied
     try:
-        return _push(sending)
+        return _push(phase)
     except Stop:
         raise
     except BaseException as e:
         if not isinstance(e, (Exception, KeyboardInterrupt)):
             raise
         what = "interrupted" if isinstance(e, KeyboardInterrupt) else "%s: %s" % (type(e).__name__, e)
-        if not sending:
+        if not phase:
             raise Stop("%s; nothing was sent" % what)
+        if phase[-1] == "settled":
+            raise Stop("the upload reached the service, but the push stopped (%s); %s" % (what, CHECK_BACKUP))
         raise Stop("%s; the upload may or may not have reached the service; %s; %s" % (what, CHECK_BACKUP, HOLD))
 
 
-def _push(sending):
+def _push(phase):
     root = checkout_root()
     check_tools()
     catalog_path = os.path.join(root, CATALOG)
@@ -640,7 +643,7 @@ def _push(sending):
         except service_tx.Incomplete:
             raise Stop("could not read the service's English source; nothing was sent")
         service_tx.write_upload(ws, strings_text, dict_bytes)
-        sending.append(True)
+        phase.append("sending")
         try:
             service_call(service_tx.upload_source, ws)
         except service_tx.NonEnglishUpload as e:
@@ -666,6 +669,7 @@ def _push(sending):
             if e.missing:
                 parts.append("did not reach it: %s" % ", ".join(e.missing))
             raise Stop("; ".join(parts + [CHECK_BACKUP] + ([HOLD] if e.uncertain or e.busy else [])))
+        phase.append("settled")  # a normal return: both resources' jobs reported applied, no earlier attempt pending
         # Past the upload, every stop says that it reached the service, never "nothing changed" or "nothing was sent".
         try:
             after = service_lists(service_tx.download_source(ws))

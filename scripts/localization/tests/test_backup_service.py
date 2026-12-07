@@ -125,6 +125,45 @@ class BackupServiceTest(TranslationSyncCase):
         self.assertIn("error: PermissionError", res.stderr)
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "pull"], [])
 
+    def assert_lookup_stops(self, res):
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("error: PermissionError", res.stderr)
+        self.assertNotIn("BACKUP COMPLETE", res.stdout)
+        for name in self.new_backups():
+            self.assertFalse(os.path.exists(os.path.join(self.root, name, "BACKUP_COMPLETE")))
+
+    def test_a_backup_folder_that_cannot_be_searched_stops(self):  # R186: a failed lookup is not an absent marker
+        self.earlier_backup("2000-01-01-000000", ["en", "de", "pt"])
+        self.earlier_backup("1999-01-01-000000", ["en", "de"])
+        newest = os.path.join(self.root, "2000-01-01-000000")
+        os.chmod(newest, 0o600)  # listed in the root, its files cannot be looked up
+        self.addCleanup(os.chmod, newest, 0o700)
+        self.assert_lookup_stops(self.run_backup())
+        self.assertEqual([c for c in self.calls() if c["argv"][0] == "pull"], [])
+
+    def test_a_locale_folder_that_cannot_be_looked_up_stops(self):  # R186: a failed lookup is not an absent locale
+        self.earlier_backup("2000-01-01-000000", ["en", "de"])
+        locked = os.path.join(self.tmp, "locked")
+        os.makedirs(os.path.join(locked, "pt.lproj"))
+        os.symlink(os.path.join(locked, "pt.lproj"), os.path.join(self.root, "2000-01-01-000000", "pt.lproj"))
+        os.chmod(locked, 0o000)
+        self.addCleanup(os.chmod, locked, 0o700)
+        self.assert_lookup_stops(self.run_backup())
+
+    def test_the_retired_list_is_written_through_no_prepared_name(self):  # R187: a link at the old staging name
+        outside = os.path.join(self.tmp, "outside")
+        with open(outside, "w") as f:
+            f.write("keep\n")
+        self.write_retired("uk", "pt")
+        os.symlink(outside, os.path.join(self.root, "RETIRED_LOCALES.new"))
+        self.assert_complete(self.run_backup())
+        with open(outside) as f:
+            self.assertEqual(f.read(), "keep\n")
+        with open(os.path.join(self.root, "RETIRED_LOCALES")) as f:
+            self.assertEqual(f.read(), "pt\n")
+        self.assertEqual(sorted(n for n in os.listdir(self.root) if n.startswith("RETIRED_LOCALES")),
+                         ["RETIRED_LOCALES", "RETIRED_LOCALES.new"])  # no staged file left behind
+
     def test_a_shipped_locale_the_service_does_not_list_is_local_only(self):
         res = self.run_backup(FAKE_REST_LANGUAGES="en,de,xx_XX")
         self.assertIn("LOCAL ONLY: uk\n", res.stdout)
