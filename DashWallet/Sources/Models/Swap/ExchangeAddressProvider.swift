@@ -19,6 +19,8 @@
 
 import Foundation
 
+private let logger = AppLogger(category: "exchange-address-provider")
+
 struct ExchangeAddressLookupContext: Hashable {
     let currencyCode: String
     let chain: String
@@ -202,7 +204,7 @@ class ExchangeAddressProvider {
 
         DWLogger.log("Maya Uphold: No cache for \(context.cacheKey), fetching from API")
         // No cached address — fetch from API and cache
-        return await fetchAndCacheUpholdAddress(for: coin)
+        return await fetchAndCacheUpholdAddress(for: coin, origin: .refresh)
     }
 
     /// Fetches address from Uphold API and caches it for the session.
@@ -211,14 +213,14 @@ class ExchangeAddressProvider {
     ///
     /// - Parameter coin: The selected Maya destination coin.
     /// - Returns: The deposit address string, or `nil` if the currency is not available.
-    func fetchAndCacheUpholdAddress(for coin: SwapCryptoCurrency) async -> String? {
+    func fetchAndCacheUpholdAddress(for coin: SwapCryptoCurrency, origin: SwapActionOrigin) async -> String? {
         guard isUpholdAuthorized else { return nil }
 
         let context = ExchangeAddressLookupContext(coin: coin)
         let network = upholdNetwork(for: context)
 
         // Step 1: Try to find an existing card
-        let cards = await fetchUpholdCards()
+        let cards = await fetchUpholdCards(origin: origin)
         let availableCurrencies = cards.map { $0.currency.uppercased() }
         DWLogger.log("Maya Uphold: Got \(cards.count) cards: \(availableCurrencies), looking for \(context.currencyCode) on \(network)")
 
@@ -227,7 +229,7 @@ class ExchangeAddressProvider {
             // The card's address dictionary can also contain internal Uphold identifiers
             // (e.g., "UH1D8C10A5") under non-network keys — skip those.
             if let networkAddress = matchingCard.address?[network], !networkAddress.isEmpty {
-                DWLogger.log("Maya Uphold: Found network address for \(context.currencyCode) on network '\(network)': \(networkAddress)")
+                DWLogger.log("Maya Uphold: Found network address for \(context.currencyCode) on network '\(network)'")
                 Self.upholdAddressCache[context.cacheKey] = networkAddress
                 return networkAddress
             }
@@ -243,7 +245,7 @@ class ExchangeAddressProvider {
             }
 
             DWLogger.log("Maya Uphold: No '\(network)' address on card \(matchingCard.id), creating one")
-            if let address = await createUpholdAddress(cardId: matchingCard.id, network: network) {
+            if let address = await createUpholdAddress(cardId: matchingCard.id, network: network, origin: origin) {
                 Self.upholdAddressCache[context.cacheKey] = address
                 return address
             }
@@ -259,8 +261,8 @@ class ExchangeAddressProvider {
         }
 
         DWLogger.log("Maya Uphold: No card for \(context.currencyCode), creating card and address")
-        if let cardId = await createUpholdCard(currency: context.currencyCode) {
-            if let address = await createUpholdAddress(cardId: cardId, network: network) {
+        if let cardId = await createUpholdCard(currency: context.currencyCode, origin: origin) {
+            if let address = await createUpholdAddress(cardId: cardId, network: network, origin: origin) {
                 Self.upholdAddressCache[context.cacheKey] = address
                 return address
             }
@@ -324,9 +326,9 @@ class ExchangeAddressProvider {
         DWUpholdClient.sharedInstance().invalidateRejectedSession()
     }
 
-    private func fetchUpholdCards() async -> [UpholdCard] {
+    func fetchUpholdCards(origin: SwapActionOrigin) async -> [UpholdCard] {
         guard let token = getUpholdAccessToken() else {
-            DWLogger.log("Maya Uphold: No access token available for fetching cards")
+            origin.log("Maya Uphold: No access token available for fetching cards", to: logger)
             return []
         }
 
@@ -343,22 +345,21 @@ class ExchangeAddressProvider {
             let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
             guard (200...299).contains(statusCode) else {
-                let responseBody = String(data: data, encoding: .utf8) ?? "<non-utf8>"
-                DWLogger.log("Maya Uphold: Fetch cards failed (HTTP \(statusCode)): \(responseBody)")
+                origin.log("Maya Uphold: Fetch cards failed (HTTP \(statusCode), \(data.count) bytes)", to: logger)
                 invalidateSessionIfRejected(statusCode)
                 return []
             }
 
             return try JSONDecoder().decode([UpholdCard].self, from: data)
         } catch {
-            DWLogger.log("Maya Uphold: Failed to fetch/decode cards: \(error)")
+            origin.log("Maya Uphold: Failed to fetch/decode cards: \(error)", to: logger)
             return []
         }
     }
 
     /// Creates a new Uphold card for the given currency.
     /// - Returns: The card ID if successful, or `nil`.
-    private func createUpholdCard(currency: String) async -> String? {
+    private func createUpholdCard(currency: String, origin: SwapActionOrigin) async -> String? {
         guard let token = getUpholdAccessToken() else { return nil }
 
         guard let url = URL(string: DWUpholdConstants.baseURLString())?.appendingPathComponent("v0/me/cards") else {
@@ -378,7 +379,7 @@ class ExchangeAddressProvider {
             guard let httpResponse = response as? HTTPURLResponse,
                   (200...299).contains(httpResponse.statusCode) else {
                 let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
-                DWLogger.log("Maya Uphold: Create card failed with status \(statusCode) for \(currency)")
+                origin.log("Maya Uphold: Create card failed with status \(statusCode) for \(currency, privacy: .public)", to: logger)
                 invalidateSessionIfRejected(statusCode)
                 return nil
             }
@@ -386,16 +387,16 @@ class ExchangeAddressProvider {
             DWLogger.log("Maya Uphold: Created card for \(currency): \(card.id)")
             return card.id
         } catch {
-            DWLogger.log("Maya Uphold: Failed to create card for \(currency): \(error)")
+            origin.log("Maya Uphold: Failed to create card for \(currency, privacy: .public): \(error)", to: logger)
             return nil
         }
     }
 
     /// Creates a new address on an existing Uphold card.
     /// - Returns: The address string if successful, or `nil`.
-    private func createUpholdAddress(cardId: String, network: String) async -> String? {
+    private func createUpholdAddress(cardId: String, network: String, origin: SwapActionOrigin) async -> String? {
         guard let token = getUpholdAccessToken() else {
-            DWLogger.log("Maya Uphold: No access token available for address creation")
+            origin.log("Maya Uphold: No access token available for address creation", to: logger)
             return nil
         }
 
@@ -417,17 +418,16 @@ class ExchangeAddressProvider {
 
             if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                let address = json["id"] as? String {
-                DWLogger.log("Maya Uphold: Created address on card \(cardId) (HTTP \(statusCode)): \(address)")
+                DWLogger.log("Maya Uphold: Created address on card \(cardId) (HTTP \(statusCode))")
                 return address
             }
 
-            // Log the full response for debugging
-            let responseBody = String(data: data, encoding: .utf8) ?? "<non-utf8>"
-            DWLogger.log("Maya Uphold: Address creation failed (HTTP \(statusCode)). Response: \(responseBody)")
+            // The body is not logged: it can quote the card id and address.
+            origin.log("Maya Uphold: Address creation failed (HTTP \(statusCode), \(data.count) bytes)", to: logger)
             invalidateSessionIfRejected(statusCode)
             return nil
         } catch {
-            DWLogger.log("Maya Uphold: Failed to create address on card \(cardId): \(error)")
+            origin.log("Maya Uphold: Failed to create address on card \(cardId, privacy: .public): \(error)", to: logger)
             return nil
         }
     }
@@ -525,7 +525,7 @@ class ExchangeAddressProvider {
 
         DWLogger.log("Maya Coinbase: No cache for \(context.cacheKey), creating new address")
         // No cached address — create a new one
-        return await createAndCacheCoinbaseAddress(for: coin)
+        return await createAndCacheCoinbaseAddress(for: coin, origin: .refresh)
     }
 
     /// Creates a new Coinbase address (POST) and caches it for the session.
@@ -536,7 +536,7 @@ class ExchangeAddressProvider {
     ///
     /// - Parameter coin: The selected Maya destination coin.
     /// - Returns: The newly created deposit address string, or `nil` if the currency is not available.
-    func createAndCacheCoinbaseAddress(for coin: SwapCryptoCurrency) async -> String? {
+    func createAndCacheCoinbaseAddress(for coin: SwapCryptoCurrency, origin: SwapActionOrigin) async -> String? {
         guard isCoinbaseAuthorized else { return nil }
 
         let context = ExchangeAddressLookupContext(coin: coin)
@@ -544,14 +544,14 @@ class ExchangeAddressProvider {
         // Prefer the account list for multi-network symbols so ETH.USDC and ARB.USDC
         // do not silently collapse onto the same default Coinbase account.
         if context.usesAmbiguousCurrencyCode {
-            if let address = await fetchCoinbaseAddressViaAccountList(context: context) {
+            if let address = await fetchCoinbaseAddressViaAccountList(context: context, origin: origin) {
                 Self.cacheCoinbaseAddress(address, for: context.cacheKey)
                 return address
             }
-        } else if let address = await fetchCoinbaseAddressViaDirectLookup(context: context) {
+        } else if let address = await fetchCoinbaseAddressViaDirectLookup(context: context, origin: origin) {
             Self.cacheCoinbaseAddress(address, for: context.cacheKey)
             return address
-        } else if let address = await fetchCoinbaseAddressViaAccountList(context: context) {
+        } else if let address = await fetchCoinbaseAddressViaAccountList(context: context, origin: origin) {
             Self.cacheCoinbaseAddress(address, for: context.cacheKey)
             return address
         }
@@ -561,7 +561,7 @@ class ExchangeAddressProvider {
     }
 
     /// Fetches the account directly via `GET /v2/accounts/{currencyCode}` and creates an address.
-    private func fetchCoinbaseAddressViaDirectLookup(context: ExchangeAddressLookupContext) async -> String? {
+    private func fetchCoinbaseAddressViaDirectLookup(context: ExchangeAddressLookupContext, origin: SwapActionOrigin) async -> String? {
         do {
             DWLogger.log("Maya Coinbase: Trying direct account lookup for \(context.currencyCode)")
             let account = try await Coinbase.shared.account(byCurrencyCode: context.currencyCode)
@@ -570,16 +570,16 @@ class ExchangeAddressProvider {
             guard let address = validatedCoinbaseAddress(addressInfo: addressInfo, context: context, source: "direct lookup") else {
                 return nil
             }
-            DWLogger.log("Maya Coinbase: Created address for \(context.currencyCode) via direct lookup: \(address)")
+            DWLogger.log("Maya Coinbase: Created address for \(context.currencyCode) via direct lookup")
             return address
         } catch {
-            DWLogger.log("Maya Coinbase: Direct lookup failed for \(context.currencyCode): \(error)")
+            origin.log("Maya Coinbase: Direct lookup failed for \(context.currencyCode, privacy: .public): \(error)", to: logger)
             return nil
         }
     }
 
     /// Lists all accounts and searches for the currency, then creates an address.
-    private func fetchCoinbaseAddressViaAccountList(context: ExchangeAddressLookupContext) async -> String? {
+    private func fetchCoinbaseAddressViaAccountList(context: ExchangeAddressLookupContext, origin: SwapActionOrigin) async -> String? {
         do {
             DWLogger.log("Maya Coinbase: Falling back to account list for \(context.currencyCode) on \(context.normalizedNetworkKey)")
             let accounts = try await Coinbase.shared.accountsIncludingEmpty()
@@ -599,10 +599,11 @@ class ExchangeAddressProvider {
             guard let address = validatedCoinbaseAddress(addressInfo: addressInfo, context: context, source: "account list") else {
                 return nil
             }
-            DWLogger.log("Maya Coinbase: Created address for \(context.currencyCode) via account list: \(address)")
+            DWLogger.log("Maya Coinbase: Created address for \(context.currencyCode) via account list")
             return address
         } catch {
-            DWLogger.log("Maya Coinbase: Account list fallback failed for \(context.currencyCode): \(error)")
+            origin.log(
+                "Maya Coinbase: Account list fallback failed for \(context.currencyCode, privacy: .public): \(error)", to: logger)
             return nil
         }
     }

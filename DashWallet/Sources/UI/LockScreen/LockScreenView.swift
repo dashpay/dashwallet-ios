@@ -111,6 +111,7 @@ struct LockScreenView: View {
                     .foregroundColor(.white)
                     .frame(minHeight: 54)
             }
+            .accessibilityIdentifier(viewModel.hasPinSet ? "lock_forgot_pin_button" : "lock_set_pin_button")
         }
     }
 
@@ -121,18 +122,21 @@ struct LockScreenView: View {
                 image: "icon_lock_receive",
                 action: onQuickReceive
             )
+            .accessibilityIdentifier("lock_quick_receive_button")
             if viewModel.showsBiometricButton, let biometrics = biometricButton {
                 LockScreenActionButton(
                     title: biometrics.title,
                     image: biometrics.image,
                     action: viewModel.authenticateUsingBiometrics
                 )
+                .accessibilityIdentifier("lock_biometric_login_button")
             }
             LockScreenActionButton(
                 title: String(localized: "Scan to Send", comment: ""),
                 image: "icon_lock_scan_to_pay",
                 action: onScanToSend
             )
+            .accessibilityIdentifier("lock_scan_to_send_button")
             .disabled(!viewModel.isScanEnabled)
         }
         .frame(height: 96)
@@ -201,6 +205,7 @@ private struct LockScreenPinInput: View {
                 .foregroundColor(Color("LightTitleColor"))
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.5)
+                .accessibilityIdentifier("lock_pin_title")
 
             VStack(spacing: 8) {
                 if let attempts = viewModel.attemptsText {

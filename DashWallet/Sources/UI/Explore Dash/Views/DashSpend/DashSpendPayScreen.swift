@@ -19,6 +19,8 @@ import SwiftUI
 import DashUIKit
 import SDWebImageSwiftUI
 
+private let logger = AppLogger(category: "dash-spend-pay-screen")
+
 struct DashSpendPayScreen: View {
     @Environment(\.presentationMode) private var presentationMode
     @StateObject private var viewModel: DashSpendPayViewModel
@@ -28,6 +30,9 @@ struct DashSpendPayScreen: View {
     @State var showConfirmToast: Bool
     @State private var showErrorDialog = false
     @State private var showCustomErrorDialog = false
+    /// A recorded purchase whose payment outcome is unknown, shown with a notice before
+    /// its gift card details.
+    @State private var pendingPurchase: PendingPurchase?
     @State private var errorMessage = ""
     @State private var errorTitle = ""
     @State private var quantities: [Decimal: Int] = [:]
@@ -84,10 +89,11 @@ struct DashSpendPayScreen: View {
                 })
 
                 if viewModel.isFixedDenomination {
+                    // Fixed amounts are bought only as a cart.
                     DashSpendFixedContent(
                         viewModel: viewModel,
                         quantities: $quantities,
-                        onAction: handlePayAction
+                        onAction: { handlePayAction(.multiple) }
                     )
                 } else {
                     DashSpendFlexibleContent(
@@ -97,6 +103,8 @@ struct DashSpendPayScreen: View {
                     )
                 }
             }
+            // The notice covers the form on screen; VoiceOver must not reach Pay behind it.
+            .accessibilityHidden(pendingPurchase != nil)
             overlays
         }
         .background(Color.dash.primaryBackground)
@@ -163,6 +171,24 @@ struct DashSpendPayScreen: View {
             .edgesIgnoringSafeArea(.all)
         }
 
+        if let pendingPurchase {
+            LegacyModalDialog(
+                style: .warning,
+                icon: .system("exclamationmark.triangle.fill"),
+                heading: String(localized: "Confirmation pending", comment: "Gift card payment result unknown"),
+                textBlock1: pendingPurchase.notice,
+                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonAction: {
+                    self.pendingPurchase = nil
+                    presentationMode.wrappedValue.dismiss()
+                    onPurchaseSuccess?(pendingPurchase.txId)
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.dash.backgroundOverlay)
+            .edgesIgnoringSafeArea(.all)
+        }
+
         if showCustomErrorDialog {
             LegacyModalDialog(
                 style: .error,
@@ -183,29 +209,18 @@ struct DashSpendPayScreen: View {
         }
     }
 
-    private func handlePayAction() {
+    /// Continue on the screen. `mode` is the one on screen when it was tapped, and decides
+    /// what is bought: the typed amount in Single, the cart in Multiple.
+    private func handlePayAction(_ mode: DashSpendMode) {
+        // A purchase whose payment outcome is unknown is waiting for its notice to be read:
+        // no second order from this screen.
+        guard pendingPurchase == nil else { return }
         if !viewModel.isUserSignedIn { showSignInError(); return }
-        let snapshotQuantities = quantities.filter { $0.value > 0 }
-        let snapshotTotal = snapshotQuantities.reduce(Decimal(0)) { $0 + $1.key * Decimal($1.value) }
-        // `input.decimal()` is `Decimal(string:locale:)` with a nil locale, which only
-        // understands "." as the decimal mark — on a comma-decimal locale it truncates
-        // "5,5" to 5, silently dropping the fraction. Use the same region-agnostic parser
-        // the view model already feeds `amount` from so both agree.
-        let snapshotSingleAmount = PastedAmountParser.parse(viewModel.input, locale: .current)?.decimalValue ?? viewModel.amount
-
-        // Keep viewModel amount in sync before presenting the dialog to avoid delayed UI updates.
-        if snapshotQuantities.isEmpty {
-            viewModel.updateTotalAmount(snapshotSingleAmount)
-        } else {
-            viewModel.updateTotalAmount(snapshotTotal, quantities: snapshotQuantities)
-        }
 
         // The price, discount and Dash amount are captured here, so the sheet shows the same
         // values that Confirm passes on, whatever the view model changes to meanwhile.
         do {
-            try viewModel.beginPurchase(
-                price: snapshotQuantities.isEmpty ? snapshotSingleAmount : snapshotTotal,
-                quantities: snapshotQuantities)
+            try viewModel.beginPurchase(mode: mode, cart: quantities)
         } catch {
             showPurchaseError(error)
         }
@@ -226,9 +241,14 @@ struct DashSpendPayScreen: View {
                 // recorded, so route to the card details exactly like a confirmed purchase —
                 // its poller is what turns the pending order into a card. Reporting "Purchase
                 // Failed" here is what previously left customers paying for an invisible card.
-                DWLogger.log("Gift card purchase pending network confirmation: \(reason)")
-                presentationMode.wrappedValue.dismiss()
-                onPurchaseSuccess?(txId)
+                logger.error("Gift card purchase pending network confirmation: \(reason, privacy: .public)")
+                if let notice = viewModel.unknownOutcomeNotice {
+                    // The buyer reads the notice first; its OK goes on to the card details.
+                    pendingPurchase = PendingPurchase(txId: txId, notice: notice)
+                } else {
+                    presentationMode.wrappedValue.dismiss()
+                    onPurchaseSuccess?(txId)
+                }
             } catch {
                 showPurchaseError(error)
             }
@@ -236,6 +256,7 @@ struct DashSpendPayScreen: View {
     }
 
     private func showPurchaseError(_ error: Error) {
+        DashSpendPayViewModel.logPurchaseFailure(error)
         if let error = error as? DashSpendError {
             errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
             errorMessage = error.errorDescription ?? String(localized: "Error", comment: "")
@@ -249,8 +270,6 @@ struct DashSpendPayScreen: View {
             errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "")
             errorMessage = error.localizedDescription
             showErrorDialog = true
-
-            DWLogger.log("Gift card purchase failed with error: \(error)")
         }
     }
 
@@ -259,6 +278,13 @@ struct DashSpendPayScreen: View {
         errorMessage = String(localized: "You need to sign in to DashSpend to purchase gift cards.", comment: "DashSpend")
         showErrorDialog = true
     }
+}
+
+/// A purchase recorded against `txId` whose payment outcome is unknown, with what the buyer
+/// is told about it.
+private struct PendingPurchase {
+    let txId: Data
+    let notice: String
 }
 
 /// The purchase sheet: the Confirm sheet, which stays up with a spinner while the provider

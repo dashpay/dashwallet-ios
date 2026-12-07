@@ -19,7 +19,7 @@
 
 import Combine
 import Foundation
-import OSLog
+import os
 import Security
 import SwiftData
 import SwiftDashSDK
@@ -38,7 +38,6 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
     case authorizationCancelled
     case authorizationFailed
     case randomGenerationFailed(OSStatus)
-    case noAuthenticationKey
     case existingDocumentLookupFailed
     case tokenPurchaseWrongIdentity
     case tokenPurchaseTokenIdMismatch
@@ -84,6 +83,11 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
     /// the consensus error's; Platform's message text is not carried.
     case networkRefused(code: UInt32)
 
+    /// A cancelled PIN prompt: the user declining.
+    static func isUserCancel(_ error: Error) -> Bool {
+        error as? DashConnectPlatformError == .authorizationCancelled
+    }
+
     var errorDescription: String? {
         switch self {
         case .noWallet:
@@ -108,8 +112,6 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
                     localized: "Failed to generate secure random bytes for DashConnect (%d).",
                     comment: "DashConnect: the placeholder is a system status code"),
                 status)
-        case .noAuthenticationKey:
-            return String(localized: "No enabled AUTHENTICATION ECDSA key is available for this identity.", comment: "DashConnect")
         case .existingDocumentLookupFailed:
             return String(localized: "The loginKeyResponse document on Platform could not be read.", comment: "DashConnect")
         case .ephemeralKeyGenerationFailed:
@@ -311,14 +313,6 @@ protocol DashConnectPlatformPort: Sendable {
 }
 
 final class PlatformDashConnectDataSource: DashConnectDataSource {
-    struct DocumentSigningKeyCandidate: Equatable {
-        let keyId: UInt32
-        let purpose: KeyPurpose
-        let securityLevel: SecurityLevel
-        let keyType: KeyType
-        let disabledAt: Int64?
-    }
-
     private struct Context {
         let wallet: ManagedPlatformWallet
         let sdk: SDK
@@ -382,9 +376,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
     }
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "dashconnect.platform-data-source")
+    private static let logger = AppLogger(category: "dashconnect.platform-data-source")
 
     static let loginKeyExchangeDocumentType = "loginKeyResponse"
 
@@ -650,9 +642,10 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 comment: "DashConnect App Connect v2"))), nil)
         }
         do {
-            // The request's age is judged by the block time of a proved read.
+            // The request's age is judged by the wallet's clock and the block time of a proved read.
             let (snapshot, _) = try await identitySnapshot(context: context)
-            var plan = try AppConnect.grantPlan(for: uri, blockTimeMs: snapshot.platformTime)
+            var plan = try AppConnect.grantPlan(
+                for: uri, blockTimeMs: snapshot.platformTime, deviceNowMs: AppConnect.milliseconds(now()))
             if let hint = plan.identityHint, hint != context.identityId {
                 return (.refused(AppConnect.Refusal(.invalid, String(
                     localized: "This sign-in is for another identity. Switch to it in this wallet and ask the app again.",
@@ -916,7 +909,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 do {
                     try await authorize()
                 } catch {
-                    Self.logger.error("🔗 DASHCONNECT :: authorization failed — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+                    Self.logAuthorizationFailure(error)
                     throw error
                 }
             })
@@ -942,7 +935,11 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
     private static func networkProtocolVersion(sdk: SDK, network: Network) async throws -> UInt32 {
         let pin = await MainActor.run { SwiftDashSDKHost.platformVersion(for: network) }
         guard pin == 0 else { return pin }
-        return try await DashConnectPlatformQueries.currentEpochProtocolVersion(sdk: sdk)
+        let epoch = try await sdk.getCurrentEpoch()
+        guard let version = (epoch["protocol_version"] as? NSNumber)?.uint32Value else {
+            throw SDKError.serializationError("The current epoch carries no protocol version")
+        }
+        return version
     }
 
     /// One read of the active identity: its keys and the block time Platform
@@ -1348,7 +1345,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
         let (snapshot, currentPublicKeys) = try await identitySnapshot(context: context)
         // The app stops looking for an answer ten minutes after it asked.
-        try Self.requireFreshRequest(age: uri.request.age(blockTimeMs: snapshot.platformTime))
+        try Self.requireFreshRequest(
+            age: uri.request.age(blockTimeMs: snapshot.platformTime, deviceNowMs: AppConnect.milliseconds(now())))
         // The PIN prompt can outlast the expiry the user chose (a date ends
         // at 23:59:59 of its day): checked again at Platform's time now,
         // before any key is made.
@@ -1378,7 +1376,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         let latest = try await identitySnapshot(context: context).snapshot
         let platformNow = [latest.platformTime, read.platformTime, snapshot.platformTime].compactMap { $0 }.max()
         // The app's ten-minute window can pass during this work as well.
-        try Self.requireFreshRequest(age: request.age(blockTimeMs: platformNow))
+        try Self.requireFreshRequest(
+            age: request.age(blockTimeMs: platformNow, deviceNowMs: AppConnect.milliseconds(now())))
         if let failure = AppConnect.termsFailure(of: plan, platformTimeMs: platformNow) {
             throw failure
         }
@@ -2068,8 +2067,9 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
     private static func readCurrentContractKeys(
         sdk: SDK, identityId: String, appId: String, purposes: [KeyPurpose]
     ) async throws -> [KeyPurpose: AppConnect.CurrentContractKey] {
-        let response = try await DashConnectPlatformQueries.identityContractKeys(
-            sdk: sdk, identityId: identityId, contractId: appId, purposes: purposes)
+        let response = try await sdk.identityGetContractKeys(
+            identityIds: [identityId], contractId: appId, documentType: nil,
+            purposes: purposes.map { String($0.rawValue) })
         var keys: [KeyPurpose: AppConnect.CurrentContractKey] = [:]
         for purpose in purposes {
             keys[purpose] = try AppConnect.currentContractKey(from: response, identityId: identityId, purpose: purpose)
@@ -2351,7 +2351,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 guard let index = intents.firstIndex(where: { $0.id == intent.id }) else { return }
                 intents[index].publishStartBlockTimeMs = nil
             }
-            DWLogger.log("DashConnect: publish failed for good, its start cleared")
+            logger.error("DashConnect: publish failed for good, its start cleared")
         }
         let documentId: Data
         switch AppConnect.nextStep(after: write, outcome: outcome, at: now()) {
@@ -2425,7 +2425,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     response = try await port.findResponse(requestHash: intent.requestHash)
                 } catch {
                     let reason = AppConnectWriteExecutor.logDescription(of: error)
-                    DWLogger.log("DashConnect: response lookup failed — \(reason)")
+                    Self.logger.warning("DashConnect: response lookup failed — \(reason, privacy: .public)")
                     // A lookup that fails says nothing: while the publish is
                     // unresolved, its response may still appear.
                     if AppConnect.isPublishUnresolved(intent, platformTime: platformTime) {
@@ -2448,19 +2448,17 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 propertiesJSON = try found.values.propertiesJSON()
             } catch {
                 let reason = AppConnectWriteExecutor.logDescription(of: error)
-                DWLogger.log("DashConnect: response not deleted, its values not encoded — \(reason)")
+                Self.logger.warning("DashConnect: response not deleted, its values not encoded — \(reason, privacy: .public)")
                 continue
             }
             let executor = makeExecutor { [self] _ in
                 guard let context, let signer else { throw UnroutedWrite() }
-                let signingKeyId = try selectDocumentSigningKeyId(wallet: context.wallet, identityId: context.identityId)
                 _ = try await context.wallet.deleteDocument(
                     ownerIdentityId: context.identityId,
                     contractId: responseContractId,
                     documentType: AppConnect.documentType,
                     documentId: found.documentId,
                     propertiesJSON: propertiesJSON,
-                    signingKeyId: signingKeyId,
                     signer: signer)
             }
             if await Self.deleteResponse(
@@ -2713,7 +2711,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             let contract = try await sdk.dataContractGetOffMain(id: id)
             guard let tokens = contract["tokens"] as? [String: Any],
                   let tokenDict = tokens[String(position)] as? [String: Any] else {
-                logger.info("🔗 DASHCONNECT :: token purchase: contract \(id, privacy: .public) has no token at position \(position, privacy: .public); quantity shown as base units")
+                logger.info("🔗 DASHCONNECT :: token purchase: the contract has no token at the requested position; quantity shown as base units")
                 return nil
             }
             // `conventions.decimals` wins where both are present — the same
@@ -2721,7 +2719,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             // when it writes the persisted row.
             let conventions = tokenDict["conventions"] as? [String: Any]
             guard let decimals = (conventions?["decimals"] as? Int) ?? (tokenDict["decimals"] as? Int) else {
-                logger.info("🔗 DASHCONNECT :: token purchase: contract \(id, privacy: .public) declares no decimals; quantity shown as base units")
+                logger.info("🔗 DASHCONNECT :: token purchase: the token declares no decimals; quantity shown as base units")
                 return nil
             }
             let name = (tokenDict["name"] as? String)
@@ -2730,7 +2728,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             return (decimals, name)
         } catch {
             let reason = AppConnectWriteExecutor.logDescription(of: error)
-            logger.error("🔗 DASHCONNECT :: token purchase: contract fetch failed for \(id, privacy: .public): \(reason, privacy: .public); quantity shown as base units")
+            logger.error("🔗 DASHCONNECT :: token purchase: contract fetch failed: \(reason, privacy: .public); quantity shown as base units")
             return nil
         }
     }
@@ -2882,11 +2880,11 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
               context.identityId == basis.snapshot.identityId else { return .notRead }
         let keyIds = basis.fundedKeyIds
         guard !keyIds.isEmpty else { return .notRead }
-        // A read-only query, off the main actor: it does not touch the
-        // identity copy the operations that sign use, so it does not wait on
-        // them, and the UI does not wait on the network.
-        guard let remaining = try? await DashConnectPlatformQueries.keysRemainingBudgets(
-            sdk: context.sdk, identityId: context.identityId.toBase58String(), keyIds: keyIds)
+        // A read-only query the SDK runs off the main actor: it does not
+        // touch the identity copy the operations that sign use, so it does
+        // not wait on them, and the UI does not wait on the network.
+        guard let remaining = try? await context.sdk.fetchKeysRemainingBudgets(
+            identityId: context.identityId.toBase58String(), keyIds: keyIds)
         else { return .failed }
         return basis.funding(remaining: remaining)
     }
@@ -3666,6 +3664,17 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
     }
 
+    /// A failed authorization is an error; the user's cancelled PIN is info.
+    static func logAuthorizationFailure(_ error: Error) {
+        let line: AppLogMessage =
+            "🔗 DASHCONNECT :: authorization failed — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)"
+        if DashConnectPlatformError.isUserCancel(error) {
+            logger.info(line)
+        } else {
+            logger.error(line)
+        }
+    }
+
     private func authorize() async throws {
         do {
             try await authorizer.authorize()
@@ -3822,7 +3831,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 return label
             }
         } catch {
-            Self.logger.error("🔗 DASHCONNECT :: app metadata resolution failed for \(contractId, privacy: .public): \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+            Self.logger.error("🔗 DASHCONNECT :: app metadata resolution failed: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
         }
 
         return nil
@@ -3845,62 +3854,6 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
 
         return (context.storedUsername, false)
-    }
-
-    private func selectDocumentSigningKeyId(
-        wallet: ManagedPlatformWallet,
-        identityId: Data
-    ) throws -> UInt32 {
-        let keys = try wallet.managedIdentity(identityId: identityId)
-            .getPublicKeys()
-            .map {
-                DocumentSigningKeyCandidate(
-                    keyId: UInt32(bitPattern: $0.keyId),
-                    purpose: $0.purpose,
-                    securityLevel: $0.securityLevel,
-                    keyType: $0.keyType,
-                    disabledAt: $0.disabledAt
-                )
-            }
-
-        return try Self.selectDocumentSigningKeyId(from: keys)
-    }
-
-    static func selectDocumentSigningKeyId(
-        from keys: [DocumentSigningKeyCandidate]
-    ) throws -> UInt32 {
-        let eligible = keys
-            .filter {
-                $0.disabledAt == nil
-                    && $0.purpose == .authentication
-                    && $0.keyType == .ecdsaSecp256k1
-                    && ($0.securityLevel == .high || $0.securityLevel == .critical)
-            }
-            .sorted {
-                let lhsPriority = signingPriority(for: $0.securityLevel)
-                let rhsPriority = signingPriority(for: $1.securityLevel)
-                if lhsPriority != rhsPriority {
-                    return lhsPriority < rhsPriority
-                }
-                return $0.keyId < $1.keyId
-            }
-
-        guard let key = eligible.first else {
-            throw DashConnectPlatformError.noAuthenticationKey
-        }
-
-        return key.keyId
-    }
-
-    private static func signingPriority(for securityLevel: SecurityLevel) -> Int {
-        switch securityLevel {
-        case .high:
-            return 0
-        case .critical:
-            return 1
-        case .master, .medium:
-            return 2
-        }
     }
 
     /// A random 32-byte value is a valid secp256k1 scalar with overwhelming
@@ -4001,131 +3954,6 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             }
             baseAddress.initializeMemory(as: UInt8.self, repeating: 0, count: buffer.count)
         }
-    }
-}
-
-/// Platform reads the Swift SDK offers only on the main actor (the current
-/// epoch, an identity's contract keys, and what is left of keys' budgets), where their blocking FFI calls
-/// would hold the UI for a network round trip. They run here on queues of
-/// their own instead, with the SDK kept alive for the call; each copies the
-/// native result and releases it before returning.
-/// TODO(dashconnect-off-main-queries): use the SDK's own off-main reads for
-/// these once dashpay/platform#5867 provides them (the remaining budgets
-/// included), as it has for `documentList`; then remove these wrappers and
-/// the budgets parser.
-enum DashConnectPlatformQueries {
-    /// One queue per kind of read, so a slow contract-keys read does not hold
-    /// back the protocol-version read a sheet waits for.
-    private static let epochQueue = DispatchQueue(label: "org.dashfoundation.dash.dashconnect.epoch-query")
-    /// Concurrent: a read a failed login no longer waits for cannot be
-    /// stopped, and must not hold back the next login's read.
-    private static let contractKeysQueue = DispatchQueue(
-        label: "org.dashfoundation.dash.dashconnect.contract-keys-query", attributes: .concurrent)
-
-    /// Concurrent, like the contract-keys reads: a sheet's read it no longer
-    /// waits for must not hold back the next one.
-    private static let budgetsQueue = DispatchQueue(
-        label: "org.dashfoundation.dash.dashconnect.key-budgets-query", attributes: .concurrent)
-
-    /// `SDK.fetchKeysRemainingBudgets(identityId:keyIds:)` off the main
-    /// actor: what is left of each key's budget in credits, `nil` for a key
-    /// with no budget or that the identity does not have.
-    static func keysRemainingBudgets(sdk: SDK, identityId: String, keyIds: [UInt32]) async throws -> [UInt32: UInt64?] {
-        guard !keyIds.isEmpty else { throw SDKError.invalidParameter("At least one key id is required") }
-        let answer = try await run(sdk, on: budgetsQueue) { handle in
-            try keyIds.withUnsafeBufferPointer { buffer in
-                try json(from: dash_sdk_identity_fetch_keys_remaining_budgets(
-                    handle, identityId, buffer.baseAddress, UInt(buffer.count)))
-            }
-        }
-        return try remainingBudgets(answer)
-    }
-
-    /// The remaining-budgets answer: a JSON object keyed by key id whose
-    /// values are decimal strings (credits are `u64`, which JSON numbers
-    /// cannot carry losslessly) or null.
-    static func remainingBudgets(_ answer: [String: Any]) throws -> [UInt32: UInt64?] {
-        var budgets: [UInt32: UInt64?] = [:]
-        for (rawKeyId, value) in answer {
-            guard let keyId = UInt32(rawKeyId) else {
-                throw SDKError.serializationError("Unparseable key id in remaining-budgets answer: \(rawKeyId)")
-            }
-            if value is NSNull {
-                // `updateValue`: assigning `nil` through the subscript removes the entry.
-                budgets.updateValue(nil, forKey: keyId)
-                continue
-            }
-            guard let text = value as? String, let credits = UInt64(text) else {
-                throw SDKError.serializationError("Unparseable remaining budget for key \(keyId)")
-            }
-            budgets.updateValue(credits, forKey: keyId)
-        }
-        return budgets
-    }
-
-    /// The protocol version the network runs, from a proved read of the
-    /// current epoch. It throws when that read fails: there is no fallback
-    /// value.
-    static func currentEpochProtocolVersion(sdk: SDK) async throws -> UInt32 {
-        let epoch = try await run(sdk, on: epochQueue) { handle in
-            try json(from: dash_sdk_system_get_current_epoch(handle))
-        }
-        guard let version = (epoch["protocol_version"] as? NSNumber)?.uint32Value else {
-            throw SDKError.serializationError("The current epoch carries no protocol version")
-        }
-        return version
-    }
-
-    /// `SDK.identityGetContractKeys(identityIds:contractId:documentType:purposes:)`
-    /// off the main actor: the proved current key of each purpose the
-    /// identity holds for the contract, as `AppConnect.currentContractKey`
-    /// reads it.
-    static func identityContractKeys(
-        sdk: SDK,
-        identityId: String,
-        contractId: String,
-        purposes: [KeyPurpose]
-    ) async throws -> [String: Any] {
-        let purposeList = purposes.map { String($0.rawValue) }.joined(separator: ",")
-        return try await run(sdk, on: contractKeysQueue) { handle in
-            try json(from: dash_sdk_identities_fetch_contract_keys(handle, identityId, contractId, nil, purposeList))
-        }
-    }
-
-    private static func run(
-        _ sdk: SDK,
-        on queue: DispatchQueue,
-        _ body: @escaping (OpaquePointer) throws -> [String: Any]
-    ) async throws -> [String: Any] {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async {
-                // The SDK owns the handle and releases it when it goes, so
-                // it is held until the call is done.
-                withExtendedLifetime(sdk) {
-                    guard let handle = sdk.handle else {
-                        continuation.resume(throwing: SDKError.invalidState("SDK not initialized"))
-                        return
-                    }
-                    continuation.resume(with: Result { try body(handle) })
-                }
-            }
-        }
-    }
-
-    /// The JSON object a result carries, with the result released.
-    private static func json(from result: DashSDKResult) throws -> [String: Any] {
-        if let error = result.error {
-            defer { dash_sdk_error_free(error) }
-            throw SDKError.fromDashSDKError(error.pointee)
-        }
-        guard let data = result.data else { throw SDKError.notFound("No data returned") }
-        let string = data.assumingMemoryBound(to: CChar.self)
-        let text = String(cString: string)
-        dash_sdk_string_free(string)
-        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-            throw SDKError.serializationError("The result is not a JSON object")
-        }
-        return object
     }
 }
 

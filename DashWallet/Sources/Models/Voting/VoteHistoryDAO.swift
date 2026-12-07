@@ -20,6 +20,8 @@
 import Foundation
 @preconcurrency import SQLite
 
+private let logger = AppLogger(category: "vote-history-dao")
+
 // MARK: - CastVoteRecord
 
 /// A vote this device cast with one of the wallet's masternodes.
@@ -107,9 +109,9 @@ actor VoteHistoryDAOImpl: VoteHistoryDAO {
             ORDER BY castAt DESC
         """
         do {
-            return try db.prepare(query, [normalizedLabel, network]).compactMap(Self.record(from:))
+            return try Self.records(db.prepare(query, [normalizedLabel, network]))
         } catch {
-            DWLogger.log("VoteHistoryDAO: votes(forContest:) failed: \(error)")
+            logger.error("VoteHistoryDAO: votes(forContest:) failed: \(error)")
             return nil
         }
     }
@@ -127,11 +129,20 @@ actor VoteHistoryDAOImpl: VoteHistoryDAO {
         """
         let bindings: [Binding?] = [network] + normalizedLabels.sorted().map { $0 as Binding? }
         do {
-            return try db.prepare(query, bindings).compactMap(Self.record(from:))
+            return try Self.records(db.prepare(query, bindings))
         } catch {
-            DWLogger.log("VoteHistoryDAO: votes(forContests:) failed: \(error)")
+            logger.error("VoteHistoryDAO: votes(forContests:) failed: \(error)")
             return nil
         }
+    }
+
+    /// Steps with `failableNext()`: the statement's own `Sequence` traps on a step error.
+    private static func records(_ statement: Statement) throws -> [CastVoteRecord] {
+        var records: [CastVoteRecord] = []
+        while let row = try statement.failableNext() {
+            if let record = record(from: row) { records.append(record) }
+        }
+        return records
     }
 
     /// One `SELECT proTxHash, normalizedLabel, choice, contenderIdentityId,
@@ -157,7 +168,7 @@ actor VoteHistoryDAOImpl: VoteHistoryDAO {
         do {
             try db.run("DELETE FROM masternode_vote_history")
         } catch {
-            DWLogger.log("VoteHistoryDAO: deleteAll failed: \(error)")
+            logger.error("VoteHistoryDAO: deleteAll failed: \(error)")
         }
     }
 }

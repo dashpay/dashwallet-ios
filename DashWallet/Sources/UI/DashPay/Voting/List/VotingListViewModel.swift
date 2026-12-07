@@ -114,7 +114,8 @@ final class VotingListViewModel: ObservableObject {
     }
 
     /// The one lasting state shown above the rows, highest first: the vote
-    /// history, the failed refresh, the incomplete node list. None until a
+    /// history, the failed refresh, the incomplete node list, the wallet's
+    /// own nodes that cannot vote. None until a
     /// list read has succeeded since the screen opened, so never with the
     /// first load's indicator or the full-screen error.
     var message: VotingListMessage? {
@@ -122,6 +123,7 @@ final class VotingListViewModel: ObservableObject {
         if store.historyUnavailable { return .historyUnavailable }
         if store.loadFailed { return .refreshFailed }
         if store.nodeListMayBeIncomplete { return .nodeListIncomplete }
+        if store.ownNodesCannotVote { return .ownNodesCannotVote }
         return nil
     }
 
@@ -212,7 +214,7 @@ final class VotingListViewModel: ObservableObject {
         }
         if store.nodeListMayBeIncomplete {
             return String(
-                localized: "Some of your masternodes may be missing from this list — the wallet could not read your full voting-key pool. Finish syncing and reopen this screen.",
+                localized: "Some of your masternodes may be missing from this list: a voting key on this device couldn't be read. Pull down to try again.",
                 comment: "Voting")
         }
         if !store.nodeListSynced {
@@ -503,8 +505,12 @@ enum VotingListMessage: Equatable {
     case historyUnavailable
     /// A full read of the list failed after one had succeeded (AC-02).
     case refreshFailed
-    /// A masternode this wallet votes with may be missing (AC-03b).
+    /// A masternode this wallet votes with may be missing (AC-03b): the
+    /// keychain could not say whether a tracked node's voting key is stored.
     case nodeListIncomplete
+    /// The wallet has masternodes but no voting-key account, so they are
+    /// not listed. No action: no retry or sync changes it.
+    case ownNodesCannotVote
 
     var title: String {
         switch self {
@@ -514,6 +520,8 @@ enum VotingListMessage: Equatable {
             return String(localized: "Couldn't refresh the list.", comment: "Voting")
         case .nodeListIncomplete:
             return String(localized: "Some masternodes may be missing.", comment: "Voting")
+        case .ownNodesCannotVote:
+            return String(localized: "Your masternodes can't vote from this wallet.", comment: "Voting")
         }
     }
 
@@ -524,14 +532,21 @@ enum VotingListMessage: Equatable {
         case .refreshFailed:
             return nil
         case .nodeListIncomplete:
-            return String(localized: "Finish syncing.", comment: "Voting")
+            return String(localized: "A voting key on this device couldn't be read.", comment: "Voting")
+        case .ownNodesCannotVote:
+            return String(localized: "It has no masternode voting-key account.", comment: "Voting")
         }
     }
 
     /// Whether the message has "Try again", which reads the list and the
     /// vote history again.
     var offersTryAgain: Bool {
-        self != .nodeListIncomplete
+        switch self {
+        case .historyUnavailable, .refreshFailed, .nodeListIncomplete:
+            return true
+        case .ownNodesCannotVote:
+            return false
+        }
     }
 }
 
