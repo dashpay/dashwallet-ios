@@ -6,6 +6,8 @@ import sys
 
 from translation_sync_case import DICT, LOCALIZATION_DIR, STRINGS, TranslationSyncCase
 
+import backup_service  # noqa: E402  (translation_sync_case puts it on the path)
+
 SCRIPT = os.path.join(LOCALIZATION_DIR, "backup_service.py")
 LANGUAGES = "en,de,uk,xx_XX"  # the fake service's project: what it serves
 
@@ -56,6 +58,7 @@ class BackupServiceTest(TranslationSyncCase):
 
     def test_a_complete_backup(self):
         folder = self.assert_complete(self.run_backup())
+        self.assertEqual(backup_service.last_complete(self.root), folder)  # the folder it makes is the one it finds
         for locale in ("en", "de", "uk", "xx_XX"):
             for f in ("Localizable.strings", "Localizable.stringsdict"):
                 self.assertGreater(os.path.getsize(os.path.join(folder, locale + ".lproj", f)), 0)
@@ -143,7 +146,7 @@ class BackupServiceTest(TranslationSyncCase):
 
     def test_another_folder_in_the_root_is_left_alone(self):  # the root of a volume holds folders nobody may search
         self.earlier_backup("2000-01-01-000000", ["en", "de", "pt"])
-        for name in (".Trashes", "notes", "2000-01-02-000000-old"):
+        for name in (".Trashes", "notes", "2000-01-02-000000-old", "\u0662\u0660\u0662\u0666-12-07-143000"):
             os.makedirs(os.path.join(self.root, name))
             os.chmod(os.path.join(self.root, name), 0o000)
             self.addCleanup(os.chmod, os.path.join(self.root, name), 0o700)
