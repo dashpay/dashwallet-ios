@@ -15,7 +15,7 @@
 //         `shieldedUnshield`.
 //   - Core ↔ Platform legs go through `PlatformAddressSyncCoordinator`
 //     (the app's platform address-wallet seam): `fundFromCore` (asset-lock
-//     address top-up) and `withdrawAllToCore` (full-balance withdrawal).
+//     address top-up) and `withdrawToCore` (withdrawal of a chosen amount).
 //   - Publishes a stage `phase` so the confirm sheet can show a multi-step
 //     progress checklist. For the asset-lock route, real stage transitions
 //     are mirrored from `PersistentAssetLock.statusRaw` (0/1 → .locking,
@@ -1763,23 +1763,19 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Route 6: Platform address credits → Core L1 payout
     /// (`AddressCreditWithdrawalTransition`). Stages: `.signing →
     /// .broadcasting → .success` — a single opaque call, no proof and no
-    /// asset lock. `fullBalance` picks the execution form: the AUTO
-    /// withdrawal (every non-dust address, payout = balance − fee) when the
-    /// user withdrew Max, else an explicit partial withdrawal paying out
-    /// exactly `amountCredits` from the largest funded address. The L1
-    /// payout arrives asynchronously once the chain processes the
-    /// withdrawal; it shows as a regular incoming transaction.
+    /// asset lock. Pays out exactly `amountCredits`; the SDK chooses the
+    /// paying addresses and reserves the fee. The L1 payout arrives
+    /// asynchronously once the chain processes the withdrawal; it shows as a
+    /// regular incoming transaction.
     ///
     /// `toCoreAddress` nil = the wallet's own receive address (the internal
     /// transfer); an external Send passes the recipient's L1 address.
     func performPlatformWithdraw(
         amountCredits: UInt64,
-        fullBalance: Bool,
-        feeHeadroomCredits: UInt64?,
         toCoreAddress destinationOverride: String? = nil
     ) async {
         guard beginTransfer() else { return }
-        Self.logger.info("🛡️ SHIELD-TX :: platform→core withdraw route full=\(fullBalance) amount=\(amountCredits, privacy: .private) external=\(destinationOverride != nil)")
+        Self.logger.info("🛡️ SHIELD-TX :: platform→core withdraw route amount=\(amountCredits, privacy: .private) external=\(destinationOverride != nil)")
 
         // Destination Core (BIP44, Base58Check) address — for the internal
         // transfer, the wallet's own receive address (same resolution as the
@@ -1806,14 +1802,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         phase = .broadcasting
 
         do {
-            if fullBalance {
-                try await PlatformAddressSyncCoordinator.shared.withdrawAllToCore(address: coreAddress)
-            } else {
-                try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
-                    amountCredits: amountCredits,
-                    address: coreAddress,
-                    feeHeadroomCredits: feeHeadroomCredits)
-            }
+            try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
+                amountCredits: amountCredits,
+                address: coreAddress)
         } catch {
             handlePlatformSpendError(error)
             return

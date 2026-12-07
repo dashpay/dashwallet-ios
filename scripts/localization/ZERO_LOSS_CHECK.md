@@ -22,7 +22,7 @@ Runs on macOS from the repository root, with Xcode's `xcrun xcstringstool` and `
 | pre-merge (default) | before merge, after every rebase (AC-18) | each code place, by file and ordinal (ADR-0069) | yes — the `.stringsdata` of the newest simulator Debug `dashpay` build of this checkout (`--derived-data`) | nothing, or the key map with `--write-key-map` on a pass |
 | release (`--release`) | each of the next 3 releases | each Baseline key, through the committed key map | no | nothing |
 
-Release mode is decided by ADR-0072 (Proposed), which amends ADR-0069 for release runs.
+Release mode is decided by ADR-0072, which amends ADR-0069 for release runs.
 
 **Why two modes.** Ordinal pairing (ADR-0069) holds only while the rewrite is one-for-one. After merge, any new lookup in a file shifts its ordinals, so a release-time run would fail on every such file. The pre-merge pass therefore records which current key replaced each Baseline key, and the release run checks the Catalog through that record.
 
@@ -34,7 +34,7 @@ Release mode is decided by ADR-0072 (Proposed), which amends ADR-0069 for releas
 | `--derived-data <path>` | pre-merge | the newest simulator Debug (`Debug-iphonesimulator`) `dashpay` build under `~/Library/Developer/Xcode/DerivedData` whose `.stringsdata` sources lie under this checkout's root | Where the build's `.stringsdata` files are read from. A build of another checkout is skipped however new it is; none of this checkout → exit 2. A compiler place counts only when its file is a Swift file of the working tree, so an incremental build's data of a deleted or renamed file is ignored. Every record of a working-tree Swift file must be no older than that file (an interrupted incremental build, or a leftover folder of another architecture, fails this) → exit 2, naming the first such file. The test is by time, so it also refuses a file a branch switch or rebase rewrote without changing it, which Xcode does not rebuild: clean the build (Product › Clean Build Folder) and build again, or build into a new empty folder and pass it here. |
 | `--baseline-derived-data <path>` | pre-merge, required | — | The DerivedData folder of a `dashpay` build of the Baseline commit, made by `scripts/localization/build_baseline.sh`. The Baseline's Swift places are the compiler's `.stringsdata` there plus the legacy extraction of `NSLocalizedString`: a lightweight extraction cannot derive the keys of SwiftUI interpolations (owner decision 2026-11-19). Missing, empty (no `.stringsdata`) or not built from the Baseline commit in use → exit 2. Before building, the script (`prepare_baseline_folder.sh`) removes the two records of a folder that holds a finished build of the same commit, so a build that fails now leaves none; it deletes no folder and no build data, and refuses any other non-empty folder: one whose record names another commit (a Baseline build) with the command that deletes it, one with no record (a failed build, Xcode's own DerivedData, a checkout) with a request for a new empty folder, since it may hold anything. The check's own refusal of a mismatching folder follows the same rule. It records two files in that folder after a successful build: `baseline-commit` (the full 40-hex commit it built) and `baseline-root` (the worktree root the build ran in). The check compares `baseline-commit` with the Baseline commit in use, also with an explicit `--baseline`; a missing record counts as a mismatch. It maps the Baseline's `.stringsdata` sources to repository files through `baseline-root`; when that file is absent it maps a source to the Swift file of the Baseline commit its path ends with. A compiler place counts only when its file is a Swift file of the Baseline commit. |
 | `--write-key-map` | pre-merge | off | On a pass, write the key map (below). On a failure, write nothing. If the Catalog or the key map changed on disk after the run read them, write nothing and stop with an error (exit 2). The key map is put in place only over the bytes the run read: a save that lands while it is written stays (in place, or in a conflict file next to it that the error names) and the run stops with exit 2. |
-| `--release` | release | off | Release mode. Reads the Baseline commit from the key map; refuses `--baseline`, `--baseline-derived-data`, `--derived-data` and `--write-key-map`. |
+| `--release` | release | off | Release mode. Reads the Baseline commit from the key map, or, once a translation pull is recorded, the last pull's commit (below); refuses `--baseline`, `--baseline-derived-data`, `--derived-data` and `--write-key-map`. |
 | `-h`, `--help` | both | — | Usage. Exit 0. |
 
 ## Exit codes
@@ -43,7 +43,7 @@ Release mode is decided by ADR-0072 (Proposed), which amends ADR-0069 for releas
 |---|---|
 | `0` | Pass: every check below held. |
 | `1` | Fail: at least one finding. Every finding is printed; no partial success is reported. |
-| `2` | Cannot run: bad flags, not a git repository, Baseline revision not found, `xcstringstool` or `swift` missing, no `.stringsdata` or a `.stringsdata` record older than its own working-tree Swift file (ADR-0069), no `dashpay` build of this checkout in DerivedData, a missing or empty Baseline build folder, a missing or mismatching `baseline-commit` record (rebuild with `build_baseline.sh`), key map missing or unreadable in release mode, the Catalog or the key map missing while a moved-aside file of an interrupted write (`.<name>.<random>.aside`, possibly its only copy) is next to it (the error names that file; the check reads these files under the Debug sync's folder lock, so a sync publishing the Catalog meanwhile is waited for, not reported), or the formatter self-test failed (below). Nothing is compared. |
+| `2` | Cannot run: bad flags, not a git repository, Baseline revision not found, `xcstringstool` or `swift` missing, no `.stringsdata` or a `.stringsdata` record older than its own working-tree Swift file (ADR-0069), no `dashpay` build of this checkout in DerivedData, a missing or empty Baseline build folder, a missing or mismatching `baseline-commit` record (rebuild with `build_baseline.sh`), key map missing or unreadable in release mode, a shallow clone in release mode whose last translation pull's commit is cut off (`error: shallow clone, the last translation pull's commit cannot be found; fetch the full history`), the Catalog or the key map missing while a moved-aside file of an interrupted write (`.<name>.<random>.aside`, possibly its only copy) is next to it (the error names that file; the check reads these files under the Debug sync's folder lock, so a sync publishing the Catalog meanwhile is waited for, not reported), or the formatter self-test failed (below). Nothing is compared. |
 
 ## What it checks
 
@@ -59,9 +59,13 @@ Pre-merge mode, in order (ADR-0069):
 
 Release mode runs 1, 4, 5, 5b and 6 as above, and in place of 2–3: for each Baseline key in the key map that had a Baseline translation, and each locale, the current key's Catalog wording formatted with the same sample arguments must equal the Baseline wording. A difference is a `key` finding; a baseline defect is left out as in 3. A deliberate wording change since the Baseline also fails as a `key` finding. The check has no list of accepted changes.
 
+### After a translation pull
+
+Run release mode before a translation pull: the pull moves the reference, so a wording change no pull brought is absorbed by the next pull and not found after it. The translation sync (`scripts/localization/TRANSLATION_SYNC.md`) writes `scripts/localization/LAST_TRANSLATION_PULL.md` with every pull that takes a translation or changes the plural fixture or the findings; a pull that changes none of them writes nothing and leaves the reference where it is. Once a commit at `HEAD` holds that record, release mode takes its reference from the newest commit that changed it (`git log -1 HEAD -- scripts/localization/LAST_TRANSLATION_PULL.md`) instead of the Baseline: the Catalog at that commit, read key by key, so every key that is not Unused there is its own Baseline key (identity; the key map is no longer used for wording). Checks 1, 4, 5, 5b and 6 compare with that commit, and the header reads `baseline: <12-hex> (last translation pull)`. A wording the pull brought therefore matches; any change after that commit that no pull brought is a `key` finding (translation sync AC-13). `develop` takes a pull request as one squash commit, so a wording changed on `develop` while the pull's request was open is part of the new reference: immediately before the merge, merge `origin/develop` into the pull's branch (a rebase would move the reference), run release mode again and judge its findings. A record written but not committed does not count. Finding the commit needs the history: a shallow clone that cut it off stops with exit 2.
+
 ### Judging a release finding
 
-Every release finding is judged by hand by the person preparing the release (owner: Roman), from the printed texts and the history of the file it names (`git log <Baseline>.. -- <file>`). A deliberate change after the merge, made in its own reviewed pull request, is not a loss; anything else is:
+Every release finding is judged by hand by the person preparing the release (owner: Roman), from the printed texts and the history of the file it names (`git log <Baseline>.. -- <file>`; after a translation pull, `git log <pull commit>.. -- <file>`). A deliberate change after the merge, made in its own reviewed pull request, is not a loss; anything else is:
 
 A **reviewed deletion** is a later pull request that deleted a text on purpose: it removed the text's last lookup and deleted its entry (or that locale's translation) in the same change. One deletion can produce several findings — a mapped entry gone yields a `missing-key` finding and a `key` finding in each locale where the fallback text differs from the Baseline translation — and they are judged together: every finding a reviewed deletion caused is acceptable.
 
@@ -78,7 +82,7 @@ Plain text on stdout, deterministic: rows sorted by locale, findings sorted by k
 
 ```
 zero-loss check — mode: <pre-merge|release>
-baseline: <12-hex commit> (<merge-base of HEAD and origin/develop | --baseline <rev> | key map>)
+baseline: <12-hex commit> (<merge-base of HEAD and origin/develop | --baseline <rev> | key map | last translation pull>)
 locale       places   same
 <locale>     <n>      <n>
 …            (one row per locale, 43 rows)
@@ -118,7 +122,7 @@ RESULT: <PASS|FAIL> (<n> findings)
 
 `<file>` is relative to the repository root; `<line>` is the line of the current place. `expected` is the Baseline wording, `actual` the current one, both after formatting; when the current key has no entry, `actual` is the key itself, as on a phone. For a counted phrase, `expected` and `actual` show the first count that differs.
 
-Exit-2 errors go to stderr as one line, `error: <reason>`, and print no report.
+Exit-2 errors go to stderr as one line, `error: <reason>`, and print no report. A report or an `error:` line that its stream cannot take (closed, a pipe nobody reads) is lost and changes no exit code; a character it cannot encode is written escaped. A usage error and `--help` are written by `argparse`, outside that rule: with their stream closed they may exit 1.
 
 ## Key map
 
