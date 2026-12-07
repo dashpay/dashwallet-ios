@@ -30,11 +30,20 @@ typedef NS_ENUM(NSUInteger, DWLockScreenViewControllerUnlockMode) {
 @class DWLockScreenViewController;
 @protocol DWReceiveModelProtocol;
 
+@class DWPaymentIntent;
+
 @protocol DWLockScreenViewControllerDelegate <NSObject>
 
 - (void)lockScreenViewControllerDidUnlock:(DWLockScreenViewController *)controller;
 /// The support-assisted global wipe has already completed successfully.
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller;
+/// A scan named a recipient but no amount, and the PIN asked for it was
+/// given. Sent just before `lockScreenViewControllerDidUnlock:`; the delegate
+/// opens the Send flow once the wallet is unlocked.
+- (void)lockScreenViewController:(DWLockScreenViewController *)controller
+         didRequestSendToAddress:(NSString *)address
+                          amount:(uint64_t)amount
+                   paymentIntent:(nullable DWPaymentIntent *)paymentIntent;
 
 @end
 

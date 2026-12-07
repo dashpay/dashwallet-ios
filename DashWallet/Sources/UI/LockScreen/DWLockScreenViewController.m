@@ -105,6 +105,30 @@ static CGFloat ActionButtonsHeight(void) {
     return YES;
 }
 
+- (void)routeAddressIntoSendScreen:(NSString *)address
+                            amount:(uint64_t)amount
+                     paymentIntent:(nullable DWPaymentIntent *)paymentIntent {
+    // The Send flow shows the balances, so it asks for the PIN first — in a
+    // prompt over this screen, so it is clear the scan worked and what comes
+    // next. The PIN unlocks the wallet as one typed below would, and the
+    // flow opens from the app once this screen is gone: opened over it, it
+    // would go with it. Cancelled, the scan is dropped and the screen stays.
+    __weak typeof(self) weakSelf = self;
+    [[DWAuthenticationService shared]
+        authenticateWithPinFromViewController:self
+                                   completion:^(BOOL authenticated, BOOL cancelled) {
+                                       __strong typeof(weakSelf) strongSelf = weakSelf;
+                                       if (!strongSelf || !authenticated) {
+                                           return;
+                                       }
+                                       [strongSelf.delegate lockScreenViewController:strongSelf
+                                                             didRequestSendToAddress:address
+                                                                              amount:amount
+                                                                       paymentIntent:paymentIntent];
+                                       [strongSelf.delegate lockScreenViewControllerDidUnlock:strongSelf];
+                                   }];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
 

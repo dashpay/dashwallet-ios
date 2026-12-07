@@ -228,29 +228,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// `paymentIntent` is the request the address came with, if any; see
 /// `originatingPaymentIntent`.
 ///
-/// The flow shows the wallet's balances from its first step. A host that hides
-/// them until the PIN (the lock screen) asks for it before opening the flow,
-/// and opens nothing when it is not given.
+/// The flow shows the wallet's balances from its first step, so a host that
+/// hides them until the PIN (the lock screen) overrides this to open the flow
+/// only after it is unlocked.
 - (void)routeAddressIntoSendScreen:(NSString *)address
                             amount:(uint64_t)amount
                      paymentIntent:(nullable DWPaymentIntent *)paymentIntent {
-    if (!self.locksBalance) {
-        [self presentSendScreenForAddress:address amount:amount paymentIntent:paymentIntent];
-        return;
-    }
-
-    __weak typeof(self) weakSelf = self;
-    [[DWAuthenticationService shared] authenticateWithPrompt:nil
-                                usingBiometricAuthentication:NO
-                                              alertIfLockout:YES
-                                                  completion:^(BOOL authenticated, BOOL usedBiometrics, BOOL cancelled) {
-                                                      if (!authenticated) {
-                                                          return;
-                                                      }
-                                                      [weakSelf presentSendScreenForAddress:address
-                                                                                     amount:amount
-                                                                              paymentIntent:paymentIntent];
-                                                  }];
+    [self presentSendScreenForAddress:address amount:amount paymentIntent:paymentIntent];
 }
 
 - (void)presentSendScreenForAddress:(NSString *)address

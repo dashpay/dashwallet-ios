@@ -520,6 +520,29 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         }
     }
 
+    /// Ask for the PIN in the modal, presented from `presenter`. For the lock
+    /// screen, which lives in its own window above the app's: the generic
+    /// gate anchors on the app window and the prompt would open behind it.
+    /// Completion: (authenticated, cancelled).
+    @objc(authenticateWithPinFromViewController:completion:)
+    func authenticateWithPin(from presenter: UIViewController,
+                             completion: @escaping (Bool, Bool) -> Void) {
+        Task { @MainActor in
+            guard usesAuthentication else {
+                completion(true, false)
+                return
+            }
+            switch await PinPromptPresenter.present(service: self, anchor: presenter) {
+            case .authenticated:
+                completion(true, false)
+            case .cancelled:
+                completion(false, true)
+            case .failed:
+                completion(false, false)
+            }
+        }
+    }
+
     private enum BiometricResult { case success, cancelled, failed }
 
     @MainActor
