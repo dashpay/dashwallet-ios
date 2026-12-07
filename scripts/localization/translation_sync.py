@@ -61,7 +61,7 @@ def check_tools():
         raise Stop("xcrun xcstringstool not found on PATH")
     if shutil.which("swift") is None:
         raise Stop("swift not found on PATH")
-    try:  # before any service call: tx would read the override and the upload would not (ADR-0088)
+    try:  # before any service call: tx would read the override and the upload would not (ADR-0090)
         service_tx.check_host()
     except service_tx.HostOverride:
         raise Stop("TX_HOSTNAME is set; this routine reaches the service named in ~/.transifexrc only: unset it; "
@@ -109,6 +109,8 @@ def service_call(what, *args):
         raise Stop("%s not found on PATH" % e.tool)
     except service_tx.NoToken:
         raise Stop("tx has no token for %s in ~/.transifexrc; nothing changed" % " or ".join(service_tx.HOSTS))
+    except service_tx.CredentialsChanged:
+        raise Stop("~/.transifexrc changed during the run; run again")
     except service_tx.BadCredentials:
         raise Stop("the token or rest_hostname for %s in ~/.transifexrc (or TX_TOKEN) cannot be used: the token must "
                    "be one word of printable ASCII and rest_hostname an https address; nothing changed"
@@ -405,6 +407,7 @@ def pull():
     last = pull_record.parse_last(expect[record_path].decode("utf-8")) if expect[record_path] else None
 
     with service_tx.Workspace() as ws:
+        service_call(service_tx.credentials, ws.rc)  # tx stops on them too, with a message that names neither
         # The English is read before and after the translations: a translation is checked against the English it
         # was exported with, so a source changed in between stops the pull.
         try:
@@ -616,9 +619,8 @@ def _push(phase):
         recorded = pull_record.record_commit(root)
     except pull_record.ShallowClone as e:
         raise Stop(str(e))
-    service_call(service_tx.credentials)  # an unusable token or host stops before the service is asked
-
     with service_tx.Workspace() as ws:
+        service_call(service_tx.credentials, ws.rc)  # an unusable token or host stops before the service is asked
         try:
             before = service_lists(service_call(service_tx.download_source, ws))
         except service_tx.Incomplete:

@@ -478,6 +478,13 @@ class PushStopsTests(PushCase):
                 self.assertEqual([c for c in self.calls()[earlier:] if c["argv"][0] == "upload"], [])
         self.assertEqual((self.served(STRINGS), self.served(DICT)), before)
 
+    def test_a_credential_file_replaced_during_the_push_sends_nothing(self):  # the upload asks the service read
+        before = (self.served(STRINGS), self.served(DICT))
+        res = self.run_sync("push", FAKE_TX_WRITE_RC_AT="2", FAKE_TX_WRITE_RC="[https://app.transifex.com]\nrest_hostname = https://other.invalid\ntoken = other\n")
+        self.assert_stopped(res, "~/.transifexrc changed during the run; run again")
+        self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
+        self.assertEqual((self.served(STRINGS), self.served(DICT)), before)
+
     def test_tx_token_is_used_as_tx_uses_it(self):  # AC-06
         self.write_transifexrc("[https://www.transifex.com]\nrest_hostname = %s\ntoken = wrong\n" % self.rest.url)
         res = self.run_sync("push", TX_TOKEN=fake_rest.TOKEN)

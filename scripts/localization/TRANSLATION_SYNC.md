@@ -1,6 +1,6 @@
 # Translation sync
 
-> **ADRs:** [ADR-0076](../../docs/adr/0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md), [ADR-0077](../../docs/adr/0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md), [ADR-0078](../../docs/adr/0078-never-remove-a-key-in-a-source-push.md), [ADR-0088](../../docs/adr/0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md) · **Feature:** [Translation sync of the String Catalog](../../docs/features/translation-sync/README.md)
+> **ADRs:** [ADR-0076](../../docs/adr/0076-feed-the-existing-strings-and-stringsdict-resources-from-the-catalog.md), [ADR-0077](../../docs/adr/0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md), [ADR-0078](../../docs/adr/0078-never-remove-a-key-in-a-source-push.md), [ADR-0090](../../docs/adr/0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) · **Feature:** [Translation sync of the String Catalog](../../docs/features/translation-sync/README.md)
 
 `translation_sync.py` moves the main app's texts between the String Catalog
 (`DashWallet/Localizable.xcstrings`) and the translation service (Transifex project
@@ -20,10 +20,10 @@ Runs on macOS from any folder of the repository checkout, with `python3` (standa
 `xcrun xcstringstool`, `swift` and the Transifex client `tx` on `PATH`, and the Developer's own
 `~/.transifexrc`. The project and the two resources (`app-localizable-strings`,
 `app-localizable-strings-dict`) are fixed in the script; the repository's `.tx/config` is neither read
-nor changed and keeps only the Watch and App Store resources (ADR-0088). Each run works in a fresh
+nor changed and keeps only the Watch and App Store resources (ADR-0090). Each run works in a fresh
 throwaway folder outside the repository, whose `.tx/config` holds no token, and deletes it at the end,
-also on exit 2; only the saved old bytes of a stopped pull may stay (§5, `translation-sync-before-pull-…`). `tx` runs with its input closed, so without a token for the repository's host it cannot
-ask for one: the run stops with `tx has no token for <host>`. A `tx` call that takes longer than
+also on exit 2; only the saved old bytes of a stopped pull may stay (§5, `translation-sync-before-pull-…`). `tx` runs with its input closed, so without a token it cannot ask for one: the run stops with
+`tx has no token for https://www.transifex.com or https://app.transifex.com in ~/.transifexrc`. A `tx` call that takes longer than
 15 minutes is stopped and counts as failed. The script runs `tx` by the absolute path found on `PATH`, and
 passes `--silent` to every `pull`: `tx` writing to a pipe cuts each line about a resource to 78 characters, the
 line that names a missing resource among them; `--silent` keeps those lines whole.
@@ -34,8 +34,10 @@ an upload with the file already read and sends an empty file
 ([transifex/cli#266](https://github.com/transifex/cli/issues/266), not fixed in any release), which drops that
 resource's translations. The upload reads the token `tx` reads (`TX_TOKEN`, else the `token` of the
 `~/.transifexrc` section `https://www.transifex.com`, else of `https://app.transifex.com`, the name `tx` 1.6 writes;
-each run's `tx` configuration names the section the token came from) and that section's `rest_hostname`
-(`https://rest.api.transifex.com` when it names none); it prints and stores neither, sends the token only to an
+without a token in either, the first of the two that exists) and that section's `rest_hostname`, which `tx` needs
+too (`https://rest.api.transifex.com` only when neither section exists). Each run reads `~/.transifexrc` once and
+names that section's host in its `tx` configuration, so every download and the upload ask the same service; a run
+that finds the file changed after a download or right before the upload stops before it changes anything; it prints and stores neither, sends the token only to an
 `https` host (`http` only on the loopback, as the tests serve), and follows no redirect. `TX_HOSTNAME` is refused: `tx`
 would read it and the upload would not. It sends the whole file on
 every attempt: a submission the service answers busy or unavailable (429, 502, 503, 504) is sent again, at most 5
@@ -78,7 +80,7 @@ upload set's keys (§5).
 
    Before the first real pull, look through that backup once: an untranslated text or plural form must be missing or
    empty, never the English; the pull reads an English one as a translation. Whether a key keeps its translations when its English changes can only be seen after a push: after the
-   first one that changes the English of an existing key, repeat the backup and look (ADR-0088).
+   first one that changes the English of an existing key, repeat the backup and look (ADR-0090).
    Look also whether the service returns the sentence around the plural variable translated for the three phrases
    "Added %lld of %lld masternodes …", "The shared privacy pool …" and "Your device time is …" (ADR-0076), and after the
    pull judge their `format-in-english` rows: where the service never offers that sentence, they stay Local translations.
@@ -167,7 +169,8 @@ content or the service's own error text.
 | `pull` | a commit made during the run changed the shipped locales at `HEAD` (the plural fixture was built with the old list); checked directly before the publication and before the report that nothing is new | `the shipped locales in DashWallet.xcodeproj/project.pbxproj changed at HEAD during the run; nothing was written, run pull again` |
 | `pull` | writing the three files fails or is interrupted part-way (Ctrl-C, SIGTERM or SIGHUP) | `<why>; nothing was written, run pull again`, or one of the lines of "A pull whose publication stops" below |
 | `push` | the key or the English of an entry in use holds a direction embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069), which the push's read-back refuses; checked before any download. LRM, RLM and ALM (U+200E, U+200F, U+061C) are sent | `key "<key>" holds U+<code>, a direction control (U+202A to U+202E, U+2066 to U+2069); nothing was sent`, or `the English of key "<key>" holds …` |
-| `push` | the token is not one word of printable ASCII, or `rest_hostname` is not an `https` address without user, path or query (`http` only on the loopback); checked before any download. Neither value is shown | `the token or rest_hostname for https://www.transifex.com or https://app.transifex.com in ~/.transifexrc (or TX_TOKEN) cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; nothing changed` |
+| all | `~/.transifexrc` no longer names the section, token or `rest_hostname` the run started with (edited, or replaced by `tx`, during the run); checked after each download and right before the upload, so no file was written, no backup marked complete and nothing sent | `~/.transifexrc changed during the run; run again` |
+| all | the token is not one word of printable ASCII, or `rest_hostname` is missing from the section or is not an `https` address without user, path or query (`http` only on the loopback); checked before any download. Neither value is shown | `the token or rest_hostname for https://www.transifex.com or https://app.transifex.com in ~/.transifexrc (or TX_TOKEN) cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; nothing changed` |
 | `push` | the service's English source cannot be downloaded or read before the upload (a failed call, or a list that cannot be read, as for `pull`, or one with a key or text that holds a direction embedding, override or isolate: `key "<key>" holds a direction control (U+202A to U+202E, U+2066 to U+2069)`) | `could not read the service's English source[ (<why>)]; nothing was sent`, where a `<why>` about a list starts with that list, `en.lproj/Localizable.strings` or `en.lproj/Localizable.stringsdict` |
 | `push` | the service's English source holds fewer than half of the keys the upload set holds in a resource, and a pull record is at `HEAD` or the service holds a key in either resource: an earlier upload may have left it emptied (an upload by `tx`, transifex/cli#266, also in both resources in one run). Checked after the source is read, before anything is sent; a service that holds no key in either resource while no pull record is at `HEAD` was never pushed to, and its first push goes through. The check cannot tell an emptied resource from a source that grew to more than twice the service's keys, and stops both: if the resource in the service holds as many keys as its English file in the backup, and `git diff` of the Catalog since the last push shows the growth, the growth is real, and the routine has no way past the check; pushing that Catalog takes a reviewed change to `emptied` in `translation_sync.py` | `the service's English source holds fewer than half of the upload set's keys in <resource>[, <resource>]: an earlier upload may have sent an empty file (transifex/cli#266), which drops translations; restore the source and its translations in the service from the backup of TRANSLATION_SYNC.md §2 step 6 taken before that upload (~/dash-translation-backups/) before you run push again; if the service holds the keys of that backup, the source grew to more than twice the service's keys, which this check stops too (TRANSLATION_SYNC.md §5); nothing was sent` |
 | `push` | Ctrl-C or another error the push did not expect, before the upload began | `interrupted; nothing was sent` or `<error type>: <message>; nothing was sent` |
@@ -467,7 +470,7 @@ the same argument): the service keys a `.stringsdict` text by its key and that n
 Substitutions are sent as the Catalog spells them, because the pull reads their names and their format.
 The push checks the upload folder holds those two files only before the first upload, sends each to the source
 endpoint only, never a translation, and sets `keep_translations`, so the service is asked to keep the translations of
-a key whose English changes, and `replace_edited_strings` off, so a text edited in the service's editor stays (ADR-0088). After the upload it downloads the English source again and compares
+a key whose English changes, and `replace_edited_strings` off, so a text edited in the service's editor stays (ADR-0090). After the upload it downloads the English source again and compares
 it with the upload set, key by key: the texts, not the comments.
 Each plain text in use goes with the Catalog's developer comment. A kept key goes with the service's
 English and no comment, also where the Catalog has one; an entry of a `.stringsdict` has none.

@@ -1,4 +1,4 @@
-"""The translation service adapter (ADR-0088): downloads drive the Transifex client `tx` against a configuration
+"""The translation service adapter (ADR-0090): downloads drive the Transifex client `tx` against a configuration
 written into a fresh throwaway folder for each run; the source upload calls the service's REST API itself, so every
 attempt sends the whole file (tx 1.6.17 retries an upload with the file already read, transifex/cli#266). The
 repository's .tx/config is neither read nor changed, and no credential is written: both read the Developer's own
@@ -42,14 +42,14 @@ HOSTS = (HOST, "https://app.transifex.com")
 # cannot write, a resolver address), nor a proxy's authentication.
 _REFUSED = re.compile(r'\b40[134] (?:unauthori[sz]ed|forbidden|not found)|"status": *"40[134]"|unauthori[sz]ed|forbidden|'
                       r"not_found|permission_denied|(?<!proxy )authenticat|api token")
-_NO_TOKEN = "api token not found"  # tx has no credential for HOST and asks for one
+_NO_TOKEN = "api token not found"  # tx found no section for its host and asks for a token
 _NO_RESOURCE = re.compile(r"resource \S+ does not exist")  # a 404 of a resource: tx pull exits 0 with it
 
 # Seconds one tx call may take; a call that takes longer is stopped and counts as failed.
 TX_TIMEOUT = 900
 
-# The source upload (REST API, resource_strings_async_uploads): tx's default API host when ~/.transifexrc names none
-# for HOST, the seconds one resource's upload and its status checks may take, and how often a submission the service
+# The source upload (REST API, resource_strings_async_uploads): tx's default API host when ~/.transifexrc has no
+# section of HOSTS, the seconds one resource's upload and its status checks may take, and how often a submission the service
 # answers busy or unavailable is sent again, whole.
 REST_HOST = "https://rest.api.transifex.com"
 UPLOAD_TIMEOUT = 900
@@ -124,6 +124,13 @@ class PushPartial(ServiceError):
         self.cause, self.rejected, self.busy = cause, rejected, busy
 
 
+class CredentialsChanged(ServiceError):
+    """~/.transifexrc no longer names the section, token and REST host the run started with."""
+
+    def __init__(self):
+        ServiceError.__init__(self, "~/.transifexrc changed during the run")
+
+
 class NotSent(ServiceError):
     """An error before the first submission: nothing reached the service."""
 
@@ -152,8 +159,8 @@ class NonEnglishUpload(ServiceError):
         self.locale = locale
 
 
-def _config():
-    text = "[main]\nhost = %s\n" % _transifexrc()[0]
+def _config(host):
+    text = "[main]\nhost = %s\n" % host
     for resource in RESOURCES:
         name, kind = FILES[resource]
         text += ("\n[o:dash:p:%s:r:%s]\nfile_filter  = <lang>.lproj/%s\nsource_file  = %s.lproj/%s\n"
@@ -163,10 +170,11 @@ def _config():
 
 
 class Workspace:
-    """A fresh folder outside the repository: download/ and upload/, each with its .tx/config.
-    Deleted on exit, also on an error, and when writing a config fails."""
+    """A fresh folder outside the repository: download/ and upload/, each with its .tx/config naming the host of
+    ws.rc, the transifexrc() the run started with. Deleted on exit, also on an error, and when writing a config fails."""
 
     def __enter__(self):
+        self.rc = transifexrc()
         self.root = tempfile.mkdtemp(prefix="translation-sync-")
         self.download_dir = os.path.join(self.root, "download")
         self.upload_dir = os.path.join(self.root, "upload")
@@ -174,7 +182,7 @@ class Workspace:
             for folder in (self.download_dir, self.upload_dir):
                 os.makedirs(os.path.join(folder, ".tx"))
                 with open(os.path.join(folder, ".tx", "config"), "w", encoding="utf-8") as f:
-                    f.write(_config())
+                    f.write(_config(self.rc[0]))
         except BaseException:
             shutil.rmtree(self.root, ignore_errors=True)
             raise
@@ -236,6 +244,7 @@ def download_translations(ws):
     missing. A failed tx call, or a locale that one resource lacks, raises Incomplete."""
     ok = all([_download(ws.download_dir, "pull", "--all", "--mode", PULL_MODES[r], "--force", i)
               for r, i in zip(RESOURCES, _resource_ids())])
+    check_unchanged(ws.rc)
     got = {r: {} for r in RESOURCES}
     for entry in sorted(os.listdir(ws.download_dir)):
         lang = entry[:-len(".lproj")] if entry.endswith(".lproj") else None
@@ -264,6 +273,7 @@ def download_source(ws):
         if os.path.exists(path):
             os.remove(path)
     ok = _download(ws.download_dir, "pull", "--source", "--force", *_resource_ids())
+    check_unchanged(ws.rc)
     got, missing = {}, []
     for resource in RESOURCES:
         path = os.path.join(ws.download_dir, SOURCE_LANG + ".lproj", FILES[resource][0])
@@ -276,16 +286,18 @@ def download_source(ws):
     return got
 
 
-def download_backup(folder):
-    """Write the configuration into the new folder `folder` and download into it the English source and both lists
-    of every locale, in the modes that leave an untranslated text or form empty (TRANSLATION_SYNC.md §2 step 2).
-    False when a tx call failed; what arrived is for the caller to check."""
+def download_backup(folder, rc):
+    """Write the configuration naming the host of `rc` (the transifexrc() the run started with) into the new folder
+    `folder` and download into it the English source and both lists of every locale, in the modes that leave an
+    untranslated text or form empty (TRANSLATION_SYNC.md §2 step 2). False when a tx call failed; what arrived is for
+    the caller to check. CredentialsChanged when ~/.transifexrc no longer reads as `rc`."""
     os.makedirs(os.path.join(folder, ".tx"))
     with open(os.path.join(folder, ".tx", "config"), "w", encoding="utf-8") as f:
-        f.write(_config())
+        f.write(_config(rc[0]))
     ok = _download(folder, "pull", "--source", "--force", *_resource_ids())
     for resource, resource_id in zip(RESOURCES, _resource_ids()):
         ok = _download(folder, "pull", "--all", "--mode", PULL_MODES[resource], "--force", resource_id) and ok
+    check_unchanged(rc)
     return ok
 
 
@@ -311,10 +323,10 @@ def _check_english_only(upload_dir):
                 raise NonEnglishUpload(top[:-len(".lproj")] if top.endswith(".lproj") else top)
 
 
-def _transifexrc():
-    """(host, section): the first of HOSTS whose ~/.transifexrc section holds a token, with that section; else HOST and
-    the first of HOSTS that has a section ({} when none). Each run's tx configuration names this host, so tx reads the
-    same section the upload does."""
+def transifexrc():
+    """(host, section): the first of HOSTS whose ~/.transifexrc section holds a token, with that section; else the
+    first of HOSTS that has a section, with it; else HOST and None. Each run reads it once and its tx configuration
+    names this host, so tx reads the same section, and the same REST host, as the REST requests."""
     parser = configparser.RawConfigParser()
     try:
         parser.read(os.path.join(os.path.expanduser("~"), ".transifexrc"), encoding="utf-8")
@@ -324,19 +336,26 @@ def _transifexrc():
     for host, section in sections:
         if (section.get("token") or "").strip():
             return host, section
-    return (HOST, sections[0][1]) if sections else (HOST, {})
+    return sections[0] if sections else (HOST, None)
 
 
-def credentials():
-    """(REST API host, token) as tx finds them: TX_TOKEN, else the token of the ~/.transifexrc section _transifexrc()
-    finds, whose rest_hostname is the host (REST_HOST when it names none). NoToken when there is no token,
-    BadCredentials when the token is not one printable ASCII word or the host is not https (http only on the loopback,
-    as the tests serve)."""
-    section = _transifexrc()[1]
-    token = (os.environ.get("TX_TOKEN") or section.get("token") or "").strip()
+def check_unchanged(rc):
+    """CredentialsChanged when ~/.transifexrc no longer reads as `rc`: tx reads the file on every call, so a section
+    replaced during the run would send a later call to another service than the earlier ones."""
+    if transifexrc() != rc:
+        raise CredentialsChanged()
+
+
+def credentials(rc=None):
+    """(REST API host, token) as tx 1.6.17 finds them for the section of `rc` (transifexrc() when None): TX_TOKEN,
+    else the section's token; the section's rest_hostname, REST_HOST only when there is no section (tx stops on a
+    section without one). NoToken when there is no token, BadCredentials when the token is not one printable ASCII
+    word or the host is missing or not https (http only on the loopback, as the tests serve)."""
+    section = (rc or transifexrc())[1]
+    token = (os.environ.get("TX_TOKEN") or (section or {}).get("token") or "").strip()
     if not token:
         raise NoToken()
-    rest = (section.get("rest_hostname") or REST_HOST).strip().rstrip("/")
+    rest = (REST_HOST if section is None else section.get("rest_hostname") or "").strip().rstrip("/")
     try:
         url = urllib.parse.urlsplit(rest)
         loopback = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
@@ -401,11 +420,11 @@ def _wait(seconds, deadline, cause):
     time.sleep(seconds)
 
 
-def service_locales():
+def service_locales(rc=None):
     """The codes of the languages the service project holds, its source left out, as a download names their .lproj
     folders (the configuration maps no language): the inventory a backup is checked against, which no download that
-    writes nothing can shrink. ServiceError when they cannot be read, NoToken/BadCredentials as credentials()."""
-    rest, token = credentials()
+    writes nothing can shrink. ServiceError when they cannot be read, NoToken/BadCredentials as credentials(rc)."""
+    rest, token = credentials(rc)
     url = rest + "/projects/" + urllib.parse.quote("o:dash:p:" + PROJECT, safe="") + "/languages"
     try:
         status, answer, _ = _request("GET", url, token, time.monotonic() + 60)
@@ -494,9 +513,11 @@ def upload_source(ws):
     PushPartial: a resource whose submission was refused (`refused`), not taken (`rejected`) or not taken while another
     upload of it is still processed (`busy`) is `missing`; one
     that may have reached the service, a Ctrl-C or any other error at any point of its turn included, is `uncertain`.
-    Any other error before the first submission: NotSent."""
+    CredentialsChanged before any upload when ~/.transifexrc changed since the workspace was made. Any other error
+    before the first submission: NotSent."""
     _check_english_only(ws.upload_dir)
-    rest, token = credentials()
+    check_unchanged(ws.rc)  # the upload goes to the service the source was read from
+    rest, token = credentials(ws.rc)
     reached, turn = [], None  # turn: the resource from its first submission until it is listed as reached
     try:
         for resource in RESOURCES:
