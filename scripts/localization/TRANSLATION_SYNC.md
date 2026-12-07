@@ -60,7 +60,9 @@ upload set's keys (§5).
    `BACKUP COMPLETE: <folder>, <n> locales`, exit 0. On anything else (`BACKUP INCOMPLETE:` and the missing files, an
    `error:` line, exit 2) **stop the routine here**, run it again, and never pull or push on an incomplete backup.
    A backup folder or locale folder it cannot look into (no permission, an I/O error) stops it with an `error:` line:
-   it is never read as a folder without `BACKUP_COMPLETE` or a locale that is not there.
+   it is never read as a folder without `BACKUP_COMPLETE` or a locale that is not there. Only folders named like the
+   backups it makes (`2026-12-07-143000`) count; any other entry of the folder, such as the system folders at the root
+   of a volume, is left alone.
    A locale the app ships (`XCSTRINGS_LANGUAGES_TO_COMPILE` at `HEAD`) that the service does not list under the same
    code is no translation of the service's: the backup names it on a `LOCAL ONLY:` line, and the pull leaves its
    wording as it is in the Catalog. It stops before it reads the service when `TX_HOSTNAME` is set: `tx` would read

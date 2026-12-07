@@ -141,6 +141,20 @@ class BackupServiceTest(TranslationSyncCase):
         self.assert_lookup_stops(self.run_backup())
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "pull"], [])
 
+    def test_another_folder_in_the_root_is_left_alone(self):  # the root of a volume holds folders nobody may search
+        self.earlier_backup("2000-01-01-000000", ["en", "de", "pt"])
+        for name in (".Trashes", "notes", "2000-01-02-000000-old"):
+            os.makedirs(os.path.join(self.root, name))
+            os.chmod(os.path.join(self.root, name), 0o000)
+            self.addCleanup(os.chmod, os.path.join(self.root, name), 0o700)
+        self.assert_incomplete(self.run_backup(), "pt.lproj/Localizable.strings", "pt.lproj/Localizable.stringsdict")
+
+    def test_a_first_backup_beside_other_folders_completes(self):
+        os.makedirs(os.path.join(self.root, ".Trashes"))
+        os.chmod(os.path.join(self.root, ".Trashes"), 0o000)
+        self.addCleanup(os.chmod, os.path.join(self.root, ".Trashes"), 0o700)
+        self.assert_complete(self.run_backup())
+
     def test_a_locale_folder_that_cannot_be_looked_up_stops(self):  # R186: a failed lookup is not an absent locale
         self.earlier_backup("2000-01-01-000000", ["en", "de"])
         locked = os.path.join(self.tmp, "locked")
