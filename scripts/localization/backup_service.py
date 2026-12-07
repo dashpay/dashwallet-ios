@@ -25,6 +25,7 @@ import translation_sync  # noqa: E402
 from translation_sync import Stop  # noqa: E402
 
 ROOT = "dash-translation-backups"
+FOLDER_FORMAT = "%Y-%m-%d-%H%M%S"  # the name of each backup folder
 MARKER = "BACKUP_COMPLETE"
 RETIRED = "RETIRED_LOCALES"
 FILES = [service_tx.FILES[r][0] for r in service_tx.RESOURCES]
@@ -50,10 +51,20 @@ def folder_locales(folder):
             if name.endswith(".lproj") and is_dir(os.path.join(folder, name))}
 
 
+def is_backup_name(name):
+    """A name backup() gives its folder: FOLDER_FORMAT exactly as strftime writes it."""
+    try:
+        return datetime.datetime.strptime(name, FOLDER_FORMAT).strftime(FOLDER_FORMAT) == name
+    except ValueError:
+        return False
+
+
 def last_complete(root):
-    """The newest backup folder of `root` (by its timestamp name) that holds MARKER, else None. A folder inside `root`
-    reached through a link is skipped; `root` itself may be a link. A listing or a lookup that fails raises OSError."""
-    for name in sorted(os.listdir(root), reverse=True):
+    """The newest backup folder of `root` (by its timestamp name) that holds MARKER, else None. Only entries named like
+    a backup folder are looked at, so another folder in `root` (the root of a volume holds system folders nobody may
+    search) is left alone. A folder inside `root` reached through a link is skipped; `root` itself may be a link. A
+    listing, or a lookup of a backup folder, that fails raises OSError."""
+    for name in sorted((n for n in os.listdir(root) if is_backup_name(n)), reverse=True):
         path = os.path.join(root, name)
         if is_dir(path, follow=False):
             marker = mode(os.path.join(path, MARKER))
@@ -84,7 +95,7 @@ def backup():
         service = set(translation_sync.service_call(service_tx.service_locales))
     except service_tx.ServiceError as e:
         raise Stop(str(e))
-    folder = os.path.join(root, datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"))
+    folder = os.path.join(root, datetime.datetime.now().strftime(FOLDER_FORMAT))
     os.mkdir(folder)  # a new, empty folder: no file of an earlier run can pass the check
     report_output.write(sys.stdout, "backup folder: %s\n" % folder)
     downloaded = translation_sync.service_call(service_tx.download_backup, folder)

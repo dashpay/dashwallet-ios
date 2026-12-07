@@ -6,6 +6,8 @@ import sys
 
 from translation_sync_case import DICT, LOCALIZATION_DIR, STRINGS, TranslationSyncCase
 
+import backup_service  # noqa: E402  (translation_sync_case puts it on the path)
+
 SCRIPT = os.path.join(LOCALIZATION_DIR, "backup_service.py")
 LANGUAGES = "en,de,uk,xx_XX"  # the fake service's project: what it serves
 
@@ -56,6 +58,7 @@ class BackupServiceTest(TranslationSyncCase):
 
     def test_a_complete_backup(self):
         folder = self.assert_complete(self.run_backup())
+        self.assertEqual(backup_service.last_complete(self.root), folder)  # the folder it makes is the one it finds
         for locale in ("en", "de", "uk", "xx_XX"):
             for f in ("Localizable.strings", "Localizable.stringsdict"):
                 self.assertGreater(os.path.getsize(os.path.join(folder, locale + ".lproj", f)), 0)
@@ -140,6 +143,20 @@ class BackupServiceTest(TranslationSyncCase):
         self.addCleanup(os.chmod, newest, 0o700)
         self.assert_lookup_stops(self.run_backup())
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "pull"], [])
+
+    def test_another_folder_in_the_root_is_left_alone(self):  # the root of a volume holds folders nobody may search
+        self.earlier_backup("2000-01-01-000000", ["en", "de", "pt"])
+        for name in (".Trashes", "notes", "2000-01-02-000000-old", "\u0662\u0660\u0662\u0666-12-07-143000"):
+            os.makedirs(os.path.join(self.root, name))
+            os.chmod(os.path.join(self.root, name), 0o000)
+            self.addCleanup(os.chmod, os.path.join(self.root, name), 0o700)
+        self.assert_incomplete(self.run_backup(), "pt.lproj/Localizable.strings", "pt.lproj/Localizable.stringsdict")
+
+    def test_a_first_backup_beside_other_folders_completes(self):
+        os.makedirs(os.path.join(self.root, ".Trashes"))
+        os.chmod(os.path.join(self.root, ".Trashes"), 0o000)
+        self.addCleanup(os.chmod, os.path.join(self.root, ".Trashes"), 0o700)
+        self.assert_complete(self.run_backup())
 
     def test_a_locale_folder_that_cannot_be_looked_up_stops(self):  # R186: a failed lookup is not an absent locale
         self.earlier_backup("2000-01-01-000000", ["en", "de"])
