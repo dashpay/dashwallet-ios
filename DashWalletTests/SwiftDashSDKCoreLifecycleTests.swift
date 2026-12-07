@@ -685,6 +685,9 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(events, [], "the retry does not run beside the run it follows")
 
         second.cancel()
+        // The cancel reaches `first` through `second`'s handler: `first` is
+        // released only once it has.
+        while !first.isCancelled { await Task.yield() }
         release?.resume()
         await second.value
         XCTAssertEqual(events, ["first ended cancelled=true", "second ran"])
@@ -741,7 +744,7 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
 
     /// After a stop's, a wipe's or a network switch's cancel, a retry is
     /// refused, and one queued before it does not run; a new binding allows
-    /// them again.
+    /// them again once its own run is in the slot.
     func testARetryDoesNotRunAfterAStopOrWipeOrSwitch() async {
         let runs = IdentityRecoveryRuns()
         var ran = 0
@@ -756,10 +759,101 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(ran, 0, "the queued retry does not scan the wallet being torn down")
         XCTAssertFalse(runs.retry(stillCurrent: { true }) { ran += 1 })
 
-        runs.allowRetries()
+        let admission = runs.refusals
+        runs.bind()
+        XCTAssertNotNil(runs.startBoundRun(admission: admission) {})
         XCTAssertTrue(runs.retry(stillCurrent: { true }) { ran += 1 })
         await runs.task?.value
         XCTAssertEqual(ran, 1)
+    }
+
+    /// A start's own run cancels a retry queued before it, so a login that
+    /// asks while the start is still binding is refused instead: it asks
+    /// again when that run ends. Once the run is in the slot, a retry
+    /// queues behind it.
+    func testABindingStartRefusesRetriesUntilItsRunIsInTheSlot() async {
+        let runs = IdentityRecoveryRuns()
+        var events: [String] = []
+        let admission = runs.refusals
+        runs.bind()
+        XCTAssertFalse(runs.retry(stillCurrent: { true }) { events.append("retry") },
+                       "the start's run would cancel it before it reached the ledger")
+
+        var release: CheckedContinuation<Void, Never>?
+        XCTAssertNotNil(runs.startBoundRun(admission: admission) {
+            await withCheckedContinuation { release = $0 }
+            events.append("start")
+        })
+        XCTAssertTrue(runs.retry(stillCurrent: { true }) { events.append("retry") })
+        while release == nil { await Task.yield() }
+        release?.resume()
+        await runs.task?.value
+        XCTAssertEqual(events, ["start", "retry"])
+    }
+
+    /// A wipe, stop or switch that drains the runs after a start began,
+    /// before or after it bound its manager, keeps that start from putting
+    /// a run in the slot: the wipe's deletion may already be going.
+    func testAStartDrainedAfterItBeganStartsNoRun() async {
+        for (drain, beforeBinding) in [("wipe", true), ("wipe", false), ("switch", true), ("switch", false)] {
+            let runs = IdentityRecoveryRuns()
+            var ran = false
+            let admission = runs.refusals
+            if beforeBinding {
+                if drain == "wipe" { await runs.cancelAndAwait() } else { runs.cancel() }
+                runs.bind()
+            } else {
+                runs.bind()
+                if drain == "wipe" { await runs.cancelAndAwait() } else { runs.cancel() }
+            }
+
+            let label = "\(drain), before binding: \(beforeBinding)"
+            XCTAssertNil(runs.startBoundRun(admission: admission) { ran = true }, label)
+            XCTAssertNil(runs.task, label)
+            XCTAssertTrue(runs.refusesRetries, label)
+            XCTAssertFalse(ran, label)
+        }
+    }
+
+    /// A queued retry that a stop, a wipe or a switch drops, or whose
+    /// generation is gone, tells the reader that asked; one that runs does
+    /// not.
+    func testADroppedRetryTellsTheReaderThatAskedForIt() async {
+        for drop in ["cancel", "wipe", "stale", "none"] {
+            let runs = IdentityRecoveryRuns()
+            var ran = false
+            var dropped = false
+            var release: CheckedContinuation<Void, Never>?
+            runs.startRun { await withCheckedContinuation { release = $0 } }
+            while release == nil { await Task.yield() }
+            XCTAssertTrue(runs.retry(stillCurrent: { drop != "stale" }, dropped: { dropped = true }) { ran = true })
+
+            switch drop {
+            case "cancel": runs.cancel()
+            case "wipe": Task { @MainActor in await runs.cancelAndAwait() }
+            default: break
+            }
+            release?.resume()
+            while !ran && !dropped { await Task.yield() }
+            XCTAssertEqual(dropped, drop != "none", drop)
+            XCTAssertEqual(ran, drop == "none", drop)
+        }
+    }
+
+    /// A failed wipe allows the retries its own cancel refused, and only
+    /// those: once a later stop or switch refused them again, they stay
+    /// refused.
+    func testAFailedWipeAllowsRetriesOnlyWhileItsRefusalIsTheLast() async {
+        let runs = IdentityRecoveryRuns()
+        let wipes = await runs.cancelAndAwait()
+        runs.allowRetries(ifStillRefusedBy: wipes)
+        XCTAssertFalse(runs.refusesRetries, "nothing refused them since the wipe")
+
+        let wipesAgain = await runs.cancelAndAwait()
+        runs.cancel()
+        runs.allowRetries(ifStillRefusedBy: wipesAgain)
+        XCTAssertTrue(runs.refusesRetries, "a stop after the wipe keeps them refused")
+        XCTAssertFalse(runs.retry(stillCurrent: { true }) {})
     }
 
     /// A retry whose lifecycle generation is gone by the time it may run

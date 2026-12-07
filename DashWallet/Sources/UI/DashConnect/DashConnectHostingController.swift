@@ -49,7 +49,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     ) {
         let viewModel = viewModel ?? ConnectionsViewModel(
             usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() },
-            rereadUsername: { if dashPayModel != nil { Self.rereadActiveIdentityNames() } },
+            rereadUsername: { dashPayModel != nil && Self.rereadActiveIdentityNames() },
             walletScope: {
                 ConnectionsViewModel.WalletScope(
                     network: ConnectionsViewModel.WalletScope.activeChain,
@@ -92,14 +92,16 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     /// A held login's retry. Without an identity row the identity itself is
     /// not known yet: identity recovery runs again if its last run on this
     /// runtime ended without an answer. With one, the names are read again.
-    private static func rereadActiveIdentityNames() {
+    /// False when no recovery run could be queued and no read started.
+    private static func rereadActiveIdentityNames() -> Bool {
         #if DASHPAY
         let identityInfo = DWCurrentUserIdentityInfo.shared
         if identityInfo.refreshedSnapshot().identityId == nil {
-            PlatformAddressSyncCoordinator.shared.retryIdentityRecovery()
-        } else {
-            identityInfo.syncFromNetwork()
+            return PlatformAddressSyncCoordinator.shared.retryIdentityRecovery()
         }
+        return identityInfo.syncFromNetwork()
+        #else
+        return false
         #endif
     }
 

@@ -515,7 +515,7 @@ final class IdentityTopUpViewModel: ObservableObject {
 
         var title: String {
             switch self {
-            case .shielded: return String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+            case .shielded: return String(localized: "Shielded", comment: "The private shielded balance")
             case .platform: return String(localized: "Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
             case .transparent: return String(localized: "Transparent", comment: "Identity top-up sheet — the Core wallet balance")
             }

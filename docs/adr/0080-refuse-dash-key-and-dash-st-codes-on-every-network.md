@@ -39,7 +39,7 @@ before its version, network or body is read, with one message that asks for a Da
 - The refusal comes before the username and busy checks, on the sheet that is up or on the page.
   It reads no username and never waits for one.
 - Like any newer request, a refused code replaces a login held for the names
-  ([ADR-0078](0078-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md)) or one
+  ([ADR-0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md)) or one
   still resolving; that login gets no answer. Over an approval on screen it is only a note there,
   and the approval stays.
 - Both schemes stay registered, so a link of an older app gets the message.
@@ -69,5 +69,5 @@ before its version, network or body is read, with one message that asks for a Da
   protocol 14 stays; its rule for `dash-key:` on mainnet now holds on every network.
 - [ADR-0058](0058-answer-a-login-without-a-username-with-the-pages-own-state.md): its exception for
   `dash-st:` no longer applies.
-- [ADR-0078](0078-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md): its
+- [ADR-0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md): its
   "a `dash-st:` request never waits" and its purchase sheet no longer apply; neither code waits.
