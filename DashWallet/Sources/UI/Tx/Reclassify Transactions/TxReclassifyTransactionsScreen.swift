@@ -102,15 +102,21 @@ struct TxReclassifyTransactionsInfoScreen: View {
                     }
                     .padding(.top, 8)
 
+                    // The categories come from the same fallback the details
+                    // screen and the CSV export use, and the tap on the Tax
+                    // Category row's next category, so the walkthrough can't
+                    // drift from them.
                     VStack(alignment: .leading, spacing: 28) {
                         ReclassifyRuleRow(
                             symbol: "arrow.up.circle", tint: .dash.blue,
                             title: String(localized: "Outgoing transactions", comment: "Reclassify transactions info screen"),
-                            defaultCategory: .expense, alternative: .transferOut)
+                            defaultCategory: TransactionDirection.sent.defaultTaxCategory,
+                            alternative: TransactionDirection.sent.defaultTaxCategory.nextTaxCategory)
                         ReclassifyRuleRow(
                             symbol: "arrow.down.circle", tint: .dash.green,
                             title: String(localized: "Incoming transactions", comment: "Reclassify transactions info screen"),
-                            defaultCategory: .income, alternative: .transferIn)
+                            defaultCategory: TransactionDirection.received.defaultTaxCategory,
+                            alternative: TransactionDirection.received.defaultTaxCategory.nextTaxCategory)
                         ReclassifyRuleRow(
                             symbol: "arrow.left.arrow.right.circle", tint: Color(uiColor: .systemGray),
                             title: String(localized: "Linked accounts", comment: "Reclassify transactions info screen"),
@@ -234,6 +240,15 @@ struct TxReclassifyWhereToChangeScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
 
+            // The preview below is decorative and hidden from VoiceOver, so
+            // the answer is also given in words.
+            Text(String(localized: "Open the transaction's details and tap Tax Category to change it.",
+                                   comment: "Reclassify transactions: where to change the tax category screen"))
+                .font(Font(UIFont.dw_font(forTextStyle: .subheadline)).weight(.semibold))
+                .foregroundColor(Color(uiColor: .dw_label()))
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+
             GeometryReader { geometry in
                 let width = geometry.size.width - 80
                 let height = geometry.size.height - 40
@@ -241,6 +256,11 @@ struct TxReclassifyWhereToChangeScreen: View {
                 // then scaled down to fit, so nothing truncates.
                 let scale = width / (geometry.size.width + 40)
                 TxDetailScreen(viewModel: preview, chrome: .none, onClose: {}, contactReturn: nil, openURL: { _ in })
+                    // Starts scrolled to the end, where the Tax Category row
+                    // sits above only the action rows, so a long address list
+                    // or a short sheet can't push it out of view. Content
+                    // shorter than the preview stays top-aligned.
+                    .defaultScrollAnchor(.bottom, for: .initialOffset)
                     .frame(width: width / scale, height: height / scale)
                     .scaleEffect(scale, anchor: .topLeading)
                     .frame(width: width, height: height, alignment: .topLeading)
