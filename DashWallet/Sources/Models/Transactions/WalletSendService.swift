@@ -1097,7 +1097,9 @@ private extension WalletSendService {
     }
 
     static let errorDomain = "org.dashfoundation.dash.wallet-send-service"
+}
 
+extension WalletSendService {
     /// Translate the SDK's contact-payment errors into ones the app acts on.
     ///
     /// A broadcast outcome the SDK could not confirm becomes this service's
@@ -1125,12 +1127,12 @@ private extension WalletSendService {
         // of the app — the amount step's terminal state included — recognises
         // it only in this service's domain, the same codes a standard send gets.
         switch error as? PlatformWalletError {
-        case .transactionBroadcastUnconfirmed(let reason):
+        case .transactionBroadcastUnconfirmed(let reason, _):
             return makeError(
                 code: .broadcastUnknown,
                 description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
             )
-        case .transactionBroadcastRejected(let reason):
+        case .transactionBroadcastRejected(let reason, _):
             return makeError(
                 code: .broadcastRejected,
                 description: String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
@@ -1160,7 +1162,9 @@ private extension WalletSendService {
                 localized: "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes.",
                 comment: "DashPay Contacts"))
     }
+}
 
+private extension WalletSendService {
     /// The two broadcast outcomes a user can be shown, in one place.
     ///
     /// Every send route ends in one of these, and there is more than one
