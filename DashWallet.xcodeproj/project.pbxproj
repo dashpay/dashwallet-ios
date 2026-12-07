@@ -977,6 +977,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		5762A1B2C3D4E5F600000002 /* ShieldedResumeRecipientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */; };
 		7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */; };
 		7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */; };
+		0B0A4D1E0000000000000002 /* OnboardingViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0A4D1E0000000000000001 /* OnboardingViewModelTests.swift */; };
 		7A11E5E70000000000000022 /* LocalCurrencyViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E5E70000000000000021 /* LocalCurrencyViewModelTests.swift */; };
 		9A77FEAF8870409F8707674F /* PointOfUseListViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C9AB2E8384F48D590575096 /* PointOfUseListViewModelTests.swift */; };
 		7A30001630A1000000000016 /* ShieldedAssetLocksInFlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30001530A1000000000015 /* ShieldedAssetLocksInFlightTests.swift */; };
@@ -3077,6 +3078,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedResumeRecipientTests.swift; sourceTree = "<group>"; };
 		7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedRecoveryTapActionTests.swift; sourceTree = "<group>"; };
 		7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSecurityTests.swift; sourceTree = "<group>"; };
+		0B0A4D1E0000000000000001 /* OnboardingViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingViewModelTests.swift; sourceTree = "<group>"; };
 		7A11E5E70000000000000021 /* LocalCurrencyViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalCurrencyViewModelTests.swift; sourceTree = "<group>"; };
 		7C9AB2E8384F48D590575096 /* PointOfUseListViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointOfUseListViewModelTests.swift; sourceTree = "<group>"; };
 		7A30001530A1000000000015 /* ShieldedAssetLocksInFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedAssetLocksInFlightTests.swift; sourceTree = "<group>"; };
@@ -7133,6 +7135,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */,
 				7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */,
 				7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */,
+				0B0A4D1E0000000000000001 /* OnboardingViewModelTests.swift */,
 				7A11E5E70000000000000021 /* LocalCurrencyViewModelTests.swift */,
 				7C9AB2E8384F48D590575096 /* PointOfUseListViewModelTests.swift */,
 				7A30001530A1000000000015 /* ShieldedAssetLocksInFlightTests.swift */,
@@ -10265,6 +10268,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5762A1B2C3D4E5F600000002 /* ShieldedResumeRecipientTests.swift in Sources */,
 				7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */,
 				7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */,
+				0B0A4D1E0000000000000002 /* OnboardingViewModelTests.swift in Sources */,
 				7A11E5E70000000000000022 /* LocalCurrencyViewModelTests.swift in Sources */,
 				9A77FEAF8870409F8707674F /* PointOfUseListViewModelTests.swift in Sources */,
 				7A30001630A1000000000016 /* ShieldedAssetLocksInFlightTests.swift in Sources */,

@@ -52,12 +52,12 @@ final class OnboardingViewController: UIViewController {
         background.contentMode = .scaleAspectFill
         background.clipsToBounds = true
         background.isAccessibilityElement = false
-        embedFullScreen(background)
+        view.dw_embedSubview(background)
 
         demoController.onInteractionChange = { [weak self] in self?.viewModel.isInteractive = $0 }
         demoController.view.accessibilityElementsHidden = true
         addChild(demoController)
-        embedFullScreen(demoController.view)
+        view.dw_embedSubview(demoController.view)
         demoController.didMove(toParent: self)
 
         viewModel.onPageChange = { [weak self] in self?.demoController.show(page: $0) }
@@ -69,18 +69,7 @@ final class OnboardingViewController: UIViewController {
         let hosting = UIHostingController(rootView: OnboardingView(viewModel: viewModel))
         hosting.view.backgroundColor = .clear
         addChild(hosting)
-        embedFullScreen(hosting.view)
+        view.dw_embedSubview(hosting.view)
         hosting.didMove(toParent: self)
-    }
-
-    private func embedFullScreen(_ subview: UIView) {
-        view.addSubview(subview)
-        subview.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            subview.topAnchor.constraint(equalTo: view.topAnchor),
-            subview.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            subview.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            subview.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-        ])
     }
 }

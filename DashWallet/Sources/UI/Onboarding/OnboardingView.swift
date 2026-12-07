@@ -57,7 +57,7 @@ struct OnboardingPage: Identifiable {
 /// it plays each page's part, and holds the carousel while it does.
 @MainActor
 final class OnboardingViewModel: ObservableObject {
-    let pages = OnboardingPage.all()
+    let pages: [OnboardingPage]
 
     @Published var page = 0 {
         didSet {
@@ -71,6 +71,17 @@ final class OnboardingViewModel: ObservableObject {
     var onFinish: (() -> Void)?
 
     var isLastPage: Bool { page == pages.count - 1 }
+
+    init(pages: [OnboardingPage] = OnboardingPage.all()) {
+        self.pages = pages
+    }
+
+    /// Goes to a page from the dots or VoiceOver, unless the mini wallet is
+    /// still playing the last page's part (the swipe is held the same way).
+    func select(page newPage: Int) {
+        guard isInteractive, pages.indices.contains(newPage) else { return }
+        page = newPage
+    }
 
     func finish() {
         onFinish?()
@@ -97,7 +108,11 @@ struct OnboardingView: View {
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .disabled(!viewModel.isInteractive)
 
-                OnboardingPageIndicator(count: viewModel.pages.count, page: $viewModel.page)
+                OnboardingPageIndicator(
+                    count: viewModel.pages.count,
+                    page: viewModel.page,
+                    select: { viewModel.select(page: $0) }
+                )
                     .padding(.bottom, 8)
             }
 
@@ -122,7 +137,8 @@ struct OnboardingView: View {
                 .opacity(viewModel.isLastPage ? 1 : 0)
                 .accessibilityHidden(!viewModel.isLastPage)
             }
-            .frame(height: 46)
+            // Grows with the label at accessibility text sizes.
+            .frame(minHeight: 46)
             .animation(.easeInOut(duration: 0.25), value: viewModel.isLastPage)
             .padding(.bottom, 4)
         }
@@ -135,31 +151,62 @@ struct OnboardingView: View {
 private struct OnboardingPageView: View {
     let page: OnboardingPage
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                // The title on top, the detail centered in the rest of the
-                // block, as the old page cell laid them out.
-                VStack(spacing: 0) {
-                    Text(page.title)
-                        .scaledSystemFont(size: 34, relativeTo: .largeTitle)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-                    Text(page.detail)
-                        .font(.system(.body))
-                        .minimumScaleFactor(0.7)
-                        .frame(maxHeight: .infinity)
+                if dynamicTypeSize.isAccessibilitySize {
+                    // At accessibility sizes the copy takes the height it
+                    // needs, over the lower part of the decorative mini
+                    // wallet on a dark backdrop that keeps it legible there,
+                    // and scrolls if even that is not enough.
+                    ViewThatFits(in: .vertical) {
+                        wrappingText
+                        ScrollView { wrappingText }
+                    }
+                    .padding(12)
+                    .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 16))
+                    .frame(maxHeight: proxy.size.height * 0.5, alignment: .bottom)
+                } else {
+                    // The title on top, the detail centered in the rest of
+                    // the block, as the old page cell laid them out.
+                    VStack(spacing: 0) {
+                        Text(page.title)
+                            .scaledSystemFont(size: 34, relativeTo: .largeTitle)
+                            .minimumScaleFactor(0.5)
+                            .lineLimit(1)
+                        Text(page.detail)
+                            .font(.system(.body))
+                            .minimumScaleFactor(0.7)
+                            .frame(maxHeight: .infinity)
+                    }
+                    .foregroundColor(Color("LightTitleColor"))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: proxy.size.height * 0.17)
+                    .accessibilityElement(children: .combine)
                 }
-                .foregroundColor(Color("LightTitleColor"))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .frame(height: proxy.size.height * 0.17)
-                .accessibilityElement(children: .combine)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 44)
         }
+    }
+
+    /// The title and detail at their full size, wrapped.
+    private var wrappingText: some View {
+        VStack(spacing: 8) {
+            Text(page.title)
+                .scaledSystemFont(size: 34, relativeTo: .largeTitle)
+            Text(page.detail)
+                .font(.system(.body))
+        }
+        .foregroundColor(Color("LightTitleColor"))
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -168,14 +215,15 @@ private struct OnboardingPageView: View {
 /// The page dots; tapping one goes to its page.
 private struct OnboardingPageIndicator: View {
     let count: Int
-    @Binding var page: Int
+    let page: Int
+    let select: (Int) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(0 ..< count, id: \.self) { index in
                 // a11y-ignore: A11Y004 the dots are one adjustable element, labelled below
                 Button {
-                    withAnimation { page = index }
+                    withAnimation { select(index) }
                 } label: {
                     Circle()
                         .fill(index == page ? Color.dash.blue : Color("DisabledButtonColor"))
@@ -192,8 +240,8 @@ private struct OnboardingPageIndicator: View {
         .accessibilityValue(String(localized: "\(page + 1) of \(count)", comment: "Onboarding page indicator, VoiceOver"))
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: page = min(page + 1, count - 1)
-            case .decrement: page = max(page - 1, 0)
+            case .increment: select(min(page + 1, count - 1))
+            case .decrement: select(max(page - 1, 0))
             @unknown default: break
             }
         }

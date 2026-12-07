@@ -86,6 +86,7 @@ static const bool _SNAPSHOT = 0;
 #import "DWDPAvatarView.h"
 #import "DWDPRegistrationStatus.h"
 #import "UIView+DWEmbedding.h"
+#import "UIViewController+DWEmbedding.h"
 #import "DWBasePressableControl.h"
 
 #if DASHPAY

@@ -58,7 +58,7 @@ final class OnboardingDemoViewController: UIViewController {
 
         rootController.demoDelegate = self
         rootController.setLaunchingAsDeferredController()
-        embed(demoNavigationController, in: miniWalletView)
+        dw_embedChild(demoNavigationController, inContainer: miniWalletView)
     }
 
     // Before the children lay out, so the demo app lays out at its final
@@ -130,26 +130,23 @@ final class OnboardingDemoViewController: UIViewController {
 
     // MARK: Private
 
-    private func embed(_ child: UIViewController, in container: UIView) {
-        addChild(child)
-        child.view.frame = container.bounds
-        child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.addSubview(child.view)
-        child.didMove(toParent: self)
-    }
-
     private func dismissModalController(completion: @escaping () -> Void) {
+        // Take the overlay up now: whatever is presented during the fade is
+        // not this dismissal's to remove.
+        let dimmingView = modalDimmingView
+        let containerView = modalContainerView
+        let controller = modalPresentingController
+        modalDimmingView = nil
+        modalContainerView = nil
+        modalPresentingController = nil
+
         UIView.animate(withDuration: Self.animationDuration / 2) {
-            self.modalDimmingView?.alpha = 0
-            self.modalContainerView?.alpha = 0
+            dimmingView?.alpha = 0
+            containerView?.alpha = 0
         } completion: { _ in
-            self.modalDimmingView?.removeFromSuperview()
-            self.modalContainerView?.removeFromSuperview()
-            if let controller = self.modalPresentingController {
-                controller.willMove(toParent: nil)
-                controller.view.removeFromSuperview()
-                controller.removeFromParent()
-            }
+            dimmingView?.removeFromSuperview()
+            containerView?.removeFromSuperview()
+            controller?.dw_detachFromParent()
             completion()
         }
     }
@@ -189,18 +186,19 @@ extension OnboardingDemoViewController: DWDemoDelegate {
         parentView.addSubview(dimmingView)
         modalDimmingView = dimmingView
 
+        // Pinned to the mini wallet, so it follows a resize while open, and
+        // slid up by a transform.
         let containerView = UIView()
-        parentView.addSubview(containerView)
+        parentView.dw_embedSubview(containerView)
         modalContainerView = containerView
 
-        embed(controller, in: containerView)
+        dw_embedChild(controller, inContainer: containerView)
         controller.additionalSafeAreaInsets = rootController.view.safeAreaInsets
         modalPresentingController = controller
 
-        let size = parentView.bounds.size
-        containerView.frame = CGRect(x: 0, y: size.height, width: size.width, height: size.height)
+        containerView.transform = CGAffineTransform(translationX: 0, y: parentView.bounds.height)
         UIView.animate(withDuration: Self.animationDuration) {
-            containerView.frame = CGRect(origin: .zero, size: size)
+            containerView.transform = .identity
         } completion: { [weak self] _ in
             self?.onInteractionChange?(true)
         }
