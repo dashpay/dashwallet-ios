@@ -79,14 +79,11 @@ public struct WalletBalance: Equatable, Sendable {
     /// disjoint, so it never overlapped `confirmed` to begin with.
     public var spendable: UInt64 { confirmed }
 
-    /// Conservative fee headroom reserved on top of a fixed-amount send so a
-    /// "Max"/affordability value stays sendable. Used only when the coins
-    /// cannot be read: by `SwiftDashSDKTransactionSender.maxSendFeeReserveDuffs()`
-    /// when neither the SDK's `pooledMaxSendable` nor the pooled UTXO count is
-    /// readable, and by the Home CoinJoin floor when the CoinJoin coin count
-    /// is not. Sized for a realistic multi-input InstantSend (10 × DashSync
-    /// `TX_FEE_PER_INPUT` of 10_000), read as 100,000 bytes and priced at the
-    /// SDK's Core fee rate.
+    /// Flat reserve used by `WalletBalance.maxSendable`. Core Max falls back
+    /// to it when it has neither a send-all reserve nor a positive pooled UTXO
+    /// count, including for an empty pool. Home uses it for the CoinJoin floor
+    /// when the CoinJoin input count is unavailable.
+    /// The SDK prices this 100,000-byte allowance at its Core fee rate.
     public static var sendFeeReserveDuffs: UInt64 {
         SwiftDashSDKTransactionSender.fee(forBytes: 100_000)
     }
