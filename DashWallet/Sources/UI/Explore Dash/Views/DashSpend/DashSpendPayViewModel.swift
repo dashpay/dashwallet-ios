@@ -196,7 +196,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// typed amount goes through this, so none of them falls back to a total from Multiple.
     ///
     /// Only the strict parser: `Decimal(string:)` reads the numeric prefix of malformed input
-    /// ("12abc34" is 12) and truncates "5,5" to 5 on a comma-decimal locale.
+    /// ("12abc34" is 12).
     var typedAmount: Decimal {
         PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? 0
     }
