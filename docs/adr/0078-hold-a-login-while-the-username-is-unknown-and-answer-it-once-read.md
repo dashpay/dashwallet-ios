@@ -62,9 +62,11 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
   and the app has to ask again.
 - **Missing:** once the state reads missing, the held request is refused exactly as ADR-0058
   says for a wallet without a username.
-- **Surviving the tab rebuild:** the DashPay tabs that appear once the name is read, and an
-  active-wallet change that is no switch (the same wallet starting again, the first wallet
-  opening), keep the More tab's navigation and the Connections page on it.
+- **Surviving the tab rebuild:** the DashPay tabs that appear once the name is read, and the
+  first wallet opening on the network the tabs were built for, keep the More tab's navigation and
+  the Connections page on it. Any other active-wallet change (a switch, the same wallet starting
+  again, its local stores reset) rebuilds every tab, and a login held on the page is dropped with
+  it.
 
 ## Consequences
 

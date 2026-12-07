@@ -398,16 +398,30 @@ final class ConnectionsViewModel: ObservableObject {
         // cold start from a link the SDK is not running yet either, and its
         // start is the only signal when the names come from its cache. A
         // restored wallet's identity is known only once recovery settles.
-        var identitySignals = [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification]
-        #if DASHPAY
-        identitySignals.append(DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
-        #endif
+        let identitySignals = [Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification]
         for name in identitySignals {
             notificationCenter.publisher(for: name)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.refreshUsername() }
                 .store(in: &cancellables)
         }
+        #if DASHPAY
+        notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.identityRecoveryEnded() }
+            .store(in: &cancellables)
+        #endif
+    }
+
+    /// A recovery run ended. With an answer, the names are read again as on
+    /// any other signal. Without one (Platform was down), a login still
+    /// held for this wallet asks for another run; the identity's recovery
+    /// caps how many it runs, so this cannot loop.
+    func identityRecoveryEnded() {
+        refreshUsername()
+        guard let held = heldRequest, usernameUnknown, held.walletScope.admits(walletScope()) else { return }
+        DWLogger.log("🔗 DASHCONNECT :: held request asks the identity's recovery again: the run ended without the names")
+        rereadUsername()
     }
 
     /// The rows of `tab`. A disconnected app is listed while it is not a row.
@@ -677,6 +691,11 @@ final class ConnectionsViewModel: ObservableObject {
     /// are read.
     func refreshUsername() {
         bindHeldRequestToTheOpenedWallet()
+        // A login held under a wallet that is no longer open goes now, not at
+        // its timeout, even while this wallet's names are still unread.
+        if let held = heldRequest, !held.walletScope.admits(walletScope()) {
+            _ = takeHeldRequest()
+        }
         readUsername()
         guard !usernameUnknown, let held = takeHeldRequest() else { return }
         DWLogger.log("🔗 DASHCONNECT :: held request goes on: the username was read")
@@ -709,13 +728,13 @@ final class ConnectionsViewModel: ObservableObject {
             do {
                 _ = try await dataSource.parseQR(content)
             } catch {
-                guard generation == heldRequestGeneration, heldRequest != nil else { return }
+                guard isStillHeld(generation) else { return }
                 DWLogger.log("🔗 DASHCONNECT :: held request refused: it does not read (\(type(of: error)))")
                 _ = takeHeldRequest()
                 showRequestFailure(error)
                 return
             }
-            guard generation == heldRequestGeneration, heldRequest != nil else { return }
+            guard isStillHeld(generation) else { return }
             rereadUsername()
         }
         usernameReadWait?.cancel()
@@ -725,6 +744,19 @@ final class ConnectionsViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.usernameReadTimedOut()
         }
+    }
+
+    /// Whether the hold `generation` is still the one on the page, under the
+    /// wallet and network it came to. One that is not is dropped here without
+    /// a word: neither its parse error nor a recovery retry is about the
+    /// wallet now open.
+    private func isStillHeld(_ generation: Int) -> Bool {
+        guard generation == heldRequestGeneration, let held = heldRequest else { return false }
+        guard held.walletScope.admits(walletScope()) else {
+            _ = takeHeldRequest()
+            return false
+        }
+        return true
     }
 
     private func usernameReadTimedOut() {

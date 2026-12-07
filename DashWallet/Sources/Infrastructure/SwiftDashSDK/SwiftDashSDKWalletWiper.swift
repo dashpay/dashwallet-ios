@@ -627,6 +627,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             // DPNS names for the wallet deleted below. The runtime teardown
             // that would stop it (`handleWalletWiped`) runs only after this
             // deletion, so stop it here first.
+            let boundBeforeTheWipe = PlatformAddressSyncCoordinator.shared.boundManagerID
             await PlatformAddressSyncCoordinator.shared.cancelAndAwaitIdentityRecovery()
 
             let host = SwiftDashSDKHost.shared
@@ -717,6 +718,10 @@ final class SwiftDashSDKWalletWiper: NSObject {
                     "failed to verify empty SDK wallet inventory: \(error)")
             }
 
+            if !result.succeeded {
+                PlatformAddressSyncCoordinator.shared.allowIdentityRecoveryRetriesAfterAFailedWipe(
+                    boundTo: boundBeforeTheWipe)
+            }
             finished.signal()
         }
         finished.wait()

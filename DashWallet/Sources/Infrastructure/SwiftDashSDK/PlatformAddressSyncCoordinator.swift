@@ -556,13 +556,30 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         await identityRecoveryRuns.cancelAndAwait()
     }
 
+    /// The manager bound now, for a caller that has to tell later whether the
+    /// binding changed in between.
+    var boundManagerID: ObjectIdentifier? { walletManager.map(ObjectIdentifier.init) }
+
+    /// A wipe that failed and kept the bound wallet leaves the runtime and its
+    /// binding as they were, so the asked retries its cancel refused may run
+    /// again. The wipe goes on past a failure, so the bound wallet may be
+    /// gone although the wipe failed: then, as after a successful wipe or
+    /// once the binding changed, they stay refused; a new binding allows them
+    /// itself.
+    func allowIdentityRecoveryRetriesAfterAFailedWipe(boundTo managerID: ObjectIdentifier?) {
+        guard let managerID, boundManagerID == managerID, let walletId = wallet?.walletId,
+              (try? WalletStorage().listWalletIdsWithMnemonic().contains(walletId)) == true
+        else { return }
+        identityRecoveryRuns.allowRetries()
+    }
+
 #if DASHPAY
     /// Run the same-seed identity recovery again for the bound wallet when
     /// its last run on this runtime ended without settling (Platform was
     /// down at startup), for a reader still waiting for the identity: a held
     /// DashConnect login the user asked for again, at most
     /// `IdentityRecoveryLedger.maxAskedRetries` times. Core and the Platform
-    /// loop are left as they are. The run joins `identityRecoveryTask`, so a
+    /// loop are left as they are. The run joins `identityRecoveryRuns`, so a
     /// stop cancels and waits for it as for the start's own.
     func retryIdentityRecovery() {
         guard let manager = walletManager, SwiftDashSDKHost.shared.manager === manager,

@@ -1217,14 +1217,6 @@ enum StartupIdentityRecoveryPolicy {
     }
 }
 
-/// Best-effort startup recovery for an identity created by the same seed on a
-/// different device/install. A network-scoped wallet is settled once per
-/// process — by a completed pipeline run, by a readiness pass that proved
-/// the seed owns no identity, or by adopting the identity a readiness pass
-/// found — until `forgetWallet` (wallet deletion) drops it, so a phrase
-/// removed and re-imported in the same session gets its attempt back.
-/// Failures remain retryable on the next runtime start. A readiness verdict
-/// with a known identity always adopts, settled or not.
 /// What the identity recovery knows per wallet-and-network context, apart
 /// from the runs in flight.
 struct IdentityRecoveryLedger {
@@ -1285,6 +1277,14 @@ struct IdentityRecoveryLedger {
     }
 }
 
+/// Best-effort startup recovery for an identity created by the same seed on a
+/// different device/install. A network-scoped wallet is settled once per
+/// process — by a completed pipeline run, by a readiness pass that proved
+/// the seed owns no identity, or by adopting the identity a readiness pass
+/// found — until `forgetWallet` (wallet deletion) drops it, so a phrase
+/// removed and re-imported in the same session gets its attempt back.
+/// Failures remain retryable on the next runtime start. A readiness verdict
+/// with a known identity always adopts, settled or not.
 @MainActor
 final class DWSameSeedIdentityRecoveryCoordinator {
     static let shared = DWSameSeedIdentityRecoveryCoordinator()
