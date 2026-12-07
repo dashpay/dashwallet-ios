@@ -1,4 +1,4 @@
-# 0078 — Hold a login while the username is unknown, and answer it once the names are read
+# 0089 — Hold a login while the username is unknown, and answer it once the names are read
 
 - **Status:** Proposed
 - **Date:** 2026-11-27 (#1535)
