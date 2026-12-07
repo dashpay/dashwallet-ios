@@ -21,6 +21,8 @@ import Combine
 import Foundation
 import UIKit
 
+private let logger = AppLogger(category: "refund-address-view-model")
+
 @MainActor
 final class RefundAddressViewModel: ObservableObject {
     let coin: SwapCryptoCurrency
@@ -144,6 +146,7 @@ final class RefundAddressViewModel: ObservableObject {
         // stale post-migration.
         guard let destination = SwiftDashSDKReceiveAddressReader.receiveAddress(),
               !destination.isEmpty else {
+            logger.error("Swap: buy order not created for \(coin.code, privacy: .public): no receive address")
             orderError = String(localized: "Unable to determine your Dash receive address.", comment: "Dash DEX")
             return nil
         }
@@ -172,6 +175,8 @@ final class RefundAddressViewModel: ObservableObject {
             return order
         } catch {
             let raw = (error as NSError).localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            logger.error(
+                "Swap: buy order failed for \(coin.code, privacy: .public): \(error) — code: \(SwapKitErrorCopy.logCode(of: raw), privacy: .public)")
             orderError = raw.isEmpty
                 ? String(localized: "We couldn't save this swap order. Please try again.", comment: "Dash DEX")
                 : raw

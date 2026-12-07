@@ -204,6 +204,7 @@ final class ShieldedTransferCoordinator {
     static let genericFailureMessage = "test failure"
     nonisolated static var unresumedLockMessage: String { "Resume the existing lock" }
     static func log(_ message: String) {}
+    static func logFailure(_ message: String) {}
     func unobservedConsolidationRefusal() -> String? { preconditionFailure("Unexpected fresh drain") }
     struct Plan {
         struct State { let binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding }
