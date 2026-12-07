@@ -713,7 +713,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .noShieldedFallbackAddress:
                 return String(localized: "No Platform address is available yet for the shielded registration fallback. Try again after the wallet finishes syncing.", comment: "DashPay")
             case .shieldedCreateUnconfirmed:
-                return String(localized: "The registration was submitted but its result couldn't be confirmed. Wait a minute for the wallet to sync, then try again — don't resubmit immediately.", comment: "DashPay")
+                return String(localized: "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately.", comment: "DashPay")
             case .shieldedRegistrationCharged, .shieldedRegistrationNotClassified:
                 return ShieldedChargedFailureExplanation.plain
             case .usernameAvailabilityUnknown:

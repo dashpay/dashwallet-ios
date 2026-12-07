@@ -526,6 +526,14 @@ extension UsernameRegistrationRecoveryTests {
         XCTAssertEqual(ShieldedCreateFailureKind.classify(error), .notClassified)
     }
 
+    /// An unconfirmed create may have stopped before anything was sent (a failed anchor read,
+    /// a keychain read), so its warning never says the registration was submitted.
+    func testTheUnconfirmedCreateWarningDoesNotClaimItWasSent() throws {
+        let text = try XCTUnwrap(DWIdentityRegistrationCoordinator.CoordinatorError.shieldedCreateUnconfirmed.errorDescription)
+        XCTAssertFalse(text.localizedCaseInsensitiveContains("submitted"), text)
+        XCTAssertTrue(text.contains("couldn't confirm whether the registration was sent"), text)
+    }
+
     func testUnconfirmedCreateIsUnknownOutcomeNeverCharged() {
         let error = DWIdentityRegistrationCoordinator.CoordinatorError.shieldedCreateUnconfirmed
         XCTAssertEqual(ShieldedCreateFailureKind.classify(error), .unknownOutcome)

@@ -546429,6 +546429,7 @@
     },
     "The registration was submitted but its result couldn't be confirmed. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -556708,6 +556709,9 @@
           }
         }
       }
+    },
+    "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
+      "comment" : "DashPay"
     },
     "The wallet data on this device could not be reset. Try again or contact support for help." : {
       "comment" : "Wallet preparation",
