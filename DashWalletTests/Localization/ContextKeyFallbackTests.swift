@@ -24,6 +24,10 @@ import XCTest
 /// falls back to the key, not to English, so every literal of such a key in the app's Swift passes
 /// the English word as `defaultValue`. A literal without it, `String(localized:)` or a SwiftUI
 /// `Text("Block (vote)")` alike, fails; a key named in a comment is no literal.
+///
+/// Out of scope: a key whose English is a plural variation ("%llu credits"), which has no plain
+/// English value. `defaultValue` cannot carry a plural, so in a shipped language without a
+/// translation such a key reads as the key itself ("1 credits") until translators deliver one.
 final class ContextKeyFallbackTests: XCTestCase {
     func testEveryKeyThatDiffersFromItsEnglishFallsBackToTheEnglish() throws {
         let root = URL(fileURLWithPath: #filePath)

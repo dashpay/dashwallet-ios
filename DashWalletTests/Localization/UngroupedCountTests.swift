@@ -213,11 +213,14 @@ final class UngroupedCountTests: XCTestCase {
         }
     }
 
-    /// No lookup of a `sites` key goes through interpolation, in `String(localized:)` or a SwiftUI
-    /// `Text`, in any literal form (one line, `"""`, continued lines, an interpolation over several
-    /// lines; a raw `#"…\(…)"#` interpolates nothing and passes): a new
-    /// `String(localized: "Height \(height)")` with a `UInt32` height extracts as the existing key
-    /// "Height %u", so the Catalog check above cannot see it, and it would read "Height 2,123,456".
+    /// No lookup of a `sites` key goes through interpolation: a new `String(localized: "Height \(height)")`
+    /// with a `UInt32` height extracts as the existing key "Height %u", so the Catalog check above
+    /// cannot see it, and it would read "Height 2,123,456". `Text`, `Label`, `Button`, `Section`,
+    /// `.navigationTitle` and other SwiftUI initializers look a literal up the same way, so every
+    /// interpolated literal of a `sites` key fails, whatever takes it, in any literal form (one line,
+    /// `"""`, continued lines, an interpolation over several lines). Exempt is only a literal that is
+    /// a plain `String`, which no lookup groups: after `verbatim:`, before `as String`, or passed to a
+    /// function of `plainStringParameters`. A raw `#"…\(…)"#` interpolates nothing and passes.
     func testNoSiteKeyIsLookedUpByInterpolation() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -228,7 +231,11 @@ final class UngroupedCountTests: XCTestCase {
         let sources = try files.map { ($0.lastPathComponent, SwiftStringLiterals.literals(in: try String(contentsOf: $0, encoding: .utf8))) }
         // "%%" is a "%" of the text; any other placeholder stands where an interpolation put it.
         let placeholder = try NSRegularExpression(pattern: "%%|%(?:hh|h|ll|l|q|z|t|j)?[diuoxX@]")
-        let lookup = try NSRegularExpression(pattern: #"(?:localized:|Text\()\s*\z"#)
+        // Functions whose parameter is a `String`, so a literal passed to them is never looked up.
+        let plainStringParameters = ["storageExplorerPage"]
+        let plainBefore = try NSRegularExpression(
+            pattern: #"(?:verbatim:|\b(?:"# + plainStringParameters.joined(separator: "|") + #")\()\s*\z"#)
+        let plainAfter = try NSRegularExpression(pattern: #"^\s*as\s+String\b"#)
 
         /// The segments of a literal whose interpolations extract as `key`.
         func interpolatedSegments(_ key: String) -> [SwiftStringLiteral.Segment] {
@@ -257,12 +264,13 @@ final class UngroupedCountTests: XCTestCase {
             let interpolated = interpolatedSegments(key)
             for (file, literals) in sources {
                 let found = literals.contains { literal in
-                    let before = literal.before
-                    return literal.segments == interpolated
-                        && lookup.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) != nil
+                    guard literal.segments == interpolated else { return false }
+                    let before = literal.before, after = literal.after
+                    return plainBefore.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) == nil
+                        && plainAfter.firstMatch(in: after, range: NSRange(after.startIndex..., in: after)) == nil
                 }
                 XCTAssertFalse(found, "\(file): \"\(key.prefix(40))\" through interpolation groups its digits; use "
-                    + "String(format: String(localized: \"\(key.prefix(40))\"), n)")
+                    + "String(format: String(localized: \"\(key.prefix(40))\"), n), or Text(verbatim:) for text never translated")
             }
         }
     }
