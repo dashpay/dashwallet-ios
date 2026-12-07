@@ -104,7 +104,9 @@ struct ConnectionsScreen: View {
                 }
             )
         }
-        .sheet(isPresented: isApproveSheetPresented) {
+        .sheet(isPresented: isApproveSheetPresented, onDismiss: {
+            viewModel.approveSheetDismissed()
+        }) {
             if let request = viewModel.pendingRequest {
                 approveSheet(for: request)
             } else if viewModel.pendingReturn != nil {
@@ -297,7 +299,7 @@ struct ConnectionsScreen: View {
         ApproveConnectionSheet(
             request: request,
             isLoading: viewModel.isApproving,
-            errorText: viewModel.approveError,
+            errorText: ConnectionsViewModel.sheetNote(anotherRequest: viewModel.anotherRequestNote, own: viewModel.approveError),
             onApprove: { viewModel.approvePendingRequest() },
             onRetry: { viewModel.retryPendingRequest() },
             onDeny: { viewModel.denyPendingRequest(asksToReturn: true) }
@@ -311,7 +313,8 @@ struct ConnectionsScreen: View {
         ApproveTokenPurchaseSheet(
             request: purchase,
             isLoading: viewModel.isApprovingPurchase,
-            errorText: viewModel.purchaseApproveError,
+            errorText: ConnectionsViewModel.sheetNote(
+                anotherRequest: viewModel.anotherRequestNote, own: viewModel.purchaseApproveError),
             onApprove: { viewModel.approvePendingTokenPurchase() },
             onDeny: { viewModel.denyPendingTokenPurchase() }
         )

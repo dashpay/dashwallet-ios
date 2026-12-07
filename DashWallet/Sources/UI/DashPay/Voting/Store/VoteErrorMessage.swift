@@ -30,6 +30,17 @@ enum VoteErrorMessage {
         return PlatformRefusal.of(sdkError) == .votedTooManyTimes
     }
 
+    /// Platform's verdict on the vote itself: no votes left, the poll closed
+    /// or gone, the vote already held. Nothing failed; the rule said no.
+    /// `nil` for any other error.
+    static func refusalByRule(_ error: Error) -> PlatformRefusal? {
+        guard let refusal = PlatformRefusal.of(error) else { return nil }
+        let verdicts: [PlatformRefusal] = [
+            .votedTooManyTimes, .votePollNotAvailable, .votePollNotFound, .voteAlreadyPresent,
+        ]
+        return verdicts.contains(refusal) ? refusal : nil
+    }
+
     /// The SDK could not confirm the broadcast: the vote may have landed.
     static func isUnconfirmed(_ error: Error) -> Bool {
         if case .stateTransitionResultUnconfirmed = error as? SDKError { return true }

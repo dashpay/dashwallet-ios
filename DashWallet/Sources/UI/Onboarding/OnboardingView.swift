@@ -126,6 +126,7 @@ struct OnboardingView: View {
                 }
                 .opacity(viewModel.isLastPage ? 0 : 1)
                 .accessibilityHidden(viewModel.isLastPage)
+                .accessibilityIdentifier("onboarding_skip_button")
 
                 DashButton(
                     text: String(localized: "Get Started", comment: ""),
@@ -136,6 +137,7 @@ struct OnboardingView: View {
                 )
                 .opacity(viewModel.isLastPage ? 1 : 0)
                 .accessibilityHidden(!viewModel.isLastPage)
+                .accessibilityIdentifier("onboarding_get_started_button")
             }
             // Grows with the label at accessibility text sizes.
             .frame(minHeight: 46)
