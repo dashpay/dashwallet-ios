@@ -67,37 +67,51 @@ struct LockScreenView: View {
     }
 
     /// The PIN sits in the middle of the area above the keypad — measured
-    /// from the top of the screen, not from under the status bar — whatever
-    /// the logo and the quick actions take.
+    /// from the top of the screen, not from under the status bar — unless
+    /// that would bring it within 4pt of the quick actions; then it moves up.
+    /// When even that does not fit (a short window, large text), the area
+    /// scrolls.
     private func top(topInset: CGFloat) -> some View {
-        ZStack {
-            VStack(spacing: 0) {
-                Image("dash_logo_template")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 109)
-                    .foregroundColor(.white)
-                    .padding(.top, topInset + 42)
-                    .accessibilityLabel("Dash") // a11y-ignore: A11Y009 the brand name, never translated
-                Spacer()
+        ViewThatFits(in: .vertical) {
+            LockScreenTopLayout {
+                logo(topInset: topInset)
+                pinPanel
                 actions
-                    .padding(.bottom, 4)
             }
-
-            VStack(spacing: 8) {
-                LockScreenPinInput(viewModel: viewModel)
-                Button(action: onForgotPin) {
-                    Text(viewModel.hasPinSet
-                        ? String(localized: "Forgot PIN?", comment: "")
-                        : String(localized: "Set PIN", comment: ""))
-                        .font(.system(.body))
-                        .foregroundColor(.white)
-                        .frame(minHeight: 54)
+            ScrollView {
+                VStack(spacing: 4) {
+                    logo(topInset: topInset)
+                    pinPanel
+                    actions
                 }
             }
         }
         .padding(.horizontal, 16)
+    }
+
+    private func logo(topInset: CGFloat) -> some View {
+        Image("dash_logo_template")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 109)
+            .foregroundColor(.white)
+            .padding(.top, topInset + 42)
+            .accessibilityLabel("Dash") // a11y-ignore: A11Y009 the brand name, never translated
+    }
+
+    private var pinPanel: some View {
+        VStack(spacing: 8) {
+            LockScreenPinInput(viewModel: viewModel)
+            Button(action: onForgotPin) {
+                Text(viewModel.hasPinSet
+                    ? String(localized: "Forgot PIN?", comment: "")
+                    : String(localized: "Set PIN", comment: ""))
+                    .font(.system(.body))
+                    .foregroundColor(.white)
+                    .frame(minHeight: 54)
+            }
+        }
     }
 
     private var actions: some View {
@@ -122,6 +136,7 @@ struct LockScreenView: View {
             .disabled(!viewModel.isScanEnabled)
         }
         .frame(height: 96)
+        .padding(.bottom, 4)
     }
 
     private var biometricButton: (title: String, image: String)? {
@@ -133,6 +148,42 @@ struct LockScreenView: View {
         default:
             return nil
         }
+    }
+}
+
+// MARK: - LockScreenTopLayout
+
+/// The logo at the top, the quick actions at the bottom, and the PIN panel
+/// centred between the two ends — moved up, if need be, to stay 4pt clear of
+/// the actions. Its ideal height is what all three need, so `ViewThatFits`
+/// falls back to scrolling when that is more than there is.
+private struct LockScreenTopLayout: Layout {
+    private static let panelGap: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 3 else { return proposal.replacingUnspecifiedDimensions() }
+        let width = proposal.width
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        let needed = heights.reduce(0, +) + Self.panelGap
+        let fittedWidth = width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: fittedWidth, height: max(proposal.height ?? needed, needed))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let (logo, panel, actions) = (subviews[0], subviews[1], subviews[2])
+        let width = ProposedViewSize(width: bounds.width, height: nil)
+
+        let logoHeight = logo.sizeThatFits(width).height
+        logo.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: width)
+
+        let actionsHeight = actions.sizeThatFits(width).height
+        actions.place(at: CGPoint(x: bounds.midX, y: bounds.maxY), anchor: .bottom, proposal: width)
+
+        let panelHeight = panel.sizeThatFits(width).height
+        let lowestTop = bounds.maxY - actionsHeight - Self.panelGap - panelHeight
+        let panelTop = max(bounds.minY + logoHeight, min(bounds.midY - panelHeight / 2, lowestTop))
+        panel.place(at: CGPoint(x: bounds.midX, y: panelTop), anchor: .top, proposal: width)
     }
 }
 
@@ -276,6 +327,8 @@ private struct LockScreenKeypad: View {
                 key(action: onDelete) {
                     Image(systemName: "delete.left")
                 }
+                // Held down, it keeps deleting, as the old keyboard's did.
+                .buttonRepeatBehavior(.enabled)
                 .accessibilityLabel(String(localized: "Delete", comment: "Number keyboard"))
             }
         }
@@ -293,10 +346,7 @@ private struct LockScreenKeypad: View {
     }
 
     private func key(action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
-        Button {
-            UIDevice.current.playInputClick()
-            action()
-        } label: {
+        Button(action: action) {
             label()
                 .font(.system(.title3))
                 .frame(maxWidth: 115, maxHeight: 50)

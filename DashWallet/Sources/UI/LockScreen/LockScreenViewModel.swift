@@ -19,6 +19,26 @@ import Combine
 import LocalAuthentication
 import UIKit
 
+// MARK: - LockScreenAuthenticating
+
+/// What the lock screen asks of `AuthenticationService`, so its tests can
+/// stand in for the keychain.
+@MainActor
+protocol LockScreenAuthenticating: AnyObject {
+    func hasPin() -> Bool
+    func verifyPin(_ inputPin: String) -> AuthenticationService.PinVerification
+    func authenticationPrecheck() -> AuthenticationService.Precheck
+    var failCount: UInt64 { get }
+    var lockoutErrorMessage: String { get }
+    var biometryType: LABiometryType { get }
+    var isBiometricAuthenticationAllowed: Bool { get }
+    func authenticateUsingBiometricsOnly(_ completion: @escaping (Bool) -> Void)
+}
+
+extension AuthenticationService: LockScreenAuthenticating { }
+
+// MARK: - LockScreenViewModel
+
 /// What the lock screen shows and does: the PIN entered so far, what the
 /// attempt counter allows, and unlocking by PIN or biometrics.
 ///
@@ -44,13 +64,20 @@ final class LockScreenViewModel: ObservableObject {
     /// Called once the wallet is unlocked, by PIN or biometrics.
     var onUnlock: (() -> Void)?
 
-    private let service: AuthenticationService
+    private let service: LockScreenAuthenticating
     private var checkTimer: Timer?
     /// Set while a wrong PIN shakes, so no key lands on the boxes being cleared.
     private var isRejecting = false
+    /// Clears the boxes once the shake ends; cancelled if the screen goes away.
+    private var rejectionReset: DispatchWorkItem?
+    /// The PIN record exists but could not be read back. No entry can be
+    /// checked then, so the keypad stays off until the screen comes back;
+    /// Forgot PIN, behind the recovery phrase, still sets a new one.
+    private var isPinStoreUnavailable = false
     private var biometricsAttemptWasMade = false
+    private let rejectionFeedback = UINotificationFeedbackGenerator()
 
-    init(service: AuthenticationService = .shared) {
+    init(service: LockScreenAuthenticating = AuthenticationService.shared) {
         self.service = service
         refresh()
     }
@@ -94,7 +121,7 @@ final class LockScreenViewModel: ObservableObject {
     }
 
     private func refresh() {
-        showsBiometricButton = hasPinSet && isBiometricAuthenticationAllowed
+        showsBiometricButton = hasPinSet && !isPinStoreUnavailable && isBiometricAuthenticationAllowed
 
         // No PIN record wins over a stale lockout too: there is nothing to
         // guess, and setting a PIN resets the counters.
@@ -108,17 +135,18 @@ final class LockScreenViewModel: ObservableObject {
         }
 
         let precheck = service.authenticationPrecheck()
-        isKeypadEnabled = precheck.shouldContinueAuthentication
-        isScanEnabled = precheck.shouldContinueAuthentication
+        let canEnterPin = precheck.shouldContinueAuthentication && !isPinStoreUnavailable
+        isKeypadEnabled = canEnterPin
+        isScanEnabled = canEnterPin
 
-        if precheck.shouldContinueAuthentication {
+        if canEnterPin {
             title = String(localized: "Enter PIN", comment: "")
             attemptsText = precheck.attemptsMessage
             errorText = nil
         } else {
             title = String(localized: "Wallet disabled", comment: "")
             attemptsText = nil
-            errorText = precheck.shouldLockout
+            errorText = precheck.shouldLockout && !isPinStoreUnavailable
                 ? service.lockoutErrorMessage
                 : String(localized: "Authentication is unvailable", comment: "")
         }
@@ -135,6 +163,9 @@ final class LockScreenViewModel: ObservableObject {
         pin.append(String(digit))
         if pin.count == pinLength {
             verify()
+        } else if pin.count == pinLength - 1 {
+            // Warm the haptics up so a rejection buzzes with the shake.
+            rejectionFeedback.prepare()
         }
     }
 
@@ -146,21 +177,44 @@ final class LockScreenViewModel: ObservableObject {
     private func verify() {
         stopCheckingAuthState()
 
-        if service.verifyPin(pin) == .authenticated {
+        switch service.verifyPin(pin) {
+        case .authenticated:
             onUnlock?()
             return
+        case .storeError:
+            // Not a wrong PIN: no attempt was counted, so no shake. Say that
+            // the PIN cannot be checked instead of inviting another try.
+            pin = ""
+            isPinStoreUnavailable = true
+            startCheckingAuthState()
+            return
+        case .wrongPinTryAgain, .wrongPinLockout:
+            break
         }
 
         // Shake with all the boxes filled, then clear them, as before.
         isRejecting = true
         rejections += 1
-        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        rejectionFeedback.notificationOccurred(.error)
         startCheckingAuthState()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+        let reset = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pin = ""
             self.isRejecting = false
+            self.rejectionReset = nil
         }
+        rejectionReset = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: reset)
+    }
+
+    /// The screen went away (Forgot PIN, the app going to the background):
+    /// it comes back with empty boxes, and reads the PIN record afresh.
+    func discardEntry() {
+        rejectionReset?.cancel()
+        rejectionReset = nil
+        isRejecting = false
+        isPinStoreUnavailable = false
+        pin = ""
     }
 
     // MARK: Biometrics
@@ -183,7 +237,7 @@ final class LockScreenViewModel: ObservableObject {
     func authenticateUsingBiometrics() {
         // Not without a PIN record: biometrics would let the user into a
         // wallet where every later PIN check fails. Set PIN repairs it first.
-        guard hasPinSet, isBiometricAuthenticationAllowed else { return }
+        guard hasPinSet, !isPinStoreUnavailable, isBiometricAuthenticationAllowed else { return }
 
         service.authenticateUsingBiometricsOnly { [weak self] authenticated in
             guard let self else { return }

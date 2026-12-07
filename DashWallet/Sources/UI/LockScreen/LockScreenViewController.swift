@@ -111,6 +111,7 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         viewModel.stopCheckingAuthState()
+        viewModel.discardEntry()
     }
 
     @objc private func applicationDidBecomeActive() {
@@ -121,6 +122,7 @@ final class LockScreenViewController: DWBasePayViewController, NavigationFullscr
     @objc private func applicationDidEnterBackground() {
         viewModel.resetBiometricsAttempt()
         viewModel.stopCheckingAuthState()
+        viewModel.discardEntry()
     }
 
     // MARK: Quick Receive
