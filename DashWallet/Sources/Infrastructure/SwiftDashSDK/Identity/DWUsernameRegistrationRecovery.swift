@@ -321,11 +321,13 @@ enum ShieldedCreateFailureKind: Equatable {
             return .unknownOutcome
         }
         if case .stateTransitionResultUnconfirmed? = error as? SDKError { return .unknownOutcome }
-        switch error as? PlatformWalletError {
-        case .shieldedIdentityCreateInputsConsumed?: return .charged
-        case .shieldedBroadcastUnconfirmed?, .transactionBroadcastUnconfirmed?, .shieldedSpendUnconfirmed?:
-            return .unknownOutcome
-        default: return .notClassified
+        guard let walletError = error as? PlatformWalletError else { return .notClassified }
+        if case .shieldedIdentityCreateInputsConsumed = walletError { return .charged }
+        // The class Rust gave the failure, not a list of cases: only a payment
+        // proven never sent is a decided failure. No class proves nothing.
+        switch walletError.payment?.delivery {
+        case .notSent?: return .notClassified
+        case .maybeSent?, .lockHeld?, nil: return .unknownOutcome
         }
     }
 }

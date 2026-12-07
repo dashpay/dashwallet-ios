@@ -474,6 +474,21 @@ extension UsernameRegistrationRecoveryTests {
     /// What the SDK throws once its proven reads show the inputs spent and no identity.
     private var chargedError: PlatformWalletError { .shieldedIdentityCreateInputsConsumed(chargedText) }
 
+    /// The class Rust gives a failure that never left the wallet.
+    private var notSent: PlatformPaymentClass { PlatformPaymentClass(delivery: .notSent, isRetryable: true) }
+
+    /// Rust's class decides, whatever the case: only a payment proven never sent is decided.
+    func testAnyFailureThatMayHaveBeenSentIsUnknownOutcome() throws {
+        let outPoint = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 5, count: 36)))
+        let lockHeld = PlatformPaymentClass(delivery: .lockHeld(outPoint), isRetryable: false)
+        for payment: PlatformPaymentClass? in [.maybeSent, lockHeld, nil] {
+            let error = PlatformWalletError.walletOperation("any case", payment: payment)
+            XCTAssertEqual(ShieldedCreateFailureKind.classify(error), .unknownOutcome, "\(String(describing: payment))")
+        }
+        XCTAssertEqual(ShieldedCreateFailureKind.classify(PlatformWalletError.walletOperation("any case", payment: notSent)),
+                       .notClassified)
+    }
+
     func testProvenSpentInputsWithoutIdentityIsCharged() {
         XCTAssertEqual(ShieldedCreateFailureKind.classify(chargedError), .charged)
     }
@@ -481,12 +496,12 @@ extension UsernameRegistrationRecoveryTests {
     func testVerdictTextAloneIsNotCharged() {
         // A free in-block rejection carries the same text: no record, no "money came back".
         XCTAssertEqual(
-            ShieldedCreateFailureKind.classify(PlatformWalletError.shieldedBroadcastFailed(chargedText)),
+            ShieldedCreateFailureKind.classify(PlatformWalletError.shieldedBroadcastFailed(chargedText, payment: notSent)),
             .notClassified)
         for text in ["anchor not found", "nullifier already spent", "identity already exists"] {
             XCTAssertEqual(ShieldedCreateFailureKind.classify(PlatformWalletError.shieldedBroadcastFailed(
                 "shielded identity-create-from-pool failed: Shielded broadcast failed: "
-                    + "state transition broadcast error: " + text)), .notClassified, text)
+                    + "state transition broadcast error: " + text, payment: notSent)), .notClassified, text)
         }
     }
 
@@ -506,7 +521,8 @@ extension UsernameRegistrationRecoveryTests {
         // Same Swift case, built from `Error::Protocol` before any block: nothing was spent.
         let error = PlatformWalletError.shieldedBroadcastFailed(
             "shielded identity-create-from-pool failed: Shielded broadcast failed: "
-                + "Protocol error: consensus error: Identity public key with id 0 is already registered")
+                + "Protocol error: consensus error: Identity public key with id 0 is already registered",
+            payment: notSent)
         XCTAssertEqual(ShieldedCreateFailureKind.classify(error), .notClassified)
     }
 
@@ -519,7 +535,7 @@ extension UsernameRegistrationRecoveryTests {
     }
 
     func testOtherErrorsAreNotClassified() {
-        XCTAssertEqual(ShieldedCreateFailureKind.classify(PlatformWalletError.walletOperation(chargedText)),
+        XCTAssertEqual(ShieldedCreateFailureKind.classify(PlatformWalletError.walletOperation(chargedText, payment: notSent)),
                        .notClassified, "Only the proven charged case can be charged")
         XCTAssertEqual(ShieldedCreateFailureKind.classify(Failure.unavailable), .notClassified)
     }
@@ -844,11 +860,36 @@ extension UsernameRegistrationRecoveryTests {
             fallbackAddress: Data([0, 1]), snapshotCredits: 0)
 
         let thrown = coordinator.shieldedCreateFailureError(
-            PlatformWalletError.shieldedBroadcastFailed("CheckTx rejected"), chargedRecord: record,
+            PlatformWalletError.shieldedBroadcastFailed("CheckTx rejected", payment: notSent), chargedRecord: record,
             walletId: Data([1]), network: .testnet)
 
         guard case .shieldedRegistrationNotClassified? = thrown as? Coordinator.CoordinatorError else {
             return XCTFail("Expected shieldedRegistrationNotClassified, got \(thrown)")
+        }
+        XCTAssertNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
+    }
+
+    /// A create that may have been sent shows the live confirmation warning and saves no record;
+    /// an unconfirmed write keeps its own handling.
+    @MainActor
+    func testAMaybeSentCreateIsUnconfirmedAndSavesNoRecord() throws {
+        let store = try makeFailureStore()
+        let coordinator = makeCoordinator(store)
+        let record = ShieldedChargedFailureStore.Record.charged(
+            username: "alice", isContested: false, denominationCredits: 3_000_000_000,
+            fallbackAddress: Data([0, 1]), snapshotCredits: 0)
+
+        let thrown = coordinator.shieldedCreateFailureError(
+            PlatformWalletError.walletOperation("a case the app does not list", payment: .maybeSent),
+            chargedRecord: record, walletId: Data([1]), network: .testnet)
+        guard case .shieldedCreateUnconfirmed? = thrown as? Coordinator.CoordinatorError else {
+            return XCTFail("Expected shieldedCreateUnconfirmed, got \(thrown)")
+        }
+        let write = coordinator.shieldedCreateFailureError(
+            PlatformWalletError.shieldedSpendUnconfirmed("transport", payment: .maybeSent),
+            chargedRecord: record, walletId: Data([1]), network: .testnet)
+        guard case .shieldedSpendUnconfirmed? = write as? PlatformWalletError else {
+            return XCTFail("Expected the unconfirmed write rethrown, got \(write)")
         }
         XCTAssertNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
     }
@@ -887,7 +928,8 @@ extension UsernameRegistrationRecoveryTests {
 
     func testNotClassifiedFailureMapsToNotClassifiedCaseWithPlainTextAndNoRawSdkText() throws {
         let error = PlatformWalletError.shieldedBroadcastFailed(
-            "shielded identity-create-from-pool failed: Shielded broadcast failed: Protocol error: " + rawSdkText)
+            "shielded identity-create-from-pool failed: Shielded broadcast failed: Protocol error: " + rawSdkText,
+            payment: notSent)
         let mapped = try XCTUnwrap(Coordinator.shieldedCreateFailure(error))
         guard case .shieldedRegistrationNotClassified = mapped else {
             return XCTFail("Expected shieldedRegistrationNotClassified, got \(mapped)")
@@ -1179,7 +1221,7 @@ extension UsernameRegistrationRecoveryTests {
 
 extension UsernameRegistrationRecoveryTests {
     /// The create call could not prove the outcome: no charged record is written, so nothing
-    /// says money came back, and the error keeps its unknown-outcome handling.
+    /// says money came back, and the row shows the live confirmation warning.
     @MainActor
     func testAnUnknownCreateOutcomeWritesNoChargedRecord() throws {
         let store = try makeFailureStore()
@@ -1190,8 +1232,8 @@ extension UsernameRegistrationRecoveryTests {
             PlatformWalletError.shieldedBroadcastUnconfirmed("wait timed out"),
             chargedRecord: chargedFailureRecord(), walletId: Data([1]), network: .testnet)
 
-        guard case .shieldedBroadcastUnconfirmed? = thrown as? PlatformWalletError else {
-            return XCTFail("Expected the unknown outcome rethrown, got \(thrown)")
+        guard case .shieldedCreateUnconfirmed? = thrown as? Coordinator.CoordinatorError else {
+            return XCTFail("Expected shieldedCreateUnconfirmed, got \(thrown)")
         }
         XCTAssertNil(store.record(networkRawValue: testnet, walletIdHex: recordWalletHex))
     }

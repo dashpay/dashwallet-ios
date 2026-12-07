@@ -32,7 +32,7 @@ The SDK reports it only from the create call. When those reads fail during the c
 
 1. **Classify in the app from the verdict text.** The first version of this decision: `shieldedBroadcastFailed` whose text starts with the result-wait prefix → charged. Rejected in review: a free in-block rejection carries the same text, and from #5810 that text no longer arrives.
 2. **Type the consensus verdict in the SDK.** A charged variant chosen by the type of the consensus error. Rejected: it still trusts an unauthenticated verdict, the opposite of #5810.
-3. **Classify by the SDK's proven outcome.** `shieldedIdentityCreateInputsConsumed` → charged; `ShieldedIdentityCreateUnconfirmedError` or `shieldedBroadcastUnconfirmed` → unknown outcome; anything else → not classified.
+3. **Classify by the SDK's proven outcome.** `shieldedIdentityCreateInputsConsumed` → charged; `ShieldedIdentityCreateUnconfirmedError`, or any other wallet error whose payment class is not `notSent` (the class Rust gives every failure) → unknown outcome; a `notSent` failure → not classified.
 
 ## Decision outcome
 

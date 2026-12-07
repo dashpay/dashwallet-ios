@@ -3545,7 +3545,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// The error a failed Type-20 create throws. A charged failure first saves
     /// `chargedRecord` for `walletId` on `network`, the network the attempt ran
     /// on. A create the SDK reports unconfirmed saves nothing and throws
-    /// `.shieldedCreateUnconfirmed`. Any other unknown outcome is rethrown as it is.
+    /// `.shieldedCreateUnconfirmed`, as does any other create that may have been
+    /// sent, except an unconfirmed write that keeps its own handling
+    /// (`preservingUnconfirmedOutcome`), which is rethrown as it is.
     func shieldedCreateFailureError(
         _ error: Error,
         chargedRecord: @autoclosure () -> ShieldedChargedFailureStore.Record,
@@ -3560,7 +3562,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             // charged failure only from the create call itself.
             return CoordinatorError.shieldedCreateUnconfirmed
         }
-        guard let mapped = Self.shieldedCreateFailure(error) else { return error }
+        guard let mapped = Self.shieldedCreateFailure(error) else {
+            return Self.preservingUnconfirmedOutcome(error) is CoordinatorError
+                ? error : CoordinatorError.shieldedCreateUnconfirmed
+        }
         if case .charged = kind {
             collaborators.shieldedFailureStore.save(
                 chargedRecord(), networkRawValue: networkRawValue, walletIdHex: walletId.hexEncodedString())
