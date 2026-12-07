@@ -606169,6 +606169,7 @@
       }
     },
     "Transaction id" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

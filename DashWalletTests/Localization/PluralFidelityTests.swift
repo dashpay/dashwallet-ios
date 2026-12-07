@@ -29,7 +29,9 @@ import XCTest
 /// looks up goes through the app's own call, `String.localizedStringWithFormat(String(localized:
 /// "<key>"), …)`, with the locale under test in place of the current locale the app formats with.
 ///
-/// `BaselinePluralForms.json` is written from the Baseline lists by the zero-loss check's formatter:
+/// `BaselinePluralForms.json` is written by the zero-loss check's formatter, from the Baseline lists until the
+/// first translation pull and from the Catalog of the last recorded pull after it (the fixture's `baseline`
+/// then names the pull record); "Baseline" below means that reference:
 ///
 ///     python3 scripts/localization/baseline_plural_forms.py
 ///
@@ -116,7 +118,9 @@ final class PluralFidelityTests: XCTestCase {
 
     /// The two Baseline defects: `ja` and `tr` took `%d merchant(s) in %@` with unnumbered codes in
     /// swapped order, so the Baseline formatted undefined text. The Catalog numbers the codes, so the
-    /// count and the place both show: the one intended wording change of the move.
+    /// count and the place both show: the one intended wording change of the move. The literals hold only
+    /// while the fixture has no form for the locale; once a translation pull recorded one, the fidelity test
+    /// above compares the locale with it.
     func testTheFixedJapaneseAndTurkishMerchantCountShowTheCountAndThePlace() throws {
         let key = "%d merchant(s) in %@"
         // locale → [count: expected text]
@@ -124,7 +128,8 @@ final class PluralFidelityTests: XCTestCase {
             "ja": [5: "2 km で 5 の加盟店"],
             "tr": [1: "2 km içinde 1 tüccarlar", 5: "2 km içinde 5 satıcılar"],
         ]
-        for (locale, expected) in cases {
+        let phrase = try XCTUnwrap(try loadFixture().phrases.first { $0.key == key })
+        for (locale, expected) in cases where phrase.forms[locale].flatMap({ $0 }) == nil {
             let bundle = try localization(locale)
             for (count, text) in expected {
                 let actual = appFormat(key, [count, "2 km"], in: bundle, locale: locale)
