@@ -536,6 +536,15 @@ extension MainTabbarController {
         homeController?.performScanQRCodeAction()
     }
 
+    /// Opens the Send flow for a recipient scanned on the lock screen, now
+    /// that the wallet is unlocked.
+    @objc
+    public func performSend(toAddress address: String, amount: UInt64, paymentIntent: PaymentIntent?) {
+        dismiss(animated: false, completion: nil)
+        selectedIndex = MainTabbarTabs.home.rawValue
+        homeController?.routeAddress(intoSendScreen: address, amount: amount, paymentIntent: paymentIntent)
+    }
+
     @objc
     public func performPay(to url: URL) {
         dismiss(animated: false, completion: nil)

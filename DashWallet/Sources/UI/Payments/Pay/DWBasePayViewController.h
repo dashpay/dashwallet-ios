@@ -94,6 +94,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// which is where the conformance is.
 - (void)presentSendSuccessWithTxidWire:(NSData *)txidWire;
 
+/// Open the Send flow prefilled with an address that came from outside it
+/// (a scan, paste, NFC or `dash:` link), on the From picker. `paymentIntent`
+/// is the request the address came with, if any.
+- (void)routeAddressIntoSendScreen:(NSString *)address
+                            amount:(uint64_t)amount
+                     paymentIntent:(nullable DWPaymentIntent *)paymentIntent;
+
 @end
 
 NS_ASSUME_NONNULL_END
