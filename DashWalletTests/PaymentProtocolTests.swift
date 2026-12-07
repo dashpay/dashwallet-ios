@@ -1247,7 +1247,7 @@ final class BIP70PaymentServiceTests: XCTestCase {
         // request that verifies as signed needs a certificate the simulator trusts.
         return DWPaymentOutput(merchantName: box.merchantName, isSecure: isSecure, amount: box.amount,
                                fee: box.estimatedFee, address: box.primaryAddress ?? "", memo: box.memo,
-                               bip70Confirmation: box)
+                               notice: box.notice, bip70Confirmation: box)
     }
 
     /// The confirm screen reads an output through this protocol; Swift only sees the
@@ -1471,6 +1471,41 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let signedNote = try XCTUnwrap(try rows(of: signedOutput).generalInfo?.plainDetail)
         XCTAssertTrue(signedNote.hasPrefix("Verified merchant:"))
         XCTAssertGreaterThan(signedNote.count, 300)
+    }
+
+    /// The interactive coordinator turns a build above the confirmed fee into the fee-changed
+    /// error, carrying a confirmation repriced at the built fee and the app's notice, which the
+    /// confirm screen shows apart from the issuer's note.
+    func testCoordinatorHandsARefusedSendBackRepricedAtTheBuiltFee() async throws {
+        let details = PaymentDetails(network: "test", outputs: [PaymentOutput(amount: 100_000, script: p2pkh)],
+                                     expires: futureExpiry, memo: "Order 42", paymentURL: "http://h/pay", merchantData: nil)
+        let request = PaymentRequest(pkiType: "none", pkiData: nil, serializedDetails: details.encoded())
+        let w = FakeWallet()
+        let coordinator = BIP70InteractiveCoordinator(service: service(FakeTransport(request), w),
+                                                      allowsInsecureTransport: true)
+        let confirmation = try await coordinator.prepare(requestURL: url, scheme: "pay", callbackScheme: nil,
+                                                         network: .testnet)
+        let builtFee = confirmation.estimatedFee + 1_000
+        w.builtFees = [builtFee]
+
+        let (result, error): (BIP70SendResultBox?, NSError?) = await withCheckedContinuation { continuation in
+            coordinator.confirmAndSend(BIP70ConfirmationBox(confirmation)) { continuation.resume(returning: ($0, $1)) }
+        }
+
+        XCTAssertNil(result)
+        let refusal = try XCTUnwrap(error)
+        XCTAssertEqual(refusal.code, BIP70InteractiveCoordinator.feeChangedErrorCode)
+        let repriced = try XCTUnwrap(refusal.userInfo[BIP70InteractiveCoordinator.repricedConfirmationKey]
+                                     as? BIP70ConfirmationBox)
+        XCTAssertEqual(repriced.estimatedFee, builtFee)
+        XCTAssertEqual(w.calls, ["build"])
+
+        let notice = try XCTUnwrap(repriced.notice)
+        let output = BIP70PaymentOutputFactory.paymentOutput(from: repriced)
+        XCTAssertEqual(output.notice, notice)
+        XCTAssertEqual(output.memo, "Order 42")
+        let info = try XCTUnwrap(try rows(of: output).generalInfo?.plainDetail)
+        XCTAssertEqual(info, notice + "\nUnverified note: Order 42")
     }
 
     func testCallbackURLFormat() async throws {
