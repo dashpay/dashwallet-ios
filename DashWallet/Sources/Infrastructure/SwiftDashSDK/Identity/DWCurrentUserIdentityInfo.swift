@@ -454,12 +454,15 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// missing legitimately-owned names. Wired from
     /// `HomeViewController.viewDidAppear` so the helper picks up
     /// blockchain-side names automatically.
-    @objc public func syncFromNetwork() {
+    /// True when a name refresh started; false when none could (no open
+    /// wallet or identity, or one is already running for it).
+    @discardableResult
+    @objc public func syncFromNetwork() -> Bool {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let network = SwiftDashSDKHost.shared.runningNetwork,
               let container = SwiftDashSDKHost.shared.modelContainer,
-              let id = refreshedSnapshot().identityId else { return }
-        scheduleNameRefresh(wallet: wallet, network: network, container: container, identityId: id, refresh: true)
+              let id = refreshedSnapshot().identityId else { return false }
+        return scheduleNameRefresh(wallet: wallet, network: network, container: container, identityId: id, refresh: true)
     }
 
     @nonobjc func retryNameRefresh() {
@@ -469,14 +472,15 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         invalidate()
     }
 
+    @discardableResult
     private func scheduleNameRefresh(
         wallet: ManagedPlatformWallet, network: Network, container: ModelContainer, identityId: Data,
         refresh: Bool = false
-    ) {
+    ) -> Bool {
         let scope = UsernameRegistrationDraftStore.Scope(
             network: network.persistenceScope, walletId: wallet.walletId, identityId: identityId)
         if refresh, nameRefreshTasks[scope] == nil { nameReadiness.retry(scope) }
-        guard let generation = nameReadiness.begin(scope, refresh: refresh) else { return }
+        guard let generation = nameReadiness.begin(scope, refresh: refresh) else { return false }
         nameRefreshTasks[scope] = Task { @MainActor in
             do {
                 try await self.refreshNames(wallet: wallet, network: network, container: container, identityId: identityId)
@@ -492,6 +496,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
             self.invalidate()
             NotificationCenter.default.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         }
+        return true
     }
 
     /// `refreshNames`, then the identity's names count as loaded on the same

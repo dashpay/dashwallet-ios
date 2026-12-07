@@ -628,7 +628,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             // that would stop it (`handleWalletWiped`) runs only after this
             // deletion, so stop it here first.
             let boundBeforeTheWipe = PlatformAddressSyncCoordinator.shared.boundManagerID
-            await PlatformAddressSyncCoordinator.shared.cancelAndAwaitIdentityRecovery()
+            let wipesRefusal = await PlatformAddressSyncCoordinator.shared.cancelAndAwaitIdentityRecovery()
 
             let host = SwiftDashSDKHost.shared
             var networks: [Network] = [.mainnet, .testnet]
@@ -720,7 +720,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
 
             if !result.succeeded {
                 PlatformAddressSyncCoordinator.shared.allowIdentityRecoveryRetriesAfterAFailedWipe(
-                    boundTo: boundBeforeTheWipe)
+                    boundTo: boundBeforeTheWipe, refusal: wipesRefusal)
             }
             finished.signal()
         }

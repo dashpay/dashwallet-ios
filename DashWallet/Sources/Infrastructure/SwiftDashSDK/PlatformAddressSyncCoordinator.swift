@@ -551,8 +551,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// Cancel every identity recovery run (a start's, awaited or in the
     /// background, and asked retries) and wait until each has returned; see
     /// `IdentityRecoveryRuns.cancelAndAwait`. Asked retries are refused from
-    /// now until a start binds a manager again.
-    public func cancelAndAwaitIdentityRecovery() async {
+    /// now until a start binds a manager again. Returns which refusal this
+    /// is, for `allowIdentityRecoveryRetriesAfterAFailedWipe`.
+    @discardableResult
+    public func cancelAndAwaitIdentityRecovery() async -> Int {
         await identityRecoveryRuns.cancelAndAwait()
     }
 
@@ -561,16 +563,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     var boundManagerID: ObjectIdentifier? { walletManager.map(ObjectIdentifier.init) }
 
     /// A wipe that failed and kept the bound wallet leaves the runtime and its
-    /// binding as they were, so the asked retries its cancel refused may run
-    /// again. The wipe goes on past a failure, so the bound wallet may be
-    /// gone although the wipe failed: then, as after a successful wipe or
-    /// once the binding changed, they stay refused; a new binding allows them
-    /// itself.
-    func allowIdentityRecoveryRetriesAfterAFailedWipe(boundTo managerID: ObjectIdentifier?) {
-        guard let managerID, boundManagerID == managerID, let walletId = wallet?.walletId,
-              (try? WalletStorage().listWalletIdsWithMnemonic().contains(walletId)) == true
+    /// binding as they were, so the asked retries its cancel (`refusal`)
+    /// refused may run again. The wipe goes on past a failure, so the bound
+    /// wallet may be gone although the wipe failed: the manager must still
+    /// hold that very wallet and its mnemonic must still be stored. They stay
+    /// refused otherwise, as after a successful wipe, once the binding
+    /// changed, or once a later stop or switch refused them again; a new
+    /// binding allows them itself.
+    func allowIdentityRecoveryRetriesAfterAFailedWipe(boundTo managerID: ObjectIdentifier?, refusal: Int) {
+        guard let managerID, boundManagerID == managerID, let wallet,
+              walletManager?.wallets[wallet.walletId] === wallet,
+              (try? WalletStorage().listWalletIdsWithMnemonic().contains(wallet.walletId)) == true
         else { return }
-        identityRecoveryRuns.allowRetries()
+        identityRecoveryRuns.allowRetries(ifStillRefusedBy: refusal)
     }
 
 #if DASHPAY
@@ -580,14 +585,16 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// DashConnect login the user asked for again, at most
     /// `IdentityRecoveryLedger.maxAskedRetries` times. Core and the Platform
     /// loop are left as they are. The run joins `identityRecoveryRuns`, so a
-    /// stop cancels and waits for it as for the start's own.
-    func retryIdentityRecovery() {
+    /// stop cancels and waits for it as for the start's own. True when the
+    /// run was queued.
+    @discardableResult
+    func retryIdentityRecovery() -> Bool {
         guard let manager = walletManager, SwiftDashSDKHost.shared.manager === manager,
               let wallet, let network = runningNetwork,
               let container = SwiftDashSDKHost.shared.modelContainer,
               isSelectedWalletScope(walletId: wallet.walletId, network: network),
               DWSameSeedIdentityRecoveryCoordinator.shared.mayRetry(walletId: wallet.walletId, network: network)
-        else { return }
+        else { return false }
         let generation = lifecycleGeneration
         let asked = identityRecoveryRuns.retry(stillCurrent: { [weak self] in
             guard let self else { return false }
@@ -598,6 +605,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 wallet: wallet, modelContainer: container, network: network, askedRetry: true)
         }
         DWLogger.log("🪪 IDENT-RECOVERY [\(wallet.walletId.hexEncodedString().prefix(8))] retry asked by a waiting login: \(asked ? "queued" : "refused, a stop or wipe is pending")")
+        return asked
     }
 #endif
 
@@ -2416,6 +2424,8 @@ extension Array where Element == DerivedPlatformAddress {
 final class IdentityRecoveryRuns {
     private(set) var task: Task<Void, Never>?
     private(set) var refusesRetries = false
+    /// Counts the cancels: each one is a refusal of the asked retries.
+    private(set) var refusals = 0
 
     /// A start's own run: stops the run it replaces, waits for it, then runs.
     @discardableResult
@@ -2441,6 +2451,7 @@ final class IdentityRecoveryRuns {
     /// Stops the runs at their next step, without waiting.
     func cancel() {
         refusesRetries = true
+        refusals += 1
         task?.cancel()
     }
 
@@ -2452,16 +2463,28 @@ final class IdentityRecoveryRuns {
     /// A run checks for cancellation between its steps; a step already
     /// running finishes first. Discovery is a single FFI call covering the
     /// whole gap-limit scan, so this can wait for that entire scan.
-    func cancelAndAwait() async {
+    /// Returns which refusal this cancel is.
+    @discardableResult
+    func cancelAndAwait() async -> Int {
         refusesRetries = true
+        refusals += 1
+        let refusal = refusals
         while let recovery = task {
             recovery.cancel()
             await recovery.value
             if task == recovery { task = nil }
         }
+        return refusal
     }
 
     func allowRetries() { refusesRetries = false }
+
+    /// Allows the asked retries again only if `refusal` is the last one: a
+    /// later cancel (a stop, a network switch) keeps them refused.
+    func allowRetries(ifStillRefusedBy refusal: Int) {
+        guard refusals == refusal else { return }
+        refusesRetries = false
+    }
 
     static func chained(
         after previous: Task<Void, Never>?,

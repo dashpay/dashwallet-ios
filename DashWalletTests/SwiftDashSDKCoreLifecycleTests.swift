@@ -762,6 +762,22 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(ran, 1)
     }
 
+    /// A failed wipe allows the retries its own cancel refused, and only
+    /// those: once a later stop or switch refused them again, they stay
+    /// refused.
+    func testAFailedWipeAllowsRetriesOnlyWhileItsRefusalIsTheLast() async {
+        let runs = IdentityRecoveryRuns()
+        let wipes = await runs.cancelAndAwait()
+        runs.allowRetries(ifStillRefusedBy: wipes)
+        XCTAssertFalse(runs.refusesRetries, "nothing refused them since the wipe")
+
+        let wipesAgain = await runs.cancelAndAwait()
+        runs.cancel()
+        runs.allowRetries(ifStillRefusedBy: wipesAgain)
+        XCTAssertTrue(runs.refusesRetries, "a stop after the wipe keeps them refused")
+        XCTAssertFalse(runs.retry(stillCurrent: { true }) {})
+    }
+
     /// A retry whose lifecycle generation is gone by the time it may run
     /// does not run.
     func testARetryForAnOldGenerationDoesNotRun() async {

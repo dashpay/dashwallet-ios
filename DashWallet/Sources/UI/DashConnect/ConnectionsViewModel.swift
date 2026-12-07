@@ -189,6 +189,13 @@ final class ConnectionsViewModel: ObservableObject {
     /// Which hold `heldRequest` is: a check that finishes after a newer
     /// request replaced it does nothing.
     private var heldRequestGeneration = 0
+    /// The held request read as a request for this network: only then may
+    /// it ask for the names' read, whose recovery runs are capped.
+    private var heldRequestParsed = false
+    /// The held request already asked for a read that started: it asks for
+    /// one at most, so a link waiting through an outage leaves the capped
+    /// recovery runs to the next link the user sends.
+    private var heldRequestAskedForARead = false
     private var usernameReadWait: Task<Void, Never>?
     /// How long a held request waits for the names before it is refused.
     private let usernameReadTimeout: Duration
@@ -305,8 +312,9 @@ final class ConnectionsViewModel: ObservableObject {
     private let dataSource: any DashConnectDataSource
     private let usernameState: @MainActor () -> UsernameState
     /// Starts the names' read again when the last one failed; one still
-    /// running is left alone.
-    private let rereadUsername: @MainActor () -> Void
+    /// running is left alone. True when a read or a recovery run was asked
+    /// for, false when none could be (one is running, or the runs are used up).
+    private let rereadUsername: @MainActor () -> Bool
     /// The active wallet and network. A held request goes on only under the
     /// ones it came to.
     private let walletScope: @MainActor () -> WalletScope
@@ -358,7 +366,7 @@ final class ConnectionsViewModel: ObservableObject {
         featureUnavailable: Bool? = nil,
         openURL: (@MainActor (URL) -> Void)? = nil,
         usernameState: @escaping @MainActor () -> UsernameState = { .present },
-        rereadUsername: @escaping @MainActor () -> Void = {},
+        rereadUsername: @escaping @MainActor () -> Bool = { true },
         walletScope: @escaping @MainActor () -> WalletScope = { WalletScope(network: "", walletId: nil) },
         now: @escaping () -> Date = Date.init,
         notificationCenter: NotificationCenter = .default,
@@ -414,14 +422,23 @@ final class ConnectionsViewModel: ObservableObject {
     }
 
     /// A recovery run ended. With an answer, the names are read again as on
-    /// any other signal. Without one (Platform was down), a login still
-    /// held for this wallet asks for another run; the identity's recovery
-    /// caps how many it runs, so this cannot loop.
+    /// any other signal. Without one (Platform was down, or a run that was
+    /// already going when the login came), a held login that has not asked
+    /// for a read yet asks now.
     func identityRecoveryEnded() {
         refreshUsername()
-        guard let held = heldRequest, usernameUnknown, held.walletScope.admits(walletScope()) else { return }
-        DWLogger.log("🔗 DASHCONNECT :: held request asks the identity's recovery again: the run ended without the names")
-        rereadUsername()
+        askForTheNamesForTheHeldRequest(because: "a recovery run ended without the names")
+    }
+
+    /// The held request asks for the names' read, once per hold: only after
+    /// it read as a request for this network, only while it is held for the
+    /// wallet open now and the names are unread, and only until a read
+    /// actually started for it.
+    private func askForTheNamesForTheHeldRequest(because reason: String) {
+        guard let held = heldRequest, heldRequestParsed, !heldRequestAskedForARead, usernameUnknown,
+              held.walletScope.admits(walletScope()) else { return }
+        heldRequestAskedForARead = rereadUsername()
+        DWLogger.log("🔗 DASHCONNECT :: held request asks for the names (\(reason)): \(heldRequestAskedForARead ? "asked" : "none can start now")")
     }
 
     /// The rows of `tab`. A disconnected app is listed while it is not a row.
@@ -716,6 +733,8 @@ final class ConnectionsViewModel: ObservableObject {
         DWLogger.log("🔗 DASHCONNECT :: request held: the username is not read yet")
         heldRequest = (content, byLink, walletScope())
         heldRequestGeneration &+= 1
+        heldRequestParsed = false
+        heldRequestAskedForARead = false
         let generation = heldRequestGeneration
         isWaitingForUsername = true
         // A read that failed earlier is not tried again by itself: the
@@ -735,7 +754,8 @@ final class ConnectionsViewModel: ObservableObject {
                 return
             }
             guard isStillHeld(generation) else { return }
-            rereadUsername()
+            heldRequestParsed = true
+            askForTheNamesForTheHeldRequest(because: "it reads as a login for this network")
         }
         usernameReadWait?.cancel()
         let timeout = usernameReadTimeout

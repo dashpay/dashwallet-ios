@@ -52,8 +52,11 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
   the state again. Holding a request starts the names' read again when an earlier one failed;
   without an identity row it runs identity recovery again when its last run on this runtime
   ended without an answer (Platform was down), at most twice per wallet and network, without
-  restarting Core. Only a request that reads may start a read or a recovery run. A recovery run
-  that replaces another starts only once that one returned, so a stop waits for every run.
+  restarting Core. Only a request that reads may start a read or a recovery run, and each held
+  request starts at most one: if none could start when it was held (a run was already going), it
+  asks when a run ends without the names. A link waiting through an outage thus leaves the other
+  run to the next link the user sends. A recovery run that replaces another starts only once that
+  one returned, so a stop waits for every run.
 - **Scope:** the held request goes on only under the wallet and chain it came to (on devnet the
   chain includes the configured devnet name; recovery's answers are kept per chain too); after a
   switch it is dropped without an answer. A request held before any wallet was open (a first
@@ -63,10 +66,12 @@ snapshot read as "no identity" and showed "Create username" to a wallet that has
 - **Missing:** once the state reads missing, the held request is refused exactly as ADR-0058
   says for a wallet without a username.
 - **Surviving the tab rebuild:** the DashPay tabs that appear once the name is read, and the
-  first wallet opening on the network the tabs were built for, keep the More tab's navigation and
-  the Connections page on it. Any other active-wallet change (a switch, the same wallet starting
-  again, its local stores reset) rebuilds every tab, and a login held on the page is dropped with
-  it.
+  first wallet opening on the network the tabs were built for (the change published right after
+  Core's next opening, when the tabs were built with no wallet open in Core, even one the host
+  already had), keep the More tab's navigation and the Connections page on it. Any other
+  active-wallet change (a switch, the same wallet starting again, its local stores reset, a change
+  after an opening that published nothing, a change that had to wait for a wipe or a username
+  flow) rebuilds every tab, and a login held on the page is dropped with it.
 
 ## Consequences
 
