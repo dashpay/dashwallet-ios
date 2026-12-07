@@ -1597,6 +1597,10 @@ final class InternalTransferViewModel: ObservableObject {
     /// The caller supplies its exact route ceiling, including any conversion
     /// cap, so validation uses the same envelope as Continue and Max. The pool
     /// is read only above that ceiling while the pooled figure is known.
+    /// Waiting is advised only when `lockFundedOnceFinal` says the coins fund
+    /// the lock, miner fee included, once they are all final.
+    /// A confirming shortfall never says nothing is usable: the ceiling does
+    /// not bound what a drain Max can lock.
     nonisolated static func coreTransferFundsMessage(
         requestedDuffs: UInt64,
         ceilingDuffs: UInt64,
@@ -1604,7 +1608,8 @@ final class InternalTransferViewModel: ObservableObject {
         l1ReserveDuffs: UInt64,
         routeCostDuffs: UInt64,
         pooledKnown: Bool,
-        pool: () -> SendPoolConfirmationSnapshot?
+        pool: () -> SendPoolConfirmationSnapshot?,
+        lockFundedOnceFinal: () -> Bool = { true }
     ) -> String? {
         guard requestedDuffs > ceilingDuffs else { return nil }
         let reserve = l1ReserveDuffs.addingReportingOverflow(routeCostDuffs)
@@ -1623,9 +1628,9 @@ final class InternalTransferViewModel: ObservableObject {
         switch verdict {
         case .fits:
             return nil
-        case .confirming(let duffs):
-            return SendAmountError.fundsStillConfirming(duffs).errorDescription
-        case .insufficient:
+        case .confirming(let duffs) where lockFundedOnceFinal():
+            return SendAmountError.fundsStillConfirming(duffs, nothingUsableYet: false).errorDescription
+        case .confirming, .insufficient:
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: ChainNetwork.core.balanceName,
                 requestedDuffs: requestedDuffs,
@@ -1636,7 +1641,12 @@ final class InternalTransferViewModel: ObservableObject {
     /// `coreTransferFundsMessage` for the typed amount: the caller gives its
     /// route's ceiling and the cost the route adds on top of the L1 reserve;
     /// the L1 reserve is the cached one and the pooled figures are read live.
-    private func coreRouteFundsMessage(ceilingDuffs: UInt64, routeCostDuffs: UInt64) -> String? {
+    /// A route that builds its lock from the final coins passes whether the
+    /// coins fund that lock once final, so waiting is advised only then; it is
+    /// evaluated only for a confirming shortfall.
+    private func coreRouteFundsMessage(
+        ceilingDuffs: UInt64, routeCostDuffs: UInt64, lockFundedOnceFinal: () -> Bool = { true }
+    ) -> String? {
         let state = SwiftDashSDKWalletState.shared
         return Self.coreTransferFundsMessage(
             requestedDuffs: dashDuffsUnsigned,
@@ -1645,7 +1655,8 @@ final class InternalTransferViewModel: ObservableObject {
             l1ReserveDuffs: coreL1FeeReserveDuffs,
             routeCostDuffs: routeCostDuffs,
             pooledKnown: state.pooledSpendableDuffs != nil,
-            pool: SwiftDashSDKTransactionSender.sendPoolConfirmationSnapshot)
+            pool: SwiftDashSDKTransactionSender.sendPoolConfirmationSnapshot,
+            lockFundedOnceFinal: lockFundedOnceFinal)
     }
 
     /// Inline, user-facing explanation for an amount rejected before Confirm.
@@ -1688,29 +1699,36 @@ final class InternalTransferViewModel: ObservableObject {
             // The pool fee rides on top of the amount, so the spendable
             // envelope shrinks by the fee. Mirrors `canContinue`:
             // requested > spendable − fee ⟺ requested + fee > spendable.
-            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs else {
+            // One coin read serves the ceiling and the once-final check.
+            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let coins = AssetLockFeeQuote.pooledCoins() else {
                 return Self.feeEstimateUnavailableMessage
             }
+            let lockMaxDuffs = AssetLockInputPolicy.maxLockDuffs(utxoValues: coins.finalValues)
             return coreRouteFundsMessage(
                 ceilingDuffs: SwiftDashSDKWalletState.feeAwareMax(
-                    spendable: coreSpendableDuffs,
+                    spendable: min(coreSpendableDuffs, lockMaxDuffs),
                     reserve: feeDuffs),
-                routeCostDuffs: feeDuffs)
+                routeCostDuffs: feeDuffs,
+                lockFundedOnceFinal: { self.coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true })
 
         case .coreToPlatform:
             // The static address-funding reserve rides on top of the amount,
             // so the spendable envelope shrinks by it — same shape as Core →
             // Shielded above. Missing SDK estimate → fail closed with why.
-            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits else {
+            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits,
+                  let coins = AssetLockFeeQuote.pooledCoins() else {
                 return Self.feeEstimateUnavailableMessage
             }
+            let lockMaxDuffs = AssetLockInputPolicy.maxLockDuffs(utxoValues: coins.finalValues)
             let routeReserveDuffs = CoreToPlatformAmountPolicy.reserveDuffs(
                 reserveCredits: reserveCredits)
             return coreRouteFundsMessage(
                 ceilingDuffs: CoreToPlatformAmountPolicy.maxAmountDuffs(
-                    spendableDuffs: coreSpendableDuffs,
+                    spendableDuffs: min(coreSpendableDuffs, lockMaxDuffs),
                     reserveCredits: reserveCredits),
-                routeCostDuffs: routeReserveDuffs)
+                routeCostDuffs: routeReserveDuffs,
+                lockFundedOnceFinal: { self.coreRouteLockDuffs.map { coins.fundsOnceFinal(lockDuffs: $0) } ?? true })
 
         case .platformToShielded:
             if awaitingPlatformShieldResync {
@@ -1911,7 +1929,9 @@ final class InternalTransferViewModel: ObservableObject {
                       forAmountDuffs: dashDuffsUnsigned,
                       poolFeeCredits: poolFeeCredits)
             else { return false }
-            return lockDuffs <= coreSpendableDuffs
+            // The confirm sheet's Network fee and Total need the lock's
+            // miner fee; never authorize with them unavailable.
+            return lockDuffs <= coreSpendableDuffs && confirmTotalDuffs != nil
         case .coreToPlatform:
             // Fee-on-top: the lock value is amount + static reserve (the ST's
             // fee is taken from the sender change output, not the recipient
@@ -1921,7 +1941,7 @@ final class InternalTransferViewModel: ObservableObject {
                       forAmountDuffs: dashDuffsUnsigned,
                       reserveCredits: reserveCredits)
             else { return false }
-            return lockDuffs <= coreSpendableDuffs
+            return lockDuffs <= coreSpendableDuffs && confirmTotalDuffs != nil
         case .platformToShielded:
             return !isPlatformShieldPreflightLoading
                 && PlatformShieldAmountPolicy.canSubmit(
@@ -2056,8 +2076,13 @@ final class InternalTransferViewModel: ObservableObject {
         switch route {
         case .coreToShielded:
             // The lock charges the fee rounded UP to a whole duff — display
-            // that, so Amount + Network fee equals Total exactly.
-            return CoreToShieldedAmountPolicy.currentPoolFeeDuffs.map { $0 * 1000 }
+            // that, so Amount + Network fee equals Total exactly. The Core
+            // miner fee of the lock is paid on top of it.
+            guard let poolFeeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let minerFeeDuffs = coreAssetLockFeeDuffs else { return nil }
+            let feeDuffs = poolFeeDuffs.addingReportingOverflow(minerFeeDuffs)
+            let feeCredits = feeDuffs.partialValue.multipliedReportingOverflow(by: 1000)
+            return feeDuffs.overflow || feeCredits.overflow ? nil : feeCredits.partialValue
         case .platformToShielded:
             // Shield (Type 15): base shielded fee. Real metered storage is
             // extra and only knowable on-chain, so this is a lower bound.
@@ -2070,11 +2095,13 @@ final class InternalTransferViewModel: ObservableObject {
             // Display the whole static reserve the lock carries. The actual
             // Platform fee is deducted from the sender-owned remainder output;
             // any unused reserve stays in Platform balance.
-            guard let reserveDuffs = CoreToPlatformAmountPolicy.currentReserveDuffs else {
+            guard let reserveDuffs = CoreToPlatformAmountPolicy.currentReserveDuffs,
+                  let minerFeeDuffs = coreAssetLockFeeDuffs else {
                 return nil
             }
-            let feeCredits = reserveDuffs.multipliedReportingOverflow(by: 1000)
-            return feeCredits.overflow ? nil : feeCredits.partialValue
+            let feeDuffs = reserveDuffs.addingReportingOverflow(minerFeeDuffs)
+            let feeCredits = feeDuffs.partialValue.multipliedReportingOverflow(by: 1000)
+            return feeDuffs.overflow || feeCredits.overflow ? nil : feeCredits.partialValue
         case .platformToCore:
             // The transition fee the SDK reported for this amount; it is
             // paid on top, from what stays on the paying address.
@@ -2096,6 +2123,51 @@ final class InternalTransferViewModel: ObservableObject {
             reserveCredits: reserveCredits)
     }
 
+    /// The asset-lock value a Core-funded route builds for the typed amount.
+    private var coreRouteLockDuffs: UInt64? {
+        switch route {
+        case .coreToShielded:
+            guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits else { return nil }
+            return CoreToShieldedAmountPolicy.lockValueDuffs(forAmountDuffs: dashDuffsUnsigned, poolFeeCredits: poolFeeCredits)
+        case .coreToPlatform:
+            return coreToPlatformLockValueDuffs
+        case .platformToShielded, .shieldedToCore, .shieldedToPlatform, .platformToCore:
+            return nil
+        }
+    }
+
+    /// The Core miner fee of that lock (`AssetLockFeeQuote`): what the
+    /// confirmation shows and the SDK takes as the lock's fee ceiling. Nil
+    /// when the coins cannot be read or cannot cover the lock.
+    var coreAssetLockFeeDuffs: UInt64? {
+        if let pinnedCoreAssetLockFeeDuffs { return pinnedCoreAssetLockFeeDuffs }
+        guard let lockDuffs = coreRouteLockDuffs, let values = finalPooledUtxoValues else { return nil }
+        return AssetLockFeeQuote.feeDuffs(lockDuffs: lockDuffs, finalCoinValues: values)
+    }
+
+    /// Set only while `withOneCoinSnapshot` runs.
+    private var pinnedCoreAssetLockFeeDuffs: UInt64??
+
+    /// Runs `body` with the asset lock's miner fee read once, so the confirm
+    /// sheet's Network fee, its Total and the fee ceiling passed to the SDK
+    /// come from the same coins.
+    func withOneCoinSnapshot<Result>(_ body: () -> Result) -> Result {
+        pinnedCoreAssetLockFeeDuffs = .some(coreAssetLockFeeDuffs)
+        defer { pinnedCoreAssetLockFeeDuffs = nil }
+        return body()
+    }
+
+    /// The largest asset lock the Core-funded routes can build, or nil when
+    /// the coins cannot be read.
+    private var coreAssetLockMaxDuffs: UInt64? {
+        finalPooledUtxoValues.map { AssetLockInputPolicy.maxLockDuffs(utxoValues: $0) }
+    }
+
+    /// The values of the pooled coins an asset lock may spend (final only).
+    private var finalPooledUtxoValues: [UInt64]? {
+        AssetLockFeeQuote.finalPooledCoinValues()
+    }
+
     /// Resolved "Total" row (duffs) for the confirm sheet — what actually
     /// leaves the source balance. Both Core-funded asset-lock routes charge
     /// their fee/headroom on top of the amount (the executed lock value), and
@@ -2107,16 +2179,11 @@ final class InternalTransferViewModel: ObservableObject {
     var confirmTotalDuffs: Int64? {
         if isCoreShieldedDrain { return coreShieldedDrainConfirmation.flatMap { Int64(exactly: $0.candidateBalanceDuffs) } }
         switch route {
-        case .coreToShielded:
-            guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
-                  let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
-                      forAmountDuffs: dashDuffsUnsigned,
-                      poolFeeCredits: poolFeeCredits)
-            else { return nil }
-            return Int64(exactly: lockDuffs)
-        case .coreToPlatform:
-            guard let lockDuffs = coreToPlatformLockValueDuffs else { return nil }
-            return Int64(exactly: lockDuffs)
+        case .coreToShielded, .coreToPlatform:
+            // The lock value plus the Core miner fee its inputs pay.
+            guard let lockDuffs = coreRouteLockDuffs, let minerFeeDuffs = coreAssetLockFeeDuffs else { return nil }
+            let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
+            return total.overflow ? nil : Int64(exactly: total.partialValue)
         case .platformToCore:
             guard let feeCredits = platformWithdrawalFeeCredits,
                   let total = PlatformWithdrawalAmountPolicy.totalDuffs(
@@ -2278,14 +2345,16 @@ final class InternalTransferViewModel: ObservableObject {
             return
         case .coreToPlatform:
             // Fee-on-top Max: the lock is amount + static reserve, so the
-            // largest topup is the L1-fee-aware spendable minus that reserve.
-            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits else {
+            // largest topup is the largest lock the final coins fund (all of
+            // them, no change) minus that reserve.
+            guard let reserveCredits = CoreToPlatformAmountPolicy.currentReserveCredits,
+                  let lockMaxDuffs = coreAssetLockMaxDuffs else {
                 routeMaxNotice = Self.feeEstimateUnavailableMessage
                 sourceDuffs = 0
                 break
             }
             sourceDuffs = CoreToPlatformAmountPolicy.maxAmountDuffs(
-                spendableDuffs: coreSpendableDuffs,
+                spendableDuffs: min(coreSpendableDuffs, lockMaxDuffs),
                 reserveCredits: reserveCredits)
             if coreSpendableDuffs == 0 {
                 routeMaxNotice = Self.coreZeroMaxMessage(

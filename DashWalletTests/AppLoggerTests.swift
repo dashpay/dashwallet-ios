@@ -498,11 +498,11 @@ final class AppLoggerTests: XCTestCase {
         let lock = recipient + 1_000_000
         try await assertRedactedInExport(
             ":: core→platform fund route recipient=<private> lock=<private>", amounts: [recipient, lock]) {
-            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock)
+            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock, maxFeeDuffs: 30_000)
         }
         let assetLock = randomAmount()
         try await assertRedactedInExport(":: asset-lock route funding=bip44 external=false", amounts: [assetLock]) {
-            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock))
+            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock, maxFeeDuffs: 30_000))
         }
     }
 
@@ -1780,6 +1780,9 @@ final class AppLoggerTests: XCTestCase {
             (sources + "Models/Explore Dash/Infrastructure/DAO Impl/MerchantDAO.swift",
              " failed: \\(error)", error),
             (sources + "Infrastructure/Database/DatabaseConnection.swift", "DatabaseConnection: \\(error)", error),
+            // Opening Tools → Extended public key is a user action.
+            (sources + "UI/Menu/Tools/ExtendedKeys/ExtendedPublicKeysModel.swift",
+             "Extended public keys: BIP44 account 0 xpub read failed", error),
             (sources + "Infrastructure/Notifications/NotifiedEventStore.swift", " failed: \\(error)", error),
             (sources + "Models/Explore Dash/Infrastructure/Database Connection/ExploreDatabaseConnection.swift",
              "ExploreDatabaseConnection: connect failed", error),

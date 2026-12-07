@@ -57,9 +57,13 @@ enum BIP70InteractivePolicy {
     }
 
     /// Whether sending must ask for the PIN / biometric first. A signed request follows the
-    /// "spending confirmation" setting; an unsigned one always asks.
-    static func requiresAuthentication(isSecure: Bool, spendingConfirmationDisabled: Bool) -> Bool {
-        !(isSecure && spendingConfirmationDisabled)
+    /// "spending confirmation" setting only while the wallet is unlocked (`sessionAuthenticated`:
+    /// the PIN or biometric was given this session and the payment is not made from the lock
+    /// screen); an unsigned one, or any request while locked, always asks.
+    static func requiresAuthentication(isSecure: Bool,
+                                       spendingConfirmationDisabled: Bool,
+                                       sessionAuthenticated: Bool) -> Bool {
+        !(isSecure && spendingConfirmationDisabled && sessionAuthenticated)
     }
 
     /// Different addresses among the request's outputs.
@@ -133,10 +137,13 @@ final class BIP70InteractiveCoordinator: NSObject {
 
     /// `BIP70InteractivePolicy.requiresAuthentication` for the ObjC payment processor, read
     /// off the output it is about to send.
-    @objc(requiresAuthenticationForPaymentOutput:spendingConfirmationDisabled:)
-    static func requiresAuthentication(for output: DWPaymentOutput, spendingConfirmationDisabled: Bool) -> Bool {
+    @objc(requiresAuthenticationForPaymentOutput:spendingConfirmationDisabled:sessionAuthenticated:)
+    static func requiresAuthentication(for output: DWPaymentOutput,
+                                       spendingConfirmationDisabled: Bool,
+                                       sessionAuthenticated: Bool) -> Bool {
         BIP70InteractivePolicy.requiresAuthentication(isSecure: output.isSecure,
-                                                      spendingConfirmationDisabled: spendingConfirmationDisabled)
+                                                      spendingConfirmationDisabled: spendingConfirmationDisabled,
+                                                      sessionAuthenticated: sessionAuthenticated)
     }
 
     /// Whether `error` (as delivered by `fetchAndVerify`) is a refusal by rule.

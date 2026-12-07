@@ -788,25 +788,24 @@ final class SwiftDashSDKTransactionSender: NSObject {
         return base + base / 2
     }
 
-    /// Fee reserve for a "Max" / all-funds core send, sized from the BIP44
-    /// pooled accounts' actual spendable-UTXO count instead of a flat constant.
+    /// Fee reserve for a "Max" / all-funds core send: what spending the whole
+    /// send pool costs, so Max offers exactly what the build can pay out.
     ///
-    /// The flat `WalletBalance.sendFeeReserveDuffs` (the fee of 100,000 bytes)
-    /// is a large worst-case over-estimate — a typical send is a few hundred
-    /// bytes, so Max would leave most of the reserve behind as change. Here the reserve is the same
-    /// size model as `estimatedFee` (`feeRateSatPerKb` over the enumerated
-    /// inputs) plus a **+50 % safety margin** so it can never *under*-reserve —
-    /// an under-estimate would make the Max send fail to build.
-    ///
-    /// The enumerated set must stay in step with the `.allSpendable` funding
-    /// `finalizeAtomic` uses: BIP44 + BIP32 at the funding index plus every
-    /// DashPay receiving account, and never CoinJoin or a contact's watch-only
-    /// external coins.
-    ///
-    /// Fail-safe: any inability to enumerate the accounts (no wallet/manager,
-    /// no UTXOs) falls back to the flat reserve, i.e. the previous behaviour —
-    /// the change never makes Max worse than before, only tighter when it can.
+    /// The SDK prices it (`pooledMaxSendable`, at the rate builds use, off the
+    /// inputs a send-all spends): a reserve above the real fee leaves a
+    /// remainder too small to return as change, which the build gives to the
+    /// miner. When the SDK cannot answer, the reserve falls back to the size
+    /// model plus a margin (`maxSendFeeReserve(forInputCount:)`), then to the
+    /// flat `WalletBalance.sendFeeReserveDuffs`.
     static func maxSendFeeReserveDuffs() -> UInt64 {
+        let exact = readSendPool { _, _, _ -> UInt64? in
+            guard let core = try? SwiftDashSDKHost.shared.wallet?.coreWallet(),
+                  let spendable = try? core.pooledSpendableBalance(),
+                  let maxSendable = try? core.pooledMaxSendable()
+            else { return nil }
+            return sendAllFee(spendable: spendable, maxSendable: maxSendable)
+        }
+        if let exact { return exact }
         let dynamic = readSendPool { manager, walletId, pooled -> UInt64? in
             let count = pooled.reduce(0) { total, balance in
                 total + manager.accountUtxos(for: walletId, balance: balance).count
@@ -815,6 +814,13 @@ final class SwiftDashSDKTransactionSender: NSObject {
             return maxSendFeeReserve(forInputCount: count)
         }
         return dynamic ?? WalletBalance.sendFeeReserveDuffs
+    }
+
+    /// The fee a send-all pays: the pool's spendable sum less what it can pay
+    /// out. Nil for an empty pool, which has nothing to price.
+    static func sendAllFee(spendable: UInt64, maxSendable: UInt64) -> UInt64? {
+        guard spendable > 0 else { return nil }
+        return spendable - min(maxSendable, spendable)
     }
 
     /// The send pool's `confirmed` and `unconfirmed` sums over the same
