@@ -18,6 +18,8 @@
 import Foundation
 import SQLite
 
+private let logger = AppLogger(category: "explore-database-connection")
+
 // MARK: - ExploreDatabaseConnectionError
 
 enum ExploreDatabaseConnectionError: Error {
@@ -32,6 +34,9 @@ let kExploreDashDatabaseName = "explore.db"
 
 class ExploreDatabaseConnection {
     var db: Connection!
+    /// Set while `db` is the in-memory stand-in: it has no tables, so every
+    /// query on it fails.
+    private var isInMemory = false
 
     #if DEBUG || Testflight
     /// Guards the test-merchant seeding so it runs at most once per session.
@@ -74,13 +79,14 @@ class ExploreDatabaseConnection {
             // Query the sqlite_master table to get the schema
             let query = "SELECT sql FROM sqlite_master WHERE type='table' AND name='merchant'"
             
-            if let row = try db.prepare(query).makeIterator().next(),
+            if let row = try db.prepare(query).failableNext(),
                let sql = row[0] as? String {
                 // Check if merchantId is defined as INTEGER (old schema)
                 // New schema should have it as TEXT
                 return sql.contains("merchantId` INTEGER") || sql.contains("merchantId INTEGER")
             }
         } catch {
+            logger.warning("ExploreDatabaseConnection: schema not read: \(error)")
             // If we can't check, assume it might be old to be safe
             return true
         }
@@ -93,12 +99,13 @@ class ExploreDatabaseConnection {
         guard let dbPath = dbPath() else {
             // No database found - this is expected if we're waiting for v3 download
             // Create an in-memory database to prevent crashes
-            db = try Connection(.inMemory)
+            try useInMemoryStandIn()
             return
         }
 
         do {
             db = try Connection(dbPath)
+            isInMemory = false
 
             // Add test merchant on initial connection for TestFlight builds
             #if DEBUG || Testflight
@@ -108,10 +115,17 @@ class ExploreDatabaseConnection {
             }
             #endif
         } catch {
-            print(error)
+            logger.error("ExploreDatabaseConnection: connect failed: \(error)")
             // Fallback to in-memory database if connection fails
-            db = try Connection(.inMemory)
+            try useInMemoryStandIn()
         }
+    }
+
+    /// Points `db` at an empty in-memory database: the stand-in used while
+    /// the downloaded database is missing or cannot be opened.
+    func useInMemoryStandIn() throws {
+        db = try Connection(.inMemory)
+        isInMemory = true
     }
 
     private func dbPath() -> String? {
@@ -120,36 +134,51 @@ class ExploreDatabaseConnection {
         return FileManager.default.fileExists(atPath: downloadedPath) ? downloadedPath : nil
     }
 
-    func execute<Item: RowDecodable>(query: QueryType) throws -> [Item] {
-        guard db != nil else { return [] }
+    /// `operation` names the failed query on the failure line, e.g. "atm items".
+    func execute<Item: RowDecodable>(query: QueryType, operation: String) throws -> [Item] {
+        guard db != nil else {
+            logNoConnection(operation: operation)
+            return []
+        }
         
         do {
-            let items = try db.prepare(query)
-
-            var resultItems: [Item] = []
-
-            for item in items {
-                resultItems.append(Item(row: item))
-            }
-
-            return resultItems
+            return try db.prepareRowIterator(query).map { Item(row: $0) }
         } catch {
             // If query fails (e.g., table doesn't exist in in-memory db), return empty array
-            print("Database query failed: \(error)")
+            logQueryFailure(error, operation: operation)
             return []
         }
     }
 
-    func execute<Item: RowDecodable>(query: String) throws -> [Item] {
-        guard db != nil else { return [] }
+    func execute<Item: RowDecodable>(query: String, operation: String) throws -> [Item] {
+        guard db != nil else {
+            logNoConnection(operation: operation)
+            return []
+        }
 
         do {
             return try db.prepareRowIterator(query).map { Item(row: $0) }
         } catch {
             // If query fails (e.g., table doesn't exist in in-memory db), return empty array
-            print("Database query failed: \(error)")
+            logQueryFailure(error, operation: operation)
             return []
         }
+    }
+
+    /// A failure on the in-memory stand-in is Transient (the database swap
+    /// ends it), so it is a warning; on the downloaded database it is an error.
+    func logQueryFailure(_ error: Error, operation: String) {
+        if isInMemory {
+            logger.warning(
+                "ExploreDatabaseConnection: query failed on the in-memory stand-in (\(operation, privacy: .public)): \(error)")
+        } else {
+            logger.error("ExploreDatabaseConnection: query failed (\(operation, privacy: .public)): \(error)")
+        }
+    }
+
+    /// Transient: the database is being opened or replaced.
+    func logNoConnection(operation: String) {
+        logger.warning("ExploreDatabaseConnection: no connection (\(operation, privacy: .public))")
     }
 
     #if DEBUG || Testflight
@@ -161,10 +190,10 @@ class ExploreDatabaseConnection {
     }
 
     private func insertTestMerchant() {
-        print("🎯 ExploreDatabaseConnection: Adding test merchants...")
+        logger.debug("🎯 ExploreDatabaseConnection: Adding test merchants...")
 
         guard let db = self.db else {
-            print("🎯 ExploreDatabaseConnection: Database not ready yet")
+            logger.debug("🎯 ExploreDatabaseConnection: Database not ready yet")
             return
         }
 
@@ -357,9 +386,10 @@ class ExploreDatabaseConnection {
             }
 
             didInsertTestMerchants = true
-            print("✅ PiggyCards test merchants added successfully (\(piggyCardsTestMerchants.count) merchants)")
+            logger.debug(
+                "✅ PiggyCards test merchants added successfully (\(piggyCardsTestMerchants.count) merchants)")
         } catch {
-            print("🎯 Error adding PiggyCards test merchants: \(error)")
+            logger.warning("🎯 Error adding PiggyCards test merchants: \(error)")
         }
     }
     #endif

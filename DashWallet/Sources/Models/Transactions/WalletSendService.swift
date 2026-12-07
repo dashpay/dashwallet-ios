@@ -462,7 +462,8 @@ final class WalletSendService: NSObject {
         guard amount > 0 else {
             throw Self.makeError(
                 code: .coinJoinSweepUnavailable,
-                description: String(localized: "No CoinJoin balance to move", comment: "Send error: CoinJoin move funds")
+                description: String(localized: "No CoinJoin balance to move", comment: "Send error: CoinJoin move funds"),
+                diagnostic: "no CoinJoin balance"
             )
         }
 
@@ -472,7 +473,8 @@ final class WalletSendService: NSObject {
         guard let resolved = SwiftDashSDKReceiveAddressReader.receiveDestination() else {
             throw Self.makeError(
                 code: .coinJoinSweepUnavailable,
-                description: String(localized: "Could not resolve a destination address for the CoinJoin sweep", comment: "Send error: CoinJoin move funds")
+                description: String(localized: "Could not resolve a destination address for the CoinJoin sweep", comment: "Send error: CoinJoin move funds"),
+                diagnostic: "no destination address"
             )
         }
         // The address must be the pinned wallet's own; the sweep itself
@@ -506,7 +508,8 @@ final class WalletSendService: NSObject {
             Self.logger.error("💸 TXSEND :: CoinJoin sweep returned no transactions for \(amount, privacy: .private) duffs — treating as failure")
             throw Self.makeError(
                 code: .coinJoinSweepUnavailable,
-                description: String(localized: "CoinJoin sweep produced no transactions", comment: "Send error: CoinJoin move funds")
+                description: String(localized: "CoinJoin sweep produced no transactions", comment: "Send error: CoinJoin move funds"),
+                diagnostic: "no transactions produced"
             )
         }
         // Tag every sweep tx's txid so the home screen groups them into the
@@ -781,6 +784,24 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.authenticationCancelled.rawValue
     }
 
+    /// A PIN prompt the user cancelled, in any form a payment reports it.
+    static func isUserAuthenticationCancel(_ error: Error) -> Bool {
+        if case .some(.authCancelled) = error as? BIP70Error { return true }
+        if case .some(.authenticationCancelled) = error as? DashSpendError { return true }
+        return isAuthenticationCancelledError(error as NSError)
+    }
+
+    /// A failed CoinJoin sweep a screen started: an error, or info when the user cancelled the PIN.
+    static func logCoinJoinSweepFailure(_ error: Error, at place: String, to logger: AppLogger) {
+        let line: AppLogMessage =
+            "\(place, privacy: .public) failed: \(coinJoinSweepLogLine(for: error), privacy: .public)"
+        if isUserAuthenticationCancel(error) {
+            logger.info(line)
+        } else {
+            logger.error(line)
+        }
+    }
+
     @objc(isBroadcastRejectedError:)
     static func isBroadcastRejectedError(_ error: NSError) -> Bool {
         error.domain == errorDomain && error.code == ErrorCode.broadcastRejected.rawValue
@@ -840,7 +861,8 @@ final class WalletSendService: NSObject {
 
     /// A failed sweep for the exported log: `logSummary(of:)` plus what it
     /// says without a txid — the diagnostic `coinJoinSweepFailure` attached,
-    /// a send error's reason, or this service's own description.
+    /// or a send error's reason. Not this service's own description, which is
+    /// UI copy; its code is already in the summary.
     static func coinJoinSweepLogLine(for error: Error) -> String {
         let nsError = error as NSError
         let detail: String?
@@ -848,8 +870,6 @@ final class WalletSendService: NSObject {
             detail = diagnostic
         } else if error is SwiftDashSDKTransactionSender.SendError {
             detail = sweepChunkFailureReason(error)
-        } else if nsError.domain == errorDomain {
-            detail = nsError.localizedDescription
         } else {
             detail = nil
         }

@@ -23,6 +23,8 @@ import SwiftDashSDK
 import SwiftUI
 import UIKit
 
+private let logger = AppLogger(category: "masternodes-screen")
+
 // MARK: - MasternodesViewModel
 
 /// Tools → Masternodes: the wallet's masternodes/evonodes from the Rust
@@ -517,7 +519,7 @@ final class MasternodeDetailViewModel: ObservableObject {
                 balanceError = String(localized: "This masternode has no Platform identity yet.", comment: "Masternodes")
             }
         } catch {
-            DWLogger.log("🧱 MASTERNODE :: claimable balance (wallet): read failed with \(type(of: error))")
+            logger.warning("🧱 MASTERNODE :: claimable balance (wallet): read failed with \(String(describing: type(of: error)), privacy: .public)")
             claimableCredits = nil
             balanceError = String(localized: "Couldn't fetch the balance (network error). Try Refresh.", comment: "Masternodes")
         }

@@ -61,10 +61,6 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         set { }
     }
     
-    deinit {
-        print("☠️ \(String(describing: self))")
-    }
-
     override func loadView() {
         let frame = UIScreen.main.bounds
         homeView = HomeView(frame: frame, delegate: self, viewModel: viewModel)

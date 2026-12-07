@@ -201,6 +201,18 @@ class MainTabbarController: UITabBarController {
     }
     #endif
 
+    #if DASHPAY
+    /// The wallet the tabs were built for; nil walletId while none was open
+    /// (a cold start before the runtime binds one).
+    private var tabsBuiltForWallet: (network: String, walletId: String?) = ("", nil)
+    /// Core's opening count when the tabs were built with no wallet open in
+    /// Core; nil when one was open. The next opening is no switch.
+    private var coreOpeningsWhenTabsWereBuilt: Int?
+    /// An active-wallet change waited (a wipe, a username flow): its rebuild
+    /// is a full one whenever it runs.
+    private var pendingActiveWalletRebuild = false
+    #endif
+
     @objc
     init(homeModel: DWHomeProtocol) {
         super.init(nibName: nil, bundle: nil)
@@ -209,6 +221,8 @@ class MainTabbarController: UITabBarController {
         configureControllers()
         
         #if DASHPAY
+        tabsBuiltForWallet = Self.activeWallet()
+        coreOpeningsWhenTabsWereBuilt = Self.coreOpeningsIfNoWalletIsOpen()
         NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated)
             .sink { [weak self] _ in
                 self?.reconfigureDashPayTabsIfNeeded()
@@ -223,8 +237,9 @@ class MainTabbarController: UITabBarController {
         // unconditionally.
         NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.reconfigureDashPayTabsForActiveWalletChange()
+            .sink { [weak self] note in
+                self?.reconfigureDashPayTabsForActiveWalletChange(
+                    afterCoreOpening: note.userInfo?[SwiftDashSDKWalletRuntime.coreOpeningKey] as? Int)
             }
             .store(in: &cancellableBag)
 
@@ -258,7 +273,19 @@ class MainTabbarController: UITabBarController {
 
 // MARK: - Private
 extension MainTabbarController {
-    private func configureControllers() {
+    /// The More tab's navigation: `previous` with `menu` as its new root and
+    /// every screen pushed over the old one kept, or a new one.
+    static func moreNavigation(
+        menu: UIViewController, keepingStackOf previous: BaseNavigationController?
+    ) -> BaseNavigationController {
+        guard let previous else { return BaseNavigationController(rootViewController: menu) }
+        previous.setViewControllers([menu] + previous.viewControllers.dropFirst(), animated: false)
+        return previous
+    }
+
+    /// With `previousMore`, the More tab keeps that navigation controller and
+    /// the screens pushed on it; only its menu is built anew.
+    private func configureControllers(keepingMoreStackOf previousMore: BaseNavigationController? = nil) {
         var viewControllers: [UIViewController] = []
         // The bar is hidden by children — the payments landing does it while it
         // is up — and hiding outlives the child that asked for it. A rebuild
@@ -352,7 +379,7 @@ extension MainTabbarController {
         menuVC.delegate = self
         menuNavigationController = menuVC
 
-        nvc = BaseNavigationController(rootViewController: menuVC)
+        nvc = Self.moreNavigation(menu: menuVC, keepingStackOf: previousMore)
         nvc.tabBarItem = item
         moreTabIndex = viewControllers.count
         viewControllers.append(nvc)
@@ -367,6 +394,12 @@ extension MainTabbarController {
 
     #if DASHPAY
     private func reconfigureDashPayTabsIfNeeded() {
+        // An active-wallet change that waited rebuilds every tab, whatever
+        // the identity: adding tabs would keep screens it must not.
+        if pendingActiveWalletRebuild {
+            reconfigureDashPayTabsForActiveWalletChange()
+            return
+        }
         guard hasDashPayIdentity else { return }
         // The canonical registration notification can be emitted by multiple
         // reconciliation paths. Once the five-tab DashPay layout is already
@@ -389,7 +422,14 @@ extension MainTabbarController {
     /// because the previously-selected tab index may not exist under the new
     /// wallet's tab set (the +2 shift `reconfigureDashPayTabsPreservingSelection`
     /// applies assumes tabs were added, which doesn't hold on removal).
-    private func reconfigureDashPayTabsForActiveWalletChange() {
+    ///
+    /// `afterCoreOpening`: the number of the Core opening the change was
+    /// published after. Core's first opening after tabs built with no wallet
+    /// open in Core, on their chain (a launch, or a first launch that keeps
+    /// the wallets) keeps the More tab's screens, so a DashConnect page holding
+    /// a login for that wallet stays. Any other change rebuilds every tab,
+    /// as does a change that had to wait.
+    private func reconfigureDashPayTabsForActiveWalletChange(afterCoreOpening opening: Int? = nil) {
         // A successful full wipe posts the wallet-removed change while the
         // recover/reset flow that initiated it is still awaiting the wiper's
         // barrier inside this tab stack. Rebuilding here would deallocate
@@ -400,22 +440,81 @@ extension MainTabbarController {
         // still needs the reconfiguration once the flow settles.
         if case .wiping = WalletLifecycleTransitionState.shared.phase {
             pendingDashPayTabReconfiguration = true
+            pendingActiveWalletRebuild = true
             return
         }
         if containsCreateUsernameController(in: self) {
             pendingDashPayTabReconfiguration = true
+            pendingActiveWalletRebuild = true
             return
         }
-        configureControllers()
-        selectedIndex = 0
+        let waited = pendingActiveWalletRebuild
+        pendingActiveWalletRebuild = false
+        let wallet = Self.activeWallet()
+        let builtFor = tabsBuiltForWallet
+        if !waited,
+           Self.keepsTheMoreStack(
+               builtFor: builtFor, coreOpeningsThen: coreOpeningsWhenTabsWereBuilt, opening: opening, now: wallet),
+           let previousMore = viewControllers?.first(where: { $0 === menuNavigationController?.navigationController })
+               as? BaseNavigationController {
+            let moreWasSelected = selectedViewController === previousMore
+            configureControllers(keepingMoreStackOf: previousMore)
+            selectedIndex = moreWasSelected ? (viewControllers?.firstIndex { $0 === previousMore } ?? 0) : 0
+        } else {
+            configureControllers()
+            selectedIndex = 0
+        }
+        tabsBuiltForWallet = wallet
+        coreOpeningsWhenTabsWereBuilt = Self.coreOpeningsIfNoWalletIsOpen()
         view.setNeedsLayout()
         view.layoutIfNeeded()
     }
 
+    private static func activeWallet() -> (network: String, walletId: String?) {
+        (ConnectionsViewModel.WalletScope.activeChain, SwiftDashSDKHost.shared.wallet?.walletId.hexEncodedString())
+    }
+
+    /// Core's opening count while it has no wallet open, nil while it has
+    /// one. The host may hold the wallet before Core opens it.
+    private static func coreOpeningsIfNoWalletIsOpen() -> Int? {
+        let runtime = SwiftDashSDKWalletRuntime.shared
+        return runtime.hasOpenCore ? nil : runtime.coreOpenings
+    }
+
+    /// Whether a change from the wallet the tabs were built for to `now` is
+    /// no switch: the same wallet on the same chain, or the first wallet to
+    /// open on that chain. The rule a held DashConnect login goes on by.
+    nonisolated static func isTheSameWallet(
+        builtFor: (network: String, walletId: String?), now: (network: String, walletId: String?)
+    ) -> Bool {
+        ConnectionsViewModel.WalletScope(network: builtFor.network, walletId: builtFor.walletId)
+            .admits(ConnectionsViewModel.WalletScope(network: now.network, walletId: now.walletId))
+    }
+
+    /// Whether a rebuild for `now` keeps the screens open on More: only when
+    /// the tabs were built while Core had no wallet open (`coreOpeningsThen`
+    /// its opening count then), the change came right after the next opening,
+    /// and `now` is the first wallet on that chain (or the one the host
+    /// already had). An opening Core made without a notification (a plain
+    /// launch) uses that number up, so the next change rebuilds. The same
+    /// wallet starting again, its rows changing or its local stores being
+    /// reset rebuild every tab, as a switch does: a screen kept there would
+    /// hold what it read before.
+    nonisolated static func keepsTheMoreStack(
+        builtFor: (network: String, walletId: String?), coreOpeningsThen: Int?, opening: Int?,
+        now: (network: String, walletId: String?)
+    ) -> Bool {
+        guard let coreOpeningsThen, let opening, opening == coreOpeningsThen + 1 else { return false }
+        return now.walletId != nil && isTheSameWallet(builtFor: builtFor, now: now)
+    }
+
+    /// The same wallet gains its DashPay tabs: a screen open on More (a
+    /// DashConnect page holding a login until the names are read) stays.
     private func reconfigureDashPayTabsPreservingSelection() {
         let previousIndex = selectedIndex
         pendingDashPayTabReconfiguration = false
-        configureControllers()
+        let previousMore = viewControllers?.first { $0 === menuNavigationController?.navigationController } as? BaseNavigationController
+        configureControllers(keepingMoreStackOf: previousMore)
         selectedIndex = previousIndex == 0 ? 0 : previousIndex + 2
         view.setNeedsLayout()
         view.layoutIfNeeded()
@@ -552,8 +651,8 @@ extension MainTabbarController {
         homeController?.performPay(to: url)
     }
 
-    /// Opens the Connections screen for a `dash-key:`, `dash-st:` or
-    /// `dashpay://connect` link.
+    /// Opens the Connections screen for a `dashpay://connect` link, or for a
+    /// `dash-key:` or `dash-st:` one, which it refuses.
     @objc
     public func openDashConnect(_ uri: String) {
         openDashConnect(uri, scanned: false)
@@ -565,22 +664,19 @@ extension MainTabbarController {
     /// The More tab's index moves with the DashPay layout, so it comes from
     /// `moreTabIndex` rather than from the tab enum.
     func openDashConnect(_ uri: String, scanned: Bool) {
-        dismiss(animated: false, completion: nil)
-
-        guard let menuNav = menuNavigationController?.navigationController else { return }
-
-        if let moreTabIndex {
-            selectedIndex = moreTabIndex
-        }
-
-        if let connections = menuNav.topViewController as? DashConnectHostingController {
-            connections.handle(uri: uri, scanned: scanned)
+        guard let menuNav = menuNavigationController?.navigationController else {
+            dismiss(animated: false, completion: nil)
+            DWLogger.log("🔗 DASHCONNECT :: \(scanned ? "scan" : "link") dropped: no More tab")
             return
         }
 
-        let controller = DashConnectHostingController(
-            navigationController: menuNav, uri: uri, scanned: scanned, dashPayModel: homeModel?.dashPayModel)
-        menuNav.pushViewController(controller, animated: true)
+        DashConnectHostingController.route(
+            uri, scanned: scanned, tabBar: self, menuNav: menuNav, moreTabIndex: moreTabIndex,
+            makeScreen: {
+                DashConnectHostingController(
+                    navigationController: menuNav, uri: uri, scanned: scanned,
+                    dashPayModel: homeModel?.dashPayModel)
+            })
     }
 
     @objc

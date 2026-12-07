@@ -28,6 +28,8 @@ import Foundation
 import SwiftData
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "identities-view-model")
+
 /// Immutable projection of one `PersistentPublicKey`, captured at reload
 /// time (same no-live-`@Model` contract as `IdentityRowModel`). Feeds the
 /// identity detail's Public Keys page.
@@ -180,7 +182,7 @@ final class IdentitiesViewModel: ObservableObject {
         }
         let context = container.mainContext
         guard let identity = PersistentIdentity.fetch(in: context, identityId: row.identityId) else {
-            DWLogger.log("IdentitiesViewModel: main name not set — identity \(row.idBase58) is not in the store")
+            logger.error("IdentitiesViewModel: main name not set — identity \(row.idBase58.prefix(8), privacy: .public) is not in the store")
             errorMessage = String(localized: "Something went wrong", comment: "")
             reload()
             return
@@ -190,7 +192,7 @@ final class IdentitiesViewModel: ObservableObject {
         } catch {
             // Core Data errors carry paths and stored values: codes only.
             let codes = WalletPreparationFailure(error: error).codes.joined(separator: ",")
-            DWLogger.log("IdentitiesViewModel: main name save failed for identity \(row.idBase58): \(codes)")
+            logger.error("IdentitiesViewModel: main name save failed for identity \(row.idBase58.prefix(8), privacy: .public): \(codes, privacy: .public)")
             errorMessage = String(localized: "Something went wrong", comment: "")
             reload()
             return
