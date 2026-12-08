@@ -112,6 +112,9 @@ struct ShieldedActivityItem: Identifiable {
     /// persisted. The row is replaced by the real Core transaction once it
     /// arrives, so the history never has a silent post-spend gap.
     let isAwaitingTransparentReceipt: Bool
+    /// Set when the pairing folded this Sent row into a transfer between the user's own Shielded and Identity
+    /// Shielded accounts; the row and its details then draw from it.
+    let ownTransfer: ShieldedOwnTransferPresentation?
 
     var id: String {
         Self.id(entryId: entryId, accountIndex: accountIndex)
@@ -136,10 +139,13 @@ struct ShieldedActivityItem: Identifiable {
         amountCreditsOverride: UInt64? = nil,
         destinationAddress: String? = nil,
         isExternalDestination: Bool = false,
-        isAwaitingTransparentReceipt: Bool = false
+        isAwaitingTransparentReceipt: Bool = false,
+        ownTransfer: ShieldedOwnTransferPresentation? = nil
     ) {
+        self.ownTransfer = ownTransfer
         self.destinationAddress = destinationAddress
-        self.isExternalDestination = isExternalDestination
+        // An own transfer never leaves the wallet, whatever the counterparty decoded to.
+        self.isExternalDestination = isExternalDestination && ownTransfer == nil
         let storedStatus = Status(rawValue: row.status) ?? .unknown
         let awaitingReceipt = isAwaitingTransparentReceipt && (storedStatus == .pending || storedStatus == .confirmed)
         self.isAwaitingTransparentReceipt = awaitingReceipt
@@ -149,8 +155,8 @@ struct ShieldedActivityItem: Identifiable {
         kind = effectiveKind
         direction = Direction(rawValue: row.direction) ?? .selfTransfer
         status = awaitingReceipt ? .pending : storedStatus
-        amountDuffs = (amountCreditsOverride ?? row.amount) / 1000
-        feeDuffs = row.hasFee ? row.fee / 1000 : nil
+        amountDuffs = ownTransfer?.amountDuffs ?? Self.duffs(fromCredits: amountCreditsOverride ?? row.amount)
+        feeDuffs = row.hasFee ? Self.duffs(fromCredits: row.fee) : nil
         blockHeight = row.hasBlockHeight ? row.blockHeight : nil
         hasKnownDate = row.createdAtMs > 0
         date = hasKnownDate
@@ -166,6 +172,7 @@ struct ShieldedActivityItem: Identifiable {
     // MARK: Display
 
     var title: String {
+        if let ownTransfer { return ownTransfer.title }
         if isAwaitingTransparentReceipt || (kind == .withdrawal && !isExternalDestination) {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
@@ -191,6 +198,7 @@ struct ShieldedActivityItem: Identifiable {
     /// transfer rows' "Transparent → Shielded" wording. The memo wins
     /// when present (it's the sender's message, strictly more useful).
     var detailsText: String? {
+        if let ownTransfer { return ownTransfer.detailsText }
         if let memoText { return memoText }
         switch kind {
         case .shield, .shieldFromAssetLock:
@@ -222,6 +230,7 @@ struct ShieldedActivityItem: Identifiable {
     /// Corner-badge SF symbol next to the shield primary icon; nil keeps
     /// the plain shield (the details pill already carries the route).
     var secondarySystemIcon: String? {
+        if ownTransfer != nil { return nil }
         switch kind {
         case .received: return "arrow.down"
         case .sent: return "arrow.up"
@@ -255,7 +264,8 @@ struct ShieldedActivityItem: Identifiable {
 
     /// Whether the amount renders with a +/− direction sign.
     var showsDirectionSign: Bool {
-        !isInternalMove && direction != .selfTransfer
+        if let ownTransfer { return ownTransfer.showsDirectionSign }
+        return !isInternalMove && direction != .selfTransfer
     }
 
     /// From/To wording for the detail sheet. Internal moves name the
@@ -300,12 +310,18 @@ struct ShieldedActivityItem: Identifiable {
     }
 
     var trailingStatusText: String? {
+        if let confirming = ownTransfer?.trailingStatusText { return confirming }
         switch status {
         case .pending: return String(localized: "Pending", comment: "")
         case .failed: return String(localized: "Failed", comment: "")
         case .unknown: return String(localized: "Unknown", comment: "")
         case .confirmed: return nil
         }
+    }
+
+    /// The details sheet's Status line: the row's own status, «Confirmed» only for a confirmed row.
+    var detailsStatusText: String {
+        trailingStatusText ?? String(localized: "Confirmed", comment: "")
     }
 
     var shortTimeString: String {
@@ -345,7 +361,8 @@ struct ShieldedActivityHistoryRow: View {
             details: item.detailsText,
             dashAmount: item.signedDashAmount,
             amountSign: item.showsDirectionSign ? .always : .none,
-            amountAccessorySystemImage: item.showsDirectionSign ? nil : "arrow.triangle.2.circlepath",
+            amountAccessorySystemImage: item.ownTransfer?.amountAccessorySystemImage
+                ?? (item.showsDirectionSign ? nil : "arrow.triangle.2.circlepath"),
             fiat: item.fiatAmount,
             trailingStatusText: item.trailingStatusText
         ) { onSelect() }
@@ -393,44 +410,10 @@ struct ShieldedActivityDetailsView: View {
                 .padding(.top, 2)
 
             VStack(spacing: 0) {
-                if let details = item.detailsText {
-                    infoRow(String(localized: "Type", comment: ""), details)
-                }
-                // Internal moves are self-originated BY CONSTRUCTION: the
-                // shield/unshield kinds are only ever live-recorded for
-                // this wallet's own operation (the restore-path scan can't
-                // prove origin, so it never labels anything a shield —
-                // an old own-shield resurfaces as plain "Received").
-                // Saying From/To here is therefore a guarantee, not a guess.
-                if let route = item.internalMoveRoute {
-                    infoRow(String(localized: "From", comment: ""), route.source)
-                    if item.isExternalDestination, let address = item.destinationAddress {
-                        copyableRow(String(localized: "To", comment: ""), address)
-                    } else {
-                        infoRow(String(localized: "To", comment: ""), route.destination)
-                    }
-                    // Internal unshields still name the exact receiving
-                    // address (the counterparty the SDK recorded), not
-                    // just "your Platform balance".
-                    if !item.isExternalDestination, let address = item.destinationAddress {
-                        copyableRow(String(localized: "Address", comment: ""), address)
-                    }
-                }
-                infoRow(
-                    String(localized: "Status", comment: ""),
-                    item.trailingStatusText ?? String(localized: "Confirmed", comment: ""))
-                if let height = item.blockHeight {
-                    infoRow(String(localized: "Block", comment: "Block height of a confirmed shielded operation"), "\(height)")
-                }
-                if let fee = item.feeDuffs, fee > 0 {
-                    HStack {
-                        Text(String(localized: "Network fee", comment: ""))
-                            .font(.footnote)
-                            .foregroundColor(.dash.tertiaryText)
-                        Spacer()
-                        DashAmount(amount: Int64(fee), font: .footnote, showDirection: false)
-                    }
-                    .padding(.vertical, 10)
+                if let ownTransfer = item.ownTransfer {
+                    ownTransferLines(ownTransfer)
+                } else {
+                    standardLines
                 }
                 if let identityId = item.createdIdentityIdHex {
                     copyableRow(String(localized: "Identity ID", comment: "Identities"), identityId)
@@ -459,6 +442,70 @@ struct ShieldedActivityDetailsView: View {
 
             Spacer(minLength: 24)
         }
+    }
+
+    @ViewBuilder private var standardLines: some View {
+        if let details = item.detailsText {
+            infoRow(String(localized: "Type", comment: ""), details)
+        }
+        // Internal moves are self-originated BY CONSTRUCTION: the
+        // shield/unshield kinds are only ever live-recorded for
+        // this wallet's own operation (the restore-path scan can't
+        // prove origin, so it never labels anything a shield —
+        // an old own-shield resurfaces as plain "Received").
+        // Saying From/To here is therefore a guarantee, not a guess.
+        if let route = item.internalMoveRoute {
+            infoRow(String(localized: "From", comment: ""), route.source)
+            if item.isExternalDestination, let address = item.destinationAddress {
+                copyableRow(String(localized: "To", comment: ""), address)
+            } else {
+                infoRow(String(localized: "To", comment: ""), route.destination)
+            }
+            // Internal unshields still name the exact receiving
+            // address (the counterparty the SDK recorded), not
+            // just "your Platform balance".
+            if !item.isExternalDestination, let address = item.destinationAddress {
+                copyableRow(String(localized: "Address", comment: ""), address)
+            }
+        }
+        infoRow(String(localized: "Status", comment: ""), item.detailsStatusText)
+        if let height = item.blockHeight {
+            infoRow(String(localized: "Block", comment: "Block height of a confirmed shielded operation"), "\(height)")
+        }
+        if let fee = item.feeDuffs, fee > 0 {
+            amountRow(String(localized: "Network fee", comment: ""), fee)
+        }
+    }
+
+    @ViewBuilder
+    private func ownTransferLines(_ ownTransfer: ShieldedOwnTransferPresentation) -> some View {
+        ForEach(ownTransfer.detailLines, id: \.label) { line in
+            switch line.value {
+            case let .text(text):
+                infoRow(line.label, text)
+            case let .dashAmount(duffs):
+                amountRow(line.label, duffs)
+            }
+        }
+        // A settled transfer keeps the Status line every shielded sheet shows; a pending one already has it.
+        if ownTransfer.trailingStatusText == nil {
+            infoRow(String(localized: "Status", comment: ""), item.detailsStatusText)
+        }
+        if let height = item.blockHeight {
+            infoRow(String(localized: "Block", comment: "Block height of a confirmed shielded operation"), "\(height)")
+        }
+    }
+
+    @ViewBuilder
+    private func amountRow(_ label: String, _ duffs: UInt64) -> some View {
+        HStack {
+            Text(label)
+                .font(.footnote)
+                .foregroundColor(.dash.tertiaryText)
+            Spacer()
+            DashAmount(amount: Int64(clamping: duffs), font: .footnote, showDirection: false)
+        }
+        .padding(.vertical, 10)
     }
 
     @ViewBuilder
@@ -498,4 +545,307 @@ struct ShieldedActivityDetailsView: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+// MARK: - Own-transfer pairing
+
+/// One history row as the pairing sees it: plain values, no SDK or SwiftData types.
+struct ShieldedPairingRow: Equatable {
+    let entryId: Data
+    let accountIndex: UInt32
+    let kind: ShieldedActivityItem.Kind
+    let direction: ShieldedActivityItem.Direction
+    let status: ShieldedActivityItem.Status
+    let amount: UInt64
+    let fee: UInt64?
+    let counterparty: Data
+    let noteCmxs: [Data]
+}
+
+enum ShieldedOwnTransferFee: Equatable {
+    case known(UInt64)
+    case notKnown
+}
+
+enum ShieldedPairedRowKind: Equatable {
+    case ownTransfer(from: UInt32, to: UInt32, amount: UInt64, fee: ShieldedOwnTransferFee, pending: Bool)
+    case sent
+    case received
+    case other(ShieldedActivityItem.Kind)
+}
+
+/// What an own-transfer History row and its details sheet draw, built from the paired row kind.
+struct ShieldedOwnTransferPresentation: Equatable {
+    enum DetailValue: Equatable {
+        case text(String)
+        case dashAmount(duffs: UInt64)
+    }
+
+    struct DetailLine: Equatable {
+        let label: String
+        let value: DetailValue
+    }
+
+    let title: String
+    let detailsText: String
+    let amountDuffs: UInt64
+    let showsDirectionSign: Bool
+    let amountAccessorySystemImage: String?
+    let trailingStatusText: String?
+    let detailLines: [DetailLine]
+
+    private static let shieldedAccount: UInt32 = 0
+
+    init?(kind: ShieldedPairedRowKind) {
+        switch kind {
+        case let .ownTransfer(from, to, amount, fee, pending):
+            let internalTransfer = String(
+                localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
+            let source = Self.accountName(from)
+            let target = Self.accountName(to)
+            let feeValue: DetailValue
+            switch fee {
+            case let .known(credits):
+                feeValue = .dashAmount(duffs: ShieldedActivityItem.duffs(fromCredits: credits))
+            case .notKnown:
+                feeValue = .text(String(localized: "Not known", comment: "A value that could not be recovered"))
+            }
+            let confirming = pending
+                ? String(localized: "Confirming", comment: "Own transfer submitted, outcome not known yet") : nil
+            title = internalTransfer
+            if from == Self.shieldedAccount {
+                detailsText = String(
+                    localized: "Shielded → Identity Shielded", comment: "Own funds between shielded balances")
+            } else {
+                detailsText = String(
+                    localized: "Identity Shielded → Shielded", comment: "Own funds between shielded balances")
+            }
+            amountDuffs = ShieldedActivityItem.duffs(fromCredits: amount)
+            showsDirectionSign = false
+            amountAccessorySystemImage = "arrow.triangle.2.circlepath"
+            trailingStatusText = confirming
+            var lines = [
+                DetailLine(label: String(localized: "Type", comment: ""), value: .text(internalTransfer)),
+                DetailLine(label: String(localized: "From", comment: ""), value: .text(source)),
+                DetailLine(label: String(localized: "To", comment: ""), value: .text(target)),
+                DetailLine(
+                    label: String(localized: "Transfer fee", comment: "Fee of an own shielded transfer"),
+                    value: feeValue),
+            ]
+            if let confirming {
+                lines.append(DetailLine(label: String(localized: "Status", comment: ""), value: .text(confirming)))
+            }
+            detailLines = lines
+        case .sent, .received, .other:
+            return nil
+        }
+    }
+
+    private static func accountName(_ account: UInt32) -> String {
+        account == shieldedAccount
+            ? String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+            : String(localized: "Identity Shielded", comment: "The identity's own shielded balance")
+    }
+}
+
+struct ShieldedPairedRow: Equatable {
+    let entryId: Data
+    let accountIndex: UInt32
+    let kind: ShieldedPairedRowKind
+}
+
+/// Folds the two legs of a transfer between the user's own Shielded and Identity Shielded accounts into one row.
+enum ShieldedOwnTransferPairing {
+    private static let shieldedAccount: UInt32 = 0
+
+    /// One question for the ownership check: does `account` own `address`?
+    struct OwnershipQuestion: Hashable {
+        let account: UInt32
+        let address: Data
+    }
+
+    /// The ownership questions `pair` asks for `rows`, each once: so a caller can answer them all in one go.
+    static func ownershipQuestions(
+        rows: [ShieldedPairingRow], activeIdentityAccount: UInt32?, walletIdentityAccounts: [UInt32] = []
+    ) -> [OwnershipQuestion] {
+        let paired = commitmentPairs(rows).pairedSent
+        let identities = identityAccounts(rows, active: activeIdentityAccount, wallet: walletIdentityAccounts)
+        var seen = Set<OwnershipQuestion>()
+        var questions: [OwnershipQuestion] = []
+        for row in rows where row.kind == .sent && paired[row.entryId] == nil {
+            questions += otherSideQuestions(row, identityAccounts: identities).filter { seen.insert($0).inserted }
+        }
+        return questions
+    }
+
+    /// The identity accounts an own transfer may have gone to or come from: every identity account with rows in
+    /// this read, the wallet's identities' and the active identity's, whichever identity is main now.
+    private static func identityAccounts(
+        _ rows: [ShieldedPairingRow], active: UInt32?, wallet: [UInt32]
+    ) -> [UInt32] {
+        var accounts = Set(rows.map(\.accountIndex).filter { $0 != shieldedAccount })
+        accounts.formUnion(wallet)
+        if let active { accounts.insert(active) }
+        return accounts.sorted()
+    }
+
+    /// A Sent row is an own transfer when its other side is Shielded (for an identity account's row) or any
+    /// identity account of the wallet (for Shielded's row), whatever identity is active (AC-13, AC-16).
+    private static func otherSideQuestions(
+        _ row: ShieldedPairingRow, identityAccounts: [UInt32]
+    ) -> [OwnershipQuestion] {
+        if row.accountIndex == shieldedAccount {
+            return identityAccounts.map { OwnershipQuestion(account: $0, address: row.counterparty) }
+        }
+        return [OwnershipQuestion(account: shieldedAccount, address: row.counterparty)]
+    }
+
+    /// - Parameter owns: whether the account owns the address; `nil` when that could not be answered.
+    static func pair(
+        rows: [ShieldedPairingRow], activeIdentityAccount: UInt32?, walletIdentityAccounts: [UInt32] = [],
+        owns: (UInt32, Data) -> Bool?
+    ) -> [ShieldedPairedRow] {
+        let (pairedSent, hiddenReceived) = commitmentPairs(rows)
+        let identities = identityAccounts(rows, active: activeIdentityAccount, wallet: walletIdentityAccounts)
+
+        var result: [ShieldedPairedRow] = []
+        for row in rows {
+            switch row.kind {
+            case .sent:
+                let sent = sentRow(row, pairedTo: pairedSent[row.entryId], identityAccounts: identities, owns: owns)
+                if let sent { result.append(sent) }
+            case .received:
+                if !hiddenReceived.contains(row.entryId) {
+                    result.append(ShieldedPairedRow(
+                        entryId: row.entryId, accountIndex: row.accountIndex, kind: .received))
+                }
+            case .shield, .shieldFromAssetLock, .unshield, .withdrawal, .identityCreate, .shieldedSpend:
+                result.append(ShieldedPairedRow(
+                    entryId: row.entryId, accountIndex: row.accountIndex, kind: .other(row.kind)))
+            }
+        }
+        return result
+    }
+
+    /// Pairing by commitments: a received row whose notes all belong to one non-failed Sent row of another
+    /// account, with exactly one of the two accounts Shielded (ADR-0090). Sent rows are indexed by commitment
+    /// once, so a received row is checked only against the Sent rows that hold its first note.
+    private static func commitmentPairs(
+        _ rows: [ShieldedPairingRow]
+    ) -> (pairedSent: [Data: UInt32], hiddenReceived: Set<Data>) {
+        var pairedSent: [Data: UInt32] = [:] // sent entryId -> received account
+        var hiddenReceived = Set<Data>()
+        let sentRows = rows.filter { $0.kind == .sent && $0.status != .failed }
+        let sentNotes = sentRows.map { Set($0.noteCmxs) }
+        var sentByCmx: [Data: [Int]] = [:]
+        for (index, sent) in sentRows.enumerated() {
+            for cmx in Set(sent.noteCmxs) { sentByCmx[cmx, default: []].append(index) }
+        }
+        for received in rows where received.kind == .received {
+            guard let first = received.noteCmxs.first else { continue }
+            let notes = Set(received.noteCmxs)
+            let match = (sentByCmx[first] ?? []).first {
+                (sentRows[$0].accountIndex == shieldedAccount) != (received.accountIndex == shieldedAccount)
+                    && notes.isSubset(of: sentNotes[$0])
+            }
+            if let match {
+                let sent = sentRows[match]
+                pairedSent[sent.entryId] = pairedSent[sent.entryId] ?? received.accountIndex
+                hiddenReceived.insert(received.entryId)
+            }
+        }
+        return (pairedSent, hiddenReceived)
+    }
+
+    /// A Sent row as History lists it: an own transfer when a commitment or the ownership fallback finds the
+    /// other side; `nil` for a rejected own transfer (AC-16); a plain Sent row otherwise, a failed one included.
+    private static func sentRow(
+        _ row: ShieldedPairingRow, pairedTo: UInt32?, identityAccounts: [UInt32], owns: (UInt32, Data) -> Bool?
+    ) -> ShieldedPairedRow? {
+        let plain = ShieldedPairedRow(entryId: row.entryId, accountIndex: row.accountIndex, kind: .sent)
+        // The other side the ownership check finds: an identity account for Shielded's row, Shielded otherwise.
+        let owned = pairedTo ?? otherSideQuestions(row, identityAccounts: identityAccounts)
+            .first { owns($0.account, $0.address) == true }?.account
+        switch row.status {
+        case .failed:
+            return owned == nil ? plain : nil
+        case .pending, .confirmed, .unknown:
+            guard let to = owned else { return plain }
+            let fee = row.fee.map(ShieldedOwnTransferFee.known) ?? .notKnown
+            return ShieldedPairedRow(
+                entryId: row.entryId, accountIndex: row.accountIndex,
+                kind: .ownTransfer(
+                    from: row.accountIndex, to: to, amount: row.amount, fee: fee, pending: row.status == .pending))
+        }
+    }
+}
+
+// MARK: - Previews
+
+private extension ShieldedActivityItem {
+    /// Fixed mock item for previews: no SDK row, no singletons.
+    init(
+        previewOwnTransfer kind: ShieldedPairedRowKind, status: Status = .confirmed, blockHeight: UInt64? = 2_400_000
+    ) {
+        entryId = Data([0xAB, 0xCD])
+        accountIndex = 0
+        self.kind = .sent
+        direction = .outgoing
+        self.status = status
+        let presentation = ShieldedOwnTransferPresentation(kind: kind)
+        ownTransfer = presentation
+        amountDuffs = presentation?.amountDuffs ?? 0
+        feeDuffs = nil
+        self.blockHeight = blockHeight
+        date = Date(timeIntervalSince1970: 1_780_000_000)
+        hasKnownDate = true
+        minNotePosition = nil
+        memoText = nil
+        createdIdentityIdHex = nil
+        destinationAddress = nil
+        isExternalDestination = false
+        isAwaitingTransparentReceipt = false
+    }
+}
+
+private enum OwnTransferPreviewData {
+    static let identityAccount: UInt32 = 0x4000_0000
+
+    static let toIdentity = ShieldedPairedRowKind.ownTransfer(
+        from: 0, to: identityAccount, amount: 10_000_000, fee: .known(1_141_400), pending: false)
+    static let toShielded = ShieldedPairedRowKind.ownTransfer(
+        from: identityAccount, to: 0, amount: 10_000_000, fee: .known(1_141_400), pending: false)
+    static let pending = ShieldedPairedRowKind.ownTransfer(
+        from: 0, to: identityAccount, amount: 10_000_000, fee: .known(1_141_400), pending: true)
+    static let feeNotKnown = ShieldedPairedRowKind.ownTransfer(
+        from: 0, to: identityAccount, amount: 10_000_000, fee: .notKnown, pending: false)
+}
+
+private func ownTransferRowPreview(
+    _ kind: ShieldedPairedRowKind, status: ShieldedActivityItem.Status = .confirmed
+) -> some View {
+    ShieldedActivityHistoryRow(
+        item: ShieldedActivityItem(previewOwnTransfer: kind, status: status),
+        icon: AnyView(Image(systemName: "shield.fill")), onSelect: {})
+        .padding()
+}
+
+#Preview("Row - own transfer") { ownTransferRowPreview(OwnTransferPreviewData.toIdentity) }
+#Preview("Row - reverse") { ownTransferRowPreview(OwnTransferPreviewData.toShielded) }
+#Preview("Row - pending") { ownTransferRowPreview(OwnTransferPreviewData.pending, status: .pending) }
+#Preview("Row - fee not known") { ownTransferRowPreview(OwnTransferPreviewData.feeNotKnown) }
+
+#Preview("Details - own transfer") {
+    ShieldedActivityDetailsView(item: ShieldedActivityItem(previewOwnTransfer: OwnTransferPreviewData.toIdentity))
+}
+#Preview("Details - reverse") {
+    ShieldedActivityDetailsView(item: ShieldedActivityItem(previewOwnTransfer: OwnTransferPreviewData.toShielded))
+}
+#Preview("Details - pending") {
+    ShieldedActivityDetailsView(
+        item: ShieldedActivityItem(
+            previewOwnTransfer: OwnTransferPreviewData.pending, status: .pending, blockHeight: nil))
+}
+#Preview("Details - fee not known") {
+    ShieldedActivityDetailsView(item: ShieldedActivityItem(previewOwnTransfer: OwnTransferPreviewData.feeNotKnown))
 }

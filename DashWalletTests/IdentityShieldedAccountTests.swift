@@ -455,7 +455,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertFalse(read.contains { $0.lowercased().contains("0101") }, "no identity id: \(read)")
     }
 
-    // A manager that is not running is not a changed manager in the store's calls.
+    // A manager that is not running is not a changed manager, in the store's calls and the ownership calls.
     func testAMissingManagerIsNotAChangedOne() async throws {
         typealias CallError = SwiftDashSDKIdentityShieldedCalls.CallError
         let running = NSObject()
@@ -468,6 +468,17 @@ final class IdentityShieldedAccountTests: XCTestCase {
             guard case CallError.managerChanged = $0 else { return XCTFail("\($0)") }
         }
         XCTAssertTrue(try SwiftDashSDKIdentityShieldedCalls.checkedManager(running, expected: expected) === running)
+
+        let ownership = SwiftDashSDKShieldedOwnershipCalls(manager: { nil })
+        let scope = ShieldedOwnershipScope(walletId: Data(repeating: 1, count: 32), network: "testnet",
+                                           managerInstance: expected)
+        XCTAssertThrowsError(try ownership.isOwn(scope: scope, account: 0, address: Data(count: 43))) {
+            guard case CallError.noManager = $0 else { return XCTFail("\($0)") }
+        }
+        let replaced = SwiftDashSDKShieldedOwnershipCalls(manager: { PlatformWalletManager() })
+        XCTAssertThrowsError(try replaced.isOwn(scope: scope, account: 0, address: Data(count: 43))) {
+            guard case CallError.managerChanged = $0 else { return XCTFail("\($0)") }
+        }
 
         // The store's own calls go through the same check, and refuse a manager other than the scope's.
         let calls = SwiftDashSDKIdentityShieldedCalls(manager: { nil }, resolver: MnemonicResolver())
@@ -533,7 +544,15 @@ final class IdentityShieldedAccountTests: XCTestCase {
                      "a purchase by an existing identity creates none: the main identity stays in scope")
     }
 
-    // MARK: Log lines
+    // MARK: Pass counting and log lines
+
+    func testEveryShieldedSyncPassIsCountedWithOrWithoutAnIdentity() async {
+        // History retries an unanswered ownership question once per pass, also when no identity is in scope.
+        let coordinator = makeCoordinator(makeStore(FakeSDK()))
+        let before = coordinator.shieldedPassCount
+        await coordinator.identityShieldedSyncPassFinished()
+        XCTAssertEqual(coordinator.shieldedPassCount, before + 1)
+    }
 
     func testTheActiveIdentityLogLineCarriesNoIdentifier() async {
         let coordinator = makeCoordinator(makeStore(FakeSDK()))
@@ -562,7 +581,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
                        "\(lines)")
     }
 
-    // MARK: The coordinator's store and its reads (AC-03, AC-04)
+    // MARK: The coordinator's store, its reads and the scope's accounts (AC-03, AC-04, AC-13)
 
     func testCoordinatorExposesTheInjectedStore() {
         let store = makeStore(FakeSDK())
@@ -612,6 +631,22 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(store.state, .available(12))
         XCTAssertEqual(lines.filter { $0.contains("balance first read") }.map { $0.contains("passes=1") }, [true],
                        "\(lines)")
+    }
+
+    // AC-13: History asks every registered identity of the wallet in scope, main or not.
+    func testTheScopeRecordsTheShieldedAccountsOfTheWalletsRegisteredIdentities() {
+        let coordinator = makeCoordinator(makeStore(FakeSDK()))
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet",
+            candidates: [candidate(1, index: 0, main: false), candidate(2, index: 1, main: true),
+                         candidate(3, index: 2, registered: false, main: false)],
+            managerInstance: ObjectIdentifier(manager))
+        let base = IdentityShieldedAccountStore.accountBase
+        XCTAssertEqual(coordinator.identityShieldedAccounts(ofWallet: walletId), [base, base + 1])
+        XCTAssertEqual(coordinator.identityShieldedAccounts(ofWallet: Data(repeating: 8, count: 32)), [],
+                       "another wallet's read asks none of them")
+        coordinator.resetIdentityShieldedScopeForWipe()
+        XCTAssertEqual(coordinator.identityShieldedAccounts(ofWallet: walletId), [])
     }
 
     // MARK: - The production scope wiring
@@ -749,6 +784,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         await waitUntil { store.scope == nil }
         XCTAssertNil(store.scope)
         XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertEqual(coordinator.identityShieldedAccounts(ofWallet: walletId), [])
     }
 
     func testTheLiveInputsNeedTheSelectedWalletOnItsNetworkWithTheHostsManager() {
@@ -805,9 +841,11 @@ final class IdentityShieldedAccountTests: XCTestCase {
         coordinator.updateIdentityShieldedScope(walletId: walletId, network: "testnet",
                                                 candidates: [candidate(1, index: 0, main: true)],
                                                 managerInstance: ObjectIdentifier(manager))
+        let before = coordinator.shieldedPassCount
         coordinator.shieldedPassCompleted()
         await waitUntil { store.state == .available(21) }
         XCTAssertEqual(store.state, .available(21))
+        XCTAssertEqual(coordinator.shieldedPassCount, before + 1)
     }
 
     // An event's facts and the handler, driven together: only the coordinator's own pass reads the balance.
@@ -834,6 +872,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
                 isSelected: { _, _ in selected }, result: result ?? scanned)
         }
         var applied = 0
+        let before = coordinator.shieldedPassCount
         let notRead = [
             facts(event: Manager()), facts(event: bound, network: nil), facts(event: bound, selected: false),
             facts(event: bound, result: failed),
@@ -843,12 +882,55 @@ final class IdentityShieldedAccountTests: XCTestCase {
         }
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(applied, 0)
+        XCTAssertEqual(coordinator.shieldedPassCount, before, "a foreign event or a failed pass counts no pass")
         XCTAssertEqual(store.state, .syncing)
 
         coordinator.handleShieldedSyncEvent(facts(event: bound), applyBalance: { applied += 1 })
         await waitUntil { store.state == .available(13) }
         XCTAssertEqual(applied, 1)
+        XCTAssertEqual(coordinator.shieldedPassCount, before + 1)
         XCTAssertEqual(store.state, .available(13))
+    }
+
+    // MARK: - History follows the scope
+
+    // History reloads when the scope changes or the balance turns available, once each.
+    func testHistoryReloadsOnAScopeChangeAndWhenTheBalanceTurnsAvailable() async {
+        let sdk = FakeSDK()
+        let store = makeStore(sdk)
+        var reloads = 0
+        let subscription = HomeViewModel.historyReloads(for: store).sink { reloads += 1 }
+        XCTAssertEqual(reloads, 0, "subscribing alone reloads nothing")
+        store.setScope(scopeA)
+        XCTAssertEqual(reloads, 1)
+        sdk.readResults = [.success(.scannedThisSession(1)), .success(.scannedThisSession(2)),
+                           .success(.noHistory), .success(.scannedThisSession(3))]
+        await store.syncPassFinished()
+        XCTAssertEqual(reloads, 2, "turned available")
+        await store.syncPassFinished()
+        XCTAssertEqual(reloads, 2, "still available")
+        await store.syncPassFinished()
+        await store.syncPassFinished()
+        XCTAssertEqual(reloads, 3, "available again after syncing")
+        store.setScope(nil)
+        XCTAssertEqual(reloads, 4)
+        subscription.cancel()
+    }
+
+    func testHistoryPairsWithTheActiveAndTheWalletsIdentityAccountsOfItsOwnWallet() {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet",
+            candidates: [candidate(1, index: 0, main: false), candidate(2, index: 1, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        let base = IdentityShieldedAccountStore.accountBase
+        let own = SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: walletId, coordinator: coordinator)
+        XCTAssertEqual(own.active, base + 1)
+        XCTAssertEqual(own.wallet, [base, base + 1])
+        let other = SwiftDashSDKWalletSource.historyIdentityAccounts(
+            walletId: Data(repeating: 8, count: 32), coordinator: coordinator)
+        XCTAssertEqual(other.wallet, [])
     }
 
     // MARK: - Scope edges: a pass before the identity, a main change, a network switch, a wipe
