@@ -1,6 +1,6 @@
 # 0090 — Download through the tx client and upload the source through the REST API, with the credentials read once per run
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08 (#1596)
 - **Deciders:** romchornyi (ADR author)
 - Supersedes [ADR-0088](0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md).
