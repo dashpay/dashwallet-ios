@@ -91,6 +91,45 @@ enum CoinJoinMoveDestinationPolicy {
         }
     }
 
+    // MARK: - Transparent move
+
+    typealias MoveQuote = SwiftDashSDKTransactionSender.CoinJoinMoveQuote
+
+    /// The quote for moving the active wallet's mixed coins to the spendable
+    /// balance, or nil when the coins cannot be read.
+    static func transparentMoveQuote() -> MoveQuote? {
+        SwiftDashSDKWalletSource.onMain {
+            guard let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else { return nil }
+            return SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding)
+        }
+    }
+
+    /// What a transparent-move confirmation says about `quote`. Only a quote
+    /// that `canMove` may be confirmed; the other two texts explain why not.
+    static func transparentMoveText(_ quote: MoveQuote?) -> String {
+        guard let quote else {
+            return String(localized: "Couldn't read your mixed coins. Try again in a moment.",
+                          comment: "CoinJoin move: the coins could not be read to price the move")
+        }
+        guard quote.canMove else {
+            return String(localized: "Your mixed coins are worth less than the network fee to move them.",
+                          comment: "CoinJoin move: nothing can pay its own fee")
+        }
+        let fee = dashText(quote.feeDuffs)
+        let received = dashText(quote.receivedDuffs)
+        let text = String(localized: "Network fee ≈ \(fee). You receive ≈ \(received).",
+                          comment: "CoinJoin move to the spendable balance")
+        guard quote.leftBehindDuffs > 0 else { return text }
+        let left = dashText(quote.leftBehindDuffs)
+        return text + " " + String(localized: "\(left) in coins too small to move stays in CoinJoin.",
+                                   comment: "CoinJoin move: value of the coins the move leaves behind")
+    }
+
+    /// A CoinJoin amount as the move surfaces show it: six decimals and "DASH".
+    static func dashText(_ duffs: UInt64) -> String {
+        String(format: "%.6f DASH", Double(duffs) / Double(kOneDash))
+    }
+
     // MARK: - Durable menu surfaces
 
     /// Whether the Settings / Tools "Move CoinJoin Funds" row may be shown.

@@ -182,6 +182,9 @@ class HomeViewModel: ObservableObject {
 
     @Published var shortcutItems: [ShortcutAction] = []
     @Published var showTimeSkewAlertDialog: Bool = false
+    /// The coins, fee and payout the CoinJoin popup was opened with; its
+    /// move spends exactly these coins.
+    private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
     @Published var showCoinJoinSweepDialog: Bool = false
     /// Post-sync destination-choice sheet (`CoinJoinMoveFundsSheet`) —
     /// presented instead of `showCoinJoinSweepDialog` when the CoinJoin
@@ -1318,8 +1321,12 @@ extension HomeViewModel {
 
     /// Formatted leftover amount for the popup message.
     var coinJoinSweepAmountFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinSweepAmountDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinSweepAmountDuffs)
     }
+
+    /// What the popup says about moving the coins it was opened for.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
 
     private func observeCoinJoinSweep() {
         // The leftover balance lands after the (wide) recovery scan completes,
@@ -1382,6 +1389,7 @@ extension HomeViewModel {
         if coinJoinShieldDestinationAvailable {
             showCoinJoinMoveFundsSheet = true
         } else {
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepDialog = true
         }
     }
@@ -1403,8 +1411,9 @@ extension HomeViewModel {
     /// balance refresh + recovery-flag clear). Auth-cancel is an expected no-op;
     /// the Settings row remains for retry on other failures.
     func performCoinJoinSweep() async -> String? {
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return nil }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
             return nil
         } catch {
             WalletSendService.logCoinJoinSweepFailure(error, at: "HomeViewModel: sweep (home popup)", to: logger)

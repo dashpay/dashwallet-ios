@@ -108,6 +108,14 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// live balance mid-flow, but the sheet keeps showing what's being moved.
     let amountDuffs: UInt64
 
+    /// The coins, fee and payout of the move to the Dash Wallet balance, read
+    /// when the choice is shown; nil when the coins could not be read. The
+    /// move spends exactly these coins.
+    @Published private(set) var walletMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    var walletMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(walletMoveQuote) }
+    var canMoveToWallet: Bool { walletMoveQuote?.canMove ?? false }
+
     let coordinator = ShieldedTransferCoordinator()
 
     /// The wallet and network the sheet was opened for (its `amountDuffs`
@@ -138,6 +146,9 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
 
     init(amountDuffs: UInt64) {
         self.amountDuffs = amountDuffs
+        self.walletMoveQuote = binding.flatMap { binding in
+            SwiftDashSDKWalletSource.onMain { SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding) }
+        }
         // The step checklist reads `coordinator.phase` — republish its
         // changes so SwiftUI re-renders while `stage` itself is stable.
         coordinator.objectWillChange
@@ -196,12 +207,10 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             stage = Self.unresumedLockStage
             return
         }
+        guard let quote = walletMoveQuote, quote.canMove else { return }
         stage = .movingToWallet
         do {
-            guard let binding else {
-                throw SwiftDashSDKTransactionSender.SendError.walletNotReady("no wallet when the sheet opened")
-            }
-            _ = try await WalletSendService.shared.sweepCoinJoin(expecting: binding)
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
             stage = .success(.wallet)
         } catch {
             if let message = WalletSendService.coinJoinSweepUserMessage(for: error) {
@@ -212,6 +221,15 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 stage = .choice
             }
         }
+    }
+
+    /// Back to the choice with a fresh quote for the move to the Dash Wallet
+    /// balance, so a retry is confirmed for the coins that are left.
+    func reviewWalletMoveAgain() {
+        walletMoveQuote = binding.flatMap { binding in
+            SwiftDashSDKWalletSource.onMain { SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding) }
+        }
+        stage = .choice
     }
 
     /// Destination 2: one CoinJoin-drain asset lock — every mixed-coin UTXO

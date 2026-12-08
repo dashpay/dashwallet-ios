@@ -11900,6 +11900,9 @@
         }
       }
     },
+    "%@ in coins too small to move stays in CoinJoin." : {
+      "comment" : "CoinJoin move: value of the coins the move leaves behind"
+    },
     "%@ is no longer for sale" : {
       "comment" : "Username marketplace: delist success",
       "localizations" : {
@@ -154918,6 +154921,9 @@
           }
         }
       }
+    },
+    "Couldn't read your mixed coins. Try again in a moment." : {
+      "comment" : "CoinJoin move: the coins could not be read to price the move"
     },
     "Couldn't read your vote history." : {
       "comment" : "Voting",
@@ -321668,6 +321674,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Network fee"
+          }
+        }
+      }
+    },
+    "Network fee ≈ %@. You receive ≈ %@." : {
+      "comment" : "CoinJoin move to the spendable balance",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Network fee ≈ %1$@. You receive ≈ %2$@."
           }
         }
       }
@@ -710187,6 +710204,12 @@
           }
         }
       }
+    },
+    "Your mixed coins are worth less than the network fee to move them." : {
+      "comment" : "CoinJoin move: nothing can pay its own fee"
+    },
+    "Your mixed coins changed. Review the move again." : {
+      "comment" : "CoinJoin move: the coins changed after the fee was shown"
     },
     "Your mixed coins were moved to your Dash Wallet balance." : {
       "comment" : "CoinJoin",
