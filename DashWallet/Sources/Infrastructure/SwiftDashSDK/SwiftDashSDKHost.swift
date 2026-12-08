@@ -324,6 +324,12 @@ extension SwiftDashSDKHost {
 
 @MainActor
 final class SwiftDashSDKHost {
+    /// Posted on the main actor once a runtime is published: its wallet,
+    /// network and store can be read from now on. A reader that saw the
+    /// identity as still loading reads it again (DashConnect holds a link
+    /// that cold-started the wallet until then).
+    static let runtimeDidStartNotification = Notification.Name("org.dashfoundation.dash.swiftDashSDKRuntimeDidStart")
+
 
     // MARK: - Singleton
 
@@ -1580,8 +1586,8 @@ final class SwiftDashSDKHost {
             DWLogger.log(
                 "DashPay unlock: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) unlocked=\(unlocked) tookMs=\(ms)")
         } catch {
-            DWLogger.log(
-                "DashPay unlock FAILED: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) error=\(String(describing: error))")
+            Self.logger.warning(
+                "DashPay unlock FAILED: wallet=\(idTag, privacy: .public) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending, privacy: .public) error=\(error)")
         }
 
         // A single unlock at load time is not enough: it schedules the drain
@@ -1625,8 +1631,8 @@ final class SwiftDashSDKHost {
                         "DashPay unlock: wallet=\(idTag) draining \(status.pendingAccountBuilds) deferred build(s); unlocked=\(unlocked) tookMs=\(ms)")
                     drained = true
                 } catch {
-                    DWLogger.log(
-                        "DashPay unlock: wallet=\(idTag) re-unlock failed: \(String(describing: error))")
+                    Self.logger.warning(
+                        "DashPay unlock: wallet=\(idTag, privacy: .public) re-unlock failed: \(error)")
                     return
                 }
                 // Let `draining` publish before the next element is considered,
@@ -1971,6 +1977,7 @@ final class SwiftDashSDKHost {
         modelContainer = handles.modelContainer
         runningNetwork = handles.network
         ContestedUsernameFee.shared.runtimeDidStart()
+        NotificationCenter.default.post(name: Self.runtimeDidStartNotification, object: nil)
         protocolCompatibility.attach(
             client: SwiftDashSDKProtocolCompatibilityClient(sdk: handles.sdk),
             network: String(describing: handles.network))

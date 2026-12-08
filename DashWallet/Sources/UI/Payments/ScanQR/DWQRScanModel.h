@@ -82,7 +82,7 @@ typedef NS_ENUM(NSUInteger, QRCodeObjectType) {
 
 @optional
 
-/// A DashConnect request (`dash-key:`, `dash-st:` or `dashpay://connect`) was scanned.
+/// A DashConnect code (`dashpay://connect`, or a refused `dash-key:` / `dash-st:`) was scanned.
 ///
 /// Only a delegate that implements this is handed one. Every other scanner
 /// reads the code as before: not a payment, so "Not a Dash QR code".

@@ -36,7 +36,9 @@ final class MayaSwapProvider: SwapProvider {
         await MayaAPIService.shared.validateAddress(destination: destination, toAsset: toAsset)
     }
 
-    func fetchQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
+    func fetchQuote(
+        dashSatoshis: Int64, toAsset: String, destination: String, origin: SwapActionOrigin
+    ) async throws -> SwapQuoteResult {
         let quote = try await MayaAPIService.shared.fetchQuote(
             dashSatoshis: dashSatoshis,
             toAsset: toAsset,
@@ -53,7 +55,7 @@ final class MayaSwapProvider: SwapProvider {
     }
 
     func fetchIndicativeQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
-        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination)
+        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination, origin: .refresh)
     }
 
     func fetchSwapStatus(txid: String, depositAddress _: String?) async throws -> SwapStatusResult {

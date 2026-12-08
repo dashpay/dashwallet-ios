@@ -37,7 +37,7 @@ THREE_PLURALS = {"NSStringLocalizedFormatKey": "%#@a@, %#@b@, %#@c@",
                  "a": plural("d", "%d a", "%d as"), "b": plural("d", "%d b", "%d bs"),
                  "c": plural("d", "%d c", "%d cs")}
 ONE_PLURAL = {"NSStringLocalizedFormatKey": "%#@n@", "n": plural("d", "%d coin", "%d coins")}
-MIXED = {"NSStringLocalizedFormatKey": "%1$@: %#@files@ in %#@folders@",
+MIXED = {"NSStringLocalizedFormatKey": "%1$@: %2$#@files@ in %3$#@folders@",
          "files": plural("d", "%d file", "%d files"), "folders": plural("d", "%d folder", "%d folders")}
 
 
