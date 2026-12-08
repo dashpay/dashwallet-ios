@@ -218,6 +218,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `updateIdentityShieldedScope`, `identityShieldedSyncPassFinished` and
     /// `resetIdentityShieldedScopeForWipe`.
     let identityShielded: IdentityShieldedAccountStore
+    /// The shielded-address change of the active identity's profile and its «sent, not confirmed» mark, for this
+    /// session. Its scope is set on the line that sets `identityShielded`'s.
+    let profileShieldedAddress: ProfileShieldedAddressStore
     private(set) var identityShieldedPassesSinceKnown = 0
     /// Whether a pass was running when the identity became known: its end is not counted.
     private var identityShieldedSkipsRunningPass = false
@@ -301,6 +304,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         identityShieldedScopeInputs: @escaping IdentityShieldedScopeInputsRead = {
             $0.liveIdentityShieldedScopeInputs()
         },
+        profileShieldedAddressStore: ProfileShieldedAddressStore? = nil,
         shieldedHoldReading: ShieldedHoldReading? = nil,
         holdClock: @escaping () -> Date = Date.init,
         holdLog: @escaping (String) -> Void = { DWLogger.log($0) },
@@ -313,6 +317,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
     ) {
         self.identityShielded = identityShieldedStore
+        self.profileShieldedAddress = profileShieldedAddressStore ?? Self.liveProfileShieldedAddressStore()
         self.shieldedResolver = shieldedResolver
         self.identityShieldedScopeInputs = identityShieldedScopeInputs
         self.shieldedHoldReading = shieldedHoldReading ?? { $0.liveShieldedHoldRead() }
@@ -362,6 +367,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "wallet-change") }
             .store(in: &balanceObservers)
+    }
+
+    /// A reader of the active identity's profile over the host's SDK; the section reads through one of its own.
+    static func liveProfileShieldedAddressReader() -> ProfileShieldedAddressReader {
+        let host = SwiftDashSDKHost.shared
+        return ProfileShieldedAddressReader(calls: SwiftDashSDKProfileShieldedAddressCalls(
+            manager: { host.manager }, wallet: { host.wallet }, sdk: { host.sdk }, network: { host.runningNetwork }))
+    }
+
+    /// The store over the host's SDK, the PIN or biometric gate and the profile coordinator.
+    private static func liveProfileShieldedAddressStore() -> ProfileShieldedAddressStore {
+        ProfileShieldedAddressStore(reader: liveProfileShieldedAddressReader(), authorizer: DWIdentityAuthorizer(),
+                                    writer: DWProfileUpdateCoordinator.shared)
     }
 
     /// Asks the running manager for a shielded sync pass now; the identity's store asks once its account is prepared.
@@ -608,6 +626,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard scope != identityShielded.scope else { return }
         identityShielded.setScope(scope)
         applyIdentityShieldedHold(shieldedHolds)
+        profileShieldedAddress.setScope(scope)
         identityShieldedPassesSinceKnown = 0
         identityShieldedSkipsRunningPass = scope != nil && isShieldedPassRunning(self)
         identityShieldedFirstReadLogged = false

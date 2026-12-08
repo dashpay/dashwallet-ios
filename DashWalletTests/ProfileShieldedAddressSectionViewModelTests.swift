@@ -1,0 +1,416 @@
+import Combine
+@testable import dashpay
+import SwiftDashSDK
+import XCTest
+
+@MainActor
+final class ShieldedAddressSectionViewModelTests: XCTestCase {
+    typealias FakeReader = ProfileShieldedAddressStoreTests.FakeReader
+    typealias FakeAuthorizer = ProfileShieldedAddressStoreTests.FakeAuthorizer
+    typealias RecordingWriter = ProfileShieldedAddressStoreTests.RecordingWriter
+
+    /// A reader whose reads wait until the test answers them, in order.
+    @MainActor
+    final class HeldReader: ProfileShieldedAddressStateReading {
+        private(set) var reads: [IdentityShieldedScope] = []
+        private var waiting: [CheckedContinuation<ProfileShieldedAddressReadResult, Never>] = []
+
+        var pending: Int { waiting.count }
+
+        func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
+            reads.append(scope)
+            return await withCheckedContinuation { waiting.append($0) }
+        }
+
+        func defaultAddress(scope: IdentityShieldedScope) -> Data? { Data(repeating: 1, count: 43) }
+
+        func answer(_ result: ProfileShieldedAddressReadResult) {
+            guard !waiting.isEmpty else { return }
+            waiting.removeFirst().resume(returning: result)
+        }
+    }
+
+    private final class Manager {}
+
+    private let manager = Manager()
+
+    private func scope(identity: UInt8 = 5) -> IdentityShieldedScope {
+        IdentityShieldedScope(walletId: Data(repeating: 1, count: 32), network: "1",
+                              identityId: Data(repeating: identity, count: 32), identityIndex: 0,
+                              managerInstance: ObjectIdentifier(manager))
+    }
+
+    private func reading(_ address: ShieldedAddressReading.Address, otherFields: Bool = true)
+        -> ProfileShieldedAddressReadResult {
+        .reading(ShieldedAddressReading(address: address, profileExists: true, hasOtherFields: otherFields))
+    }
+
+    private let storeReader = FakeReader()
+    private let authorizer = FakeAuthorizer()
+    private let writer = RecordingWriter()
+    private lazy var store = ProfileShieldedAddressStore(reader: storeReader, authorizer: authorizer, writer: writer)
+    private let sectionReader = HeldReader()
+    private let readiness = PassthroughSubject<Void, Never>()
+
+    private func viewModel() -> ProfileShieldedAddressSectionViewModel {
+        ProfileShieldedAddressSectionViewModel(store: store, reader: sectionReader,
+                                               readiness: readiness.eraseToAnyPublisher())
+    }
+
+    private func settle() async {
+        for _ in 0..<30 { await Task.yield() }
+    }
+
+    /// Opens the section and answers its read with `read`.
+    private func opened(_ read: ProfileShieldedAddressReadResult) async -> ProfileShieldedAddressSectionViewModel {
+        store.setScope(scope())
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        sectionReader.answer(read)
+        await settle()
+        return sut
+    }
+
+    // MARK: - Opening (AC-06, AC-13)
+
+    func testEachOpeningStartsInCheckingAndReadsOnce() async {
+        store.setScope(scope())
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads, [scope()])
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+
+        sut.onDisappear()
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "a reopening showed the earlier opening's state")
+        XCTAssertEqual(sectionReader.reads.count, 2)
+    }
+
+    func testWithoutAResolvedScopeTheSectionIsNotReadyAndReadsNothing() async {
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notReady)
+        XCTAssertTrue(sectionReader.reads.isEmpty)
+    }
+
+    func testAReadinessTickWhileNotReadyReadsWithoutReopening() async {
+        let sut = await opened(.notReady)
+        XCTAssertEqual(sut.display.kind, .notReady)
+        readiness.send(())
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads.count, 2)
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    func testAReadinessTickOutsideNotReadyReadsNothing() async {
+        let sut = await opened(reading(.own))
+        readiness.send(())
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, 1)
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    func testAReadinessTickReadsTheScopeResolvedAfterOpening() async {
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        store.setScope(scope())
+        readiness.send(())
+        await settle()
+        XCTAssertEqual(sectionReader.reads, [scope()])
+    }
+
+    func testCheckAgainReadsAnew() async {
+        let sut = await opened(.notKnown)
+        XCTAssertEqual(sut.display.actions, [.checkAgain])
+        sut.checkAgain()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+        XCTAssertEqual(sectionReader.reads.count, 2)
+    }
+
+    func testAnAnswerOfAnOlderReadIsDropped() async {
+        store.setScope(scope())
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        sut.onAppear()
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+    }
+
+    // MARK: - Actions (AC-02, AC-03, AC-07, AC-09)
+
+    func testPublishGoesStraightToThePINWithThisOpeningsReading() async {
+        storeReader.results = [reading(.none), reading(.own)]
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(authorizer.prompts, 1)
+        XCTAssertEqual(writer.writes.count, 1)
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sut.confirmedChanges, 1)
+    }
+
+    func testRemoveConfirmsInPlaceAndCancelWritesNothing() async {
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        XCTAssertEqual(sut.display.actions, [.confirmRemove, .cancel])
+        XCTAssertEqual(authorizer.prompts, 0)
+        sut.cancel()
+        XCTAssertEqual(sut.display.actions, [.remove])
+        XCTAssertNil(sut.display.outcomeLine)
+        XCTAssertEqual(authorizer.prompts, 0)
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testLeavingMyProfileWhileAConfirmationIsShownWritesNothing() async {
+        let sut = await opened(reading(.other(ProfileShieldedAddressReaderTests.validShieldedBytes)))
+        sut.tapReplace()
+        sut.onDisappear()
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(authorizer.prompts, 0)
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+    }
+
+    func testRemoveOfTheOnlyFieldShowsTheReasonAndAsksNothing() async {
+        let sut = await opened(reading(.own, otherFields: false))
+        sut.tapRemove()
+        XCTAssertEqual(sut.display.detailLines, [ProfileShieldedAddressDisplay.Texts.onlyField])
+        sut.confirm()
+        await settle()
+        XCTAssertEqual(authorizer.prompts, 0)
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testConfirmedRemoveRunsThroughTheStore() async {
+        storeReader.results = [reading(.own), reading(.none)]
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        sut.confirm()
+        await settle()
+        XCTAssertEqual(writer.writes.map(\.update), [.remove])
+        XCTAssertEqual(sut.display.kind, .notPublished)
+    }
+
+    func testACancelledPINReturnsToTheStateBeforeAndTheNextAttemptConfirmsAgain() async {
+        authorizer.error = DWIdentityAuthorizer.AuthError.cancelled
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        sut.confirm()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sut.display.actions, [.remove])
+        XCTAssertNil(sut.display.outcomeLine)
+        sut.confirm()
+        await settle()
+        XCTAssertEqual(authorizer.prompts, 1, "a new attempt skipped the confirmation")
+    }
+
+    // MARK: - The mark (AC-12)
+
+    func testAnUnconfirmedChangeOffersCheckAgainOnlyAndAFailedReadKeepsIt() async {
+        storeReader.results = [reading(.none)]
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .unconfirmed)
+        XCTAssertEqual(sut.display.actions, [.checkAgain])
+        sut.checkAgain()
+        await settle()
+        sectionReader.answer(.notKnown)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .unconfirmed)
+    }
+
+    func testReopeningEndsTheMarkOnlyWhenTheReadShowsTheTarget() async {
+        storeReader.results = [reading(.none)]
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        sut.onDisappear()
+
+        sut.onAppear()
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .unconfirmed, "reopening ended the mark on another state")
+
+        sut.onAppear()
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    func testCheckAgainEndsTheMarkOnAnotherState() async {
+        storeReader.results = [reading(.none)]
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        sut.checkAgain()
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+        XCTAssertEqual(sut.display.actions, [.publish])
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    func testTheSectionShowsWritingWhileTheStoreWrites() async {
+        storeReader.results = [reading(.none), reading(.own)]
+        writer.hold = true
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .writing)
+        XCTAssertEqual(sut.display.actions, [])
+        writer.release()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    // MARK: - No write from reading (AC-15)
+
+    func testUnsupportedAndUnavailableOfferNoWrite() async {
+        for read in [ProfileShieldedAddressReadResult.unsupported, .notReady, .notKnown] {
+            let sut = await opened(read)
+            sut.tapPublish()
+            sut.tapRemove()
+            sut.tapReplace()
+            sut.confirm()
+            await settle()
+        }
+        XCTAssertEqual(authorizer.prompts, 0)
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    // MARK: - A scope change while My Profile is open (AC-06, AC-08, AC-14)
+
+    private func scope(identity: UInt8, manager: Manager) -> IdentityShieldedScope {
+        IdentityShieldedScope(walletId: Data(repeating: 1, count: 32), network: "1",
+                              identityId: Data(repeating: identity, count: 32), identityIndex: 0,
+                              managerInstance: ObjectIdentifier(manager))
+    }
+
+    func testAnotherIdentityWhileOpenDropsTheStepAndReadsTheNewIdentityBeforeAnyAction() async {
+        storeReader.results = [reading(.none), reading(.own)]
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        store.setScope(scope(identity: 6))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sut.display.actions, [])
+        XCTAssertEqual(sectionReader.reads.last, scope(identity: 6))
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(writer.writes.map(\.identityId), [Data(repeating: 6, count: 32)])
+    }
+
+    func testAnotherIdentityWhileOpenDropsTheOldIdentitysOutcomeLine() async {
+        storeReader.results = [reading(.own), reading(.own)]
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "low")
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        sut.confirm()
+        await settle()
+        XCTAssertNotNil(sut.display.outcomeLine)
+        store.setScope(scope(identity: 6))
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertNil(sut.display.outcomeLine)
+    }
+
+    func testNoScopeWhileOpenShowsNotReadyNotTheOldState() async {
+        let sut = await opened(reading(.own))
+        store.setScope(nil)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notReady)
+        XCTAssertEqual(sut.display.actions, [])
+    }
+
+    func testAReplacedManagerReadsAgainWithTheNewManagerAndDropsTheStep() async {
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        let replacement = Manager()
+        store.setScope(scope(identity: 5, manager: replacement))
+        await settle()
+        XCTAssertEqual(sectionReader.reads.last, scope(identity: 5, manager: replacement))
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.actions, [.remove])
+    }
+
+    // MARK: - Never left in «Checking…» without a read (AC-06)
+
+    func testAnExecutionThatBringsNoReadKeepsTheReadOfTheNewScope() async {
+        storeReader.results = [reading(.none)]
+        writer.hold = true
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertTrue(writer.isHeld)
+        // The session ends while the change is written; the section reads the new identity.
+        store.setScope(scope(identity: 6))
+        await settle()
+        writer.release()
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published, "the section stayed in «Checking…» with no read in flight")
+    }
+
+    // MARK: - While a change starts (OD-51)
+
+    func testDuringThePINAndTheFreshReadTheSectionShowsProgressAndNoAction() async {
+        storeReader.results = [reading(.none), reading(.own)]
+        let sut = await opened(reading(.none))
+        var duringPrompt: ProfileShieldedAddressDisplayState?
+        authorizer.duringPrompt = { duringPrompt = sut.display }
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(duringPrompt?.kind, .notPublished)
+        XCTAssertEqual(duringPrompt?.actions, [])
+        XCTAssertEqual(duringPrompt?.showsProgress, true)
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sut.display.actions, [.remove])
+    }
+
+    func testACancelledPINShowsTheActionsAgain() async {
+        authorizer.error = DWIdentityAuthorizer.AuthError.cancelled
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertFalse(sut.display.showsProgress)
+        XCTAssertEqual(sut.display.actions, [.publish])
+    }
+}
