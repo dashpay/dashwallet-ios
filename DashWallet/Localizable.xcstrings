@@ -10034,22 +10034,30 @@
         }
       }
     },
-    "%@ Dash came back to your Platform balance — enough to register this username from it now." : {
-      "comment" : "Usernames"
-    },
-    "%@ Dash came back to your Platform balance." : {
-      "comment" : "Usernames"
-    },
-    "%@ Dash came back to your Platform balance. Add %@ Dash there to try again." : {
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash — enough to register this username from it now." : {
       "comment" : "Usernames",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%1$@ Dash came back to your Platform balance. Add %2$@ Dash there to try again."
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash — enough to register this username from it now."
           }
         }
       }
+    },
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash. Add %@ Dash there to try again." : {
+      "comment" : "Usernames",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash. Add %3$@ Dash there to try again."
+          }
+        }
+      }
+    },
+    "%@ Dash came back to your Platform balance." : {
+      "comment" : "Usernames"
     },
     "%@ DASH is still confirming." : {
       "comment" : "Send amount fits the balance once incoming funds confirm",

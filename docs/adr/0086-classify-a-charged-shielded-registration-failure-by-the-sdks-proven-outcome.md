@@ -36,7 +36,7 @@ The SDK reports it only from the create call. When those reads fail during the c
 
 ## Decision outcome
 
-**Chosen:** the app treats a Shielded registration failure as charged only when the create call returns the SDK's proof that its inputs are spent and its identity was not created (option 3). A create the call left unconfirmed writes no record: it keeps the live confirmation warning, and after a relaunch the existing "interrupted" row. The record of a charged failure says "did not go through" and "checking where the money went". It states an amount only once the fallback address is seen to rise ([ADR-0087](0087-measure-returned-funds-as-the-fallback-address-increase.md)), so the one case the proof cannot rule out (another device spent the notes) leaves the checking message, never a wrong amount.
+**Chosen:** the app treats a Shielded registration failure as charged only when the create call returns the SDK's proof that its inputs are spent and its identity was not created (option 3). A create the call left unconfirmed writes no record: it keeps the live confirmation warning, and after a relaunch the existing "interrupted" row. The record of a charged failure says "did not go through" and "checking where the money went". It states an amount only once the fallback address is seen to rise by an amount that can be the return ([ADR-0087](0087-measure-returned-funds-as-the-fallback-address-increase.md)). The one case the proof cannot rule out (another device spent the notes) therefore leaves the checking message while no such rise appears; a payment from elsewhere that lands in that range is the limitation ADR-0087 records.
 
 ## Consequences
 
@@ -48,7 +48,7 @@ The SDK reports it only from the create call. When those reads fail during the c
 - A charged failure is recognised only when the proven reads succeed at the create's node during the call. Otherwise the app shows the live confirmation warning while it runs; after a relaunch the row reads "Registration was interrupted" until the name or its vote is found, the next registration starts or one succeeds. Neither states an amount.
 
 **Neutral**
-- If the notes were spent elsewhere, the row stays on the checking message until the next registration starts or one succeeds.
+- If the notes were spent elsewhere, the row stays on the checking message, while no qualifying rise of the fallback address appears, until the next registration is about to pay, the wallet holds a name or one in a vote, or a registration succeeds.
 - A create's `Confirmed` activity row is not read as success: a scan confirms the row from the outputs Platform's paid failure path appends.
 
 ## Links

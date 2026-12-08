@@ -652,7 +652,7 @@ extension UsernameRegistrationRecoveryTests {
     }
 
     func testChargedFailureExplanationWhileReturnedAmountIsUnknownIsChecking() {
-        let text = ShieldedChargedFailureExplanation.text(returnedDuffs: nil, amountToAddDuffs: nil)
+        let text = ShieldedChargedFailureExplanation.text(returnedDuffs: nil, retry: nil)
         XCTAssertEqual(text.block1, ShieldedChargedFailureExplanation.plain)
         XCTAssertEqual(text.block2, "Checking where the money went\u{2026}")
         let block2 = text.block2 ?? ""
@@ -662,39 +662,42 @@ extension UsernameRegistrationRecoveryTests {
     }
 
     func testChargedFailureExplanationWithAmountToAddNamesBothFiguresInOrder() throws {
-        let text = ShieldedChargedFailureExplanation.text(returnedDuffs: 2_900_000, amountToAddDuffs: 100_000)
+        let text = ShieldedChargedFailureExplanation.text(
+            returnedDuffs: 2_850_000, retry: .init(platformBalanceDuffs: 2_950_000, amountToAddDuffs: 250_000))
         XCTAssertEqual(text.block1, ShieldedChargedFailureExplanation.plain)
         let block2 = try XCTUnwrap(text.block2)
-        XCTAssertEqual(block2, "\(dash(2_900_000)) Dash came back to your Platform balance. "
-            + "Add \(dash(100_000)) Dash there to try again.")
+        XCTAssertEqual(block2, "\(dash(2_850_000)) Dash came back to your Platform balance, which now holds "
+            + "\(dash(2_950_000)) Dash. Add \(dash(250_000)) Dash there to try again.")
         assertNoForbiddenWording([text.block1, block2])
     }
 
     func testChargedFailureExplanationWithNothingToAddSaysRegisterNow() throws {
-        let text = ShieldedChargedFailureExplanation.text(returnedDuffs: 2_900_000, amountToAddDuffs: 0)
+        let text = ShieldedChargedFailureExplanation.text(
+            returnedDuffs: 2_850_000, retry: .init(platformBalanceDuffs: 3_400_000, amountToAddDuffs: 0))
         XCTAssertEqual(text.block1, ShieldedChargedFailureExplanation.plain)
         let block2 = try XCTUnwrap(text.block2)
-        XCTAssertEqual(block2, "\(dash(2_900_000)) Dash came back to your Platform balance "
-            + "\u{2014} enough to register this username from it now.")
+        XCTAssertEqual(block2, "\(dash(2_850_000)) Dash came back to your Platform balance, which now holds "
+            + "\(dash(3_400_000)) Dash \u{2014} enough to register this username from it now.")
         XCTAssertFalse(block2.contains("Add "), "Nothing to add (AC-02)")
         assertNoForbiddenWording([text.block1, block2])
     }
 
     func testChargedFailureExplanationForContestedFiguresUsesTheSameShapeWithItsOwnFigures() throws {
-        let text = ShieldedChargedFailureExplanation.text(returnedDuffs: 24_900_000, amountToAddDuffs: 100_000)
+        let text = ShieldedChargedFailureExplanation.text(
+            returnedDuffs: 24_700_000, retry: .init(platformBalanceDuffs: 24_700_000, amountToAddDuffs: 2_500_000))
         let block2 = try XCTUnwrap(text.block2)
-        XCTAssertEqual(block2, "\(dash(24_900_000)) Dash came back to your Platform balance. "
-            + "Add \(dash(100_000)) Dash there to try again.")
+        XCTAssertEqual(block2, "\(dash(24_700_000)) Dash came back to your Platform balance, which now holds "
+            + "\(dash(24_700_000)) Dash. Add \(dash(2_500_000)) Dash there to try again.")
         assertNoForbiddenWording([text.block1, block2])
     }
 
     /// A returned amount once stated stays stated (AC-04); while the amount to add is unknown it gets no
     /// advice, and it never reads as still checking.
     func testChargedFailureExplanationWithUnknownAmountToAddStatesReturnedAmountWithoutAdvice() throws {
-        let text = ShieldedChargedFailureExplanation.text(returnedDuffs: 2_900_000, amountToAddDuffs: nil)
+        let text = ShieldedChargedFailureExplanation.text(returnedDuffs: 2_850_000, retry: nil)
         XCTAssertEqual(text.block1, ShieldedChargedFailureExplanation.plain)
         let block2 = try XCTUnwrap(text.block2)
-        XCTAssertEqual(block2, "\(dash(2_900_000)) Dash came back to your Platform balance.")
+        XCTAssertEqual(block2, "\(dash(2_850_000)) Dash came back to your Platform balance.")
         assertNoForbiddenWording([text.block1, block2])
     }
 
@@ -793,31 +796,46 @@ extension UsernameRegistrationRecoveryTests {
         XCTAssertNotNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
     }
 
-    /// Each registration path (create, resume, purchase) ends the record only after its PIN
-    /// was given and the wallet and network were checked again.
-    func testEveryRecordClearFollowsThePINAndTheContextCheck() throws {
+    /// The record ends only right before a paid call: every paid call is preceded by a clear,
+    /// and no clear stands anywhere else, so a cancelled PIN or any refusal before paying (context
+    /// check, Shielded readiness, the name lookup) keeps the explanation.
+    func testTheRecordIsClearedOnlyRightBeforeEachPaidCall() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let file = root.appendingPathComponent(
-            "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift")
-        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
-        var clears = 0
-        var sawAuthorize = false
-        var sawContextCheck = false
-        for line in lines {
-            if line.contains(" func ") {
-                sawAuthorize = false
-                sawContextCheck = false
+        let paidCalls = [
+            "wallet.registerIdentityWithFunding(", "wallet.registerIdentityFromAddresses(",
+            "wallet.claimInvitation(", "wallet.resumeIdentityWithAssetLock(",
+            "wallet.topUpIdentityWithFunding(", "wallet.topUpIdentityFromAddresses(",
+            "wallet.registerDpnsName(", "wallet.purchaseDpnsName(",
+            "manager.shieldedIdentityCreateFromPool(",
+        ]
+        let clearCalls = ["self.clearShieldedChargedFailureRecord()", "ShieldedChargedFailureStore.clearActive()"]
+        for path in [
+            "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift",
+            "DashWallet/Sources/Infrastructure/SwiftDashSDK/UsernameMarketplaceService.swift",
+        ] {
+            let lines = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            var paid = 0
+            var clears = 0
+            for (index, line) in lines.enumerated() {
+                if line.hasPrefix("//") || line.contains("func ") { continue }
+                if clearCalls.contains(where: { line.contains($0) }) {
+                    clears += 1
+                    let next = lines.dropFirst(index + 1).first { !$0.isEmpty && !$0.hasPrefix("//") } ?? ""
+                    XCTAssertTrue(
+                        paidCalls.contains { next.contains("try await \($0)") },
+                        "A clear not followed by a paid call in \(path): \(next)")
+                }
+                if line.contains("try await"), paidCalls.contains(where: { line.contains($0) }) {
+                    paid += 1
+                    let previous = lines[..<index].last { !$0.isEmpty && !$0.hasPrefix("//") } ?? ""
+                    XCTAssertTrue(clearCalls.contains(previous), "A paid call without a clear in \(path): \(line)")
+                }
             }
-            if line.contains("authorizer.authorize()") { sawAuthorize = true }
-            if sawAuthorize, line.contains("try validateRegistrationContext(") || line.contains("try validatePurchaseContext(") {
-                sawContextCheck = true
-            }
-            if line.contains("clearShieldedChargedFailureRecord()"), !line.contains("func ") {
-                clears += 1
-                XCTAssertTrue(sawAuthorize && sawContextCheck, "A clear before the PIN or the context check: \(line)")
-            }
+            XCTAssertGreaterThan(paid, 0, path)
+            XCTAssertEqual(clears, paid, path)
         }
-        XCTAssertEqual(clears, 3, "create, resume and purchase")
     }
 
     @MainActor
@@ -1201,7 +1219,7 @@ extension UsernameRegistrationRecoveryTests {
         func relaunchedRow() -> (row: JoinDashPayViewModel.RowFailure, username: String)? {
             let model = ShieldedChargedFailureExplanationModel(
                 store: store, networkRawValue: recordNetwork, walletIdHex: "aa",
-                candidates: { nil }, nextReceive: { nil }, fundingDuffs: { _ in 0 }, ownsUsername: { false },
+                candidates: { nil }, nextReceive: { nil }, fundingDuffs: { _ in 0 }, holdsName: { false },
                 boundScope: { [recordNetwork] in .init(networkRawValue: recordNetwork, walletIdHex: "aa") })
             model.refresh()
             return JoinDashPayViewModel.recordRow(recordUsername: model.username, explanation: model.text?.block1)
@@ -1211,7 +1229,7 @@ extension UsernameRegistrationRecoveryTests {
             XCTAssertEqual(shown?.username, "alice")
             XCTAssertEqual(
                 shown?.row.failureExplanation,
-                ShieldedChargedFailureExplanation.text(returnedDuffs: nil, amountToAddDuffs: nil).block1)
+                ShieldedChargedFailureExplanation.text(returnedDuffs: nil, retry: nil).block1)
         }
     }
 

@@ -21,7 +21,7 @@ import SwiftDashSDK
 /// The explanation of the current wallet's charged Shielded registration failure.
 ///
 /// `refresh()` reads the record of one (network, wallet) scope (none once the wallet owns a
-/// username, which drops it), fixes the returned amount from the
+/// username or contends for one in a vote, which drops it), fixes the returned amount from the
 /// fallback address's balance the first time it is seen, and builds the text from the figures as
 /// they are now. No record in scope means no text.
 @MainActor
@@ -35,7 +35,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
     private let candidates: () -> [Policy.Candidate]?
     private let nextReceive: () -> Policy.Candidate?
     private let fundingDuffs: (_ isContested: Bool) -> UInt64
-    private let ownsUsername: () -> Bool
+    private let holdsName: () -> Bool
     private let boundScope: () -> BoundScope?
 
     /// nil when there is no record in scope.
@@ -54,7 +54,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         candidates: @escaping () -> [PlatformPaymentIdentityFundingPolicy.Candidate]?,
         nextReceive: @escaping () -> PlatformPaymentIdentityFundingPolicy.Candidate?,
         fundingDuffs: @escaping (_ isContested: Bool) -> UInt64,
-        ownsUsername: @escaping () -> Bool,
+        holdsName: @escaping () -> Bool,
         boundScope: @escaping () -> BoundScope?
     ) {
         self.store = store
@@ -63,7 +63,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         self.candidates = candidates
         self.nextReceive = nextReceive
         self.fundingDuffs = fundingDuffs
-        self.ownsUsername = ownsUsername
+        self.holdsName = holdsName
         self.boundScope = boundScope
     }
 
@@ -106,7 +106,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
             fundingDuffs: {
                 ContestedUsernameFee.shared.amounts.newIdentityFundingDuffs(isContested: $0, fromShielded: false)
             },
-            ownsUsername: { DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername },
+            holdsName: { ShieldedChargedFailureStore.activeWalletHoldsName() },
             boundScope: currentBoundScope)
     }
 
@@ -116,7 +116,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         let isBound = walletIdHex.map { boundScope() == BoundScope(networkRawValue: networkRawValue, walletIdHex: $0) }
             ?? false
         guard var record = store.liveRecord(
-            networkRawValue: networkRawValue, walletIdHex: walletIdHex, ownsUsername: isBound && ownsUsername())
+            networkRawValue: networkRawValue, walletIdHex: walletIdHex, holdsName: isBound && holdsName())
         else {
             text = nil
             needsBalanceUpdates = false
@@ -128,12 +128,12 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         username = record.username
         let current = isBound ? candidates() : nil
 
-        if record.returnedDuffs == nil, let current {
+        if record.returnedDuffs == nil, let current, let snapshotCredits = record.snapshotCredits {
             let fallbackCredits = current.first {
                 Data([$0.addressType]) + $0.hash == record.fallbackAddress
             }?.balance ?? 0
             if let returned = Policy.returnedDuffs(
-                snapshotCredits: record.snapshotCredits,
+                snapshotCredits: snapshotCredits,
                 currentCredits: fallbackCredits,
                 exitDenominationDuffs: record.exitDenominationDuffs) {
                 store.fixReturnedAmount(returned, networkRawValue: networkRawValue, walletIdHex: walletIdHex)
@@ -142,18 +142,21 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
             }
         }
 
-        needsBalanceUpdates = record.returnedDuffs == nil
+        // Without a baseline no balance can fix the amount, so none is waited for.
+        needsBalanceUpdates = record.returnedDuffs == nil && record.snapshotCredits != nil
         guard let returned = record.returnedDuffs else {
-            text = ShieldedChargedFailureExplanation.text(returnedDuffs: nil, amountToAddDuffs: nil)
+            text = ShieldedChargedFailureExplanation.text(returnedDuffs: nil, retry: nil)
             return
         }
         // Unknown until the next receive address is derived again, e.g. right after a relaunch,
         // and while the balance cannot be read.
-        var toAdd: UInt64?
+        var retry: ShieldedChargedFailureExplanation.Retry?
         if let current, let next = nextReceive() {
-            toAdd = Policy.amountToAddDuffs(
-                candidates: current, nextReceive: next, fundingDuffs: fundingDuffs(record.isContested))
+            retry = .init(
+                platformBalanceDuffs: current.reduce(0) { $0 + $1.balance } / Policy.creditsPerDuff,
+                amountToAddDuffs: Policy.amountToAddDuffs(
+                    candidates: current, nextReceive: next, fundingDuffs: fundingDuffs(record.isContested)))
         }
-        text = ShieldedChargedFailureExplanation.text(returnedDuffs: returned, amountToAddDuffs: toAdd)
+        text = ShieldedChargedFailureExplanation.text(returnedDuffs: returned, retry: retry)
     }
 }

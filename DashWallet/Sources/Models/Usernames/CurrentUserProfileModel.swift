@@ -114,7 +114,7 @@ class CurrentUserProfileModel: NSObject, ObservableObject {
         } ?? false
         return ShieldedChargedFailureStore().liveRecord(
             networkRawValue: networkRawValue, walletIdHex: walletIdHex,
-            ownsUsername: isBound && DWCurrentUserIdentityInfo.shared.refreshedSnapshot().ownsUsername) != nil
+            holdsName: isBound && ShieldedChargedFailureStore.activeWalletHoldsName()) != nil
     }
 
     private func updateShowJoinDashpay() {

@@ -76,6 +76,11 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
 
     // MARK: - returnedDuffs
 
+    /// The standard exit is 3_000_000_000 credits: a return lies between the denomination minus
+    /// the largest penalty (2_500_000_000) and minus the smallest (2_868_000_000).
+    private let standardHighest: UInt64 = 2_868_000_000
+    private let standardLowest: UInt64 = 2_500_000_000
+
     func test_returned_zeroIncreaseIsNil() {
         XCTAssertNil(Policy.returnedDuffs(
             snapshotCredits: 5_000, currentCredits: 5_000, exitDenominationDuffs: standardDenomination))
@@ -86,57 +91,58 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
             snapshotCredits: 5_000_000_000, currentCredits: 4_000_000_000, exitDenominationDuffs: standardDenomination))
     }
 
-    func test_returned_increaseUnderOneDuffIsNil() {
-        // Stated as 0 it would be fixed for good and hide a later real return.
-        XCTAssertNil(Policy.returnedDuffs(
-            snapshotCredits: 5_000, currentCredits: 5_000 + 999, exitDenominationDuffs: standardDenomination))
+    func test_returned_theWindowBoundsAreIncluded() {
         XCTAssertEqual(
             Policy.returnedDuffs(
-                snapshotCredits: 5_000, currentCredits: 5_000 + 1_000, exitDenominationDuffs: standardDenomination),
-            1)
-    }
-
-    func test_returned_increaseAboveDenominationIsNil() {
-        XCTAssertNil(Policy.returnedDuffs(
-            snapshotCredits: 0, currentCredits: 3_000_000_001, exitDenominationDuffs: standardDenomination))
-    }
-
-    func test_returned_increaseEqualToDenominationIsTheDenomination() {
-        XCTAssertEqual(
-            Policy.returnedDuffs(
-                snapshotCredits: 1_000, currentCredits: 1_000 + 3_000_000_000,
+                snapshotCredits: 1_000, currentCredits: 1_000 + standardHighest,
                 exitDenominationDuffs: standardDenomination),
-            3_000_000)
+            2_868_000)
+        XCTAssertEqual(
+            Policy.returnedDuffs(
+                snapshotCredits: 1_000, currentCredits: 1_000 + standardLowest,
+                exitDenominationDuffs: standardDenomination),
+            2_500_000)
+    }
+
+    /// More than the denomination minus the smallest penalty cannot be the return: the whole
+    /// denomination, or a return plus a payment that reached the address before it.
+    func test_returned_aboveTheSmallestPenaltyIsNil() {
+        XCTAssertNil(Policy.returnedDuffs(
+            snapshotCredits: 0, currentCredits: standardHighest + 1, exitDenominationDuffs: standardDenomination))
+        XCTAssertNil(Policy.returnedDuffs(
+            snapshotCredits: 0, currentCredits: 3_000_000_000, exitDenominationDuffs: standardDenomination))
+    }
+
+    /// A payment from elsewhere that syncs before the return is not taken for it.
+    func test_returned_anUnrelatedPaymentAloneIsNil() {
+        XCTAssertNil(Policy.returnedDuffs(
+            snapshotCredits: 0, currentCredits: 100_000_000, exitDenominationDuffs: standardDenomination),
+            "0.001 DASH")
+        XCTAssertNil(Policy.returnedDuffs(
+            snapshotCredits: 0, currentCredits: standardLowest - 1, exitDenominationDuffs: standardDenomination))
     }
 
     func test_returned_roundsDownToWholeDuffs() {
         XCTAssertEqual(
             Policy.returnedDuffs(
-                snapshotCredits: 7_000, currentCredits: 7_000 + 2_980_000_500,
+                snapshotCredits: 7_000, currentCredits: 7_000 + 2_850_000_500,
                 exitDenominationDuffs: standardDenomination),
-            2_980_000)
-    }
-
-    func test_returned_smallExtraPaymentWithinDenominationIsIncluded() {
-        // 2_900_000_000 returned + 50_000_000 (below the ~0.0002 DASH penalty scale, 0.00005 DASH) paid in between
-        XCTAssertEqual(
-            Policy.returnedDuffs(
-                snapshotCredits: 5_000, currentCredits: 5_000 + 2_900_000_000 + 50_000_000,
-                exitDenominationDuffs: standardDenomination),
-            2_950_000)
+            2_850_000)
     }
 
     func test_returned_contestedDenomination() {
         XCTAssertEqual(
             Policy.returnedDuffs(
-                snapshotCredits: 0, currentCredits: 24_999_999_999, exitDenominationDuffs: contestedDenomination),
-            24_999_999)
+                snapshotCredits: 0, currentCredits: 24_868_000_000, exitDenominationDuffs: contestedDenomination),
+            24_868_000)
         XCTAssertEqual(
             Policy.returnedDuffs(
-                snapshotCredits: 0, currentCredits: 25_000_000_000, exitDenominationDuffs: contestedDenomination),
-            25_000_000)
+                snapshotCredits: 0, currentCredits: 24_500_000_000, exitDenominationDuffs: contestedDenomination),
+            24_500_000)
         XCTAssertNil(Policy.returnedDuffs(
-            snapshotCredits: 0, currentCredits: 25_000_000_001, exitDenominationDuffs: contestedDenomination))
+            snapshotCredits: 0, currentCredits: 24_868_000_001, exitDenominationDuffs: contestedDenomination))
+        XCTAssertNil(Policy.returnedDuffs(
+            snapshotCredits: 0, currentCredits: 24_499_999_999, exitDenominationDuffs: contestedDenomination))
     }
 
     // MARK: - amountToAddDuffs
@@ -233,7 +239,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         /// The Platform balance read fails: the model gets no list, not an empty one.
         var readFails = false
         /// The wallet's identity holds a registered username.
-        var ownsUsername = false
+        var holdsName = false
         /// The host is bound to another wallet (a switch in progress): its reads are not the model's.
         var boundToOtherWallet = false
         var fundingRequests: [Bool] = []
@@ -259,7 +265,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
                 fakes.fundingRequests.append(isContested)
                 return isContested ? contested : standard
             },
-            ownsUsername: { fakes.ownsUsername },
+            holdsName: { fakes.holdsName },
             boundScope: { [network = network ?? self.network, wallet = wallet ?? walletHex] in
                 .init(networkRawValue: network, walletIdHex: fakes.boundToOtherWallet ? "ffee" : wallet)
             })
@@ -272,19 +278,26 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
             nextReceive: candidate(hashByte: 9, balance: 0))
     }
 
+    /// `toAdd` comes with `fakes`, whose balances the expected Platform balance is summed from.
     private func assertText(
         _ actual: (block1: String, block2: String?)?,
-        returned: UInt64?, toAdd: UInt64?,
+        returned: UInt64?, toAdd: UInt64?, fakes: Fakes? = nil,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        let expected = ShieldedChargedFailureExplanation.text(returnedDuffs: returned, amountToAddDuffs: toAdd)
+        let retry = toAdd.map { toAdd in
+            ShieldedChargedFailureExplanation.Retry(
+                platformBalanceDuffs: (fakes?.candidates ?? []).reduce(0) { $0 + $1.balance } / 1_000,
+                amountToAddDuffs: toAdd)
+        }
+        if toAdd != nil { XCTAssertNotNil(fakes, "The expected balance needs the fakes", file: file, line: line) }
+        let expected = ShieldedChargedFailureExplanation.text(returnedDuffs: returned, retry: retry)
         XCTAssertEqual(actual?.block1, expected.block1, file: file, line: line)
         XCTAssertEqual(actual?.block2, expected.block2, file: file, line: line)
     }
 
-    /// 2_000_000_500 credits come back: 2_000_000 duffs, rounded down.
-    private let returnedCredits: UInt64 = 2_000_000_500
-    private let returnedFixed: UInt64 = 2_000_000
+    /// 2_850_000_500 credits come back: 2_850_000 duffs, rounded down.
+    private let returnedCredits: UInt64 = 2_850_000_500
+    private let returnedFixed: UInt64 = 2_850_000
 
     @MainActor
     func test_model_noRecord_textIsNil() {
@@ -307,7 +320,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         before.refresh()
         XCTAssertNotNil(before.text)
 
-        fakes.ownsUsername = true
+        fakes.holdsName = true
         let owned = makeModel(store, fakes)
         owned.refresh()
         XCTAssertNil(owned.text)
@@ -315,7 +328,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         XCTAssertNil(owned.username)
         XCTAssertNil(store.record(networkRawValue: network, walletIdHex: walletHex))
 
-        fakes.ownsUsername = false
+        fakes.holdsName = false
         let after = makeModel(store, fakes)
         after.refresh()
         XCTAssertNil(after.text, "Dropped, not hidden")
@@ -329,7 +342,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         saveRecord(store)
         let fakes = freshFakes(fallbackBalance: snapshot + returnedCredits)
         fakes.boundToOtherWallet = true
-        fakes.ownsUsername = true
+        fakes.holdsName = true
 
         let switching = makeModel(store, fakes)
         switching.refresh()
@@ -339,19 +352,38 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         XCTAssertNil(kept?.returnedDuffs, "Not fixed from another wallet's balance")
 
         fakes.boundToOtherWallet = false
-        fakes.ownsUsername = false
+        fakes.holdsName = false
         let back = makeModel(store, fakes)
         back.refresh()
         XCTAssertEqual(store.record(networkRawValue: network, walletIdHex: walletHex)?.returnedDuffs, returnedFixed)
         XCTAssertNotNil(back.text)
     }
 
+    func test_store_aNameInAVoteEndsTheRecordLikeAnOwnedOne() {
+        XCTAssertFalse(ShieldedChargedFailureStore.holdsName(ownsUsername: false, pendingContestedLabel: nil))
+        XCTAssertTrue(ShieldedChargedFailureStore.holdsName(ownsUsername: true, pendingContestedLabel: nil))
+        XCTAssertTrue(ShieldedChargedFailureStore.holdsName(ownsUsername: false, pendingContestedLabel: "alice"))
+    }
+
+    /// The row's model and the profile's check read the same fact.
+    func test_everyLiveRecordReadUsesTheOneHoldsNameRead() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for path in [
+            "DashWallet/Sources/UI/DashPay/Setup/CreateUsername/ShieldedChargedFailureExplanationModel.swift",
+            "DashWallet/Sources/Models/Usernames/CurrentUserProfileModel.swift",
+        ] {
+            let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+            XCTAssertTrue(source.contains("ShieldedChargedFailureStore.activeWalletHoldsName()"), path)
+            XCTAssertFalse(source.contains("refreshedSnapshot().ownsUsername"), path)
+        }
+    }
+
     func test_store_liveRecord_keepsTheRecordWithoutAUsernameAndDropsItWithOne() {
         let store = ShieldedChargedFailureStore(defaults: makeDefaults())
         saveRecord(store)
-        XCTAssertNotNil(store.liveRecord(networkRawValue: network, walletIdHex: walletHex, ownsUsername: false))
+        XCTAssertNotNil(store.liveRecord(networkRawValue: network, walletIdHex: walletHex, holdsName: false))
         XCTAssertNotNil(store.record(networkRawValue: network, walletIdHex: walletHex))
-        XCTAssertNil(store.liveRecord(networkRawValue: network, walletIdHex: walletHex, ownsUsername: true))
+        XCTAssertNil(store.liveRecord(networkRawValue: network, walletIdHex: walletHex, holdsName: true))
         XCTAssertNil(store.record(networkRawValue: network, walletIdHex: walletHex))
     }
 
@@ -421,7 +453,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         let toAdd = Policy.amountToAddDuffs(
             candidates: fakes.candidates, nextReceive: fakes.nextReceive!, fundingDuffs: standardFundingDuffs)
         XCTAssertGreaterThan(toAdd, 0)
-        assertText(model.text, returned: returnedFixed, toAdd: toAdd)
+        assertText(model.text, returned: returnedFixed, toAdd: toAdd, fakes: fakes)
         XCTAssertFalse(model.needsBalanceUpdates)
     }
 
@@ -440,7 +472,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
             store.record(networkRawValue: network, walletIdHex: walletHex)?.returnedDuffs, returnedFixed)
         let toAdd = Policy.amountToAddDuffs(
             candidates: fakes.candidates, nextReceive: fakes.nextReceive!, fundingDuffs: standardFundingDuffs)
-        assertText(model.text, returned: returnedFixed, toAdd: toAdd)
+        assertText(model.text, returned: returnedFixed, toAdd: toAdd, fakes: fakes)
     }
 
     @MainActor
@@ -453,7 +485,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
 
         let before = Policy.amountToAddDuffs(
             candidates: fakes.candidates, nextReceive: fakes.nextReceive!, fundingDuffs: standardFundingDuffs)
-        assertText(model.text, returned: returnedFixed, toAdd: before)
+        assertText(model.text, returned: returnedFixed, toAdd: before, fakes: fakes)
 
         // Another address gets some funds: the amount to add shrinks.
         let other = candidate(hashByte: 9, balance: 500_000_000)
@@ -463,7 +495,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         let smaller = Policy.amountToAddDuffs(
             candidates: fakes.candidates, nextReceive: other, fundingDuffs: standardFundingDuffs)
         XCTAssertLessThan(smaller, before)
-        assertText(model.text, returned: returnedFixed, toAdd: smaller)
+        assertText(model.text, returned: returnedFixed, toAdd: smaller, fakes: fakes)
 
         // Enough now: nothing to add.
         let rich = candidate(hashByte: 9, balance: 5_000_000_000)
@@ -474,7 +506,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
             Policy.amountToAddDuffs(
                 candidates: fakes.candidates, nextReceive: rich, fundingDuffs: standardFundingDuffs),
             0)
-        assertText(model.text, returned: returnedFixed, toAdd: 0)
+        assertText(model.text, returned: returnedFixed, toAdd: 0, fakes: fakes)
         XCTAssertEqual(
             store.record(networkRawValue: network, walletIdHex: walletHex)?.returnedDuffs, returnedFixed)
     }
@@ -494,7 +526,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
     func test_model_contestedRecord_usesContestedFundingAndNoContestFeeWording() {
         let store = ShieldedChargedFailureStore(defaults: makeDefaults())
         saveRecord(store, isContested: true)
-        let fakes = freshFakes(fallbackBalance: snapshot + 20_000_000_000)
+        let fakes = freshFakes(fallbackBalance: snapshot + 24_700_000_000)
         let model = makeModel(store, fakes)
         model.refresh()
 
@@ -503,7 +535,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         let toAdd = Policy.amountToAddDuffs(
             candidates: fakes.candidates, nextReceive: fakes.nextReceive!, fundingDuffs: contestedFundingDuffs)
         XCTAssertGreaterThan(toAdd, 0)
-        assertText(model.text, returned: 20_000_000, toAdd: toAdd)
+        assertText(model.text, returned: 24_700_000, toAdd: toAdd, fakes: fakes)
         XCTAssertFalse(model.text?.block2?.lowercased().contains("contest fee") ?? false)
     }
 
@@ -519,7 +551,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         assertText(model.text, returned: returnedFixed, toAdd: nil)
         XCTAssertNotEqual(
             model.text?.block2,
-            ShieldedChargedFailureExplanation.text(returnedDuffs: nil, amountToAddDuffs: nil).block2)
+            ShieldedChargedFailureExplanation.text(returnedDuffs: nil, retry: nil).block2)
         XCTAssertFalse(model.needsBalanceUpdates)
     }
 
@@ -539,7 +571,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         model.refresh()
         let toAdd = Policy.amountToAddDuffs(
             candidates: fakes.candidates, nextReceive: fakes.nextReceive!, fundingDuffs: standardFundingDuffs)
-        assertText(model.text, returned: returnedFixed, toAdd: toAdd)
+        assertText(model.text, returned: returnedFixed, toAdd: toAdd, fakes: fakes)
     }
 
     @MainActor
@@ -555,6 +587,39 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
         XCTAssertNil(store.record(networkRawValue: network, walletIdHex: walletHex)?.returnedDuffs)
     }
 
+    /// The sync before the create failed: no baseline, so no balance is ever taken as the return.
+    @MainActor
+    func test_model_noSnapshot_staysCheckingAndWaitsForNoBalance() {
+        let store = ShieldedChargedFailureStore(defaults: makeDefaults())
+        store.save(
+            .charged(
+                username: "alice", isContested: false, denominationCredits: standardDenomination * 1_000,
+                fallbackAddress: fallbackKey, snapshotCredits: nil),
+            networkRawValue: network, walletIdHex: walletHex)
+        let model = makeModel(store, freshFakes(fallbackBalance: returnedCredits))
+        model.refresh()
+        assertText(model.text, returned: nil, toAdd: nil)
+        XCTAssertFalse(model.needsBalanceUpdates)
+        XCTAssertNil(store.record(networkRawValue: network, walletIdHex: walletHex)?.returnedDuffs)
+    }
+
+    /// The baseline comes from a Platform address sync made right before the create, never from
+    /// the cached row the fallback address was chosen from.
+    func test_theSnapshotIsReadAfterASyncNotFromTheCachedRow() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(
+            contentsOf: root.appendingPathComponent(
+                "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(source.contains("let snapshotCredits = await syncedFallbackBalance("))
+        XCTAssertFalse(source.contains("snapshotCredits = fallbackRow.balance"))
+        let helper = try XCTUnwrap(source.range(of: "private func syncedFallbackBalance("))
+        let body = source[helper.upperBound...].prefix(900)
+        let sync = try XCTUnwrap(body.range(of: "syncPlatformAddressNow()"))
+        let read = try XCTUnwrap(body.range(of: "context: ModelContext(modelContainer)"))
+        XCTAssertLessThan(sync.lowerBound, read.lowerBound, "Sync first, then read the saved rows")
+    }
+
     @MainActor
     func test_model_amountAlreadyFixedElsewhere_isReadFromStore() {
         let store = ShieldedChargedFailureStore(defaults: makeDefaults())
@@ -568,7 +633,7 @@ final class ShieldedChargedFailureFiguresTests: XCTestCase {
             store.record(networkRawValue: network, walletIdHex: walletHex)?.returnedDuffs, 1_234_000)
         let toAdd = Policy.amountToAddDuffs(
             candidates: fakes.candidates, nextReceive: fakes.nextReceive!, fundingDuffs: standardFundingDuffs)
-        assertText(model.text, returned: 1_234_000, toAdd: toAdd)
+        assertText(model.text, returned: 1_234_000, toAdd: toAdd, fakes: fakes)
         XCTAssertFalse(model.needsBalanceUpdates)
     }
 }

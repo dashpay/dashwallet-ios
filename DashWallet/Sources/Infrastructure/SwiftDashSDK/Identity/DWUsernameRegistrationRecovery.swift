@@ -77,15 +77,16 @@ struct ShieldedChargedFailureStore {
         let exitDenominationDuffs: UInt64
         /// `[addressType] + addressHash` of the Type-20 fallback. Never logged.
         let fallbackAddress: Data
-        /// The fallback address's synced balance just before the Type-20 call.
-        let snapshotCredits: UInt64
+        /// The fallback address's balance read after a Platform address sync just before the
+        /// Type-20 call; nil when that sync failed, and then no returned amount is ever stated.
+        let snapshotCredits: UInt64?
         /// nil while the wallet is still checking where the money went; set once.
         var returnedDuffs: UInt64?
 
         /// The record of a charged failure: the returned amount is unknown when it is written.
         static func charged(
             username: String, isContested: Bool, denominationCredits: UInt64,
-            fallbackAddress: Data, snapshotCredits: UInt64
+            fallbackAddress: Data, snapshotCredits: UInt64?
         ) -> Record {
             Record(
                 username: username, isContested: isContested,
@@ -111,11 +112,12 @@ struct ShieldedChargedFailureStore {
         defaults.set(data, forKey: key)
     }
 
-    /// The scope's record while the wallet owns no username. A username the wallet owns, however
-    /// it was found (a registration that succeeded, identity recovery, a sync, the relaunch
-    /// ownership check), ends the failure's explanation: the record is dropped and nil returned.
-    func liveRecord(networkRawValue: Int, walletIdHex: String?, ownsUsername: Bool) -> Record? {
-        guard !ownsUsername else {
+    /// The scope's record while the wallet holds no username. A username the wallet owns or
+    /// contends for in a vote, however it was found (a registration that succeeded, identity
+    /// recovery, a sync, the relaunch ownership check), ends the failure's explanation: the record
+    /// is dropped and nil returned.
+    func liveRecord(networkRawValue: Int, walletIdHex: String?, holdsName: Bool) -> Record? {
+        guard !holdsName else {
             clear(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
             return nil
         }
@@ -126,6 +128,29 @@ struct ShieldedChargedFailureStore {
     func clear(networkRawValue: Int, walletIdHex: String?) {
         guard let key = Self.key(networkRawValue: networkRawValue, walletIdHex: walletIdHex) else { return }
         defaults.removeObject(forKey: key)
+    }
+
+    /// Drops the active wallet's record on the active network: a registration there is about to pay.
+    @MainActor
+    static func clearActive() {
+        ShieldedChargedFailureStore().clear(
+            networkRawValue: WalletEnvironment.networkKind.rawValue,
+            walletIdHex: WalletEnvironment.activeWalletIdHex as String?)
+    }
+
+    /// Whether the active wallet owns a username or contends for one in a vote: the one read
+    /// every surface of the record uses to decide that the failure no longer needs explaining.
+    @MainActor
+    static func activeWalletHoldsName() -> Bool {
+        let identity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
+        return holdsName(
+            ownsUsername: identity.ownsUsername,
+            pendingContestedLabel: DWContestedNameStatusService.shared.pendingLabel ?? identity.pendingContestedName)
+    }
+
+    /// A name owned, or one in a vote, both end the explanation.
+    static func holdsName(ownsUsername: Bool, pendingContestedLabel: String?) -> Bool {
+        ownsUsername || pendingContestedLabel != nil
     }
 
     /// The returned amount, once stated, never changes: the first value wins.
@@ -144,29 +169,37 @@ struct ShieldedChargedFailureStore {
 }
 
 /// The words for a charged Shielded registration failure: a fixed first sentence, plus a second block that
-/// says the wallet is still checking, or states the returned amount and, once it is known, what to add.
+/// says the wallet is still checking, or states the returned amount and, once the balances can be read, the
+/// Platform balance now and what to add there.
 enum ShieldedChargedFailureExplanation {
+    /// What a retry from the Platform balance stands on: the balance now and what it lacks.
+    struct Retry: Equatable {
+        let platformBalanceDuffs: UInt64
+        let amountToAddDuffs: UInt64
+    }
+
     static var plain: String {
         String(localized: "The registration did not go through.", comment: "Usernames")
     }
 
-    static func text(returnedDuffs: UInt64?, amountToAddDuffs: UInt64?) -> (block1: String, block2: String?) {
+    static func text(returnedDuffs: UInt64?, retry: Retry?) -> (block1: String, block2: String?) {
         guard let returnedDuffs else {
             return (plain, String(localized: "Checking where the money went…", comment: "Usernames"))
         }
         let returned = returnedDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
-        guard let amountToAddDuffs else {
-            // A returned amount once stated stays stated; no advice until the amount to add is known.
+        guard let retry else {
+            // A returned amount once stated stays stated; no advice until the balances are known.
             return (plain, String(localized: "\(returned) Dash came back to your Platform balance.", comment: "Usernames"))
         }
-        if amountToAddDuffs == 0 {
+        let balance = retry.platformBalanceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+        if retry.amountToAddDuffs == 0 {
             return (plain, String(
-                localized: "\(returned) Dash came back to your Platform balance — enough to register this username from it now.",
+                localized: "\(returned) Dash came back to your Platform balance, which now holds \(balance) Dash — enough to register this username from it now.",
                 comment: "Usernames"))
         }
-        let toAdd = amountToAddDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+        let toAdd = retry.amountToAddDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
         return (plain, String(
-            localized: "\(returned) Dash came back to your Platform balance. Add \(toAdd) Dash there to try again.",
+            localized: "\(returned) Dash came back to your Platform balance, which now holds \(balance) Dash. Add \(toAdd) Dash there to try again.",
             comment: "Usernames"))
     }
 }

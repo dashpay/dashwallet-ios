@@ -205,9 +205,20 @@ enum PlatformPaymentIdentityFundingPolicy {
         return (availableCredits - feeHeadroomCredits) / creditsPerDuff
     }
 
+    /// The smallest penalty Platform keeps from a Type-20 create that failed its key check: the
+    /// flat key-collision penalty (10_000_000), the Shielded proof verification (100_000_000) and
+    /// one action's processing (22_000_000). The return is at most the denomination minus this.
+    static let minimumCreateFailurePenaltyCredits: UInt64 = 132_000_000
+
+    /// A bound on the same penalty: six actions, the most a Type-20 create carries, add
+    /// 132_000_000 to the fixed part, and the metered processing fee stays far below the rest.
+    /// An increase further below the denomination is not taken as the return.
+    static let maximumCreateFailurePenaltyCredits: UInt64 = 500_000_000
+
     /// The increase from `snapshotCredits` to `currentCredits` in whole duffs
-    /// (rounded down). `nil` when the increase is under one duff or exceeds the
-    /// exit denomination.
+    /// (rounded down) when it can be the return of a failed Type-20 create:
+    /// the denomination minus a penalty between the minimum and the maximum
+    /// above. `nil` for any other increase, which keeps the wallet checking.
     static func returnedDuffs(
         snapshotCredits: UInt64,
         currentCredits: UInt64,
@@ -215,9 +226,14 @@ enum PlatformPaymentIdentityFundingPolicy {
     ) -> UInt64? {
         guard currentCredits > snapshotCredits else { return nil }
         let increase = currentCredits - snapshotCredits
-        let (maximumIncrease, overflow) =
+        let (denominationCredits, overflow) =
             exitDenominationDuffs.multipliedReportingOverflow(by: creditsPerDuff)
-        guard overflow || increase <= maximumIncrease else { return nil }
+        guard !overflow,
+              denominationCredits > minimumCreateFailurePenaltyCredits else { return nil }
+        let highest = denominationCredits - minimumCreateFailurePenaltyCredits
+        let lowest = denominationCredits > maximumCreateFailurePenaltyCredits
+            ? denominationCredits - maximumCreateFailurePenaltyCredits : 0
+        guard increase >= lowest, increase <= highest else { return nil }
         let duffs = increase / creditsPerDuff
         return duffs > 0 ? duffs : nil
     }
@@ -1201,7 +1217,6 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             newController.enterFailed(error.localizedDescription)
             throw error
         }
-        clearShieldedChargedFailureRecord()
 
         // Step 1: pre-derive identity public keys + persist privates
         // to Keychain. Synchronous on the FFI side; the resolver
@@ -1345,7 +1360,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             let result = try await AssetLockInputLimit.mappingRefusal(
                 Self.coreInputCheck(amountDuffs: requiredIdentityFundingDuffs)
             ) {
-                try await wallet.registerIdentityWithFunding(
+                self.clearShieldedChargedFailureRecord()
+                return try await wallet.registerIdentityWithFunding(
                     amountDuffs: requiredIdentityFundingDuffs,
                     accountIndex: Self.defaultAccountIndex,
                     identityIndex: Self.pinnedIdentityIndex,
@@ -1364,6 +1380,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 targetCredits: targetCredits)
             Self.logger.info("🪪 IDENT-COORD :: PP inputs=\(inputs.count, privacy: .public) targetCredits=\(targetCredits, privacy: .private)")
             do {
+                self.clearShieldedChargedFailureRecord()
                 let created = try await wallet.registerIdentityFromAddresses(
                     inputs: inputs,
                     output: nil,
@@ -1396,6 +1413,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 throw CoordinatorError.missingInvitation
             }
             do {
+                self.clearShieldedChargedFailureRecord()
                 let managed = try await wallet.claimInvitation(
                     uri: invitationURI,
                     identityIndex: Self.pinnedIdentityIndex,
@@ -1493,6 +1511,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         ])
                 }
                 Self.logger.info("🪪 IDENT-COORD :: recovery — resuming original asset lock vout=\(outPoint.vout, privacy: .public)")
+                self.clearShieldedChargedFailureRecord()
                 let result = try await wallet.resumeIdentityWithAssetLock(
                     outPointTxid: outPoint.txidWire,
                     outPointVout: outPoint.vout,
@@ -1654,7 +1673,6 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         }
         do {
             try validateRegistrationContext(walletId: wallet.walletId, network: network)
-            clearShieldedChargedFailureRecord()
             // Restore signing material after seed recovery. Use this identity's
             // recorded derivation index, never assume the selected identity is 0.
             guard let index = try wallet.managedIdentity(identityId: identityId).getIdentityIndex() else {
@@ -1867,7 +1885,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     walletId: wallet.walletId, network: network, identityId: identityId,
                     suppliedCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
                     try await AssetLockInputLimit.mappingRefusal(inputCheck) {
-                        try await wallet.topUpIdentityWithFunding(
+                        self.clearShieldedChargedFailureRecord()
+                        return try await wallet.topUpIdentityWithFunding(
                             identityId: identityId,
                             amountDuffs: topUpDuffs,
                             accountIndex: Self.defaultAccountIndex)
@@ -1881,7 +1900,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 _ = try await IdentityTopUpDidComplete.announcing(
                     walletId: wallet.walletId, network: network, identityId: identityId,
                     suppliedCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
-                    try await wallet.topUpIdentityFromAddresses(
+                    self.clearShieldedChargedFailureRecord()
+                    return try await wallet.topUpIdentityFromAddresses(
                         identityId: identityId,
                         inputs: inputs,
                         addressSigner: signer)
@@ -1996,6 +2016,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                             wallet: wallet, network: network, signer: signer,
                             newController: newController)
                     }
+                    self.clearShieldedChargedFailureRecord()
                     _ = try await wallet.registerDpnsName(
                         identityId: identityId, name: username, signer: signer,
                         maxContestFund: maxContestFund)
@@ -2110,6 +2131,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                             temporaryUsername, identityId: identityId, wallet: wallet)
                     },
                     register: {
+                        self.clearShieldedChargedFailureRecord()
                         _ = try await wallet.registerDpnsName(
                             identityId: identityId, name: temporaryUsername, signer: signer)
                     })
@@ -2389,7 +2411,6 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             newController.enterFailed(error.localizedDescription)
             throw error
         }
-        clearShieldedChargedFailureRecord()
 
         let signer = KeychainSigner(modelContainer: modelContainer)
 
@@ -2411,7 +2432,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         walletId: wallet.walletId, network: network, identityId: existingId,
                         suppliedCredits: shortfallDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
                         try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: shortfallDuffs)) {
-                            try await wallet.topUpIdentityWithFunding(
+                            self.clearShieldedChargedFailureRecord()
+                            return try await wallet.topUpIdentityWithFunding(
                                 identityId: existingId,
                                 amountDuffs: shortfallDuffs,
                                 accountIndex: Self.defaultAccountIndex)
@@ -2436,7 +2458,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 newController.enterInFlight()
                 let fundingDuffs = Self.purchaseIdentityFundingDuffs(requiredCredits: requiredCredits)
                 let result = try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: fundingDuffs)) {
-                    try await wallet.registerIdentityWithFunding(
+                    self.clearShieldedChargedFailureRecord()
+                    return try await wallet.registerIdentityWithFunding(
                         amountDuffs: fundingDuffs,
                         accountIndex: Self.defaultAccountIndex,
                         identityIndex: Self.pinnedIdentityIndex,
@@ -2460,6 +2483,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         // index keys on the normalized label.
         do {
             try validatePurchaseContext(walletId: wallet.walletId, network: network, identityId: selectedIdentityId)
+            self.clearShieldedChargedFailureRecord()
             _ = try await wallet.purchaseDpnsName(
                 purchaserIdentityId: identityId,
                 name: normalizedName,
@@ -3498,19 +3522,21 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         // 20-byte hash.
         guard let fallbackRow = shieldedFallbackAddressRow(
             walletId: walletId,
-            modelContainer: modelContainer) else {
+            context: modelContainer.mainContext) else {
             throw CoordinatorError.noShieldedFallbackAddress
         }
         let fallbackAddressBytes = Data([fallbackRow.addressType]) + fallbackRow.addressHash
-        // The fallback address's synced balance just before the Type-20 call; the
-        // returned funds are the rise above it.
-        let snapshotCredits = fallbackRow.balance
+        // The fallback address's balance just before the Type-20 call; the returned funds are the
+        // rise above it.
+        let snapshotCredits = await syncedFallbackBalance(
+            walletId: walletId, modelContainer: modelContainer, manager: manager)
         let chargedRecord = ShieldedChargedFailureStore.Record.charged(
             username: username, isContested: contested, denominationCredits: denomination,
             fallbackAddress: fallbackAddressBytes, snapshotCredits: snapshotCredits)
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
+            self.clearShieldedChargedFailureRecord()
             let identityId = try await manager.shieldedIdentityCreateFromPool(
                 walletId: walletId,
                 // Per-operation Orchard spend authority (seedless
@@ -3590,12 +3616,31 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     }
 
     /// Drops the active wallet's charged-failure record on the active network:
-    /// a registration is starting there. Called only once the PIN was given and
-    /// the wallet and network were checked again, so a cancelled prompt or a
-    /// refused pre-flight keeps the explanation.
+    /// a registration is about to pay there. Called right before each paid call
+    /// (identity create, top-up, name registration or purchase), after the PIN,
+    /// the wallet and network check and every pre-flight that can still refuse
+    /// the attempt, so a cancelled prompt or a refusal keeps the explanation.
     private func clearShieldedChargedFailureRecord() {
         let scope = collaborators.activeFailureRecordScope()
         collaborators.shieldedFailureStore.clear(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+    }
+
+    /// The fallback address's balance as Platform reports it now: a Platform address sync, then a
+    /// read of the saved rows through a context of its own, so neither a stale cached balance nor
+    /// an unmerged main context is the baseline. nil when the sync fails: no returned amount is
+    /// then ever stated for this attempt.
+    private func syncedFallbackBalance(
+        walletId: Data,
+        modelContainer: ModelContainer,
+        manager: PlatformWalletManager
+    ) async -> UInt64? {
+        do {
+            try await manager.syncPlatformAddressNow()
+        } catch {
+            Self.logger.warning("🪪 IDENT-COORD :: Platform address sync before the shielded create failed: \(error)")
+            return nil
+        }
+        return shieldedFallbackAddressRow(walletId: walletId, context: ModelContext(modelContainer))?.balance
     }
 
     /// Lowest-indexed Platform Payment address row, the Type-20
@@ -3604,7 +3649,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// when no Platform address row exists yet (pre-first-platform-sync).
     private func shieldedFallbackAddressRow(
         walletId: Data,
-        modelContainer: ModelContainer
+        context: ModelContext
     ) -> PersistentPlatformAddress? {
         let accountDescriptor = FetchDescriptor<PersistentAccount>(
             predicate: #Predicate { account in
@@ -3612,7 +3657,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     && account.wallet.walletId == walletId
             }
         )
-        guard let accounts = try? modelContainer.mainContext.fetch(accountDescriptor) else {
+        guard let accounts = try? context.fetch(accountDescriptor) else {
             return nil
         }
         return accounts

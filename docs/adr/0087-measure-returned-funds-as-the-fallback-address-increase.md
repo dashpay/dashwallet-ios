@@ -6,7 +6,7 @@
 
 ## Context
 
-After a charged Shielded registration failure ([ADR-0086](0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md)) the wallet must state exactly how much came back to the Platform Payment balance. The network does not tell the client: the penalty is a flat 10 000 000 credits plus a verification fee plus the processing fee metered so far, and DAPI drops `gas_used` and the address balance changes from the result it forwards. The app itself names the address that receives the remainder — the lowest-indexed Platform Payment address, passed as `sendToAddressOnCreationFailure` — and Platform address sync reports that address's balance.
+After a charged Shielded registration failure ([ADR-0086](0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md)) the wallet must state exactly how much came back to the Platform Payment balance. The network does not tell the client: the penalty is a flat 10 000 000 credits plus the Shielded verification fee (100 000 000 plus 22 000 000 per action) plus the processing fee metered so far, and DAPI drops `gas_used` and the address balance changes from the result it forwards. The app itself names the address that receives the remainder — the lowest-indexed Platform Payment address, passed as `sendToAddressOnCreationFailure` — and Platform address sync reports that address's balance.
 
 ## Decision drivers
 
@@ -16,12 +16,12 @@ After a charged Shielded registration failure ([ADR-0086](0086-classify-a-charge
 
 ## Considered options
 
-1. **Increase on the fallback address over a snapshot taken just before sending** — the coordinator reads the address's synced balance before the Type-20 call and keeps it with the failure; the first synced increase in (0, exit denomination] becomes the returned amount.
+1. **Increase on the fallback address over a snapshot taken just before sending** — the coordinator syncs the Platform addresses, reads the address's balance before the Type-20 call and keeps it with the failure; the first synced increase that can be the return (the denomination minus a penalty between 132 000 000 and 500 000 000 credits) becomes the returned amount.
 2. **Exit denomination minus an estimated penalty** — stated at once, without waiting for sync.
 
 ## Decision outcome
 
-**Chosen:** the returned amount is the first synced increase of the fallback address over a snapshot taken just before the Type-20 call (option 1). It states what actually arrived, so the balance on Home rises by exactly the stated amount. Option 2 would state a figure that differs from the balance, because the penalty depends on metered fees.
+**Chosen:** the returned amount is the first synced increase of the fallback address over a snapshot read after a Platform address sync just before the Type-20 call, taken only when it lies between the denomination minus the largest and the smallest penalty (option 1). The smallest penalty is the protocol's floor for one action (10 000 000 + 100 000 000 + 22 000 000 credits); the largest, 500 000 000, covers six actions and the metered processing fee. If the sync fails, the snapshot is unknown and no amount is stated for that attempt. It states what actually arrived, so the balance on Home rises by exactly the stated amount. Option 2 would state a figure that differs from the balance, because the penalty depends on metered fees.
 
 ## Consequences
 
@@ -30,11 +30,13 @@ After a charged Shielded registration failure ([ADR-0086](0086-classify-a-charge
 - "Checking where the money went" maps directly onto "not seen yet".
 
 **Negative**
-- A payment from elsewhere to the same address between the snapshot and the sync, smaller than the network's penalty (~0.0002 DASH), is included in the figure; a larger one, or a spend from that address, leaves the checking message.
-- The explanation waits for Platform address sync; if the increase is never seen, the checking message stays.
+- A payment from elsewhere that reaches the same address before the return is synced is counted in when the total still lies in the return's range (at most 0.00368 DASH wide), and the figure is then wrong for good: it never changes once stated. A payment that alone or together with the return falls outside the range, or a spend from that address, leaves the checking message for good.
+- The explanation waits for Platform address sync; if a qualifying increase is never seen, or the sync before sending failed, the checking message stays.
+- A penalty above the bound (a processing fee far beyond today's) would leave the checking message instead of an amount.
+- The registration waits for one Platform address sync before the create is sent.
 
 **Neutral**
-- Zero or an increase above the denomination is not taken as a returned amount.
+- Zero, or an increase outside the return's range, is not taken as a returned amount.
 - If DAPI later forwards the charged fee, the figure can come from the network and the snapshot can go.
 
 ## Links
