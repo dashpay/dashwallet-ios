@@ -112,11 +112,17 @@ final class VotingStore: ObservableObject {
     /// ``votableNodes`` was read after the wallet's sync was done, so an empty
     /// one means this wallet has no node to vote with.
     @Published private(set) var nodeListSynced = false
-    /// The wallet's voting-key pool could only be read at its shallow
-    /// fallback depth and some active registration went unmatched, so a node
-    /// you can actually vote with may be missing from ``votableNodes``.
+    /// The keychain could not say whether a tracked node's voting key is
+    /// stored, so a node you can actually vote with may be missing from
+    /// ``votableNodes``. A refresh reads the keys again.
     @Published private(set) var nodeListMayBeIncomplete = false {
         didSet { if nodeListMayBeIncomplete != oldValue { stateDidChange.send() } }
+    }
+    /// The wallet has active masternodes but no masternode voting-key
+    /// account, so none of its own nodes can vote from it. ``votableNodes``
+    /// is still complete: nothing this wallet can vote with is missing.
+    @Published private(set) var ownNodesCannotVote = false {
+        didSet { if ownNodesCannotVote != oldValue { stateDidChange.send() } }
     }
     /// A masternode of this wallet may be missing from ``votableNodes``: the
     /// wallet's sync is not done, or the list may be incomplete. Quick voting
@@ -267,8 +273,8 @@ final class VotingStore: ObservableObject {
     enum NodeResolution: Equatable {
         /// No node resolved: the SDK or the masternode list is not ready.
         case unavailable
-        /// Some nodes resolved; others of this wallet may be missing, as the
-        /// key pool was read only in part or the wallet's sync is not done.
+        /// Some nodes resolved; others of this wallet may be missing, as a
+        /// tracked node's key could not be read or the wallet's sync is not done.
         case partial
         /// Every node of this wallet resolved.
         case complete
@@ -500,13 +506,14 @@ final class VotingStore: ObservableObject {
         nodeListSynced = nodes.isNodeListSynced
         votableNodes = resolution.nodes
         nodeListMayBeIncomplete = resolution.mayBeIncomplete
+        ownNodesCannotVote = resolution.ownNodesCannotVote
 
         // Forget remembered nodes that are no longer votable, so a revoked
         // node does not come back ticked if it ever resolves again.
         //
         // Only from a complete resolution: an unavailable one (SDK starting,
-        // masternode list not synced) or a partial one (a provider pool
-        // unreadable) does not prove a missing node gone, and settling against
+        // masternode list not synced) or a partial one (a tracked
+        // node's key unreadable) does not prove a missing node gone, and settling against
         // it would PERSIST a smaller choice than the user made. The vote never
         // needs the settling: it takes the remembered nodes that resolved
         // (``tickedNodeIDs``). And only once voting is set up: before that the

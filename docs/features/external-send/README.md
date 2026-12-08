@@ -28,7 +28,7 @@ this section describes the flow as it works once all three are in.
 - **A new module over the existing spend paths:** a ViewModel per screen and one executor that
   calls the wallet's existing send, transfer, withdrawal, shield/unshield and identity seams. No
   new way of spending money.
-  [ADR-0076](../../adr/0076-build-external-send-as-a-new-module-over-the-existing-spend-seams.md).
+  [ADR-0092](../../adr/0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md).
 - **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue authenticates and
   prepares the send, Confirm shows the prepared fee and total, and its tap only broadcasts. A fee
   that no longer fits sends the holder back to Send. The fee is exact only where the send is built

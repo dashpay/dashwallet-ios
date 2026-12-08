@@ -47,4 +47,4 @@ top-up that these outcomes cover.
 
 - Feature summary: [external-send](../features/external-send/README.md)
 - Android counterpart: [dashpay/dash-wallet#1680](https://github.com/dashpay/dash-wallet/pull/1680)
-- Related ADRs: [0076 — Build external send as a new module over the existing spend seams](0076-build-external-send-as-a-new-module-over-the-existing-spend-seams.md), [0042 — Report movedToPlatform when a Shielded to Identity top-up fails after the unshield](0042-report-moved-to-platform-when-a-shielded-to-identity-top-up-fails-after-the-unshield.md) (superseded by ADR-0044)
+- Related ADRs: [0092 — Build external send as a new module over the existing spend seams](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md), [0042 — Report movedToPlatform when a Shielded to Identity top-up fails after the unshield](0042-report-moved-to-platform-when-a-shielded-to-identity-top-up-fails-after-the-unshield.md) (superseded by ADR-0044)

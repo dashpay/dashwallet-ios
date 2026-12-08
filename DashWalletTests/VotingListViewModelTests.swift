@@ -265,6 +265,30 @@ final class VotingListViewModelTests: XCTestCase {
         XCTAssertNil(list.message)
     }
 
+    /// A wallet whose own masternodes cannot vote says so above the rows,
+    /// whether or not other nodes are listed, and the incomplete node list
+    /// outranks it.
+    func testOwnNodesCannotVoteHasItsOwnMessage() async {
+        contests.result = .success([single("kept")])
+        nodes.resolution = .init(nodes: [], mayBeIncomplete: false, ownNodesCannotVote: true)
+        let store = makeStore()
+        let list = makeList(store)
+        await store.refresh()
+        XCTAssertEqual(list.message, .ownNodesCannotVote, "nothing listed")
+
+        nodes.resolution = .init(nodes: [node(1)], mayBeIncomplete: false, ownNodesCannotVote: true)
+        await store.refresh()
+        XCTAssertEqual(list.message, .ownNodesCannotVote, "a tracked node listed")
+
+        nodes.resolution = .init(nodes: [node(1)], mayBeIncomplete: true, ownNodesCannotVote: true)
+        await store.refresh()
+        XCTAssertEqual(list.message, .nodeListIncomplete)
+
+        nodes.resolution = .init(nodes: [node(1)], mayBeIncomplete: false)
+        await store.refresh()
+        XCTAssertNil(list.message)
+    }
+
     /// AC-03c: a failed read of one contest keeps its last votes silently.
     func testFailedOneContestReadRaisesNoMessage() async {
         contests.result = .success([single("johndoe")])
@@ -312,8 +336,12 @@ final class VotingListViewModelTests: XCTestCase {
         XCTAssertTrue(VotingListMessage.refreshFailed.offersTryAgain)
 
         XCTAssertEqual(VotingListMessage.nodeListIncomplete.title, "Some masternodes may be missing.")
-        XCTAssertEqual(VotingListMessage.nodeListIncomplete.subtitle, "Finish syncing.")
-        XCTAssertFalse(VotingListMessage.nodeListIncomplete.offersTryAgain)
+        XCTAssertEqual(VotingListMessage.nodeListIncomplete.subtitle, "A voting key on this device couldn't be read.")
+        XCTAssertTrue(VotingListMessage.nodeListIncomplete.offersTryAgain, "a refresh reads the keys again")
+
+        XCTAssertEqual(VotingListMessage.ownNodesCannotVote.title, "Your masternodes can't vote from this wallet.")
+        XCTAssertEqual(VotingListMessage.ownNodesCannotVote.subtitle, "It has no masternode voting-key account.")
+        XCTAssertFalse(VotingListMessage.ownNodesCannotVote.offersTryAgain, "no retry or sync adds the account")
 
         XCTAssertEqual(VotingListMessage.historyUnavailable.title, "Couldn't read your vote history.")
         XCTAssertEqual(VotingListMessage.historyUnavailable.subtitle, "Voting is paused.")
@@ -533,6 +561,20 @@ final class VotingListViewModelTests: XCTestCase {
         let list = makeList(store)
         await store.refresh()
         XCTAssertNil(list.emptyState)
+    }
+
+    /// AC-09: own masternodes that cannot vote leave the node list complete,
+    /// so a wallet with nothing else listed has no votes to filter by.
+    func testMyVotesFilterWhenOwnNodesCannotVoteSaysTheWalletHasNone() async {
+        contests.result = .success([single("alice")])
+        nodes.resolution = .init(nodes: [], mayBeIncomplete: false, ownNodesCannotVote: true)
+        let store = makeStore()
+        let list = makeList(store)
+        await store.refresh()
+
+        list.filter.type = .notVoted
+
+        XCTAssertEqual(list.emptyState, .noVotingKeys)
     }
 
     /// AC-09, no voting keys in a synced node list: the wallet holds no vote
