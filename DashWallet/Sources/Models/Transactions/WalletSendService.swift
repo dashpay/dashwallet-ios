@@ -144,7 +144,7 @@ final class PreparedStandardSend: NSObject {
             WalletSendService.shared.recentSends.record(
                 txidWire: Data(txHash.reversed()), address: address, amount: amount, fee: fee)
 
-        case .rejected(_, let reason):
+        case .rejected(_, let reason, _):
             // Nothing reached the network, so the money is provably still
             // here — say that, because "wasn't sent" alone reads as a loss.
             let error = WalletSendService.makeError(
@@ -157,7 +157,7 @@ final class PreparedStandardSend: NSObject {
             claimLock.unlock()
             throw error
 
-        case .unknown(_, let reason):
+        case .unknown(_, let reason, _):
             // The old copy told the user to "wait for wallet synchronization"
             // without saying that the wallet is the thing doing the waiting —
             // and it appended the SDK's internal reason, so the dialog ended
@@ -462,7 +462,8 @@ final class WalletSendService: NSObject {
         guard amount > 0 else {
             throw Self.makeError(
                 code: .coinJoinSweepUnavailable,
-                description: String(localized: "No CoinJoin balance to move", comment: "Send error: CoinJoin move funds")
+                description: String(localized: "No CoinJoin balance to move", comment: "Send error: CoinJoin move funds"),
+                diagnostic: "no CoinJoin balance"
             )
         }
 
@@ -472,7 +473,8 @@ final class WalletSendService: NSObject {
         guard let resolved = SwiftDashSDKReceiveAddressReader.receiveDestination() else {
             throw Self.makeError(
                 code: .coinJoinSweepUnavailable,
-                description: String(localized: "Could not resolve a destination address for the CoinJoin sweep", comment: "Send error: CoinJoin move funds")
+                description: String(localized: "Could not resolve a destination address for the CoinJoin sweep", comment: "Send error: CoinJoin move funds"),
+                diagnostic: "no destination address"
             )
         }
         // The address must be the pinned wallet's own; the sweep itself
@@ -506,7 +508,8 @@ final class WalletSendService: NSObject {
             Self.logger.error("💸 TXSEND :: CoinJoin sweep returned no transactions for \(amount, privacy: .private) duffs — treating as failure")
             throw Self.makeError(
                 code: .coinJoinSweepUnavailable,
-                description: String(localized: "CoinJoin sweep produced no transactions", comment: "Send error: CoinJoin move funds")
+                description: String(localized: "CoinJoin sweep produced no transactions", comment: "Send error: CoinJoin move funds"),
+                diagnostic: "no transactions produced"
             )
         }
         // Tag every sweep tx's txid so the home screen groups them into the
@@ -781,6 +784,24 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.authenticationCancelled.rawValue
     }
 
+    /// A PIN prompt the user cancelled, in any form a payment reports it.
+    static func isUserAuthenticationCancel(_ error: Error) -> Bool {
+        if case .some(.authCancelled) = error as? BIP70Error { return true }
+        if case .some(.authenticationCancelled) = error as? DashSpendError { return true }
+        return isAuthenticationCancelledError(error as NSError)
+    }
+
+    /// A failed CoinJoin sweep a screen started: an error, or info when the user cancelled the PIN.
+    static func logCoinJoinSweepFailure(_ error: Error, at place: String, to logger: AppLogger) {
+        let line: AppLogMessage =
+            "\(place, privacy: .public) failed: \(coinJoinSweepLogLine(for: error), privacy: .public)"
+        if isUserAuthenticationCancel(error) {
+            logger.info(line)
+        } else {
+            logger.error(line)
+        }
+    }
+
     @objc(isBroadcastRejectedError:)
     static func isBroadcastRejectedError(_ error: NSError) -> Bool {
         error.domain == errorDomain && error.code == ErrorCode.broadcastRejected.rawValue
@@ -840,7 +861,8 @@ final class WalletSendService: NSObject {
 
     /// A failed sweep for the exported log: `logSummary(of:)` plus what it
     /// says without a txid — the diagnostic `coinJoinSweepFailure` attached,
-    /// a send error's reason, or this service's own description.
+    /// or a send error's reason. Not this service's own description, which is
+    /// UI copy; its code is already in the summary.
     static func coinJoinSweepLogLine(for error: Error) -> String {
         let nsError = error as NSError
         let detail: String?
@@ -848,8 +870,6 @@ final class WalletSendService: NSObject {
             detail = diagnostic
         } else if error is SwiftDashSDKTransactionSender.SendError {
             detail = sweepChunkFailureReason(error)
-        } else if nsError.domain == errorDomain {
-            detail = nsError.localizedDescription
         } else {
             detail = nil
         }
@@ -1077,7 +1097,9 @@ private extension WalletSendService {
     }
 
     static let errorDomain = "org.dashfoundation.dash.wallet-send-service"
+}
 
+extension WalletSendService {
     /// Translate the SDK's contact-payment errors into ones the app acts on.
     ///
     /// A broadcast outcome the SDK could not confirm becomes this service's
@@ -1105,12 +1127,12 @@ private extension WalletSendService {
         // of the app — the amount step's terminal state included — recognises
         // it only in this service's domain, the same codes a standard send gets.
         switch error as? PlatformWalletError {
-        case .transactionBroadcastUnconfirmed(let reason):
+        case .transactionBroadcastUnconfirmed(let reason, _):
             return makeError(
                 code: .broadcastUnknown,
                 description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
             )
-        case .transactionBroadcastRejected(let reason):
+        case .transactionBroadcastRejected(let reason, _):
             return makeError(
                 code: .broadcastRejected,
                 description: String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
@@ -1140,7 +1162,9 @@ private extension WalletSendService {
                 localized: "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes.",
                 comment: "DashPay Contacts"))
     }
+}
 
+private extension WalletSendService {
     /// The two broadcast outcomes a user can be shown, in one place.
     ///
     /// Every send route ends in one of these, and there is more than one

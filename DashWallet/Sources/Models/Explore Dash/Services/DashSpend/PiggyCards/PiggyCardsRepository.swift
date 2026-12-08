@@ -18,6 +18,8 @@
 import Foundation
 import Combine
 
+private let logger = AppLogger(category: "piggy-cards-repository")
+
 class PiggyCardsRepository: DashSpendRepository {
     public static let shared: PiggyCardsRepository = .init()
     private let userDefaults = UserDefaults.standard
@@ -475,7 +477,7 @@ class PiggyCardsRepository: DashSpendRepository {
 
         let address = String(components[0])
         guard isValidAddress(address) else {
-            DWLogger.log("PiggyCards payment refused: the payment address is not valid on this network")
+            logger.error("PiggyCards payment refused: the payment address is not valid on this network")
             throw GiftCardPaymentGuard.invalidPaymentAddressError
         }
 

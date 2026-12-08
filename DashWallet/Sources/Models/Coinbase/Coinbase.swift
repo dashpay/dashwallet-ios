@@ -220,8 +220,6 @@ extension Coinbase {
         }
     }
 
-    /// Place trade order
-    ///
     public func signOut() async throws {
         guard isAuthorized else {
             return

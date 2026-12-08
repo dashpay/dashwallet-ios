@@ -43,7 +43,14 @@ enum AssetLockStatus: Int {
     case drainCompleted = 6
 
     /// The transfer is finished; there is nothing left to resume.
-    var isComplete: Bool { self == .consumed || self == .drainCompleted }
+    var isComplete: Bool {
+        switch self {
+        case .consumed, .drainCompleted:
+            return true
+        case .built, .broadcast, .instantSendLocked, .chainLocked, .recoveredFromChain:
+            return false
+        }
+    }
 }
 
 // MARK: - ShieldedRecoveryViewModel
