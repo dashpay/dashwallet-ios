@@ -39,37 +39,54 @@ enum CoinJoinMoveDestinationPolicy {
     // MARK: - Shielded viability
 
     /// `true` when the wallet has a shielded address and `balanceDuffs` clears
-    /// the economic floor for a Type 18 drain.
+    /// the economic floor for a Type 18 drain of `inputCount` coins.
     ///
     /// The floor is the pool fee (credits → duffs is ÷ 1000) plus
-    /// `sendFeeReserveDuffs`, which allows for the L1 fee of a drain spending
-    /// hundreds of mixed-coin inputs, doubled for headroom. Fails closed: a
-    /// missing shielded binding or an unavailable fee estimate means the answer
-    /// is no, never "probably".
+    /// `l1FeeAllowanceDuffs`, doubled for headroom, so at least half the moved
+    /// amount survives the fees. Fails closed: a missing shielded binding or an
+    /// unavailable fee estimate means the answer is no, never "probably".
     static func shieldedDestinationAvailable(
         hasShieldedAddress: Bool,
         poolFeeCredits: UInt64?,
+        inputCount: Int,
         balanceDuffs: UInt64
     ) -> Bool {
         guard hasShieldedAddress, let poolFeeCredits else { return false }
-        let overheadDuffs = poolFeeCredits / 1000 + WalletBalance.sendFeeReserveDuffs
+        let overheadDuffs = poolFeeCredits / 1000 + l1FeeAllowanceDuffs(inputCount: inputCount)
         return balanceDuffs >= overheadDuffs * 2
     }
 
-    /// `shieldedDestinationAvailable(hasShieldedAddress:poolFeeCredits:balanceDuffs:)`
-    /// with the two wallet-side inputs read from the SDK.
+    /// The Core fee of spending `inputCount` mixed coins once, at the SDK's
+    /// rate. A drain spends each coin once, directly or after a consolidation
+    /// round that turns them into fewer outputs.
+    static func l1FeeAllowanceDuffs(inputCount: Int) -> UInt64 {
+        SwiftDashSDKTransactionSender.estimatedFee(inputCount: inputCount)
+    }
+
+    /// The number of spendable coins in the active wallet's CoinJoin account,
+    /// or nil when it cannot be read.
+    @MainActor
+    static func coinJoinInputCount() -> Int? {
+        guard let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else { return nil }
+        return SwiftDashSDKTransactionSender.coinJoinUtxoState(expecting: binding)?.count
+    }
+
+    /// `shieldedDestinationAvailable(hasShieldedAddress:poolFeeCredits:inputCount:balanceDuffs:)`
+    /// with the wallet-side inputs read from the SDK.
     static func shieldedDestinationAvailable(forBalanceDuffs balanceDuffs: UInt64) -> Bool {
         // Host + manager are `@MainActor`-isolated — reuse the wallet source's
         // main-thread trampoline.
         SwiftDashSDKWalletSource.onMain {
             guard let manager = SwiftDashSDKHost.shared.manager,
-                  let wallet = SwiftDashSDKHost.shared.wallet
+                  let wallet = SwiftDashSDKHost.shared.wallet,
+                  let inputCount = coinJoinInputCount()
             else { return false }
             let hasShieldedAddress =
                 ((try? manager.shieldedDefaultAddress(walletId: wallet.walletId)) ?? nil) != nil
             return shieldedDestinationAvailable(
                 hasShieldedAddress: hasShieldedAddress,
                 poolFeeCredits: CoreToShieldedAmountPolicy.poolFeeCredits,
+                inputCount: inputCount,
                 balanceDuffs: balanceDuffs)
         }
     }

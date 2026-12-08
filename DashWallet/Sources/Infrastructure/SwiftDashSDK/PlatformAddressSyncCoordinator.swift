@@ -910,6 +910,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     public func fundFromCore(
         recipientAmountDuffs: UInt64,
         lockValueDuffs: UInt64,
+        maxFeeDuffs: UInt64,
         onAssetLockBuilt: AssetLockBuiltHandler? = nil
     ) async throws {
         let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
@@ -924,7 +925,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformAccountIndex: env.accountIndex,
             recipients: env.recipients,
             signer: signer,
-            onAssetLockBuilt: onAssetLockBuilt)
+            onAssetLockBuilt: onAssetLockBuilt,
+            maxFeeDuffs: maxFeeDuffs)
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-completed")
