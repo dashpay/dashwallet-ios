@@ -23,9 +23,11 @@ import SwiftDashSDK
 /// transition the chosen target needs.
 ///
 /// - `.transparent`: `withdrawCredits` — an IdentityCreditWithdrawal that
-///   pays out to the wallet's own next Core receive address. The L1 output
-///   arrives asynchronously once the network processes the withdrawal, so
-///   this returns before the Dash is spendable.
+///   pays out to the wallet's own next Core receive address. It withdraws
+///   the amount plus the Core fee (`WithdrawalCoreFee`), which Platform takes
+///   out of what it withdraws, so the address receives the amount. The L1
+///   output arrives asynchronously once the network processes the
+///   withdrawal, so this returns before the Dash is spendable.
 /// - `.platform`: `transferCreditsToAddresses` — a credit transfer to the
 ///   wallet's own next Platform receive address. Stays on Platform, so it
 ///   settles as soon as the transition is accepted.
@@ -59,12 +61,13 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// Consensus floor for an IdentityCreditWithdrawal, mirroring
+    /// The least a withdrawal's Core recipient may receive, mirroring
     /// `platform_version.system_limits.min_withdrawal_amount` — 1000 duffs
-    /// since protocol v12 (raised from 190). Below it the resulting Core
-    /// `TxOut` would be dust and the transition is rejected outright, so the
-    /// screen refuses the amount before Confirm rather than letting the
-    /// network do it.
+    /// since protocol v12 (raised from 190). The protocol's minimum
+    /// withdrawal is this plus the Core fee, which the app adds on top of
+    /// the amount the recipient receives (`WithdrawalCoreFee`), so the
+    /// screens refuse a smaller amount before Confirm rather than letting
+    /// the network do it. The Shielded → Core withdrawals check it too.
     ///
     /// Applies to `.transparent` only: a credit transfer produces no L1
     /// output and carries no equivalent protocol floor.
@@ -86,13 +89,15 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// Held back from the identity balance so the transition can pay its own
-    /// fee, which is charged to the identity on top of the amount. Must be at
-    /// least `minimumFeeCredits(target:)`, or consensus refuses every Max.
+    /// Held back from the identity balance on top of the amount the
+    /// recipient receives: the transition's own fee, which is charged to the
+    /// identity on top of what it withdraws, and for `.transparent` the Core
+    /// fee the withdrawal carries. Must be at least `minimumFeeCredits(target:)`
+    /// plus that Core fee, or consensus refuses every Max.
     ///
-    /// - `.transparent`: the minimum plus 0.001 DASH of margin. Masternode
-    ///   withdrawals run the same transition and read their reserve from here
-    ///   (`EvonodeWithdrawalViewModel.feeReserveCredits`).
+    /// - `.transparent`: the minimum plus 0.001 DASH of margin, plus the Core
+    ///   fee. Masternode withdrawals run the same transition and read their
+    ///   reserve from here (`EvonodeWithdrawalViewModel.feeReserveCredits`).
     /// - `.platform`: 0.002 DASH, well above its 0.000065 DASH minimum.
     ///
     /// Owned here rather than borrowed from
@@ -104,8 +109,18 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// exposed for IdentityCreditWithdrawal / identity credit transfer.
     static func feeReserveCredits(target: IdentityWithdrawalTarget) -> UInt64 {
         switch target {
-        case .transparent: return minimumFeeCredits(target: .transparent) + 100_000_000
+        case .transparent: return minimumFeeCredits(target: .transparent) + 100_000_000 + WithdrawalCoreFee.feeCredits
         case .platform: return 200_000_000
+        }
+    }
+
+    /// The fee a withdrawal to `target` is shown with: the transition's
+    /// minimum fee and, for `.transparent`, the Core fee. Masternode
+    /// withdrawals show the `.transparent` figure.
+    static func estimatedFeeCredits(target: IdentityWithdrawalTarget) -> UInt64 {
+        switch target {
+        case .transparent: return minimumFeeCredits(target: .transparent) + WithdrawalCoreFee.feeCredits
+        case .platform: return minimumFeeCredits(target: .platform)
         }
     }
 
@@ -155,7 +170,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
                 }
                 try await wallet.withdrawCredits(
                     identityId: identityId,
-                    amount: amountCredits,
+                    amount: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
                     toAddress: address,
                     signer: signer)
 

@@ -158,8 +158,11 @@ final class MasternodeUnbanViewModel: ObservableObject {
         String(format: "%.4f DASH", Double(Self.topUpDuffs) / 100_000_000.0)
     }
 
+    /// The withdrawal carries the top-up plus the Core fee
+    /// (`ShieldedTransferCoordinator.performWithdraw`).
     var canTopUp: Bool {
-        isShieldedBalanceAvailable && shieldedBalanceCredits >= Self.topUpCredits
+        isShieldedBalanceAvailable
+            && shieldedBalanceCredits >= WithdrawalCoreFee.grossCredits(forRecipientCredits: Self.topUpCredits)
     }
 
     /// Refresh the funding preflight: spendable L1 balance vs the fee floor,
@@ -199,7 +202,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
     // MARK: Top-up (D3: guided, resumable)
 
     /// Withdraw the buffer from the shielded pool to the wallet's own
-    /// receive address and wait for the L1 payout. The intent persists only
+    /// receive address and wait for the L1 payout. The coordinator withdraws
+    /// `topUpCredits` plus the Core fee, so the address receives the
+    /// `topUpAmountText` the sheet names. The intent persists only
     /// once the withdrawal was actually submitted (or its outcome is
     /// ambiguous, when the payout can still arrive) — persisting earlier
     /// would leave a phantom "Complete unban" behind if the app dies during

@@ -550,11 +550,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 followUpCredits: followUpCredits))
     }
 
-    /// Largest amount the pool can fund inside ONE transition — the sweep
-    /// plan's payout, which is by construction the best `ShieldedActionBudget`
-    /// notes can do. A larger amount needs more notes than the 20 KiB
-    /// state-transition limit admits, so it would be rejected at broadcast
-    /// after the proof was built.
+    /// Largest amount the recipient can receive from ONE transition — the
+    /// sweep plan's payout (`recipientCredits(ofSpend:feeKind:)`), which is by
+    /// construction the best `ShieldedActionBudget` notes can do. A larger
+    /// amount needs more notes than the 20 KiB state-transition limit admits,
+    /// so it would be rejected at broadcast after the proof was built.
     ///
     /// `nil` while the note set is mid-reconcile — the caller then has no
     /// note-aware bound and falls back to its balance envelope.
@@ -562,11 +562,26 @@ final class ShieldedTransferCoordinator: ObservableObject {
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> UInt64? {
         guard case .ready(let plan) = sweepAvailability(feeKind: feeKind) else { return nil }
-        return plan.amountCredits
+        return recipientCredits(ofSpend: plan.amountCredits, feeKind: feeKind)
     }
 
-    /// Fails closed when a non-sweep amount needs more notes than one
-    /// transition can carry. The amount screens check this too, but the guard
+    /// What the recipient of a spend of `amountCredits` from the pool
+    /// receives: a withdrawal pays the Core fee out of the amount
+    /// (`WithdrawalCoreFee`); every other kind delivers the amount.
+    static func recipientCredits(
+        ofSpend amountCredits: UInt64,
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> UInt64 {
+        switch feeKind {
+        case .withdrawal:
+            return WithdrawalCoreFee.recipientCredits(fromGrossCredits: amountCredits)
+        case .transfer, .unshield, .shieldFromIdentity, .identityTopUpFromPool, .tokenPurchaseFromPool:
+            return amountCredits
+        }
+    }
+
+    /// Fails closed when a non-sweep amount (what the recipient receives)
+    /// needs more notes than one transition can carry. The amount screens check this too, but the guard
     /// belongs here as well: it is the last point before authorization and
     /// proof generation, and it covers callers that never ran that check.
     private func rejectIfAboveSpendCeiling(
@@ -1399,6 +1414,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// returns. `amount` is in credits (1e11 / DASH), same scale as
     /// `shieldedShield`. No signer required.
     ///
+    /// `amountCredits` is what the Core address receives: the spend carries
+    /// it plus the Core fee (`WithdrawalCoreFee`), which the withdrawal pays
+    /// out of what it carries. A sweep's `amountCredits` is the plan's
+    /// payout less that fee.
+    ///
     /// `toCoreAddress` nil = the wallet's own receive address (the internal
     /// transfer); an external Send passes the recipient's address. The
     /// withdrawal-store tag (which classifies the incoming L1 tx as
@@ -1422,7 +1442,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .withdrawal) {
-            case .ready(let plan) where plan.amountCredits == amountCredits:
+            case .ready(let plan)
+                where plan.amountCredits == WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits):
                 submittedAmount = plan.amountCredits
             case .waitingForConfirmation(let credits):
                 handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
@@ -1433,7 +1454,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } else {
             if rejectIfAboveSpendCeiling(amountCredits, feeKind: .withdrawal) { return }
-            submittedAmount = amountCredits
+            submittedAmount = WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits)
         }
 
         // Destination Core (BIP44, Base58Check) address. For the internal
@@ -1792,8 +1813,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Route 6: Platform address credits → Core L1 payout
     /// (`AddressCreditWithdrawalTransition`). Stages: `.signing →
     /// .broadcasting → .success` — a single opaque call, no proof and no
-    /// asset lock. Pays out exactly `amountCredits`; the SDK chooses the
-    /// paying addresses and reserves the fee. The L1 payout arrives
+    /// asset lock. `amountCredits` is what the Core address receives: the
+    /// withdrawal carries it plus the Core fee (`WithdrawalCoreFee`), which
+    /// it pays out of what it carries; the SDK chooses the paying addresses
+    /// and reserves the transition fee on top. The L1 payout arrives
     /// asynchronously once the chain processes the withdrawal; it shows as a
     /// regular incoming transaction.
     ///
@@ -1832,7 +1855,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         do {
             try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
-                amountCredits: amountCredits,
+                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
                 address: coreAddress)
         } catch {
             handlePlatformSpendError(error)

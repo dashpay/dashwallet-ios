@@ -463,9 +463,7 @@ final class SendViewModel: ObservableObject {
     @Published private(set) var withdrawalAmountState: PlatformWithdrawalAmountCheckState = .idle
     private lazy var withdrawalAmountChecker = PlatformWithdrawalAmountChecker(
         preflight: { amountCredits in
-            let preflight = try await PlatformAddressSyncCoordinator.shared
-                .preflightWithdrawal(amountCredits: amountCredits)
-            return PlatformWithdrawalAmountCheck(amountCredits: amountCredits, preflight: preflight)
+            try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
         },
         onChange: { [weak self] state in
             guard let self, self.withdrawalAmountState != state else { return }
@@ -1210,12 +1208,9 @@ final class SendViewModel: ObservableObject {
         let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
         withdrawalMaxProbe = .asking
         preflightTask = Task { [weak self] in
-            let result = try? await PlatformAddressSyncCoordinator.shared
-                .preflightWithdrawal(amountCredits: amount)
+            let result = try? await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amount)
             guard let self, !Task.isCancelled else { return }
-            self.withdrawalMaxProbe = result.map {
-                .answered(PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0))
-            } ?? .failed
+            self.withdrawalMaxProbe = result.map { .answered($0) } ?? .failed
             self.preflightTask = nil
             if self.withdrawalMaxNotice != nil {
                 self.updateWithdrawalMaxNotice(to: PlatformWithdrawalAmountPolicy.maxNoticeAfterProbe(
@@ -1507,8 +1502,8 @@ final class SendViewModel: ObservableObject {
             // L1 send fees are handled by the payment processor; the
             // asset-lock shield's pool fee is duff-denominated and enforced
             // in the route branches (`canContinue`, Max) directly, mirroring
-            // the internal transfer; the full-balance platform withdrawal
-            // nets its fee out of the preflighted payout; the platform
+            // the internal transfer; the platform withdrawal's fees are
+            // checked by the SDK's amount preflight; the platform
             // shield's headroom is governed by the SDK preflight
             // (`platformShieldCapacity`) in its route branches.
             return 0
@@ -1516,9 +1511,8 @@ final class SendViewModel: ObservableObject {
             return Self.platformTransferFeeReserveCredits
         case .shieldedToCore:
             // Worst-case note selection for a bundle the size limit actually
-            // admits — same reasoning as the internal transfer's reserve.
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
-                kind: .withdrawal,
+            // admits, and the Core fee — same as the internal transfer's reserve.
+            return InternalTransferViewModel.shieldedWithdrawalFeeCredits(
                 numActions: ShieldedActionBudget.maxActionsPerTransition)
         case .shieldedToPlatform:
             return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
@@ -1733,6 +1727,11 @@ final class SendViewModel: ObservableObject {
                 feeReserveCredits: 0)
 
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
+            // The protocol refuses a withdrawal whose Core recipient would
+            // receive less than the withdrawal minimum, Max included.
+            if route == .shieldedToCore, creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+                return InternalTransferViewModel.coreWithdrawalMinimumMessage
+            }
             // A Max sweep is planned against the real note set rather than the
             // amount+reserve envelope, so it is affordable by construction.
             if isFullShieldedSweep { return nil }
@@ -1868,6 +1867,9 @@ final class SendViewModel: ObservableObject {
             return PlatformWithdrawalAmountPolicy.canSubmit(
                 requestedCredits: creditsPreview, state: withdrawalAmountState)
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
+            if route == .shieldedToCore, creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+                return false
+            }
             if isFullShieldedSweep {
                 return shieldedSweepAmountCredits != nil
             }
@@ -1947,10 +1949,13 @@ final class SendViewModel: ObservableObject {
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
-                // under the amount carries errors only.
+                // under the amount carries errors only. A withdrawal's
+                // recipient receives the plan less the Core fee.
+                let recipientCredits = ShieldedTransferCoordinator.recipientCredits(
+                    ofSpend: plan.amountCredits, feeKind: feeKind)
                 isFullShieldedSweep = true
-                shieldedSweepAmountCredits = plan.amountCredits
-                sourceDuffs = plan.amountCredits / 1000
+                shieldedSweepAmountCredits = recipientCredits
+                sourceDuffs = recipientCredits / 1000
             case .waitingForConfirmation(let credits):
                 shieldedMaxNotice = Self.shieldedConfirmingMessage(credits)
                 sourceDuffs = 0
