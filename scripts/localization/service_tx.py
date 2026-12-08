@@ -324,9 +324,15 @@ def _check_english_only(upload_dir):
 
 
 def _unquoted(value):
-    """A ~/.transifexrc value as tx 1.6.17's INI reader (go-ini 1.62) gives it: one pair of surrounding ' or " quotes
-    that appear nowhere else in the value is dropped."""
+    """A ~/.transifexrc value as tx 1.6.17's INI reader (go-ini 1.62, default options) gives it: a value opened by
+    \"\"\" or ` is what lies up to the last one; any other value ends before its first # or ; (an inline comment), and
+    then one pair of surrounding ' or " quotes that appear nowhere else in it is dropped."""
     value = value.strip()
+    for quote in ('"""', "`"):
+        end = value.rfind(quote, len(quote))
+        if value.startswith(quote) and end != -1:
+            return value[len(quote):end]
+    value = re.split("[#;]", value, maxsplit=1)[0].strip()
     for quote in "'\"":
         if len(value) >= 2 and value[0] == value[-1] == quote and quote not in value[1:-1]:
             return value[1:-1]
@@ -338,6 +344,7 @@ def transifexrc():
     first of HOSTS that has a section, with it; else HOST and None. Each run reads it once and its tx configuration
     names this host, so tx reads the same section, and the same REST host, as the REST requests."""
     parser = configparser.RawConfigParser()
+    parser.optionxform = str  # go-ini's keys are case-sensitive: tx reads no token from `Token`
     try:
         parser.read(os.path.join(os.path.expanduser("~"), ".transifexrc"), encoding="utf-8")
         sections = [(h, {k: _unquoted(v) for k, v in parser.items(h)}) for h in HOSTS if parser.has_section(h)]

@@ -403,13 +403,20 @@ class UploadTests(FakeService):
         self.assertEqual(self.calls(), [])
 
     def test_quoted_values_read_as_tx_reads_them(self):  # go-ini drops one pair of surrounding quotes
-        for rest, token in (('"%s"', "'%s'"), ("'%s'", '"%s"'), (' "%s" ', "%s")):
+        for rest, token in (('"%s"', "'%s'"), ("'%s'", '"%s"'), (' "%s" ', "%s"), ('"%s" # a comment', "%s ; a comment"),
+                            ('"""%s"""', "`%s`")):
             with self.subTest(rest=rest, token=token):
                 with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
                     f.write("[https://app.transifex.com]\nrest_hostname = %s\ntoken = %s\n"
                             % (rest % self.rest.url, token % fake_rest.TOKEN))
                 self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
         self.assertEqual(service_tx._unquoted('"a"b"'), '"a"b"')  # a quote inside: kept, as tx keeps it
+        self.assertEqual(service_tx._unquoted('a#b'), 'a')  # a comment needs no space before it
+        self.assertEqual(service_tx._unquoted('`a#b`'), 'a#b')  # not inside ` or """
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://app.transifex.com]\nrest_hostname = %s\nToken = %s\n" % (self.rest.url, fake_rest.TOKEN))
+        with self.assertRaises(service_tx.NoToken):  # keys keep their case, as tx reads them
+            service_tx.credentials()
 
     def test_the_host_and_the_rest_host_come_from_one_section(self):  # a section without a token, TX_TOKEN set
         with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
