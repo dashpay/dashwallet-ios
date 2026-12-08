@@ -1209,7 +1209,11 @@ extension UsernameRegistrationRecoveryTests {
     func testClosingTheRunningRowThenAChargedFailureStillShowsTheRecordAfterRelaunch() throws {
         let prefs = UsernamePrefs.shared
         let saved = prefs.inFlightRegistrationUsername
-        defer { prefs.inFlightRegistrationUsername = saved }
+        let savedCompleted = prefs.completedTileUsername
+        defer {
+            prefs.inFlightRegistrationUsername = saved
+            prefs.completedTileUsername = savedCompleted
+        }
         prefs.inFlightRegistrationUsername = "alice"
         JoinDashPayViewModel(previewState: .creating, username: "alice").markAsDismissed()
         XCTAssertNil(prefs.inFlightRegistrationUsername)
