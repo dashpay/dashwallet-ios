@@ -212,4 +212,18 @@ final class WithdrawalCoreFeeTests: XCTestCase {
             [withdrawn - WithdrawalCoreFee.feeDuffs, withdrawn - 190])
         XCTAssertEqual(CoreWithdrawalReceiptMatchPolicy.expectedReceiptDuffs(withdrawnAmountDuffs: 0), [])
     }
+
+    /// Before protocol version 14 the payout kept the whole withdrawn amount.
+    func testReceiptOfTheWholeAmountMatchesWhenNoReceiptLessTheFeeDoes() {
+        let date = Date(timeIntervalSince1970: 1_000_000)
+        let withdrawn: UInt64 = 5_000_000
+        let candidates = [
+            CoreWithdrawalReceiptCandidate(amountDuffs: 4_000_000, date: date.addingTimeInterval(60)),
+            CoreWithdrawalReceiptCandidate(amountDuffs: withdrawn, date: date.addingTimeInterval(120)),
+        ]
+        XCTAssertEqual(
+            CoreWithdrawalReceiptMatchPolicy.selectedIndex(
+                withdrawnAmountDuffs: withdrawn, activityDate: date, candidates: candidates),
+            1)
+    }
 }

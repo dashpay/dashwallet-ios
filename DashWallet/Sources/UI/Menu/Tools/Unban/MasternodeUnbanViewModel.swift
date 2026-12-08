@@ -93,7 +93,11 @@ final class MasternodeUnbanViewModel: ObservableObject {
     @Published private(set) var terminal = false
 
     @Published private(set) var spendableDuffs: UInt64 = 0
-    @Published private(set) var shieldedBalanceCredits: UInt64 = 0
+    /// The largest amount a Shielded → Core withdrawal can deliver now, the
+    /// pool fee and the Core fee already taken off
+    /// (`ShieldedTransferCoordinator.spendCeilingCredits`). `nil` while the
+    /// note set cannot be planned (mid-reconcile or unconfirmed notes).
+    @Published private(set) var shieldedTopUpCeilingCredits: UInt64?
     @Published private(set) var isShieldedBalanceAvailable = false
 
     /// Drives the shielded→L1 top-up; same coordinator the transfer screens
@@ -120,7 +124,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         self.keySource = keySource
         shieldedBalanceObserver = PlatformAddressSyncCoordinator.shared.$shieldedBalanceState
             .sink { [weak self] state in
-                self?.shieldedBalanceCredits = state.credits ?? 0
+                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
                 self?.isShieldedBalanceAvailable = state.isAvailable
             }
         if let pending = PendingMasternodeUnbanStore.shared.pending(forProTxHash: record.proTxHash) {
@@ -158,11 +162,12 @@ final class MasternodeUnbanViewModel: ObservableObject {
         String(format: "%.4f DASH", Double(Self.topUpDuffs) / 100_000_000.0)
     }
 
-    /// The withdrawal carries the top-up plus the Core fee
-    /// (`ShieldedTransferCoordinator.performWithdraw`).
+    /// The withdrawal carries the top-up plus the Core fee and pays the pool
+    /// fee on top (`ShieldedTransferCoordinator.performWithdraw`), so the
+    /// offer needs a note-aware ceiling that covers the top-up.
     var canTopUp: Bool {
-        isShieldedBalanceAvailable
-            && shieldedBalanceCredits >= WithdrawalCoreFee.grossCredits(forRecipientCredits: Self.topUpCredits)
+        guard isShieldedBalanceAvailable, let ceiling = shieldedTopUpCeilingCredits else { return false }
+        return ceiling >= Self.topUpCredits
     }
 
     /// Refresh the funding preflight: spendable L1 balance vs the fee floor,
@@ -172,7 +177,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let balance = (try? SwiftDashSDKHost.shared.wallet?.balance()) ?? nil
         spendableDuffs = balance?.spendable ?? 0
         let shieldedState = PlatformAddressSyncCoordinator.shared.shieldedBalanceState
-        shieldedBalanceCredits = shieldedState.credits ?? 0
+        shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
         isShieldedBalanceAvailable = shieldedState.isAvailable
         switch phase {
         case .ready, .needsFunds:

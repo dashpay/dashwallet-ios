@@ -1817,7 +1817,10 @@ struct CoreWithdrawalReceiptMatchPolicy {
     /// amount/time candidate rather than consuming an unrelated receipt.
     ///
     /// `withdrawnAmountDuffs` is what left the pool for Core; the receipt is
-    /// that less the Core fee (`expectedReceiptDuffs`).
+    /// that less the Core fee (`expectedReceiptDuffs`). A receipt of the
+    /// whole amount, the payout of a withdrawal made before protocol version
+    /// 14 took the Core fee out of it, is matched only when no receipt less
+    /// the fee is.
     static func selectedIndex(
         withdrawnAmountDuffs: UInt64,
         activityDate: Date,
@@ -1830,14 +1833,15 @@ struct CoreWithdrawalReceiptMatchPolicy {
             isWithinMatchWindow(candidates[$0].date, around: activityDate)
         }
         let expected = expectedReceiptDuffs(withdrawnAmountDuffs: withdrawnAmountDuffs)
-        if !expected.isEmpty {
+        let wholeAmount: Set<UInt64> = withdrawnAmountDuffs > 0 ? [withdrawnAmountDuffs] : []
+        for amounts in [expected, wholeAmount] where !amounts.isEmpty {
             let exactInWindow = inWindow.filter {
-                expected.contains(candidates[$0].amountDuffs)
+                amounts.contains(candidates[$0].amountDuffs)
             }
             if exactInWindow.count == 1 { return exactInWindow[0] }
 
             let exact = candidates.indices.filter {
-                expected.contains(candidates[$0].amountDuffs)
+                amounts.contains(candidates[$0].amountDuffs)
             }
             if exact.count == 1 { return exact[0] }
         }
