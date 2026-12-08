@@ -1086,7 +1086,7 @@ extension TxDetailModel {
 
     var date: DWTitleDetailCellModel {
         let title = String(localized: "Date", comment: "")
-        let detail = DWDateFormatter.sharedInstance.longString(from: transaction.date)
+        let detail = DWDateFormatter.sharedInstance.longDateAndTime(from: transaction.date)
         let model = DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         return model
     }
