@@ -151,7 +151,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// not reached the local scan yet. During this window `shieldedBalance`
     /// keeps the last reliable value instead of publishing a transient zero.
     @Published public private(set) var isShieldedBalanceReconciling: Bool = false
-    /// The one published read of the shielded holds (identity-shielded T70): every display and plan of a
+    /// The one published read of the shielded holds: every display and plan of a
     /// shielded balance asks it whether the balance is held.
     @Published private(set) var shieldedHolds: ShieldedHoldState = .none
     @Published public private(set) var activeAddressCount: Int = 0
@@ -404,12 +404,17 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     /// The wallet the published holds belong to; a read for another one replaces them without ending them.
     private var shieldedHoldScope: ShieldedOwnershipScope?
+    /// Which held figures have a balance read beside them; reset with the holds' wallet.
+    private var shieldedHoldFigures = ShieldedHoldFigureBaseline()
 
     /// Evaluates the hold predicate for the bound wallet and publishes it: at launch and sync start, at each
     /// completed shielded sync pass, and when a transfer's outcome asks. Logs a hold's start, its end with its age
     /// and, for a wallet read the first time, each hold present. No timer ends a hold, and only a completed pass
     /// (`endsHolds`, after it applied its balance) ends one: another trigger can find the notes in the store before
-    /// the balance that counts them was read, so it keeps every hold already published.
+    /// the balance that counts them was read, so a check that read keeps every hold already published with its
+    /// figure (`keeping`). A check that could not read keeps the holds and drops every figure, on every trigger: it
+    /// cannot tell whether a newer transfer holds the account. A figure is published only beside a balance read taken
+    /// after the newest row holding the account (`ShieldedHoldFigureBaseline`).
     func evaluateShieldedHolds(trigger: String, endsHolds: Bool = false) {
         guard let fresh = shieldedHoldReading(self) else {
             clearShieldedHolds()
@@ -419,9 +424,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let previous = shieldedHoldScope == fresh.scope ? shieldedHolds.held : nil
         var read = fresh.readFailed
             ? failedHoldRead(fresh, previous: previous ?? [:], now: now, trigger: trigger) : fresh
-        if !endsHolds, let previous {
+        if !endsHolds, !read.readFailed {
             read = ShieldedHoldRead(
-                scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(previous, read.held),
+                scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(previous ?? [:], read.held),
                 readFailed: read.readFailed)
         }
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
@@ -439,9 +444,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
         if read.scope != shieldedHoldScope {
             outcomePassesTask?.cancel()
+            shieldedHoldFigures = ShieldedHoldFigureBaseline()
         }
         shieldedHoldScope = read.scope
-        publishShieldedHolds(held: read.held, reconciling: isShieldedBalanceReconciling)
+        let held = shieldedHoldFigures.publishing(read.held, passCount: shieldedPassCount)
+        publishShieldedHolds(held: held, reconciling: isShieldedBalanceReconciling)
     }
 
     /// A read whose rows or notes could not be fetched: the holds published for the same wallet stay, and every
@@ -460,7 +467,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// The identity's store follows the published read for its own account only.
     private func applyIdentityShieldedHold(_ holds: ShieldedHoldState) {
         guard let account = identityShielded.accountIndex else { return }
-        identityShielded.setHeld(holds.isHeld(account))
+        identityShielded.setHeld(holds.isHeld(account), missingCredits: holds.held[account]?.missingCredits)
     }
 
     /// Wipe, stop and network switch: the published read holds nothing until the next wallet is read.
@@ -468,6 +475,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         outcomePassesTask?.cancel()
         outcomePassesTask = nil
         shieldedHoldScope = nil
+        shieldedHoldFigures = ShieldedHoldFigureBaseline()
         publishShieldedHolds(held: [:], reconciling: isShieldedBalanceReconciling)
     }
 
@@ -502,7 +510,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// The shielded accounts a paid output is asked about: only those that can answer this session, Shielded and
-    /// the active identity's account once its preparation finished (owner, 2026-12-05).
+    /// the active identity's account once its preparation finished.
     var shieldedHoldCandidates: [UInt32] {
         [0] + (identityShielded.preparedAccountIndex.map { [$0] } ?? [])
     }
@@ -641,7 +649,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         switch identityShielded.state {
         case .syncing, .noIdentity, .unknown:
             return
-        case .available:
+        case .available, .held:
             identityShieldedFirstReadLogged = true
             DWLogger.log("IDENTITY-SHIELDED balance first read passes=\(identityShieldedPassesSinceKnown)")
         }

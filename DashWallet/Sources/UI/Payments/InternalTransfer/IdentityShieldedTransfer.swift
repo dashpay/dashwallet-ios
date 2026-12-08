@@ -150,6 +150,16 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         self.feeForActions = feeForActions
     }
 
+    /// The planner over the running wallet's SDK.
+    static func live() -> IdentityShieldedTransferPlanner {
+        IdentityShieldedTransferPlanner(
+            plan: livePlanCall(),
+            smallestFee: liveSmallestFee,
+            spendable: { await liveSpendable($0) },
+            noteValues: liveNoteValues,
+            feeForActions: liveFee(actions:))
+    }
+
     /// Plans `amount` for `account`. An answer of an older request never replaces a newer one's state.
     @discardableResult
     func request(account: UInt32, amount: IdentityShieldedSpendAmount) -> Task<Void, Never> {
@@ -160,7 +170,8 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         let task = Task { [weak self] in
             guard let self else { return }
             let outcome = await self.outcome(account: account, amount: amount)
-            guard id == self.requestId else { return }
+            // A request its caller cancelled (a newer amount overtook it) reports nothing.
+            guard !Task.isCancelled, id == self.requestId else { return }
             let source = IdentityShieldedLog.source(account)
             DWLogger.log("Identity shielded transfer plan \(source): \(Self.kind(of: outcome))")
             self.state = .result(outcome)
@@ -179,7 +190,8 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         let id = requestId
         state = .idle
         let task = Task { [weak self] in
-            guard let self, let credits = await self.spendable(account), id == self.requestId, credits > 0 else {
+            guard let self, let credits = await self.spendableUnlessCancelled(account), !Task.isCancelled,
+                  id == self.requestId, credits > 0 else {
                 return
             }
             let why: IdentityShieldedUnmovable
@@ -207,6 +219,20 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
 
     // MARK: - Planning
 
+    /// The SDK's plan, unless the request was cancelled: a cancelled request asks the SDK nothing more.
+    private func planUnlessCancelled(
+        _ account: UInt32, _ amount: IdentityShieldedSpendAmount
+    ) async throws -> IdentityShieldedSpendPlan {
+        try Task.checkCancellation()
+        return try await plan(account, amount)
+    }
+
+    /// The account's spendable credits, unless the request was cancelled (then `nil`: nothing is read).
+    private func spendableUnlessCancelled(_ account: UInt32) async -> UInt64? {
+        guard !Task.isCancelled else { return nil }
+        return await spendable(account)
+    }
+
     private func outcome(account: UInt32, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome {
         switch amount {
         case .exact(let requested):
@@ -218,7 +244,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
 
     private func exactOutcome(account: UInt32, requested: UInt64) async -> IdentityShieldedPlanOutcome {
         do {
-            let plan = try await plan(account, .exact(requested))
+            let plan = try await planUnlessCancelled(account, .exact(requested))
             return .fits(plan: plan, amount: plan.amount, fee: plan.fee, total: plan.totalDebited, stays: .none)
         } catch PlatformWalletError.walletOperation {
             return await shortfallOutcome(account: account, requested: requested)
@@ -252,7 +278,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
             return await notesLeftBehindOutcome(account: account, sweep: sweep, requested: requested)
         case .refused:
             // An empty account has no plan and so no fee: the whole amount is what is missing.
-            guard let credits = await spendable(account) else { return .failed }
+            guard let credits = await spendableUnlessCancelled(account) else { return .failed }
             guard credits > 0 else { return .refusedEmptySource(missing: requested) }
             return refusedSweepOutcome(account: account, credits: credits)
         case .failed:
@@ -266,7 +292,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         account: UInt32, sweep: IdentityShieldedSpendPlan, requested: UInt64
     ) async -> IdentityShieldedPlanOutcome {
         do {
-            _ = try await plan(account, .exact(sweep.amount + 1))
+            _ = try await planUnlessCancelled(account, .exact(sweep.amount + 1))
             return Self.failed(account, "one credit more fits")
         } catch PlatformWalletError.shieldedSpendTooManyNotes {
             return .refusedAboveOneTransfer(max: sweep.amount)
@@ -286,7 +312,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
             return .failed
         case .success(let sweep):
             // What stays is the spendable credits the sweep leaves, never a shown balance with held notes in it.
-            guard let credits = await spendable(account) else { return .failed }
+            guard let credits = await spendableUnlessCancelled(account) else { return .failed }
             let rest = credits > sweep.totalInput ? credits - sweep.totalInput : 0
             guard rest > 0 else {
                 return .fits(plan: sweep, amount: sweep.amount, fee: sweep.fee, total: sweep.totalDebited, stays: .none)
@@ -314,7 +340,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
     /// a known smallest transfer fee. Otherwise (credits unread or zero, no fee estimate, or credits above the fee)
     /// its notes are not spendable now or the SDK failed: a failure.
     private func refusedSweepOutcome(account: UInt32) async -> IdentityShieldedPlanOutcome {
-        guard let credits = await spendable(account) else { return .failed }
+        guard let credits = await spendableUnlessCancelled(account) else { return .failed }
         return refusedSweepOutcome(account: account, credits: credits)
     }
 
@@ -392,7 +418,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
 
     private func sweep(account: UInt32) async -> SweepResult {
         do {
-            return .success(try await plan(account, .sweepAll))
+            return .success(try await planUnlessCancelled(account, .sweepAll))
         } catch PlatformWalletError.walletOperation {
             return .refused
         } catch {
@@ -404,6 +430,8 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
     /// The error behind a failed plan: its type, case and code, never Platform's text. No running wallet is no
     /// SDK error: the plan was never asked for.
     private static func logPlanError(_ error: Error, account: UInt32) {
+        // A cancelled request asked the SDK nothing: there is no error to log.
+        if error is CancellationError { return }
         if case LiveError.noRunningWallet = error {
             _ = failed(account, "no running wallet")
             return
@@ -435,6 +463,8 @@ extension IdentityShieldedTransferPlanner {
     /// The account's spendable credits in the running SDK's local snapshot, notes a pending spend holds excluded.
     static func liveSpendable(_ account: UInt32) async -> UInt64? {
         await spendable(account: account, read: {
+            // A cancelled request reads nothing more, a retry after the pause included.
+            try Task.checkCancellation()
             guard let manager = SwiftDashSDKHost.shared.manager,
                   let wallet = SwiftDashSDKHost.shared.wallet else { return nil }
             return try await manager.localShieldedBalanceSnapshot(walletId: wallet.walletId)
@@ -454,6 +484,8 @@ extension IdentityShieldedTransferPlanner {
         do {
             state = try await ShieldedBalanceController.readLocalSnapshot(
                 load: read, isBindingChange: isReadAgain, pause: pause)
+        } catch is CancellationError {
+            return nil
         } catch {
             return notRead(account, AppLogMessage.errorSummary(error))
         }

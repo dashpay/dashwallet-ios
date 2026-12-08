@@ -91,7 +91,7 @@ enum IdentityShieldedEndpointOffering {
         switch state {
         case .noIdentity:
             return false
-        case .syncing, .unknown:
+        case .syncing, .unknown, .held:
             return true
         case .available(let amount):
             switch side {
@@ -104,8 +104,10 @@ enum IdentityShieldedEndpointOffering {
     /// Only a balance that is not read yet gets a help line.
     static func helpText(for state: IdentityShieldedState) -> String? {
         switch state {
-        case .syncing:
-            return String(localized: "Syncing", comment: "Identity Shielded balance not read yet in this session")
+        case .syncing, .held:
+            return String(
+                localized: "Syncing",
+                comment: "Identity Shielded balance not read yet in this session, or held after a transfer")
         case .unknown:
             return String(
                 localized: "Unknown",
@@ -692,7 +694,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// The SDK account index of the active identity's shielded account.
     var identityShieldedAccountIndex: UInt32? { identityShieldedStore.accountIndex }
 
-    /// The sync owner's one published hold read (T70): which shielded balances a transfer holds. The form reads
+    /// The sync owner's one published hold read: which shielded balances a transfer holds. The form reads
     /// nothing else to tell a held balance.
     @Published private(set) var shieldedHolds: ShieldedHoldState = .none
 
@@ -824,6 +826,9 @@ final class InternalTransferViewModel: ObservableObject {
                      (.destination, .available):
                     // The destination's state does not change a plan of Shielded's notes; the review
                     // takes the store's scope when it opens and the coordinator checks it at confirm.
+                    break
+                // A held account returned above: its amount stays and is planned again when the hold ends.
+                case (.source, .held), (.destination, .held):
                     break
                 }
             }
@@ -1535,12 +1540,7 @@ final class InternalTransferViewModel: ObservableObject {
 
     init() {
         identityShieldedStore = PlatformAddressSyncCoordinator.shared.identityShielded
-        identityShieldedPlanner = IdentityShieldedTransferPlanner(
-            plan: IdentityShieldedTransferPlanner.livePlanCall(),
-            smallestFee: IdentityShieldedTransferPlanner.liveSmallestFee,
-            spendable: { await IdentityShieldedTransferPlanner.liveSpendable($0) },
-            noteValues: IdentityShieldedTransferPlanner.liveNoteValues,
-            feeForActions: IdentityShieldedTransferPlanner.liveFee(actions:))
+        identityShieldedPlanner = IdentityShieldedTransferPlanner.live()
         SyncingActivityMonitor.shared.add(observer: self)
 
         // A nested `ObservableObject` does not announce through its owner.
@@ -2886,7 +2886,7 @@ final class InternalTransferViewModel: ObservableObject {
             identityShieldedPlanner.clear()
             return
         }
-        // No amount yet: an unmovable remainder is named now, not after an amount or Max (T81).
+        // No amount yet: an unmovable remainder is named now, not after an amount or Max.
         guard dashDuffsUnsigned > 0 else {
             identityShieldedPlanner.probeRemainder(account: account)
             return

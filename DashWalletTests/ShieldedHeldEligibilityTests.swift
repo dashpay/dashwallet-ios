@@ -79,4 +79,18 @@ final class ShieldedHeldEligibilityTests: XCTestCase {
             DWIdentityRegistrationCoordinator.CoordinatorError.shieldedBalanceUpdating(pending: false).errorDescription,
             updatingText)
     }
+
+    /// Sync info reads Shielded's held state and expected balance from the one hold read.
+    func testSyncInfoTakesShieldedsHeldStateAndFigureFromTheHoldRead() {
+        let held = ShieldedHoldState(
+            held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: Date(timeIntervalSince1970: 1),
+                                          missingCredits: 300)],
+            shieldedReconciling: false)
+        XCTAssertEqual(
+            ShieldedSyncInfoScreen.balanceText(credits: 700, holds: held),
+            ShieldedSyncInfoScreen.balanceText(credits: 700, isHeld: true, expected: 1000))
+        XCTAssertEqual(
+            ShieldedSyncInfoScreen.balanceText(credits: 700, holds: .none),
+            ShieldedSyncInfoScreen.balanceText(credits: 700, isHeld: false, expected: 700))
+    }
 }

@@ -95,11 +95,21 @@ final class ShieldedHeldSendAndHomeTests: XCTestCase {
 
     // MARK: Home (SCR-02)
 
-    func testHomesShieldedRowIsSyncingWithNoAmountWhileHeld() {
+    func testHomesShieldedRowIsSyncingWithNoAmountWhileHeldWithNoExpectedBalance() {
         let balance = HomeBalancePresentation(
             transparentDuffs: 1_000, platformState: .unavailable, shieldedCredits: 30_000,
             showsPlatformBalance: false, isShieldedHeld: true)
         XCTAssertNil(balance.shieldedRowDuffs)
+        XCTAssertTrue(balance.isShieldedRowSyncing(scanning: false))
+    }
+
+    /// Held after a transfer, the row shows the balance once the transfer's own outputs are found, with Syncing,
+    /// not «—».
+    func testHomesShieldedRowShowsTheExpectedBalanceWithSyncingWhileHeld() {
+        let balance = HomeBalancePresentation(
+            transparentDuffs: 1_000, platformState: .unavailable, shieldedCredits: 20_000,
+            showsPlatformBalance: false, isShieldedHeld: true, shieldedExpectedCredits: 25_000)
+        XCTAssertEqual(balance.shieldedRowDuffs, 25)
         XCTAssertTrue(balance.isShieldedRowSyncing(scanning: false))
     }
 
@@ -112,9 +122,17 @@ final class ShieldedHeldSendAndHomeTests: XCTestCase {
         XCTAssertTrue(balance.isShieldedRowSyncing(scanning: true))
     }
 
-    // MARK: Home's total (T86): no displayed total includes a held balance
+    // MARK: Home's total: a held balance counts with its expected amount, marked Syncing
 
-    func testHomesTotalIsSyncingWithNoAmountWhileShieldedIsHeld() {
+    func testHomesTotalIncludesTheExpectedShieldedBalanceWithSyncingWhileHeld() {
+        let held = HomeBalancePresentation(
+            transparentDuffs: 1_000, platformState: .unavailable, shieldedCredits: 20_000,
+            showsPlatformBalance: false, isShieldedHeld: true, shieldedExpectedCredits: 25_000)
+        XCTAssertEqual(held.totalDuffs, 1_025, "the expected Shielded balance, never the stale read")
+        XCTAssertTrue(held.isTotalSyncing)
+    }
+
+    func testHomesTotalIsSyncingWithNoAmountWhileShieldedIsHeldWithNoExpectedBalance() {
         let held = HomeBalancePresentation(
             transparentDuffs: 1_000, platformState: .unavailable, shieldedCredits: 30_000,
             showsPlatformBalance: false, isShieldedHeld: true)

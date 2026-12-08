@@ -391,7 +391,7 @@ final class SendViewModel: ObservableObject {
     @Published private(set) var shieldedBalanceState: ShieldedBalanceState = .unavailable
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
 
-    /// The sync owner's one published hold read (T70): whether a transfer holds Shielded. Send reads nothing else.
+    /// The sync owner's one published hold read: whether a transfer holds Shielded. Send reads nothing else.
     @Published private(set) var shieldedHolds: ShieldedHoldState = .none
 
     /// Shielded is held: its balance reads «Syncing» with no amount (SCR-11).

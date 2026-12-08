@@ -716,6 +716,47 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         XCTAssertEqual(outcome(planner), fits(plan(amount: 2), stays: .none))
     }
 
+    /// A request its caller cancelled (a newer amount overtook it) asks the SDK nothing more and reports nothing.
+    func testACancelledRequestMakesNoFurtherPlanAndReportsNothing() async {
+        let calls = CallLog()
+        let running = Box<Task<Void, Never>>()
+        // The exact plan is refused, so the planner would go on to plan the sweep; the request is cancelled first.
+        let planner = planner(calls: calls) { amount in
+            if amount == .exact(5_000) {
+                running.value?.cancel()
+                throw PlatformWalletError.walletOperation("refused")
+            }
+            return self.plan(amount: 1_000)
+        }
+        spendable.credits = 2_000
+        let task = planner.request(account: account, amount: .exact(5_000))
+        running.value = task
+        await task.value
+        XCTAssertEqual(calls.amounts, [.exact(5_000)])
+        XCTAssertEqual(planner.state, .planning)
+        XCTAssertTrue(spendable.asked.isEmpty)
+    }
+
+    func testACancelledSweepReadsNothingMore() async {
+        let calls = CallLog()
+        let running = Box<Task<Void, Never>>()
+        let planner = planner(calls: calls) { _ in
+            running.value?.cancel()
+            return self.plan(amount: 1_000, input: 2_000)
+        }
+        spendable.credits = 5_000
+        let task = planner.request(account: account, amount: .sweepAll)
+        running.value = task
+        await task.value
+        XCTAssertEqual(calls.amounts, [.sweepAll])
+        XCTAssertTrue(spendable.asked.isEmpty, "the rest is not read for a cancelled request")
+        XCTAssertEqual(planner.state, .planning)
+    }
+
+    private final class Box<Value> {
+        var value: Value?
+    }
+
     func testClearDropsAnAnswerStillOnItsWay() async {
         let gate = AsyncStream<Void>.makeStream()
         let started = expectation(description: "plan started")

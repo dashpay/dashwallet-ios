@@ -36,6 +36,8 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         get throws { try XCTUnwrap(container).mainContext }
     }
     private var readWallet: Data?
+    /// While set, the hold read fails as a failed fetch does: every candidate held since now.
+    private var failRead = false
 
     override func setUp() async throws {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
@@ -67,6 +69,12 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
             identityShieldedScopeInputs: { _ in nil },
             shieldedHoldReading: { [unowned self] _ in
                 guard let wallet = self.readWallet else { return nil }
+                if self.failRead {
+                    return ShieldedHoldRead(
+                        scope: self.scope(wallet),
+                        held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: self.now)],
+                        readFailed: true)
+                }
                 guard let context = try? self.context else { return nil }
                 guard let held = ShieldedBalanceHoldPredicate.read(
                     in: context, walletId: wallet, candidates: [0], owner: { _ in .notOwn }) else { return nil }
@@ -173,6 +181,118 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "an old scope's pass evaluates nothing")
         completedPass(coordinator)
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the current scope's pass does")
+    }
+
+    // MARK: The expected figure
+
+    private func insertSecondHeldPayment() throws {
+        try context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: 0, entryId: Data(repeating: 2, count: 32), kindTag: 3, direction: 1,
+            status: 1, amount: 600, fee: 100, hasFee: true, blockHeight: 0, hasBlockHeight: false,
+            createdAtMs: 1_800_000_060_000, identityId: Data(), counterparty: otherAddress, memo: Data(),
+            noteCmxs: Data(repeating: 0xC3, count: 32) + Data(repeating: 0xC4, count: 32),
+            spentNullifiers: Data(repeating: 0xE3, count: 32)))
+        try context.insert(PersistentShieldedNote(
+            walletId: walletId, accountIndex: 0, position: 3, cmx: Data(repeating: 0xD3, count: 32),
+            nullifier: Data(repeating: 0xE3, count: 32), blockHeight: 1, isSpent: true, value: 1000, noteData: Data()))
+        try context.save()
+    }
+
+    /// Shielded's read changes only at a pass, and the first pass after a transfer may have started before it: the
+    /// figure waits for the second.
+    func testTheFigureIsPublishedOnlyAfterTwoPassesSinceTheTransferWasSeen() throws {
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        try insertHeldPayment()
+
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "the read is from before the transfer")
+        completedPass(coordinator)
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "this pass may have started before it")
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
+    }
+
+    func testChecksBetweenPassesNeverCountTheFigureAgain() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+
+        for trigger in ["identity-change", "outcome", "sync-start", "wallet-change", "shielded-recovery"] {
+            coordinator.evaluateShieldedHolds(trigger: trigger)
+            XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300, trigger)
+        }
+    }
+
+    func testAnotherTransferHidesTheFigureUntilTwoMorePasses() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+        try insertSecondHeldPayment()
+
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "the read still counts its spent note")
+        completedPass(coordinator)
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits)
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 600, "each transfer's change once")
+    }
+
+    /// Failed reads publish one state, re-trigger no reader, and do not start the figure's wait again once the read
+    /// recovers.
+    func testRepeatedFailedReadsPublishOnceAndTheFigureComesBackWithThePassAfterThem() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
+
+        var publishes = 0
+        let watch = coordinator.$shieldedHolds.dropFirst().sink { _ in publishes += 1 }
+        failRead = true
+        for _ in 0 ..< 3 {
+            now = now.addingTimeInterval(10)
+            completedPass(coordinator)
+        }
+        XCTAssertEqual(publishes, 1, "a pass that cannot read drops the figure once, the same state after that")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits)
+        now = now.addingTimeInterval(10)
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertEqual(publishes, 1, "a failed check between passes changes nothing")
+
+        failRead = false
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300, "no newer transfer: no new wait")
+        watch.cancel()
+    }
+
+    /// A check that cannot read cannot tell the figure, whatever asked for it: at a transfer's outcome the newest row
+    /// may be that transfer, so the figure from before it is not put back.
+    func testAFailedCheckAtAnOutcomePublishesNoFigure() async throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
+
+        failRead = true
+        holdSleeps = true
+        coordinator.shieldedSpendOutcome()
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "a failed check ends no hold")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "no figure from before the outcome")
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "nor at any other trigger")
+        coordinator.prepareForNetworkSwitch()
+        holdSleeps = false
+        releaseSleeps()
     }
 
     // MARK: Outcome (T75)

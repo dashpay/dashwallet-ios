@@ -122,7 +122,7 @@ final class ShieldedAddressOwnership {
         return result
     }
 
-    /// Whose a paid address is among `accounts`, for the hold predicate (T94): own when an account says so; not own
+    /// Whose a paid address is among `accounts`, for the hold predicate: own when an account says so; not own
     /// when every account answered no or is not bound this session (it cannot hold the output); unknown only when
     /// an SDK error left an account unasked this pass, which the next pass asks again.
     func owner(

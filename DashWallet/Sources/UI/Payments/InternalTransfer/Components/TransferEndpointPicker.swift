@@ -286,7 +286,7 @@ func previewIdentityShieldedStore(_ state: IdentityShieldedState) -> IdentityShi
     let amount: UInt64?
 
     switch state {
-    case .noIdentity, .syncing, .unknown: amount = nil
+    case .noIdentity, .syncing, .unknown, .held: amount = nil
     case .available(let value): amount = value
     }
 
@@ -295,14 +295,15 @@ func previewIdentityShieldedStore(_ state: IdentityShieldedState) -> IdentityShi
     switch state {
     case .noIdentity:
         break
-    case .syncing, .unknown, .available:
+    case .syncing, .unknown, .available, .held:
         store.setScope(IdentityShieldedScope(
             walletId: Data(repeating: 7, count: 32), network: "testnet",
             identityId: Data(repeating: 1, count: 32), identityIndex: 0,
             managerInstance: ObjectIdentifier(token)))
     }
     switch state {
-    case .noIdentity, .syncing:
+    // A preview of a held account stays syncing: a hold is published by the sync owner, not here.
+    case .noIdentity, .syncing, .held:
         break
     case .unknown, .available:
         Task { await store.syncPassFinished() }

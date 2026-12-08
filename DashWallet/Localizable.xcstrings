@@ -6830,6 +6830,9 @@
         }
       }
     },
+    "%@ · Syncing" : {
+      "comment" : "Sync diagnostics: a held shielded balance's expected amount, marked Syncing"
+    },
     "%@ (payout address)" : {
       "comment" : "Evonode withdrawal",
       "localizations" : {
@@ -512205,7 +512208,7 @@
       }
     },
     "Syncing" : {
-      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nIdentity Shielded balance not read yet in this session\nShielded balance",
+      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nIdentity Shielded balance not read yet in this session, or held after a transfer\nIdentity Shielded balance not read yet, or held\nShielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

@@ -53,13 +53,55 @@ enum ShieldedHoldReason: Equatable {
     }
 }
 
-/// One held balance: its reason (pending wins) and the start time of the oldest row holding it.
+/// One held balance: its reason (pending wins), the start time of the oldest row holding it and of the newest one,
+/// and the credits its rows' own outputs still have to bring to this account once a sync finds them (change, and a
+/// payment to this account); nil when that is not known (a paid address no account could answer for, a failed read,
+/// a spent note not seen spent yet, or no balance read since the newest row: `ShieldedHoldFigureBaseline`).
 struct ShieldedBalanceHold: Equatable {
     let reason: ShieldedHoldReason
     let since: Date
+    let latest: Date
+    let missingCredits: UInt64?
+
+    init(reason: ShieldedHoldReason, since: Date, latest: Date? = nil, missingCredits: UInt64? = nil) {
+        self.reason = reason
+        self.since = since
+        self.latest = latest ?? since
+        self.missingCredits = missingCredits
+    }
+
+    func withMissingCredits(_ missing: UInt64?) -> ShieldedBalanceHold {
+        ShieldedBalanceHold(reason: reason, since: since, latest: latest, missingCredits: missing)
+    }
 }
 
-/// The one published read of the holds for the bound wallet (T70): the predicate's held accounts, plus Shielded
+/// When a held account's figure may be published: only beside a balance read taken after its newest holding row.
+/// Shielded's read changes at a completed pass, and the first pass to complete after a check saw a row may have
+/// started before it, so a figure waits for the second. A newer row, or a hold that ended,
+/// starts the wait again; an older newest row (the newest one stopped holding) does not.
+struct ShieldedHoldFigureBaseline {
+    /// Per held account: its newest row, and the passes counted when a check first saw that row.
+    private var seen: [UInt32: (latest: Date, passCount: Int)] = [:]
+
+    /// `held` with the figure of every account still waiting removed; `passCount` counts completed passes.
+    mutating func publishing(_ held: [UInt32: ShieldedBalanceHold], passCount: Int) -> [UInt32: ShieldedBalanceHold] {
+        seen = seen.filter { held[$0.key] != nil }
+        var published = held
+        for (account, hold) in held {
+            if let first = seen[account], hold.latest <= first.latest {
+                // The same row, or an older one once the newest stopped holding: the passes since then count.
+            } else {
+                seen[account] = (hold.latest, passCount)
+            }
+            if let first = seen[account], passCount < first.passCount + 2 {
+                published[account] = hold.withMissingCredits(nil)
+            }
+        }
+        return published
+    }
+}
+
+/// The one published read of the holds for the bound wallet: the predicate's held accounts, plus Shielded
 /// while the sync owner keeps develop's transient zero (`isShieldedBalanceReconciling`). Readers ask this only.
 struct ShieldedHoldState: Equatable {
     static let none = ShieldedHoldState(held: [:], shieldedReconciling: false)
@@ -69,6 +111,25 @@ struct ShieldedHoldState: Equatable {
 
     func isHeld(_ account: UInt32) -> Bool {
         held[account] != nil || (account == 0 && shieldedReconciling)
+    }
+
+    /// The balance `account` shows: the read one when it is not held; while held, the read one plus what the hold
+    /// still has to find (the figure exists only once the read leaves the spent notes out, and the read does not
+    /// count the outputs not found yet); nil when either is not known, and for Shielded while develop's transient
+    /// zero keeps the read from before the transfer, whatever its rows hold.
+    func expectedCredits(of account: UInt32, read: UInt64?) -> UInt64? {
+        guard let read else { return nil }
+        guard isHeld(account) else { return read }
+        if account == 0, shieldedReconciling { return nil }
+        guard let hold = held[account], let missing = hold.missingCredits else { return nil }
+        let (sum, overflow) = read.addingReportingOverflow(missing)
+        return overflow ? nil : sum
+    }
+
+    /// The balance a spend may plan from: the read one while `account` is not held, nil while it is (whatever its
+    /// expected figure: the change is not found yet, so it cannot be spent).
+    func spendableCredits(of account: UInt32, read: UInt64?) -> UInt64? {
+        isHeld(account) ? nil : read
     }
 
     /// Why `account` is held, `nil` when it is not; develop's transient zero reads as awaiting a scan.
@@ -128,6 +189,8 @@ enum ShieldedBalanceHoldPredicate {
     ) -> [UInt32: ShieldedBalanceHold] {
         let noteCmxs = Set(notes.map(\.cmx))
         let noteValues = Dictionary(notes.map { ($0.nullifier, $0.value) }, uniquingKeysWith: { first, _ in first })
+        let notesByCmx = Dictionary(notes.map { ($0.cmx, $0) }, uniquingKeysWith: { first, _ in first })
+        let seenSpent = Set(notes.filter(\.isSpent).map(\.nullifier))
         var held: [UInt32: ShieldedBalanceHold] = [:]
         for row in rows where !row.spentNullifiers.isEmpty {
             guard let hold = hold(of: row, noteCmxs: noteCmxs, noteValues: noteValues, owner: owner) else {
@@ -140,8 +203,17 @@ enum ShieldedBalanceHoldPredicate {
             case .notOwn: paidAccounts = []
             case .unknown: paidAccounts = candidates
             }
-            for account in [row.accountIndex] + paidAccounts {
-                held[account] = merged(held[account], ShieldedBalanceHold(reason: hold.reason, since: since))
+            let missing = missingCredits(
+                of: row, paid: hold.paid, noteValues: noteValues, notesByCmx: notesByCmx, seenSpent: seenSpent)
+            // A payment to the paying account's own address names that account twice: it is held once.
+            var accounts: [UInt32] = []
+            for account in [row.accountIndex] + paidAccounts where !accounts.contains(account) {
+                accounts.append(account)
+            }
+            for account in accounts {
+                let hold = ShieldedBalanceHold(
+                    reason: hold.reason, since: since, missingCredits: missing.map { $0[account] ?? 0 })
+                held[account] = combined(held[account], hold)
             }
         }
         return held
@@ -181,21 +253,38 @@ enum ShieldedBalanceHoldPredicate {
         return heldAccounts(rows: rows, notes: notes, candidates: candidates, owner: owner)
     }
 
-    /// Every hold of `previous` and of `held`, merged per account: a hold `held` lacks stays.
+    /// Every hold of `previous` (the published read) and of `held` (a check that cannot end a hold), per account: a
+    /// hold `held` lacks stays as published. Both describe the same rows, so nothing is added: an account both hold
+    /// keeps its published figure while its newest row is the same (notes found since are not in the balance read
+    /// yet), and has none once a newer row holds it; an account only `held` holds has none (no read beside it yet).
     static func keeping(
         _ previous: [UInt32: ShieldedBalanceHold], _ held: [UInt32: ShieldedBalanceHold]
     ) -> [UInt32: ShieldedBalanceHold] {
-        previous.merging(held) { merged($0, $1) }
+        var kept = previous
+        for (account, fresh) in held {
+            guard let old = previous[account] else {
+                kept[account] = fresh.withMissingCredits(nil)
+                continue
+            }
+            let reason: ShieldedHoldReason =
+                old.reason == .pending || fresh.reason == .pending ? .pending : .awaitingScan
+            kept[account] = ShieldedBalanceHold(
+                reason: reason, since: min(old.since, fresh.since), latest: max(old.latest, fresh.latest),
+                missingCredits: fresh.latest > old.latest ? nil : old.missingCredits)
+        }
+        return kept
     }
 
-    /// What a failed read holds: every hold `previous` had, and every candidate as awaiting a scan since `now`.
-    /// A failed read never ends a hold.
+    /// What a failed read holds: every hold `previous` had, without its figure (the read cannot tell it, nor whether
+    /// a newer transfer holds the account) and with its newest row unchanged (the figure's wait restarts only for a
+    /// row a read saw), and every other candidate as awaiting a scan since `now`. A failed read never ends a hold, and
+    /// failed reads in a row give one state.
     static func heldAfterFailedRead(
         previous: [UInt32: ShieldedBalanceHold], candidates: [UInt32], now: Date
     ) -> [UInt32: ShieldedBalanceHold] {
-        var held = previous
-        for account in candidates {
-            held[account] = merged(held[account], ShieldedBalanceHold(reason: .awaitingScan, since: now))
+        var held = previous.mapValues { $0.withMissingCredits(nil) }
+        for account in candidates where held[account] == nil {
+            held[account] = ShieldedBalanceHold(reason: .awaitingScan, since: now)
         }
         return held
     }
@@ -230,6 +319,33 @@ enum ShieldedBalanceHoldPredicate {
         }
     }
 
+    /// What `row`'s own outputs still have to bring to each account: its change to the paying account and the paid
+    /// amount to an own paid account, less the value of the outputs already found on that account. Nil when the paid
+    /// output may be any account's (`.unknown`), and while a note the row spent is not marked spent in `seenSpent`
+    /// (or is not in the store): until then a read may still count it (after a relaunch no reservation leaves it out),
+    /// and a figure added to that read would count the money twice. The notes are marked spent at the send's settled
+    /// outcome, or by a sync for an unknown outcome or after a relaunch.
+    private static func missingCredits(
+        of row: PersistentShieldedActivity, paid: ShieldedAddressOwner, noteValues: [Data: UInt64],
+        notesByCmx: [Data: PersistentShieldedNote], seenSpent: Set<Data>
+    ) -> [UInt32: UInt64]? {
+        guard chunks(row.spentNullifiers).allSatisfy(seenSpent.contains) else { return nil }
+        var expected: [UInt32: UInt64] = [:]
+        let spent = chunks(row.spentNullifiers).reduce(UInt64(0)) { $0 &+ (noteValues[$1] ?? 0) }
+        let leaving = leavingValue(of: row)
+        if spent > leaving { expected[row.accountIndex, default: 0] &+= spent - leaving }
+        switch paid {
+        case .own(let account): expected[account, default: 0] &+= row.amount
+        case .notOwn: break
+        case .unknown: return nil
+        }
+        for cmx in chunks(row.noteCmxs) {
+            guard let found = notesByCmx[cmx], let owed = expected[found.accountIndex] else { continue }
+            expected[found.accountIndex] = owed > found.value ? owed - found.value : 0
+        }
+        return expected
+    }
+
     /// Whose `row`'s paid address is; only a 43-byte shielded address can be the wallet's, so nothing else is asked.
     private static func paidOwner(
         of row: PersistentShieldedActivity, owner: (Data) -> ShieldedAddressOwner
@@ -252,10 +368,18 @@ enum ShieldedBalanceHoldPredicate {
         }
     }
 
-    private static func merged(_ old: ShieldedBalanceHold?, _ new: ShieldedBalanceHold) -> ShieldedBalanceHold {
+    /// Two holds of one account from different rows of one read: the figures add up (nil when either is unknown).
+    private static func combined(_ old: ShieldedBalanceHold?, _ new: ShieldedBalanceHold) -> ShieldedBalanceHold {
         guard let old else { return new }
         let reason: ShieldedHoldReason = old.reason == .pending || new.reason == .pending ? .pending : .awaitingScan
-        return ShieldedBalanceHold(reason: reason, since: min(old.since, new.since))
+        var missing: UInt64?
+        if let oldMissing = old.missingCredits, let newMissing = new.missingCredits {
+            let (sum, overflow) = oldMissing.addingReportingOverflow(newMissing)
+            missing = overflow ? nil : sum
+        }
+        return ShieldedBalanceHold(
+            reason: reason, since: min(old.since, new.since), latest: max(old.latest, new.latest),
+            missingCredits: missing)
     }
 
     private static func chunks(_ data: Data) -> [Data] {

@@ -335,7 +335,7 @@ class HomeViewModel: ObservableObject {
                 let scope = store.scope
                 let isAvailable: Bool
                 switch state {
-                case .available: isAvailable = true
+                case .available, .held: isAvailable = true
                 case .noIdentity, .syncing, .unknown: isAvailable = false
                 }
                 let shouldReload = scope != lastScope || (isAvailable && !wasAvailable)

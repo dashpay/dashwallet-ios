@@ -73,6 +73,19 @@ switch.
 - The decision stands: the store still holds the active identity's account only. Shielded's
   displays read the same predicate from the sync owner, not from this store.
 
+## Amendment (2026-12-08, owner's manual run of a later feature)
+
+- The store publishes a fifth state, `held(expected:)`: while the hold predicate holds the identity's
+  account, the balance read while held plus the hold's missing credits (what the transfer's own
+  outputs still have to bring to the account). The store stays `syncing` with no amount while either
+  part is not known.
+- Only a read that started while held counts (a hold generation changes at each hold start and end
+  and each scope); a held read that is not a balance clears the held read, so an older figure never
+  comes back. The missing credits come from the sync owner's published hold read, which gives a
+  figure only two completed shielded sync passes after a check first saw the newest holding row.
+- `held(expected:)` is not spendable: Internal Transfer and Send treat it as `syncing`. The decision
+  stands.
+
 ## Links
 
 - Feature summary (acceptance criteria): [identity-shielded](../features/identity-shielded/README.md) AC-01, AC-02, AC-03, AC-04, AC-05, AC-14, AC-17

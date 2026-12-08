@@ -2487,7 +2487,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         } else {
             handlePlatformSpendError(error, resyncingShielded: false)
         }
-        // Every outcome of a submitted spend, a rejection included (T75).
+        // Every outcome of a submitted spend, a rejection included.
         scheduleShieldedResync(manager: manager)
     }
 

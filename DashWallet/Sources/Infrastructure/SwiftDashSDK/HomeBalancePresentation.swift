@@ -4,16 +4,43 @@ struct HomeBalancePresentation {
     let platformState: PlatformBalanceState
     let shieldedCredits: UInt64?
     let showsPlatformBalance: Bool
-    /// A transfer holds Shielded (the sync owner's published hold, AC-17): its row shows the syncing marker and no
-    /// amount, the one read before included.
+    /// A transfer holds Shielded (the sync owner's published hold, AC-17): its row shows the syncing marker and the
+    /// expected balance (`shieldedExpectedCredits`), or no amount when that is not known.
     var isShieldedHeld = false
+    /// While held, Shielded's balance once the transfer's own outputs are found (`ShieldedHoldState.expectedCredits`).
+    var shieldedExpectedCredits: UInt64?
 
-    var shieldedRowDuffs: UInt64? { isShieldedHeld ? nil : shieldedDuffs }
+    init(
+        transparentDuffs: UInt64?, platformState: PlatformBalanceState, shieldedCredits: UInt64?,
+        showsPlatformBalance: Bool, isShieldedHeld: Bool = false, shieldedExpectedCredits: UInt64? = nil
+    ) {
+        self.transparentDuffs = transparentDuffs
+        self.platformState = platformState
+        self.shieldedCredits = shieldedCredits
+        self.showsPlatformBalance = showsPlatformBalance
+        self.isShieldedHeld = isShieldedHeld
+        self.shieldedExpectedCredits = shieldedExpectedCredits
+    }
+
+    /// Home's balances with Shielded's held state and expected balance from `holds`, the one hold read.
+    init(
+        transparentDuffs: UInt64?, platformState: PlatformBalanceState, shieldedCredits: UInt64?,
+        showsPlatformBalance: Bool, holds: ShieldedHoldState
+    ) {
+        self.init(
+            transparentDuffs: transparentDuffs, platformState: platformState, shieldedCredits: shieldedCredits,
+            showsPlatformBalance: showsPlatformBalance, isShieldedHeld: holds.isHeld(0),
+            shieldedExpectedCredits: holds.expectedCredits(of: 0, read: shieldedCredits))
+    }
+
+    var shieldedRowDuffs: UInt64? { isShieldedHeld ? heldShieldedDuffs : shieldedDuffs }
+    private var heldShieldedDuffs: UInt64? { shieldedExpectedCredits.map { $0 / 1_000 } }
 
     func isShieldedRowSyncing(scanning: Bool) -> Bool { scanning || isShieldedHeld }
 
-    /// The total is not shown while Shielded is held: no displayed total includes a held balance (owner,
-    /// 2026-12-05). It still waits for the transparent balance first.
+    /// While Shielded is held the total carries the syncing marker: it includes Shielded's expected balance, or is
+    /// not shown when that is not known. It still waits for the transparent
+    /// balance first.
     var isTotalSyncing: Bool { transparentDuffs != nil && isShieldedHeld }
 
     var platformDuffs: UInt64? { platformState.credits.map { $0 / 1_000 } }
@@ -24,10 +51,17 @@ struct HomeBalancePresentation {
     }
     /// Wait for Core even if Platform or shielded restores first or survives
     /// a runtime restart. Their amounts cannot establish the transparent balance.
-    /// Once Core is known, the total includes the other known, visible amounts; none while Shielded is held.
+    /// Once Core is known, the total includes the other known, visible amounts; while Shielded is held, its
+    /// expected balance, and none when that is not known.
     var totalDuffs: UInt64? {
-        guard let transparentDuffs, !isShieldedHeld else { return nil }
-        return transparentDuffs + (shieldedDuffs ?? 0)
-            + (showsPlatformBalance ? (platformDuffs ?? 0) : 0)
+        guard let transparentDuffs else { return nil }
+        let shielded: UInt64
+        if isShieldedHeld {
+            guard let heldShieldedDuffs else { return nil }
+            shielded = heldShieldedDuffs
+        } else {
+            shielded = shieldedDuffs ?? 0
+        }
+        return transparentDuffs + shielded + (showsPlatformBalance ? (platformDuffs ?? 0) : 0)
     }
 }
