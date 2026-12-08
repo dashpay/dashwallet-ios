@@ -39,7 +39,7 @@ struct KeysOverviewContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     // Title
-                    Text(NSLocalizedString("Masternode keys", comment: ""))
+                    Text(String(localized: "Masternode keys", comment: ""))
                         .font(.system(size: 28, weight: .bold))
                         .foregroundColor(Color(uiColor: .dw_label()))
                         .padding(.horizontal, 20)
@@ -48,7 +48,11 @@ struct KeysOverviewContentView: View {
                     VStack(spacing: kMenuVGap) {
                         ForEach(viewModel.items) { item in
                             KeyItemButton(item: item) {
-                                onOpenKey(item.key)
+                                Task {
+                                    if await viewModel.authorizeKeyAccess() {
+                                        onOpenKey(item.key)
+                                    }
+                                }
                             }
                         }
                     }
@@ -79,14 +83,14 @@ struct KeyItemButton: View {
                         .font(.subheadline)
                         .foregroundColor(Color(uiColor: .dw_label()))
 
-                    Text(String.localizedStringWithFormat(NSLocalizedString("%d key(s)", comment: "#bc-ignore!"), item.keyCount))
+                    Text(String(localized: "\(item.keyCount) key(s)", comment: "Masternode keys: number of keys"))
                         .font(.caption)
                         .foregroundColor(Color(uiColor: .dw_secondaryText()))
                 }
 
                 Spacer()
 
-                Text(String.localizedStringWithFormat(NSLocalizedString("%ld used", comment: "#bc-ignore!"), item.usedCount))
+                Text(String.localizedStringWithFormat(String(localized: "%ld used", comment: "Masternode keys: number of keys in use"), item.usedCount))
                     .font(.footnote)
                     .foregroundColor(Color(uiColor: .dw_secondaryText()))
                     .padding(.trailing, 8)
@@ -122,6 +126,13 @@ class KeysOverviewViewModel: ObservableObject {
     }
 
     @Published var items: [Item] = []
+
+    /// The keys are private material, so a key list opens only after the PIN.
+    /// The shared gate dismisses an unanswered prompt after its timeout.
+    @MainActor
+    func authorizeKeyAccess() async -> Bool {
+        await AuthenticationGate.authenticate(biometric: false) == .ok
+    }
 
     init() {
         let usage = MasternodeKeyUsage.resolve()

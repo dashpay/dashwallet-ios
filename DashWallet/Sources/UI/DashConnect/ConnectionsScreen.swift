@@ -69,7 +69,7 @@ struct ConnectionsScreen: View {
                             // creating one.
                             DashUIKit.NavigationBarElement.plus.button(
                                 action: viewModel.needsUsername ? startCreatingUsername : showScanner)
-                                .accessibilityLabel(Text(NSLocalizedString("Connect an app", comment: "DashConnect")))
+                                .accessibilityLabel(Text(String(localized: "Connect an app", comment: "DashConnect")))
                         }
                     }
                 )
@@ -77,13 +77,13 @@ struct ConnectionsScreen: View {
                 content
             }
 
-            if viewModel.isProcessingStateTransition || viewModel.isDisconnecting {
+            if viewModel.isDisconnecting || viewModel.isWaitingForUsername {
                 Color.black.opacity(0.08)
                     .ignoresSafeArea()
 
                 // The app declares its own `ProgressView: UIView`, which shadows
                 // SwiftUI's in any file importing both.
-                SwiftUI.ProgressView(NSLocalizedString("Completing DashConnect request…", comment: "DashConnect"))
+                SwiftUI.ProgressView(String(localized: "Completing DashConnect request…", comment: "DashConnect"))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
                     .background(Color.primaryBackground)
@@ -99,12 +99,14 @@ struct ConnectionsScreen: View {
             return Alert(
                 title: Text(message.title),
                 message: Text(message.text),
-                dismissButton: .default(Text(NSLocalizedString("OK", comment: ""))) {
+                dismissButton: .default(Text(String(localized: "OK", comment: ""))) {
                     viewModel.message = nil
                 }
             )
         }
-        .sheet(isPresented: isApproveSheetPresented) {
+        .sheet(isPresented: isApproveSheetPresented, onDismiss: {
+            viewModel.approveSheetDismissed()
+        }) {
             if let request = viewModel.pendingRequest {
                 approveSheet(for: request)
             } else if viewModel.pendingReturn != nil {
@@ -116,11 +118,6 @@ struct ConnectionsScreen: View {
                     onOpen: { viewModel.openPendingReturn() },
                     onStay: { viewModel.stayInWallet() })
                     .approveSheetPresentation()
-            }
-        }
-        .sheet(isPresented: isTokenPurchaseSheetPresented) {
-            if let purchase = viewModel.pendingTokenPurchase {
-                tokenPurchaseSheet(for: purchase)
             }
         }
         .sheet(item: shownConnectionBinding, onDismiss: {
@@ -181,7 +178,7 @@ struct ConnectionsScreen: View {
                 kind: .noUsername(onCreateUsername: onCreateUsername == nil ? nil : startCreatingUsername))
         } else if !viewModel.hasConnectionsOrHistory {
             title
-            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner, onMockScan: mockScan))
+            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner))
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -199,7 +196,7 @@ struct ConnectionsScreen: View {
     }
 
     private var title: some View {
-        TopIntro(title: NSLocalizedString("Connections", comment: "DashConnect"))
+        TopIntro(title: String(localized: "Connections", comment: "DashConnect"))
             .padding(.horizontal, viewModel.hasConnectionsOrHistory && !viewModel.featureUnavailable ? 0 : 20)
             .padding(.top, 10)
     }
@@ -232,17 +229,17 @@ struct ConnectionsScreen: View {
 
     private static func emptyTabText(_ tab: ConnectionsTab) -> String {
         switch tab {
-        case .active: return NSLocalizedString("No active connections", comment: "DashConnect: an empty tab")
-        case .disconnected: return NSLocalizedString("No disconnected connections", comment: "DashConnect: an empty tab")
-        case .expired: return NSLocalizedString("No expired connections", comment: "DashConnect: an empty tab")
+        case .active: return String(localized: "No active connections", comment: "DashConnect: an empty tab")
+        case .disconnected: return String(localized: "No disconnected connections", comment: "DashConnect: an empty tab")
+        case .expired: return String(localized: "No expired connections", comment: "DashConnect: an empty tab")
         }
     }
 
     private static func tabName(_ tab: ConnectionsTab) -> String {
         switch tab {
-        case .active: return NSLocalizedString("Active", comment: "DashConnect connection status")
-        case .disconnected: return NSLocalizedString("Disconnected", comment: "DashConnect connection status")
-        case .expired: return NSLocalizedString("Expired", comment: "DashConnect connection status")
+        case .active: return String(localized: "Active", comment: "DashConnect connection status")
+        case .disconnected: return String(localized: "Disconnected", comment: "DashConnect connection status")
+        case .expired: return String(localized: "Expired", comment: "DashConnect connection status")
         }
     }
 
@@ -297,7 +294,7 @@ struct ConnectionsScreen: View {
         ApproveConnectionSheet(
             request: request,
             isLoading: viewModel.isApproving,
-            errorText: viewModel.approveError,
+            errorText: ConnectionsViewModel.sheetNote(anotherRequest: viewModel.anotherRequestNote, own: viewModel.approveError),
             onApprove: { viewModel.approvePendingRequest() },
             onRetry: { viewModel.retryPendingRequest() },
             onDeny: { viewModel.denyPendingRequest(asksToReturn: true) }
@@ -305,17 +302,6 @@ struct ConnectionsScreen: View {
         // Only a request that cannot be answered comes here: its sheet is
         // short.
         .approveSheetPresentation(isTall: false)
-    }
-
-    private func tokenPurchaseSheet(for purchase: DashConnectTokenPurchaseRequest) -> some View {
-        ApproveTokenPurchaseSheet(
-            request: purchase,
-            isLoading: viewModel.isApprovingPurchase,
-            errorText: viewModel.purchaseApproveError,
-            onApprove: { viewModel.approvePendingTokenPurchase() },
-            onDeny: { viewModel.denyPendingTokenPurchase() }
-        )
-        .approveSheetPresentation()
     }
 
     // MARK: - Presentation bindings
@@ -332,17 +318,6 @@ struct ConnectionsScreen: View {
                     // Closing the sheet declines, and stays in the wallet:
                     // the sheet is gone and cannot ask about a return.
                     viewModel.denyPendingRequest(asksToReturn: false)
-                }
-            }
-        )
-    }
-
-    private var isTokenPurchaseSheetPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.pendingTokenPurchase != nil },
-            set: { isPresented in
-                if !isPresented && !viewModel.isApprovingPurchase {
-                    viewModel.denyPendingTokenPurchase()
                 }
             }
         )
@@ -380,10 +355,6 @@ struct ConnectionsScreen: View {
         }
 
         vc?.present(scanner, animated: true)
-    }
-
-    private func mockScan() {
-        viewModel.onQRScanned(MockDashConnectDataSource.sampleLoginQRCode)
     }
 }
 

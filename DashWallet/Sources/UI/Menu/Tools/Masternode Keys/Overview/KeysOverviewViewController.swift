@@ -41,19 +41,8 @@ final class KeysOverviewViewController: UIHostingController<KeysOverviewContentV
         view.backgroundColor = .dw_secondaryBackground()
     }
 
-    /// The keys are private material, so the list opens only after the PIN.
+    /// Called after the view model's PIN check passed.
     private func openKey(_ key: MNKey) {
-        AuthenticationService.shared.authenticate(
-            withPrompt: nil,
-            usingBiometricAuthentication: false,
-            alertIfLockout: true
-        ) { [weak self] authenticated, _, _ in
-            guard authenticated else { return }
-
-            DispatchQueue.main.async {
-                let vc = DerivationPathKeysViewController(with: key)
-                self?.navigationController?.pushViewController(vc, animated: true)
-            }
-        }
+        navigationController?.pushViewController(DerivationPathKeysViewController(with: key), animated: true)
     }
 }

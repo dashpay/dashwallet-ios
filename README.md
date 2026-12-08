@@ -75,7 +75,8 @@ See [BUILD.md](BUILD.md) for more details.
 
 #### Localization
 
-- Localized files helper tool [BartyCrouch](https://github.com/Flinesoft/BartyCrouch). Install via `brew install bartycrouch`.
+- No extra tool: the build's "Sync String Catalog" phase keeps `DashWallet/Localizable.xcstrings` in step with the code (commit it with the code). Swift uses `String(localized:)`, Objective-C keeps `NSLocalizedString`.
+- Translation sync: the main-app texts travel to and from the translation service by hand before a release, with `scripts/localization/translation_sync.py` (see `scripts/localization/TRANSLATION_SYNC.md`); the Watch and App Store texts sync with `tx` (see `DEVELOPER-NOTES.md`).
 
 ## Contribution Guidelines
 

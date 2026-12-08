@@ -20,6 +20,8 @@
 import Combine
 import Foundation
 
+private let logger = AppLogger(category: "select-coin-view-model")
+
 struct CoinDisplayItem: Identifiable {
     let id: String
     let coin: SwapCryptoCurrency
@@ -80,8 +82,8 @@ class SelectCoinViewModel: ObservableObject {
     }
 
     /// What the picker shows when the coin list fails to load; the cause goes to the log.
-    static let loadFailedMessage = NSLocalizedString(
-        "Couldn't load the coin list. Please try again, or try a different network.",
+    static let loadFailedMessage = String(
+        localized: "Couldn't load the coin list. Please try again, or try a different network.",
         comment: "Swap: Select coin, the coin list failed to load"
     )
 
@@ -171,7 +173,8 @@ class SelectCoinViewModel: ObservableObject {
             }
         } catch {
             let detail = SwapKitFailureDetail.describe(error)
-            DWLogger.log("Swap: \(type(of: swapProvider)) coin list (\(direction)) failed to load — \(detail)")
+            logger.warning(
+                "Swap: \(String(describing: type(of: swapProvider)), privacy: .public) coin list (\(direction, privacy: .public)) failed to load — \(detail, privacy: .public)")
             guard generation == loadGeneration else { return }
             errorMessage = Self.loadFailedMessage
         }

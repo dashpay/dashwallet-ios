@@ -136,7 +136,7 @@ extension AmountView {
         errorLabel = UILabel()
         errorLabel.translatesAutoresizingMaskIntoConstraints = false
         errorLabel.textColor = .systemRed
-        errorLabel.numberOfLines = 2
+        errorLabel.numberOfLines = 0
         errorLabel.lineBreakMode = .byWordWrapping
         errorLabel.font = .dw_font(forTextStyle: .footnote)
         errorLabel.textAlignment = .center
@@ -217,6 +217,6 @@ private class MaxButton: UIButton {
 
         backgroundColor = color.withAlphaComponent(0.1)
 
-        setTitle(NSLocalizedString("Max", comment: "Contracted variant of 'Maximum' word"), for: .normal)
+        setTitle(String(localized: "Max", comment: "Contracted variant of 'Maximum' word"), for: .normal)
     }
 }

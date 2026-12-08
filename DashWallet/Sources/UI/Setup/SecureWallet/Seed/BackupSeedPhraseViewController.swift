@@ -26,18 +26,16 @@ class BackupSeedPhraseViewController: DWPreviewSeedPhraseViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        self.title = NSLocalizedString("Backup Wallet", comment: "A noun. Used as a title.")
+        self.title = String(localized: "Backup Wallet", comment: "A noun. Used as a title.")
         self.actionButton?.isEnabled = false
 
         self.contentView.displayType = DWSeedPhraseDisplayType.backup
 
-        #if SNAPSHOT
-        self.actionButton.accessibilityIdentifier = "seedphrase_continue_button"
-        #endif
+        (self.actionButton as? UIAccessibilityIdentification)?.accessibilityIdentifier = "seedphrase_continue_button"
     }
 
     override var actionButtonTitle: String {
-        return NSLocalizedString("Continue", comment: "")
+        return String(localized: "Continue", comment: "")
     }
 
     @objc override func actionButtonAction(_ sender: Any) {
@@ -53,7 +51,7 @@ class BackupSeedPhraseViewController: DWPreviewSeedPhraseViewController {
             return
         }
 
-        view.dw_showProgressHUD(withMessage: NSLocalizedString("Deleting Wallet…", comment: "Wallets"))
+        view.dw_showProgressHUD(withMessage: String(localized: "Deleting Wallet…", comment: "Wallets"))
         model.clearAllWallets()
 
         SwiftDashSDKWalletWiper.waitForPendingWipe { [weak self] succeeded in
@@ -62,13 +60,13 @@ class BackupSeedPhraseViewController: DWPreviewSeedPhraseViewController {
 
             guard succeeded else {
                 let alert = UIAlertController(
-                    title: NSLocalizedString("Couldn’t Delete Wallet", comment: "Wallets"),
-                    message: NSLocalizedString(
-                        "The wallet is still stored on this device. Please try again.",
+                    title: String(localized: "Couldn’t Delete Wallet", comment: "Wallets"),
+                    message: String(
+                        localized: "The wallet is still stored on this device. Please try again.",
                         comment: "Wallets"),
                     preferredStyle: .alert)
                 alert.addAction(UIAlertAction(
-                    title: NSLocalizedString("OK", comment: ""),
+                    title: String(localized: "OK", comment: ""),
                     style: .default))
                 self.present(alert, animated: true)
                 return

@@ -1,96 +1,9 @@
 import Foundation
 
-enum DashConnectUriError: LocalizedError, Equatable {
-    case invalidKeyScheme
-    case invalidStScheme
-    case unexpectedAuthority
-    case missingQuery
-    case emptyBody
-    case missingNetwork
-    case missingVersion
-    case unsupportedVersion
-    case unknownNetwork
-    case invalidBase58
-    case keyPayloadTooShort
-    case invalidKeyPayloadVersion
-    case keyLabelTooLong
-    case keyLabelLengthOverrunsPayload
-    case invalidEphemeralPublicKey
-    case emptyTransitionPayload
-    case invalidKeyLabelEncoding
-    case bodyTooLong
-    case queryTooLong
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidKeyScheme:
-            return NSLocalizedString("The URI does not use the dash-key scheme.", comment: "DashConnect QR code error")
-        case .invalidStScheme:
-            return NSLocalizedString("The URI does not use the dash-st scheme.", comment: "DashConnect QR code error")
-        case .unexpectedAuthority:
-            return NSLocalizedString("DashConnect URIs must not contain // authority separators.", comment: "DashConnect QR code error")
-        case .missingQuery:
-            return NSLocalizedString("DashConnect URIs must include query parameters.", comment: "DashConnect QR code error")
-        case .emptyBody:
-            return NSLocalizedString("DashConnect URIs must include a non-empty Base58 body.", comment: "DashConnect QR code error")
-        case .missingNetwork:
-            return NSLocalizedString("DashConnect URIs must include the network query item.", comment: "DashConnect QR code error")
-        case .missingVersion:
-            return NSLocalizedString("DashConnect URIs must include the version query item.", comment: "DashConnect QR code error")
-        case .unsupportedVersion:
-            return NSLocalizedString("Only DashConnect URI version 1 is supported.", comment: "DashConnect QR code error")
-        case .unknownNetwork:
-            return NSLocalizedString("The URI contains an unknown DashConnect network code.", comment: "DashConnect QR code error")
-        case .invalidBase58:
-            return NSLocalizedString("The URI body is not valid Base58.", comment: "DashConnect QR code error")
-        case .keyPayloadTooShort:
-            return NSLocalizedString("The dash-key payload is shorter than the minimum 67-byte format.", comment: "DashConnect QR code error")
-        case .invalidKeyPayloadVersion:
-            return NSLocalizedString("The dash-key payload version byte is not supported.", comment: "DashConnect QR code error")
-        case .keyLabelTooLong:
-            return NSLocalizedString("The dash-key payload label is longer than 64 bytes.", comment: "DashConnect QR code error")
-        case .keyLabelLengthOverrunsPayload:
-            return NSLocalizedString("The dash-key payload label length overruns the payload.", comment: "DashConnect QR code error")
-        case .invalidEphemeralPublicKey:
-            return NSLocalizedString("The dash-key payload contains an invalid compressed secp256k1 point.", comment: "DashConnect QR code error")
-        case .invalidKeyLabelEncoding:
-            return NSLocalizedString("The dash-key application label is not valid UTF-8.", comment: "DashConnect QR code error")
-        case .emptyTransitionPayload:
-            return NSLocalizedString("The dash-st payload must be non-empty.", comment: "DashConnect QR code error")
-        case .bodyTooLong:
-            return NSLocalizedString("The URI body is longer than the DashConnect payload format allows.", comment: "DashConnect QR code error")
-        case .queryTooLong:
-            return NSLocalizedString("The URI query is longer than DashConnect allows.", comment: "DashConnect QR code error")
-        }
-    }
-}
-
 enum DashConnectUri {
-    private static let keyScheme = "dash-key:"
-    private static let stScheme = "dash-st:"
-    private static let expectedVersion = "1"
-    private static let keyPayloadVersion: UInt8 = 0x01
-    private static let compressedPubKeyLength = 33
-    private static let contractIdLength = 32
-    private static let minKeyPayloadLength = 1 + compressedPubKeyLength + contractIdLength + 1
-    private static let maxLabelLength = 64
-
-    /// Largest payloads the two formats can legitimately carry.
-    ///
-    /// `dash-key:` is fully specified: version + compressed point + contract id
-    /// + label length + label.
-    ///
-    /// `dash-st:` carries the one state transition the wallet takes, a token
-    /// purchase — well under a kilobyte. The ceiling is deliberately not
-    /// Platform's own state-transition limit, which is far larger than this
-    /// format ever needs and which the decode below cannot afford: its cost
-    /// is quadratic in the encoded length, so a 32 KiB ceiling would admit a
-    /// ~44,800-character body worth ~1.5 billion inner iterations — seconds
-    /// of CPU per link, from any installed app. 4 KiB costs ~23 million, tens
-    /// of milliseconds, and still leaves several times the headroom an added
-    /// field would need.
-    private static let maxKeyPayloadLength = minKeyPayloadLength + maxLabelLength
-    private static let maxStPayloadLength = 4 * 1024
+    /// Schemes of the DashConnect codes the wallet refuses. They stay
+    /// registered, so a link of an older app is answered with the reason.
+    private static let legacySchemes = ["dash-key:", "dash-st:"].map { Array($0.unicodeScalars) }
     /// The largest App Connect request the format defines today (a 64-byte
     /// label, four auth bindings with full-length names, two encryption
     /// bindings and every optional field) is 734 bytes. The rest is room for optional
@@ -99,150 +12,15 @@ enum DashConnectUri {
     private static let maxAppConnectPayloadLength = 1024
     private static let appConnectVersion = "2"
     private static let maxCallbackLength = 512
-    /// The query is measured in Unicode scalars before it is split or form-decoded, so the
-    /// parameter count and every decoded value are bounded with it. 4 KiB
-    /// holds the longest callback form-encoded (each character as `%XX`)
-    /// twice over, with room for parameters a newer app may add.
-    private static let maxQueryLength = 4 * 1024
 
-    /// Encoded-length ceilings, enforced BEFORE decoding.
-    ///
-    /// `base58Decode` allocates a buffer proportional to the input and walks all
-    /// of it once per input character, so its cost is quadratic in the encoded
-    /// length. A QR code bounds that by its own capacity; a URL does not — any
-    /// installed app, or a tapped remote link, can hand this an arbitrarily long
-    /// run of valid Base58 characters, once per link. `parseQR` is `nonisolated
-    /// async`, so that work runs on the cooperative pool rather than the main
-    /// actor: it does not freeze the UI by itself, but it does burn CPU and
-    /// battery on threads the rest of the app shares, and a burst of links
-    /// starves them. That is why the payload ceilings above are the smallest
-    /// each format can be given rather than the largest Platform would accept.
-    /// The bound belongs here rather than at the URL boundary so every carrier,
-    /// including ones added later, inherits it.
-    ///
-    /// Base58 expands by log(256)/log(58) ≈ 1.366 characters per byte; the
-    /// integer form below rounds up, and the +8 absorbs the leading-zero
-    /// characters the encoding adds one-for-one.
-    private static func maxEncodedLength(forPayloadBytes bytes: Int) -> Int {
-        (bytes * 1366 + 999) / 1000 + 8
-    }
-    private static let base58Alphabet = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".utf8)
-    private static let base58Reverse: [Int8] = {
-        var map = [Int8](repeating: -1, count: 128)
-        for (index, byte) in base58Alphabet.enumerated() {
-            map[Int(byte)] = Int8(index)
-        }
-        return map
-    }()
-
-    static func isKeyUri(_ uri: String) -> Bool {
-        uri.hasPrefix(keyScheme)
-    }
-
-    static func isStUri(_ uri: String) -> Bool {
-        uri.hasPrefix(stScheme)
-    }
-
-    static func parseKeyRequest(_ uri: String) throws -> DashKeyRequest {
-        let envelope = try parseEnvelope(uri,
-                                         scheme: keyScheme,
-                                         invalidScheme: .invalidKeyScheme,
-                                         maxPayloadLength: maxKeyPayloadLength)
-        let payload = envelope.payload
-
-        guard payload.count >= minKeyPayloadLength else {
-            throw DashConnectUriError.keyPayloadTooShort
-        }
-        guard payload[payload.startIndex] == keyPayloadVersion else {
-            throw DashConnectUriError.invalidKeyPayloadVersion
-        }
-
-        let pubKeyStart = payload.index(after: payload.startIndex)
-        let pubKeyEnd = payload.index(pubKeyStart, offsetBy: compressedPubKeyLength)
-        let contractEnd = payload.index(pubKeyEnd, offsetBy: contractIdLength)
-        let labelLengthIndex = contractEnd
-        let labelStart = payload.index(after: labelLengthIndex)
-
-        let appEphemeralPubKey = Data(payload[pubKeyStart ..< pubKeyEnd])
-        guard Secp256k1.isValidCompressedPoint(appEphemeralPubKey) else {
-            throw DashConnectUriError.invalidEphemeralPublicKey
-        }
-
-        let contractId = Data(payload[pubKeyEnd ..< contractEnd])
-        let labelLength = Int(payload[labelLengthIndex])
-        guard labelLength <= maxLabelLength else {
-            throw DashConnectUriError.keyLabelTooLong
-        }
-
-        let requiredLabelEndOffset = payload.distance(from: payload.startIndex, to: labelStart)
-        let expectedCount = requiredLabelEndOffset + labelLength
-        guard payload.count >= expectedCount else {
-            throw DashConnectUriError.keyLabelLengthOverrunsPayload
-        }
-
-        let labelEnd = payload.index(labelStart, offsetBy: labelLength)
-        // `String(decoding:as:)` would substitute U+FFFD for malformed bytes and
-        // hand back a label that no app actually sent; the payload spec requires
-        // valid UTF-8, so a failure to decode is a malformed URI.
-        guard let label = String(data: Data(payload[labelStart ..< labelEnd]), encoding: .utf8) else {
-            throw DashConnectUriError.invalidKeyLabelEncoding
-        }
-
-        return DashKeyRequest(
-            appEphemeralPubKey: appEphemeralPubKey,
-            contractId: contractId,
-            label: label,
-            network: envelope.network
-        )
-    }
-
-    /// Whether a `dash-key:` URI asks for request version 2 (`v=2`), and so
-    /// belongs to `parseAppConnectRequest`. The v1 parser cannot tell: it
-    /// measures the body before it reads the version. The query is read as
-    /// that parser reads it, form-decoded, so `v=%32` is version 2 as well.
-    static func isAppConnectUri(_ uri: String) -> Bool {
-        guard isKeyUri(uri), let queryIndex = uri.unicodeScalars.firstIndex(of: "?") else { return false }
-        var query = uri.unicodeScalars[uri.unicodeScalars.index(after: queryIndex)...]
-        // Too long for either version: the version 1 parser refuses it.
-        guard query.count <= maxQueryLength else { return false }
-        if query.first == "?" { query = query.dropFirst() }
-        return query.split(separator: "&").contains { item in
-            let parts = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            return parts.count == 2 && formDecoded(parts[0]) == "v" && formDecoded(parts[1]) == appConnectVersion
-        }
-    }
-
-    /// Parses a `dash-key:` URI of version 2. A version 1 URI is
-    /// `unsupported` here: it belongs to `parseKeyRequest`.
-    static func parseAppConnectRequest(_ uri: String) throws -> AppConnectUri {
-        // Scalars, not characters: a combining mark after the scheme or a
-        // delimiter must not hide it.
-        guard uri.unicodeScalars.starts(with: keyScheme.unicodeScalars) else {
-            throw AppConnectRequestError.invalid("not a dash-key URI")
-        }
-        let remainder = uri.unicodeScalars.dropFirst(keyScheme.unicodeScalars.count)
-        guard let queryIndex = remainder.firstIndex(of: "?") else {
-            throw AppConnectRequestError.invalid("URI has no query")
-        }
-        let body = String(remainder[..<queryIndex])
-
-        var query = remainder[remainder.index(after: queryIndex)...]
-        guard query.count <= maxQueryLength else {
-            throw AppConnectRequestError.invalid("query is too long")
-        }
-        if query.first == "?" { query = query.dropFirst() }
-        let parameters = try appConnectParameters(query, known: ["n", "v", "cb"])
-
-        return try finishAppConnectRequest(parameters, refusesMainnet: true) {
-            // Before the decode, as for the other two formats: its cost is
-            // quadratic in the encoded length.
-            guard body.utf8.count <= maxEncodedLength(forPayloadBytes: maxAppConnectPayloadLength) else {
-                throw AppConnectRequestError.invalid("request is too long")
-            }
-            guard let payload = base58Decode(body) else {
-                throw AppConnectRequestError.invalid("request is not base58")
-            }
-            return payload
+    /// Whether `uri` is a `dash-key:` or `dash-st:` URI, whatever its version,
+    /// network or body. The scheme compares case-insensitively and in
+    /// scalars, so a combining mark after it does not hide it.
+    static func isLegacyUri(_ uri: String) -> Bool {
+        let scalars = uri.unicodeScalars
+        return legacySchemes.contains { scheme in
+            let head = scalars.prefix(scheme.count)
+            return head.count == scheme.count && zip(head, scheme).allSatisfy { asciiLowercased($0) == $1 }
         }
     }
 
@@ -304,8 +82,7 @@ enum DashConnectUri {
     }
 
     /// Parses `dashpay://connect?v=2&n=<m|t|d>&r=<base64url body>[&cb=<https URL>]`
-    /// (DIP App Connect, "connect URI"). The body is the one a `dash-key:`
-    /// version 2 URI carries and is processed identically.
+    /// (DIP App Connect, "connect URI").
     static func parseConnectRequest(_ uri: String) throws -> AppConnectUri {
         // The raw string, before anything is decoded or split.
         guard uri.utf8.count <= maxConnectUriBytes else {
@@ -334,7 +111,7 @@ enum DashConnectUri {
         }
         let parameters = try appConnectParameters(query.dropFirst(), known: ["n", "v", "r", "cb"])
 
-        return try finishAppConnectRequest(parameters, refusesMainnet: false) {
+        return try finishAppConnectRequest(parameters) {
             guard let encoded = parameters["r"], !encoded.isEmpty else {
                 throw AppConnectRequestError.invalid("request is missing")
             }
@@ -384,8 +161,6 @@ enum DashConnectUri {
         return output
     }
 
-    // MARK: - Shared by the App Connect carriers
-
     /// Splits a query on `&` and keeps the `known` parameters. Names and
     /// values are form-decoded before they are compared, as the app's
     /// `URLSearchParams` does; a repeated known parameter is invalid and
@@ -404,11 +179,8 @@ enum DashConnectUri {
         return parameters
     }
 
-    /// The part both carriers share: `v`, then `n`, then the body bytes the
-    /// carrier produces, then `cb`, then the body decoder. `refusesMainnet`
-    /// refuses a request for mainnet before its body is read.
+    /// `v`, then `n`, then the body bytes, then `cb`, then the body decoder.
     private static func finishAppConnectRequest(_ parameters: [String: String],
-                                                refusesMainnet: Bool,
                                                 payload: () throws -> Data) throws -> AppConnectUri {
         guard parameters["v"] == appConnectVersion else {
             // The value is untrusted and unbounded: only a short number is echoed.
@@ -417,11 +189,6 @@ enum DashConnectUri {
         }
         guard let network = parameters["n"].flatMap(DashConnectNetwork.init(rawValue:)) else {
             throw AppConnectRequestError.invalid("unknown network")
-        }
-        // The DIP defines `dash-key:` version 2 for testnet and devnets
-        // only; on mainnet a request comes as `dashpay://connect`.
-        guard !(refusesMainnet && network == .mainnet) else {
-            throw AppConnectRequestError.invalid("dash-key request v2 is not accepted on mainnet")
         }
         let body = try payload()
         guard body.count <= maxAppConnectPayloadLength else {
@@ -492,129 +259,5 @@ enum DashConnectUri {
         return labels.allSatisfy { label in
             !label.isEmpty && label.unicodeScalars.allSatisfy { isLetter($0) || ("0" ... "9").contains($0) || $0 == "-" }
         } && labels.last?.unicodeScalars.first.map(isLetter) == true
-    }
-
-    static func parseStRequest(_ uri: String) throws -> DashStRequest {
-        let envelope = try parseEnvelope(uri,
-                                         scheme: stScheme,
-                                         invalidScheme: .invalidStScheme,
-                                         maxPayloadLength: maxStPayloadLength)
-        guard !envelope.payload.isEmpty else {
-            throw DashConnectUriError.emptyTransitionPayload
-        }
-
-        return DashStRequest(transitionBytes: envelope.payload, network: envelope.network)
-    }
-
-    private static func parseEnvelope(_ uri: String,
-                                      scheme: String,
-                                      invalidScheme: DashConnectUriError,
-                                      maxPayloadLength: Int) throws
-        -> (payload: Data, network: DashConnectNetwork) {
-        guard uri.hasPrefix(scheme) else {
-            throw invalidScheme
-        }
-
-        let remainder = String(uri.dropFirst(scheme.count))
-        guard !remainder.hasPrefix("//") else {
-            throw DashConnectUriError.unexpectedAuthority
-        }
-
-        guard let queryIndex = remainder.firstIndex(of: "?") else {
-            throw DashConnectUriError.missingQuery
-        }
-
-        let body = String(remainder[..<queryIndex])
-        guard !body.isEmpty else {
-            throw DashConnectUriError.emptyBody
-        }
-        // Before the decode, not after: the point is to never run the quadratic
-        // loop on an oversized body.
-        guard body.utf8.count <= maxEncodedLength(forPayloadBytes: maxPayloadLength) else {
-            throw DashConnectUriError.bodyTooLong
-        }
-
-        let query = String(remainder[remainder.index(after: queryIndex)...])
-        guard query.unicodeScalars.count <= maxQueryLength else {
-            throw DashConnectUriError.queryTooLong
-        }
-        let parameters = parseQueryItems(query)
-
-        guard let version = parameters["v"] else {
-            throw DashConnectUriError.missingVersion
-        }
-        guard version == expectedVersion else {
-            throw DashConnectUriError.unsupportedVersion
-        }
-
-        guard let networkCode = parameters["n"] else {
-            throw DashConnectUriError.missingNetwork
-        }
-        guard let network = DashConnectNetwork(rawValue: networkCode) else {
-            throw DashConnectUriError.unknownNetwork
-        }
-
-        guard let payload = base58Decode(body) else {
-            throw DashConnectUriError.invalidBase58
-        }
-        // The encoded ceiling is an upper bound with rounding slack in it; this
-        // is the exact one the format allows.
-        guard payload.count <= maxPayloadLength else {
-            throw DashConnectUriError.bodyTooLong
-        }
-
-        return (payload, network)
-    }
-
-    private static func parseQueryItems(_ query: String) -> [String: String] {
-        var result: [String: String] = [:]
-
-        for item in query.split(separator: "&", omittingEmptySubsequences: false) {
-            let parts = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            let key = String(parts[0])
-            let value = parts.count == 2 ? String(parts[1]) : ""
-            if !key.isEmpty, result[key] == nil {
-                result[key] = value
-            }
-        }
-
-        return result
-    }
-
-    private static func base58Decode(_ string: String) -> Data? {
-        let input = Array(string.utf8)
-        var leadingZeros = 0
-        while leadingZeros < input.count, input[leadingZeros] == base58Alphabet[0] {
-            leadingZeros += 1
-        }
-
-        let size = input.count * 733 / 1000 + 1
-        var buffer = [UInt8](repeating: 0, count: size)
-
-        for i in leadingZeros ..< input.count {
-            let byte = input[i]
-            guard byte < 128 else { return nil }
-
-            let digit = base58Reverse[Int(byte)]
-            guard digit >= 0 else { return nil }
-
-            var carry = Int(digit)
-            for j in stride(from: size - 1, through: 0, by: -1) {
-                carry += 58 * Int(buffer[j])
-                buffer[j] = UInt8(carry & 0xff)
-                carry >>= 8
-            }
-        }
-
-        var start = 0
-        while start < size, buffer[start] == 0 {
-            start += 1
-        }
-
-        var result = [UInt8](repeating: 0, count: leadingZeros)
-        if start < buffer.count {
-            result.append(contentsOf: buffer[start...])
-        }
-        return Data(result)
     }
 }
