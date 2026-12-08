@@ -31,6 +31,9 @@ typedef NS_ENUM(NSInteger, DWPaymentOutputBroadcastAuthorizationState) {
 @property (readonly, nonatomic, copy) NSString *address;
 @property (readonly, nullable, nonatomic, copy) NSString *name;
 @property (readonly, nullable, nonatomic, copy) NSString *memo;
+/// The app's own notice for this payment (a BIP70 request repriced after the user confirmed
+/// it). Never part of `memo`, which on an unsigned request is the issuer's text.
+@property (readonly, nullable, nonatomic, copy) NSString *notice;
 @property (readonly, nonatomic, assign) BOOL isSecure;
 @property (readonly, nullable, nonatomic, copy) NSString *localCurrency;
 @property (readonly, nonatomic, assign) DWPaymentOutputBroadcastAuthorizationState broadcastAuthorizationState;
@@ -52,6 +55,7 @@ typedef NS_ENUM(NSInteger, DWPaymentOutputBroadcastAuthorizationState) {
                                  fee:(uint64_t)fee
                              address:(NSString *)address
                                 memo:(nullable NSString *)memo
+                              notice:(nullable NSString *)notice
                    bip70Confirmation:(id)bip70Confirmation;
 
 - (instancetype)init NS_UNAVAILABLE;

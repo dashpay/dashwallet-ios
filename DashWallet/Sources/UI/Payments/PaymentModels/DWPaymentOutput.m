@@ -51,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
                                  fee:(uint64_t)fee
                              address:(NSString *)address
                                 memo:(nullable NSString *)memo
+                              notice:(nullable NSString *)notice
                    bip70Confirmation:(id)bip70Confirmation {
     self = [super init];
     if (self) {
@@ -59,6 +60,7 @@ NS_ASSUME_NONNULL_BEGIN
         _address = address;
         _name = merchantName;
         _memo = memo;
+        _notice = notice;
         _isSecure = isSecure;
         _isMerchantRequest = YES;
         _bip70Confirmation = bip70Confirmation;

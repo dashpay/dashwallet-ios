@@ -79,6 +79,8 @@ private final class StubPayments: GiftCardPaying {
 
     /// The Dash amount the payment request behind a payment URL asks for.
     var requestedByURL: UInt64 = 0
+    /// The network fee the request is confirmed with.
+    var feeByURL: UInt64 = 0
     /// Thrown in place of paying, once the amount has passed the caller's check.
     var failure: Error?
     private(set) var urlPayments: [(url: String, amount: UInt64, awaitAcceptance: Bool)] = []
@@ -91,7 +93,7 @@ private final class StubPayments: GiftCardPaying {
         let amount = requestedByURL
         try await validate(Confirmation(
             merchantName: nil, isSecure: true, recipients: [(address: "yTestRecipient", amount: amount)],
-            amount: amount, estimatedFee: 0, network: .testnet, paymentURL: nil, scheme: "dash",
+            amount: amount, estimatedFee: feeByURL, network: .testnet, paymentURL: nil, scheme: "dash",
             merchantData: nil, memo: nil, callbackScheme: nil,
             request: PaymentRequest(serializedDetails: Data())))
         if let failure { throw failure }
@@ -329,6 +331,36 @@ final class DashSpendPurchaseTests: XCTestCase {
 
         viewModel.resolvePriceChange(pay: false)
         await assertCancelled(purchase, on: viewModel)
+        XCTAssertTrue(payments.isEmpty)
+        XCTAssertTrue(recorder.records.isEmpty)
+    }
+
+    /// The network fee counts toward the price: a fee that takes the total past the silent
+    /// margin is put to the buyer.
+    func testCTXNetworkFeeAboveTheMarginIsPutToTheBuyer() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .ctx)
+        payments.requestedByURL = Self.confirmedDuffs
+        payments.feeByURL = Self.higherDuffs - Self.confirmedDuffs
+
+        let purchase = startPurchase(snapshot, on: viewModel)
+        let change = await priceChange(on: viewModel)
+
+        XCTAssertEqual(change?.requestedAmount, Self.higherDuffs)
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertTrue(payments.isEmpty)
+    }
+
+    /// A quote that pays nothing toward the card is refused, even with a fee on top.
+    func testCTXZeroQuoteWithAFeeIsRefused() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .ctx)
+        payments.requestedByURL = 0
+        payments.feeByURL = 22_600
+
+        do {
+            _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+            XCTFail("a zero quote was paid")
+        } catch {}
         XCTAssertTrue(payments.isEmpty)
         XCTAssertTrue(recorder.records.isEmpty)
     }

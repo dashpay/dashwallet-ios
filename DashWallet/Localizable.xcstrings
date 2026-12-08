@@ -539401,6 +539401,9 @@
         }
       }
     },
+    "The network fee for this payment is higher than shown. Nothing was sent." : {
+      "comment" : "BIP70 payment error"
+    },
     "The network fee for this transfer is now %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
       "comment" : "Core-funded transfer: the asset lock's miner fee rose above the confirmed one"
     },
