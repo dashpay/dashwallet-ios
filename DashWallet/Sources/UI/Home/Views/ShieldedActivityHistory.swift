@@ -166,7 +166,9 @@ struct ShieldedActivityItem: Identifiable {
         }
         switch kind {
         case .shield, .shieldFromAssetLock:
-            return String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+            return String(
+                localized: "Shielded (activity type)", defaultValue: "Shielded",
+                comment: "Shielded activity: the title of a row whose funds moved into the private shielded balance")
         case .received:
             return String(localized: "Received", comment: "")
         case .sent:
@@ -198,7 +200,7 @@ struct ShieldedActivityItem: Identifiable {
                 if let address = destinationAddress {
                     return String(address.prefix(6)) + "…" + String(address.suffix(6))
                 }
-                return String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+                return String(localized: "Shielded", comment: "The private shielded balance")
             }
             switch kind {
             case .unshield:
@@ -207,10 +209,10 @@ struct ShieldedActivityItem: Identifiable {
                 return String(localized: "Shielded → Transparent", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
             default:
                 // A Sent row whose recipient couldn't be decoded.
-                return String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+                return String(localized: "Shielded", comment: "The private shielded balance")
             }
         case .received, .identityCreate, .shieldedSpend:
-            return String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+            return String(localized: "Shielded", comment: "The private shielded balance")
         }
     }
 

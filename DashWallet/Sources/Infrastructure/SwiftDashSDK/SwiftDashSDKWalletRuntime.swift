@@ -307,6 +307,16 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     /// `isRuntimeReady(for:)`, never raw.
     private var currentNetwork: Network?
 
+    /// How many times Core opened a wallet in this process, the silent
+    /// `.startIfReady` opening included. An active-wallet change published
+    /// right after an opening carries its number (`coreOpeningKey`).
+    private(set) var coreOpenings = 0
+    static let coreOpeningKey = "coreOpening"
+
+    /// Core has a wallet open (it is bound to a network); false from a reset
+    /// until the next opening.
+    var hasOpenCore: Bool { currentNetwork != nil }
+
     /// What the last Platform/BLAST start produced for the network Core is
     /// bound to. `.degraded` is the runtime's stable "Core running, Platform
     /// not running" state: refresh elision reads Core readiness only, so the
@@ -1112,6 +1122,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             // still reports itself bound to `network` (`isCoreRuntimeReady`),
             // or every later `startIfReady` would rebuild a healthy Core.
             currentNetwork = network
+            coreOpenings += 1
             PlatformAddressSyncCoordinator.shared.startShieldedRecoveryMonitoring()
 
             // Published before the Platform start for the same reason: every
@@ -1121,9 +1132,9 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             // network-scoped, so identity/banner consumers re-read destination
             // state instead of the cleared transition mirror.
             if trigger == .walletMaterialChanged {
-                publishActiveWalletDidChange(reason: "wallet-started")
+                publishActiveWalletDidChange(reason: "wallet-started", afterCoreOpening: true)
             } else if trigger == .networkDidChange {
-                publishActiveWalletDidChange(reason: "network-changed")
+                publishActiveWalletDidChange(reason: "network-changed", afterCoreOpening: true)
             } else if trigger == .walletRowsChanged {
                 // A rows-changed rebuild rebinds the wallet just like the two
                 // above, and it can resolve a network key that an interactive
@@ -1133,7 +1144,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                 // "network-changed" publish with it — so publish here too, or
                 // consumers that listen only for this notification
                 // (SwiftDashSDKContactsService) keep a pre-switch snapshot.
-                publishActiveWalletDidChange(reason: "wallet-rows-changed")
+                publishActiveWalletDidChange(reason: "wallet-rows-changed", afterCoreOpening: true)
             }
 
             await startPlatform(
@@ -1208,11 +1219,14 @@ final class SwiftDashSDKWalletRuntime: NSObject {
 
     // MARK: - Helpers
 
-    private func publishActiveWalletDidChange(reason: String) {
+    /// `afterCoreOpening`: published right after Core opened the wallet; the
+    /// notification carries that opening's number.
+    private func publishActiveWalletDidChange(reason: String, afterCoreOpening: Bool = false) {
         let walletId = SwiftDashSDKHost.shared.wallet?.walletId.hexEncodedString() ?? "none"
         NotificationCenter.default.post(
             name: SwiftDashSDKWalletState.activeWalletDidChangeNotification,
-            object: nil)
+            object: nil,
+            userInfo: afterCoreOpening ? [Self.coreOpeningKey: coreOpenings] : nil)
         Self.logger.info(
             "🧭 RUNTIME :: active-wallet change reason=\(reason, privacy: .public) wallet=\(walletId.prefix(8), privacy: .public)")
     }
