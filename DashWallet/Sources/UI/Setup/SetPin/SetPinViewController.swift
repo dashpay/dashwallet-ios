@@ -79,4 +79,20 @@ final class SetPinViewController: SetupScreenViewController {
         }
         embedScreen(SetPinView(viewModel: viewModel))
     }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if navigationBar.back != nil {
+            // Back on Confirm PIN starts over from Set PIN, as Cancel on the
+            // keypad did; on Set PIN it leaves.
+            navigationBar.back = { [weak self] in self?.viewModel.cancel() }
+        } else if closeHandler == nil {
+            // Presented with nothing under it (Forgot PIN on the lock
+            // screen): close is the only way out.
+            closeHandler = { [weak self] in
+                guard let self else { return }
+                self.delegate?.setPinViewControllerDidCancel(self)
+            }
+        }
+    }
 }

@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""A stand-in for the Transifex client `tx` in the translation sync tests. Never reaches a network.
+
+Downloads only: the source upload goes through the REST API, faked by ../fake_rest.py, which logs to the same
+FAKE_TX_LOG and stores into the same FAKE_TX_SERVE.
+
+Environment:
+  FAKE_TX_LOG        file that gets one JSON line per call: {"argv": [...], "cwd": "..."}
+  FAKE_TX_SERVE      the service's state: <serve>/<resource>/<lang>.lproj/<file> (en = the source). A locale's file
+                     is what a pull in `translator` mode brings: an untranslated text or form is empty or missing.
+                     A pull of a .stringsdict locale in any other mode brings the English stand-in for each of them
+                     instead, as Transifex does; a .strings locale comes as served in every mode
+  FAKE_TX_REFUSE     "1": every call fails the way a refused credential does; "after-push": only a pull after an
+                     upload of this run does
+  FAKE_TX_DROP       "<resource>/<lang>": a pull leaves that file out and still exits 0
+  FAKE_TX_FAIL_PULL_AFTER "<lang>": a pull that is not of the source stops with an error once both lists of
+                     that locale, the last it fetches, are written
+  FAKE_TX_FAIL_SOURCE_AFTER_PUSH "1": a pull of the source after an upload of this run fails without writing a file
+  FAKE_TX_DROP_AFTER_PUSH "<resource>/<lang>": a pull after an upload of this run leaves that file out and exits 0
+  FAKE_TX_SLEEP_AFTER seconds a pull waits after it wrote every file
+  FAKE_TX_ADD_AFTER_SOURCE "<key>": a pull of the source, once it wrote its files, adds <key> to the served English
+                     of app-localizable-strings (another person's push landing right after this read)
+  FAKE_TX_TOUCH      a file every call appends a line to (another program saving it during the run)
+  FAKE_TX_PROMPT     "1": every call asks for an API token on stdout and reads stdin, as tx does
+                     without ~/.transifexrc; at end of input it fails, else it saves the line it read
+                     to <FAKE_TX_LOG>.credential and goes on
+  FAKE_TX_NO_RESOURCE "1": every call reports each resource missing and exits 0, as tx pull does on a 404
+  FAKE_TX_SLEEP      seconds every call waits before it acts (a stalled connection), unless FAKE_TX_SLEEP_ONLY is
+                     set: that one names an upload, which ../fake_rest.py delays
+  FAKE_TX_GARBLE     "1": every call also writes bytes that are not UTF-8 to both its outputs
+
+A line about one resource is cut to 78 characters and ".." unless the call passes --silent, as tx 1.6.17 does when
+its output is not a terminal. Every log line says whether stdin was closed ("stdin_closed").
+"""
+import json
+import os
+import plistlib
+import re
+import shutil
+import sys
+import time
+
+PROJECT = "dash-mobile-wallets"
+
+
+def config(cwd):
+    sections, current = {}, None
+    with open(os.path.join(cwd, ".tx", "config"), encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            m = re.match(r"\[o:dash:p:%s:r:([\w-]+)\]$" % PROJECT, line)
+            if m:
+                current = sections.setdefault(m.group(1), {})
+            elif line.startswith("["):
+                current = None
+            elif current is not None and "=" in line:
+                k, v = (s.strip() for s in line.split("=", 1))
+                current[k] = v
+    return sections
+
+
+def pushed_before(log):
+    if not os.path.exists(log):
+        return False
+    with open(log, encoding="utf-8") as f:
+        return any(json.loads(line)["argv"][:1] == ["upload"] for line in f)
+
+
+def refused(argv):
+    how = os.environ.get("FAKE_TX_REFUSE", "")
+    if how == "1":
+        return True
+    if how == "after-push":
+        return argv[0] == "pull" and pushed_before(os.environ["FAKE_TX_LOG"])
+    return False
+
+
+def with_stand_ins(data, source):
+    """A served .stringsdict locale with every untranslated phrase and form filled from the English source."""
+    plist, english = plistlib.loads(data), plistlib.loads(source)
+    for key, spec in english.items():
+        local = plist.setdefault(key, {})
+        for name, value in spec.items():
+            if isinstance(value, dict):
+                body = local.setdefault(name, {})
+                body.update({c: v for c, v in value.items() if not body.get(c)})
+            elif not local.get(name):
+                local[name] = value
+    return plistlib.dumps(plist)
+
+
+def resource_line(argv, resource, body):
+    line = "%s.%s - %s" % (PROJECT, resource, body)
+    if "--silent" not in argv and len(line) > 78:
+        line = line[:78] + ".."
+    sys.stdout.write(line + "\n")
+
+
+def stdin_closed():
+    try:
+        return os.path.samestat(os.fstat(0), os.stat(os.devnull))
+    except OSError:
+        return True
+
+
+def main(argv):
+    cwd = os.getcwd()
+    refuse = refused(argv)  # read before this call is logged
+    after_push = pushed_before(os.environ["FAKE_TX_LOG"])
+    entry = {"argv": argv, "cwd": cwd, "stdin_closed": stdin_closed()}
+    with open(os.environ["FAKE_TX_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+    if os.environ.get("FAKE_TX_GARBLE") == "1":
+        sys.stdout.buffer.write(b"\xff\n")
+        sys.stderr.buffer.write(b"\xff\n")
+    if os.environ.get("FAKE_TX_TOUCH"):
+        with open(os.environ["FAKE_TX_TOUCH"], "a", encoding="utf-8") as f:
+            f.write("\n")
+    if os.environ.get("FAKE_TX_SLEEP") and not os.environ.get("FAKE_TX_SLEEP_ONLY"):
+        time.sleep(float(os.environ["FAKE_TX_SLEEP"]))
+    if os.environ.get("FAKE_TX_PROMPT") == "1":
+        sys.stdout.write("API token not found. Please provide it and it will be saved in '~/.transifexrc'.\n")
+        sys.stdout.flush()
+        typed = sys.stdin.readline()
+        if not typed:
+            sys.stderr.write("Aborted!\n")
+            return 1
+        with open(os.environ["FAKE_TX_LOG"] + ".credential", "a", encoding="utf-8") as f:
+            f.write(typed)
+    if refuse:
+        sys.stderr.write("Error: 401 Unauthorized: secret service body\n")
+        return 1
+    sections = config(cwd)
+    wanted = [a.split(".", 1)[1] for a in argv[1:] if a.startswith(PROJECT + ".")] or sorted(sections)
+    if os.environ.get("FAKE_TX_NO_RESOURCE") == "1":
+        for resource in wanted:
+            resource_line(argv, resource, "Resource %s.%s does not exist" % (PROJECT, resource))
+        return 0
+    serve = os.environ["FAKE_TX_SERVE"]
+    if argv[0] == "pull":
+        if os.environ.get("FAKE_TX_FAIL_SOURCE_AFTER_PUSH") == "1" and "--source" in argv and after_push:
+            sys.stderr.write("Error: 500 service failed: secret service body\n")
+            return 1
+        last = os.environ.get("FAKE_TX_FAIL_PULL_AFTER")
+        mode = argv[argv.index("--mode") + 1] if "--mode" in argv else "default"
+        for resource in wanted:
+            spec = sections[resource]
+            folder = os.path.join(serve, resource)
+            for entry in sorted(os.listdir(folder)):
+                lang = entry[:-len(".lproj")]
+                is_source = lang == "en"
+                if is_source != ("--source" in argv or "-s" in argv):
+                    continue
+                if last and not is_source and lang > last:
+                    continue  # not fetched yet when the pull stops
+                if os.environ.get("FAKE_TX_DROP") == "%s/%s" % (resource, lang):
+                    continue
+                if after_push and os.environ.get("FAKE_TX_DROP_AFTER_PUSH") == "%s/%s" % (resource, lang):
+                    continue
+                src = os.path.join(folder, entry, os.listdir(os.path.join(folder, entry))[0])
+                dst = os.path.join(cwd, spec["source_file"] if is_source else spec["file_filter"].replace("<lang>", lang))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                english = os.path.join(folder, "en.lproj", os.path.basename(src))
+                if not is_source and mode != "translator" and src.endswith(".stringsdict") and os.path.exists(english):
+                    with open(src, "rb") as f, open(english, "rb") as e, open(dst, "wb") as out:
+                        out.write(with_stand_ins(f.read(), e.read()))
+                else:
+                    shutil.copyfile(src, dst)
+        added = os.environ.get("FAKE_TX_ADD_AFTER_SOURCE")
+        if added and "--source" in argv:
+            path = os.path.join(serve, "app-localizable-strings", "en.lproj", "Localizable.strings")
+            with open(path, "rb") as f:
+                raw = f.read()
+            encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
+            served, line = raw.decode(encoding), '"%s" = "%s";\n' % (added, added)
+            if line not in served:
+                with open(path, "wb") as f:
+                    f.write((served + ("\n" if served and not served.endswith("\n") else "") + line).encode(encoding))
+        time.sleep(float(os.environ.get("FAKE_TX_SLEEP_AFTER", "0")))
+        if last and "--source" not in argv:
+            sys.stderr.write("Error: 500 service failed: secret service body\n")
+            return 1
+        return 0
+    sys.stderr.write("fake tx: unknown command %r\n" % argv[0])
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

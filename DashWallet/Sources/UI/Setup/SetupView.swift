@@ -46,8 +46,10 @@ struct SetupView: View {
                 VStack(spacing: 8) {
                     Button(String(localized: "Create a New Wallet", comment: ""), action: onCreate)
                         .buttonStyle(SetupActionButtonStyle())
+                        .accessibilityIdentifier("setup_create_wallet_button")
                     Button(String(localized: "Recover Wallet", comment: ""), action: onRecover)
                         .buttonStyle(SetupTextButtonStyle())
+                        .accessibilityIdentifier("setup_recover_wallet_button")
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 4)

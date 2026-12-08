@@ -278,7 +278,7 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
             notes: notes, requiredCredits: Readiness.standardDenominationCredits,
             poolNoteCount: Readiness.minimumPoolNotes, now: now)
         XCTAssertEqual(below.state, .poolTooSmall(current: Readiness.minimumPoolNotes - 1))
-        XCTAssertEqual(CreateUsernameViewModel.shieldedCostBlocker(for: below.state), .poolTooSmall(current: 249))
+        XCTAssertEqual(CreateUsernameViewModel.shieldedCostBlocker(for: below.state), .poolTooSmall(current: Readiness.minimumPoolNotes - 1))
         XCTAssertEqual(atMinimum.state, .ready)
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(for: atMinimum.state))
     }
@@ -355,5 +355,42 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
 
     private static func date(hour: Int, minute: Int) -> Date {
         calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: hour, minute: minute))!
+    }
+}
+
+/// The alert text the Create Username form shows for a failed registration it did not hand off.
+@MainActor
+final class CreateUsernameFailureAlertTests: XCTestCase {
+    private typealias Coordinator = DWIdentityRegistrationCoordinator.CoordinatorError
+
+    /// The contest fund is resolved before the PIN: its refusal keeps its own words.
+    func testContestFundRefusalKeepsItsOwnText() {
+        let refusal = DWIdentityRegistrationCoordinator.contestFundFailure(
+            ContestedUsernameFee.UnresolvedProtocolVersion()) as NSError
+        XCTAssertEqual(
+            CreateUsernameViewModel.registrationFailureMessage(refusal, username: "alice", paidFromShielded: true),
+            "Network error. Please check your connection and try again.")
+    }
+
+    /// A refusal keeps its own reason, also after a Shielded attempt.
+    func testPreflightRefusalKeepsItsOwnTextWhenPaidFromShielded() throws {
+        let refusals: [Coordinator] = [
+            .noShieldedFallbackAddress, .shieldedPoolTooSmall(currentNotes: 3), .alreadyInFlight, .noWallet,
+        ]
+        for refusal in refusals {
+            XCTAssertEqual(
+                CreateUsernameViewModel.registrationFailureMessage(
+                    refusal as NSError, username: "alice", paidFromShielded: true),
+                try XCTUnwrap(refusal.errorDescription), "\(refusal)")
+        }
+    }
+
+    /// A raw key-derivation text after a Shielded payment reads as the plain failure.
+    func testKeyDerivationWithRawTextReadsPlainWhenPaidFromShielded() {
+        let raw = NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "keychain item { }"])
+        XCTAssertEqual(
+            CreateUsernameViewModel.registrationFailureMessage(
+                Coordinator.keyDerivation(raw) as NSError, username: "alice", paidFromShielded: true),
+            ShieldedChargedFailureExplanation.plain)
     }
 }

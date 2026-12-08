@@ -41,7 +41,7 @@ final class SetPinViewModel: ObservableObject {
 
     /// The PIN was confirmed and saved.
     var onSet: (() -> Void)?
-    /// Cancel on Set PIN, or saving the PIN failed.
+    /// Back on Set PIN, or saving the PIN failed.
     var onCancel: (() -> Void)?
 
     /// Saves the PIN; false when it could not be saved.
@@ -85,7 +85,7 @@ final class SetPinViewModel: ObservableObject {
         }
     }
 
-    /// Cancel: leaves from Set PIN, starts over from Confirm PIN.
+    /// Back: leaves from Set PIN, starts over from Confirm PIN.
     func cancel() {
         guard isInputEnabled else { return }
         switch step {
@@ -129,7 +129,7 @@ final class SetPinViewModel: ObservableObject {
         }
 
         // Success only once the PIN is saved. Failing to save leaves, as
-        // Cancel does, so the PIN can be set again.
+        // Back does, so the PIN can be set again.
         if savePin(pin) {
             feedback.notificationOccurred(.success)
             onSet?()
@@ -142,7 +142,8 @@ final class SetPinViewModel: ObservableObject {
 
 // MARK: - SetPinView
 
-/// Set PIN and Confirm PIN over the keypad, with Cancel left of the zero.
+/// Set PIN and Confirm PIN over the keypad. The keypad has no Cancel: the
+/// bar's back (or close) button leaves.
 struct SetPinView: View {
     @ObservedObject var viewModel: SetPinViewModel
 
@@ -159,8 +160,6 @@ struct SetPinView: View {
 
             PinKeypad(
                 isEnabled: viewModel.isInputEnabled,
-                leftKeyTitle: String(localized: "Cancel", comment: ""),
-                onLeftKey: viewModel.cancel,
                 onDigit: viewModel.enter(digit:),
                 onDelete: viewModel.deleteBackward
             )
@@ -191,9 +190,11 @@ struct SetPinView: View {
             ZStack {
                 if viewModel.step == .set {
                     step(title: String(localized: "Set PIN", comment: ""), filled: viewModel.pin.count)
+                        .accessibilityIdentifier("pin_set_step")
                         .transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)))
                 } else {
                     step(title: String(localized: "Confirm PIN", comment: ""), filled: viewModel.confirmation.count)
+                        .accessibilityIdentifier("pin_confirm_step")
                         .modifier(ShakeEffect(shakes: CGFloat(viewModel.rejections)))
                         .animation(.linear(duration: 0.4), value: viewModel.rejections)
                         .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)))
@@ -221,5 +222,7 @@ struct SetPinView: View {
                 .accessibilityAddTraits(.isHeader)
             PinBoxes(length: viewModel.pinLength, filled: filled)
         }
+        // A container, so the step identifier names the step, not each child.
+        .accessibilityElement(children: .contain)
     }
 }

@@ -94,8 +94,10 @@ struct BiometricAuthView: View {
             VStack(spacing: 8) {
                 Button(viewModel.enableTitle, action: viewModel.enable)
                     .buttonStyle(SetupActionButtonStyle())
+                    .accessibilityIdentifier("biometrics_enable_button")
                 Button(String(localized: "Skip", comment: ""), action: viewModel.skip)
                     .buttonStyle(SetupTextButtonStyle())
+                    .accessibilityIdentifier("biometrics_skip_button")
             }
             .padding(.bottom, 4)
         }
