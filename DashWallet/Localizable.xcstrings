@@ -36912,6 +36912,29 @@
         }
       }
     },
+    "%llu credits" : {
+      "comment" : "Wallet accounts — a Platform address balance in credits",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu credit"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu credits"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "~%.0f%%" : {
       "comment" : "Savings percentage",
       "localizations" : {
@@ -75633,6 +75656,7 @@
     },
     "Approve token purchase?" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -75896,6 +75920,7 @@
     },
     "Approving pays the total price from this identity's Platform credits." : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -91928,7 +91953,7 @@
       }
     },
     "Block" : {
-      "comment" : "Block height of a confirmed shielded operation\nVoting",
+      "comment" : "Block height of a confirmed shielded operation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -92186,6 +92211,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Block"
+          }
+        }
+      }
+    },
+    "Block (vote)" : {
+      "comment" : "Voting: the button that casts a vote to block a username",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear"
           }
         }
       }
@@ -109282,7 +109324,7 @@
       }
     },
     "Change" : {
-      "comment" : "DashConnect approve sheet\nMasternode unban",
+      "comment" : "DashConnect approve sheet",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -109537,6 +109579,17 @@
           }
         },
         "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change"
+          }
+        }
+      }
+    },
+    "Change (transaction output)" : {
+      "comment" : "Masternode unban: an output of the unban transaction that returns change to the wallet",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change"
@@ -136675,6 +136728,7 @@
     },
     "Contract %@" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -157202,6 +157256,7 @@
     },
     "Create a username to buy tokens in apps, then ask the app again." : {
       "comment" : "DashConnect: a token purchase arrived while the wallet has no username",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171138,6 +171193,7 @@
     },
     "DashConnect URIs must include a non-empty Base58 body." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171401,6 +171457,7 @@
     },
     "DashConnect URIs must include query parameters." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171664,6 +171721,7 @@
     },
     "DashConnect URIs must include the network query item." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171927,6 +171985,7 @@
     },
     "DashConnect URIs must include the version query item." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -172190,6 +172249,7 @@
     },
     "DashConnect URIs must not contain // authority separators." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -307900,6 +307960,7 @@
     },
     "Maximum price" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -360770,6 +360831,7 @@
     },
     "Only DashConnect URI version 1 is supported." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -443837,6 +443899,12 @@
         }
       }
     },
+    "Restart" : {
+      "comment" : "SPV diagnostics: button that restarts Core sync"
+    },
+    "Restarting…" : {
+      "comment" : "SPV diagnostics: the Restart button while Core sync restarts"
+    },
     "Restore an existing wallet" : {
       "comment" : "Wallets",
       "localizations" : {
@@ -478538,7 +478606,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "Settings: advanced mode\nShielded activity: funds moved into the private shielded balance",
+      "comment" : "Settings: advanced mode\nThe private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478793,6 +478861,17 @@
           }
         },
         "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shielded"
+          }
+        }
+      }
+    },
+    "Shielded (activity type)" : {
+      "comment" : "Shielded activity: the title of a row whose funds moved into the private shielded balance",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shielded"
@@ -496951,6 +497030,7 @@
     },
     "State transitions are not supported by the mock." : {
       "comment" : "DashConnect error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -527450,6 +527530,7 @@
     },
     "The dash-key application label is not valid UTF-8." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -527713,6 +527794,7 @@
     },
     "The dash-key payload contains an invalid compressed secp256k1 point." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -527976,6 +528058,7 @@
     },
     "The dash-key payload is shorter than the minimum 67-byte format." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528239,6 +528322,7 @@
     },
     "The dash-key payload label is longer than 64 bytes." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528502,6 +528586,7 @@
     },
     "The dash-key payload label length overruns the payload." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528765,6 +528850,7 @@
     },
     "The dash-key payload version byte is not supported." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -529028,6 +529114,7 @@
     },
     "The dash-st payload must be non-empty." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -545370,6 +545457,7 @@
     },
     "The purchase was submitted but its result is unknown: %@. Check this identity's tokens and credit balance before buying again — approving a second time would pay twice." : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -546951,6 +547039,7 @@
     },
     "The scanned token purchase names a token that does not belong to the contract and position it would buy from." : {
       "comment" : "DashConnect",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -547214,6 +547303,7 @@
     },
     "The scanned token purchase targets a different identity." : {
       "comment" : "DashConnect",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552236,6 +552326,7 @@
     },
     "The URI body is longer than the DashConnect payload format allows." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552499,6 +552590,7 @@
     },
     "The URI body is not valid Base58." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552762,6 +552854,7 @@
     },
     "The URI contains an unknown DashConnect network code." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -553025,6 +553118,7 @@
     },
     "The URI does not use the dash-key scheme." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -553288,6 +553382,7 @@
     },
     "The URI does not use the dash-st scheme." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -553551,6 +553646,7 @@
     },
     "The URI query is longer than DashConnect allows." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -567503,8 +567599,12 @@
         }
       }
     },
+    "This app uses an older kind of code that this wallet no longer accepts. Ask the app for a DashPay connect link or code." : {
+      "comment" : "DashConnect: a dash-key or dash-st code or link"
+    },
     "This app uses an older sign-in that this wallet no longer supports. Ask the app for a new code." : {
       "comment" : "DashConnect App Connect v1",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570938,7 +571038,7 @@
       }
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
-      "comment" : "DashConnect error: the QR code's network name, then the wallet's\nDashConnect: the placeholders are network names",
+      "comment" : "DashConnect: the placeholders are network names",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -576198,6 +576298,7 @@
     },
     "This kind of code is not accepted on mainnet. Ask the app for a DashPay connect link or code." : {
       "comment" : "DashConnect App Connect: a dash-key code scanned on mainnet",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -589358,6 +589459,7 @@
     },
     "This wallet cannot approve the scanned request (%@)." : {
       "comment" : "DashConnect: the placeholder is the kind of the scanned state transition",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -590147,6 +590249,7 @@
     },
     "This wallet could not check your username. Ask the app again." : {
       "comment" : "DashConnect: a token purchase arrived and the username lookup failed",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599354,6 +599457,7 @@
     },
     "Token ID" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599617,6 +599721,7 @@
     },
     "Token purchase completed." : {
       "comment" : "DashConnect",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599880,6 +599985,7 @@
     },
     "Tokens" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -600143,6 +600249,7 @@
     },
     "Tokens (base units)" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -606189,6 +606296,7 @@
       }
     },
     "Transaction id" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -692657,6 +692765,7 @@
     },
     "You pay up to this amount. The final price may be lower." : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

@@ -1433,7 +1433,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// typed SDK errors for `InvitationClaimFailure.classify`.
     nonisolated static func invitationClaimFailure(_ error: Error) -> Error {
         switch error {
-        case PlatformWalletError.invitationKeysAlreadyRegistered(identityId: _, consensus: nil):
+        case PlatformWalletError.invitationKeysAlreadyRegistered(identityId: _, consensus: nil, payment: _):
             // The claim's proved lookup found the keys' owner and sent
             // nothing. With a consensus error Platform refused the broadcast
             // instead: not proof-verified, so the error stays as it is and
@@ -3374,7 +3374,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// retryable immediately; if the create actually landed, the SDK's
     /// pending-spend redrive persists the identity row on a later sync
     /// and the next attempt resumes past IdentityCreate via
-    /// `lookupExistingIdentityId`.
+    /// `lookupExistingIdentityId`. `shieldedIdentityCreateInputsConsumed`
+    /// (inputs spent, identity not created) maps to the same error.
     private func createIdentityFromShieldedPool(
         username: String,
         walletId: Data,
@@ -3439,7 +3440,21 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             PlatformAddressSyncCoordinator.shared
                 .refreshShieldedBalanceAfterSpend(using: manager)
             throw CoordinatorError.shieldedCreateUnconfirmed
+        } catch let error as PlatformWalletError where Self.shieldedCreateSpentItsInputs(error) {
+            Self.logger.error("🪪 IDENT-COORD :: shielded create spent its inputs without an identity")
+            PlatformAddressSyncCoordinator.shared
+                .refreshShieldedBalanceAfterSpend(using: manager)
+            throw CoordinatorError.shieldedCreateUnconfirmed
         }
+    }
+
+    /// A Type-20 create whose inputs are proved spent while its identity was
+    /// not created. The money left the pool, so the failure gets the same
+    /// wait-for-sync handling as an unconfirmed create: no immediate retry of
+    /// a second paid create.
+    static func shieldedCreateSpentItsInputs(_ error: PlatformWalletError) -> Bool {
+        if case .shieldedIdentityCreateInputsConsumed = error { return true }
+        return false
     }
 
     /// Lowest-indexed Platform Payment address as raw 21-byte

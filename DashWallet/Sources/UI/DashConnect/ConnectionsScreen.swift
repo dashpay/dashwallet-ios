@@ -77,7 +77,7 @@ struct ConnectionsScreen: View {
                 content
             }
 
-            if viewModel.isProcessingStateTransition || viewModel.isDisconnecting {
+            if viewModel.isDisconnecting || viewModel.isWaitingForUsername {
                 Color.black.opacity(0.08)
                     .ignoresSafeArea()
 
@@ -118,11 +118,6 @@ struct ConnectionsScreen: View {
                     onOpen: { viewModel.openPendingReturn() },
                     onStay: { viewModel.stayInWallet() })
                     .approveSheetPresentation()
-            }
-        }
-        .sheet(isPresented: isTokenPurchaseSheetPresented) {
-            if let purchase = viewModel.pendingTokenPurchase {
-                tokenPurchaseSheet(for: purchase)
             }
         }
         .sheet(item: shownConnectionBinding, onDismiss: {
@@ -183,7 +178,7 @@ struct ConnectionsScreen: View {
                 kind: .noUsername(onCreateUsername: onCreateUsername == nil ? nil : startCreatingUsername))
         } else if !viewModel.hasConnectionsOrHistory {
             title
-            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner, onMockScan: mockScan))
+            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner))
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -309,18 +304,6 @@ struct ConnectionsScreen: View {
         .approveSheetPresentation(isTall: false)
     }
 
-    private func tokenPurchaseSheet(for purchase: DashConnectTokenPurchaseRequest) -> some View {
-        ApproveTokenPurchaseSheet(
-            request: purchase,
-            isLoading: viewModel.isApprovingPurchase,
-            errorText: ConnectionsViewModel.sheetNote(
-                anotherRequest: viewModel.anotherRequestNote, own: viewModel.purchaseApproveError),
-            onApprove: { viewModel.approvePendingTokenPurchase() },
-            onDeny: { viewModel.denyPendingTokenPurchase() }
-        )
-        .approveSheetPresentation()
-    }
-
     // MARK: - Presentation bindings
 
     private var isApproveSheetPresented: Binding<Bool> {
@@ -335,17 +318,6 @@ struct ConnectionsScreen: View {
                     // Closing the sheet declines, and stays in the wallet:
                     // the sheet is gone and cannot ask about a return.
                     viewModel.denyPendingRequest(asksToReturn: false)
-                }
-            }
-        )
-    }
-
-    private var isTokenPurchaseSheetPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.pendingTokenPurchase != nil },
-            set: { isPresented in
-                if !isPresented && !viewModel.isApprovingPurchase {
-                    viewModel.denyPendingTokenPurchase()
                 }
             }
         )
@@ -383,10 +355,6 @@ struct ConnectionsScreen: View {
         }
 
         vc?.present(scanner, animated: true)
-    }
-
-    private func mockScan() {
-        viewModel.onQRScanned(MockDashConnectDataSource.sampleLoginQRCode)
     }
 }
 

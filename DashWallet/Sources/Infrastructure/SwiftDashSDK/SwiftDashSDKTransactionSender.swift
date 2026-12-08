@@ -1013,9 +1013,9 @@ final class SwiftDashSDKTransactionSender: NSObject {
         switch outcome {
         case .accepted(let txid):
             "💸 TXSEND :: broadcast accepted — sdkTxid=\(txid, privacy: .public) txHash=\(displayHash, privacy: .public)"
-        case .rejected(let txid, let reason):
+        case .rejected(let txid, let reason, _):
             "💸 TXSEND :: broadcast rejected — sdkTxid=\(txid, privacy: .public) txHash=\(displayHash, privacy: .public) reason=\(reason, privacy: .public)"
-        case .unknown(let txid, let reason):
+        case .unknown(let txid, let reason, _):
             "💸 TXSEND :: broadcast unknown — sdkTxid=\(txid, privacy: .public) txHash=\(displayHash, privacy: .public) reason=\(reason, privacy: .public)"
         }
     }
@@ -1043,9 +1043,9 @@ final class SwiftDashSDKTransactionSender: NSObject {
         switch outcome {
         case .accepted(let txid):
             return txid
-        case .rejected(let txid, let reason):
+        case .rejected(let txid, let reason, _):
             throw SendError.transactionRejected(txid: txid, reason: reason)
-        case .unknown(let txid, let reason):
+        case .unknown(let txid, let reason, _):
             throw SendError.transactionStatusUnknown(txid: txid, reason: reason)
         }
     }

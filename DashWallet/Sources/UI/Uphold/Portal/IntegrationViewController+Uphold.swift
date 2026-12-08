@@ -76,7 +76,7 @@ extension IntegrationViewController: UpholdTransferViewControllerDelegate {
 
         let model = self.model as! UpholdPortalModel
         let alert = UIAlertController(title: String(localized: "Uphold", comment: ""),
-                                      message: model.successMessageText(for: transaction),
+                                      message: model.successMessageText,
                                       preferredStyle: .alert)
 
         let okAction = UIAlertAction(title: String(localized: "OK", comment: ""),

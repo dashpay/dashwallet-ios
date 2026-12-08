@@ -397,7 +397,7 @@ enum AssetLockFeeQuote {
 
     /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.
     nonisolated static func refusedFeeDuffs(_ error: Error) -> UInt64? {
-        guard case PlatformWalletError.assetLockFeeAboveCeiling(let feeDuffs, _) = error else { return nil }
+        guard case PlatformWalletError.assetLockFeeAboveCeiling(let feeDuffs, _, _) = error else { return nil }
         return feeDuffs
     }
 
