@@ -526,6 +526,9 @@
         }
       }
     },
+    "“%@” already has the most requests a vote accepts. Please choose a different username." : {
+      "comment" : "Usernames"
+    },
     "“%@” could not be read as a Dash username." : {
       "comment" : "Voting",
       "localizations" : {
@@ -2627,6 +2630,9 @@
           }
         }
       }
+    },
+    "“%@” was just taken. Please choose a different username." : {
+      "comment" : "Usernames"
     },
     "“%@” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username." : {
       "comment" : "Usernames",
@@ -10027,6 +10033,31 @@
           }
         }
       }
+    },
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash — enough to register this username from it now." : {
+      "comment" : "Usernames",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash — enough to register this username from it now."
+          }
+        }
+      }
+    },
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash. Add %@ Dash there to try again." : {
+      "comment" : "Usernames",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash. Add %3$@ Dash there to try again."
+          }
+        }
+      }
+    },
+    "%@ Dash came back to your Platform balance." : {
+      "comment" : "Usernames"
     },
     "%@ DASH is still confirming." : {
       "comment" : "Send amount fits the balance once incoming funds confirm",
@@ -111963,6 +111994,9 @@
         }
       }
     },
+    "Check the date and time on your device, then try again." : {
+      "comment" : "Usernames"
+    },
     "Check the Max transfer's status from the pending transaction in History, or by tapping Max again." : {
       "comment" : "Send confirm sheet: drain outcome pending",
       "localizations" : {
@@ -114328,6 +114362,9 @@
           }
         }
       }
+    },
+    "Checking where the money went…" : {
+      "comment" : "Usernames"
     },
     "Checking…" : {
       "comment" : "Usernames\nVoting",
@@ -439431,6 +439468,9 @@
         }
       }
     },
+    "Requests for “%@” are closed — its vote has started. Please choose a different username." : {
+      "comment" : "Usernames"
+    },
     "Rescan" : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -546511,8 +546551,12 @@
         }
       }
     },
+    "The registration did not go through." : {
+      "comment" : "Usernames"
+    },
     "The registration was submitted but its result couldn't be confirmed. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -556800,6 +556844,9 @@
           }
         }
       }
+    },
+    "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
+      "comment" : "DashPay"
     },
     "The wallet data on this device could not be reset. Try again or contact support for help." : {
       "comment" : "Wallet preparation",
@@ -689081,6 +689128,9 @@
           }
         }
       }
+    },
+    "You have already requested “%@”." : {
+      "comment" : "Usernames"
     },
     "You have already voted for this username 4 times. You can only cast one more vote for this username." : {
       "comment" : "Voting",
