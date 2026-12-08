@@ -25,11 +25,9 @@ enum PlatformPaymentIdentityFundingPolicy {
     static let creditsPerDuff: UInt64 = 1_000
     static let feeHeadroomCredits: UInt64 = 5
     enum PlanningError: Error { case insufficient(UInt64, UInt64) }
-    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [Int] {
-        throw TestBoundaryError.unusedRoute
-    }
+    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [Int] { [1] }
     static func makeInputs(candidates: [Int], targetCredits: UInt64) throws -> [ManagedPlatformWallet.IdentityAddressInput] {
-        throw TestBoundaryError.unusedRoute
+        [ManagedPlatformWallet.IdentityAddressInput(addressType: 0, hash: Data([1]), credits: targetCredits)]
     }
 }
 
@@ -55,6 +53,14 @@ enum PlatformPaymentIdentityFundingPolicy {
         if let failure { throw failure }
         afterTopUp()
         return 97
+    }
+    var anyIdentityTopUpCalls = 0
+    func topUpIdentityFromAddresses(
+        identityId: Data, inputs: [IdentityAddressInput], addressSigner: KeychainSigner
+    ) async throws -> UInt64 {
+        anyIdentityTopUpCalls += 1
+        if let failure { throw failure }
+        return 98
     }
 }
 
@@ -122,6 +128,20 @@ enum SwiftDashSDKTransactionSender {
 }
 
 enum CoinJoinShieldPlanner { static let maxAssetLockInputs = 100 }
+
+// History's record of a credit send runs the spend it wraps; recording it is not under test here.
+enum CreditSendSource { case platform, identity }
+enum CreditSendDestinationKind { case core, platform, identity }
+struct CreditSend {
+    let source: CreditSendSource
+    let destinationKind: CreditSendDestinationKind
+    let destination: String
+    let amountDuffs: UInt64
+}
+enum CreditSendLedger {
+    static func recording<T>(_ send: CreditSend, _ spend: () async throws -> T) async throws -> T { try await spend() }
+}
+extension Data { func toBase58String() -> String { base64EncodedString() } }
 
 // The runner's post-authorization identity dispatch and outcome handling are
 // production methods; request metadata irrelevant to that dispatch is omitted.
