@@ -1210,8 +1210,8 @@ struct CreateUsernameView: View {
                 viewModel.refreshRegistrationRecoveryState()
                 coinConsolidationCheck = check
             case .submittedForVoting:
-                // A purchase never enters a vote; the outcome enum is
-                // shared with registration, this arm is unreachable.
+                // A purchase never enters a vote; the outcome enum is shared
+                // with registration, this arm is unreachable.
                 break
             }
         }
