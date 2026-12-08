@@ -328,7 +328,7 @@ class ModernService: ServiceProtocol {
 ```
 
 ### Error Handling Patterns
-User-facing texts use `String(localized:)` and live in `DashWallet/Localizable.xcstrings` (the build's "Sync String Catalog" phase keeps it in step). Translation sync pause: app texts are not pushed to or pulled from the translation service until the owner decides how the Catalog travels.
+User-facing texts use `String(localized:)` and live in `DashWallet/Localizable.xcstrings` (the build's "Sync String Catalog" phase keeps it in step). App texts travel to and from the translation service by hand before a release (`scripts/localization/TRANSLATION_SYNC.md`).
 ```swift
 enum ServiceError: Error, LocalizedError {
     case networkError(underlying: Error)

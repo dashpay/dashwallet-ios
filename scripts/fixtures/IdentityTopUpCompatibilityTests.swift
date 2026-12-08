@@ -137,10 +137,10 @@ import XCTest
 
     func testTransparentInputLimitPreservesConsolidationPresentation() async {
         SwiftDashSDKTransactionSender.coins = (0..<101).map { _ in
-            .init(isFinal: true, valueDuffs: 10_000, isCombinable: true)
+            .init(isFinal: true, valueDuffs: 1_000_000, isCombinable: true)
         }
         let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 990_000, source: .transparent)
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 99_000_000, source: .transparent)
         XCTAssertNil(result)
         XCTAssertNotNil(model.inputLimitCheck)
         XCTAssertFalse(model.submittedUnconfirmed)

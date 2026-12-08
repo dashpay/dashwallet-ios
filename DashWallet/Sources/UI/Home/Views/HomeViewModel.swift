@@ -182,6 +182,9 @@ class HomeViewModel: ObservableObject {
 
     @Published var shortcutItems: [ShortcutAction] = []
     @Published var showTimeSkewAlertDialog: Bool = false
+    /// The coins, fee and payout the CoinJoin popup was opened with; its
+    /// move spends exactly these coins.
+    private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
     @Published var showCoinJoinSweepDialog: Bool = false
     /// Post-sync destination-choice sheet (`CoinJoinMoveFundsSheet`) —
     /// presented instead of `showCoinJoinSweepDialog` when the CoinJoin
@@ -1318,8 +1321,12 @@ extension HomeViewModel {
 
     /// Formatted leftover amount for the popup message.
     var coinJoinSweepAmountFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinSweepAmountDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinSweepAmountDuffs)
     }
+
+    /// What the popup says about moving the coins it was opened for.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
 
     private func observeCoinJoinSweep() {
         // The leftover balance lands after the (wide) recovery scan completes,
@@ -1337,8 +1344,8 @@ extension HomeViewModel {
     /// Whether the post-sync popup can offer the Shielded-balance destination:
     /// the wallet's shielded sub-wallet is bound (an Orchard address resolves)
     /// AND the CoinJoin balance is comfortably above the drain's fee overhead
-    /// — the Type 18 pool fee (carved from the locked value) plus an L1-fee
-    /// allowance for the many-input drain transaction — so at least half the
+    /// — the Type 18 pool fee (carved from the locked value) plus the L1 fee
+    /// of spending the account's coins — so at least half the
     /// moved amount survives the fees. Fails closed (BIP44-only popup) when
     /// the fee estimate or the shielded binding is unavailable.
     var coinJoinShieldDestinationAvailable: Bool {
@@ -1362,7 +1369,12 @@ extension HomeViewModel {
         // that can never succeed. Dust leftovers stay visible (and manually
         // sweepable) via the Tools / Settings "Move CoinJoin Funds" rows,
         // which keep the lower `recoveryDustThresholdDuffs` floor.
-        let viableFloor = max(WalletBalance.sendFeeReserveDuffs, CoinJoinRecovery.recoveryDustThresholdDuffs)
+        // The allowance prices the account's actual coin count; an unreadable
+        // count falls back to the flat send reserve.
+        let feeAllowance = SwiftDashSDKWalletSource.onMain { CoinJoinMoveDestinationPolicy.coinJoinInputCount() }
+            .map { CoinJoinMoveDestinationPolicy.l1FeeAllowanceDuffs(inputCount: $0) }
+            ?? WalletBalance.sendFeeReserveDuffs
+        let viableFloor = max(feeAllowance, CoinJoinRecovery.recoveryDustThresholdDuffs)
         let suppressed = WalletEnvironment.network.map {
             CoinJoinRecovery.shared.isSweepPromptSuppressed(currentBalanceDuffs: balance, for: $0)
         } ?? false
@@ -1377,6 +1389,7 @@ extension HomeViewModel {
         if coinJoinShieldDestinationAvailable {
             showCoinJoinMoveFundsSheet = true
         } else {
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepDialog = true
         }
     }
@@ -1398,8 +1411,9 @@ extension HomeViewModel {
     /// balance refresh + recovery-flag clear). Auth-cancel is an expected no-op;
     /// the Settings row remains for retry on other failures.
     func performCoinJoinSweep() async -> String? {
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return nil }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
             return nil
         } catch {
             WalletSendService.logCoinJoinSweepFailure(error, at: "HomeViewModel: sweep (home popup)", to: logger)

@@ -110,8 +110,7 @@ static NSString *DWReversedHexString(NSData *data) {
 /// Authenticate user, then broadcast the pre-signed SwiftDashSDK transaction.
 - (void)broadcastSwiftDashSDKPaymentOutput:(DWPaymentOutput *)paymentOutput {
     // Authenticate before broadcasting (PIN / biometric).
-    BOOL skipAuth = [[DWGlobalOptions sharedInstance] spendingConfirmationDisabled] ||
-                    paymentOutput.broadcastAuthorizationState == DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized;
+    BOOL skipAuth = paymentOutput.broadcastAuthorizationState == DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized;
 
     if (skipAuth) {
         [self performSwiftDashSDKBroadcast:paymentOutput];
@@ -234,13 +233,12 @@ static NSString *DWReversedHexString(NSData *data) {
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
     // An unsigned request always asks for the PIN / biometric, even with spending confirmation
-    // turned off: nothing vouches for its recipient. The prompt is given the amount, so the
+    // turned off: nothing vouches for its recipient. So does any request made while the wallet is
+    // locked: before the PIN or biometric has been given this session (the first send after
+    // returning from the background), and on the lock screen even after a PIN given there for
+    // another payment, as the lock screen stays up. The prompt is given the amount, so the
     // biometric spending limit applies to it.
-    BOOL skipAuth = ![DWBIP70InteractiveCoordinator
-        requiresAuthenticationForPaymentOutput:paymentOutput
-                  spendingConfirmationDisabled:[[DWGlobalOptions sharedInstance] spendingConfirmationDisabled]];
-
-    if (skipAuth) {
+    if ([self skipsAuthenticationForBIP70Output:paymentOutput]) {
         [self performBIP70Send:paymentOutput];
         return;
     }
@@ -261,6 +259,14 @@ static NSString *DWReversedHexString(NSData *data) {
                                         }];
 }
 
+- (BOOL)skipsAuthenticationForBIP70Output:(DWPaymentOutput *)paymentOutput {
+    BOOL unlocked = [DWAuthenticationService shared].didAuthenticate && !self.onLockScreen;
+    return ![DWBIP70InteractiveCoordinator
+        requiresAuthenticationForPaymentOutput:paymentOutput
+                  spendingConfirmationDisabled:[[DWGlobalOptions sharedInstance] spendingConfirmationDisabled]
+                          sessionAuthenticated:unlocked];
+}
+
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
     [self.delegate paymentProcessor:self showProgressHUDWithMessage:NSLocalizedString(@"Sending", nil)];
 
@@ -271,6 +277,14 @@ static NSString *DWReversedHexString(NSData *data) {
                      completion:^(DWBIP70SendResultBox *_Nullable result, NSError *_Nullable error) {
                          [self.delegate paymentInputProcessorHideProgressHUD:self];
                          self.bip70Coordinator = nil;
+
+                         // The built fee was above the one confirmed: nothing was sent, so the
+                         // confirm screen is shown again with the built fee.
+                         id repriced = error.userInfo[DWBIP70InteractiveCoordinator.repricedConfirmationKey];
+                         if (error.code == DWBIP70InteractiveCoordinator.feeChangedErrorCode && repriced) {
+                             [self confirmBIP70Output:repriced];
+                             return;
+                         }
 
                          if (error || result == nil) {
                              [self failedWithError:error

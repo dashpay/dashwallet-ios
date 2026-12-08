@@ -79,12 +79,14 @@ public struct WalletBalance: Equatable, Sendable {
     /// disjoint, so it never overlapped `confirmed` to begin with.
     public var spendable: UInt64 { confirmed }
 
-    /// Conservative fee headroom reserved on top of a fixed-amount send so a
-    /// "Max"/affordability value stays sendable. Approximate — Core has no
-    /// pre-build fee-estimate FFI yet (the send path settles the exact fee
-    /// when it builds); sized for a realistic multi-input InstantSend
-    /// (10 × DashSync `TX_FEE_PER_INPUT` of 10_000 = 100_000 duffs ≈ 0.001 DASH).
-    public static let sendFeeReserveDuffs: UInt64 = 100_000
+    /// Flat reserve used by `WalletBalance.maxSendable`. Core Max falls back
+    /// to it when it has neither a send-all reserve nor a positive pooled UTXO
+    /// count, including for an empty pool. Home uses it for the CoinJoin floor
+    /// when the CoinJoin input count is unavailable.
+    /// The SDK prices this 100,000-byte allowance at its Core fee rate.
+    public static var sendFeeReserveDuffs: UInt64 {
+        SwiftDashSDKTransactionSender.fee(forBytes: 100_000)
+    }
 
     /// Fee-aware max single-tx output — the SwiftDashSDK replacement for
     /// DashSync `DSAccount.maxOutputAmount`: spendable minus a reserved fee,
@@ -188,9 +190,9 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
     /// Fee-aware "Max" / all-funds amount for a core send: spendable minus a
     /// reserve sized from the account's real UTXO count
     /// (`SwiftDashSDKTransactionSender.maxSendFeeReserveDuffs`), floored at 0.
-    /// Prefer this over `WalletBalance.maxSendable` (flat 100k reserve) at every
-    /// core-send "Max" call site so the sent amount tracks the real fee instead
-    /// of stranding ~0.001 DASH as change.
+    /// Prefer this over `WalletBalance.maxSendable` (flat `sendFeeReserveDuffs`)
+    /// at every core-send "Max" call site so the sent amount tracks the real
+    /// fee instead of stranding the flat reserve as change.
     public func feeAwareMaxSendable() -> UInt64 {
         // The pooled figure, not `balance.spendable`: Max filling from the
         // wallet-wide balance is the same lie the amount gate told, one tap

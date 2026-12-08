@@ -79,6 +79,8 @@ private final class StubPayments: GiftCardPaying {
 
     /// The Dash amount the payment request behind a payment URL asks for.
     var requestedByURL: UInt64 = 0
+    /// The network fee the request is confirmed with.
+    var feeByURL: UInt64 = 0
     /// Thrown in place of paying, once the amount has passed the caller's check.
     var failure: Error?
     private(set) var urlPayments: [(url: String, amount: UInt64, awaitAcceptance: Bool)] = []
@@ -91,7 +93,7 @@ private final class StubPayments: GiftCardPaying {
         let amount = requestedByURL
         try await validate(Confirmation(
             merchantName: nil, isSecure: true, recipients: [(address: "yTestRecipient", amount: amount)],
-            amount: amount, estimatedFee: 0, network: .testnet, paymentURL: nil, scheme: "dash",
+            amount: amount, estimatedFee: feeByURL, network: .testnet, paymentURL: nil, scheme: "dash",
             merchantData: nil, memo: nil, callbackScheme: nil,
             request: PaymentRequest(serializedDetails: Data())))
         if let failure { throw failure }
@@ -194,9 +196,8 @@ final class DashSpendPurchaseTests: XCTestCase {
             website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: nil)
     }
 
-    /// A view model on the stubs, with the Confirm sheet open for a $25 card.
-    private func viewModelWithConfirmSheet(provider: GiftCardProvider) throws
-        -> (DashSpendPayViewModel, GiftCardPurchaseSnapshot) {
+    /// A view model on the stubs, at $40 per Dash.
+    private func viewModelOnTheStubs(provider: GiftCardProvider) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
@@ -204,6 +205,13 @@ final class DashSpendPurchaseTests: XCTestCase {
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
         viewModel.sheetDismissalWait = 0.01
+        return viewModel
+    }
+
+    /// A view model on the stubs, with the Confirm sheet open for a $25 card.
+    private func viewModelWithConfirmSheet(provider: GiftCardProvider) throws
+        -> (DashSpendPayViewModel, GiftCardPurchaseSnapshot) {
+        let viewModel = viewModelOnTheStubs(provider: provider)
 
         try viewModel.beginPurchase(price: 25)
         guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
@@ -323,6 +331,36 @@ final class DashSpendPurchaseTests: XCTestCase {
 
         viewModel.resolvePriceChange(pay: false)
         await assertCancelled(purchase, on: viewModel)
+        XCTAssertTrue(payments.isEmpty)
+        XCTAssertTrue(recorder.records.isEmpty)
+    }
+
+    /// The network fee counts toward the price: a fee that takes the total past the silent
+    /// margin is put to the buyer.
+    func testCTXNetworkFeeAboveTheMarginIsPutToTheBuyer() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .ctx)
+        payments.requestedByURL = Self.confirmedDuffs
+        payments.feeByURL = Self.higherDuffs - Self.confirmedDuffs
+
+        let purchase = startPurchase(snapshot, on: viewModel)
+        let change = await priceChange(on: viewModel)
+
+        XCTAssertEqual(change?.requestedAmount, Self.higherDuffs)
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertTrue(payments.isEmpty)
+    }
+
+    /// A quote that pays nothing toward the card is refused, even with a fee on top.
+    func testCTXZeroQuoteWithAFeeIsRefused() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .ctx)
+        payments.requestedByURL = 0
+        payments.feeByURL = 22_600
+
+        do {
+            _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+            XCTFail("a zero quote was paid")
+        } catch {}
         XCTAssertTrue(payments.isEmpty)
         XCTAssertTrue(recorder.records.isEmpty)
     }
@@ -651,6 +689,96 @@ final class DashSpendPurchaseTests: XCTestCase {
         let (viewModel, _) = try viewModelWithConfirmSheet(provider: .ctx)
 
         XCTAssertNil(viewModel.unknownOutcomeNotice)
+    }
+
+    // MARK: What Continue buys
+
+    /// The Confirm sheet the view model opened, or nil, failing the test.
+    private func confirmSnapshot(on viewModel: DashSpendPayViewModel,
+                                 file: StaticString = #filePath, line: UInt = #line) -> GiftCardPurchaseSnapshot? {
+        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
+            XCTFail("the Confirm sheet did not open", file: file, line: line)
+            return nil
+        }
+        return snapshot
+    }
+
+    /// Two $50 cards were put in Multiple, then the buyer went back to Single and typed 30:
+    /// Continue buys one $30 card, and the cart is not part of the order.
+    func testSingleBuysTheTypedAmountAndNotACartLeftFromMultiple() throws {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "30"
+
+        try viewModel.beginPurchase(mode: .single, cart: [50: 2])
+
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        XCTAssertEqual(snapshot.price, 30)
+        XCTAssertEqual(snapshot.quantities, [:])
+        XCTAssertEqual(viewModel.amount, 30)
+    }
+
+    /// In Multiple, Continue buys the cart, whatever amount was typed in Single before.
+    func testMultipleBuysTheCartAndNotTheTypedAmount() throws {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "30"
+
+        try viewModel.beginPurchase(mode: .multiple, cart: [50: 2, 25: 0])
+
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        XCTAssertEqual(snapshot.price, 100)
+        XCTAssertEqual(snapshot.quantities, [50: 2])
+        XCTAssertEqual(viewModel.amount, 100)
+    }
+
+    /// Single with an input that cannot be read, after Multiple set the total to a $100 cart:
+    /// Continue opens nothing, instead of the cart's total.
+    func testSingleWithAnUnreadableInputDoesNotBuyTheCartTotal() {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "abc"
+        viewModel.updateTotalAmount(100, quantities: [50: 2])
+
+        XCTAssertThrowsError(try viewModel.beginPurchase(mode: .single, cart: [50: 2]))
+
+        XCTAssertNil(viewModel.purchaseSheet)
+    }
+
+    /// Malformed input is not read by its numeric prefix: "12abc34" is not a $12 card.
+    func testSingleDoesNotBuyTheNumericPrefixOfMalformedInput() {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "12abc34"
+
+        XCTAssertThrowsError(try viewModel.beginPurchase(mode: .single, cart: [:]))
+
+        XCTAssertNil(viewModel.purchaseSheet)
+        XCTAssertEqual(viewModel.typedAmount, 0)
+    }
+
+    /// The order Multiple confirms reaches PiggyCards as the cart: one line of two $50 cards.
+    func testMultipleOrdersTheCartFromPiggyCards() async throws {
+        let viewModel = viewModelOnTheStubs(provider: .piggyCards)
+        viewModel.input = "30"
+        try viewModel.beginPurchase(mode: .multiple, cart: [50: 2, 25: 0])
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        // $100 at $40 per Dash.
+        piggyCards.quotedDash = try XCTUnwrap(Decimal(string: "2.5"))
+
+        _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+
+        XCTAssertEqual(piggyCards.orders.count, 1)
+        XCTAssertEqual(piggyCards.orders.first?.map(\.denomination), [50])
+        XCTAssertEqual(piggyCards.orders.first?.map(\.quantity), [2])
+    }
+
+    /// CTX has no Multiple: its Continue buys the typed amount.
+    func testCTXBuysTheTypedAmount() throws {
+        let viewModel = viewModelOnTheStubs(provider: .ctx)
+        viewModel.input = "25"
+
+        try viewModel.beginPurchase(mode: .single, cart: [:])
+
+        let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+        XCTAssertEqual(snapshot.price, 25)
+        XCTAssertEqual(snapshot.quantities, [:])
     }
 }
 
