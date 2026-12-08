@@ -323,6 +323,16 @@ def _check_english_only(upload_dir):
                 raise NonEnglishUpload(top[:-len(".lproj")] if top.endswith(".lproj") else top)
 
 
+def _unquoted(value):
+    """A ~/.transifexrc value as tx 1.6.17's INI reader (go-ini 1.62) gives it: one pair of surrounding ' or " quotes
+    that appear nowhere else in the value is dropped."""
+    value = value.strip()
+    for quote in "'\"":
+        if len(value) >= 2 and value[0] == value[-1] == quote and quote not in value[1:-1]:
+            return value[1:-1]
+    return value
+
+
 def transifexrc():
     """(host, section): the first of HOSTS whose ~/.transifexrc section holds a token, with that section; else the
     first of HOSTS that has a section, with it; else HOST and None. Each run reads it once and its tx configuration
@@ -330,7 +340,7 @@ def transifexrc():
     parser = configparser.RawConfigParser()
     try:
         parser.read(os.path.join(os.path.expanduser("~"), ".transifexrc"), encoding="utf-8")
-        sections = [(h, dict(parser.items(h))) for h in HOSTS if parser.has_section(h)]
+        sections = [(h, {k: _unquoted(v) for k, v in parser.items(h)}) for h in HOSTS if parser.has_section(h)]
     except (configparser.Error, UnicodeDecodeError):
         sections = []
     for host, section in sections:

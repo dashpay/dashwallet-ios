@@ -409,6 +409,12 @@ class PullStopsTests(TranslationSyncCase):
                                  "printable ASCII and rest_hostname an https address; nothing changed")
         self.assertEqual(self.calls(), [])
 
+    def test_a_quoted_rest_host_pulls(self):  # tx reads it without its quotes
+        self.write_transifexrc('[https://app.transifex.com]\nrest_hostname = "%s"\ntoken = %s\n'
+                               % (self.rest.url, fake_rest.TOKEN))
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
     def test_a_credential_file_replaced_during_the_pull_stops_it(self):  # every call asks the service the run began with
         res = self.run_sync("pull", FAKE_TX_WRITE_RC_AT="4", FAKE_TX_WRITE_RC="[https://app.transifex.com]\nrest_hostname = https://other.invalid\ntoken = other\n")
         self.assert_stopped(res, "~/.transifexrc changed during the run; run again")

@@ -485,6 +485,14 @@ class PushStopsTests(PushCase):
         self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
         self.assertEqual((self.served(STRINGS), self.served(DICT)), before)
 
+    def test_a_credential_file_replaced_during_the_read_back_says_the_upload_reached(self):
+        res = self.run_sync("push", FAKE_TX_WRITE_RC_AT="after-push",
+                            FAKE_TX_WRITE_RC="[https://app.transifex.com]\nrest_hostname = https://other.invalid\ntoken = o\n")
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("error: the upload reached the service, but its English source could not be read back; ",
+                      res.stderr)
+        self.assertNotIn("run again", res.stderr)
+
     def test_tx_token_is_used_as_tx_uses_it(self):  # AC-06
         self.write_transifexrc("[https://www.transifex.com]\nrest_hostname = %s\ntoken = wrong\n" % self.rest.url)
         res = self.run_sync("push", TX_TOKEN=fake_rest.TOKEN)
