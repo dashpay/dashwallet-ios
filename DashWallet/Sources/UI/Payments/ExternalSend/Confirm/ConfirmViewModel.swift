@@ -42,6 +42,13 @@ final class ConfirmViewModel: ObservableObject {
         case feeFailed
         /// A restored wallet's first sync started running: Send shows its sync note and keeps Continue off.
         case initialRestoreSync
+        /// Continue for a contact was refused after the PIN, with nothing held or recorded (pay-contact-shielded).
+        case contactRefused(ContactPrepareRefusal)
+        /// A contact payment's plan no longer held at Confirm, with nothing sent: Send reviews a new plan for the
+        /// same amount (AC-14).
+        case planChanged
+        /// The source is held after a transfer, with nothing planned: Send reads it again and says it is not read.
+        case sourceHeld
     }
 
     /// One line of the warning card.
@@ -71,6 +78,17 @@ final class ConfirmViewModel: ObservableObject {
     @Published private(set) var warningItems: [Warning] = []
     /// The To row shows the whole recipient instead of the short one.
     @Published private(set) var isRecipientExpanded = false
+    /// A contact payment's recipient differs from the one on file (AC-12): Confirm stays off until acknowledged.
+    @Published private(set) var hasAddressCaution = false
+    /// The payer acknowledged the caution on this Confirm; a new Confirm asks again (OD-31).
+    @Published private(set) var isCautionAcknowledged = false
+    /// After a contact payment's Max: «Stays on <source>» with what stays, «cannot be moved» for an unmovable rest
+    /// that feature 1 judged on a sweep of the payment plan's input; a plain amount when feature 1 did not judge it,
+    /// judged another input or found nothing staying while more credits are read (AC-06, SCR-07); nil when nothing
+    /// stays.
+    @Published private(set) var staysRow: IdentityShieldedReviewViewModel.StaysRow?
+    /// What `staysRow` names.
+    private var stays: IdentityShieldedStays?
     /// The binding fee in DASH (an identity's credits converted); nil until prepared.
     @Published private var feeDuffs: UInt64?
     /// What the recipient receives in DASH once prepared: less than the amount for a Shielded withdrawal, whose Core
@@ -108,22 +126,32 @@ final class ConfirmViewModel: ObservableObject {
     var amountText: String { shownAmount.formattedDashAmount }
     var amountDuffs: Int64 { Int64(clamping: shownAmount) }
     var amountFiatText: String? { converter.fiatText(forDuffs: shownAmount) }
+    /// A contact payment names its source as Send does (SCR-07); #1358's shielded routes say «Shielded balance».
     var fromText: String {
-        request.route.source == .shielded
+        request.route.source == .shielded && !request.isContactPayment
             ? String(localized: "Shielded balance", comment: "External send")
             : SendAmountViewModel.title(of: request.route.source)
     }
 
     /// The address, short, or whole once expanded (`toggleRecipient`); an Identity ID shows its username (or "Your
-    /// identity"), a link its label and a payment request its merchant before it.
+    /// identity"), a link its label and a payment request its merchant before it. A contact shows its name, and its
+    /// «@username» on a line of its own, so neither breaks mid-word (SCR-07).
     var toText: String {
-        named(isRecipientExpanded
+        if case .dashPayContact(let target) = request.destination.type {
+            return target.name + "\n" + target.shownUsername
+        }
+        return named(isRecipientExpanded
             ? SendAmountViewModel.fullAddress(of: request.destination)
             : SendAmountViewModel.shortAddress(of: request.destination))
     }
 
-    /// What VoiceOver reads for the To row: the whole recipient, expanded or not.
-    var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
+    /// What VoiceOver reads for the To row: the whole recipient, expanded or not; a contact's name, then its username.
+    var toAccessibilityValue: String {
+        if case .dashPayContact(let target) = request.destination.type {
+            return target.name + ", " + target.shownUsername
+        }
+        return named(SendAmountViewModel.fullAddress(of: request.destination))
+    }
 
     /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~".
     var isFeeExact: Bool { request.route.isFeeExact }
@@ -146,7 +174,22 @@ final class ConfirmViewModel: ObservableObject {
 
     var warnings: [String] { warningItems.map(\.text) }
 
-    var isConfirmEnabled: Bool { state == .ready }
+    /// The value of the «Stays on» row: the amount, «<amount>, cannot be moved» for an unmovable rest (SCR-07), as one
+    /// localizable text.
+    var staysValueText: String? {
+        guard let row = staysRow, let stays else { return nil }
+        switch stays {
+        case .none: return nil
+        case .movable, .notJudged: return row.amountText
+        case .unmovableRemainder:
+            return String.localizedStringWithFormat(
+                String(localized: "%@, cannot be moved",
+                       comment: "Pay contact Confirm: the «Stays on» value of a rest that cannot leave the account"),
+                row.amountText)
+        }
+    }
+
+    var isConfirmEnabled: Bool { state == .ready && (!hasAddressCaution || isCautionAcknowledged) }
     var isCancelVisible: Bool { state != .sending }
     var isDismissLocked: Bool { state == .sending }
 
@@ -164,14 +207,25 @@ final class ConfirmViewModel: ObservableObject {
         isRecipientExpanded.toggle()
     }
 
+    /// «I checked the new address»: counts for this Confirm only.
+    func acknowledgeAddressCaution() {
+        guard hasAddressCaution else { return }
+        isCautionAcknowledged = true
+    }
+
     func confirm() async {
-        guard state == .ready, let prepared else { return }
+        guard isConfirmEnabled, let prepared else { return }
         state = .sending
         self.prepared = nil
         prepared.onSlowNetwork = { [weak self] in self?.isWaitingForNetwork = true }
         let outcome = await executor.send(prepared)
         guard !isReleasedWhileSending else { return }
         switch outcome {
+        case .notSent(.balanceChanged) where request.isContactPayment:
+            // A contact payment's plan no longer held, nothing was sent: Send reviews a new plan for the same amount
+            // (AC-14, ADR-0007: #1358's not-enough return is not reused for contact routes).
+            onBackToSend?(.planChanged)
+            return
         case .notSent(.balanceChanged), .notSent(.balanceNotEnough):
             // Nothing was sent: Send plans again against the balance and notes as they are now.
             onBackToSend?(.balanceNotEnough)
@@ -203,8 +257,11 @@ final class ConfirmViewModel: ObservableObject {
 
     #if DEBUG
     /// Lets a SwiftUI preview show a state without the executor and the balance readers.
-    func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false) {
+    func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false,
+                    stays: IdentityShieldedStays? = nil) {
         self.state = state
+        self.stays = stays
+        staysRow = stays?.row(sourceName: fromText)
         isWaitingForNetwork = waitingForNetwork
         self.feeDuffs = feeDuffs
         warningItems = warnings
@@ -257,11 +314,17 @@ final class ConfirmViewModel: ObservableObject {
                 return
             }
             if !isIdentitySource { recipientDuffs = result.recipientAmount }
+            if case .changed = result.contactRecipientChange { hasAddressCaution = true }
+            stays = result.contactStays
+            staysRow = result.contactStays?.row(sourceName: fromText)
             warningItems = makeWarnings(reserveCheck: reserveCheck)
             guard !isClosed else { return }
             state = .ready
         } catch let error as ExternalSendError {
             handle(error)
+        } catch let refusal as ContactPrepareRefusal {
+            guard !isClosed else { return }
+            onBackToSend?(.contactRefused(refusal))
         } catch {
             handle(.feeUnavailable)
         }
@@ -280,6 +343,8 @@ final class ConfirmViewModel: ObservableObject {
             onBackToSend?(.initialRestoreSync)
         case .amountOutOfRange:
             onOutcome?(.notSent(.amountOutOfRange))
+        case .sourceHeld:
+            onBackToSend?(.sourceHeld)
         }
     }
 
@@ -290,6 +355,8 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToIdentity:
             return String(localized: "Any unused part of the Platform fee goes to the identity.",
                                      comment: "External send")
+        case .shieldedToContact, .identityShieldedToContact:
+            return nil
         default:
             return nil
         }
@@ -304,7 +371,11 @@ final class ConfirmViewModel: ObservableObject {
         if reserveCheck == .okWithReserveWarning {
             items.append(Self.line(.caution, SendAmountViewModel.reserveWarningText))
         }
-        if let note = SendAmountViewModel.note(of: request.destination) {
+        if hasAddressCaution {
+            items.append(Self.content(of: .contactAddressChanged, destination: request.destination.type))
+        }
+        // A contact's note is Send's privacy line; Confirm says it as its own warning.
+        if !request.isContactPayment, let note = SendAmountViewModel.note(of: request.destination) {
             items.append(Self.line(.info, note))
         }
         if let recipients = request.destination.verifiedRequest?.recipientsNotice {
@@ -350,6 +421,12 @@ final class ConfirmViewModel: ObservableObject {
             return line(.info, SendWarningText.fullPlatformWithdrawalBody)
         case .emptyingCoreBalance:
             return line(.info, SendWarningText.coreDrainTitle, SendWarningText.coreDrainBody)
+        case .contactWontSeePayer:
+            return line(.info, String(localized: "This contact won't see who sent the payment", comment: "Pay contact"))
+        case .contactAddressChanged:
+            return line(.caution, String(
+                localized: "This contact's address changed since you last paid them. Check with them before you send.",
+                comment: "Pay contact"))
         }
     }
 

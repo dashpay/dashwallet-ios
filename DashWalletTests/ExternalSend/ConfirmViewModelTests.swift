@@ -279,6 +279,19 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(executor.sentCalls, 0)
     }
 
+    /// A source held after a transfer, found at Continue: back to Send, nothing prepared, for both shielded sources.
+    func testASourceHeldAtPrepareGoesBackToSendAsHeld() async {
+        for route in [SendRoute.shieldedToCore, .shieldedToContact, .identityShieldedToContact] {
+            backToSend = []
+            executor.prepareResults = [.failure(.sourceHeld)]
+            let vm = makeVM(route: route)
+            await vm.start()
+            XCTAssertEqual(backToSend, [.sourceHeld], "\(route)")
+            XCTAssertFalse(vm.isConfirmEnabled, "\(route)")
+        }
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
     // MARK: - Fee failed (AC-01b)
 
     func testAFeeOrBalanceFailureGoesBackToSendForEverySourceWithNothingPrepared() async {

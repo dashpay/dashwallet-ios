@@ -15315,6 +15315,9 @@
         }
       }
     },
+    "%@, cannot be moved" : {
+      "comment" : "Pay contact Confirm: the «Stays on» value of a rest that cannot leave the account"
+    },
     "%@, so the source was changed to %@." : {
       "comment" : "External send",
       "localizations" : {
@@ -45608,6 +45611,12 @@
         }
       }
     },
+    "A private payment to a contact must be more than its transfer fee of %@ DASH." : {
+      "comment" : "External send: a contact payment's amount is not more than its plan's fee"
+    },
+    "A private payment to a contact must be more than its transfer fee, which is at least %@ DASH." : {
+      "comment" : "External send: a contact payment's amount is not more than its transfer fee"
+    },
     "A profile can't be left empty. Add a display name in Edit Profile first." : {
       "comment" : "Profile shielded address"
     },
@@ -68046,6 +68055,9 @@
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "External send"
     },
+    "An earlier payment to this contact may still arrive. Check History before paying again." : {
+      "comment" : "External send"
+    },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "Usernames: unfinished identity top-up",
       "localizations" : {
@@ -70413,6 +70425,9 @@
           }
         }
       }
+    },
+    "Another payment is still being sent." : {
+      "comment" : "External send"
     },
     "Another profile change is being written. Nothing was sent." : {
       "comment" : "Profile shielded address"
@@ -111183,7 +111198,7 @@
       }
     },
     "Check again" : {
-      "comment" : "Profile shielded address"
+      "comment" : "Pay contact\nProfile shielded address"
     },
     "Check date & time settings" : {
       "comment" : "TimeSkew",
@@ -113029,7 +113044,7 @@
       }
     },
     "Checked" : {
-      "comment" : "Sync diagnostics",
+      "comment" : "Pay contact: the changed-address caution was acknowledged\nSync diagnostics",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -114347,7 +114362,7 @@
       "comment" : "Profile shielded address"
     },
     "Checking…" : {
-      "comment" : "External send\nUsernames\nVoting",
+      "comment" : "External send\nPay contact\nUsernames\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -132233,6 +132248,9 @@
         }
       }
     },
+    "Contact" : {
+      "comment" : "External send"
+    },
     "Contact %@ Support" : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -140968,7 +140986,7 @@
       }
     },
     "Core" : {
-      "comment" : "Dash Core chain\nExternal send",
+      "comment" : "Dash Core chain\nExternal send\nPay contact",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -142815,6 +142833,9 @@
           }
         }
       }
+    },
+    "Could not be checked" : {
+      "comment" : "Pay contact"
     },
     "Could not check — retry" : {
       "comment" : "Voting",
@@ -226236,7 +226257,7 @@
       }
     },
     "From" : {
-      "comment" : "Dash DEX\nDashSpend\nExternal send",
+      "comment" : "Dash DEX\nDashSpend\nExternal send\nHistory details: the balance a payment left\nHistory details: the balance a transfer left",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -245702,6 +245723,9 @@
         }
       }
     },
+    "I checked the new address" : {
+      "comment" : "Pay contact"
+    },
     "I got it" : {
       "comment" : "Coinbase authorization limit info screen\nPayments",
       "localizations" : {
@@ -250711,10 +250735,13 @@
       }
     },
     "Identity Shielded" : {
-      "comment" : "More: the shielded account of the user's identity\nThe identity's own shielded balance"
+      "comment" : "External send\nMore: the shielded account of the user's identity\nThe identity's own shielded balance"
     },
     "Identity Shielded → Shielded" : {
       "comment" : "Own funds between shielded balances"
+    },
+    "Identity Shielded can only pay a contact" : {
+      "comment" : "External send"
     },
     "Identity Shielded is not ready yet" : {
       "comment" : "Profile shielded address"
@@ -356970,6 +356997,12 @@
         }
       }
     },
+    "Nothing was sent now" : {
+      "comment" : "External send"
+    },
+    "Nothing was sent now. An earlier payment to this contact may still arrive. Check History before paying again." : {
+      "comment" : "External send"
+    },
     "Nothing was sent. Review the transfer again." : {
       "comment" : "Identity Shielded review: nothing moved, the holder confirms the fresh plan"
     },
@@ -360919,6 +360952,9 @@
           }
         }
       }
+    },
+    "Only a Shielded balance can make a shielded payment to a contact" : {
+      "comment" : "External send"
     },
     "Only DashConnect URI version 1 is supported." : {
       "comment" : "DashConnect QR code error",
@@ -371702,7 +371738,7 @@
       }
     },
     "Pay %@" : {
-      "comment" : "DashSpend: pay the Dash amount that follows"
+      "comment" : "DashSpend: pay the Dash amount that follows\nPay contact"
     },
     "Pay and get paid instantly with easy to use payment flows" : {
       "localizations" : {
@@ -404315,6 +404351,9 @@
         }
       }
     },
+    "Private payment. The contact won't see who sent it." : {
+      "comment" : "Pay contact"
+    },
     "Private payments" : {
       "comment" : "DashPay intro: feature title",
       "localizations" : {
@@ -404577,6 +404616,9 @@
           }
         }
       }
+    },
+    "Private payments to contacts aren't available on this network. Trying again won't help." : {
+      "comment" : "External send"
     },
     "Processing time" : {
       "comment" : "Platform → Transparent withdrawal",
@@ -429817,6 +429859,9 @@
           }
         }
       }
+    },
+    "Regular payment to this contact" : {
+      "comment" : "Pay contact"
     },
     "Rejected – %@" : {
       "comment" : "Usernames — Home row title after a username request was refused",
@@ -473475,7 +473520,7 @@
       }
     },
     "Sent to %@" : {
-      "comment" : "DashPay payment row — recipient's display name",
+      "comment" : "DashPay payment row — recipient's display name\nShielded activity: a private payment to a DashPay contact",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478735,7 +478780,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "External send\nSettings: advanced mode\nShielded activity: funds moved into the private shielded balance",
+      "comment" : "External send\nPay contact\nSettings: advanced mode\nShielded activity: funds moved into the private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -497944,7 +497989,7 @@
       }
     },
     "Stays on %@" : {
-      "comment" : "Identity Shielded review: the amount left on the source"
+      "comment" : "Shielded transfer or contact payment review: the amount left"
     },
     "Step %ld" : {
       "extractionState" : "stale",
@@ -512412,7 +512457,7 @@
       }
     },
     "Syncing" : {
-      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nIdentity Shielded balance not read yet in this session, or held after a transfer\nIdentity Shielded balance not read yet, or held\nShielded balance",
+      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nExternal send: Identity Shielded not read yet, or held\nExternal send: Shielded is held after a transfer\nIdentity Shielded balance not read yet in this session, or held after a transfer\nIdentity Shielded balance not read yet, or held\nShielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -560380,6 +560425,9 @@
         }
       }
     },
+    "The wallet, network or identity changed. Start the payment again from the contact." : {
+      "comment" : "External send"
+    },
     "The wallet, the identity or the profile changed meanwhile. Nothing was sent." : {
       "comment" : "Profile shielded address"
     },
@@ -569356,10 +569404,10 @@
       }
     },
     "This balance is not larger than the transfer fee and cannot be moved" : {
-      "comment" : "Internal transfer, Identity Shielded: the balance cannot leave the account"
+      "comment" : "Shielded transfer or contact payment: the balance cannot leave the account"
     },
     "This balance is split into amounts smaller than their transfer fee, so it cannot be moved." : {
-      "comment" : "Internal transfer, Identity Shielded: each note of the balance costs more than it holds"
+      "comment" : "Shielded transfer or contact payment: each note of the balance costs more than it holds"
     },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Transparent, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
@@ -570416,6 +570464,18 @@
         }
       }
     },
+    "This contact can't be paid now. Nothing was sent." : {
+      "comment" : "External send"
+    },
+    "This contact can't be paid now. Trying again won't help." : {
+      "comment" : "External send"
+    },
+    "This contact can't be paid privately now. Trying again won't help." : {
+      "comment" : "External send"
+    },
+    "This contact has not published a shielded address" : {
+      "comment" : "External send\nPay contact"
+    },
     "This contact is not in your contacts any more." : {
       "comment" : "Send to contact: the contact was removed, or another wallet was opened, while the amount step was open",
       "localizations" : {
@@ -570678,6 +570738,12 @@
           }
         }
       }
+    },
+    "This contact won't see who sent the payment" : {
+      "comment" : "Pay contact"
+    },
+    "This contact's address changed since you last paid them. Check with them before you send." : {
+      "comment" : "Pay contact"
     },
     "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes." : {
       "comment" : "DashPay Contacts",
@@ -571204,6 +571270,21 @@
           }
         }
       }
+    },
+    "This contact's shielded address has changed." : {
+      "comment" : "External send"
+    },
+    "This contact's username is not known yet" : {
+      "comment" : "Pay contact"
+    },
+    "This contact's username no longer exists. Trying again won't help." : {
+      "comment" : "External send"
+    },
+    "This contact's username now belongs to someone else" : {
+      "comment" : "Pay contact"
+    },
+    "This contact's username now belongs to someone else. Trying again won't help." : {
+      "comment" : "External send"
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
       "comment" : "DashConnect error: the QR code's network name, then the wallet's\nDashConnect: the placeholders are network names",
@@ -627242,7 +627323,7 @@
       }
     },
     "Unknown" : {
-      "comment" : "Coinbase\nIdentity Shielded balance could not be read; never shown as zero\nIdentity balance could not be read; never shown as zero\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
+      "comment" : "Coinbase\nExternal send: Identity Shielded could not be read\nIdentity Shielded balance could not be read; never shown as zero\nIdentity balance could not be read; never shown as zero\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -691644,10 +691725,10 @@
       }
     },
     "You need %@ DASH more to cover this amount" : {
-      "comment" : "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"
+      "comment" : "Shielded transfer or contact payment: the source is empty, so no fee is known yet"
     },
     "You need %@ DASH more to cover this amount and the transfer fee" : {
-      "comment" : "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"
+      "comment" : "Shielded transfer or contact payment: amount plus fee exceeds the balance"
     },
     "You need a DashPay identity before you can move credits out of it." : {
       "comment" : "Identity transfer source without a registered identity",
@@ -700334,7 +700415,7 @@
       "comment" : "External send"
     },
     "Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer" : {
-      "comment" : "Internal transfer, Identity Shielded: one transfer cannot carry the amount"
+      "comment" : "Shielded transfer or contact payment: one transfer cannot carry the amount"
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Asset-lock input limit",

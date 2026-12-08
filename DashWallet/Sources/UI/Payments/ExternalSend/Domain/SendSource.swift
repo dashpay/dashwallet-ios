@@ -23,4 +23,7 @@ enum SendSource: CaseIterable {
     case shielded
     case platform
     case identity
+    /// The active identity's own Shielded account. Offered only for a contact payment
+    /// (`SendPairPolicy.offers(_:for:)`).
+    case identityShielded
 }

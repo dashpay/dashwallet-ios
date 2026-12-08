@@ -61,9 +61,10 @@ struct WalletOwnShieldedAddressReader: OwnShieldedAddressReading {
     }
 }
 
-/// SCR-05 Select source: every source by icon and name, no balances. A source that cannot pay this destination
-/// stays listed but cannot be picked; a tap on it raises the pair policy's reason as a Toast. Identity is offered
-/// only with a Current identity that has a username.
+/// SCR-05 Select source: the sources this destination is offered, by icon and name, no balances; a contact is
+/// offered only Shielded and Identity Shielded. An offered source that cannot pay this destination is listed but
+/// cannot be picked; a tap on it raises the pair policy's reason as a Toast. Identity is offered only with a Current
+/// identity that has a username.
 @MainActor
 final class SelectSourceViewModel: ObservableObject {
     struct Row: Equatable, Identifiable {
@@ -71,6 +72,9 @@ final class SelectSourceViewModel: ObservableObject {
         let title: String
         let unavailableReason: UnavailableReason?
         let isSelected: Bool
+        /// Identity Shielded's state when its balance is not read: «Syncing» or «Unknown»; Shielded's «Syncing» while
+        /// held after a transfer. Never an amount.
+        var statusText: String?
 
         var id: SendSource { source }
         var reasonText: String? { unavailableReason?.localizedMessage }
@@ -90,14 +94,24 @@ final class SelectSourceViewModel: ObservableObject {
     private let destination: Destination
     private let currentIdentity: CurrentIdentityReading
     private let ownShieldedAddress: OwnShieldedAddressReading
+    private let identityShieldedState: @MainActor () -> IdentityShieldedState
+    private let isShieldedHeld: @MainActor () -> Bool
 
     init(destination: Destination, selected: SendSource,
          currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader(),
-         ownShieldedAddress: OwnShieldedAddressReading = WalletOwnShieldedAddressReader()) {
+         ownShieldedAddress: OwnShieldedAddressReading = WalletOwnShieldedAddressReader(),
+         identityShieldedState: @escaping @MainActor () -> IdentityShieldedState = {
+             PlatformAddressSyncCoordinator.shared.identityShielded.state
+         },
+         isShieldedHeld: @escaping @MainActor () -> Bool = {
+             PlatformAddressSyncCoordinator.shared.shieldedHolds.isHeld(0)
+         }) {
         self.destination = destination
         self.selected = selected
         self.currentIdentity = currentIdentity
         self.ownShieldedAddress = ownShieldedAddress
+        self.identityShieldedState = identityShieldedState
+        self.isShieldedHeld = isShieldedHeld
     }
 
     func load() async {
@@ -108,17 +122,46 @@ final class SelectSourceViewModel: ObservableObject {
         let facts = SendPairFacts(ownIdentityID: identity?.id,
                                   ownShieldedRaw43: await ownShieldedAddress.ownShieldedAddress())
         var built: [Row] = []
-        for source in SendSource.allCases where source != .identity || offersIdentity {
+        for source in Self.order(for: destination)
+            where SendPairPolicy.offers(source, for: destination) && (source != .identity || offersIdentity) {
             var reason: UnavailableReason?
             if case .unavailable(let found) = SendPairPolicy.decide(source: source, destination: destination,
                                                                     facts: facts) {
                 reason = found
             }
             built.append(Row(source: source, title: SendAmountViewModel.title(of: source), unavailableReason: reason,
-                             isSelected: false))
+                             isSelected: false, statusText: statusText(of: source)))
         }
         rows = built
         markSelection()
+    }
+
+    /// A contact lists the two sources that can pay it, Shielded first (SCR-05); every other destination keeps
+    /// #1358's order.
+    private static func order(for destination: Destination) -> [SendSource] {
+        if case .dashPayContact = destination.type {
+            return [.shielded, .identityShielded]
+        }
+        return SendSource.allCases
+    }
+
+    private func statusText(of source: SendSource) -> String? {
+        switch source {
+        // Held after a transfer: not spendable yet, as a held Identity Shielded.
+        case .shielded:
+            return isShieldedHeld()
+                ? String(localized: "Syncing", comment: "External send: Shielded is held after a transfer") : nil
+        case .identityShielded: break
+        case .core, .platform, .identity: return nil
+        }
+        switch identityShieldedState() {
+        case .available: return nil
+        // Held after a transfer: not spendable yet, so Syncing as before it is read (rows show no amounts).
+        case .syncing, .held:
+            return String(localized: "Syncing", comment: "External send: Identity Shielded not read yet, or held")
+        case .unknown, .noIdentity:
+            return String(localized: "Unknown", comment: "External send: Identity Shielded could not be read")
+        }
     }
 
     /// A tap anywhere on a row: an available row is picked; an unavailable one raises its reason and stays unpicked.
@@ -151,7 +194,7 @@ final class SelectSourceViewModel: ObservableObject {
     private func markSelection() {
         rows = rows.map {
             Row(source: $0.source, title: $0.title, unavailableReason: $0.unavailableReason,
-                isSelected: $0.isSelectable && $0.source == selected)
+                isSelected: $0.isSelectable && $0.source == selected, statusText: $0.statusText)
         }
     }
 }

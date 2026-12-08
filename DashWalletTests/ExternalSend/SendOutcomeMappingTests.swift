@@ -235,16 +235,11 @@ final class SendOutcomeMappingTests: XCTestCase {
 
     // MARK: - ShieldedTransferCoordinator.CoordinatorError
 
-    func testShieldedSweepWaitingIsNotSentEarlierPaymentPending() {
-        guard case .earlierPaymentPending? = assertNotSent(CoordinatorError.shieldedSweepWaiting(1000)) else {
-            return XCTFail("expected reason .earlierPaymentPending")
-        }
-    }
-
     func testCoordinatorPreflightFailuresAreNotSent() {
         let errors: [CoordinatorError] = [
             .noWallet, .noShieldedAddress, .shieldedBalanceUnavailable,
             .platformShieldCapacityChanged(maxShieldableCredits: nil), .coinJoinDrainRequiresSync,
+            .unsupportedSourceAccount,
         ]
         for error in errors {
             XCTAssertNotNil(assertNotSent(error), "\(error)")
@@ -340,7 +335,6 @@ final class SendOutcomeMappingTests: XCTestCase {
             walletSend(.offline), walletSend(.broadcastRejected),
             PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText),
             PlatformWalletError.signingKeyUnavailable(Self.rawSdkText),
-            CoordinatorError.shieldedSweepWaiting(1000),
             PlatformWalletError.coreInsufficientFunds(Self.rawSdkText),
             PlatformWalletError.identityNotFound(Self.rawSdkText),
             PlatformWalletError.shieldedPlanChanged(Self.rawSdkText),

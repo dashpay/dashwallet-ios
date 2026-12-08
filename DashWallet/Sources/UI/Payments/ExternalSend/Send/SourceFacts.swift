@@ -24,6 +24,8 @@ struct SourceFacts: Equatable {
         case loading
         /// The balance could not be read: it is neither 0 nor too little.
         case unknown
+        /// Held after a transfer: not a balance to spend and not a failure; read again when the hold ends.
+        case held
         /// In the source's own unit: credits for an Identity, duffs otherwise.
         case known(UInt64)
     }
@@ -55,7 +57,9 @@ struct SourceFacts: Equatable {
     /// The amount is the route's Max: being planned after a Max tap, being planned again for a new source or balance
     /// (the amount already was a Max), planned, with the Shielded sweep plan's exact credits, or a Max that could not
     /// be planned again: the amount on screen is an earlier Max, which is not sent until a new plan lands or the
-    /// amount is edited.
+    /// amount is edited. For a contact payment `.unplanned` also follows a first Max that found no plan, and the
+    /// amount is empty either way: Send gives the reason when there is one (feature 1's, the not-active reason, a
+    /// Continue refusal that cannot continue), otherwise the fee failure with Try again (`SendAmountViewModel.state`).
     enum Max: Equatable {
         case planning
         case replanning

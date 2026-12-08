@@ -683,52 +683,21 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `.unknown` send schedules a shielded resync.
     func sendReviewedPlan(_ review: IdentityShieldedReview) async -> IdentityShieldedSendOutcome {
         let line = "Identity shielded send \(IdentityShieldedLog.source(review.sourceAccount)):"
-        guard !phase.isInFlight, submittedReviewIds.insert(review.id).inserted else {
-            DWLogger.log("\(line) refused, busy")
-            return .busy
+        let environment: SpendEnvironment
+        switch await admitReviewedSpend(id: review.id, scope: review.scope, line: line, matchesLive: {
+            Self.matchesReviewedScope(review, walletId: $0, managerInstance: $1, network: $2)
+        }) {
+        case .admitted(let admitted): environment = admitted
+        case .busy, .alreadySubmitted: return .busy
+        case .authCancelled: return .authCancelled
+        case .staleScope: return .staleScope
+        case .unavailable: return .rejected
         }
-        phase = .signing
         defer { phase = .idle }
 
-        do {
-            try await authorize()
-        } catch {
-            // A refused check sends nothing and leaves the review confirmable again.
-            submittedReviewIds.remove(review.id)
-            DWLogger.log("\(line) refused, authorization not given")
-            return .authCancelled
-        }
-
-        let store = injectedIdentityShieldedStore ?? PlatformAddressSyncCoordinator.shared.identityShielded
-        guard store.scope == review.scope else {
-            DWLogger.log("\(line) refused, scope changed since review")
-            return .staleScope
-        }
-
-        let sdk: ShieldedSpendSDK
-        let manager: PlatformWalletManager?
-        let recipient: Data
-        do {
-            let environment = try resolveSpendEnvironment()
-            sdk = environment.sdk
-            manager = environment.manager
-            // The store's scope arrives by notification; the wallet and manager the send uses are read live.
-            guard Self.matchesReviewedScope(
-                review, walletId: sdk.walletId, managerInstance: environment.liveScope?.managerInstance,
-                network: environment.liveScope?.network) else {
-                DWLogger.log("\(line) refused, live wallet differs from the review")
-                return .staleScope
-            }
-            guard let address = try sdk.shieldedDefaultAddress(account: review.destinationAccount),
-                  address.count == 43
-            else {
-                DWLogger.log("\(line) refused, no destination address")
-                return .rejected
-            }
-            recipient = address
-        } catch {
-            let summary = AppLogMessage.errorSummary(error)
-            DWLogger.log("\(line) refused, destination unavailable: \(summary)")
+        let sdk = environment.sdk
+        let manager = environment.manager
+        guard let recipient = Self.destinationAddress(account: review.destinationAccount, sdk: sdk, line: line) else {
             return .rejected
         }
 
@@ -757,6 +726,130 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return outcome
     }
 
+    /// The 43-byte default address of `account`; nil, logged, when it is missing or cannot be read.
+    private static func destinationAddress(account: UInt32, sdk: ShieldedSpendSDK, line: String) -> Data? {
+        do {
+            guard let address = try sdk.shieldedDefaultAddress(account: account), address.count == 43 else {
+                DWLogger.log("\(line) refused, no destination address")
+                return nil
+            }
+            return address
+        } catch {
+            DWLogger.log("\(line) refused, destination unavailable: \(AppLogMessage.errorSummary(error))")
+            return nil
+        }
+    }
+
+    /// The answer of the guard steps a reviewed spend passes before it reaches the SDK.
+    private enum ReviewedSpendAdmission {
+        /// Passed: the phase is `.signing` until the caller resets it.
+        case admitted(SpendEnvironment)
+        /// A spend is in flight.
+        case busy
+        /// This review was submitted before.
+        case alreadySubmitted
+        case authCancelled
+        /// The store's scope or the live wallet, manager or network is not the reviewed one.
+        case staleScope
+        /// The host's manager, wallet or network could not be read.
+        case unavailable
+    }
+
+    /// The guard steps every reviewed spend passes, in order: the in-flight and one-submit guard, the PIN /
+    /// biometric check (passed at once under `DWIdentityAuthorizer.preauthorized`), the scope re-check against the
+    /// store, then the live wallet, manager and network against `matchesLive`. Every refusal leaves the phase idle;
+    /// a refused check also leaves the review confirmable again.
+    private func admitReviewedSpend(
+        id: UUID, scope: IdentityShieldedScope, line: String,
+        matchesLive: (_ walletId: Data, _ managerInstance: ObjectIdentifier?, _ network: String?) -> Bool
+    ) async -> ReviewedSpendAdmission {
+        guard !phase.isInFlight else {
+            DWLogger.log("\(line) refused, busy")
+            return .busy
+        }
+        guard submittedReviewIds.insert(id).inserted else {
+            DWLogger.log("\(line) refused, already submitted")
+            return .alreadySubmitted
+        }
+        phase = .signing
+
+        do {
+            try await authorize()
+        } catch {
+            submittedReviewIds.remove(id)
+            phase = .idle
+            DWLogger.log("\(line) refused, authorization not given")
+            return .authCancelled
+        }
+
+        let store = injectedIdentityShieldedStore ?? PlatformAddressSyncCoordinator.shared.identityShielded
+        guard store.scope == scope else {
+            phase = .idle
+            DWLogger.log("\(line) refused, scope changed since review")
+            return .staleScope
+        }
+
+        let environment: SpendEnvironment
+        do {
+            environment = try resolveSpendEnvironment()
+        } catch {
+            phase = .idle
+            DWLogger.log("\(line) refused, destination unavailable: \(AppLogMessage.errorSummary(error))")
+            return .unavailable
+        }
+        // The store's scope arrives by notification; the wallet and manager the send uses are read live.
+        guard matchesLive(
+            environment.sdk.walletId, environment.liveScope?.managerInstance, environment.liveScope?.network) else {
+            phase = .idle
+            DWLogger.log("\(line) refused, live wallet differs from the review")
+            return .staleScope
+        }
+        return .admitted(environment)
+    }
+
+    /// Sends a reviewed contact payment as the SDK's plan-bound tip: the guard steps of a reviewed spend
+    /// (`.busy`, `.alreadySubmitted`, `.authCancelled`, `.staleScope` and `.staleScope` for a host it cannot read),
+    /// then exactly one tip of the reviewed plan to the reviewed recipient, with no memo. `.sent` when the SDK
+    /// returns; otherwise the SDK's error unchanged, for the outcome table to read. Never retries. Every submitted
+    /// tip schedules a shielded resync.
+    func sendContactPayment(_ review: ContactPaymentReview) async -> ContactPaymentSendOutcome {
+        let line = "Contact payment \(ContactPaymentLog.source(review.source)):"
+        let environment: SpendEnvironment
+        switch await admitReviewedSpend(id: review.id, scope: review.scope, line: line, matchesLive: {
+            Self.matchesContactPaymentScope(review, walletId: $0, managerInstance: $1, network: $2)
+        }) {
+        case .admitted(let admitted): environment = admitted
+        case .busy: return .busy
+        case .alreadySubmitted: return .alreadySubmitted
+        case .authCancelled: return .authCancelled
+        case .staleScope, .unavailable: return .staleScope
+        }
+        defer { phase = .idle }
+
+        phase = .broadcasting
+        DWLogger.log("\(line) sending")
+        let outcome: ContactPaymentSendOutcome
+        do {
+            try await environment.sdk.shieldedTip(review)
+            outcome = .sent
+            DWLogger.log("\(line) settled sent")
+        } catch {
+            outcome = .failed(error as? PlatformWalletError ?? .unknown(AppLogMessage.errorSummary(error)))
+            DWLogger.log("\(line) settled failed: \(AppLogMessage.errorSummary(error))")
+        }
+        scheduleShieldedResync(manager: environment.manager)
+        return outcome
+    }
+
+    /// The live wallet, manager and network are the ones the contact payment was reviewed in.
+    static func matchesContactPaymentScope(
+        _ review: ContactPaymentReview, walletId: Data, managerInstance: ObjectIdentifier?, network: String?
+    ) -> Bool {
+        walletId == review.scope.walletId
+            && (managerInstance.map { $0 == review.scope.managerInstance } ?? true)
+            && (network.map { $0 == review.scope.network } ?? true)
+    }
+
     /// The errors the SDK documents as refused before anything was broadcast, with the notes released.
     /// Every other error, `shieldedSpendUnconfirmed` and `transactionBroadcastUnconfirmed` included, leaves it
     /// unknown whether money moved (AC-16, AC-10).
@@ -778,7 +871,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
              .publicContactRequestUnconfirmed, .shieldedPlanChanged, .shieldedWithdrawalAmountOutOfRange,
              .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
-             .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists,
+             .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedTipNameNotFound,
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .shieldedBalanceBusy, .walletAlreadyExists,
              .shieldedBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .shieldedInsufficientBalance,
              .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
              .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired, .signingKeyUnavailable,
@@ -2843,6 +2937,9 @@ protocol ShieldedSpendSDK: AnyObject {
     /// Runs exactly `plan`; a changed plan throws `PlatformWalletError.shieldedPlanChanged` with nothing sent,
     /// and any other SDK error is passed on as is.
     func shieldedTransfer(account: UInt32, recipientRaw43: Data, plan: IdentityShieldedSpendPlan) async throws
+    /// The plan-bound shielded tip of `review`: its amount to its username, paying its expected recipient or
+    /// nothing, from its source, with no memo.
+    func shieldedTip(_ review: ContactPaymentReview) async throws
     /// The external send's plan-bound spends: each runs exactly `plan` made for `amount`, or throws
     /// `PlatformWalletError.shieldedPlanChanged` with nothing sent.
     func shieldedWithdraw(
@@ -2892,6 +2989,54 @@ enum IdentityShieldedSendOutcome: Equatable {
     case busy
 }
 
+/// A contact payment the payer confirmed: whom it pays, from where, and the plan it spends, in the scope (wallet,
+/// network, active identity) it was reviewed in.
+struct ContactPaymentReview {
+    let id: UUID
+    let scope: IdentityShieldedScope
+    let source: ShieldedTipSource
+    let username: String
+    let contactIdentityId: Data
+    /// The recipient read at Continue, which the tip pays or nothing.
+    let expectedRecipient: ShieldedTipRecipient
+    /// Credits.
+    let amount: UInt64
+    let plan: IdentityShieldedSpendPlan
+
+    /// The one place a contact payment's tip source is made: the wallet's Shielded account (account 0), or the
+    /// active identity, whose own account the SDK proves with the seed. Nil for any other route.
+    static func tipSource(for route: SendRoute, scope: IdentityShieldedScope) -> ShieldedTipSource? {
+        switch route {
+        case .shieldedToContact: return .account(0)
+        case .identityShieldedToContact: return .identity(scope.identityId)
+        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
+             .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity, .identityToShielded:
+            return nil
+        }
+    }
+}
+
+/// The results of sending a reviewed contact payment. `failed` carries the SDK's error for the outcome table; an
+/// error of another type is an unknown wallet error.
+enum ContactPaymentSendOutcome {
+    case sent
+    case busy
+    case alreadySubmitted
+    case authCancelled
+    case staleScope
+    case failed(PlatformWalletError)
+}
+
+enum ContactPaymentLog {
+    static func source(_ source: ShieldedTipSource) -> String {
+        switch source {
+        case .account: return "source=shielded"
+        case .identity: return "source=identityShielded"
+        }
+    }
+}
+
 /// The host's manager behind `ShieldedSpendSDK`. Every spend carries the
 /// per-operation Orchard spend authority (seedless shielded bind, platform
 /// #4125/#4126); the SDK holds the resolver alive across the FFI call.
@@ -2936,6 +3081,17 @@ private final class LiveShieldedSpendSDK: ShieldedSpendSDK {
         try await manager.shieldedTransfer(
             walletId: walletId, resolver: MnemonicResolver(), account: account,
             recipientRaw43: recipientRaw43, amount: amount)
+    }
+
+    func shieldedTip(_ review: ContactPaymentReview) async throws {
+        // A plan not read from the SDK cannot be sent: nothing was called.
+        guard let sdkPlan = review.plan.sdkPlan else {
+            throw PlatformWalletError.shieldedPlanChanged("plan not from the SDK")
+        }
+        try await manager.sendShieldedTip(
+            walletId: walletId, source: review.source, username: review.username,
+            expectedRecipient: review.expectedRecipient, contactIdentityId: review.contactIdentityId,
+            amount: review.amount, memo: nil, resolver: MnemonicResolver(), plan: sdkPlan)
     }
 
     func shieldedTransfer(account: UInt32, recipientRaw43: Data, plan: IdentityShieldedSpendPlan) async throws {

@@ -83,16 +83,18 @@ final class SelectSourceViewModelTests: XCTestCase {
     }
 
     func testRowsCarryNoBalanceForDisplay() async throws {
-        let vm = await makeVM(destination(.coreAddress))
-        for source in SendSource.allCases {
+        let dest = destination(.coreAddress)
+        let vm = await makeVM(dest)
+        for source in SendSource.allCases where SendPairPolicy.offers(source, for: dest) {
             let labels = Mirror(reflecting: try row(source, in: vm)).children.compactMap(\.label)
             XCTAssertFalse(labels.contains { $0.lowercased().contains("balance") }, "\(source): \(labels)")
         }
     }
 
     func testAvailableRowsAreSelectableAndCarryNoReason() async throws {
-        let vm = await makeVM(destination(.coreAddress))
-        for source in SendSource.allCases {
+        let dest = destination(.coreAddress)
+        let vm = await makeVM(dest)
+        for source in SendSource.allCases where SendPairPolicy.offers(source, for: dest) {
             let r = try row(source, in: vm)
             XCTAssertTrue(r.isSelectable, "\(source)")
             XCTAssertNil(r.unavailableReason, "\(source)")

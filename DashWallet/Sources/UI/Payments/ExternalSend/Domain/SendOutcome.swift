@@ -87,10 +87,10 @@ enum SendOutcome {
              .coinJoinDrainRequiresSync:
             return .notSent(.failed)
         // Thrown by the Shielded- and Platform-source `perform*` calls before `authorize()` and before the phase
-        // reaches proving or broadcasting; `drainBalanceChanged` is thrown by the Max drain before its operation is
-        // prepared.
+        // reaches proving or broadcasting (`unsupportedSourceAccount` before anything is read); `drainBalanceChanged`
+        // is thrown by the Max drain before its operation is prepared.
         case .noReceiveAddress, .noPlatformAddress, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
-             .drainBalanceChanged:
+             .drainBalanceChanged, .unsupportedSourceAccount:
             return .notSent(.failed)
         // Thrown while the coordinator resolves its manager, network, storage or fee estimate, or when a removal
         // refuses its funding call, before any asset lock.
@@ -100,8 +100,6 @@ enum SendOutcome {
         // Both throw sites are the SDK's Platform-to-shielded capacity preflight, which runs before proof or broadcast.
         case .platformShieldCapacityChanged:
             return .notSent(.failed)
-        case .shieldedSweepWaiting:
-            return .notSent(.earlierPaymentPending)
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
         default:
@@ -285,6 +283,40 @@ enum NotSentReason {
     /// was planned with); nothing was sent, and Confirm sends the holder back to Send.
     case balanceChanged
     case failed
+    // A contact payment's refusals (ADR-0007 of pay-contact-shielded).
+    /// The contact's shielded address changed after the review (AC-13).
+    case contactAddressChanged
+    /// Another contact payment of the wallet is being sent (AC-15).
+    case anotherPaymentSending
+    /// The contact's username now belongs to another identity (AC-13).
+    case contactUsernameMoved
+    /// The contact's username no longer exists.
+    case contactNameGone
+    /// The contact is no longer an established contact (AC-10).
+    case contactNotEstablished
+    /// An earlier payment to the contact is unresolved and may still arrive (AC-15).
+    case earlierPaymentMayArrive
+    /// The contact's address is the paying account's own, or the wallet refused an input (OD-39).
+    case contactCannotBePaid
+    /// A shielded payment to a recipient is not active on the connected network (OD-18).
+    case notActiveOnNetwork
+    /// The contact removed its shielded address after Continue.
+    case contactNoAddress
+    /// The wallet, network or active identity changed since the review (AC-19).
+    case contactScopeChanged
+
+    /// Whether Retry is offered: only where a repeat can end differently (AC-17).
+    var offersRetry: Bool {
+        switch self {
+        case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound, .belowMinimum,
+             .amountOutOfRange, .balanceNotEnough, .expired, .balanceChanged, .failed, .contactAddressChanged,
+             .anotherPaymentSending, .contactNoAddress:
+            return true
+        case .contactUsernameMoved, .contactNameGone, .contactNotEstablished, .earlierPaymentMayArrive,
+             .contactCannotBePaid, .notActiveOnNetwork, .contactScopeChanged:
+            return false
+        }
+    }
 
     var category: String {
         switch self {
@@ -299,6 +331,16 @@ enum NotSentReason {
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
         case .failed: return "failed"
+        case .contactAddressChanged: return "contactAddressChanged"
+        case .anotherPaymentSending: return "anotherPaymentSending"
+        case .contactUsernameMoved: return "contactUsernameMoved"
+        case .contactNameGone: return "contactNameGone"
+        case .contactNotEstablished: return "contactNotEstablished"
+        case .earlierPaymentMayArrive: return "earlierPaymentMayArrive"
+        case .contactCannotBePaid: return "contactCannotBePaid"
+        case .notActiveOnNetwork: return "notActiveOnNetwork"
+        case .contactNoAddress: return "contactNoAddress"
+        case .contactScopeChanged: return "contactScopeChanged"
         }
     }
 
@@ -345,6 +387,39 @@ enum NotSentReason {
         case .failed:
             return String(
                 localized: "The payment failed. Your funds were not sent.",
+                comment: "External send")
+        case .contactAddressChanged:
+            return String(localized: "This contact's shielded address has changed.", comment: "External send")
+        case .anotherPaymentSending:
+            return String(localized: "Another payment is still being sent.", comment: "External send")
+        case .contactUsernameMoved:
+            return String(
+                localized: "This contact's username now belongs to someone else. Trying again won't help.",
+                comment: "External send")
+        case .contactNameGone:
+            return String(
+                localized: "This contact's username no longer exists. Trying again won't help.",
+                comment: "External send")
+        case .contactNotEstablished:
+            return String(
+                localized: "This contact can't be paid now. Trying again won't help.", comment: "External send")
+        case .earlierPaymentMayArrive:
+            return String(
+                localized: "An earlier payment to this contact may still arrive. Check History before paying again.",
+                comment: "External send")
+        case .contactCannotBePaid:
+            return String(
+                localized: "This contact can't be paid privately now. Trying again won't help.",
+                comment: "External send")
+        case .notActiveOnNetwork:
+            return String(
+                localized: "Private payments to contacts aren't available on this network. Trying again won't help.",
+                comment: "External send")
+        case .contactNoAddress:
+            return String(localized: "This contact has not published a shielded address", comment: "External send")
+        case .contactScopeChanged:
+            return String(
+                localized: "The wallet, network or identity changed. Start the payment again from the contact.",
                 comment: "External send")
         }
     }

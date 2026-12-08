@@ -66,7 +66,7 @@ struct HomeBalanceView: View {
             platformState: platformSync.platformBalanceState,
             shieldedCredits: platformSync.shieldedBalanceState.credits,
             showsPlatformBalance: showsPlatformBalance,
-            isShieldedHeld: platformSync.shieldedHolds.isHeld(0))
+            holds: platformSync.shieldedHolds)
     }
 
     var body: some View {
@@ -266,8 +266,9 @@ struct HomeBalanceView: View {
 
 }
 
-/// Home's total: the known total, «—» with «Syncing» while Shielded is held, or «—» with «Balance unavailable»
-/// before the transparent balance is read. Fed by `HomeBalancePresentation`, so it previews from fixed inputs.
+/// Home's total: the known total, with «Syncing» under it while Shielded is held (its expected balance counted, or
+/// «—» when that is not known), or «—» with «Balance unavailable» before the transparent balance is read. Fed by
+/// `HomeBalancePresentation`, so it previews from fixed inputs.
 struct HomeBalanceTotal: View {
     let balance: HomeBalancePresentation
     let fiat: (UInt64) -> String
@@ -279,7 +280,11 @@ struct HomeBalanceTotal: View {
             Text(fiat(totalDuffs))
                 .font(.subhead)
                 .foregroundColor(Color.dash.whiteText)
-            if balance.isPartial {
+            if balance.isTotalSyncing {
+                Text(String(localized: "Syncing", comment: "Shielded balance"))
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.7))
+            } else if balance.isPartial {
                 Text(String(localized: "Known balance", comment: "Total excludes unavailable balances"))
                     .font(.caption)
                     .foregroundColor(.white.opacity(0.7))
@@ -363,14 +368,20 @@ private func homeBalancePreview(_ balance: HomeBalancePresentation, scanning: Bo
     .background(Color.dash.blue)
 }
 
-#Preview("Shielded held") {
+#Preview("Shielded held, expected balance") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_000_000_000,
+        showsPlatformBalance: false, isShieldedHeld: true, shieldedExpectedCredits: 78_500_000_000))
+}
+
+#Preview("Shielded held, expected balance not known") {
     homeBalancePreview(HomeBalancePresentation(
         transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
         showsPlatformBalance: false, isShieldedHeld: true))
 }
 
 #Preview("Total syncing") {
-    // The same held state: the total shows no amount while Shielded is held (T86).
+    // Held with no expected balance: the total shows no amount.
     homeBalancePreview(HomeBalancePresentation(
         transparentDuffs: 1_234_567_890, platformState: .available(120_000_000_000), shieldedCredits: 30_000,
         showsPlatformBalance: true, isShieldedHeld: true))

@@ -90,6 +90,10 @@ struct ContactItem: Identifiable, Equatable {
     /// `dashpay.profile.publicMessage` from the synced contact-profile cache.
     let publicMessage: String?
 
+    /// The raw 43-byte shielded address the contact's profile publishes, as the synced contact-profile cache last
+    /// remembered it; nil when it publishes none. History names a shielded payment to it (not stored anywhere).
+    var shieldedAddress: Data?
+
     /// Creation timestamp of the most recent request row for the pair —
     /// incoming rows carry the sender's document timestamp, so this is
     /// what "requested N days ago" renders from. For established pairs
