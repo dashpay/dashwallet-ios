@@ -876,7 +876,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                             fundingAccountIndex: 0,
                             amountDuffs: lockValueDuffs,
                             recipients: [recipient],
-                            onAssetLockBuilt: onAssetLockBuilt)
+                            onAssetLockBuilt: onAssetLockBuilt,
+                            maxFeeDuffs: bip44MaxFeeDuffs)
                     }
                 }
             case .coinJoinDrain:
@@ -884,8 +885,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     try await env.manager.shieldedFundFromCoinJoinDrain(
                         walletId: env.walletId,
                         recipients: [recipient],
-                        onAssetLockBuilt: onAssetLockBuilt,
-                        maxFeeDuffs: bip44MaxFeeDuffs)
+                        onAssetLockBuilt: onAssetLockBuilt)
                 }
             }
         } catch {
