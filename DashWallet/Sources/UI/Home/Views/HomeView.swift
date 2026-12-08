@@ -105,6 +105,9 @@ final class HomeView: UIView {
         let performShortcut: (ShortcutAction) -> Void = { [weak self] action in
             self?.shortcutsDelegate?.shortcutsView(didSelectAction: action, sender: nil)
         }
+        // Built once and captured by value: a closure capturing `self` would
+        // retain this view from its own hosted content.
+        let header = makeHeaderView()
         #if DASHPAY
         let content = HomeViewContent(
             viewModel: self.viewModel,
@@ -112,14 +115,14 @@ final class HomeView: UIView {
             pendingInvitationViewModel: self.pendingInvitationViewModel,
             delegate: self.delegate,
             performShortcut: performShortcut,
-            headerView: { self.makeHeaderView() }
+            headerView: { header }
         )
         #else
         let content = HomeViewContent(
             viewModel: self.viewModel,
             delegate: self.delegate,
             performShortcut: performShortcut,
-            headerView: { self.makeHeaderView() }
+            headerView: { header }
         )
         #endif
         let swiftUIController = UIHostingController(rootView: content)
@@ -359,7 +362,15 @@ struct HomeViewContent<Content: View>: View {
 
                         headerView()
                     }
-                    
+                    // The LazyVStack's spacing opens a gap under the header
+                    // that shows the page background, a visible strip in dark
+                    // mode. Extend the header's grey base down into it.
+                    .background(alignment: .bottom) {
+                        Color.dash.primaryBackground
+                            .frame(height: 16)
+                            .offset(y: 16)
+                    }
+
                     ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
                         .padding(.horizontal, 16)
 
@@ -380,7 +391,8 @@ struct HomeViewContent<Content: View>: View {
                             isSyncing: viewModel.isSyncing,
                             onCreate: { invitation, amountDuffs in
                                 delegate?.homeViewCreateUsername(with: invitation, amountDuffs: amountDuffs)
-                            })
+                            },
+                            onFinishRegistration: { delegate?.homeViewRequestUsername() })
                         .padding(.horizontal, 20)
                     } else if viewModel.showJoinDashpay {
                         JoinDashPayMenuItem(
@@ -458,7 +470,7 @@ struct HomeViewContent<Content: View>: View {
                             // not "no transactions" — the tail sentinel below
                             // renders and keeps paging instead.
                             if !viewModel.canLoadMoreHistory {
-                                Text(NSLocalizedString("There are no transactions to display", comment: ""))
+                                Text(String(localized: "There are no transactions to display", comment: ""))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                                     .padding(.top, 20)
@@ -468,7 +480,7 @@ struct HomeViewContent<Content: View>: View {
                                 SwiftUI.ProgressView()
                                     .progressViewStyle(CircularProgressViewStyle())
 
-                                Text(NSLocalizedString("Loading transactions", comment: "Home"))
+                                Text(String(localized: "Loading transactions", comment: "Home"))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                             }
@@ -507,7 +519,7 @@ struct HomeViewContent<Content: View>: View {
                             SwiftUI.ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle())
 
-                            Text(NSLocalizedString("Loading more transactions", comment: "Home"))
+                            Text(String(localized: "Loading more transactions", comment: "Home"))
                                 .font(.caption)
                                 .foregroundColor(Color.primary.opacity(0.5))
                         }
@@ -806,13 +818,13 @@ struct HomeViewContent<Content: View>: View {
         switch txItem.internalTransferRoute {
         case .coreToShielded:
             if txItem.isCoinJoinFundedTransfer {
-                return NSLocalizedString("CoinJoin → Shielded", comment: "Transfer of own mixed funds into the private shielded balance")
+                return String(localized: "CoinJoin → Shielded", comment: "Transfer of own mixed funds into the private shielded balance")
             }
-            return NSLocalizedString("Transparent → Shielded", comment: "Transfer of own funds into the private shielded balance")
+            return String(localized: "Transparent → Shielded", comment: "Transfer of own funds into the private shielded balance")
         case .shieldedToCore:
-            return NSLocalizedString("Shielded → Transparent", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
+            return String(localized: "Shielded → Transparent", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
         case .coreToPlatform:
-            return NSLocalizedString("Transparent → Platform", comment: "Transfer of own funds into the Platform balance")
+            return String(localized: "Transparent → Platform", comment: "Transfer of own funds into the Platform balance")
         case .coreToIdentity, .coreToCore, nil:
             // Identity fundings carry their purpose in the title
             // ("Identity registration"), so no route pill.
@@ -841,8 +853,8 @@ struct HomeViewContent<Content: View>: View {
             let firstTx = set.transactionMap.values.first
             DashUIKit.TransactionView(
                 icon: IconName.custom("tx.item.coinjoin.icon").dashIconSource,
-                topText: String.localizedStringWithFormat(NSLocalizedString("%d transaction(s)", comment: "#bc-ignore!"), set.transactionMap.count),
-                title: NSLocalizedString("Mixing Transactions", comment: "CoinJoin"),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
+                title: String(localized: "Mixing Transactions", comment: "CoinJoin"),
                 subtitle: firstTx?.shortTimeString ?? "",
                 dashAmount: set.amount,
                 amountSign: .none,
@@ -854,9 +866,9 @@ struct HomeViewContent<Content: View>: View {
         case .coinjoinWithdrawal(let set):
             let firstTx = set.transactionMap.values.first
             TransactionPreview(
-                title: NSLocalizedString("CoinJoin Withdrawals", comment: "CoinJoin"),
+                title: String(localized: "CoinJoin Withdrawals", comment: "CoinJoin"),
                 subtitle: firstTx?.shortTimeString ?? "",
-                topText: String.localizedStringWithFormat(NSLocalizedString("%d transaction(s)", comment: "#bc-ignore!"), set.transactionMap.count),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
                 icon: .custom("tx.item.internal.icon"),
                 dashAmount: set.amount
             ) {
@@ -866,6 +878,10 @@ struct HomeViewContent<Content: View>: View {
             
         case .tx(let txItem, let metadata):
             let icons = transactionRowIcons(txItem: txItem, metadata: metadata)
+            // The metadata names its own badge; a route or direction badge repeats the row's text.
+            let badgeLabel = metadata?.secondaryIcon != nil && (metadata?.icon != nil || metadata?.iconName != nil)
+                ? metadata?.secondaryIconLabel
+                : nil
             // Service/merchant metadata wins over the route pair — such rows
             // are external payments, not transfers of own funds.
             let routeSymbols = metadata == nil ? transferRouteSymbols(txItem: txItem) : nil
@@ -905,13 +921,13 @@ struct HomeViewContent<Content: View>: View {
                 title: metadata?.title ?? txItem.stateTitle,
                 subtitle: txItem.shortTimeString,
                 details: offersShieldedFinish
-                    ? NSLocalizedString("Pending — tap to finish", comment: "InternalTransfer recovery")
+                    ? String(localized: "Pending — tap to finish", comment: "InternalTransfer recovery")
                     : txItem.isPendingIdentityRegistration
-                        ? NSLocalizedString("Pending — tap to finish", comment: "DashPay registration recovery")
+                        ? String(localized: "Pending — tap to finish", comment: "DashPay registration recovery")
                     // A pending top-up has nothing to "finish" in another
                     // flow — it recovers from the tx detail sheet.
                     : txItem.isPendingIdentityFunding || txItem.isPendingPlatformFunding
-                        ? NSLocalizedString("Pending", comment: "")
+                        ? String(localized: "Pending", comment: "")
                         : (metadata?.details?.isEmpty == false
                             ? metadata?.details
                             // Alias-titled contact payments show the
@@ -923,7 +939,7 @@ struct HomeViewContent<Content: View>: View {
                 amountSign: isInternalAmount ? .none : .always,
                 amountAccessorySystemImage: isInternalAmount ? "arrow.triangle.2.circlepath" : nil,
                 fiat: txItem.fiatAmount,
-                trailingStatusText: txItem.state == .locked ? NSLocalizedString("Locked", comment: "Transaction state: coinbase reward locked until 100 confirmations") : nil
+                trailingStatusText: txItem.state == .locked ? String(localized: "Locked", comment: "Transaction state: coinbase reward locked until 100 confirmations") : nil
             ) {
                 // A stuck "to Shielded" transfer opens the recovery sheet
                 // instead of the read-only detail/gift-card sheets.
@@ -942,6 +958,7 @@ struct HomeViewContent<Content: View>: View {
                     self.selectedTxDataItem = txDataItem
                 }
             }
+            .secondaryIconAccessibilityLabel(badgeLabel)
             .frame(minHeight: 66)
 
         case .shieldedActivity(let item):
@@ -1039,6 +1056,7 @@ struct GiftCardDetailsSheet: View {
                     isLoadingCardDetails: viewModel.uiState.isLoadingCardDetails,
                     hasBeenPollingForLongTime: viewModel.uiState.hasBeenPollingForLongTime,
                     loadingError: viewModel.uiState.loadingError,
+                    orderEndedMessage: viewModel.uiState.orderEndedMessage,
                     onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
                     onSelectCard: { index in
                         selectedCardIndex = index
@@ -1259,5 +1277,14 @@ struct TransactionDetailsSheet: View {
 extension Data: Identifiable {
     public var id: String {
         return self.base64EncodedString()
+    }
+}
+
+private extension DashUIKit.TransactionView {
+    /// The badge's VoiceOver label when the row has one; without it DashUIKit keeps the badge
+    /// hidden from VoiceOver.
+    func secondaryIconAccessibilityLabel(_ label: String?) -> Self {
+        guard let label else { return self }
+        return secondaryIconAccessibilityLabel(Text(verbatim: label))
     }
 }

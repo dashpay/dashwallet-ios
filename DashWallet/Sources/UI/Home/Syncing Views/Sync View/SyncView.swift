@@ -41,7 +41,10 @@ struct SyncView: View {
         case .noConnection:
             return .noConnection
         case .syncFailed:
-            return model.networkStatus == .online ? .failed : .noConnection
+            // The monitor already maps a confirmed offline path to
+            // `.noConnection`; reachability is not re-read here because it
+            // is not published, so the card would not re-render on a change.
+            return .failed
         default:
             return nil
         }
@@ -59,10 +62,10 @@ struct SyncView: View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title(status))
-                    .font(Font(UIFont.dw_font(forTextStyle: .subheadline)))
+                    .font(.system(.subheadline))
                     .foregroundColor(Color(uiColor: status == .noConnection ? .dw_lightTitle() : .dw_secondaryText()))
                 Text(subtitle(status))
-                    .font(Font(UIFont.dw_font(forTextStyle: .footnote)))
+                    .font(.system(.footnote))
                     .foregroundColor(Color(uiColor: status == .noConnection ? .dw_lightTitle() : .dw_quaternaryText()))
             }
             .padding(.leading, 7)
@@ -76,7 +79,7 @@ struct SyncView: View {
                     .foregroundColor(Color(uiColor: status == .noConnection ? .dw_background() : .dw_red()))
                     .frame(width: 44, height: 44)
             }
-            .accessibilityLabel(Text(NSLocalizedString("Retry", comment: "")))
+            .accessibilityLabel(Text(String(localized: "Retry", comment: "")))
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 70)
@@ -105,15 +108,15 @@ struct SyncView: View {
 
     private func title(_ status: Status) -> String {
         switch status {
-        case .noConnection: NSLocalizedString("Unable to connect", comment: "")
-        case .failed: NSLocalizedString("Sync Failed", comment: "")
+        case .noConnection: String(localized: "Unable to connect", comment: "")
+        case .failed: String(localized: "Sync Failed", comment: "")
         }
     }
 
     private func subtitle(_ status: Status) -> String {
         switch status {
-        case .noConnection: NSLocalizedString("Check your connection", comment: "")
-        case .failed: NSLocalizedString("Please try again", comment: "")
+        case .noConnection: String(localized: "Check your connection", comment: "")
+        case .failed: String(localized: "Please try again", comment: "")
         }
     }
 

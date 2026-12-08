@@ -51,9 +51,13 @@ final class PaymentController: NSObject {
     @objc weak var delegate: PaymentControllerDelegate?
     @objc weak var presentationContextProvider: PaymentControllerPresentationContextProviding?
 
-    @objc public var locksBalance = false
+    /// Set on the lock screen: the balance stays hidden behind a prompt, and no payment counts
+    /// the PIN or biometric given this session.
+    @objc public var locksBalance = false {
+        didSet { paymentProcessor.onLockScreen = locksBalance }
+    }
 
-    private var paymentProcessor: DWPaymentProcessor
+    private(set) var paymentProcessor: DWPaymentProcessor
     private var fiatCurrency: String = App.fiatCurrency
     private weak var paymentOutput: DWPaymentOutput?
     private weak var confirmViewController: ConfirmPaymentViewController?
@@ -89,7 +93,7 @@ extension PaymentController {
 
     private func showAlert(with title: String?, message: String?) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        let okAction = UIAlertAction(title: NSLocalizedString("OK", comment: ""), style: .cancel)
+        let okAction = UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel)
         alert.addAction(okAction)
         show(modalController: alert)
     }
