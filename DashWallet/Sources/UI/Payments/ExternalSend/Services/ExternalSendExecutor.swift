@@ -1078,7 +1078,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return .failed(CoordinatorError.walletReloading, assetLockRecorded: false)
         }
         defer { ShieldedAssetLocksInFlight.shared.endFundingCall() }
-        guard let wallet = SwiftDashSDKHost.shared.wallet else {
+        guard let wallet = SwiftDashSDKHost.shared.wallet, let network = SwiftDashSDKHost.shared.runningNetwork else {
             return .failed(CoordinatorError.noWallet, assetLockRecorded: false)
         }
         guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else {
@@ -1092,9 +1092,14 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             amountDuffs: lockDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
         do {
             try AssetLockInputLimit.requireFits(check)
-            _ = try await AssetLockInputLimit.mappingRefusal(check) {
-                try await wallet.topUpIdentityWithFunding(
-                    identityId: identityId, amountDuffs: lockDuffs, accountIndex: 0)
+            // Announced as the wallet's own top-up, so Receive does not show the rise as received (ADR-0034).
+            _ = try await IdentityTopUpDidComplete.announcing(
+                walletId: wallet.walletId, network: network, identityId: identityId,
+                suppliedCredits: lockDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
+                try await AssetLockInputLimit.mappingRefusal(check) {
+                    try await wallet.topUpIdentityWithFunding(
+                        identityId: identityId, amountDuffs: lockDuffs, accountIndex: 0)
+                }
             }
             return .completed
         } catch {
@@ -1240,13 +1245,19 @@ struct LiveIdentityTopUpFromCredits: IdentityTopUpFromCreditsSending {
     @MainActor
     private func topUp(route: SendRoute, destination: Destination, amount: UInt64) async -> CreditsSendResult {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
+              let network = SwiftDashSDKHost.shared.runningNetwork,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer,
               let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32
         else { return .notStarted }
         precondition(route == .platformToIdentity, "\(route) is not an identity top-up from credits route")
         do {
-            _ = try await IdentityCreditsTopUp().fromPlatform(
-                identityId: identityId, amountDuffs: amount, wallet: wallet, modelContainer: modelContainer)
+            // Announced as the wallet's own top-up, so Receive does not show the rise as received (ADR-0034).
+            _ = try await IdentityTopUpDidComplete.announcing(
+                walletId: wallet.walletId, network: network, identityId: identityId,
+                suppliedCredits: amount * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
+                try await IdentityCreditsTopUp().fromPlatform(
+                    identityId: identityId, amountDuffs: amount, wallet: wallet, modelContainer: modelContainer)
+            }
             return .completed
         } catch is PlatformPaymentIdentityFundingPolicy.PlanningError {
             return .notStarted

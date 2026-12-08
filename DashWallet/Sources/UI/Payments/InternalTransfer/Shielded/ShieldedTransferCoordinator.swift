@@ -1619,6 +1619,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         phase = .proving
 
         do {
+            // top-up not announced: the pool transition returns no balance for IdentityTopUpDidComplete to carry.
             try await env.manager.shieldedIdentityTopUpFromPool(
                 walletId: env.walletId,
                 // Per-operation Orchard spend authority — see `performWithdraw`.

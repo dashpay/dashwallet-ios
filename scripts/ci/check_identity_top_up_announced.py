@@ -27,15 +27,18 @@ SCANNED_DIR = os.path.join("DashWallet", "Sources")
 # deprecated spellings included.
 TOP_UP_CALL = re.compile(
     r"\.(topUpIdentityWithFunding|topUpIdentityFromAddresses|topUpFromAddresses|"
-    r"topUpExternalIdentityFromAddresses|resumeTopUpWithAssetLock|shieldedIdentityTopUpFromPool)\s*\("
+    r"topUpExternalIdentityFromAddresses|resumeTopUpWithAssetLock|shieldedIdentityTopUpFromPool|"
+    # The app's own wrappers over those calls: their callers announce.
+    r"fromPlatform|fromShielded)\s*\("
 )
 # The explicit exception for one call, written on the line above it.
 NOT_ANNOUNCED = re.compile(r"^\s*//\s*top-up not announced:\s*\S")
 ANNOUNCING = re.compile(r"\bIdentityTopUpDidComplete\s*\.\s*announcing\s*\(")
-# executeTopUp runs every route of the profile sheet's top-up (topUpFromShielded is
-# its shielded leg); IdentityTopUpViewModel.topUp posts the event with its result.
+# executeTopUp runs every route of the profile sheet's top-up; IdentityTopUpViewModel.topUp
+# posts the event with its result. IdentityCreditsTopUp.fromPlatform and fromShielded hold
+# the SDK calls; every call of them is checked like an SDK call.
 ALLOWED_FUNCTIONS = {
-    "SDKIdentityProfileSheet.swift": ("executeTopUp", "topUpFromShielded"),
+    "SDKIdentityProfileSheet.swift": ("executeTopUp", "fromPlatform", "fromShielded"),
 }
 PAIRS = {"(": ")", "{": "}"}
 
