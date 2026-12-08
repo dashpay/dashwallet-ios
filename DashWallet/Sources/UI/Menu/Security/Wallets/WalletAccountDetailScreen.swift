@@ -218,8 +218,8 @@ struct WalletAccountDetailScreen: View {
                         Text("• " + String(localized: "used", comment: "Wallet accounts — address flag"))
                     }
                     if item.balance > 0 {
-                        Text(verbatim: isPlatform
-                            ? "• \(item.balance.formatted()) credits"
+                        Text(isPlatform
+                            ? "• " + String(localized: "\(item.balance) credits", comment: "Wallet accounts — a Platform address balance in credits")
                             : "• \(item.balance.formattedDashAmount)")
                     }
                 }

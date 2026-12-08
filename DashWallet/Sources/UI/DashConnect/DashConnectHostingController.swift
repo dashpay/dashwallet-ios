@@ -48,7 +48,13 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         viewModel: ConnectionsViewModel? = nil
     ) {
         let viewModel = viewModel ?? ConnectionsViewModel(
-            usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() })
+            usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() },
+            rereadUsername: { dashPayModel != nil && Self.rereadActiveIdentityNames() },
+            walletScope: {
+                ConnectionsViewModel.WalletScope(
+                    network: ConnectionsViewModel.WalletScope.activeChain,
+                    walletId: WalletEnvironment.activeWalletIdHex as String?)
+            })
         self.viewModel = viewModel
         pendingURI = uri
         pendingURIWasScanned = scanned
@@ -69,12 +75,47 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     private static func activeIdentityUsernameState() -> ConnectionsViewModel.UsernameState {
         #if DASHPAY
         let identity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
-        guard identity.hasIdentity else { return .missing }
-        guard identity.namesAreLoaded else { return .unknown }
-        return identity.usernames.isEmpty ? .missing : .present
+        let recoveryPending = SwiftDashSDKHost.shared.wallet.flatMap { wallet in
+            SwiftDashSDKHost.shared.runningNetwork.map {
+                !DWSameSeedIdentityRecoveryCoordinator.shared.isSettled(walletId: wallet.walletId, network: $0)
+            }
+        } ?? true
+        return usernameState(
+            isLoading: identity.isLoading, recoveryPending: recoveryPending, hasIdentity: identity.hasIdentity,
+            namesAreLoaded: identity.namesAreLoaded, hasUsernames: !identity.usernames.isEmpty)
         #else
         return .present
         #endif
+    }
+
+    @MainActor
+    /// A held login's retry. Without an identity row the identity itself is
+    /// not known yet: identity recovery runs again if its last run on this
+    /// runtime ended without an answer. With one, the names are read again.
+    /// False when no recovery run could be queued and no read started.
+    private static func rereadActiveIdentityNames() -> Bool {
+        #if DASHPAY
+        let identityInfo = DWCurrentUserIdentityInfo.shared
+        if identityInfo.refreshedSnapshot().identityId == nil {
+            return PlatformAddressSyncCoordinator.shared.retryIdentityRecovery()
+        }
+        return identityInfo.syncFromNetwork()
+        #else
+        return false
+        #endif
+    }
+
+    /// No identity counts as missing only once the snapshot is read and
+    /// identity recovery has settled: while either is pending (the SDK not
+    /// started yet on a cold start from a link; a restored wallet whose
+    /// identity row is not recovered yet) the identity is not known to be
+    /// absent, so the state is unknown.
+    nonisolated static func usernameState(
+        isLoading: Bool, recoveryPending: Bool, hasIdentity: Bool, namesAreLoaded: Bool, hasUsernames: Bool
+    ) -> ConnectionsViewModel.UsernameState {
+        guard hasIdentity else { return isLoading || recoveryPending ? .unknown : .missing }
+        guard namesAreLoaded else { return .unknown }
+        return hasUsernames ? .present : .missing
     }
 
     private static func createUsername(
@@ -118,6 +159,14 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         consumePendingURI()
     }
 
+    /// What kind of code `uri` is, for a log line: one of a few fixed
+    /// labels, so nothing the code carries reaches the log.
+    nonisolated static func logLabel(of uri: String) -> String {
+        if DashConnectUri.isConnectUri(uri) { return "dashpay://connect" }
+        if DashConnectUri.isLegacyUri(uri) { return "dash-key/dash-st" }
+        return "other"
+    }
+
     /// Opens a DashConnect request (a link, or with `scanned` a code the Home
     /// scanner read) on the Connections screen of the More tab:
     /// the one on top of `menuNav`, or a new one (`makeScreen`) pushed there.
@@ -134,8 +183,8 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
         moreTabIndex: Int?,
         makeScreen: () -> DashConnectHostingController
     ) {
-        // The scheme only: a string with no `:` would be the payload itself.
-        let scheme = uri.contains(":") ? String(uri.prefix { $0 != ":" }) : "unknown"
+        // A fixed label from the classifiers, never text of the code itself.
+        let scheme = Self.logLabel(of: uri)
         let source = scanned ? "scan" : "link"
 
         if let connections = menuNav.topViewController as? DashConnectHostingController {

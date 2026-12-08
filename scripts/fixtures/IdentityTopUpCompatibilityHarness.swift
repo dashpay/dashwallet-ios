@@ -6,8 +6,9 @@ enum PlatformWalletError: Error {
     case shieldedSpendUnconfirmed(String)
     case walletOperation(String)
     case assetLockTooManyInputs
-    case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64)
+    case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64, payment: PlatformPaymentClass? = nil)
 }
+enum PlatformPaymentClass {}
 
 enum TestBoundaryError: Error { case unusedRoute }
 struct ModelContainer {}

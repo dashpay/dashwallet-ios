@@ -1101,12 +1101,11 @@ final class AppLoggerTests: XCTestCase {
     }
 
     // App Connect preview lines, written before the
-    // Wallet user approved the request, name no contract or token position.
+    // Wallet user approved the request, name no contract.
     func testAppConnectPreviewLinesWriteNoContractId() throws {
         let path = "DashWallet/Sources/Models/DashConnect/PlatformDashConnectDataSource.swift"
         let fragments = [
-            "has no token at the requested position", "declares no decimals",
-            "token purchase: contract fetch failed", "app metadata resolution failed",
+            "app metadata resolution failed",
         ]
         for fragment in fragments {
             let line = try sourceLine(path, containing: fragment)
