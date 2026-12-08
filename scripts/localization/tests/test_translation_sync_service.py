@@ -418,6 +418,14 @@ class UploadTests(FakeService):
         with self.assertRaises(service_tx.NoToken):  # keys keep their case, as tx reads them
             service_tx.credentials()
 
+    def test_repeated_sections_and_keys_read_as_tx_reads_them(self):  # go-ini merges them; the last value wins
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://www.transifex.com]\nrest_hostname = https://other.invalid\nrest_hostname = %s\n"
+                    "[https://www.transifex.com]\ntoken = %s\n" % (self.rest.url, fake_rest.TOKEN))
+        self.assertEqual(service_tx.transifexrc(), (service_tx.HOST, {"rest_hostname": self.rest.url,
+                                                                       "token": fake_rest.TOKEN}))
+        self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
+
     def test_the_host_and_the_rest_host_come_from_one_section(self):  # a section without a token, TX_TOKEN set
         with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
             f.write("[https://app.transifex.com]\nrest_hostname = %s\n" % self.rest.url)

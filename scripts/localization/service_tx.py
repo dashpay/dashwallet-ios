@@ -343,7 +343,7 @@ def transifexrc():
     """(host, section): the first of HOSTS whose ~/.transifexrc section holds a token, with that section; else the
     first of HOSTS that has a section, with it; else HOST and None. Each run reads it once and its tx configuration
     names this host, so tx reads the same section, and the same REST host, as the REST requests."""
-    parser = configparser.RawConfigParser()
+    parser = configparser.RawConfigParser(strict=False)  # as go-ini: a repeated section merges, a repeated key's last wins
     parser.optionxform = str  # go-ini's keys are case-sensitive: tx reads no token from `Token`
     try:
         parser.read(os.path.join(os.path.expanduser("~"), ".transifexrc"), encoding="utf-8")
