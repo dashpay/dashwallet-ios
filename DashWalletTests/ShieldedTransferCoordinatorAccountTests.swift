@@ -1,0 +1,323 @@
+//
+//  ShieldedTransferCoordinatorAccountTests.swift
+//  DashWalletTests
+//
+//  The coordinator's shielded spends take the source account as an explicit
+//  parameter (ADR-0091): each route given account 0 (the
+//  Shielded balance) spends from account 0. The tests with a nonzero source
+//  account (Identity Shielded) prove the account is threaded through the seam:
+//  a route spends from that account only, its row filters read that account
+//  only, and a cancelled or failed PIN / biometric check sends nothing and can
+//  confirm again. The live app does not spend a nonzero account by amount
+//  until per-account availability exists (roadmap step 4): a route refuses it
+//  with `unsupportedSourceAccount` before reading or sending anything, and the
+//  static sweep read answers `.unavailable` for it.
+//
+//  The seam these tests drive:
+//  - `ShieldedSpendSDK`, the SDK calls the coordinator makes, and
+//    `spendsByAmount(from:)`, whether it spends an account by amount;
+//  - `ShieldedTransferCoordinator.init(failureStore:authorize:spendSDK:liveSpendScope:identityShieldedStore:)`;
+//  - `sourceAccount: UInt32` on `performWithdraw`, `performUnshield` and
+//    `performShieldedTransfer`;
+//  - `unspentNoteValues`, the row filter.
+//
+
+@testable import dashpay
+import Foundation
+import SwiftDashSDK
+import SwiftData
+import XCTest
+
+@MainActor
+private final class FakeShieldedSpendSDK: ShieldedSpendSDK {
+    enum Spend: Equatable {
+        case withdraw(account: UInt32)
+        case unshield(account: UInt32)
+        case transfer(account: UInt32)
+    }
+
+    let walletId = Data(repeating: 7, count: 32)
+    var spends: [Spend] = []
+    var defaultAddressAccounts: [UInt32] = []
+    var availabilityAccounts: [UInt32] = []
+    var defaultAddress: Data? = Data(repeating: 0xAB, count: 43)
+    /// Which accounts this SDK spends by amount; every account unless a test narrows it.
+    var spendsByAmountRule: (UInt32) -> Bool = { _ in true }
+    /// Thrown by the by-amount spends after they are recorded.
+    var spendError: Error?
+
+    func spendsByAmount(from account: UInt32) -> Bool {
+        spendsByAmountRule(account)
+    }
+
+    func shieldedDefaultAddress(account: UInt32) throws -> Data? {
+        defaultAddressAccounts.append(account)
+        return defaultAddress
+    }
+
+    func sweepAvailability(
+        feeKind: PlatformWalletManager.ShieldedFeeKind,
+        account: UInt32
+    ) -> ShieldedSweepAvailability {
+        availabilityAccounts.append(account)
+        return .ready(ShieldedSweepPlan(
+            amountCredits: 10_000_000, feeCredits: 1, inputCredits: 10_000_001,
+            remainingCredits: 0, followUpCredits: 0))
+    }
+
+    func shieldedWithdraw(account: UInt32, toCoreAddress: String, amount: UInt64) async throws {
+        spends.append(.withdraw(account: account))
+        if let spendError { throw spendError }
+    }
+
+    func shieldedUnshield(account: UInt32, toPlatformAddress: String, amount: UInt64) async throws {
+        spends.append(.unshield(account: account))
+        if let spendError { throw spendError }
+    }
+
+    func shieldedTransfer(account: UInt32, recipientRaw43: Data, amount: UInt64) async throws {
+        spends.append(.transfer(account: account))
+        if let spendError { throw spendError }
+    }
+
+    /// Not exercised here; the plan-bound transfer is covered by `ShieldedTransferCoordinatorPlanTests`.
+    func shieldedTransfer(account: UInt32, recipientRaw43: Data, plan: IdentityShieldedSpendPlan) async throws {
+        spends.append(.transfer(account: account))
+    }
+}
+
+@MainActor
+final class ShieldedTransferCoordinatorAccountTests: XCTestCase {
+    private let identityAccount: UInt32 = 0x4000_0001
+    private let recipient = Data(repeating: 0xCD, count: 43)
+
+    private enum Route: CaseIterable {
+        case toCore
+        case toPlatform
+        case shieldedToShielded
+    }
+
+    private func makeCoordinator(
+        _ sdk: FakeShieldedSpendSDK,
+        authorize: @escaping @MainActor () async throws -> Void = {},
+        spendOutcome: (@MainActor () -> Void)? = nil
+    ) throws -> ShieldedTransferCoordinator {
+        let suite = "ShieldedTransferCoordinatorAccountTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return ShieldedTransferCoordinator(
+            failureStore: AssetLockFailureStore(defaults: defaults),
+            authorize: authorize,
+            spendSDK: sdk,
+            spendOutcome: spendOutcome)
+    }
+
+    /// A sweep asks for the fake's whole sweep plan, so it matches the re-priced amount.
+    private func run(
+        _ route: Route, on coordinator: ShieldedTransferCoordinator, account: UInt32, sweepAll: Bool = false
+    ) async {
+        let amount: UInt64 = sweepAll ? 10_000_000 : 1_000_000
+        switch route {
+        case .toCore:
+            await coordinator.performWithdraw(
+                amountCredits: amount, sourceAccount: account, sweepAll: sweepAll,
+                toCoreAddress: "yTestCoreAddress")
+        case .toPlatform:
+            await coordinator.performUnshield(
+                amountCredits: amount, sourceAccount: account, sweepAll: sweepAll,
+                toPlatformAddress: "tdash1testplatform")
+        case .shieldedToShielded:
+            await coordinator.performShieldedTransfer(
+                amountCredits: amount, sourceAccount: account, sweepAll: sweepAll, recipientRaw43: recipient)
+        }
+    }
+
+    private func expectedSpend(_ route: Route, account: UInt32) -> FakeShieldedSpendSDK.Spend {
+        switch route {
+        case .toCore: return .withdraw(account: account)
+        case .toPlatform: return .unshield(account: account)
+        case .shieldedToShielded: return .transfer(account: account)
+        }
+    }
+
+    // MARK: - Every outcome asks the sync owner (T75, AC-06, AC-17)
+
+    func testEveryRouteOutcomeConfirmedRejectedOrUnknownAsksTheSyncOwnerOnce() async throws {
+        let outcomes: [(String, Error?)] = [
+            ("confirmed", nil),
+            ("rejected", PlatformWalletError.shieldedBroadcastFailed("refused")),
+            ("unknown", PlatformWalletError.shieldedSpendUnconfirmed("not known")),
+        ]
+        for route in Route.allCases {
+            for (name, error) in outcomes {
+                let sdk = FakeShieldedSpendSDK()
+                sdk.spendError = error
+                var asked = 0
+                let coordinator = try makeCoordinator(sdk, spendOutcome: { asked += 1 })
+                await run(route, on: coordinator, account: 0)
+                XCTAssertEqual(asked, 1, "\(route) \(name)")
+            }
+        }
+    }
+
+    func testARouteRefusedBeforeAnySpendAsksNothing() async throws {
+        struct Cancelled: Error {}
+        for route in Route.allCases {
+            let sdk = FakeShieldedSpendSDK()
+            var asked = 0
+            let coordinator = try makeCoordinator(sdk, authorize: { throw Cancelled() }, spendOutcome: { asked += 1 })
+            await run(route, on: coordinator, account: 0)
+            XCTAssertEqual(asked, 0, "\(route): nothing was sent")
+        }
+    }
+
+    // MARK: - Account 0: a route given it spends from it; Core to Shielded asks for its address
+
+    func testEachRouteGivenAccountZeroSpendsFromAccountZero() async throws {
+        for route in Route.allCases {
+            let sdk = FakeShieldedSpendSDK()
+            let coordinator = try makeCoordinator(sdk)
+            await run(route, on: coordinator, account: 0)
+            XCTAssertEqual(sdk.spends, [expectedSpend(route, account: 0)], "\(route)")
+            XCTAssertEqual(sdk.availabilityAccounts, [0], "\(route): the spend ceiling reads account 0")
+            XCTAssertEqual(coordinator.phase, .success, "\(route)")
+        }
+    }
+
+    func testCoreToShieldedAsksForTheShieldedAddressOfAccountZero() async throws {
+        let sdk = FakeShieldedSpendSDK()
+        sdk.defaultAddress = nil
+        let coordinator = try makeCoordinator(sdk)
+        await coordinator.performAssetLock(funding: .coinJoinDrain)
+        XCTAssertEqual(sdk.defaultAddressAccounts, [0])
+        XCTAssertEqual(sdk.spends, [])
+    }
+
+    // MARK: - A non-zero source account is the one spent and read
+
+    func testEachRouteSpendsFromTheRoutesSourceAccount() async throws {
+        for route in Route.allCases {
+            let sdk = FakeShieldedSpendSDK()
+            let coordinator = try makeCoordinator(sdk)
+            await run(route, on: coordinator, account: identityAccount)
+            XCTAssertEqual(sdk.spends, [expectedSpend(route, account: identityAccount)], "\(route)")
+            XCTAssertEqual(
+                sdk.availabilityAccounts, [identityAccount], "\(route): the spend ceiling reads that account only")
+            XCTAssertEqual(coordinator.phase, .success, "\(route)")
+        }
+    }
+
+    // MARK: - A source account the SDK does not spend by amount is refused
+
+    func testEachRouteRefusesASourceAccountTheSDKDoesNotSpendByAmountAndCanSendFromShieldedAfter() async throws {
+        let refusal = ShieldedTransferCoordinator.CoordinatorError.unsupportedSourceAccount
+        for route in Route.allCases {
+            for sweepAll in [false, true] {
+                let label = "\(route) sweepAll=\(sweepAll)"
+                let sdk = FakeShieldedSpendSDK()
+                sdk.spendsByAmountRule = { $0 == 0 }
+                var authorizeCalls = 0
+                let coordinator = try makeCoordinator(sdk) { authorizeCalls += 1 }
+
+                await run(route, on: coordinator, account: identityAccount, sweepAll: sweepAll)
+                XCTAssertEqual(sdk.spends, [], "\(label): nothing is sent")
+                XCTAssertEqual(sdk.availabilityAccounts, [], "\(label): no availability is read")
+                XCTAssertEqual(sdk.defaultAddressAccounts, [], "\(label): no address is read")
+                XCTAssertEqual(authorizeCalls, 0, "\(label): the PIN / biometric check is not asked")
+                XCTAssertEqual(
+                    coordinator.phase, .failed(ShieldedTransferCoordinator.failureMessage(for: refusal)), label)
+                guard case .unsupportedSourceAccount? =
+                        coordinator.lastFailure as? ShieldedTransferCoordinator.CoordinatorError else {
+                    XCTFail("\(label): got \(String(describing: coordinator.lastFailure))")
+                    continue
+                }
+
+                // The confirm sheet resets the coordinator and the holder sends from Shielded.
+                coordinator.reset()
+                await run(route, on: coordinator, account: 0, sweepAll: sweepAll)
+                XCTAssertEqual(sdk.spends, [expectedSpend(route, account: 0)], "\(label): account 0 sends")
+                XCTAssertEqual(authorizeCalls, 1, label)
+                XCTAssertEqual(coordinator.phase, .success, label)
+            }
+        }
+    }
+
+    func testTheSweepReadAnswersUnavailableAndNoCeilingForAnIdentityAccount() {
+        let feeKinds: [PlatformWalletManager.ShieldedFeeKind] = [
+            .transfer, .unshield, .withdrawal, .shieldFromIdentity, .identityTopUpFromPool, .tokenPurchaseFromPool,
+        ]
+        for feeKind in feeKinds {
+            XCTAssertEqual(
+                ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind, account: identityAccount),
+                .unavailable, "\(feeKind)")
+            XCTAssertNil(
+                ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind, account: identityAccount),
+                "\(feeKind)")
+        }
+    }
+
+    func testTheLiveSDKSpendsByAmountFromShieldedOnly() {
+        XCTAssertTrue(ShieldedTransferCoordinator.liveSpendsByAmount(from: 0))
+        XCTAssertFalse(ShieldedTransferCoordinator.liveSpendsByAmount(from: IdentityShieldedAccountStore.accountBase))
+        XCTAssertFalse(ShieldedTransferCoordinator.liveSpendsByAmount(from: identityAccount))
+    }
+
+    // MARK: - The row filters read the route's account only
+
+    private func makeContext() throws -> ModelContext {
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        return ModelContext(try ModelContainer(for: DashModelContainer.schema, configurations: [configuration]))
+    }
+
+    func testUnspentNoteFilterReadsTheRoutesAccountOnly() throws {
+        let context = try makeContext()
+        let walletId = Data(repeating: 7, count: 32)
+        func note(account: UInt32, position: UInt64, value: UInt64, spent: Bool = false) {
+            context.insert(PersistentShieldedNote(
+                walletId: walletId, accountIndex: account, position: position,
+                cmx: Data([UInt8(position)]), nullifier: Data([UInt8(position)]), blockHeight: 1,
+                isSpent: spent, value: value, noteData: Data()))
+        }
+        note(account: 0, position: 1, value: 5)
+        note(account: 0, position: 2, value: 6, spent: true)
+        note(account: identityAccount, position: 3, value: 7)
+        try context.save()
+
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.unspentNoteValues(in: context, walletId: walletId, account: 0), [5])
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.unspentNoteValues(in: context, walletId: walletId, account: identityAccount),
+            [7])
+    }
+
+    // MARK: - A cancelled or failed check sends nothing and can confirm again
+
+    func testCancelledOrFailedAuthOnANonZeroAccountSendsNothingAndCanConfirmAgain() async throws {
+        let refusals: [(error: Error, message: String)] = [
+            (DWIdentityAuthorizer.AuthError.cancelled, "Authentication cancelled"),
+            (DWIdentityAuthorizer.AuthError.failed, "Authentication failed"),
+        ]
+        for route in Route.allCases {
+            for refusal in refusals {
+                let sdk = FakeShieldedSpendSDK()
+                var refuse = true
+                let coordinator = try makeCoordinator(sdk) {
+                    if refuse { throw refusal.error }
+                }
+
+                await run(route, on: coordinator, account: identityAccount)
+                XCTAssertEqual(sdk.spends, [], "\(route): nothing is sent")
+                XCTAssertEqual(coordinator.phase, .failed(refusal.message), "\(route)")
+
+                // The confirm sheet resets the coordinator and the holder confirms again.
+                coordinator.reset()
+                XCTAssertEqual(coordinator.phase, .idle, "\(route)")
+                refuse = false
+                await run(route, on: coordinator, account: identityAccount)
+                XCTAssertEqual(
+                    sdk.spends, [expectedSpend(route, account: identityAccount)], "\(route): the second confirm sends")
+                XCTAssertEqual(coordinator.phase, .success, "\(route)")
+            }
+        }
+    }
+}

@@ -7,6 +7,7 @@
 //  SDK-aware profile editor.
 //
 
+import Combine
 import SwiftData
 import SwiftDashSDK
 import SwiftUI
@@ -598,9 +599,27 @@ final class IdentityTopUpViewModel: ObservableObject {
         return unshieldFee + observedTopUpTransitionFeeCredits
     }
 
-    /// A settled first leg must not unshield again on this screen.
+    /// Why a transfer holds the Shielded balance (the sync owner's published hold), `nil` when it does not; tests
+    /// bring their own.
+    var shieldedHoldReason: @MainActor () -> ShieldedHoldReason? = {
+        PlatformAddressSyncCoordinator.shared.shieldedHolds.reason(of: 0)
+    }
+
+    /// The reason a held Shielded balance cannot fund the top-up (the SCR-04 text); `nil` when it can.
+    var shieldedHeldNote: String? { shieldedHoldReason()?.heldBannerText }
+    private var holdObserver: AnyCancellable?
+
+    init() {
+        // A hold of Shielded starting or ending changes whether Shielded can fund the top-up.
+        holdObserver = PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    /// A settled first leg must not unshield again on this screen, nor a held Shielded balance fund a top-up.
     func canTopUp(from source: FundingSource) -> Bool {
-        !isProcessing && !submittedUnconfirmed && !(source == .shielded && movedToPlatform)
+        !isProcessing && !submittedUnconfirmed
+            && !(source == .shielded && (movedToPlatform || shieldedHoldReason() != nil))
     }
 
     /// nil = cancelled or failed (errorMessage carries the failure).
@@ -754,15 +773,15 @@ final class IdentityTopUpViewModel: ObservableObject {
         // destination when it returns; the unshield's own fee comes from
         // the shielded side on top of `credits`.
         stepLabel = String(localized: "Step 1 of 2 — moving Dash out of your Shielded balance…", comment: "Identity top-up sheet — shielded route progress")
-        try await manager.shieldedUnshield(
-            walletId: wallet.walletId,
-            resolver: MnemonicResolver(),
-            account: 0,
-            toPlatformAddress: destination,
-            amount: credits)
-        // Same post-spend refreshes the transfer coordinator schedules —
-        // BLAST stays the source of truth for the persisted balances.
-        PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager)
+        // The sync owner hears the outcome on every path, an error included (AC-10, AC-17).
+        try await reportingShieldedSpendOutcome {
+            try await manager.shieldedUnshield(
+                walletId: wallet.walletId,
+                resolver: MnemonicResolver(),
+                account: 0,
+                toPlatformAddress: destination,
+                amount: credits)
+        }
 
         // Step 2: claim the landed credits minus the policy's fee headroom
         // into the identity. The transition's fee is deducted from the
@@ -864,7 +883,10 @@ struct IdentityTopUpSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    if source == .shielded {
+                    if source == .shielded, let heldNote = viewModel.shieldedHeldNote {
+                        // Why Top Up is disabled for a held Shielded balance (AC-17).
+                        ShieldedHeldSourceNote(note: heldNote)
+                    } else if source == .shielded {
                         Text(String(
                             localized: "Recommended: a two-step transfer through your own Platform address keeps your identity unlinked from your transparent coins.",
                             comment: "Identity top-up sheet — shielded source note"))
@@ -1120,5 +1142,36 @@ final class DWUsernameRecoveryUITestFixture: NSObject {
             }
         }
     }
+}
+#endif
+
+/// Why a held Shielded balance cannot fund the top-up: the SCR-04 note, or nothing when Shielded is free.
+struct ShieldedHeldSourceNote: View {
+    let note: String?
+
+    var body: some View {
+        if let note {
+            DashUIKit.SystemMessageView(
+                title: note,
+                icon: DashIcon.SystemMessage.timerSmall.source,
+                backgroundColor: Color.dash.blueAlpha5)
+        }
+    }
+}
+
+#if DEBUG
+#Preview("Held · pending") {
+    ShieldedHeldSourceNote(note: ShieldedHoldReason.pending.heldBannerText)
+        .padding(20)
+}
+
+#Preview("Held · updating") {
+    ShieldedHeldSourceNote(note: ShieldedHoldReason.awaitingScan.heldBannerText)
+        .padding(20)
+}
+
+#Preview("Not held") {
+    ShieldedHeldSourceNote(note: nil)
+        .padding(20)
 }
 #endif

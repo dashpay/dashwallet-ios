@@ -172,6 +172,8 @@ struct JoinDashPayCopy {
                 return String(localized: "Your Shielded balance is resting — you can register privately around \(time)", comment: "Usernames")
             case .ready:
                 return String(localized: "Your Shielded balance is ready — register your username privately now", comment: "Usernames")
+            case .balanceUpdating(let pending):
+                return ShieldedIdentityFundingReadiness.heldText(pending: pending)
             case .needsFunding, .poolTooSmall, nil:
                 return String(localized: "Add to your Shielded balance now and register your username privately a few hours later", comment: "Usernames")
             }

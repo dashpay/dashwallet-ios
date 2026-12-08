@@ -1872,6 +1872,9 @@ extension CreateUsernameViewModel.ShieldedCostBlocker {
         case .poolTooSmall(let current):
             return (CreateUsernameViewModel.shieldedPoolTooSmallMessage(current: current), .pending)
 
+        case .balanceUpdating(let pending):
+            return (ShieldedIdentityFundingReadiness.heldText(pending: pending), .pending)
+
         case .cannotTopUp(let topUpDuffs):
             // The words the registration refuses with, so the row and the
             // refusal point the same way.

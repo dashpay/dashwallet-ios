@@ -6830,6 +6830,9 @@
         }
       }
     },
+    "%@ · Syncing" : {
+      "comment" : "Sync diagnostics: a held shielded balance's expected amount, marked Syncing"
+    },
     "%@ (payout address)" : {
       "comment" : "Evonode withdrawal",
       "localizations" : {
@@ -10293,6 +10296,7 @@
     },
     "%@ DASH is still confirming. Try again once it settles." : {
       "comment" : "Shielded sweep pending change",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10556,6 +10560,7 @@
     },
     "%@ DASH is still confirming. Use Max again once it settles." : {
       "comment" : "Shielded Max pending change",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -46110,6 +46115,12 @@
           }
         }
       }
+    },
+    "A transfer is still confirming." : {
+      "comment" : "Identity Shielded transfer: a second confirm was refused"
+    },
+    "A transfer is still confirming. Don't resend it." : {
+      "comment" : "Internal Transfer: a submitted transfer has no settled outcome yet"
     },
     "A transfer is still in progress. Try again when it has finished, or restart the app if it never does." : {
       "comment" : "Remove never-accepted transaction: refused while a transfer is running",
@@ -88503,6 +88514,9 @@
         }
       }
     },
+    "Balances are updating after your last transfer. This can take a few minutes." : {
+      "comment" : "Internal Transfer: a balance waits for the sync that finds a transfer's notes"
+    },
     "Bank Account" : {
       "comment" : "Coinbase/Payment Methods",
       "localizations" : {
@@ -106118,6 +106132,9 @@
           }
         }
       }
+    },
+    "cannot be moved" : {
+      "comment" : "Identity Shielded review: an unmovable remainder"
     },
     "Cannot remove the last wallet here." : {
       "comment" : "Wallets",
@@ -356806,6 +356823,9 @@
         }
       }
     },
+    "Nothing was sent. Review the transfer again." : {
+      "comment" : "Identity Shielded review: nothing moved, the holder confirms the fresh plan"
+    },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
       "localizations" : {
@@ -497719,6 +497739,9 @@
         }
       }
     },
+    "Stays on %@" : {
+      "comment" : "Identity Shielded review: the amount left on the source"
+    },
     "Step %ld" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -498770,6 +498793,9 @@
           }
         }
       }
+    },
+    "Still confirming. Don't resend it." : {
+      "comment" : "Identity Shielded transfer: the outcome is not known yet"
     },
     "Still waiting for the network to confirm the transfer. This can take several minutes. Keep the app open." : {
       "comment" : "InternalTransfer recovery",
@@ -512182,7 +512208,7 @@
       }
     },
     "Syncing" : {
-      "comment" : "Buy Sell Portal\nIdentity Shielded balance not read yet in this session\nShielded balance",
+      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nIdentity Shielded balance not read yet in this session, or held after a transfer\nIdentity Shielded balance not read yet, or held\nShielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -550897,6 +550923,9 @@
         }
       }
     },
+    "The transfer changed" : {
+      "comment" : "Identity Shielded review: the reviewed plan is out of date"
+    },
     "The transfer could take up to 10 minutes" : {
       "comment" : "Payments",
       "localizations" : {
@@ -568808,6 +568837,9 @@
         }
       }
     },
+    "This balance can't be sent from here yet. Nothing was sent." : {
+      "comment" : "Shielded send refused: the source account is not spent by amount"
+    },
     "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead." : {
       "comment" : "Core drain input limit preview",
       "localizations" : {
@@ -569070,6 +569102,12 @@
           }
         }
       }
+    },
+    "This balance is not larger than the transfer fee and cannot be moved" : {
+      "comment" : "Internal transfer, Identity Shielded: the balance cannot leave the account"
+    },
+    "This balance is split into amounts smaller than their transfer fee, so it cannot be moved." : {
+      "comment" : "Internal transfer, Identity Shielded: each note of the balance costs more than it holds"
     },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Transparent, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
@@ -610632,6 +610670,9 @@
         }
       }
     },
+    "Transfer done" : {
+      "comment" : "Identity Shielded transfer: confirmed"
+    },
     "Transfer Failed" : {
       "comment" : "Coinbase",
       "localizations" : {
@@ -610894,6 +610935,9 @@
           }
         }
       }
+    },
+    "Transfer failed. Nothing moved." : {
+      "comment" : "Identity Shielded transfer: rejected for certain"
     },
     "Transfer fee" : {
       "comment" : "Fee of an own shielded transfer"
@@ -626935,7 +626979,7 @@
       }
     },
     "Unknown" : {
-      "comment" : "Coinbase\nIdentity balance could not be read; never shown as zero\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
+      "comment" : "Coinbase\nIdentity Shielded balance could not be read; never shown as zero\nIdentity balance could not be read; never shown as zero\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -691321,6 +691365,12 @@
         }
       }
     },
+    "You need %@ DASH more to cover this amount" : {
+      "comment" : "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"
+    },
+    "You need %@ DASH more to cover this amount and the transfer fee" : {
+      "comment" : "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"
+    },
     "You need a DashPay identity before you can move credits out of it." : {
       "comment" : "Identity transfer source without a registered identity",
       "localizations" : {
@@ -699998,6 +700048,9 @@
           }
         }
       }
+    },
+    "Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer" : {
+      "comment" : "Internal transfer, Identity Shielded: one transfer cannot carry the amount"
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Asset-lock input limit",

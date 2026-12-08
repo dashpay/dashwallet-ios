@@ -1,0 +1,551 @@
+//
+//  ShieldedBalanceHoldWiringTests.swift
+//  DashWalletTests
+//
+//  The sync owner publishes the one hold read (identity-shielded T70, AC-06, AC-10, AC-17): it evaluates
+//  the hold predicate at launch, at each completed shielded sync pass and when asked at an outcome; a pass
+//  that finds the notes ends the hold; wipe, network and wallet switches reset it; a hold's start, end
+//  (with its age) and presence at launch are logged with no amount, address or note data.
+//
+
+@testable import dashpay
+import Foundation
+import SwiftDashSDK
+import SwiftData
+import XCTest
+
+@MainActor
+private final class HoldFakeIdentityCalls: IdentityShieldedSDKCalling {
+    func prepare(scope: IdentityShieldedScope) async throws {}
+    func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { .noHistory }
+}
+
+@MainActor
+final class ShieldedBalanceHoldWiringTests: XCTestCase {
+    private final class ManagerToken {}
+
+    private let manager = ManagerToken()
+    private let walletId = Data(repeating: 0x71, count: 32)
+    private let otherWalletId = Data(repeating: 0x72, count: 32)
+    private let otherAddress = Data(repeating: 0xB0, count: 43)
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private var now = Date(timeIntervalSince1970: 1_800_000_090)
+    private var lines: [String] = []
+    private var container: ModelContainer?
+    private var context: ModelContext {
+        get throws { try XCTUnwrap(container).mainContext }
+    }
+    private var readWallet: Data?
+    /// While set, the hold read fails as a failed fetch does: every candidate held since now.
+    private var failRead = false
+
+    override func setUp() async throws {
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        container = try ModelContainer(for: DashModelContainer.schema, configurations: [configuration])
+        readWallet = walletId
+        lines = []
+    }
+
+    private func scope(_ wallet: Data) -> ShieldedOwnershipScope {
+        ShieldedOwnershipScope(walletId: wallet, network: "testnet", managerInstance: ObjectIdentifier(manager))
+    }
+
+    private var passRequests = 0
+    private var sleeps: [TimeInterval] = []
+    /// While set, each outcome sleep waits until `releaseSleeps()`.
+    private var holdSleeps = false
+    private var heldSleeps: [CheckedContinuation<Void, Never>] = []
+
+    private func releaseSleeps() {
+        let held = heldSleeps
+        heldSleeps = []
+        held.forEach { $0.resume() }
+    }
+
+    private func makeCoordinator() -> PlatformAddressSyncCoordinator {
+        PlatformAddressSyncCoordinator(
+            identityShieldedStore: IdentityShieldedAccountStore(sdk: HoldFakeIdentityCalls()),
+            notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in nil },
+            shieldedHoldReading: { [unowned self] _ in
+                guard let wallet = self.readWallet else { return nil }
+                if self.failRead {
+                    return ShieldedHoldRead(
+                        scope: self.scope(wallet),
+                        held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: self.now)],
+                        readFailed: true)
+                }
+                guard let context = try? self.context else { return nil }
+                guard let held = ShieldedBalanceHoldPredicate.read(
+                    in: context, walletId: wallet, candidates: [0], owner: { _ in .notOwn }) else { return nil }
+                return ShieldedHoldRead(scope: self.scope(wallet), held: held)
+            },
+            holdClock: { [unowned self] in self.now },
+            holdLog: { [unowned self] in self.lines.append($0) },
+            shieldedPassRequest: { [unowned self] _ in self.passRequests += 1 },
+            outcomeSleep: { [unowned self] seconds in
+                self.sleeps.append(seconds)
+                if self.holdSleeps { await withCheckedContinuation { self.heldSleeps.append($0) } }
+                try Task.checkCancellation()
+            })
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0 ..< 400 where !condition() { await Task.yield() }
+    }
+
+    /// A settled payment to someone else from Shielded with change still to be found.
+    private func insertHeldPayment(wallet: Data? = nil, status: Int = 1) throws {
+        let wallet = wallet ?? walletId
+        try context.insert(PersistentShieldedActivity(
+            walletId: wallet, accountIndex: 0, entryId: Data(repeating: 1, count: 32), kindTag: 3, direction: 1,
+            status: status, amount: 600, fee: 100, hasFee: true, blockHeight: 0, hasBlockHeight: false,
+            createdAtMs: 1_800_000_000_000, identityId: Data(), counterparty: otherAddress, memo: Data(),
+            noteCmxs: Data(repeating: 0xC1, count: 32) + Data(repeating: 0xC2, count: 32),
+            spentNullifiers: Data(repeating: 0xE1, count: 32)))
+        try context.insert(PersistentShieldedNote(
+            walletId: wallet, accountIndex: 0, position: 1, cmx: Data(repeating: 0xD1, count: 32),
+            nullifier: Data(repeating: 0xE1, count: 32), blockHeight: 1, isSpent: true, value: 1000, noteData: Data()))
+        try context.save()
+    }
+
+    private func insertChangeNote() throws {
+        try context.insert(PersistentShieldedNote(
+            walletId: walletId, accountIndex: 0, position: 2, cmx: Data(repeating: 0xC2, count: 32),
+            nullifier: Data(repeating: 0xF2, count: 32), blockHeight: 2, isSpent: false, value: 300, noteData: Data()))
+        try context.save()
+    }
+
+    private func completedPass(_ coordinator: PlatformAddressSyncCoordinator, current: Bool = true) {
+        coordinator.handleShieldedSyncEvent(
+            .init(isCurrent: current, result: .init(success: true, skipped: false, cooldownSkip: false)),
+            applyBalance: {})
+    }
+
+    // MARK: Launch, passes and outcomes
+
+    func testLaunchWithAStoredHeldRowPublishesItAndLogsItsAge() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.reason, .awaitingScan)
+        XCTAssertEqual(lines, ["SHIELDED-HOLD present source=shielded reason=awaitingScan age_s=90 trigger=launch"])
+    }
+
+    func testAPassThatFindsTheNotesEndsTheHoldAndLogsItsAge() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        try insertChangeNote()
+        now = start.addingTimeInterval(150)
+
+        completedPass(coordinator)
+
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(lines.last, "SHIELDED-HOLD end source=shielded age_s=150")
+    }
+
+    func testAPassThatDoesNotFindTheNotesKeepsTheHold() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+
+        completedPass(coordinator)
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(lines.count, 1, "no start or end line while the hold stays")
+    }
+
+    func testAnOutcomeEvaluatesAndLogsTheStartOfAPendingHold() throws {
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        try insertHeldPayment(status: 0)
+
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.reason, .pending)
+        XCTAssertEqual(lines, ["SHIELDED-HOLD start source=shielded reason=pending trigger=outcome"])
+    }
+
+    func testAPassOfAnotherWalletOrManagerIsDropped() throws {
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        try insertHeldPayment()
+
+        completedPass(coordinator, current: false)
+
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "an old scope's pass evaluates nothing")
+        completedPass(coordinator)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the current scope's pass does")
+    }
+
+    // MARK: The expected figure
+
+    private func insertSecondHeldPayment() throws {
+        try context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: 0, entryId: Data(repeating: 2, count: 32), kindTag: 3, direction: 1,
+            status: 1, amount: 600, fee: 100, hasFee: true, blockHeight: 0, hasBlockHeight: false,
+            createdAtMs: 1_800_000_060_000, identityId: Data(), counterparty: otherAddress, memo: Data(),
+            noteCmxs: Data(repeating: 0xC3, count: 32) + Data(repeating: 0xC4, count: 32),
+            spentNullifiers: Data(repeating: 0xE3, count: 32)))
+        try context.insert(PersistentShieldedNote(
+            walletId: walletId, accountIndex: 0, position: 3, cmx: Data(repeating: 0xD3, count: 32),
+            nullifier: Data(repeating: 0xE3, count: 32), blockHeight: 1, isSpent: true, value: 1000, noteData: Data()))
+        try context.save()
+    }
+
+    /// Shielded's read changes only at a pass, and the first pass after a transfer may have started before it: the
+    /// figure waits for the second.
+    func testTheFigureIsPublishedOnlyAfterTwoPassesSinceTheTransferWasSeen() throws {
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        try insertHeldPayment()
+
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "the read is from before the transfer")
+        completedPass(coordinator)
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "this pass may have started before it")
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
+    }
+
+    func testChecksBetweenPassesNeverCountTheFigureAgain() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+
+        for trigger in ["identity-change", "outcome", "sync-start", "wallet-change", "shielded-recovery"] {
+            coordinator.evaluateShieldedHolds(trigger: trigger)
+            XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300, trigger)
+        }
+    }
+
+    func testAnotherTransferHidesTheFigureUntilTwoMorePasses() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+        try insertSecondHeldPayment()
+
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "the read still counts its spent note")
+        completedPass(coordinator)
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits)
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 600, "each transfer's change once")
+    }
+
+    /// Failed reads publish one state, re-trigger no reader, and do not start the figure's wait again once the read
+    /// recovers.
+    func testRepeatedFailedReadsPublishOnceAndTheFigureComesBackWithThePassAfterThem() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
+
+        var publishes = 0
+        let watch = coordinator.$shieldedHolds.dropFirst().sink { _ in publishes += 1 }
+        failRead = true
+        for _ in 0 ..< 3 {
+            now = now.addingTimeInterval(10)
+            completedPass(coordinator)
+        }
+        XCTAssertEqual(publishes, 1, "a pass that cannot read drops the figure once, the same state after that")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits)
+        now = now.addingTimeInterval(10)
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertEqual(publishes, 1, "a failed check between passes changes nothing")
+
+        failRead = false
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300, "no newer transfer: no new wait")
+        watch.cancel()
+    }
+
+    /// A check that cannot read cannot tell the figure, whatever asked for it: at a transfer's outcome the newest row
+    /// may be that transfer, so the figure from before it is not put back.
+    func testAFailedCheckAtAnOutcomePublishesNoFigure() async throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        completedPass(coordinator)
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
+
+        failRead = true
+        holdSleeps = true
+        coordinator.shieldedSpendOutcome()
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "a failed check ends no hold")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "no figure from before the outcome")
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "nor at any other trigger")
+        coordinator.prepareForNetworkSwitch()
+        holdSleeps = false
+        releaseSleeps()
+    }
+
+    // MARK: Outcome (T75)
+
+    func testAnOutcomeEvaluatesNowAndAsksForPassesNowAndAt4And12And24Seconds() async throws {
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        try insertHeldPayment()
+
+        coordinator.shieldedSpendOutcome()
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the hold is evaluated at the outcome")
+        await waitUntil { passRequests == 4 }
+        XCTAssertEqual(passRequests, 4, "one pass now, then one after each wait")
+        XCTAssertEqual(sleeps, [4, 8, 12], "passes 4, 12 and 24 s after the outcome")
+    }
+
+    func testANetworkSwitchCancelsTheOutcomesPasses() async throws {
+        holdSleeps = true
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        coordinator.shieldedSpendOutcome()
+        await waitUntil { heldSleeps.count == 1 }
+
+        coordinator.prepareForNetworkSwitch()
+        holdSleeps = false
+        releaseSleeps()
+        for _ in 0 ..< 50 { await Task.yield() }
+
+        XCTAssertEqual(passRequests, 1, "only the pass asked at the outcome itself")
+    }
+
+    func testAWalletSwitchCancelsTheOutcomesPasses() async throws {
+        holdSleeps = true
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        coordinator.shieldedSpendOutcome()
+        await waitUntil { heldSleeps.count == 1 }
+
+        readWallet = otherWalletId
+        coordinator.refreshIdentityShieldedScope(trigger: "wallet-change")
+        holdSleeps = false
+        releaseSleeps()
+        for _ in 0 ..< 50 { await Task.yield() }
+
+        XCTAssertEqual(passRequests, 1)
+    }
+
+    // MARK: Boundaries
+
+    func testWipeAndStopClearThePublishedRead() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        coordinator.resetIdentityShieldedScopeForWipe()
+
+        XCTAssertEqual(coordinator.shieldedHolds, .none)
+    }
+
+    func testANetworkSwitchClearsThePublishedRead() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        coordinator.prepareForNetworkSwitch()
+
+        XCTAssertEqual(coordinator.shieldedHolds, .none)
+    }
+
+    func testAnIdentityChangeWithNoIdentityKeepsTheWalletsHoldWithoutLoggingItAgain() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+
+        coordinator.refreshIdentityShieldedScope(trigger: "identity-change")
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "Shielded's hold needs no identity")
+        XCTAssertEqual(lines.count, 1)
+    }
+
+    func testAWalletSwitchReadsTheNewScopeAndDropsTheOldOneWithoutAnEndLine() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        readWallet = otherWalletId
+        coordinator.refreshIdentityShieldedScope(trigger: "wallet-change")
+
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertFalse(lines.contains { $0.hasPrefix("SHIELDED-HOLD end") }, "the old wallet's hold did not end")
+    }
+
+    func testNoScopeClearsThePublishedRead() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        readWallet = nil
+        coordinator.evaluateShieldedHolds(trigger: "sync-start")
+
+        XCTAssertEqual(coordinator.shieldedHolds, .none)
+    }
+
+    // MARK: Develop's transient zero through the one read
+
+    func testTheTransientZeroFlagHoldsShieldedThroughTheOneRead() {
+        let reconciling = ShieldedHoldState(held: [:], shieldedReconciling: true)
+        XCTAssertTrue(reconciling.isHeld(0))
+        XCTAssertFalse(reconciling.isHeld(IdentityShieldedAccountStore.accountBase), "only Shielded")
+        XCTAssertFalse(ShieldedHoldState.none.isHeld(0))
+    }
+
+    // MARK: Log lines
+
+    func testNoLogLineCarriesAnAmountAddressOrNoteData() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        try insertChangeNote()
+        completedPass(coordinator)
+
+        XCTAssertEqual(lines.count, 2)
+        for line in lines {
+            for secret in ["600", "1000", "300", "b0b0", "c2c2", "e1e1"] {
+                XCTAssertFalse(line.contains(secret), "\(line) carries \(secret)")
+            }
+        }
+    }
+
+    // MARK: Every outcome path of a spend outside the coordinator (T91, EF7)
+
+    private struct SpendFailure: Error {}
+
+    func testASpendOutcomeIsToldOnSuccessAndOnEveryError() async throws {
+        var told = 0
+        let value = try await reportingShieldedSpendOutcome(outcome: { told += 1 }, { 7 })
+        XCTAssertEqual(value, 7)
+        XCTAssertEqual(told, 1, "success")
+
+        for error: Error in [
+            PlatformWalletError.shieldedSpendUnconfirmed("not known"),
+            PlatformWalletError.shieldedBroadcastFailed("refused"),
+            SpendFailure(),
+        ] {
+            told = 0
+            do {
+                _ = try await reportingShieldedSpendOutcome(outcome: { told += 1 }, { () -> Int in throw error })
+                XCTFail("the error is rethrown")
+            } catch {}
+            XCTAssertEqual(told, 1, "\(error)")
+        }
+    }
+
+    // MARK: Only accounts that can answer this session; only an SDK error is unknown (T94, EG1)
+
+    @MainActor
+    private final class OwnershipSDK: ShieldedAddressOwnershipSDKCalling {
+        var activePrepared = false
+        var failing = false
+        var asked: [UInt32] = []
+
+        struct Failure: Error {}
+
+        func isOwn(scope: ShieldedOwnershipScope, account: UInt32, address: Data) throws -> Bool? {
+            asked.append(account)
+            if failing { throw Failure() }
+            switch account {
+            case 0: return false
+            case IdentityShieldedAccountStore.accountBase: return activePrepared ? false : nil
+            default: return nil // a registered identity that is not the active one: never bound this session
+            }
+        }
+    }
+
+    private func answeringCoordinator(_ sdk: OwnershipSDK) -> PlatformAddressSyncCoordinator {
+        let ownership = ShieldedAddressOwnership(sdk: sdk)
+        let main = IdentityShieldedIdentityCandidate(
+            identityId: Data(repeating: 1, count: 32), identityIndex: 0, isRegistered: true, isMain: true)
+        let other = IdentityShieldedIdentityCandidate(
+            identityId: Data(repeating: 2, count: 32), identityIndex: 1, isRegistered: true, isMain: false)
+        let inputs = PlatformAddressSyncCoordinator.IdentityShieldedScopeInputs(
+            walletId: walletId, network: "testnet", managerInstance: ObjectIdentifier(manager),
+            candidates: [main, other])
+        return PlatformAddressSyncCoordinator(
+            identityShieldedStore: IdentityShieldedAccountStore(sdk: HoldFakeIdentityCalls()),
+            notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in inputs },
+            shieldedHoldReading: { [unowned self] coordinator in
+                guard let context = try? self.context else { return nil }
+                let scope = self.scope(self.walletId)
+                return coordinator.shieldedHoldRead(in: context, scope: scope) { address, accounts in
+                    ownership.owner(of: address, accounts: accounts, scope: scope, pass: coordinator.shieldedPassCount)
+                }
+            },
+            holdClock: { [unowned self] in self.now },
+            holdLog: { [unowned self] in self.lines.append($0) },
+            shieldedPassRequest: { _ in })
+    }
+
+    /// A payment to someone else whose change is already found: only an own paid output could still hold it.
+    private func insertSettledPaymentWithItsChangeFound() throws {
+        try insertHeldPayment()
+        try insertChangeNote()
+    }
+
+    func testAnUnboundNonActiveIdentityHoldsNothing() async throws {
+        try insertSettledPaymentWithItsChangeFound()
+        let sdk = OwnershipSDK()
+        sdk.activePrepared = true
+        let coordinator = answeringCoordinator(sdk)
+        coordinator.refreshIdentityShieldedScope(trigger: "sync-start")
+        await coordinator.identityShielded.preparation()
+
+        coordinator.evaluateShieldedHolds(trigger: "test")
+
+        XCTAssertEqual(coordinator.shieldedHolds.held, [:])
+        XCTAssertFalse(sdk.asked.contains(IdentityShieldedAccountStore.accountBase + 1), "it cannot answer: not asked")
+    }
+
+    func testALaunchEvaluationBeforePreparationThenThePreparationLeavesNoHold() async throws {
+        try insertSettledPaymentWithItsChangeFound()
+        let sdk = OwnershipSDK()
+        let coordinator = answeringCoordinator(sdk)
+
+        coordinator.refreshIdentityShieldedScope(trigger: "sync-start")
+        XCTAssertEqual(coordinator.shieldedHolds.held, [:], "before preparation the active account is not own")
+
+        sdk.activePrepared = true
+        await coordinator.identityShielded.preparation()
+        await waitUntil { sdk.asked.contains(IdentityShieldedAccountStore.accountBase) }
+        XCTAssertEqual(coordinator.shieldedHolds.held, [:])
+        XCTAssertTrue(sdk.asked.contains(IdentityShieldedAccountStore.accountBase), "evaluated again once prepared")
+    }
+
+    func testAnSDKErrorStillHoldsAndThePassAfterItEvaluatesWithItsNewNumber() async throws {
+        try insertSettledPaymentWithItsChangeFound()
+        let sdk = OwnershipSDK()
+        sdk.activePrepared = true
+        sdk.failing = true
+        let coordinator = answeringCoordinator(sdk)
+        coordinator.refreshIdentityShieldedScope(trigger: "sync-start")
+        await coordinator.identityShielded.preparation()
+        coordinator.evaluateShieldedHolds(trigger: "test")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "an SDK error leaves ownership unknown: the hold stays")
+
+        sdk.failing = false
+        completedPass(coordinator)
+
+        XCTAssertEqual(coordinator.shieldedHolds.held, [:], "the new pass asks again and the payment is not own")
+    }
+}

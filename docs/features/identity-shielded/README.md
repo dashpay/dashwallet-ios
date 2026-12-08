@@ -30,7 +30,8 @@ Later steps (publishing the account's address, paying a contact) build on it.
   ([ADR-0089](../../adr/0089-take-pending-from-the-sdks-reserved-spends.md)).
 - **A balance a transfer changed says «Syncing» until its notes are scanned.** After any spend of
   Shielded or Identity Shielded, by any route of the app, the balances it touches show «Syncing»
-  with no amount on More, Internal Transfer, Send and Home, and nothing is planned from them, until
+  (on Home, More and Sync info with the expected balance once it is known; on Internal Transfer and
+  Send with no amount), and nothing is planned from them, until
   a shielded sync has found the notes the transfer created for the wallet; the earlier balance is
   never shown. One predicate over the SDK's stored rows decides it, with no time limit
   ([ADR-0089](../../adr/0089-take-pending-from-the-sdks-reserved-spends.md) and

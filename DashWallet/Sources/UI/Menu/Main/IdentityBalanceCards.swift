@@ -9,9 +9,11 @@ struct IdentityCreditsReading: Equatable {
     let credits: UInt64
 }
 
-/// One card's value. `.unknown` and `.syncing` carry no amount: an unknown balance is never 0.
+/// One card's value. `.unknown` and `.syncing` carry no amount: an unknown balance is never 0. `.syncingAmount` is
+/// a balance held after a transfer: the expected amount, with Syncing.
 enum IdentityBalanceCardValue: Equatable {
     case amount(duffs: UInt64)
+    case syncingAmount(duffs: UInt64)
     case syncing
     case unknown
 
@@ -20,8 +22,8 @@ enum IdentityBalanceCardValue: Equatable {
         switch self {
         case .amount:
             return nil
-        case .syncing:
-            return String(localized: "Syncing", comment: "Identity Shielded balance not read yet in this session")
+        case .syncing, .syncingAmount:
+            return String(localized: "Syncing", comment: "Identity Shielded balance not read yet, or held")
         case .unknown:
             return String(localized: "Unknown", comment: "Identity balance could not be read; never shown as zero")
         }
@@ -68,6 +70,8 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
             shielded = .unknown
         case .available(let amount):
             shielded = .amount(duffs: ShieldedActivityItem.duffs(fromCredits: amount))
+        case .held(let expected):
+            shielded = .syncingAmount(duffs: ShieldedActivityItem.duffs(fromCredits: expected))
         }
         return IdentityBalanceCardsState(credits: creditsValue(), shielded: shielded)
     }
@@ -133,6 +137,8 @@ struct IdentityBalanceCardsView: View {
         switch value {
         case .amount(let duffs):
             return .balance(dash: Int64(clamping: duffs))
+        case .syncingAmount(let duffs):
+            return .balance(dash: Int64(clamping: duffs), fiat: value.statusText)
         case .syncing, .unknown:
             return .text(value.statusText ?? "")
         }
@@ -146,6 +152,18 @@ struct IdentityBalanceCardsView: View {
 }
 
 #Preview("Loading") {
+    IdentityBalanceCardsView(cards: .init(credits: .amount(duffs: 2_934_567), shielded: .syncing))
+        .padding(20)
+}
+
+#Preview("Held, expected amount") {
+    // A transfer holds Identity Shielded (AC-06, AC-17): its expected balance with Syncing.
+    IdentityBalanceCardsView(cards: .init(credits: .amount(duffs: 2_934_567), shielded: .syncingAmount(duffs: 535_860)))
+        .padding(20)
+}
+
+#Preview("Held, expected amount not known") {
+    // A transfer holds Identity Shielded and no figure is known yet: Syncing, the earlier amount is not shown.
     IdentityBalanceCardsView(cards: .init(credits: .amount(duffs: 2_934_567), shielded: .syncing))
         .padding(20)
 }

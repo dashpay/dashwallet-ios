@@ -446,6 +446,8 @@ class CreateUsernameViewModel: ObservableObject {
         /// The registration reuses an existing identity that is short by
         /// `topUpDuffs`, and Shielded has no top-up route.
         case cannotTopUp(topUpDuffs: UInt64)
+        /// A transfer holds the Shielded balance; it is read again once a sync finds the transfer's notes.
+        case balanceUpdating(pending: Bool)
     }
 
     /// nil when Shielded is not the source, can pay, or the registration
@@ -492,6 +494,8 @@ class CreateUsernameViewModel: ObservableObject {
             return .short(shortfallDuffs: shieldedShortfallDuffs(shortfallCredits))
         case .poolTooSmall(let current):
             return .poolTooSmall(current: current)
+        case .balanceUpdating(let pending):
+            return .balanceUpdating(pending: pending)
         }
     }
 
@@ -1183,7 +1187,8 @@ class CreateUsernameViewModel: ObservableObject {
         case .noWallet, .noNetwork, .noModelContainer, .noSDK, .authCancelled, .authFailed, .keyDerivation,
              .identityRegistration, .dpnsRegistration, .availabilityCheck, .purchase,
              .purchaseCompletedInOriginalContext, .insufficientPlatformCredits, .insufficientShieldedBalance,
-             .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress, .shieldedCreateUnconfirmed,
+             .shieldedBalanceImmature, .shieldedPoolTooSmall, .shieldedBalanceUpdating, .noShieldedFallbackAddress,
+             .shieldedCreateUnconfirmed,
              .platformWriteUnconfirmed, .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
              .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
              .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed:

@@ -78,6 +78,16 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         XCTAssertEqual(viewModel.cards?.shielded, .amount(duffs: 0))
     }
 
+    /// Held after a transfer, with a read made while held: the expected amount, marked Syncing.
+    func testAHeldBalanceShowsTheExpectedAmountWithSyncing() async {
+        await makeAvailable(scopeA, credits: 635_860_000)
+        sdk.readResults = [.success(.scannedThisSession(600_000_000))]
+        store.setHeld(true, missingCredits: 30_000_000)
+        await store.syncPassFinished()
+        XCTAssertEqual(viewModel.cards?.shielded, .syncingAmount(duffs: 630_000))
+        XCTAssertEqual(IdentityBalanceCardValue.syncingAmount(duffs: 630_000).statusText, "Syncing")
+    }
+
     // MARK: AC-02
 
     func testSyncingShowsSyncingAndNoAmount() {

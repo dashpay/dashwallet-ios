@@ -365,11 +365,17 @@ struct SendSourceScreen: View {
         case .platform: balance = viewModel.platformCreditsFormatted
         case .shielded: balance = viewModel.shieldedBalanceFormatted
         }
+        // A held Shielded reads «Syncing» with no amount and no currency mark (SCR-11).
+        let trailing = network == .shielded && viewModel.isShieldedHeld
+            ? AnyView(Text(balance)
+                .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
+                .foregroundColor(.dash.secondaryText))
+            : TransferSourceRow.dashBalanceTrailing(balance)
         return TransferSourceRow(
             iconSystemName: sourceIconName(network),
             caption: String(localized: "From", comment: ""),
             title: sourceTitle(network),
-            balanceTrailing: TransferSourceRow.dashBalanceTrailing(balance),
+            balanceTrailing: trailing,
             selected: viewModel.source == network,
             showsRadio: showsRadio,
             action: { viewModel.source = network })
@@ -456,6 +462,15 @@ struct ExternalSendAmountScreen: View {
                     amountRow
                         .padding(.horizontal, 20)
                         .padding(.top, 6)
+
+                    if let heldText = viewModel.heldBannerText {
+                        DashUIKit.SystemMessageView(
+                            title: heldText,
+                            icon: DashIcon.SystemMessage.timerSmall.source,
+                            backgroundColor: Color.dash.blueAlpha5
+                        )
+                        .padding(.horizontal, 20)
+                    }
 
                     if let completion = viewModel.coreDrainCompletionNotice {
                         Text(completion)
@@ -590,7 +605,7 @@ struct ExternalSendAmountScreen: View {
             isPrimarySelected: isDashInputSelected,
             currencyCodes: amountCurrencyCodes,
             selectedCurrencyCode: selectedAmountCurrencyCode,
-            onMax: { viewModel.fillMaxFromWallet() },
+            onMax: viewModel.isMaxEnabled ? { viewModel.fillMaxFromWallet() } : nil,
             onSwap: toggleAmountUnit,
             onCurrencyTap: toggleAmountUnit,
             onSelectInputType: selectAmountCurrency
@@ -1680,11 +1695,13 @@ struct SendConfirmSheet: View {
             case .shieldedToCore:
                 await coordinator.performWithdraw(
                     amountCredits: creditsAmount,
+                    sourceAccount: 0,
                     sweepAll: isFullShieldedSweep,
                     toCoreAddress: destinationAddress)
             case .shieldedToPlatform:
                 await coordinator.performUnshield(
                     amountCredits: creditsAmount,
+                    sourceAccount: 0,
                     sweepAll: isFullShieldedSweep,
                     toPlatformAddress: destinationAddress)
             case .shieldedToShielded:
@@ -1694,6 +1711,7 @@ struct SendConfirmSheet: View {
                 }
                 await coordinator.performShieldedTransfer(
                     amountCredits: creditsAmount,
+                    sourceAccount: 0,
                     sweepAll: isFullShieldedSweep,
                     recipientRaw43: destinationRaw43)
             case .coreToCore:
@@ -1754,3 +1772,29 @@ struct SyncGateNote: View {
         .cornerRadius(10)
     }
 }
+
+#if DEBUG
+/// Shielded is the source and a transfer holds it: «Syncing», the SCR-04 note, nothing planned (SCR-11).
+#Preview("Send · Shielded held") {
+    ExternalSendAmountScreen(
+        viewModel: .makeForPreview(
+            source: .shielded, amountText: "0.01",
+            shieldedHolds: ShieldedHoldState(
+                held: [0: ShieldedBalanceHold(
+                    reason: .awaitingScan, since: Date(timeIntervalSince1970: 1_800_000_000))],
+                shieldedReconciling: false)),
+        onBack: {}, onContinueCore: { _, _ in }, onContinueContact: {}, onSendCompleted: {})
+}
+
+/// The same while the transfer that holds Shielded is still pending.
+#Preview("Send · Shielded pending") {
+    ExternalSendAmountScreen(
+        viewModel: .makeForPreview(
+            source: .shielded, amountText: "0.01",
+            shieldedHolds: ShieldedHoldState(
+                held: [0: ShieldedBalanceHold(
+                    reason: .pending, since: Date(timeIntervalSince1970: 1_800_000_000))],
+                shieldedReconciling: false)),
+        onBack: {}, onContinueCore: { _, _ in }, onContinueContact: {}, onSendCompleted: {})
+}
+#endif

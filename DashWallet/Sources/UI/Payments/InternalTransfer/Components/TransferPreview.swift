@@ -18,12 +18,19 @@
 import SwiftUI
 import DashUIKit
 
-/// "You will transfer ~ N" under the form, shown once the amount is valid.
+/// "You will transfer ~ N" under the form, shown once the amount is valid; "N" with no «~» when the amount is
+/// exact (the Shielded ↔ Identity Shielded pair moves exactly the planned amount).
 ///
 /// Takes the formatted string rather than an amount: the view model owns the
 /// formatting, and this draws what it is given.
 struct TransferPreview: View {
     let amountFormatted: String
+    var isExact = false
+
+    /// The line's amount: «~» marks an estimate only.
+    static func amountText(_ amountFormatted: String, isExact: Bool) -> String {
+        isExact ? amountFormatted : "~ \(amountFormatted)"
+    }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -31,7 +38,7 @@ struct TransferPreview: View {
                 .scaledSystemFont(size: 12, relativeTo: .caption)
                 .foregroundColor(Color.dash.secondaryText)
             HStack(spacing: 4) {
-                Text(verbatim: "~ \(amountFormatted)")
+                Text(verbatim: Self.amountText(amountFormatted, isExact: isExact))
                     .scaledSystemFont(size: 13, weight: .semibold, relativeTo: .footnote)
                     .foregroundColor(.dash.primaryText)
                 Image("icon_dash_currency")
@@ -46,8 +53,8 @@ struct TransferPreview: View {
 
 #if DEBUG
 
-private func transferPreviewSample(_ amount: String) -> some View {
-    TransferPreview(amountFormatted: amount)
+private func transferPreviewSample(_ amount: String, isExact: Bool = false) -> some View {
+    TransferPreview(amountFormatted: amount, isExact: isExact)
         .padding()
         .frame(maxWidth: .infinity)
         .background(Color.dash.primaryBackground)
@@ -63,6 +70,12 @@ private func transferPreviewSample(_ amount: String) -> some View {
 @available(iOS 17, *)
 #Preview("Full precision") {
     transferPreviewSample("123.45678901")
+}
+
+/// The Shielded ↔ Identity Shielded pair: the exact planned amount, no «~».
+@available(iOS 17, *)
+#Preview("Exact (Identity Shielded pair)") {
+    transferPreviewSample("0.0125", isExact: true)
 }
 
 @available(iOS 17, *)

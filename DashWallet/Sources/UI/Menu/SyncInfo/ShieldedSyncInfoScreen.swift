@@ -128,11 +128,32 @@ struct ShieldedSyncInfoScreen: View {
         .cornerRadius(12)
     }
 
+    /// The Shielded balance row's value from `holds`, the one hold read.
+    static func balanceText(credits: UInt64?, holds: ShieldedHoldState) -> String {
+        balanceText(
+            credits: credits, isHeld: holds.isHeld(0), expected: holds.expectedCredits(of: 0, read: credits))
+    }
+
+    /// The Shielded balance row's value. While a transfer holds it: the expected balance marked «Syncing», as Home
+    /// shows it, or «Syncing» alone when that is not known (AC-17).
+    static func balanceText(credits: UInt64?, isHeld: Bool, expected: UInt64? = nil) -> String {
+        if isHeld {
+            guard let expected else {
+                return String(localized: "Syncing", comment: "A shielded balance held after a transfer")
+            }
+            let amount = PlatformCreditsFormatter.dashString(expected)
+            return String(localized: "\(amount) · Syncing",
+                          comment: "Sync diagnostics: a held shielded balance's expected amount, marked Syncing")
+        }
+        return credits.map(PlatformCreditsFormatter.dashString) ?? "—"
+    }
+
     private var balanceCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             row(
                 title: String(localized: "Total Shielded Balance", comment: "Sync diagnostics"),
-                value: coordinator.shieldedBalanceState.credits.map(PlatformCreditsFormatter.dashString) ?? "—")
+                value: Self.balanceText(
+                    credits: coordinator.shieldedBalanceState.credits, holds: coordinator.shieldedHolds))
             row(
                 title: String(localized: "Notes Synced", comment: "Sync diagnostics"),
                 value: formattedCount(monitor.notesSynced))

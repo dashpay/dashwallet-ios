@@ -60,7 +60,33 @@ switch.
   «not read yet in this session» (AC-02; G5). `unknown` stays for a missing account and a failed
   read or preparation.
 
+## Amendment (2026-12-05, owner's decisions on the exploratory testnet run)
+
+- While a transfer that touches the identity's account is pending, or confirmed and awaiting scan
+  (its own outputs are not all in the note store yet), the store publishes `syncing`, never the
+  amount read before the transfer; when the hold ends it reads the balance again (AC-02, AC-06,
+  AC-17; run finding E2). The store does not decide the hold: it maps the one hold predicate the
+  sync owner publishes (ADR-0089 amendment of 2026-12-05).
+- After it prepares the account the store asks the sync owner for a pass, and the first-read line
+  counts only passes that started after the identity became known; a pass already running then
+  does not count (NFR first-session balance; run finding E1).
+- The decision stands: the store still holds the active identity's account only. Shielded's
+  displays read the same predicate from the sync owner, not from this store.
+
+## Amendment (2026-12-08, owner's manual run of a later feature)
+
+- The store publishes a fifth state, `held(expected:)`: while the hold predicate holds the identity's
+  account, the balance read while held plus the hold's missing credits (what the transfer's own
+  outputs still have to bring to the account). The store stays `syncing` with no amount while either
+  part is not known.
+- Only a read that started while held counts (a hold generation changes at each hold start and end
+  and each scope); a held read that is not a balance clears the held read, so an older figure never
+  comes back. The missing credits come from the sync owner's published hold read, which gives a
+  figure only two completed shielded sync passes after a check first saw the newest holding row.
+- `held(expected:)` is not spendable: Internal Transfer and Send treat it as `syncing`. The decision
+  stands.
+
 ## Links
 
-- Feature summary (acceptance criteria): [identity-shielded](../features/identity-shielded/README.md) AC-01, AC-02, AC-03, AC-04, AC-05, AC-14
+- Feature summary (acceptance criteria): [identity-shielded](../features/identity-shielded/README.md) AC-01, AC-02, AC-03, AC-04, AC-05, AC-14, AC-17
 - Related ADR: [0087 — Add Identity Shielded as a transfer endpoint outside ChainNetwork](0087-add-identity-shielded-as-a-transfer-endpoint-outside-chainnetwork.md), [0090 — Pair own-transfer rows by note commitments at read time](0090-pair-own-transfer-rows-by-note-commitments-at-read-time.md); [0014 — Split voting state into a shared store and per-screen view models](0014-split-voting-state-into-a-shared-store-and-per-screen-view-models.md)
