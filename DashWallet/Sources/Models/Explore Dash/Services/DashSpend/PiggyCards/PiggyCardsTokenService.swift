@@ -17,6 +17,8 @@
 
 import Foundation
 
+private let logger = AppLogger(category: "piggy-cards-token-service")
+
 final class PiggyCardsTokenService {
     static let shared = PiggyCardsTokenService()
 
@@ -43,7 +45,7 @@ final class PiggyCardsTokenService {
             guard let self = self else { throw DashSpendError.tokenRefreshFailed }
 
             guard try await self.performAutoLogin() else {
-                DWLogger.log("PiggyCards: Token refresh failed")
+                logger.warning("PiggyCards: Token refresh failed")
                 throw DashSpendError.tokenRefreshFailed
             }
 
@@ -65,7 +67,7 @@ final class PiggyCardsTokenService {
             DWLogger.log("PiggyCards: Auto-login successful, token expires at \(expiresAt)")
             return !response.accessToken.isEmpty
         } else {
-            DWLogger.log("PiggyCards: Auto-login failed - missing userId or password")
+            logger.warning("PiggyCards: Auto-login failed - missing userId or password")
             return false
         }
     }

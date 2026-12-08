@@ -174,8 +174,8 @@ enum SendPairPolicy {
         return StartingSource(source: picked, sourceChanged: pinned != nil)
     }
 
-    /// The Confirm warnings of a pair. `isMax` is the whole-balance send: Core → Shielded drains the wallet and
-    /// Platform → Core withdraws the whole balance, though Max fills the balance less the fee.
+    /// The Confirm warnings of a pair. `isMax` is the whole-balance send: Core → Shielded drains the wallet. Platform
+    /// → Core has no full-balance variant: Max fills the maximum the SDK's withdrawal planner reports.
     static func warnings(source: SendSource, destination: Destination, isMax: Bool) -> [ConfirmWarning] {
         let toCore = destination.type == .coreAddress
         let isCoreDrain = source == .core && destination.type == .shieldedAddress && isMax
@@ -183,7 +183,6 @@ enum SendPairPolicy {
         if toCore && source == .shielded { list.append(.shieldedNotInstant) }
         if source == .shielded && destination.type != .shieldedAddress { list.append(.shieldedMadePublic) }
         if toCore && source == .platform { list.append(.processingTime) }
-        if toCore && source == .platform && isMax { list.append(.fullPlatformWithdrawal) }
         if isCoreDrain { list.append(.emptyingCoreBalance) }
         if !(toCore && source != .core) && !isCoreDrain { list.append(.wrongAddressReminder) }
         return list

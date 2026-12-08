@@ -26,6 +26,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)initWithAmount:(uint64_t)amount NS_DESIGNATED_INITIALIZER;
 
+/// The username a request shows, copies and carries in its link and QR code.
+/// Every reader of the username in a receive model goes through here.
+- (nullable NSString *)ownUsername;
+
 - (UIImage *)qrCodeImageWithRawQRImage:(UIImage *)rawQRImage hasAmount:(BOOL)hasAmount;
 
 @end

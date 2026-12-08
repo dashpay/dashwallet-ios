@@ -166,7 +166,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// Stands for the identity top-up from Platform credits (`IdentityCreditsTopUp.fromPlatform`,
-    /// `topUpFromAddresses`).
+    /// `topUpIdentityFromAddresses`).
     private final class FakeIdentityTopUp: IdentityTopUpFromCreditsSending {
         var result: CreditsSendResult = .completed
         private(set) var runs: [FakeCreditsSend.Run] = []
@@ -1895,7 +1895,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(credits.runs.map(\.route), [.shieldedToIdentity])
         XCTAssertEqual(credits.runs.first?.destination, destination(for: .shieldedToIdentity))
         XCTAssertEqual(credits.runs.first?.amount, Self.amount)
-        XCTAssertTrue(identityTopUp.runs.isEmpty, "never the unshield and topUpFromAddresses seam")
+        XCTAssertTrue(identityTopUp.runs.isEmpty, "never the unshield and topUpIdentityFromAddresses seam")
     }
 
     func testShieldedToIdentityUnconfirmedIsInFlightAndARefusalBeforeSubmissionIsNotSent() async throws {

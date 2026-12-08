@@ -28,7 +28,6 @@
 
 import Combine
 import Foundation
-import OSLog
 import SwiftDashSDK
 import SwiftData
 import UIKit
@@ -105,9 +104,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     // MARK: - Logging
 
-    fileprivate static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.platform-address-sync-coordinator")
+    fileprivate static let logger = AppLogger(category: "swift-sdk-migration.platform-address-sync-coordinator")
 
     // MARK: - Published state
 
@@ -193,10 +190,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedEventCancellable: AnyCancellable?
     private var shieldedFreshnessTask: Task<Void, Never>?
     /// Same-seed identity recovery left running by a start that did not await
-    /// it (`identityRecoveryInBackground`). `performStop` and the wallet wipe
-    /// cancel it and wait for it (`cancelAndAwaitIdentityRecovery`) before
-    /// tearing anything down or deleting wallet data.
-    private var identityRecoveryTask: Task<Void, Never>?
+    /// it (`identityRecoveryInBackground`), an awaited start's run, and asked
+    /// retries. `performStop` and the wallet wipe cancel them and wait for
+    /// them (`cancelAndAwaitIdentityRecovery`) before tearing anything down or
+    /// deleting wallet data.
+    private let identityRecoveryRuns = IdentityRecoveryRuns()
     /// Shielded-sync stops `performStop` started without waiting for them
     /// (`startShieldedStop(on:)`). The slot holds the latest one, and each
     /// stop task also waits for the one it replaced, so waiting on the slot
@@ -550,24 +548,70 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         modelContainer = nil
     }
 
-    /// Cancel the background identity recovery (see `performStart`) and wait
-    /// until it has returned; on return no recovery task is left. The slot is
-    /// cleared only after the task returns, so a concurrent caller finds the
-    /// same task and waits for it too, and the loop also waits for a recovery
-    /// a start put in the slot meanwhile.
-    ///
-    /// The recovery checks for cancellation between its steps; a step already
-    /// running finishes first. Discovery is a single FFI call covering the
-    /// whole gap-limit scan, so this can wait for that entire scan.
-    public func cancelAndAwaitIdentityRecovery() async {
-        while let recovery = identityRecoveryTask {
-            recovery.cancel()
-            await recovery.value
-            if identityRecoveryTask == recovery {
-                identityRecoveryTask = nil
-            }
-        }
+    /// Cancel every identity recovery run (a start's, awaited or in the
+    /// background, and asked retries) and wait until each has returned; see
+    /// `IdentityRecoveryRuns.cancelAndAwait`. Asked retries are refused from
+    /// now until a start binds a manager again and puts its own run in the
+    /// slot. Returns which refusal this
+    /// is, for `allowIdentityRecoveryRetriesAfterAFailedWipe`.
+    @discardableResult
+    public func cancelAndAwaitIdentityRecovery() async -> Int {
+        await identityRecoveryRuns.cancelAndAwait()
     }
+
+    /// The manager bound now, for a caller that has to tell later whether the
+    /// binding changed in between.
+    var boundManagerID: ObjectIdentifier? { walletManager.map(ObjectIdentifier.init) }
+
+    /// A wipe that failed and kept the bound wallet leaves the runtime and its
+    /// binding as they were, so the asked retries its cancel (`refusal`)
+    /// refused may run again. The wipe goes on past a failure, so the bound
+    /// wallet may be gone although the wipe failed: the manager must still
+    /// hold that very wallet and its mnemonic must still be stored. They stay
+    /// refused otherwise, as after a successful wipe, once the binding
+    /// changed, or once a later stop or switch refused them again; a new
+    /// binding allows them itself.
+    func allowIdentityRecoveryRetriesAfterAFailedWipe(boundTo managerID: ObjectIdentifier?, refusal: Int) {
+        guard let managerID, boundManagerID == managerID, let wallet,
+              walletManager?.wallets[wallet.walletId] === wallet,
+              (try? WalletStorage().listWalletIdsWithMnemonic().contains(wallet.walletId)) == true
+        else { return }
+        identityRecoveryRuns.allowRetries(ifStillRefusedBy: refusal)
+    }
+
+#if DASHPAY
+    /// Run the same-seed identity recovery again for the bound wallet when
+    /// its last run on this runtime ended without settling (Platform was
+    /// down at startup), for a reader still waiting for the identity: a held
+    /// DashConnect login the user asked for again, at most
+    /// `IdentityRecoveryLedger.maxAskedRetries` times. Core and the Platform
+    /// loop are left as they are. The run joins `identityRecoveryRuns`, so a
+    /// stop cancels and waits for it as for the start's own. True when the
+    /// run was queued.
+    @discardableResult
+    func retryIdentityRecovery() -> Bool {
+        guard let manager = walletManager, SwiftDashSDKHost.shared.manager === manager,
+              let wallet, let network = runningNetwork,
+              let container = SwiftDashSDKHost.shared.modelContainer,
+              isSelectedWalletScope(walletId: wallet.walletId, network: network),
+              DWSameSeedIdentityRecoveryCoordinator.shared.mayRetry(walletId: wallet.walletId, network: network)
+        else { return false }
+        let generation = lifecycleGeneration
+        let asked = identityRecoveryRuns.retry(stillCurrent: { [weak self] in
+            guard let self else { return false }
+            return lifecycleGeneration == generation && walletManager === manager
+                && isSelectedWalletScope(walletId: wallet.walletId, network: network)
+        }, dropped: {
+            DWLogger.log("🪪 IDENT-RECOVERY [\(wallet.walletId.hexEncodedString().prefix(8))] retry a waiting login asked for was dropped before it ran")
+            NotificationCenter.default.post(name: DWSameSeedIdentityRecoveryCoordinator.askedReadDroppedNotification, object: nil)
+        }) {
+            await DWSameSeedIdentityRecoveryCoordinator.shared.recoverIfNeeded(
+                wallet: wallet, modelContainer: container, network: network, askedRetry: true)
+        }
+        DWLogger.log("🪪 IDENT-RECOVERY [\(wallet.walletId.hexEncodedString().prefix(8))] retry asked by a waiting login: \(asked ? "queued" : "refused, a stop or wipe is pending")")
+        return asked
+    }
+#endif
 
     /// Wait until every shielded-sync stop `performStop` started has
     /// returned. The SDK's async stop cancels the loop at once, then waits up
@@ -609,11 +653,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             logger.error("🛡️ SHIELD :: stop timed out; the pass in flight keeps running")
         } catch {
             result = "error"
-            logger.error("🛡️ SHIELD :: stopShieldedSync threw: \(String(describing: error), privacy: .public)")
+            logger.error("🛡️ SHIELD :: stopShieldedSync threw: \(error)")
         }
         let milliseconds = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
-        // DWLogger on purpose: os_log doesn't reach diagnostic exports, and
-        // the host's shutdown line no longer includes this wait.
+        // The host's shutdown line does not include this wait.
         DWLogger.log("🛡️ SHIELD stop result=\(result) in \(milliseconds)ms")
     }
 
@@ -669,8 +712,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             try await manager.syncPlatformAddressNow()
         } catch {
             isSyncing = false
-            setLastError(error.localizedDescription, log: "syncPlatformAddressNow threw: \(String(describing: error))")
-            Self.logger.error("🛰️ PLATFORM-ADDR :: syncPlatformAddressNow threw: \(String(describing: error), privacy: .public)")
+            setLastError(error.localizedDescription, log: "syncPlatformAddressNow threw: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: syncPlatformAddressNow threw: \(error)")
         }
     }
 
@@ -717,7 +760,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             network: network)
 
         Self.logger.info(
-            "🛰️ PLATFORM-SEND :: → \(destination, privacy: .public) :: amount=\(amount) account=\(senderAccountIndex)")
+            "🛰️ PLATFORM-SEND :: → \(destination) :: amount=\(amount, privacy: .private) account=\(senderAccountIndex)")
 
         // No change routing since the SDK's credit-balance transfer model:
         // the Rust auto-selector partially consumes the last input and the
@@ -757,9 +800,26 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// Account index holding the highest-balance Platform address — the
-    /// account `transfer`/`withdrawAllToCore` spend from.
+    /// account `transfer` spends from.
     private func highestBalanceAccountIndex(context: ModelContext, walletId: Data) throws -> UInt32 {
         try highestBalanceRow(context: context, walletId: walletId).accountIndex
+    }
+
+    /// Account the Platform → Core withdrawal and its preflight use: the one
+    /// holding the highest cached Platform address balance, or, when every
+    /// cached balance is zero, the lowest account that has an address. The
+    /// cached balances only choose the account: the SDK reads the real ones
+    /// on chain, so a deposit this cache has not recorded yet does not stop
+    /// the SDK from being asked. Throws when the wallet has no Platform
+    /// address at all.
+    private func withdrawalAccountIndex(context: ModelContext, walletId: Data) throws -> UInt32 {
+        let descriptor = FetchDescriptor<PersistentPlatformAddress>(
+            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
+        let rows = try context.fetch(descriptor)
+        guard let row = rows.max(by: {
+            $0.balance < $1.balance || ($0.balance == $1.balance && $0.accountIndex > $1.accountIndex)
+        }) else { throw SendError.noFundedAddress }
+        return row.accountIndex
     }
 
     /// The highest-balance funded Platform address row.
@@ -816,61 +876,34 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             paymentAccount: paymentAccount)
     }
 
-    /// Preflight of the full-balance Platform → Core withdrawal for the
-    /// account holding the highest Platform address balance (the same
-    /// account `transfer` spends from). See `withdrawAllToCore` for why
-    /// there is no partial-amount form.
-    public func preflightWithdrawal() async throws -> ManagedPlatformAddressWallet.WithdrawalPreflight {
+    /// Preflight of a Platform → Core withdrawal of exactly `amountCredits`
+    /// from the account `withdrawToCore` spends. The SDK chooses the paying addresses and
+    /// reserves the fee; an amount it cannot withdraw comes back with
+    /// `canWithdraw == false`, the SDK's reason and, where it could compute
+    /// them, the smallest and largest amount that would work.
+    public func preflightWithdrawal(
+        amountCredits: UInt64
+    ) async throws -> ManagedPlatformAddressWallet.WithdrawalPreflight {
         guard isRunning,
               let addressWallet = platformAddressWallet,
               let container = modelContainer,
               let walletId = wallet?.walletId
         else { throw SendError.coordinatorNotReady }
-        let accountIndex = try highestBalanceAccountIndex(
+        let accountIndex = try withdrawalAccountIndex(
             context: container.mainContext, walletId: walletId)
-        return try await addressWallet.preflightWithdrawal(accountIndex: accountIndex)
-    }
-
-    /// Withdraw the selected account's ENTIRE withdrawable Platform credit
-    /// balance to `coreAddress`. The SDK's address-credit withdrawal has no
-    /// partial-amount form — AUTO input selection withdraws every non-dust
-    /// input, less the transition fee — so callers must present this as a
-    /// full-balance operation. The L1 payout arrives asynchronously once the
-    /// chain processes the withdrawal.
-    public func withdrawAllToCore(address coreAddress: String) async throws {
-        guard isRunning,
-              let addressWallet = platformAddressWallet,
-              let container = modelContainer,
-              let walletId = wallet?.walletId,
-              let network = runningNetwork
-        else { throw SendError.coordinatorNotReady }
-        let context = container.mainContext
-        let accountIndex = try highestBalanceAccountIndex(context: context, walletId: walletId)
-        let signer = KeychainSigner(modelContainer: container, network: network)
-
-        Self.logger.info("🛰️ PLATFORM-WITHDRAW :: full balance → core account=\(accountIndex)")
-
-        let updated = try await addressWallet.withdraw(
+        return try await addressWallet.preflightWithdrawal(
             accountIndex: accountIndex,
-            coreAddress: coreAddress,
-            signer: signer)
-
-        applyUpdatedBalances(updated, context: context)
-        Task { await self.syncNow() }
+            amountCredits: amountCredits)
     }
 
-    /// Partial Platform → Core withdrawal: pays out exactly `amountCredits`
-    /// to `coreAddress`, drawn from the single largest-balance Platform
-    /// address (explicit input selection). The transition fee is deducted
-    /// from that address's REMAINING balance, so it must retain at least
-    /// `feeHeadroomCredits` after the withdrawal — pass the preflight's
-    /// `estimatedFee` (a conservative bound for a single input), or nil to
-    /// preflight here. Amounts above the single-address cap should go
-    /// through `withdrawAllToCore` (AUTO, all addresses) instead.
+    /// Platform → Core withdrawal: pays out exactly `amountCredits` to
+    /// `coreAddress`. The SDK chooses the paying addresses (largest first)
+    /// and reserves the transition fee on top of the amount; an amount the
+    /// account cannot meet throws before anything is signed. The L1 payout
+    /// arrives asynchronously once the chain processes the withdrawal.
     public func withdrawToCore(
         amountCredits: UInt64,
-        address coreAddress: String,
-        feeHeadroomCredits: UInt64? = nil
+        address coreAddress: String
     ) async throws {
         guard isRunning,
               let addressWallet = platformAddressWallet,
@@ -879,33 +912,16 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               let network = runningNetwork
         else { throw SendError.coordinatorNotReady }
         let context = container.mainContext
-        let senderRow = try highestBalanceRow(context: context, walletId: walletId)
-
-        let headroom: UInt64
-        if let feeHeadroomCredits {
-            headroom = feeHeadroomCredits
-        } else {
-            headroom = try await addressWallet
-                .preflightWithdrawal(accountIndex: senderRow.accountIndex)
-                .estimatedFee
-        }
-        guard senderRow.balance >= headroom,
-              amountCredits <= senderRow.balance - headroom
-        else { throw SendError.noFundedAddress }
-
+        let accountIndex = try withdrawalAccountIndex(context: context, walletId: walletId)
         let signer = KeychainSigner(modelContainer: container, network: network)
-        let input = ManagedPlatformAddressWallet.WithdrawalInput(
-            addressType: 0,
-            hash: senderRow.addressHash,
-            credits: amountCredits)
 
         Self.logger.info(
-            "🛰️ PLATFORM-WITHDRAW :: partial amount=\(amountCredits) account=\(senderRow.accountIndex)")
+            "🛰️ PLATFORM-WITHDRAW :: amount=\(amountCredits, privacy: .private) account=\(accountIndex)")
 
         let updated = try await addressWallet.withdraw(
-            accountIndex: senderRow.accountIndex,
+            accountIndex: accountIndex,
             coreAddress: coreAddress,
-            inputs: [input],
+            amountCredits: amountCredits,
             signer: signer)
 
         applyUpdatedBalances(updated, context: context)
@@ -926,7 +942,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let signer = KeychainSigner(modelContainer: env.container, network: env.network)
 
         Self.logger.info(
-            "🛰️ PLATFORM-FUND :: core → platform recipient=\(recipientAmountDuffs) lock=\(lockValueDuffs) account=\(env.accountIndex)")
+            "🛰️ PLATFORM-FUND :: core → platform recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockValueDuffs, privacy: .private) account=\(env.accountIndex)")
 
         let updated = try await env.addressWallet.fundFromAssetLock(
             amountDuffs: lockValueDuffs,
@@ -1054,8 +1070,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         } catch {
             setLastError(
                 String(localized: "Failed to reset platform-address sync state: \(error.localizedDescription)", comment: "Sync diagnostics"),
-                log: "resetPlatformAddressSyncState failed: \(String(describing: error))")
-            Self.logger.error("🛰️ PLATFORM-ADDR :: clear reset failed: \(String(describing: error), privacy: .public)")
+                log: "resetPlatformAddressSyncState failed: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: clear reset failed: \(error)")
             return
         }
 
@@ -1092,8 +1108,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         } catch {
             setLastError(
                 String(localized: "Failed to clear persisted platform-address state: \(error.localizedDescription)", comment: "Sync diagnostics"),
-                log: "clear persisted platform-address state failed: \(String(describing: error))")
-            Self.logger.error("🛰️ PLATFORM-ADDR :: clear persist failed: \(String(describing: error), privacy: .public)")
+                log: "clear persisted platform-address state failed: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: clear persist failed: \(error)")
             return
         }
 
@@ -1115,8 +1131,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             isRunning = false
             setLastError(
                 String(localized: "startPlatformAddressSync failed after clear: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error"),
-                log: "startPlatformAddressSync failed after clear: \(String(describing: error))")
-            Self.logger.error("🛰️ PLATFORM-ADDR :: post-clear restart failed: \(String(describing: error), privacy: .public)")
+                log: "startPlatformAddressSync failed after clear: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: post-clear restart failed: \(error)")
         }
     }
 
@@ -1156,7 +1172,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         lifecycleGeneration &+= 1
         // Stop the background identity recovery at its next network step; the
         // switch's teardown (`performStop`) waits for it to finish.
-        identityRecoveryTask?.cancel()
+        identityRecoveryRuns.cancel()
         isShieldedRunning = false
         stopShieldedRecoveryMonitoring()
         detachSyncSubscriptions()
@@ -1220,7 +1236,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 isRunning = false
                 setLastError(
                     String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error"),
-                    log: "startPlatformAddressSync failed: \(String(describing: error))")
+                    log: "startPlatformAddressSync failed: \(AppLogMessage.errorSummary(error))")
             }
             shieldedRecovery.request(forceSync: false)
             return
@@ -1231,6 +1247,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
         lifecycleGeneration &+= 1
         let generation = lifecycleGeneration
+#if DASHPAY
+        // A wipe drains the recovery runs without a new generation: one that
+        // drains them from here on keeps this start from putting a run in
+        // the slot (`startBoundRun`), whenever the start reaches it.
+        let recoveryAdmission = identityRecoveryRuns.refusals
+#endif
         // A shielded stop started by that stop, or by an earlier one, must
         // return before this start restarts the loop, possibly on the same
         // manager: the SDK refuses `startShieldedSync` while one is in flight.
@@ -1254,8 +1276,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             (manager, resolvedWallet) = try await SwiftDashSDKHost.shared.start(network: network)
         } catch {
             guard lifecycleGeneration == generation else { return }
-            Self.logger.error("🛰️ PLATFORM-ADDR :: host.start failed: \(String(describing: error), privacy: .public)")
-            setLastError(error.localizedDescription, log: "host.start failed: \(String(describing: error))")
+            Self.logger.error("🛰️ PLATFORM-ADDR :: host.start failed: \(error)")
+            setLastError(error.localizedDescription, log: "host.start failed: \(AppLogMessage.errorSummary(error))")
             return
         }
 
@@ -1289,8 +1311,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 // the rest of this method handles (the branch above sets it to
                 // nil and continues), so the only difference here is that
                 // `lastError` explains why the address surfaces are empty.
-                Self.logger.error("🛰️ PLATFORM-ADDR :: platformAddressWallet() failed: \(String(describing: error), privacy: .public)")
-                addressWalletLogReason = "platformAddressWallet failed: \(String(describing: error))"
+                Self.logger.error("🛰️ PLATFORM-ADDR :: platformAddressWallet() failed: \(error)")
+                addressWalletLogReason = "platformAddressWallet failed: \(AppLogMessage.errorSummary(error))"
                 addressWalletError = String(localized: "platformAddressWallet failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error")
             }
         }
@@ -1311,8 +1333,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 try manager.startPlatformAddressSync()
             }
         } catch {
-            Self.logger.error("🛰️ PLATFORM-ADDR :: startPlatformAddressSync failed: \(String(describing: error), privacy: .public)")
-            platformLoopLogReason = "startPlatformAddressSync failed: \(String(describing: error))"
+            Self.logger.error("🛰️ PLATFORM-ADDR :: startPlatformAddressSync failed: \(error)")
+            platformLoopLogReason = "startPlatformAddressSync failed: \(AppLogMessage.errorSummary(error))"
             platformLoopError = String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error")
         }
 
@@ -1326,7 +1348,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 shieldedBalances.recordSyncStarted()
             } catch {
                 shieldedBalances.recordSyncStartFailure(error.localizedDescription)
-                Self.logger.error("Shielded sync start failed: \(String(describing: error), privacy: .public)")
+                Self.logger.error("Shielded sync start failed: \(error)")
             }
         }
 
@@ -1347,7 +1369,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             Self.logger.info("👥 DASHPAY-SYNC :: started for \(network.rawValue, privacy: .public)")
         } catch {
-            Self.logger.error("👥 DASHPAY-SYNC :: startDashPaySync failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 DASHPAY-SYNC :: startDashPaySync failed: \(error)")
         }
 
         // Start the recurring DPNS username-marketplace sync (tracks the
@@ -1362,13 +1384,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             Self.logger.info("🏷️ DPNS-SYNC :: started for \(network.rawValue, privacy: .public)")
         } catch {
-            Self.logger.error("🏷️ DPNS-SYNC :: startDpnsSync failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("🏷️ DPNS-SYNC :: startDpnsSync failed: \(error)")
         }
 #endif
 
         self.sdk = SwiftDashSDKHost.shared.sdk
         self.modelContainer = SwiftDashSDKHost.shared.modelContainer
         self.walletManager = manager
+#if DASHPAY
+        // A new binding: asked retries wait for this start's own recovery
+        // run, which would cancel one queued before it.
+        identityRecoveryRuns.bind()
+#endif
         self.wallet = resolvedWallet
         self.platformAddressWallet = addressWallet
         self.platformAccountAvailability = accountAvailability
@@ -1413,20 +1440,27 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // it; `performStop` cancels the task and waits for it, so it never
         // outlives the manager it runs against.
         if let container = SwiftDashSDKHost.shared.modelContainer {
-            if identityRecoveryInBackground {
-                identityRecoveryTask?.cancel()
-                identityRecoveryTask = Task {
-                    await DWSameSeedIdentityRecoveryCoordinator.shared.recoverIfNeeded(
-                        wallet: resolvedWallet,
-                        modelContainer: container,
-                        network: network)
-                }
-            } else {
+            // Both run in `identityRecoveryRuns`, the awaited one too: a stop,
+            // a wipe or a network switch cancels and waits for it, and a
+            // retry a waiting login asks for queues behind it.
+            //
+            // A wipe that drained the runs since this start began refused
+            // them, and its deletion may already be running: the start then
+            // puts no run in the slot.
+            guard let run = identityRecoveryRuns.startBoundRun(admission: recoveryAdmission, {
                 await DWSameSeedIdentityRecoveryCoordinator.shared.recoverIfNeeded(
                     wallet: resolvedWallet,
                     modelContainer: container,
                     network: network)
+            }) else {
+                DWLogger.log("🪪 IDENT-RECOVERY [\(resolvedWallet.walletId.hexEncodedString().prefix(8))] start's run skipped: a stop, wipe or switch came during the start")
+                return
             }
+            if !identityRecoveryInBackground {
+                await withTaskCancellationHandler { await run.value } onCancel: { run.cancel() }
+            }
+        } else {
+            identityRecoveryRuns.allowRetries(ifStillRefusedBy: recoveryAdmission)
         }
 #endif
 
@@ -1481,7 +1515,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
                 Self.logger.info("🛰️ PLATFORM-ADDR :: stopped")
             } catch {
-                Self.logger.error("🛰️ PLATFORM-ADDR :: stopPlatformAddressSync threw: \(String(describing: error), privacy: .public)")
+                Self.logger.error("🛰️ PLATFORM-ADDR :: stopPlatformAddressSync threw: \(error)")
             }
             // Stop the shielded sync loop alongside BLAST so it doesn't outlive
             // the manager. This only starts the stop, so the teardown still
@@ -1504,7 +1538,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
                 Self.logger.info("👥 DASHPAY-SYNC :: stopped")
             } catch {
-                Self.logger.error("👥 DASHPAY-SYNC :: stopDashPaySync threw: \(String(describing: error), privacy: .public)")
+                Self.logger.error("👥 DASHPAY-SYNC :: stopDashPaySync threw: \(error)")
             }
 #endif
         }
@@ -1539,7 +1573,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     "🛰️ PLATFORM-ADDR :: deleted \(rows.count) PersistentWallet row(s) before stop")
             } catch {
                 Self.logger.error(
-                    "🛰️ PLATFORM-ADDR :: PersistentWallet cleanup threw: \(String(describing: error), privacy: .public)")
+                    "🛰️ PLATFORM-ADDR :: PersistentWallet cleanup threw: \(error)")
             }
         }
 
@@ -1562,7 +1596,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     "🛰️ PLATFORM-ADDR :: deleted \(rows.count) PersistentPlatformAddressesSyncState row(s) for network \(netRaw, privacy: .public)")
             } catch {
                 Self.logger.error(
-                    "🛰️ PLATFORM-ADDR :: PersistentPlatformAddressesSyncState cleanup threw: \(String(describing: error), privacy: .public)")
+                    "🛰️ PLATFORM-ADDR :: PersistentPlatformAddressesSyncState cleanup threw: \(error)")
             }
         }
 
@@ -1570,7 +1604,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             try context.save()
         } catch {
             Self.logger.error(
-                "🛰️ PLATFORM-ADDR :: wipe-cleanup save threw: \(String(describing: error), privacy: .public)")
+                "🛰️ PLATFORM-ADDR :: wipe-cleanup save threw: \(error)")
         }
     }
 
@@ -1713,7 +1747,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 try await manager.syncShieldedNow()
             } catch {
                 Self.logger.warning(
-                    "🛡️ SHIELD :: post-spend sync failed: \(String(describing: error), privacy: .public)")
+                    "🛡️ SHIELD :: post-spend sync failed: \(error)")
             }
         }
     }
@@ -1763,7 +1797,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     try await manager.syncShieldedNow()
                 } catch {
                     Self.logger.warning(
-                        "🛡️ SHIELD :: reconciliation sync failed: \(String(describing: error), privacy: .public)")
+                        "🛡️ SHIELD :: reconciliation sync failed: \(error)")
                 }
             }
 
@@ -1817,7 +1851,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             refreshDerivedAddresses()
         } else {
             setLastError(result.errorMessage ?? String(localized: "Platform address sync failed", comment: "Sync diagnostics"),
-                         log: result.errorMessage ?? "Platform address sync failed")
+                         log: "Platform address sync failed")
         }
     }
 
@@ -1921,7 +1955,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 hasPlatformPaymentAccount: walletRow.accounts.contains { $0.accountType == 14 })
         } catch {
             Self.logger.warning(
-                "🛰️ PLATFORM-ADDR :: platform-account availability lookup failed: \(String(describing: error), privacy: .public)")
+                "🛰️ PLATFORM-ADDR :: platform-account availability lookup failed: \(error)")
             return .unknown
         }
     }
@@ -2108,9 +2142,7 @@ final class ShieldedTxLookup {
     /// 2 = IdentityTopUpNotBound, 3 = IdentityInvitation.
     private static let identityFundingTypes = 0...3
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.shielded-tx-lookup")
+    private static let logger = AppLogger(category: "swift-sdk-migration.shielded-tx-lookup")
 
     /// Snapshot value for one shielded funding tx: the locked amount plus the
     /// asset lock's current status and funding output index. `statusRaw`
@@ -2300,8 +2332,6 @@ final class ShieldedTxLookup {
         }
 
         if let errorDescription = result.errorDescription {
-            Self.logger.error(
-                "🛡️ SHIELD-TX :: refresh failed: \(errorDescription, privacy: .public)")
             DWLogger.log(
                 "🛡️ SHIELD-TX-REFRESH [\(refreshID)] failed in \(elapsedMS)ms reason=\(reason) offMain=\(result.workerRanOffMain): \(errorDescription)")
             return
@@ -2309,8 +2339,6 @@ final class ShieldedTxLookup {
 
         guard let map = result.map else { return }
         store(map)
-        Self.logger.info(
-            "🛡️ SHIELD-TX :: snapshot \(map.count, privacy: .public) funding tx(s) (shielded + platform)")
         DWLogger.log(
             "🛡️ SHIELD-TX-REFRESH [\(refreshID)] finish in \(elapsedMS)ms reason=\(reason) offMain=\(result.workerRanOffMain) rows=\(result.assetLockCount) snapshot=\(map.count) uncovered=\(result.uncoveredTxids.count)")
 
@@ -2385,7 +2413,7 @@ final class ShieldedTxLookup {
                 assetLockCount: 0,
                 typesSeen: [],
                 uncoveredTxids: [],
-                errorDescription: String(describing: error),
+                errorDescription: AppLogMessage.errorSummary(error),
                 workerRanOffMain: workerRanOffMain)
         }
     }
@@ -2431,5 +2459,118 @@ extension Array where Element == DerivedPlatformAddress {
             return unused
         }
         return self.min(by: { ($0.accountIndex, $0.addressIndex) < ($1.accountIndex, $1.addressIndex) })
+    }
+}
+
+/// The identity-recovery runs of the bound runtime: the one owner of the
+/// task slot. A run that replaces another starts only once that one
+/// returned, and cancelling it cancels the one it replaced, so
+/// `cancelAndAwait` reaches every run still going. A stop, a wipe or a
+/// network switch refuses asked retries; a start that binds a new manager
+/// refuses them too, until it has put its own run in the slot.
+@MainActor
+final class IdentityRecoveryRuns {
+    private(set) var task: Task<Void, Never>?
+    private(set) var refusesRetries = false
+    /// Counts the cancels: each one is a refusal of the asked retries.
+    private(set) var refusals = 0
+
+    /// A start's own run: stops the run it replaces, waits for it, then runs.
+    @discardableResult
+    func startRun(_ run: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let next = Self.chained(after: task, cancellingIt: true, run)
+        task = next
+        return next
+    }
+
+    /// A retry a waiting reader asked for. Waits for the run in the slot
+    /// without stopping it, then runs only if retries are still allowed and
+    /// `stillCurrent` holds; otherwise `dropped` tells the reader it did not
+    /// run. False when refused now.
+    @discardableResult
+    func retry(
+        stillCurrent: @escaping @MainActor () -> Bool,
+        dropped: @escaping @MainActor () -> Void = {},
+        _ run: @escaping @MainActor () async -> Void
+    ) -> Bool {
+        guard !refusesRetries else { return false }
+        task = Self.chained(after: task, cancellingIt: false) { [weak self] in
+            guard let self, !self.refusesRetries, !Task.isCancelled, stillCurrent() else {
+                dropped()
+                return
+            }
+            await run()
+        }
+        return true
+    }
+
+    /// Stops the runs at their next step, without waiting.
+    func cancel() {
+        refusesRetries = true
+        refusals += 1
+        task?.cancel()
+    }
+
+    /// Cancels every run and waits until each has returned; on return the
+    /// slot is empty. The slot is cleared only after its task returns, so a
+    /// concurrent caller waits for the same one, and a run put in the slot
+    /// meanwhile is waited for too.
+    ///
+    /// A run checks for cancellation between its steps; a step already
+    /// running finishes first. Discovery is a single FFI call covering the
+    /// whole gap-limit scan, so this can wait for that entire scan.
+    /// Returns which refusal this cancel is.
+    @discardableResult
+    func cancelAndAwait() async -> Int {
+        refusesRetries = true
+        refusals += 1
+        let refusal = refusals
+        while let recovery = task {
+            recovery.cancel()
+            await recovery.value
+            if task == recovery { task = nil }
+        }
+        return refusal
+    }
+
+    /// A start bound a new manager: asked retries are refused until its own
+    /// run is in the slot (`startBoundRun`), since that run would cancel a
+    /// retry queued before it.
+    func bind() {
+        refusesRetries = true
+    }
+
+    /// The bound start's own run, then the asked retries are allowed again,
+    /// queued behind it. Nil, with nothing started, when a stop, a wipe or a
+    /// switch cancelled the runs since the start read `refusals` as
+    /// `admission`.
+    func startBoundRun(admission: Int, _ run: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+        guard refusals == admission else { return nil }
+        let started = startRun(run)
+        refusesRetries = false
+        return started
+    }
+
+    /// Allows the asked retries again only if `refusal` is the last one: a
+    /// later cancel (a stop, a network switch) keeps them refused.
+    func allowRetries(ifStillRefusedBy refusal: Int) {
+        guard refusals == refusal else { return }
+        refusesRetries = false
+    }
+
+    static func chained(
+        after previous: Task<Void, Never>?,
+        cancellingIt: Bool,
+        _ run: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        if cancellingIt { previous?.cancel() }
+        return Task { @MainActor in
+            await withTaskCancellationHandler {
+                await previous?.value
+            } onCancel: {
+                previous?.cancel()
+            }
+            await run()
+        }
     }
 }

@@ -485,10 +485,10 @@ struct SDKIdentityProfileSheet: View {
 ///   to the wallet's own next Platform receive address
 ///   (`shieldedUnshield`, proven execution). Step 2 claims the landed
 ///   credits minus the policy fee headroom from that address into an
-///   IdentityTopUp (`topUpFromAddresses` — its fee comes out of the
+///   IdentityTopUp (`topUpIdentityFromAddresses` — its fee comes out of the
 ///   supplied credits, so the identity receives "most" of the amount and
 ///   the unclaimed headroom stays in the Platform balance).
-/// - `.platform`: one `topUpFromAddresses` over inputs selected by
+/// - `.platform`: one `topUpIdentityFromAddresses` over inputs selected by
 ///   `PlatformPaymentIdentityFundingPolicy` (same policy the registration
 ///   coordinator uses).
 /// - `.transparent`: one Core asset lock + IdentityTopUp
@@ -515,7 +515,7 @@ final class IdentityTopUpViewModel: ObservableObject {
 
         var title: String {
             switch self {
-            case .shielded: return String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+            case .shielded: return String(localized: "Shielded", comment: "The private shielded balance")
             case .platform: return String(localized: "Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
             case .transparent: return String(localized: "Transparent", comment: "Identity top-up sheet — the Core wallet balance")
             }
@@ -538,9 +538,14 @@ final class IdentityTopUpViewModel: ObservableObject {
         case noPlatformReceiveAddress
         case movedToPlatform(Error)
         case secondLegCancelled
+        /// The wallet the top-up runs on is no longer the active one, or does
+        /// not manage the identity. Thrown before anything is sent.
+        case walletChanged
 
         var errorDescription: String? {
             switch self {
+            case .walletChanged:
+                return String(localized: "The active wallet changed. Start the top-up again.", comment: "Identity top-up refused: the identity does not belong to the active wallet")
             case .noPlatformReceiveAddress:
                 return String(localized: "No Platform receive address is available yet — wait for the Platform sync to finish and try again.", comment: "Identity top-up sheet — missing unshield destination")
             case .secondLegCancelled:
@@ -599,7 +604,44 @@ final class IdentityTopUpViewModel: ObservableObject {
     }
 
     /// nil = cancelled or failed (errorMessage carries the failure).
+    ///
+    /// A completed top-up posts `IdentityTopUpDidComplete` with the balance it
+    /// returned, so Receive raises no Receipt for the wallet's own top-up; while
+    /// it runs it is in `IdentityTopUpsInFlight`.
     func topUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
+        let wallet = SwiftDashSDKHost.shared.wallet
+        let network = SwiftDashSDKHost.shared.runningNetwork
+        var key: IdentityTopUpsInFlight.Key?
+        if let wallet, let network {
+            key = .init(walletId: wallet.walletId, network: network, identityId: identityId)
+        }
+        if let key { IdentityTopUpsInFlight.shared.begin(key) }
+        defer { if let key { IdentityTopUpsInFlight.shared.end(key) } }
+        let balanceAfter = await executeTopUp(identityId: identityId, amountDuffs: amountDuffs, source: source)
+        if let wallet, let network {
+            IdentityTopUpDidComplete.announce(
+                balanceAfter: balanceAfter,
+                suppliedCredits: Self.suppliedCredits(amountDuffs: amountDuffs, source: source),
+                walletId: wallet.walletId,
+                network: network,
+                identityId: identityId)
+        }
+        return balanceAfter
+    }
+
+    /// The credits `source` hands to the identity for `amountDuffs`, before
+    /// the transition's fee: the whole amount, except on the Shielded route,
+    /// which claims it less the policy's fee headroom (the headroom stays at
+    /// the wallet's own Platform address).
+    static func suppliedCredits(amountDuffs: UInt64, source: FundingSource) -> UInt64 {
+        let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        guard source == .shielded, credits > PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits else {
+            return credits
+        }
+        return credits - PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits
+    }
+
+    private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
         guard canTopUp(from: source) else { return nil }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
@@ -626,6 +668,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         }
         do {
+            try IdentityCreditsTopUp.requireActiveWallet(wallet, manages: identityId)
             switch source {
             case .transparent:
                 return try await AssetLockInputLimit.mappingRefusal(inputCheck) {
@@ -705,7 +748,7 @@ struct IdentityCreditsTopUp {
         // The SDK wrapper hands the FFI a non-owning handle to the signer, so
         // it must outlive the awaited call (dashpay/platform#5939).
         defer { withExtendedLifetime(signer) {} }
-        return try await wallet.topUpFromAddresses(
+        return try await wallet.topUpIdentityFromAddresses(
             identityId: identityId,
             inputs: inputs,
             addressSigner: signer)
@@ -757,9 +800,7 @@ struct IdentityCreditsTopUp {
         stepChanged(String(
             localized: "Step 2 of 2 — topping up your identity…",
             comment: "Identity top-up sheet — shielded route progress"))
-        let claim = credits > PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits
-            ? credits - PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits
-            : credits
+        let claim = IdentityTopUpViewModel.suppliedCredits(amountDuffs: amountDuffs, source: .shielded)
         let input = ManagedPlatformWallet.IdentityAddressInput(
             addressType: storageBytes[storageBytes.startIndex],
             hash: Data(storageBytes.dropFirst()),
@@ -769,7 +810,8 @@ struct IdentityCreditsTopUp {
         defer { withExtendedLifetime(signer) {} }
         let newBalance: UInt64
         do {
-            newBalance = try await wallet.topUpFromAddresses(
+            try Self.requireActiveWallet(wallet, manages: identityId)
+            newBalance = try await wallet.topUpIdentityFromAddresses(
                 identityId: identityId,
                 inputs: [input],
                 addressSigner: signer)
@@ -784,6 +826,17 @@ struct IdentityCreditsTopUp {
         }
         Task { await PlatformAddressSyncCoordinator.shared.syncNow() }
         return newBalance
+    }
+
+    /// Refuses a top-up whose wallet is no longer the active one or does not
+    /// manage the identity. `topUpIdentityFromAddresses` tops up any identity,
+    /// so without this a wallet switch after the identity was read would pay
+    /// another wallet's identity.
+    static func requireActiveWallet(_ wallet: ManagedPlatformWallet, manages identityId: Data) throws {
+        guard SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId,
+              (try? wallet.managedIdentity(identityId: identityId)) != nil else {
+            throw IdentityTopUpViewModel.TopUpError.walletChanged
+        }
     }
 }
 

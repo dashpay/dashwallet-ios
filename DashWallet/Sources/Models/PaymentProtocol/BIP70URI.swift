@@ -46,7 +46,7 @@ struct BIP70URI {
     let r: URL?
     /// How many different payment requests the `r=` / `req-r=` fields name, whether or not their value parsed as a
     /// URL: a reader that refuses a link with a payment request, or with more than one, counts them here, not `r`. The
-    /// same value given twice (`r` and `req-r` alike) is one request.
+    /// same value given twice (`r` and `req-r` alike) is one request. 2 stands for any number above one.
     let paymentRequestCount: Int
     /// `?sender=` x-callback-url scheme to open after a successful send. nil when `sender` and `req-sender` differ.
     let callbackScheme: String?
@@ -152,15 +152,20 @@ struct BIP70URI {
         var label: String?
         var message: String?
         var r: URL?
-        // Counted by their bytes: String equality treats composed and decomposed spellings as one, while the URL
-        // keeps their bytes, so two such spellings are two different requests.
-        var paymentRequestValues: Set<Data> = []
+        // Compared by their bytes: String equality treats composed and decomposed spellings as one, while the URL
+        // keeps their bytes, so two such spellings are two different requests. Each value is compared with the first
+        // one only, and nothing is compared after the first difference: readers tell apart none, one and more.
+        var firstPaymentRequest: Data?
+        var hasConflictingPaymentRequests = false
         var callbackValue: String?
         // The first callback's spelling for the comparison, made once: a repeat is compared with it, never the first
         // value normalized again, and nothing is compared after the first conflict.
         var normalizedCallback: String?
         var hasConflictingCallback = false
-        var textValues: [String: Set<String>] = [:]
+        // Each text field's first value; a repeat is compared with it, and a field is not compared again once it
+        // differs.
+        var firstTextValues: [String: String] = [:]
+        var conflictingTextFields: Set<String> = []
         var requiredTextFields: Set<String> = []
         var hasMalformedQuery = queryPart?.contains(where: { $0.isNewline || $0 == "\t" }) ?? false
         var dashpayUsername: String?
@@ -181,7 +186,9 @@ struct BIP70URI {
             switch key {
             case "amount", "req-amount":
                 // A second, different amount, either spelling, leaves which one the link means open; a payment page
-                // that repeats the link's own amount still means that amount.
+                // that repeats the link's own amount still means that amount. Once the amount is invalid, later
+                // repeats cannot change that and are not parsed.
+                if hasAmount && hasInvalidAmount { break }
                 let parsed = Self.duffs(fromDecimalDash: value)
                 if !hasAmount {
                     amount = parsed
@@ -194,11 +201,22 @@ struct BIP70URI {
             case "label", "req-label", "message", "req-message":
                 let name = key.hasPrefix("req-") ? String(key.dropFirst(4)) : key
                 if key.hasPrefix("req-") { requiredTextFields.insert(name) }
-                textValues[name, default: []].insert(value)
+                if !conflictingTextFields.contains(name) {
+                    if let first = firstTextValues[name] {
+                        if value != first { conflictingTextFields.insert(name) }
+                    } else {
+                        firstTextValues[name] = value
+                    }
+                }
                 if name == "label" { label = value } else { message = value }
             case "r", "req-r":
                 r = URL(string: value)
-                paymentRequestValues.insert(Data(value.utf8))
+                guard !hasConflictingPaymentRequests else { break }
+                if let firstPaymentRequest {
+                    if !value.utf8.elementsEqual(firstPaymentRequest) { hasConflictingPaymentRequests = true }
+                } else {
+                    firstPaymentRequest = Data(value.utf8)
+                }
             case "sender", "req-sender":
                 guard !hasConflictingCallback else { break }
                 if let normalizedCallback {
@@ -219,12 +237,12 @@ struct BIP70URI {
         self.label = label
         self.message = message
         self.r = r
-        self.paymentRequestCount = paymentRequestValues.count
+        self.paymentRequestCount = hasConflictingPaymentRequests ? 2 : (firstPaymentRequest == nil ? 0 : 1)
         // Not a scheme an app can own → no callback; the rest of the link still stands.
         self.callbackScheme = hasConflictingCallback ? nil : CallbackScheme.validated(callbackValue)
         self.hasConflictingCallback = hasConflictingCallback
         // Any two different values of a field one of whose spellings is required, in whatever order they came.
-        self.hasConflictingRequiredText = requiredTextFields.contains { (textValues[$0]?.count ?? 0) > 1 }
+        self.hasConflictingRequiredText = !requiredTextFields.isDisjoint(with: conflictingTextFields)
         self.hasMalformedQuery = hasMalformedQuery
         self.dashpayUsername = dashpayUsername
         self.fiatCurrencyCode = fiatCurrencyCode

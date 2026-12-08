@@ -16,6 +16,8 @@ import SwiftDashSDK
 import SwiftUI
 import UIKit
 
+private let logger = AppLogger(category: "tracked-masternode-detail-screen")
+
 // MARK: - TrackedMasternodeDetailViewModel
 
 /// Detail state for one TRACKED (wallet-independent) masternode: the SDK
@@ -111,7 +113,7 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
                 balanceError = String(localized: "This masternode has no Platform identity yet.", comment: "Masternodes")
             }
         } catch {
-            DWLogger.log("🧱 MASTERNODE :: claimable balance (tracked): read failed with \(type(of: error))")
+            logger.warning("🧱 MASTERNODE :: claimable balance (tracked): read failed with \(String(describing: type(of: error)), privacy: .public)")
             claimableCredits = nil
             balanceError = String(localized: "Couldn't fetch the balance (network error). Try Refresh.", comment: "Masternodes")
         }

@@ -42,7 +42,6 @@
 
 import Combine
 import Foundation
-import OSLog
 import SwiftData
 import SwiftDashSDK
 
@@ -53,9 +52,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
 
     @objc public static let shared = DWCurrentUserIdentityInfo()
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.identity-info")
+    private static let logger = AppLogger(category: "swift-sdk-migration.identity-info")
 
     /// v1 pins identityIndex to 0 across the coordinator + bridge +
     /// this helper (dashwallet has exactly one DashPay identity per
@@ -307,10 +304,14 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// Fetch Platform credits and let the SDK persist them before invalidating UI.
     /// Capturing the wallet instance prevents a late response being applied to a
     /// newly selected wallet/network, even if the wallet IDs happen to match.
+    ///
+    /// Returns the credits read, or the failure; a failed read leaves the stored
+    /// balance as it was.
+    @discardableResult
     @nonobjc
     func refreshBalanceFromNetwork(
         identityId: Data, wallet: ManagedPlatformWallet, network: Network
-    ) async {
+    ) async -> Result<UInt64, Error> {
         await IdentityBalanceRefresh.run(
             isCurrent: {
                 let host = SwiftDashSDKHost.shared
@@ -322,7 +323,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
             refresh: { try await wallet.refreshIdentityBalance(identityId: identityId) },
             publish: { balance in
                 self.invalidate()
-                Self.logger.info("🪪 IDENT-INFO :: refreshed identity balance: \(balance, privacy: .public) credits")
+                Self.logger.info("🪪 IDENT-INFO :: refreshed identity balance: \(balance, privacy: .private) credits")
                 NotificationCenter.default.post(
                     name: Notification.Name("DWDashPayRegistrationStatusUpdatedNotification"),
                     object: nil)
@@ -331,12 +332,12 @@ public final class DWCurrentUserIdentityInfo: NSObject {
                 if let walletError = error as? PlatformWalletError {
                     switch walletError {
                     case .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint:
-                        Self.logger.error("🪪 IDENT-INFO :: identity balance persistence failed: \(String(describing: error), privacy: .public)")
+                        Self.logger.error("🪪 IDENT-INFO :: identity balance persistence failed: \(error)")
                         return
                     default: break
                     }
                 }
-                Self.logger.warning("🪪 IDENT-INFO :: identity balance refresh failed: \(String(describing: error), privacy: .public)")
+                Self.logger.warning("🪪 IDENT-INFO :: identity balance refresh failed: \(error)")
             })
     }
 
@@ -435,7 +436,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// lifecycle invokes it.
     @nonobjc
     func resetForWalletRemoval() {
-        nameReadiness.retry()
+        nameReadiness.reset()
         currentRevision &+= 1
         cachedSnapshot = .empty
         cachedRevision = currentRevision
@@ -453,29 +454,38 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// missing legitimately-owned names. Wired from
     /// `HomeViewController.viewDidAppear` so the helper picks up
     /// blockchain-side names automatically.
-    @objc public func syncFromNetwork() {
+    /// True when a name refresh started; false when none could (no open
+    /// wallet or identity, or one is already running for it).
+    @discardableResult
+    @objc public func syncFromNetwork() -> Bool {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let network = SwiftDashSDKHost.shared.runningNetwork,
               let container = SwiftDashSDKHost.shared.modelContainer,
-              let id = refreshedSnapshot().identityId else { return }
-        scheduleNameRefresh(wallet: wallet, network: network, container: container, identityId: id, refresh: true)
+              let id = refreshedSnapshot().identityId else { return false }
+        return scheduleNameRefresh(wallet: wallet, network: network, container: container, identityId: id, refresh: true)
     }
 
     @nonobjc func retryNameRefresh() {
+        let dropsReads = !nameRefreshTasks.isEmpty
         for task in nameRefreshTasks.values { task.cancel() }
         nameRefreshTasks.removeAll()
         nameReadiness.retry()
         invalidate()
+        // A replaced read posts nothing when it returns.
+        if dropsReads {
+            NotificationCenter.default.post(name: DWSameSeedIdentityRecoveryCoordinator.askedReadDroppedNotification, object: nil)
+        }
     }
 
+    @discardableResult
     private func scheduleNameRefresh(
         wallet: ManagedPlatformWallet, network: Network, container: ModelContainer, identityId: Data,
         refresh: Bool = false
-    ) {
+    ) -> Bool {
         let scope = UsernameRegistrationDraftStore.Scope(
             network: network.persistenceScope, walletId: wallet.walletId, identityId: identityId)
         if refresh, nameRefreshTasks[scope] == nil { nameReadiness.retry(scope) }
-        guard let generation = nameReadiness.begin(scope, refresh: refresh) else { return }
+        guard let generation = nameReadiness.begin(scope, refresh: refresh) else { return false }
         nameRefreshTasks[scope] = Task { @MainActor in
             do {
                 try await self.refreshNames(wallet: wallet, network: network, container: container, identityId: identityId)
@@ -484,13 +494,29 @@ public final class DWCurrentUserIdentityInfo: NSObject {
                 self.nameReadiness.finish(scope, generation: generation, succeeded: !hasUnknownContests)
             } catch {
                 self.nameReadiness.finish(scope, generation: generation, succeeded: false)
-                Self.logger.warning("Name refresh remains unknown: \(error.localizedDescription)")
+                Self.logger.warning("Name refresh remains unknown: \(error)")
             }
             guard self.nameReadiness.isCurrent(scope, generation: generation) else { return }
             self.nameRefreshTasks.removeValue(forKey: scope)
             self.invalidate()
             NotificationCenter.default.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
         }
+        return true
+    }
+
+    /// `refreshNames`, then the identity's names count as loaded on the same
+    /// condition as after a scheduled refresh, so the next snapshot answers
+    /// instead of reporting loading.
+    @nonobjc func refreshNamesMarkingLoaded(
+        wallet: ManagedPlatformWallet, network: Network, container: ModelContainer, identityId: Data
+    ) async throws {
+        let epoch = nameReadiness.epoch
+        try await refreshNames(wallet: wallet, network: network, container: container, identityId: identityId)
+        if DWContestedNameStatusService.shared.unattributedLabels(for: network, walletId: wallet.walletId).isEmpty {
+            nameReadiness.markLoaded(UsernameRegistrationDraftStore.Scope(
+                network: network.persistenceScope, walletId: wallet.walletId, identityId: identityId), epoch: epoch)
+        }
+        invalidate()
     }
 
     /// Shared by startup and the retryable UI read. All writes retain the captured scope.
@@ -869,7 +895,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
               let identity = wallet.identities.first(where: { $0.identityId == identityId }) else { return }
         identity.dpnsName = name
         do { try context.save() }
-        catch { Self.logger.warning("Could not persist confirmed DPNS name: \(error.localizedDescription)") }
+        catch { Self.logger.warning("Could not persist confirmed DPNS name: \(error)") }
     }
 
     private static func nilIfEmpty(_ value: String?) -> String? {
@@ -964,7 +990,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         do {
             try context.save()
         } catch {
-            Self.logger.warning("Could not store the main DPNS name: \(error.localizedDescription)")
+            Self.logger.warning("Could not store the main DPNS name: \(error)")
             return false
         }
         setPendingMainName(nil, identityId: identityId)
@@ -988,7 +1014,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
 /// names after discovery persistence, then reconcile app state.
 @MainActor
 enum SameSeedIdentityRecoveryPipeline {
-    private static let logger = Logger(subsystem: "org.dash.wallet", category: "IdentityRecovery")
+    private static let logger = AppLogger(category: "IdentityRecovery")
     struct Outcome: Equatable {
         let discoveredCount: Int
         let identityCount: Int
@@ -1008,11 +1034,17 @@ enum SameSeedIdentityRecoveryPipeline {
     /// `allowDiscovery: false` adopts and refreshes whatever identity rows
     /// exist locally without ever scanning — for a readiness verdict that
     /// says a scan cannot succeed (`.discoveryFailed`).
+    /// `managedIdentityIds`: the identities the SDK wallet already manages.
+    /// Its discovery reports only identities it did not manage before, so
+    /// an empty scan over an empty local store is no proof of absence while
+    /// the wallet manages one (a same-runtime retry after an earlier run
+    /// loaded it): those ids are acted on instead.
     static func run(
         knownIdentityIds: [Data] = [],
         allowDiscovery: Bool = true,
         localIdentityIds: () -> [Data],
         discover: () async throws -> [Data],
+        managedIdentityIds: () throws -> [Data] = { [] },
         refreshNames: ([Data]) async throws -> Void,
         adopt: () -> Bool
     ) async throws -> Outcome {
@@ -1032,6 +1064,9 @@ enum SameSeedIdentityRecoveryPipeline {
             if identityIds.isEmpty {
                 identityIds = discoveredIds
             }
+            if identityIds.isEmpty {
+                identityIds = try managedIdentityIds()
+            }
         }
         // A cancelled run stops before the name refresh: its owner is tearing
         // the wallet down (`PlatformAddressSyncCoordinator.performStop`).
@@ -1044,7 +1079,7 @@ enum SameSeedIdentityRecoveryPipeline {
 
         do { try await refreshNames(identityIds) }
         catch is CancellationError { throw CancellationError() }
-        catch { logger.warning("Identity recovered; name refresh remains pending: \(error.localizedDescription)") }
+        catch { logger.warning("Identity recovered; name refresh remains pending: \(error)") }
         try Task.checkCancellation()
         // Re-read rather than trust the ids we acted on: `knownIdentityIds`
         // came from a different call, and even a discovery result can
@@ -1192,6 +1227,66 @@ enum StartupIdentityRecoveryPolicy {
     }
 }
 
+/// What the identity recovery knows per wallet-and-network context, apart
+/// from the runs in flight.
+struct IdentityRecoveryLedger {
+    /// No more runs this process (the settled memo).
+    private var settled: Set<String> = []
+    /// Settled by the retry cap with an identity found but its row never
+    /// confirmed: no more runs, yet the identity is not known absent.
+    private var settledUnanswered: Set<String> = []
+    /// The last run ended without settling: it threw, or left the context
+    /// open.
+    private var open: Set<String> = []
+    /// Runs a waiting reader asked for. Each one may scan the seed without
+    /// a budget, so they are capped (`maxAskedRetries`).
+    private var askedRetries: [String: Int] = [:]
+    static let maxAskedRetries = 2
+
+    func isSettled(_ context: String) -> Bool { settled.contains(context) }
+
+    /// Found an identity whose row is confirmed, or proved there is none.
+    func hasAnswer(_ context: String) -> Bool {
+        settled.contains(context) && !settledUnanswered.contains(context)
+    }
+
+    /// Ran, did not settle, and the asked runs are not used up: an explicit
+    /// retry may run it again.
+    func mayRetry(_ context: String) -> Bool {
+        open.contains(context) && !settled.contains(context)
+            && askedRetries[context, default: 0] < Self.maxAskedRetries
+    }
+
+    /// The run starts: open until it settles it. An asked retry is counted
+    /// here, when it actually runs, not when it was asked for, so one a stop
+    /// cancels before it starts costs nothing; false when it may not run.
+    @discardableResult
+    mutating func runStarted(_ context: String, askedRetry: Bool = false) -> Bool {
+        if askedRetry {
+            guard mayRetry(context) else { return false }
+            askedRetries[context, default: 0] += 1
+        }
+        open.insert(context)
+        return true
+    }
+
+    /// `answered` is false only for the retry cap's settle without a
+    /// confirmed identity row.
+    mutating func settle(_ context: String, answered: Bool) {
+        settled.insert(context)
+        open.remove(context)
+        askedRetries[context] = nil
+        if answered { settledUnanswered.remove(context) } else { settledUnanswered.insert(context) }
+    }
+
+    mutating func forget(where matches: (String) -> Bool) {
+        settled = settled.filter { !matches($0) }
+        settledUnanswered = settledUnanswered.filter { !matches($0) }
+        open = open.filter { !matches($0) }
+        askedRetries = askedRetries.filter { !matches($0.key) }
+    }
+}
+
 /// Best-effort startup recovery for an identity created by the same seed on a
 /// different device/install. A network-scoped wallet is settled once per
 /// process — by a completed pipeline run, by a readiness pass that proved
@@ -1204,11 +1299,21 @@ enum StartupIdentityRecoveryPolicy {
 final class DWSameSeedIdentityRecoveryCoordinator {
     static let shared = DWSameSeedIdentityRecoveryCoordinator()
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.identity-recovery")
+    /// Posted on the main actor when a recovery run ends, whatever it
+    /// found: a reader that waited for it (a held DashConnect login) reads
+    /// the identity again. An adopted identity also posts the registration
+    /// update (`reconcileRecoveredIdentity`).
+    static let didSettleNotification = Notification.Name("org.dashfoundation.dash.identityRecoveryDidSettle")
 
-    private var completedContexts: Set<String> = []
+    /// Posted on the main actor when a recovery retry or a names read that
+    /// a waiting reader asked for was dropped before it ran to its end (a
+    /// stop, a wipe or a switch refused it, or a newer read replaced it):
+    /// that reader has not had its read, and may ask again.
+    static let askedReadDroppedNotification = Notification.Name("org.dashfoundation.dash.identityAskedReadDropped")
+
+    private static let logger = AppLogger(category: "swift-sdk-migration.identity-recovery")
+
+    private var ledger = IdentityRecoveryLedger()
     private var activeContexts: Set<String> = []
     /// Readiness verdicts recorded by `DashPayContactAddressReadiness` for
     /// the current runtime start. `recoverIfNeeded` removes the verdict for
@@ -1242,13 +1347,31 @@ final class DWSameSeedIdentityRecoveryCoordinator {
         startupVerdicts.removeAll()
     }
 
+    /// Whether this process has an answer for `walletId`'s identity on
+    /// `network`: found one, or proved there is none. Until then a wallet
+    /// without an identity row may still own one (a restore, a reinstall):
+    /// a failed run leaves it unanswered, and so does one settled by the
+    /// retry cap with an identity whose row the store never confirmed.
+    func isSettled(walletId: Data, network: Network) -> Bool {
+        ledger.hasAnswer(Self.contextKey(walletId: walletId, network: network))
+    }
+
+    /// Whether a reader still waiting for the identity may ask for another
+    /// run: the last run for `walletId` on `network` ended without settling,
+    /// none is running, and the asked runs are not used up. Not counted
+    /// here: `recoverIfNeeded(askedRetry: true)` counts it once it runs.
+    func mayRetry(walletId: Data, network: Network) -> Bool {
+        let contextKey = Self.contextKey(walletId: walletId, network: network)
+        return !activeContexts.contains(contextKey) && ledger.mayRetry(contextKey)
+    }
+
     /// Drop everything remembered about `walletId` on every network. Called
     /// on wallet deletion: walletIds are deterministic per mnemonic+network,
     /// so a phrase removed and re-imported must not inherit a settled
     /// context.
     func forgetWallet(walletId: Data) {
         let suffix = ":" + walletId.hexEncodedString()
-        completedContexts = completedContexts.filter { !$0.hasSuffix(suffix) }
+        ledger.forget { $0.hasSuffix(suffix) }
         startupVerdicts = startupVerdicts.filter { !$0.key.hasSuffix(suffix) }
         unpersistedAttempts = unpersistedAttempts.filter { !$0.key.hasSuffix(suffix) }
     }
@@ -1267,7 +1390,8 @@ final class DWSameSeedIdentityRecoveryCoordinator {
     func recoverIfNeeded(
         wallet: ManagedPlatformWallet,
         modelContainer: ModelContainer,
-        network: Network
+        network: Network,
+        askedRetry: Bool = false
     ) async {
         let walletId = wallet.walletId
         let contextKey = Self.contextKey(walletId: walletId, network: network)
@@ -1305,7 +1429,8 @@ final class DWSameSeedIdentityRecoveryCoordinator {
             readinessDiscoveredThisStart: verdict?.discovered ?? false,
             hasLocalIdentity: Self.hasLocalIdentity(walletId: walletId, modelContainer: modelContainer)) {
         case .skipSettled:
-            completedContexts.insert(contextKey)
+            ledger.settle(contextKey, answered: true)
+            NotificationCenter.default.post(name: Self.didSettleNotification, object: nil)
             Self.logger.info(
                 "🪪 IDENT-RECOVERY :: skipped — startup readiness proved this seed owns no identity")
             return
@@ -1316,7 +1441,7 @@ final class DWSameSeedIdentityRecoveryCoordinator {
             allowDiscovery = true
         case .runPipeline:
             allowDiscovery = true
-            guard !completedContexts.contains(contextKey) else {
+            guard !ledger.isSettled(contextKey) else {
                 restoreVerdict()
                 return
             }
@@ -1325,14 +1450,21 @@ final class DWSameSeedIdentityRecoveryCoordinator {
             // it: adopt and refresh whatever identity rows exist locally,
             // never scan.
             allowDiscovery = false
-            guard !completedContexts.contains(contextKey) else {
+            guard !ledger.isSettled(contextKey) else {
                 restoreVerdict()
                 return
             }
         }
 
+        guard ledger.runStarted(contextKey, askedRetry: askedRetry) else {
+            restoreVerdict()
+            return
+        }
         activeContexts.insert(contextKey)
-        defer { activeContexts.remove(contextKey) }
+        defer {
+            activeContexts.remove(contextKey)
+            NotificationCenter.default.post(name: Self.didSettleNotification, object: nil)
+        }
 
         // DWLogger, unlike `Self.logger`, reaches the diagnostic log export.
         let logTag = "🪪 IDENT-RECOVERY [\(walletHex.prefix(8))]"
@@ -1352,6 +1484,7 @@ final class DWSameSeedIdentityRecoveryCoordinator {
                         "🪪 IDENT-RECOVERY :: wallet=\(walletHex.prefix(8), privacy: .public) no local identities; scanning seed from index 0")
                     return try await wallet.discoverIdentities(startIndex: 0)
                 },
+                managedIdentityIds: { try wallet.inMemoryIdentityIds() },
                 refreshNames: { identityIds in
                     for identityId in identityIds {
                         try Task.checkCancellation()
@@ -1380,7 +1513,7 @@ final class DWSameSeedIdentityRecoveryCoordinator {
                 Self.logger.warning(
                     "🪪 IDENT-RECOVERY :: no local identity to adopt and scanning was not allowed; leaving the context open")
             } else if outcome.identityCount == 0 || outcome.identitiesPersisted {
-                completedContexts.insert(contextKey)
+                ledger.settle(contextKey, answered: true)
                 unpersistedAttempts[contextKey] = nil
             } else {
                 // Acted on ids the store has not confirmed: leave the context
@@ -1392,7 +1525,7 @@ final class DWSameSeedIdentityRecoveryCoordinator {
                 let attempts = (unpersistedAttempts[contextKey] ?? 0) + 1
                 unpersistedAttempts[contextKey] = attempts
                 if attempts >= StartupIdentityRecoveryPolicy.maxUnpersistedAttempts {
-                    completedContexts.insert(contextKey)
+                    ledger.settle(contextKey, answered: false)
                     Self.logger.error(
                         "🪪 IDENT-RECOVERY :: identity still not persisted after \(attempts, privacy: .public) attempt(s); settling for this process")
                 } else {
@@ -1415,18 +1548,20 @@ final class DWSameSeedIdentityRecoveryCoordinator {
             Self.logger.warning(
                 """
                 🪪 IDENT-RECOVERY :: failed; will retry after next runtime start: \
-                \(String(describing: error), privacy: .public)
+                \(error)
                 """)
             if error is CancellationError {
                 DWLogger.log("\(logTag) cancelled after \(elapsedMs())ms")
             } else {
-                DWLogger.log("\(logTag) failed after \(elapsedMs())ms: \(String(describing: error))")
+                DWLogger.log("\(logTag) failed after \(elapsedMs())ms: \(AppLogMessage.errorSummary(error))")
             }
         }
     }
 
-    private static func contextKey(walletId: Data, network: Network) -> String {
-        "\(network.rawValue):" + walletId.hexEncodedString()
+    /// Per chain: two devnets share `Network.devnet` and, for one seed, the
+    /// wallet id, yet an identity on one is no answer for the other.
+    static func contextKey(walletId: Data, network: Network) -> String {
+        "\(network.persistenceScope):" + walletId.hexEncodedString()
     }
 
     /// Existence check for the startup-budget decision. Queried from the
