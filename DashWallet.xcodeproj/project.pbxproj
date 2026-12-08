@@ -39,6 +39,8 @@
 
 		00B3E9708BF84A08409B431B /* BIP70PaymentOutputFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5822AAB9B5EA605FF82B009A /* BIP70PaymentOutputFactory.swift */; };
 		026B0383557D0181E034B64E /* SDKIdentityProfileSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E62262597A8B22870184A36 /* SDKIdentityProfileSheet.swift */; };
+		CA798D2389B5145DF5DF4A42 /* ProfileShieldedAddressSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58F00016922FFDEC2A73DAC0 /* ProfileShieldedAddressSection.swift */; };
+		01C56B17E2C83CE18F5A3182 /* ProfileShieldedAddressSectionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F3B3BD9871EA2337D40F0C1 /* ProfileShieldedAddressSectionViewModel.swift */; };
 		02EDCC7635BCD84768554D9C /* StorageModelListViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60A762BDA473947F1A7EF199 /* StorageModelListViews.swift */; };
 		02EED2FC7EAC55B96ECEAAD6 /* DWLogger.m in Sources */ = {isa = PBXBuildFile; fileRef = 59C18FCF827D815007BAEF29 /* DWLogger.m */; };
 		02EED2FC7EAC55B96ECEAB01 /* MainThreadStallMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C18FCF827D815007BAEB01 /* MainThreadStallMonitor.swift */; };
@@ -850,6 +852,7 @@
 		758CE59E2BC566DE0062AF53 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 758CE59B2BC566DE0062AF53 /* PrivacyInfo.xcprivacy */; };
 		759063E92C411673002F2AA9 /* ZenLedgerInfoSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75EBAA1C2BBA71D9004488E3 /* ZenLedgerInfoSheet.swift */; };
 		759063ED2C42687F002F2AA9 /* RootEditProfileViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759063EC2C42687F002F2AA9 /* RootEditProfileViewController.swift */; };
+		CF0223D76ECC1E744B03D86D /* EditProfileSaveGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAFF7178C22BC53207457CA1 /* EditProfileSaveGate.swift */; };
 		7592AA7C2B9B08C000417F9E /* SupportedTopperPaymentMethods.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7592AA7B2B9B08C000417F9E /* SupportedTopperPaymentMethods.swift */; };
 		7592AA7D2B9B08C000417F9E /* SupportedTopperPaymentMethods.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7592AA7B2B9B08C000417F9E /* SupportedTopperPaymentMethods.swift */; };
 		7596091A2C4550F500F3BF04 /* DWDashPaySetupModel.m in Sources */ = {isa = PBXBuildFile; fileRef = 759609182C4550F400F3BF04 /* DWDashPaySetupModel.m */; };
@@ -954,6 +957,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		6C1F7A00000000000000A011 /* DashSpendPriceUpdatedDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1F7A00000000000000A013 /* DashSpendPriceUpdatedDialog.swift */; };
 		6C1F7A00000000000000A012 /* DashSpendPriceUpdatedDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1F7A00000000000000A013 /* DashSpendPriceUpdatedDialog.swift */; };
 		75F3F00D2C48F819004470EA /* RootEditProfileViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759063EC2C42687F002F2AA9 /* RootEditProfileViewController.swift */; };
+		DE6CA32DE4E8EFE83859344D /* EditProfileSaveGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAFF7178C22BC53207457CA1 /* EditProfileSaveGate.swift */; };
 		75F51AAD2ABD8C800057B499 /* IntegrationViewController+Uphold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F51AAC2ABD8C800057B499 /* IntegrationViewController+Uphold.swift */; };
 		75F51AAF2ABD8D070057B499 /* IntegrationViewController+Coinbase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F51AAE2ABD8D070057B499 /* IntegrationViewController+Coinbase.swift */; };
 		75F9D1822FE0A00100C0D001 /* ShortcutItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F9D1812FE0A00100C0D001 /* ShortcutItemView.swift */; };
@@ -1085,7 +1089,11 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		A11E57A7000BC0DE000BB00B /* SyncingAlertView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11E57A70009C0DE0009B009 /* SyncingAlertView.swift */; };
 		A140F8C774E7518488729D67 /* BIP70PaymentService+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9155233A128831C0ABF18A3 /* BIP70PaymentService+App.swift */; };
 		A15ED0B9E7AAF29C694E4E16 /* DWIdentityAuthorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33FBA94DA84A9EE303FF48B4 /* DWIdentityAuthorizer.swift */; };
+		E176817B7C571D027158D3E2 /* ProfileShieldedAddressReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B8DECF06BDB00BBF993424 /* ProfileShieldedAddressReader.swift */; };
+		5FAC56A930F858539CCCCAE8 /* ProfileShieldedAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BFA22C0BF1DDE796D4D79D2 /* ProfileShieldedAddress.swift */; };
 		A15ED0B9E7AAF29C694E4E17 /* DWIdentityAuthorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33FBA94DA84A9EE303FF48B4 /* DWIdentityAuthorizer.swift */; };
+		ABFB31BAF2F8A5F00998B7CB /* ProfileShieldedAddressReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B8DECF06BDB00BBF993424 /* ProfileShieldedAddressReader.swift */; };
+		9351440E8FE053E938DAAA4A /* ProfileShieldedAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BFA22C0BF1DDE796D4D79D2 /* ProfileShieldedAddress.swift */; };
 		7D4F1A2B3C4D5E6F7A8B9D04 /* SPVChainStoreRebuildTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D4F1A2B3C4D5E6F7A8B9D05 /* SPVChainStoreRebuildTests.swift */; };
 		A17EED0126C7000000000001 /* WalletWipeSerialExecutorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17EED0126C7000000000002 /* WalletWipeSerialExecutorTests.swift */; };
 		A361573C34CF9107E6B8A221 /* SwiftDashSDKWalletCreator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B697D56A525CBF142F4401FE /* SwiftDashSDKWalletCreator.swift */; };
@@ -1295,6 +1303,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		BC2677B2880883067AE18DC5 /* libPods-dashwallet.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 797D9070BF54A3533190584E /* libPods-dashwallet.a */; };
 		BCBED608CAAABA10839A0ADE /* SwiftDashSDKWalletState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42C22064915D913252F56184 /* SwiftDashSDKWalletState.swift */; };
 		BD509A68B1A0B6E4599F9C7A /* DWProfileUpdateCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82926C69F3BB675BEF1A1FFD /* DWProfileUpdateCoordinator.swift */; };
+		3398AD4E9BD5CCC6BEF51F69 /* ProfileShieldedAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB68E8C63443E97AF3A65AE /* ProfileShieldedAddressStore.swift */; };
 		C05FA6CE3DDE2D0327D334E5 /* CoinJoinRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B478AD92C1F1C11D09645DF4 /* CoinJoinRecovery.swift */; };
 		C0DE5A0126C7000000000001 /* SwiftDashSDKCoreLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5A0126C7000000000002 /* SwiftDashSDKCoreLifecycleTests.swift */; };
 		2523A5799AB8F025BBFA7BEF /* InvitationValidationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C04D04FBAFFE0998528F13 /* InvitationValidationPolicyTests.swift */; };
@@ -1302,6 +1311,17 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		BABA10000000000000000044 /* MasternodeClaimableBalanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000043 /* MasternodeClaimableBalanceTests.swift */; };
 		BABA10000000000000000046 /* UsernameContestPrecheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000045 /* UsernameContestPrecheckTests.swift */; };
 		BABA1000000000000000003F /* ProfileWrongVerbTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000003E /* ProfileWrongVerbTests.swift */; };
+		A07004BA068345F1E5FA6F0B /* ProfileShieldedAddressNoUnaskedWriteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA04F4C4DA978F53CFC5E57 /* ProfileShieldedAddressNoUnaskedWriteTests.swift */; };
+		B67B5710AA2051F220043C98 /* ProfileShieldedAddressSectionGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A6CD2728619CEA29922D0BF /* ProfileShieldedAddressSectionGateTests.swift */; };
+		0F32C0E332C7415EC0CD1D81 /* ProfileShieldedAddressSectionViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2524370029C3668B14267CF /* ProfileShieldedAddressSectionViewModelTests.swift */; };
+		721EC1010FFB10D4B0F0B358 /* ProfileShieldedAddressStoreWiringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D6239C921BDA5479707FEFD /* ProfileShieldedAddressStoreWiringTests.swift */; };
+		E9AD5F86C16B698E98F5F1A8 /* EditProfileSaveGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51F021B7635B0EFFE40C49A /* EditProfileSaveGateTests.swift */; };
+		55E334A53874CC22EAF05FD7 /* ProfileShieldedAddressSectionStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C719DBE8643CE1A2174F74 /* ProfileShieldedAddressSectionStateTests.swift */; };
+		825F7D91E0C6B1D294AAD1DC /* ProfileShieldedAddressStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96A036301B60A7AC68191B9F /* ProfileShieldedAddressStoreTests.swift */; };
+		D837757989C16637CCC7277F /* ProfileUpdateActiveIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 538C4D724A6331F98D6BDA5A /* ProfileUpdateActiveIdentityTests.swift */; };
+		F69EA6F8F87577BA00C2E7A2 /* ProfileUpdateCoordinatorGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13017A47734F36312ADF5500 /* ProfileUpdateCoordinatorGateTests.swift */; };
+		364E46A6EA42E6FCA63DFA85 /* ProfileShieldedAddressReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01A4C02766D2A2DBCFECADD4 /* ProfileShieldedAddressReaderTests.swift */; };
+		F9963D23B75BA1D9BEBCD678 /* ProfileShieldedAddressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21ECAE7B7F79B204E9BCA04B /* ProfileShieldedAddressTests.swift */; };
 		BABA1000000000000000003D /* PlatformRefusalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000003C /* PlatformRefusalTests.swift */; };
 		BECA547342FBB4945119031B /* PendingInvitationStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D371B3F05242DD0F47028B8C /* PendingInvitationStoreTests.swift */; };
 		A1C0DE0142FBB4945119F001 /* PendingInvitationViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE0242FBB4945119F002 /* PendingInvitationViewModelTests.swift */; };
@@ -2657,6 +2677,8 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		3242A021AC6065EB9FFBA997 /* WalletSwitchDialog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalletSwitchDialog.swift; sourceTree = "<group>"; };
 		33FB75FCD21FC8C62840E6FD /* SwiftDashSDKKeyMigrator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwiftDashSDKKeyMigrator.swift; sourceTree = "<group>"; };
 		33FBA94DA84A9EE303FF48B4 /* DWIdentityAuthorizer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DWIdentityAuthorizer.swift; sourceTree = "<group>"; };
+		10B8DECF06BDB00BBF993424 /* ProfileShieldedAddressReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressReader.swift; sourceTree = "<group>"; };
+		5BFA22C0BF1DDE796D4D79D2 /* ProfileShieldedAddress.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddress.swift; sourceTree = "<group>"; };
 		3498B2E247B2CADBF02DC0B1 /* AddContactScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AddContactScreen.swift; sourceTree = "<group>"; };
 		34B8A8461A3EDA41E40156CE /* Pods-dashpay.testnet.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-dashpay.testnet.xcconfig"; path = "Target Support Files/Pods-dashpay/Pods-dashpay.testnet.xcconfig"; sourceTree = "<group>"; };
 		351EC86529F9D2F4DC5CCE1F /* Pods-WatchApp.testflight.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-WatchApp.testflight.xcconfig"; path = "Target Support Files/Pods-WatchApp/Pods-WatchApp.testflight.xcconfig"; sourceTree = "<group>"; };
@@ -3044,6 +3066,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		758A8F162C4D35A80012FA41 /* NSLayoutConstraint+DashWallet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSLayoutConstraint+DashWallet.swift"; sourceTree = "<group>"; };
 		758CE59B2BC566DE0062AF53 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		759063EC2C42687F002F2AA9 /* RootEditProfileViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootEditProfileViewController.swift; sourceTree = "<group>"; };
+		EAFF7178C22BC53207457CA1 /* EditProfileSaveGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditProfileSaveGate.swift; sourceTree = "<group>"; };
 		7592AA7B2B9B08C000417F9E /* SupportedTopperPaymentMethods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportedTopperPaymentMethods.swift; sourceTree = "<group>"; };
 		759609172C4550F400F3BF04 /* DWDashPaySetupModel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DWDashPaySetupModel.h; sourceTree = "<group>"; };
 		759609182C4550F400F3BF04 /* DWDashPaySetupModel.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = DWDashPaySetupModel.m; sourceTree = "<group>"; };
@@ -3183,8 +3206,11 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		7B94B3697D7742BFA991B5CC /* BuySellPortalScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuySellPortalScreen.swift; sourceTree = "<group>"; };
 		7C172F43568AE0A5AFDB5349 /* Secp256k1Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Secp256k1Tests.swift; path = DashConnect/Secp256k1Tests.swift; sourceTree = "<group>"; };
 		7E62262597A8B22870184A36 /* SDKIdentityProfileSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SDKIdentityProfileSheet.swift; sourceTree = "<group>"; };
+		58F00016922FFDEC2A73DAC0 /* ProfileShieldedAddressSection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressSection.swift; sourceTree = "<group>"; };
+		0F3B3BD9871EA2337D40F0C1 /* ProfileShieldedAddressSectionViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressSectionViewModel.swift; sourceTree = "<group>"; };
 		7FA744C4A6023E26A3B5B860 /* DWLogger.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = DWLogger.h; sourceTree = "<group>"; };
 		82926C69F3BB675BEF1A1FFD /* DWProfileUpdateCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DWProfileUpdateCoordinator.swift; sourceTree = "<group>"; };
+		9FB68E8C63443E97AF3A65AE /* ProfileShieldedAddressStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressStore.swift; sourceTree = "<group>"; };
 		8571065059CF5168F45C86E4 /* Pods-dashpay.testflight.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-dashpay.testflight.xcconfig"; path = "Target Support Files/Pods-dashpay/Pods-dashpay.testflight.xcconfig"; sourceTree = "<group>"; };
 		8C7313C7337036FEC54729E4 /* BIP70URI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BIP70URI.swift; sourceTree = "<group>"; };
 		BABA10000000000000000020 /* CallbackScheme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CallbackScheme.swift; sourceTree = "<group>"; };
@@ -3362,6 +3388,17 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		BABA10000000000000000043 /* MasternodeClaimableBalanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasternodeClaimableBalanceTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000045 /* UsernameContestPrecheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameContestPrecheckTests.swift; sourceTree = "<group>"; };
 		BABA1000000000000000003E /* ProfileWrongVerbTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileWrongVerbTests.swift; sourceTree = "<group>"; };
+		1EA04F4C4DA978F53CFC5E57 /* ProfileShieldedAddressNoUnaskedWriteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressNoUnaskedWriteTests.swift; sourceTree = "<group>"; };
+		5A6CD2728619CEA29922D0BF /* ProfileShieldedAddressSectionGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressSectionGateTests.swift; sourceTree = "<group>"; };
+		F2524370029C3668B14267CF /* ProfileShieldedAddressSectionViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressSectionViewModelTests.swift; sourceTree = "<group>"; };
+		0D6239C921BDA5479707FEFD /* ProfileShieldedAddressStoreWiringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressStoreWiringTests.swift; sourceTree = "<group>"; };
+		D51F021B7635B0EFFE40C49A /* EditProfileSaveGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditProfileSaveGateTests.swift; sourceTree = "<group>"; };
+		F2C719DBE8643CE1A2174F74 /* ProfileShieldedAddressSectionStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressSectionStateTests.swift; sourceTree = "<group>"; };
+		96A036301B60A7AC68191B9F /* ProfileShieldedAddressStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressStoreTests.swift; sourceTree = "<group>"; };
+		538C4D724A6331F98D6BDA5A /* ProfileUpdateActiveIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileUpdateActiveIdentityTests.swift; sourceTree = "<group>"; };
+		13017A47734F36312ADF5500 /* ProfileUpdateCoordinatorGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileUpdateCoordinatorGateTests.swift; sourceTree = "<group>"; };
+		01A4C02766D2A2DBCFECADD4 /* ProfileShieldedAddressReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressReaderTests.swift; sourceTree = "<group>"; };
+		21ECAE7B7F79B204E9BCA04B /* ProfileShieldedAddressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileShieldedAddressTests.swift; sourceTree = "<group>"; };
 		BABA1000000000000000003C /* PlatformRefusalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformRefusalTests.swift; sourceTree = "<group>"; };
 		D371B3F05242DD0F47028B8C /* PendingInvitationStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingInvitationStoreTests.swift; sourceTree = "<group>"; };
 		A1C0DE0242FBB4945119F002 /* PendingInvitationViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingInvitationViewModelTests.swift; sourceTree = "<group>"; };
@@ -7025,6 +7062,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			isa = PBXGroup;
 			children = (
 				759063EC2C42687F002F2AA9 /* RootEditProfileViewController.swift */,
+				EAFF7178C22BC53207457CA1 /* EditProfileSaveGate.swift */,
 			);
 			path = "Edit Profile";
 			sourceTree = "<group>";
@@ -7272,6 +7310,17 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA10000000000000000043 /* MasternodeClaimableBalanceTests.swift */,
 				BABA10000000000000000045 /* UsernameContestPrecheckTests.swift */,
 				BABA1000000000000000003E /* ProfileWrongVerbTests.swift */,
+				1EA04F4C4DA978F53CFC5E57 /* ProfileShieldedAddressNoUnaskedWriteTests.swift */,
+				5A6CD2728619CEA29922D0BF /* ProfileShieldedAddressSectionGateTests.swift */,
+				F2524370029C3668B14267CF /* ProfileShieldedAddressSectionViewModelTests.swift */,
+				0D6239C921BDA5479707FEFD /* ProfileShieldedAddressStoreWiringTests.swift */,
+				D51F021B7635B0EFFE40C49A /* EditProfileSaveGateTests.swift */,
+				F2C719DBE8643CE1A2174F74 /* ProfileShieldedAddressSectionStateTests.swift */,
+				96A036301B60A7AC68191B9F /* ProfileShieldedAddressStoreTests.swift */,
+				538C4D724A6331F98D6BDA5A /* ProfileUpdateActiveIdentityTests.swift */,
+				13017A47734F36312ADF5500 /* ProfileUpdateCoordinatorGateTests.swift */,
+				01A4C02766D2A2DBCFECADD4 /* ProfileShieldedAddressReaderTests.swift */,
+				21ECAE7B7F79B204E9BCA04B /* ProfileShieldedAddressTests.swift */,
 				BABA1000000000000000003C /* PlatformRefusalTests.swift */,
 				D371B3F05242DD0F47028B8C /* PendingInvitationStoreTests.swift */,
 				A1C0DE0242FBB4945119F002 /* PendingInvitationViewModelTests.swift */,
@@ -7424,6 +7473,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5C3839568283FDC3A6933824 /* DWRegistrationPhaseAdapter.swift */,
 				01D55D0FA9AE953CD23DE6B6 /* DWIdentityRegistrationController.swift */,
 				33FBA94DA84A9EE303FF48B4 /* DWIdentityAuthorizer.swift */,
+				10B8DECF06BDB00BBF993424 /* ProfileShieldedAddressReader.swift */,
+				5BFA22C0BF1DDE796D4D79D2 /* ProfileShieldedAddress.swift */,
 				DA5A00000000000000000003 /* DWDashPayIdentityKeys.swift */,
 				74AAC8F08DF00D0070EE71C3 /* DWIdentityKeyUpgrader.swift */,
 				D826C39F49D5CD6EC19C8C8E /* DWIdentityRegistrationCoordinator.swift */,
@@ -7434,6 +7485,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				D54F8E662513F09BA840FB94 /* DWIdentityRegistrationBridge.swift */,
 				5B30DA60B985C3CC3ED05B64 /* DWCurrentUserIdentityInfo.swift */,
 				82926C69F3BB675BEF1A1FFD /* DWProfileUpdateCoordinator.swift */,
+				9FB68E8C63443E97AF3A65AE /* ProfileShieldedAddressStore.swift */,
 				EAA91E4239626E28125CC0E2 /* DWProfileUpdateBridge.swift */,
 				E950113F9E258B2F1CC0D50C /* DWContestedNameStatusService.swift */,
 				C51EA0FFB45F445599AE7057 /* IdentityVerifyService.swift */,
@@ -8153,6 +8205,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C943B3F42A40A54600AF23C5 /* DWUserProfileViewController.m */,
 				C943B3F52A40A54600AF23C5 /* DWModalUserProfileViewController.m */,
 				7E62262597A8B22870184A36 /* SDKIdentityProfileSheet.swift */,
+				58F00016922FFDEC2A73DAC0 /* ProfileShieldedAddressSection.swift */,
+				0F3B3BD9871EA2337D40F0C1 /* ProfileShieldedAddressSectionViewModel.swift */,
 			);
 			path = Profile;
 			sourceTree = "<group>";
@@ -9624,6 +9678,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				2A8B9E7A2302E67400FF8653 /* DWReceiveModel.m in Sources */,
 				479DBDDD2995168C00F30AF1 /* Transactions.swift in Sources */,
 				75F3F00D2C48F819004470EA /* RootEditProfileViewController.swift in Sources */,
+				DE6CA32DE4E8EFE83859344D /* EditProfileSaveGate.swift in Sources */,
 				2A74EFFB2305464C00C475EB /* DWRecoverTextView.m in Sources */,
 				4709C315287EA11900B4BD48 /* TransactionMetadata.swift in Sources */,
 				B3A1F2C4D5E6078901234568 /* ExtendedPublicKeySheet.swift in Sources */,
@@ -10301,6 +10356,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C017200000000000000DA2 /* ShieldedTransferStepList.swift in Sources */,
 				C017200000000000000CA2 /* ShieldedRecoverySheet.swift in Sources */,
 				A15ED0B9E7AAF29C694E4E17 /* DWIdentityAuthorizer.swift in Sources */,
+				ABFB31BAF2F8A5F00998B7CB /* ProfileShieldedAddressReader.swift in Sources */,
+				9351440E8FE053E938DAAA4A /* ProfileShieldedAddress.swift in Sources */,
 				2A6B1257A51E609B8025BF3A /* ShieldedTransferCoordinator.swift in Sources */,
 				9B40E576972DB41F7EF4D21E /* ShieldedWithdrawalStore.swift in Sources */,
 				05F4E88EEF1A4256BAD9E7CE /* CoreShieldedDrainService.swift in Sources */,
@@ -10456,6 +10513,17 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA10000000000000000044 /* MasternodeClaimableBalanceTests.swift in Sources */,
 				BABA10000000000000000046 /* UsernameContestPrecheckTests.swift in Sources */,
 				BABA1000000000000000003F /* ProfileWrongVerbTests.swift in Sources */,
+				A07004BA068345F1E5FA6F0B /* ProfileShieldedAddressNoUnaskedWriteTests.swift in Sources */,
+				B67B5710AA2051F220043C98 /* ProfileShieldedAddressSectionGateTests.swift in Sources */,
+				0F32C0E332C7415EC0CD1D81 /* ProfileShieldedAddressSectionViewModelTests.swift in Sources */,
+				721EC1010FFB10D4B0F0B358 /* ProfileShieldedAddressStoreWiringTests.swift in Sources */,
+				E9AD5F86C16B698E98F5F1A8 /* EditProfileSaveGateTests.swift in Sources */,
+				55E334A53874CC22EAF05FD7 /* ProfileShieldedAddressSectionStateTests.swift in Sources */,
+				825F7D91E0C6B1D294AAD1DC /* ProfileShieldedAddressStoreTests.swift in Sources */,
+				D837757989C16637CCC7277F /* ProfileUpdateActiveIdentityTests.swift in Sources */,
+				F69EA6F8F87577BA00C2E7A2 /* ProfileUpdateCoordinatorGateTests.swift in Sources */,
+				364E46A6EA42E6FCA63DFA85 /* ProfileShieldedAddressReaderTests.swift in Sources */,
+				F9963D23B75BA1D9BEBCD678 /* ProfileShieldedAddressTests.swift in Sources */,
 				BABA1000000000000000003D /* PlatformRefusalTests.swift in Sources */,
 				BECA547342FBB4945119031B /* PendingInvitationStoreTests.swift in Sources */,
 				A1C0DE0142FBB4945119F001 /* PendingInvitationViewModelTests.swift in Sources */,
@@ -11179,6 +11247,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C9D2C8942A320AA000D15901 /* DerivationPathKeysHeaderView.swift in Sources */,
 				75387B4B2E0400C300BCCC72 /* MerchantDenominations.swift in Sources */,
 				759063ED2C42687F002F2AA9 /* RootEditProfileViewController.swift in Sources */,
+				CF0223D76ECC1E744B03D86D /* EditProfileSaveGate.swift in Sources */,
 				C9D2C8952A320AA000D15901 /* ConvertCryptoOrderPreviewModel.swift in Sources */,
 				75CDD7872C08D61300F433D2 /* DashAmount.swift in Sources */,
 				C9D2C8972A320AA000D15901 /* RatesProvider.swift in Sources */,
@@ -11345,6 +11414,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				ACAB47BF67F9E00D253166D4 /* DWRegistrationPhaseAdapter.swift in Sources */,
 				E4165429FE629AE7E9CB7E22 /* DWIdentityRegistrationController.swift in Sources */,
 				A15ED0B9E7AAF29C694E4E16 /* DWIdentityAuthorizer.swift in Sources */,
+				E176817B7C571D027158D3E2 /* ProfileShieldedAddressReader.swift in Sources */,
+				5FAC56A930F858539CCCCAE8 /* ProfileShieldedAddress.swift in Sources */,
 				1CDA90D00719D6249F2761AC /* ContactItem.swift in Sources */,
 				9E51F3B86C207A15D2B84E60 /* DashPayUserLink.swift in Sources */,
 				1FAFEA3F516E6CBDD2B49010 /* SwiftDashSDKContactsService.swift in Sources */,
@@ -11371,8 +11442,11 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				B3CA5369C7248973E001B5A8 /* PendingInvitationViewModel.swift in Sources */,
 				D2616FE9FE5ED53F26506A73 /* DWIdentityRegistrationBridge.swift in Sources */,
 				026B0383557D0181E034B64E /* SDKIdentityProfileSheet.swift in Sources */,
+				CA798D2389B5145DF5DF4A42 /* ProfileShieldedAddressSection.swift in Sources */,
+				01C56B17E2C83CE18F5A3182 /* ProfileShieldedAddressSectionViewModel.swift in Sources */,
 				431DC6C9218C3DFAF6DE23C0 /* DWCurrentUserIdentityInfo.swift in Sources */,
 				BD509A68B1A0B6E4599F9C7A /* DWProfileUpdateCoordinator.swift in Sources */,
+				3398AD4E9BD5CCC6BEF51F69 /* ProfileShieldedAddressStore.swift in Sources */,
 				2991DE4863B0BF4FA8628C3C /* DWProfileUpdateBridge.swift in Sources */,
 				3A377045AA5C10F3FD63A7C2 /* DWContestedNameStatusService.swift in Sources */,
 				DD985ADD7FFF3B9E3C344DED /* SwiftDashSDKSPVCoordinator.swift in Sources */,

@@ -36,13 +36,20 @@ struct IdentityShieldedIdentityCandidate: Equatable {
     let isMain: Bool
 }
 
+extension IdentityShieldedIdentityCandidate {
+    /// The active identity: the one that is registered and main.
+    static func active(in candidates: [IdentityShieldedIdentityCandidate]) -> IdentityShieldedIdentityCandidate? {
+        candidates.first { $0.isRegistered && $0.isMain }
+    }
+}
+
 /// The scope is the one identity that is registered and main. Without a wallet,
 /// a network or an SDK manager, or without such an identity, there is no scope.
 enum IdentityShieldedScopeResolver {
     static func scope(walletId: Data?, network: String?, candidates: [IdentityShieldedIdentityCandidate],
                       managerInstance: ObjectIdentifier?) -> IdentityShieldedScope? {
         guard let walletId, let network, let managerInstance,
-              let active = candidates.first(where: { $0.isRegistered && $0.isMain }) else { return nil }
+              let active = IdentityShieldedIdentityCandidate.active(in: candidates) else { return nil }
         return IdentityShieldedScope(walletId: walletId, network: network, identityId: active.identityId,
                                      identityIndex: active.identityIndex, managerInstance: managerInstance)
     }

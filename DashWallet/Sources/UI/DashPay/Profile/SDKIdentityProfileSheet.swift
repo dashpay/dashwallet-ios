@@ -24,6 +24,11 @@ struct SDKIdentityProfileSheet: View {
     @State private var identitySeed = Data()
     @State private var dpnsNames: [String] = []
     @State private var hasIdentity: Bool = false
+    /// Whether the wallet has an active identity — registered and main — so the shielded-address section
+    /// is shown (AC-10).
+    @State private var showsShieldedAddress = false
+    /// This opening's shielded-address section; a new opening starts from «Checking» (AC-06).
+    @StateObject private var shieldedAddress = ProfileShieldedAddressSectionViewModel.live()
     @State private var pendingContestedName: String? = nil
     /// Best-known close time of the pending contest. Starts as the
     /// submission-time estimate and is replaced by Platform's
@@ -94,6 +99,13 @@ struct SDKIdentityProfileSheet: View {
                             .accessibilityIdentifier("finishUsernameRegistration")
                         }
                         namesSection
+                        if showsShieldedAddress {
+                            Divider()
+                            ProfileShieldedAddressSection(state: shieldedAddress.display,
+                                                          onAction: shieldedAddress.handle)
+                                .onAppear { shieldedAddress.onAppear() }
+                                .onDisappear { shieldedAddress.onDisappear() }
+                        }
                     }
                     // Edit Profile gated on hasIdentity: the editor's
                     // Save path resolves the identity via the SDK
@@ -141,6 +153,10 @@ struct SDKIdentityProfileSheet: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated)) { _ in
                 reloadIdentitySnapshot()
+            }
+            .onReceive(shieldedAddress.$confirmedChanges.dropFirst()) { _ in
+                // A confirmed profile change was paid from the credits: read them again (AC-02).
+                balanceRefreshAttempt += 1
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 reloadIdentitySnapshot()
@@ -206,9 +222,17 @@ struct SDKIdentityProfileSheet: View {
         dpnsNames = snapshot.usernames
         loadedUsername = snapshot.username
         hasIdentity = snapshot.identityId != nil
+        showsShieldedAddress = Self.showsShieldedAddressSection(
+            candidates: DWCurrentUserIdentityInfo.shared.identityShieldedCandidates())
         pendingContestedName = snapshot.pendingContestedName
         pendingVotingEndTime = snapshot.pendingVotingEndTime
         avatarURL = snapshot.avatarURL
+    }
+
+    /// The shielded-address section is shown only while the wallet has an active identity: a registered, main
+    /// one, the identity the Identity Shielded scope is resolved from (AC-10).
+    static func showsShieldedAddressSection(candidates: [IdentityShieldedIdentityCandidate]?) -> Bool {
+        candidates.flatMap(IdentityShieldedIdentityCandidate.active(in:)) != nil
     }
 
     // MARK: - Edit button

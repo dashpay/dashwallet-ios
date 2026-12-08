@@ -402,13 +402,19 @@ extension HomeViewController: RootEditProfileViewControllerDelegate {
         // for must not be broadcast, and a balance running low is worth saying
         // once — before the write, not after it.
         Task { @MainActor in
-            switch await controller.confirmAgainstIdentityCredits() {
-            case .proceed:
+            // A profile change being written refuses the save before the credits are asked; the editor stays open.
+            switch await EditProfileSaveGate.step(
+                isWriting: EditProfileSaveGate.liveWritingSource(),
+                refuse: { await controller.showProfileSaveRefusal() },
+                creditGate: { await controller.confirmAgainstIdentityCredits() }) {
+            case .refused:
+                return
+            case .credits(.proceed):
                 break
-            case .stop:
+            case .credits(.stop):
                 controller.dismiss(animated: true)
                 return
-            case .topUp:
+            case .credits(.topUp):
                 // After the editor is gone, not onto it: this screen is the one
                 // being dismissed, so whatever presented it does the presenting.
                 let presenter = controller.presentingViewController
