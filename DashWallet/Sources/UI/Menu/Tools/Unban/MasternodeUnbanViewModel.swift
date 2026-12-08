@@ -122,7 +122,11 @@ final class MasternodeUnbanViewModel: ObservableObject {
     init(record: PlatformMasternode, keySource: UnbanOperatorKeySource) {
         self.record = record
         self.keySource = keySource
+        // `@Published` emits before it stores, and the coordinator finishes a
+        // reconcile after publishing the balance: read the ceiling on the next
+        // run-loop turn, once both are in place, as the transfer screens do.
         shieldedBalanceObserver = PlatformAddressSyncCoordinator.shared.$shieldedBalanceState
+            .receive(on: RunLoop.main)
             .sink { [weak self] state in
                 self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
                 self?.isShieldedBalanceAvailable = state.isAvailable

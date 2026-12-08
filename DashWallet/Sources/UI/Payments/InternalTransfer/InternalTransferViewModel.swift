@@ -2404,6 +2404,14 @@ final class InternalTransferViewModel: ObservableObject {
                 // withdrawal's recipient receives the plan less the Core fee.
                 let recipientCredits = ShieldedTransferCoordinator.recipientCredits(
                     ofSpend: plan.amountCredits, feeKind: feeKind)
+                if feeKind == .withdrawal,
+                   recipientCredits < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+                    // The notes cover the pool fee but not the Core fee and
+                    // the withdrawal minimum on top: say so rather than fill 0.
+                    routeMaxNotice = InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)
+                    sourceDuffs = 0
+                    break
+                }
                 isFullShieldedSweep = true
                 shieldedSweepAmountCredits = recipientCredits
                 sourceDuffs = recipientCredits / 1000
