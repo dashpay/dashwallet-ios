@@ -1033,6 +1033,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		BABA1000000000000000001C /* AssetLockFailureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000001B /* AssetLockFailureStore.swift */; };
 		BABA10000000000000000F02 /* SwiftDashSDKErrorDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */; };
 		BABA1000000000000000003A /* PlatformRefusal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000039 /* PlatformRefusal.swift */; };
+		BABA10000000000000000F21 /* WithdrawalCoreFee.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F20 /* WithdrawalCoreFee.swift */; };
 		97C1167F9600BF7E489A8545 /* SwapTransactionStatusHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52B5469F5588395FA0668C4B /* SwapTransactionStatusHostingController.swift */; };
 		97E0FFBBAFFB7394F6841B61 /* DWPreviewSeedPhraseModel+Mnemonic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D8BC6623C81DD3F008A668 /* DWPreviewSeedPhraseModel+Mnemonic.swift */; };
 		926525A3134D15BF737BC355 /* RecoveryPhraseLength.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210C818A8AAC76F91676AFF9 /* RecoveryPhraseLength.swift */; };
@@ -1866,6 +1867,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		BABA1000000000000000001D /* AssetLockFailureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000001B /* AssetLockFailureStore.swift */; };
 		BABA10000000000000000F03 /* SwiftDashSDKErrorDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */; };
 		BABA1000000000000000003B /* PlatformRefusal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000039 /* PlatformRefusal.swift */; };
+		BABA10000000000000000F22 /* WithdrawalCoreFee.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F20 /* WithdrawalCoreFee.swift */; };
 		D6C0C001D6C0C001D6C0C001 /* GiftCardDetailsInfoCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C0B001D6C0B001D6C0B001 /* GiftCardDetailsInfoCard.swift */; };
 		D6C0C002D6C0C002D6C0C002 /* GiftCardDetailsMerchantHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C0B002D6C0B002D6C0B002 /* GiftCardDetailsMerchantHeader.swift */; };
 		D6C0C003D6C0C003D6C0C003 /* GiftCardPurchaseSelectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C0B003D6C0B003D6C0B003 /* GiftCardPurchaseSelectionSheet.swift */; };
@@ -1913,6 +1915,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		BABA10000000000000000F11 /* PlatformWithdrawalAmountCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F10 /* PlatformWithdrawalAmountCheck.swift */; };
 		BABA10000000000000000F12 /* PlatformWithdrawalAmountCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F10 /* PlatformWithdrawalAmountCheck.swift */; };
 		BABA10000000000000000F14 /* PlatformWithdrawalAmountPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F13 /* PlatformWithdrawalAmountPolicyTests.swift */; };
+		BABA10000000000000000F24 /* WithdrawalCoreFeeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F23 /* WithdrawalCoreFeeTests.swift */; };
 		EF8FE439EB96236940DFBDE7 /* SwiftDashSDKTransactionSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31271807D89A63FB9413C936 /* SwiftDashSDKTransactionSender.swift */; };
 		EFCF9D5D6630AD9BD0A62E29 /* InternalTransferScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62C70E4EBB7458C362B7669 /* InternalTransferScreen.swift */; };
 		F1D71BA44ACE918F25F613E5 /* PaymentNetworkResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 067B8024942F1481CD9B9CC1 /* PaymentNetworkResolver.swift */; };
@@ -2196,6 +2199,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		BABA1000000000000000001B /* AssetLockFailureStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AssetLockFailureStore.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwiftDashSDKErrorDetail.swift; sourceTree = "<group>"; };
 		BABA10000000000000000039 /* PlatformRefusal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlatformRefusal.swift; sourceTree = "<group>"; };
+		BABA10000000000000000F20 /* WithdrawalCoreFee.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WithdrawalCoreFee.swift; sourceTree = "<group>"; };
 		0C1D2D397047E72188C90FAE /* DWAboutModel+MasternodeSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "DWAboutModel+MasternodeSync.swift"; sourceTree = "<group>"; };
 		0CE6B29178211061196A0936 /* Pods-WatchApp.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-WatchApp.debug.xcconfig"; path = "Target Support Files/Pods-WatchApp/Pods-WatchApp.debug.xcconfig"; sourceTree = "<group>"; };
 		0D2C8F8102C5C603DB63569F /* ShieldedTransferCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedTransferCoordinator.swift; sourceTree = "<group>"; };
@@ -2918,6 +2922,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		7249AC40404B20F2AEE590F1 /* InternalTransferViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InternalTransferViewModel.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F10 /* PlatformWithdrawalAmountCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformWithdrawalAmountCheck.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F13 /* PlatformWithdrawalAmountPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformWithdrawalAmountPolicyTests.swift; sourceTree = "<group>"; };
+		BABA10000000000000000F23 /* WithdrawalCoreFeeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WithdrawalCoreFeeTests.swift; sourceTree = "<group>"; };
 		726054552E79221F6B9D97AE /* Pods-dashwallet.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-dashwallet.debug.xcconfig"; path = "Target Support Files/Pods-dashwallet/Pods-dashwallet.debug.xcconfig"; sourceTree = "<group>"; };
 		74AAC8F08DF00D0070EE71C3 /* DWIdentityKeyUpgrader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DWIdentityKeyUpgrader.swift; sourceTree = "<group>"; };
 		750364392C89CFB70029EC0D /* CoinJoinProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinJoinProgressView.swift; sourceTree = "<group>"; };
@@ -7212,6 +7217,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				6F9884169298187E321C8804 /* HomeBalancePresentationTests.swift */,
 				D71029F5975636F1DCFFFF85 /* PlatformBalanceControllerTests.swift */,
 				BABA10000000000000000F13 /* PlatformWithdrawalAmountPolicyTests.swift */,
+				BABA10000000000000000F23 /* WithdrawalCoreFeeTests.swift */,
 				5798C63088F44013AEC5D85B /* ShieldedRecoveryControllerTests.swift */,
 				C0DE5A0126C7000000000002 /* SwiftDashSDKCoreLifecycleTests.swift */,
 				F1C04D04FBAFFE0998528F13 /* InvitationValidationPolicyTests.swift */,
@@ -7322,6 +7328,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA1000000000000000001B /* AssetLockFailureStore.swift */,
 				BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */,
 				BABA10000000000000000039 /* PlatformRefusal.swift */,
+				BABA10000000000000000F20 /* WithdrawalCoreFee.swift */,
 				UTR0B0002FA0000000000001 /* UnconfirmedTransactionRemover.swift */,
 				INSGT0001000000000000001 /* InsightExplorerAPI.swift */,
 				9F5A428A4E24408592C674A0 /* ShieldedBalanceController.swift */,
@@ -10274,6 +10281,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA1000000000000000001D /* AssetLockFailureStore.swift in Sources */,
 				BABA10000000000000000F03 /* SwiftDashSDKErrorDetail.swift in Sources */,
 				BABA1000000000000000003B /* PlatformRefusal.swift in Sources */,
+				BABA10000000000000000F22 /* WithdrawalCoreFee.swift in Sources */,
 				950A3F8FA0D89530F227FE25 /* CoinJoinWithdrawalTxSet.swift in Sources */,
 				99FAE80A3A63E073A2EB5209 /* PaymentProtocolWireFormat.swift in Sources */,
 				4539AA3FC5C209480BA279AA /* PaymentProtocolMessages.swift in Sources */,
@@ -10373,6 +10381,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C693C63758228F630D39F00E /* HomeBalancePresentationTests.swift in Sources */,
 				BCC98012E278206FC08FA8E3 /* PlatformBalanceControllerTests.swift in Sources */,
 				BABA10000000000000000F14 /* PlatformWithdrawalAmountPolicyTests.swift in Sources */,
+				BABA10000000000000000F24 /* WithdrawalCoreFeeTests.swift in Sources */,
 				F0CAB696BC154E7EB3EC221D /* ShieldedRecoveryControllerTests.swift in Sources */,
 				C0DE5A0126C7000000000001 /* SwiftDashSDKCoreLifecycleTests.swift in Sources */,
 				2523A5799AB8F025BBFA7BEF /* InvitationValidationPolicyTests.swift in Sources */,
@@ -11399,6 +11408,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA1000000000000000001C /* AssetLockFailureStore.swift in Sources */,
 				BABA10000000000000000F02 /* SwiftDashSDKErrorDetail.swift in Sources */,
 				BABA1000000000000000003A /* PlatformRefusal.swift in Sources */,
+				BABA10000000000000000F21 /* WithdrawalCoreFee.swift in Sources */,
 				931B18EAFD7F2563BFAAF21E /* CoinJoinWithdrawalTxSet.swift in Sources */,
 				2556F3C5C72D70A771C6C61A /* PaymentProtocolWireFormat.swift in Sources */,
 				C1B995F0556113706D9CDA9A /* PaymentProtocolMessages.swift in Sources */,

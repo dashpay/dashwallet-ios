@@ -1824,8 +1824,14 @@ struct CoreWithdrawalReceiptMatchPolicy {
     /// restored shielded activity timestamp or reconstructed amount differs.
     /// Address reuse is handled conservatively: require one unambiguous
     /// amount/time candidate rather than consuming an unrelated receipt.
+    ///
+    /// `withdrawnAmountDuffs` is what left the pool for Core; the receipt is
+    /// that less the Core fee (`expectedReceiptDuffs`). A receipt of the
+    /// whole amount, the payout of a withdrawal made before protocol version
+    /// 14 took the Core fee out of it, is matched only when no receipt less
+    /// the fee is.
     static func selectedIndex(
-        expectedAmountDuffs: UInt64,
+        withdrawnAmountDuffs: UInt64,
         activityDate: Date,
         candidates: [CoreWithdrawalReceiptCandidate]
     ) -> Int? {
@@ -1835,18 +1841,34 @@ struct CoreWithdrawalReceiptMatchPolicy {
         let inWindow = candidates.indices.filter {
             isWithinMatchWindow(candidates[$0].date, around: activityDate)
         }
-        if expectedAmountDuffs > 0 {
+        let expected = expectedReceiptDuffs(withdrawnAmountDuffs: withdrawnAmountDuffs)
+        let wholeAmount: Set<UInt64> = withdrawnAmountDuffs > 0 ? [withdrawnAmountDuffs] : []
+        for amounts in [expected, wholeAmount] where !amounts.isEmpty {
             let exactInWindow = inWindow.filter {
-                candidates[$0].amountDuffs == expectedAmountDuffs
+                amounts.contains(candidates[$0].amountDuffs)
             }
             if exactInWindow.count == 1 { return exactInWindow[0] }
 
             let exact = candidates.indices.filter {
-                candidates[$0].amountDuffs == expectedAmountDuffs
+                amounts.contains(candidates[$0].amountDuffs)
             }
             if exact.count == 1 { return exact[0] }
         }
         return inWindow.count == 1 ? inWindow[0] : nil
+    }
+
+    /// The Core receipts a withdrawal of `withdrawnAmountDuffs` can have
+    /// paid: the amount less the Core fee the app pays now
+    /// (`WithdrawalCoreFee.feeDuffs`), or less the fee at 1 duff/byte
+    /// (`WithdrawalCoreFee.assetUnlockTxBytes` duffs), the rate of
+    /// withdrawals made before the app chose one. Empty for an unknown (zero)
+    /// amount; a receipt of zero is never expected.
+    static func expectedReceiptDuffs(withdrawnAmountDuffs: UInt64) -> Set<UInt64> {
+        guard withdrawnAmountDuffs > 0 else { return [] }
+        let fees = [WithdrawalCoreFee.feeDuffs, WithdrawalCoreFee.assetUnlockTxBytes]
+        return Set(fees.compactMap { fee in
+            withdrawnAmountDuffs > fee ? withdrawnAmountDuffs - fee : nil
+        })
     }
 
     private static func isWithinMatchWindow(_ date: Date, around anchor: Date) -> Bool {
@@ -2434,7 +2456,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 date: $0.date)
         }
         guard let index = CoreWithdrawalReceiptMatchPolicy.selectedIndex(
-            expectedAmountDuffs: amountDuffs,
+            withdrawnAmountDuffs: amountDuffs,
             activityDate: date,
             candidates: summaries)
         else { return nil }

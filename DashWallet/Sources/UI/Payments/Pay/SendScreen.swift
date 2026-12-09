@@ -1503,7 +1503,8 @@ struct SendConfirmSheet: View {
             // side reserves on input 0.
             return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .transfer, numActions: 2)
         case .shieldedToCore:
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .withdrawal, numActions: 2)
+            // The shielded withdrawal fee and the Core fee.
+            return InternalTransferViewModel.shieldedWithdrawalFeeCredits(numActions: 2)
         case .shieldedToPlatform:
             return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .unshield, numActions: 2)
         case .shieldedToShielded:
@@ -1790,4 +1791,30 @@ struct SyncGateNote: View {
         .background(Color.orange.opacity(0.08))
         .cornerRadius(10)
     }
+}
+
+#Preview("Confirm: Platform to Core") {
+    SendConfirmSheet(
+        route: .platformToCore,
+        destinationAddress: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226",
+        destinationRaw43: nil,
+        dashDuffs: 150_000_000,
+        creditsAmount: 150_000_000_000,
+        fiatText: "$45.00",
+        withdrawalFeeCredits: 28_600_000,
+        onCancel: {},
+        onCompleted: {})
+}
+
+#Preview("Confirm: Shielded to Core, Max") {
+    SendConfirmSheet(
+        route: .shieldedToCore,
+        destinationAddress: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226",
+        destinationRaw43: nil,
+        dashDuffs: 2_099_972_640,
+        creditsAmount: 2_099_972_640_000,
+        fiatText: "$629.99",
+        isFullShieldedSweep: true,
+        onCancel: {},
+        onCompleted: {})
 }

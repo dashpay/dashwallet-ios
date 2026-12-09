@@ -321419,7 +321419,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Masternode unban\nPayment confirmation",
+      "comment" : "Evonode withdrawal\nMasternode unban\nPayment confirmation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
