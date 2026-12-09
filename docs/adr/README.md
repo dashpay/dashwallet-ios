@@ -82,6 +82,7 @@ where they disagree, ADR-0001 wins.
 | [0088](0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md) | Download through the tx client with a per-run configuration, upload the source through the REST API | l10n | Superseded | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) |
 | [0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) | Hold a login while the username is unknown, and answer it once the names are read | ui | Proposed | |
 | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) | Download through the tx client and upload the source through the REST API, with the credentials read once per run | l10n | Accepted | |
+| [0091](0091-register-app-connect-keys-as-the-point-with-an-expiry.md) | Register App Connect session keys and fences as ECDSA_SECP256K1 with an expiry | platform | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

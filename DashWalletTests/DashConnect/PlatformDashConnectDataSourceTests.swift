@@ -2385,6 +2385,10 @@ final class AppConnectAnsweredTests: XCTestCase {
     private static let requestHash = Data(repeating: 0xEE, count: 20)
     /// The hash160 of the auth key the request derives (`authKeyLeaf`).
     private static let requestKeyHash = Data(repeating: 0x77, count: 20)
+    /// That key's point.
+    private static let requestPublicKey = Data([0x02]) + Data(repeating: 0x66, count: 32)
+    private static let requestKey = AppConnect.DerivedPublicKey(
+        publicKey: requestPublicKey, publicKeyHash160: requestKeyHash)
 
     private struct LookupFailed: Error {}
 
@@ -2410,11 +2414,11 @@ final class AppConnectAnsweredTests: XCTestCase {
     }
 
     private func state(
-        lookup: Result<Bool, Error>, keys: [AppConnect.PlatformKey] = [], tie: [Data] = [requestKeyHash],
+        lookup: Result<Bool, Error>, keys: [AppConnect.PlatformKey] = [], tie: [AppConnect.DerivedPublicKey] = [requestKey],
         intents: [AppConnect.ConnectionIntent] = []
     ) -> AppConnect.AnsweredState {
         AppConnect.answeredState(
-            responseLookup: lookup, requestAuthKeyHashes: tie, snapshot: Self.snapshot(keys), intents: intents,
+            responseLookup: lookup, requestAuthKeys: tie, snapshot: Self.snapshot(keys), intents: intents,
             appId: Self.app, requestHash: Self.requestHash)
     }
 
@@ -2428,6 +2432,38 @@ final class AppConnectAnsweredTests: XCTestCase {
 
     func testTheRequestsAuthKeyOnTheIdentityMeansAnsweredEvenWithoutAResponse() {
         XCTAssertEqual(state(lookup: .success(false), keys: [Self.key()]), .answered)
+    }
+
+    /// The wallet registers the point; a build from before registered its
+    /// hash160. A request answered by either is spent for both.
+    func testTheRequestsAuthKeyMeansAnsweredInEitherFormItWasRegistered() {
+        let point = Self.key(data: Self.requestPublicKey, keyType: .ecdsaSecp256k1)
+        XCTAssertEqual(state(lookup: .success(false), keys: [point]), .answered, "the point")
+        XCTAssertEqual(state(lookup: .failure(LookupFailed()), keys: [point]), .answered, "the point, lookup failed")
+        XCTAssertEqual(state(lookup: .success(false), keys: [Self.key()]), .answered, "the hash160")
+        XCTAssertEqual(
+            state(lookup: .success(false), keys: [Self.key(data: Self.requestPublicKey, keyType: .ecdsaSecp256k1, disabledAt: 1)]),
+            .answered, "the point, turned off")
+    }
+
+    func testAKeyHoldingTheOtherFormsBytesIsNotTheRequestsAuthKey() {
+        XCTAssertEqual(
+            state(lookup: .success(false), keys: [Self.key(data: Self.requestKeyHash, keyType: .ecdsaSecp256k1)]),
+            .notAnswered, "the hash under the point's type")
+        XCTAssertEqual(
+            state(lookup: .success(false), keys: [Self.key(data: Self.requestPublicKey, keyType: .ecdsaHash160)]),
+            .notAnswered, "the point under the hash's type")
+        XCTAssertEqual(
+            state(lookup: .success(false), keys: [Self.key(data: Self.requestPublicKey, keyType: .bls12_381)]),
+            .notAnswered, "another key type")
+    }
+
+    func testADerivedKeysHashIsTheHash160OfItsPoint() throws {
+        let derived = try AppConnect.DerivedPublicKey(publicKey: Self.requestPublicKey)
+        XCTAssertEqual(derived.publicKey, Self.requestPublicKey)
+        XCTAssertEqual(derived.publicKeyHash160, try KeyExchangeCrypto.hash160(Self.requestPublicKey))
+        XCTAssertTrue(derived.isKey(ofType: .ecdsaSecp256k1, data: derived.publicKey))
+        XCTAssertTrue(derived.isKey(ofType: .ecdsaHash160, data: derived.publicKeyHash160))
     }
 
     func testTheRequestsAuthKeyMeansAnsweredWhetherItIsOffOrExpired() {
@@ -3868,7 +3904,9 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
 
     /// The fence key the fake platform derives for `keyId`: not the payload
     /// of the intent's key under that id.
-    private static func fenceHash(_ keyId: UInt32) -> Data { Data(repeating: 0xF0 ^ UInt8(truncatingIfNeeded: keyId), count: 20) }
+    private static func fencePublicKey(_ keyId: UInt32) -> Data {
+        Data([0x02]) + Data(repeating: 0xF0 ^ UInt8(truncatingIfNeeded: keyId), count: 32)
+    }
 
     /// T56 (N1), T59 (P1): another app, whose intent's key id holds the
     /// wallet's turned-off fence.
@@ -3889,16 +3927,26 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
     private static func turnedOffFence(under key: AppConnect.IntendedKey) -> AppConnect.PlatformKey {
         AppConnect.PlatformKey(
             id: key.id, purpose: key.purpose, securityLevel: key.securityLevel,
-            keyType: key.keyType, data: fenceHash(key.id), readOnly: false, bound: nil,
-            boundKnown: true, totalBudget: nil, expiresAt: nil, disabledAt: 1_700_000_000_000)
+            keyType: .ecdsaSecp256k1, data: fencePublicKey(key.id), readOnly: false, bound: nil,
+            boundKnown: true, totalBudget: 1, expiresAt: 1_900_000_000_000, disabledAt: 1_700_000_000_000)
     }
 
     /// The wallet's fence under the intent's key id: turned off, or live.
-    private static func fence(live: Bool = false) -> AppConnect.PlatformKey {
-        AppConnect.PlatformKey(
-            id: key.id, purpose: key.purpose, securityLevel: key.securityLevel, keyType: key.keyType, data: fenceHash(key.id),
-            readOnly: false, bound: nil, boundKnown: true, totalBudget: nil, expiresAt: nil,
-            disabledAt: live ? nil : 1_800_000_000_000)
+    /// `legacy`: as a wallet from before the fence was the point added it,
+    /// ECDSA_HASH160 holding the hash160 and no expiry.
+    private static func fence(live: Bool = false, legacy: Bool = false) -> AppConnect.PlatformKey {
+        if legacy {
+            // swiftlint:disable:next force_try
+            let hash = try! KeyExchangeCrypto.hash160(fencePublicKey(key.id))
+            return AppConnect.PlatformKey(
+                id: key.id, purpose: key.purpose, securityLevel: key.securityLevel, keyType: .ecdsaHash160,
+                data: hash, readOnly: false, bound: nil, boundKnown: true, totalBudget: 1,
+                expiresAt: nil, disabledAt: live ? nil : 1_800_000_000_000)
+        }
+        return AppConnect.PlatformKey(
+            id: key.id, purpose: key.purpose, securityLevel: key.securityLevel, keyType: .ecdsaSecp256k1,
+            data: fencePublicKey(key.id), readOnly: false, bound: nil, boundKnown: true, totalBudget: 1,
+            expiresAt: 1_900_000_000_000, disabledAt: live ? nil : 1_800_000_000_000)
     }
 
     /// The identity as read. `disabled`: the disconnect's update landed.
@@ -3912,11 +3960,11 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
     private static func snapshot(
         disabled: Bool, withUnknownBoundKey: Bool = false, confirming: Bool = false, offElsewhere: Bool = false,
         liveFence: Bool = false, foreignKeyId: UInt32? = nil, otherAppFenceOff: Bool = false,
-        closedIntentFenceOff: Bool = false, keyExpiresAt: UInt64? = nil
+        closedIntentFenceOff: Bool = false, keyExpiresAt: UInt64? = nil, legacyFence: Bool = false
     ) -> AppConnect.IdentitySnapshot {
         let appKeys: [AppConnect.PlatformKey]
         if confirming {
-            appKeys = disabled || liveFence ? [fence(live: liveFence)] : []
+            appKeys = disabled || liveFence ? [fence(live: liveFence, legacy: legacyFence)] : []
         } else {
             appKeys = [onPlatform(
                 disabledAt: disabled || offElsewhere ? 1_800_000_000_000 : nil, expiresAt: keyExpiresAt ?? key.expiresAt)]
@@ -4025,6 +4073,9 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
         /// With `confirming`: an earlier try left the fence on, so the plan's
         /// read shows it live and the identity update turns it off.
         var leftoverFence = false
+        /// The fence on the identity is one a wallet from before the fence
+        /// was the point added: ECDSA_HASH160.
+        var legacyFence = false
         /// T44 (J3): the identity holds a key of another device under this id.
         var foreignKeyId: UInt32?
         /// The app's key on Platform expires at this block time (ms).
@@ -4101,15 +4152,15 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
                 confirming: confirming,
                 offElsewhere: offElsewhere, liveFence: liveFence, foreignKeyId: foreignKeyId,
                 otherAppFenceOff: otherAppFenceOff, closedIntentFenceOff: closedIntentFenceOff,
-                keyExpiresAt: keyExpiresAt)
+                keyExpiresAt: keyExpiresAt, legacyFence: legacyFence)
             guard withoutPlatformTime || platformTimeOverride != nil else { return read }
             return AppConnect.IdentitySnapshot(
                 identityId: read.identityId, revision: read.revision, keys: read.keys,
                 platformTime: withoutPlatformTime ? nil : platformTimeOverride)
         }
-        func fenceKeyHash(keyId: UInt32) async throws -> Data {
+        func fencePublicKey(keyId: UInt32) async throws -> Data {
             if fenceHashFails { throw FenceDerivationFailed() }
-            return DashConnectDisconnectThroughSeamsTests.fenceHash(keyId)
+            return DashConnectDisconnectThroughSeamsTests.fencePublicKey(keyId)
         }
         func findResponse(requestHash: Data) async throws -> (documentId: Data, values: AppConnect.ResponseValues)? {
             let first = lock.withLock { () -> Bool in
@@ -5090,6 +5141,26 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
         XCTAssertEqual(rows.load().first?.status, .disconnected)
     }
 
+    /// A fence an earlier build left on is ECDSA_HASH160 holding the hash160
+    /// of the same key. It is still the wallet's own: the disconnect turns it
+    /// off and ends Disconnected, as with a fence that is the point.
+    func testAFenceFromBeforeItWasThePointIsStillTheWalletsOwn() async throws {
+        let chain = Chain()
+        let (intents, rows, intent) = connectedApp(status: .confirming)
+        let platform = FakePlatform(chain: chain, response: (Self.documentId, intent.response))
+        platform.confirming = true
+        platform.leftoverFence = true
+        platform.legacyFence = true
+        let dataSource = makeDataSource(chain: chain, intents: intents, rows: rows, platform: platform)
+
+        _ = try await dataSource.disconnect(id: Self.app.toBase58String(), scope: Self.scope)
+
+        XCTAssertEqual(chain.kinds.first, "updateKeys", "the leftover fence was turned off")
+        XCTAssertFalse(chain.kinds.contains("fence"), "no fence was added, so none is turned off")
+        XCTAssertNotNil(intents.load().first { $0.id == intent.id }?.disconnectedAt, "closed and marked")
+        XCTAssertEqual(rows.load().first?.status, .disconnected)
+    }
+
     /// T50 (L1, AC-18, AC-19): the fence went out and the update that turns
     /// it off failed, and no read after the writes worked. The intent stays
     /// open and marked; once a read shows the wallet's fence under its id a
@@ -5273,8 +5344,8 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
                         disabledAt: disabled.contains(key.id) ? 1_800_000_000_000 : nil)
                 }, platformTime: 1_800_000_000_000)
         }
-        func fenceKeyHash(keyId: UInt32) async throws -> Data {
-            DashConnectDisconnectThroughSeamsTests.fenceHash(keyId)
+        func fencePublicKey(keyId: UInt32) async throws -> Data {
+            DashConnectDisconnectThroughSeamsTests.fencePublicKey(keyId)
         }
         func findResponse(requestHash: Data) async throws -> (documentId: Data, values: AppConnect.ResponseValues)? {
             nil
@@ -5922,7 +5993,7 @@ final class AppConnectOwnersThroughSeamsTests: XCTestCase {
                 AppConnect.IdentitySnapshot(identityId: identityId, revision: revision, keys: keys, platformTime: 1_800_000_000_000)
             }
         }
-        func fenceKeyHash(keyId: UInt32) async throws -> Data { Data(repeating: 0xF0, count: 20) }
+        func fencePublicKey(keyId: UInt32) async throws -> Data { Data([0x02]) + Data(repeating: 0xF0, count: 32) }
         func findResponse(requestHash: Data) async throws -> (documentId: Data, values: AppConnect.ResponseValues)? { nil }
     }
 
