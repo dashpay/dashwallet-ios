@@ -59,7 +59,26 @@ final class IntegrationViewController: BaseViewController, NetworkReachabilityHa
     }
 
     private func popIntegrationFlow() {
-        userSignedOutBlock?(isNeedToShowSignOutError)
+        if let userSignedOutBlock {
+            userSignedOutBlock(isNeedToShowSignOutError)
+            return
+        }
+
+        // Opened without a sign-out handler (from a home shortcut, or pushed
+        // by the overview screen after linking): leave the screen anyway, or
+        // it keeps showing an account that is no longer linked.
+        guard let navigationController else { return }
+        let showError = isNeedToShowSignOutError
+        navigationController.popViewController(animated: true)
+
+        if showError {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(500)) { [weak navigationController] in
+                guard let presenter = navigationController?.topViewController else { return }
+                presenter.showAlert(with: String(localized: "Error", comment: ""),
+                                    message: Coinbase.Error.userSessionRevoked.localizedDescription,
+                                    presentingViewController: presenter)
+            }
+        }
     }
 
     override func viewDidLoad() {
