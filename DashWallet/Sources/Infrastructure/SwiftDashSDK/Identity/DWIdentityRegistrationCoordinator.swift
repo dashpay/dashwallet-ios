@@ -3553,9 +3553,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
-            self.clearShieldedChargedFailureRecord()
             let identityId = try await proofTiming.measure {
-                try await manager.shieldedIdentityCreateFromPool(
+                self.clearShieldedChargedFailureRecord()
+                return try await manager.shieldedIdentityCreateFromPool(
                     walletId: walletId,
                     // Per-operation Orchard spend authority (seedless
                     // shielded bind) — same pattern as the app's other
