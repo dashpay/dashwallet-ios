@@ -790,6 +790,7 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
             PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
             PlatformAddressSyncCoordinator.SendError.noFundedAddress,
             PlatformAddressSyncCoordinator.SendError.notSubmitted(CocoaError(.fileReadUnknown)),
+            PlatformWalletError.withdrawalAmountOutOfRange("above the account's maximum"),
             PlatformWalletError.shieldedNoRecordedAnchor("mid-block"),
             PlatformWalletError.shieldedBroadcastFailed("rejected"),
             PlatformWalletError.shieldedInsufficientBalance("short"),

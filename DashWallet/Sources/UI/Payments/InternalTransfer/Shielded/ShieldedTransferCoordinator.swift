@@ -681,6 +681,21 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return check.estimatedFeeCredits > confirmedFeeCredits ? .contactFeeChanged : nil
     }
 
+    /// `contactPlatformRefusal(check:confirmedFeeCredits:)` with the SDK asked
+    /// now. A check that throws refuses the payment too.
+    private static func contactPlatformRefusalNow(
+        recipientCredits: UInt64, confirmedFeeCredits: UInt64?
+    ) async -> CoordinatorError? {
+        do {
+            return contactPlatformRefusal(
+                check: try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: recipientCredits),
+                confirmedFeeCredits: confirmedFeeCredits)
+        } catch {
+            logger.error("🛡️ SHIELD-TX :: contact withdrawal check failed \(error)")
+            return .platformBalanceChanged
+        }
+    }
+
     /// Largest amount the recipient can receive from ONE transition — the
     /// sweep plan's payout (`recipientCredits(ofSpend:feeKind:)`), which is by
     /// construction the best `ShieldedActionBudget` notes can do. A larger
@@ -2064,22 +2079,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         // Refused before the PIN and before a reservation uses up one of the
         // contact's addresses: the SDK checks the amount again, and the fee it
-        // reports now must not exceed the one the confirmation showed.
+        // reports now must not exceed the one the confirmation showed. Asked
+        // once more after the PIN, which can stay open while balances change.
         // TODO(shielded-withdraw-fee-cap): `withdrawToCore` takes no maximum
         // fee (dashpay/platform#5698).
-        if contactRecipient != nil {
-            let refusal: CoordinatorError?
-            do {
-                refusal = Self.contactPlatformRefusal(
-                    check: try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits),
-                    confirmedFeeCredits: contactNetworkFeeCredits)
-            } catch {
-                refusal = .platformBalanceChanged
-            }
-            if let refusal {
-                handleFailure(refusal)
-                return
-            }
+        if contactRecipient != nil, let refusal = await Self.contactPlatformRefusalNow(
+            recipientCredits: amountCredits, confirmedFeeCredits: contactNetworkFeeCredits) {
+            handleFailure(refusal)
+            return
         }
         let contactWithdrawal: ContactWithdrawal?
         do {
@@ -2087,6 +2094,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // authorized is the contact's amount plus that fee.
             try await authorize(contactSpendDuffs: try Self.contactSpendDuffs(
                 contactRecipient, submittedCredits: amountCredits, networkFeeCredits: contactNetworkFeeCredits))
+            if contactRecipient != nil, let refusal = await Self.contactPlatformRefusalNow(
+                recipientCredits: amountCredits, confirmedFeeCredits: contactNetworkFeeCredits) {
+                throw refusal
+            }
             contactWithdrawal = try await reserveContactWithdrawal(
                 contactRecipient,
                 amountDuffs: amountCredits / 1000,
@@ -2288,13 +2299,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// the consensus withdrawal floor (`system_limits.min_withdrawal_amount`,
     /// 1000 duffs since protocol v12). From v14 the floor applies to the
     /// amount plus the Core fee (`min_withdrawal_amount_with_core_fee`), which
-    /// `contactWithdrawalCredits` adds on top, so the recipient-side floor
+    /// is added on top (`contactWithdrawalCredits` for Shielded,
+    /// `WithdrawalCoreFee` for Platform), so the recipient-side floor
     /// stays 1000 duffs. Below it Platform rejects the transition, and that
     /// rejection is not one `provesWithdrawalNotSubmitted` can tell apart from
     /// an unknown outcome, so it is refused before anything is reserved.
     nonisolated static let contactWithdrawalMinimumCredits: UInt64 = 1_000_000
 
-    /// The Core fee added on top of every contact withdrawal: the 190-byte
+    /// The Core fee a Shielded contact withdrawal adds on top (a Platform one
+    /// adds `WithdrawalCoreFee.feeCredits`, the same figure): the 190-byte
     /// asset unlock at the 1 duff/byte every withdrawal here uses. From
     /// protocol 14 the network carves it out of the withdrawal
     /// (`try_into_asset_unlock_base_transaction_info_v1`), so adding it pays
@@ -2428,6 +2441,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
              PlatformAddressSyncCoordinator.SendError.noFundedAddress,
              PlatformAddressSyncCoordinator.SendError.notSubmitted,
+             PlatformWalletError.withdrawalAmountOutOfRange,
              PlatformWalletError.shieldedNoRecordedAnchor,
              PlatformWalletError.shieldedBroadcastFailed,
              PlatformWalletError.shieldedInsufficientBalance:

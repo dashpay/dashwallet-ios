@@ -1278,11 +1278,11 @@ struct SendConfirmSheet: View {
     /// The Core fee added on top of a contact payment so the contact receives
     /// at least the amount shown (`SendViewModel.contactCoreFeeCredits`).
     var contactCoreFeeCredits: UInt64 = 0
-    /// A contact payment's network fee, priced by the amount step
-    /// (`SendViewModel.contactNetworkFeeCredits`): the single-input Platform
-    /// withdrawal fee, or the fee of the Shielded notes the withdrawal would spend — either
-    /// an upper bound. Shown, and authorized with the amount; nil refuses the
-    /// payment.
+    /// A Shielded contact payment's network fee, priced by the amount step
+    /// (`SendViewModel.contactNetworkFeeCredits`): the fee of the notes the
+    /// withdrawal would spend, an upper bound. Shown, and authorized with the
+    /// amount; nil refuses the payment. A Platform contact payment uses
+    /// `withdrawalFeeCredits` instead.
     var contactNetworkFeeCredits: UInt64? = nil
     /// Why the contact cannot be paid now, from the amount step's model.
     var contactUnavailableMessage: String? = nil

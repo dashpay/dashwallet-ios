@@ -1361,13 +1361,14 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     @MainActor
     private func applyPaymentTip(_ observation: PlatformSpvProgressObservation) {
         let p = observation.progress
-        liveSyncedTipHeight = paymentTipLifetime.tip(
+        let tip = paymentTipLifetime.tip(
             Self.liveSyncedTip(
                 state: mapState(p.overallState), progress: p.overallPercentage,
                 hasConnectedPeer: !connectedPeers.isEmpty,
                 headersCurrent: p.headers?.currentHeight ?? 0, headersTarget: p.headers?.targetHeight ?? 0),
             readStartedAt: observation.readStartedAtSystemUptime,
             isActive: UIApplication.shared.applicationState == .active)
+        if tip != liveSyncedTipHeight { liveSyncedTipHeight = tip }
     }
 
     /// The header tip from a tick that finds the client caught up, with a

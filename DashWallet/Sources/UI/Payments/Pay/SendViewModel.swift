@@ -946,7 +946,11 @@ final class SendViewModel: ObservableObject {
         case .core:
             return coreToCoreSpendableDuffs
         case .platform:
-            return platformWithdrawableDuffs ?? Self.contactPayableDuffs(envelopeCredits: platformCredits)
+            if let maximum = platformWithdrawableDuffs {
+                return maximum * 1000 >= ShieldedTransferCoordinator.contactWithdrawalMinimumCredits ? maximum : 0
+            }
+            let fee = Self.platformMinimumWithdrawalFeeCredits
+            return Self.contactPayableDuffs(envelopeCredits: platformCredits > fee ? platformCredits - fee : 0)
         case .shielded:
             let ceiling = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
                 ?? ShieldedTransferCoordinator.fullBundleWithdrawalFeeCredits()
@@ -955,6 +959,12 @@ final class SendViewModel: ObservableObject {
             return Self.contactPayableDuffs(envelopeCredits: ceiling)
         }
     }
+
+    /// The transition fee of the smallest Platform withdrawal, one input and
+    /// no change (`AddressCreditWithdrawalTransition::estimate_min_fee(1, false)`).
+    /// Only tells a payable Platform balance from dust before the SDK has
+    /// reported a maximum; the payment itself is priced by the SDK.
+    nonisolated static let platformMinimumWithdrawalFeeCredits: UInt64 = 400_500_000
 
     /// What a contact withdrawal can pay out of `credits` it may spend: less
     /// the Core fee added on top, and nothing below the withdrawal floor.
@@ -1030,9 +1040,8 @@ final class SendViewModel: ObservableObject {
         return ShieldedTransferCoordinator.contactCoreFeeCredits
     }
 
-    /// The network fee a contact payment from Platform or Shielded pays on
-    /// top of what it submits: the fee the SDK's check of this Platform
-    /// amount reported, the Core fee included, or the fee of the
+    /// The network fee a contact payment from Shielded pays on top of what it
+    /// submits: the fee of the
     /// notes Rust's selector would spend on this Shielded withdrawal — or,
     /// while those notes aren't ready, the worst-case fee of a full bundle,
     /// which the selector never exceeds. Nil when not known; the payment can't
@@ -1041,9 +1050,6 @@ final class SendViewModel: ObservableObject {
     var contactNetworkFeeCredits: UInt64? {
         guard paysContact else { return nil }
         switch route {
-        case .platformToCore:
-            return PlatformWithdrawalAmountPolicy.feeCredits(
-                requestedCredits: creditsPreview, state: withdrawalAmountState)
         case .shieldedToCore:
             let (submitted, overflow) = creditsPreview.addingReportingOverflow(contactCoreFeeCredits)
             guard !overflow else { return nil }
