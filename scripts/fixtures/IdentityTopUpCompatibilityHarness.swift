@@ -6,7 +6,9 @@ enum PlatformWalletError: Error {
     case shieldedSpendUnconfirmed(String)
     case walletOperation(String)
     case assetLockTooManyInputs
+    case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64, payment: PlatformPaymentClass? = nil)
 }
+enum PlatformPaymentClass {}
 
 enum TestBoundaryError: Error { case unusedRoute }
 struct ModelContainer {}
@@ -35,14 +37,20 @@ enum PlatformPaymentIdentityFundingPolicy {
 
 @MainActor final class ManagedPlatformWallet {
     struct IdentityAddressInput { let addressType: UInt8; let hash: Data; let credits: UInt64 }
-    let walletId = Data([1])
+    var walletId = Data([1])
+    /// Identities this wallet manages; `managedIdentity` throws for any other.
+    var managedIdentityIds: Set<Data> = [Data([2])]
     var topUpCalls = 0
     var failure: Error?
     var afterTopUp: () -> Void = {}
+    func managedIdentity(identityId: Data) throws -> Data {
+        guard managedIdentityIds.contains(identityId) else { throw TestBoundaryError.unusedRoute }
+        return identityId
+    }
     func topUpIdentityWithFunding(identityId: Data, amountDuffs: UInt64, accountIndex: Int) async throws -> UInt64 {
         throw TestBoundaryError.unusedRoute
     }
-    func topUpFromAddresses(
+    func topUpIdentityFromAddresses(
         identityId: Data, inputs: [IdentityAddressInput], addressSigner: KeychainSigner
     ) async throws -> UInt64 {
         topUpCalls += 1
@@ -71,8 +79,10 @@ enum PlatformPaymentIdentityFundingPolicy {
     var wallet: ManagedPlatformWallet? = ManagedPlatformWallet()
     var manager: NativeManager? = NativeManager()
     var modelContainer: ModelContainer? = ModelContainer()
-
+    var runningNetwork: Network? = .testnet
 }
+
+enum Network: Hashable { case testnet }
 
 @MainActor final class PlatformAddressSyncCoordinator {
     struct Address { let address: String }
@@ -104,6 +114,10 @@ enum DWIdentityRegistrationCoordinator {
 }
 enum DWLogger {
     static func log(_ message: String, className: String) {}
+}
+// The SDK prices a size at 100 duffs per byte, rounded up as its builder rounds.
+enum CoreTransactionBuilder {
+    static func defaultFee(forSizeBytes bytes: UInt64) -> UInt64 { (bytes * 100_000 + 999) / 1000 }
 }
 enum SwiftDashSDKTransactionSender {
     static let maxInputsPerSweep = 500

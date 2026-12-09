@@ -34,6 +34,8 @@
 import Combine
 import Foundation
 
+private let logger = AppLogger(category: "coinjoin-move-funds-view-model")
+
 @MainActor
 final class CoinJoinMoveFundsViewModel: ObservableObject {
 
@@ -106,6 +108,14 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// live balance mid-flow, but the sheet keeps showing what's being moved.
     let amountDuffs: UInt64
 
+    /// The coins, fee and payout of the move to the Dash Wallet balance, read
+    /// when the choice is shown; nil when the coins could not be read. The
+    /// move spends exactly these coins.
+    @Published private(set) var walletMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    var walletMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(walletMoveQuote) }
+    var canMoveToWallet: Bool { walletMoveQuote?.canMove ?? false }
+
     let coordinator = ShieldedTransferCoordinator()
 
     /// The wallet and network the sheet was opened for (its `amountDuffs`
@@ -136,6 +146,9 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
 
     init(amountDuffs: UInt64) {
         self.amountDuffs = amountDuffs
+        self.walletMoveQuote = binding.flatMap { binding in
+            SwiftDashSDKWalletSource.onMain { SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding) }
+        }
         // The step checklist reads `coordinator.phase` — republish its
         // changes so SwiftUI re-renders while `stage` itself is stable.
         coordinator.objectWillChange
@@ -190,26 +203,33 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     func moveToWallet() async {
         guard !isInFlight else { return }
         guard !hasCommittedLock else {
-            Self.log("move to wallet — refused, a committed Shielded lock is not resumed yet")
+            Self.logFailure("move to wallet — refused, a committed Shielded lock is not resumed yet")
             stage = Self.unresumedLockStage
             return
         }
+        guard let quote = walletMoveQuote, quote.canMove else { return }
         stage = .movingToWallet
         do {
-            guard let binding else {
-                throw SwiftDashSDKTransactionSender.SendError.walletNotReady("no wallet when the sheet opened")
-            }
-            _ = try await WalletSendService.shared.sweepCoinJoin(expecting: binding)
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
             stage = .success(.wallet)
         } catch {
             if let message = WalletSendService.coinJoinSweepUserMessage(for: error) {
-                Self.log("move to wallet — sweep failed: \(WalletSendService.coinJoinSweepLogLine(for: error))")
+                Self.logFailure("move to wallet — sweep failed: \(WalletSendService.coinJoinSweepLogLine(for: error))")
                 let retryable = WalletSendService.isCoinJoinSweepRetryable(error)
                 stage = .failed(message: message, destination: retryable ? .wallet : nil)
             } else {
                 stage = .choice
             }
         }
+    }
+
+    /// Back to the choice with a fresh quote for the move to the Dash Wallet
+    /// balance, so a retry is confirmed for the coins that are left.
+    func reviewWalletMoveAgain() {
+        walletMoveQuote = binding.flatMap { binding in
+            SwiftDashSDKWalletSource.onMain { SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding) }
+        }
+        stage = .choice
     }
 
     /// Destination 2: one CoinJoin-drain asset lock — every mixed-coin UTXO
@@ -250,7 +270,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         let initial = Self.plan(expecting: binding)
         Self.log("move to Shielded — before authorization: \(initial.description)")
         guard initial.state != nil else {
-            Self.log("move to Shielded — CoinJoin UTXOs could not be read, or the active wallet changed; stopping")
+            Self.logFailure("move to Shielded — CoinJoin UTXOs could not be read, or the active wallet changed; stopping")
             stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
             return
         }
@@ -266,7 +286,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         // drain enumerates the account itself and could spend more inputs
         // than one asset lock may carry.
         guard let state = current.state else {
-            Self.log("move to Shielded — CoinJoin UTXOs could not be read, or the active wallet changed; stopping")
+            Self.logFailure("move to Shielded — CoinJoin UTXOs could not be read, or the active wallet changed; stopping")
             preparation = nil
             stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
             return
@@ -333,7 +353,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     private func unobservedConsolidationRefusal() -> String? {
         guard !unobservedConsolidationTxids.isEmpty else { return nil }
         guard let state = binding.flatMap({ SwiftDashSDKTransactionSender.coinJoinUtxoState(expecting: $0) }) else {
-            Self.log("move to Shielded — the active wallet changed, or its CoinJoin UTXOs can't be read; stopping")
+            Self.logFailure("move to Shielded — the active wallet changed, or its CoinJoin UTXOs can't be read; stopping")
             return Self.genericFailureMessage
         }
         // Any output counts, final or not: it shows the wallet applied it.
@@ -357,7 +377,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             stage = .choice
             return false
         } catch {
-            Self.log("move to Shielded — authorization failed")
+            Self.logFailure("move to Shielded — authorization failed")
             preparation = nil
             stage = .failed(
                 message: ShieldedTransferCoordinator.CoordinatorError.authFailed.errorDescription
@@ -380,7 +400,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         }
 
         var description: String {
-            "CoinJoin UTXOs n=\(state?.count ?? -1) final=\(state?.finalCount ?? -1) total=\(state?.totalDuffs ?? 0) duffs, "
+            "CoinJoin UTXOs n=\(state?.count ?? -1) final=\(state?.finalCount ?? -1), "
                 + "plan=\(step.map { String(describing: $0) } ?? "unknown")"
         }
     }
@@ -450,7 +470,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         // from, and check, a read made after it.
         if let refusal = await Self.syncRefusal(waitingUpTo: Self.syncSettleTimeout) { throw PreparationStop(message: refusal) }
         guard let fresh = SwiftDashSDKTransactionSender.coinJoinUtxoState(expecting: waited.state.binding) else {
-            Self.log("move to Shielded — the active wallet changed, or CoinJoin UTXOs could not be read")
+            Self.logFailure("move to Shielded — the active wallet changed, or CoinJoin UTXOs could not be read")
             throw PreparationStop(message: Self.genericFailureMessage)
         }
         if let refusal = Self.onlineRefusal(for: fresh) { throw PreparationStop(message: refusal) }
@@ -474,7 +494,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// returns the txids. Stops the attempt unless every chunk was accepted.
     private func consolidate(_ state: SwiftDashSDKTransactionSender.CoinJoinUtxoState) async throws(PreparationStop) -> [Data] {
         guard let address = SwiftDashSDKTransactionSender.unusedCoinJoinAddress(for: state.binding) else {
-            Self.log("move to Shielded — no unused CoinJoin address for the consolidation")
+            Self.logFailure("move to Shielded — no unused CoinJoin address for the consolidation")
             throw PreparationStop(message: Self.genericFailureMessage)
         }
         let chunks = SwiftDashSDKTransactionSender.balancedChunks(
@@ -502,10 +522,10 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             // locally; the next attempt waits until their outputs show.
             consolidationSent = true
             unobservedConsolidationTxids = error.unknownTxids
-            Self.log("move to Shielded — consolidation outcome unknown")
+            Self.logFailure("move to Shielded — consolidation outcome unknown")
             throw PreparationStop(message: Self.preparingMessage)
         } catch {
-            Self.log("move to Shielded — consolidation failed, nothing accepted: \(WalletSendService.logSummary(of: error))")
+            Self.logFailure("move to Shielded — consolidation failed, nothing accepted: \(WalletSendService.logSummary(of: error))")
             throw PreparationStop(message: Self.genericFailureMessage)
         }
         unobservedConsolidationTxids = outcome.unknownTxids
@@ -518,11 +538,11 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         // drain now could spend them a second time. Stop here; the next
         // attempt plans from the UTXO set as the wallet reads it then.
         if outcome.isPartial {
-            Self.log("move to Shielded — partial consolidation, stopping before the drain")
+            Self.logFailure("move to Shielded — partial consolidation, stopping before the drain")
             throw PreparationStop(message: Self.partialPreparationMessage)
         }
         guard !outcome.txids.isEmpty else {
-            Self.log("move to Shielded — consolidation produced no transaction")
+            Self.logFailure("move to Shielded — consolidation produced no transaction")
             throw PreparationStop(message: Self.genericFailureMessage)
         }
         return outcome.txids
@@ -545,7 +565,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         // read made after that settles.
         if let refusal = await Self.syncRefusal(waitingUpTo: Self.syncSettleTimeout) { throw stop(refusal) }
         guard let after = SwiftDashSDKTransactionSender.coinJoinUtxoState(expecting: binding) else {
-            Self.log("move to Shielded — the active wallet changed, or CoinJoin UTXOs could not be read")
+            Self.logFailure("move to Shielded — the active wallet changed, or CoinJoin UTXOs could not be read")
             throw stop(Self.genericFailureMessage)
         }
         // Not through `stop`: `drainRefusal` picks its message from the
@@ -625,7 +645,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 return genericFailureMessage
             }
             guard Date() < deadline else {
-                log("move to Shielded — preparation refused, chain not synced")
+                logFailure("move to Shielded — preparation refused, chain not synced")
                 return ShieldedTransferCoordinator.CoordinatorError.coinJoinDrainRequiresSync.errorDescription
                     ?? genericFailureMessage
             }
@@ -676,7 +696,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             return nil
         }
         guard let result else {
-            Self.log("move to Shielded — the active wallet changed, or CoinJoin UTXOs could not be read")
+            Self.logFailure("move to Shielded — the active wallet changed, or CoinJoin UTXOs could not be read")
             return nil
         }
         let waitedSeconds = Int(Date().timeIntervalSince(waitStart).rounded())
@@ -714,9 +734,14 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         String(localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
     }
 
-    /// Exported-log line (DWLogger reaches "Share logs"; os.Logger does not).
+    /// Exported-log line.
     private static func log(_ message: String) {
         DWLogger.log("🛡️ COINJOIN-SHIELD :: \(message)", className: "CoinJoinMoveFundsViewModel")
+    }
+
+    /// Exported-log line of a failed move: the user started it.
+    private static func logFailure(_ message: String) {
+        logger.error("🛡️ COINJOIN-SHIELD :: \(message, privacy: .public)")
     }
 
     /// "Try again" from a failed shielded attempt. Mirrors
@@ -728,7 +753,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         guard !isInFlight else { return }
         if let op = committedLock {
             guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
-                Self.log("move to Shielded — resume refused, the active wallet changed")
+                Self.logFailure("move to Shielded — resume refused, the active wallet changed")
                 stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
                 return
             }

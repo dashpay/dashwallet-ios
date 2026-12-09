@@ -16,6 +16,8 @@ import SwiftDashSDK
 import SwiftUI
 import UIKit
 
+private let logger = AppLogger(category: "tracked-masternode-detail-screen")
+
 // MARK: - TrackedMasternodeDetailViewModel
 
 /// Detail state for one TRACKED (wallet-independent) masternode: the SDK
@@ -111,7 +113,7 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
                 balanceError = String(localized: "This masternode has no Platform identity yet.", comment: "Masternodes")
             }
         } catch {
-            DWLogger.log("🧱 MASTERNODE :: claimable balance (tracked): read failed with \(type(of: error))")
+            logger.warning("🧱 MASTERNODE :: claimable balance (tracked): read failed with \(String(describing: type(of: error)), privacy: .public)")
             claimableCredits = nil
             balanceError = String(localized: "Couldn't fetch the balance (network error). Try Refresh.", comment: "Masternodes")
         }
@@ -174,8 +176,8 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
         Self.creditsAsDash(maxWithdrawCredits)
     }
 
-    /// Highest withdrawable amount: the balance minus the fee reserve the
-    /// identity keeps back for the transition fee.
+    /// Highest amount the destination can receive: the balance minus the fee
+    /// reserve the identity keeps back for the transition fee and the Core fee.
     var maxWithdrawCredits: UInt64 {
         guard let credits = claimableCredits else { return 0 }
         return credits > EvonodeWithdrawalViewModel.feeReserveCredits
@@ -204,7 +206,9 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
             && destinationOK
     }
 
-    /// Authenticate, read the signing key from the vault, and submit. The
+    /// Authenticate, read the signing key from the vault, and submit the
+    /// amount plus the Core fee (`WithdrawalCoreFee`), which Platform takes
+    /// out of what it withdraws, so the destination receives the amount. The
     /// key text goes straight to the SDK for this one call.
     func submitWithdrawal() async -> Bool {
         guard let manager = SwiftDashSDKHost.shared.manager,
@@ -229,7 +233,7 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
             let destination = withdrawDestination.trimmingCharacters(in: .whitespacesAndNewlines)
             let remaining = try await manager.trackedMasternodeWithdraw(
                 proTxHash: record.proTxHash,
-                amountCredits: amount,
+                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amount),
                 role: role,
                 key: keyText,
                 destinationAddress: (role == .ownerPayout && !destination.isEmpty) ? destination : nil)

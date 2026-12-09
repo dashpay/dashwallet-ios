@@ -22,6 +22,8 @@ import SwiftData
 import SwiftDashSDK
 import UIKit
 
+private let logger = AppLogger(category: "swift-sdk-migration.wallet-source")
+
 private let kBaseBalanceHeaderHeight: CGFloat = 100
 private let kTimeskewTolerance: TimeInterval = 3600 // 1 hour
 private let maxShortcutsCount = 4
@@ -180,6 +182,9 @@ class HomeViewModel: ObservableObject {
 
     @Published var shortcutItems: [ShortcutAction] = []
     @Published var showTimeSkewAlertDialog: Bool = false
+    /// The coins, fee and payout the CoinJoin popup was opened with; its
+    /// move spends exactly these coins.
+    private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
     @Published var showCoinJoinSweepDialog: Bool = false
     /// Post-sync destination-choice sheet (`CoinJoinMoveFundsSheet`) —
     /// presented instead of `showCoinJoinSweepDialog` when the CoinJoin
@@ -1316,8 +1321,12 @@ extension HomeViewModel {
 
     /// Formatted leftover amount for the popup message.
     var coinJoinSweepAmountFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinSweepAmountDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinSweepAmountDuffs)
     }
+
+    /// What the popup says about moving the coins it was opened for.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
 
     private func observeCoinJoinSweep() {
         // The leftover balance lands after the (wide) recovery scan completes,
@@ -1335,8 +1344,8 @@ extension HomeViewModel {
     /// Whether the post-sync popup can offer the Shielded-balance destination:
     /// the wallet's shielded sub-wallet is bound (an Orchard address resolves)
     /// AND the CoinJoin balance is comfortably above the drain's fee overhead
-    /// — the Type 18 pool fee (carved from the locked value) plus an L1-fee
-    /// allowance for the many-input drain transaction — so at least half the
+    /// — the Type 18 pool fee (carved from the locked value) plus the L1 fee
+    /// of spending the account's coins — so at least half the
     /// moved amount survives the fees. Fails closed (BIP44-only popup) when
     /// the fee estimate or the shielded binding is unavailable.
     var coinJoinShieldDestinationAvailable: Bool {
@@ -1360,11 +1369,18 @@ extension HomeViewModel {
         // that can never succeed. Dust leftovers stay visible (and manually
         // sweepable) via the Tools / Settings "Move CoinJoin Funds" rows,
         // which keep the lower `recoveryDustThresholdDuffs` floor.
-        let viableFloor = max(WalletBalance.sendFeeReserveDuffs, CoinJoinRecovery.recoveryDustThresholdDuffs)
+        // The allowance prices the account's actual coin count; an unreadable
+        // count falls back to the flat send reserve.
+        let feeAllowance = SwiftDashSDKWalletSource.onMain { CoinJoinMoveDestinationPolicy.coinJoinInputCount() }
+            .map { CoinJoinMoveDestinationPolicy.l1FeeAllowanceDuffs(inputCount: $0) }
+            ?? WalletBalance.sendFeeReserveDuffs
+        let viableFloor = max(feeAllowance, CoinJoinRecovery.recoveryDustThresholdDuffs)
         let suppressed = WalletEnvironment.network.map {
             CoinJoinRecovery.shared.isSweepPromptSuppressed(currentBalanceDuffs: balance, for: $0)
         } ?? false
-        DWLogger.log("HomeViewModel: sweep dialog check — \(balance) duffs (\(String(format: "%.6f", Double(balance) / Double(kOneDash))) DASH), viableFloor \(viableFloor), above=\(balance > viableFloor), suppressed=\(suppressed), syncDone=\(syncModel.state == .syncDone), alreadyShown=\(coinJoinSweepDialogShown)")
+        DWLogger.log("HomeViewModel: sweep dialog check — viableFloor \(viableFloor), "
+            + "above=\(balance > viableFloor), suppressed=\(suppressed), "
+            + "syncDone=\(syncModel.state == .syncDone), alreadyShown=\(coinJoinSweepDialogShown)")
         guard !coinJoinSweepDialogShown,
               syncModel.state == .syncDone,
               balance > viableFloor,
@@ -1373,6 +1389,7 @@ extension HomeViewModel {
         if coinJoinShieldDestinationAvailable {
             showCoinJoinMoveFundsSheet = true
         } else {
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepDialog = true
         }
     }
@@ -1394,11 +1411,12 @@ extension HomeViewModel {
     /// balance refresh + recovery-flag clear). Auth-cancel is an expected no-op;
     /// the Settings row remains for retry on other failures.
     func performCoinJoinSweep() async -> String? {
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return nil }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
             return nil
         } catch {
-            DWLogger.log("HomeViewModel: sweep (home popup) failed: \(WalletSendService.coinJoinSweepLogLine(for: error))")
+            WalletSendService.logCoinJoinSweepFailure(error, at: "HomeViewModel: sweep (home popup)", to: logger)
             // nil when the user cancelled auth; a message on real failures.
             return WalletSendService.coinJoinSweepUserMessage(for: error)
         }
@@ -1806,8 +1824,14 @@ struct CoreWithdrawalReceiptMatchPolicy {
     /// restored shielded activity timestamp or reconstructed amount differs.
     /// Address reuse is handled conservatively: require one unambiguous
     /// amount/time candidate rather than consuming an unrelated receipt.
+    ///
+    /// `withdrawnAmountDuffs` is what left the pool for Core; the receipt is
+    /// that less the Core fee (`expectedReceiptDuffs`). A receipt of the
+    /// whole amount, the payout of a withdrawal made before protocol version
+    /// 14 took the Core fee out of it, is matched only when no receipt less
+    /// the fee is.
     static func selectedIndex(
-        expectedAmountDuffs: UInt64,
+        withdrawnAmountDuffs: UInt64,
         activityDate: Date,
         candidates: [CoreWithdrawalReceiptCandidate]
     ) -> Int? {
@@ -1817,18 +1841,34 @@ struct CoreWithdrawalReceiptMatchPolicy {
         let inWindow = candidates.indices.filter {
             isWithinMatchWindow(candidates[$0].date, around: activityDate)
         }
-        if expectedAmountDuffs > 0 {
+        let expected = expectedReceiptDuffs(withdrawnAmountDuffs: withdrawnAmountDuffs)
+        let wholeAmount: Set<UInt64> = withdrawnAmountDuffs > 0 ? [withdrawnAmountDuffs] : []
+        for amounts in [expected, wholeAmount] where !amounts.isEmpty {
             let exactInWindow = inWindow.filter {
-                candidates[$0].amountDuffs == expectedAmountDuffs
+                amounts.contains(candidates[$0].amountDuffs)
             }
             if exactInWindow.count == 1 { return exactInWindow[0] }
 
             let exact = candidates.indices.filter {
-                candidates[$0].amountDuffs == expectedAmountDuffs
+                amounts.contains(candidates[$0].amountDuffs)
             }
             if exact.count == 1 { return exact[0] }
         }
         return inWindow.count == 1 ? inWindow[0] : nil
+    }
+
+    /// The Core receipts a withdrawal of `withdrawnAmountDuffs` can have
+    /// paid: the amount less the Core fee the app pays now
+    /// (`WithdrawalCoreFee.feeDuffs`), or less the fee at 1 duff/byte
+    /// (`WithdrawalCoreFee.assetUnlockTxBytes` duffs), the rate of
+    /// withdrawals made before the app chose one. Empty for an unknown (zero)
+    /// amount; a receipt of zero is never expected.
+    static func expectedReceiptDuffs(withdrawnAmountDuffs: UInt64) -> Set<UInt64> {
+        guard withdrawnAmountDuffs > 0 else { return [] }
+        let fees = [WithdrawalCoreFee.feeDuffs, WithdrawalCoreFee.assetUnlockTxBytes]
+        return Set(fees.compactMap { fee in
+            withdrawnAmountDuffs > fee ? withdrawnAmountDuffs - fee : nil
+        })
     }
 
     private static func isWithinMatchWindow(_ date: Date, around anchor: Date) -> Bool {
@@ -2055,7 +2095,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             return SwiftDashSDKWalletTransactionSnapshot(
                 walletId: walletId, transactions: rows.map { wrap($0, walletId: walletId) })
         } catch {
-            DWLogger.log("SwiftDashSDKWalletSource: ranged fetch failed (\(error))")
+            logger.error("SwiftDashSDKWalletSource: ranged fetch failed (\(error))")
             return nil
         }
     }
@@ -2416,7 +2456,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 date: $0.date)
         }
         guard let index = CoreWithdrawalReceiptMatchPolicy.selectedIndex(
-            expectedAmountDuffs: amountDuffs,
+            withdrawnAmountDuffs: amountDuffs,
             activityDate: date,
             candidates: summaries)
         else { return nil }
@@ -2679,7 +2719,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 updatedAfter: .distantPast, limit: limit)
                 .map { wrap($0, walletId: walletId) }
         } catch {
-            DWLogger.log("SwiftDashSDKWalletSource: scoped fetch failed (\(error)); falling back to the full wallet pass")
+            logger.warning(
+                "SwiftDashSDKWalletSource: scoped fetch failed (\(error)); falling back to the full wallet pass")
             return fetchAndWrap(in: context, walletId: walletId, minFirstSeen: minFirstSeen, limit: limit)
         }
     }
@@ -2803,7 +2844,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 hasOlderHistory: hasOlderHistory,
                 maxLastUpdated: rows.map(\.lastUpdated).max())
         } catch {
-            DWLogger.log("SwiftDashSDKWalletSource: timeline page fetch failed (\(error)); falling back to the full wallet pass")
+            logger.warning(
+                "SwiftDashSDKWalletSource: timeline page fetch failed (\(error)); falling back to the full wallet pass")
             return WalletTimelineWindow(
                 walletId: walletId,
                 transactions: fetchAndWrap(in: context, walletId: walletId),
@@ -2835,7 +2877,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 maxLastUpdated: rows.map(\.lastUpdated).max(),
                 isCompleteWindow: stamp == .distantPast)
         } catch {
-            DWLogger.log("SwiftDashSDKWalletSource: timeline delta fetch failed (\(error)); falling back to the full wallet pass")
+            logger.warning(
+                "SwiftDashSDKWalletSource: timeline delta fetch failed (\(error)); falling back to the full wallet pass")
             return WalletTimelineDelta(
                 transactions: fetchAndWrap(in: context, walletId: walletId, minFirstSeen: dayStart),
                 maxLastUpdated: nil,
@@ -2876,7 +2919,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             let hasMasternodes = try !context.fetch(masternodeDescriptor).isEmpty
             return (hasRewards, hasMasternodes)
         } catch {
-            DWLogger.log("SwiftDashSDKWalletSource: filter-gate probe failed (\(error))")
+            logger.error("SwiftDashSDKWalletSource: filter-gate probe failed (\(error))")
             return nil
         }
     }
@@ -2990,7 +3033,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         do {
             rows = try context.fetch(descriptor)
         } catch {
-            DWLogger.log("HomeViewModel: PersistentTransaction fetch failed: \(error)")
+            logger.error("HomeViewModel: PersistentTransaction fetch failed: \(error)")
             return []
         }
         return rows.map { row -> Transaction in

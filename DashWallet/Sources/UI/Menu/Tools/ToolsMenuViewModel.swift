@@ -19,6 +19,8 @@ import Foundation
 import Combine
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "tools-menu-view-model")
+
 enum ToolsMenuNavigationDestination {
     case extendedPublicKeys
     case masternodeKeys
@@ -72,8 +74,16 @@ class ToolsMenuViewModel: ObservableObject {
 
     /// Formatted leftover amount for the confirmation dialog.
     var coinJoinLeftoverFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinLeftoverDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinLeftoverDuffs)
     }
+
+    /// The coins, fee and payout the move confirmation was opened with; its
+    /// move spends exactly these coins.
+    @Published private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    /// What the move confirmation says about `coinJoinMoveQuote`.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
 
     init() {
         setupMenuItems()
@@ -198,6 +208,7 @@ class ToolsMenuViewModel: ObservableObject {
         case .destinationChoice:
             showCoinJoinMoveFundsSheet = true
         case .transparentConfirmation:
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepConfirmation = true
         case nil:
             DWLogger.log("ToolsMenuViewModel: move-funds tap ignored — chain not synced")
@@ -211,11 +222,12 @@ class ToolsMenuViewModel: ObservableObject {
     /// "Move CoinJoin Funds" row self-removes once the balance drops below the
     /// threshold.
     func performCoinJoinSweep() async {
-        DWLogger.log("ToolsMenuViewModel: sweep invoked from Tools menu (\(coinJoinLeftoverFormatted))")
+        DWLogger.log("ToolsMenuViewModel: sweep invoked from Tools menu")
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
         } catch {
-            DWLogger.log("ToolsMenuViewModel: sweep failed: \(WalletSendService.coinJoinSweepLogLine(for: error))")
+            WalletSendService.logCoinJoinSweepFailure(error, at: "ToolsMenuViewModel: sweep", to: logger)
             // Auth-cancel is an expected no-op (nil message); a real failure
             // surfaces an alert. The row stays visible so the user can retry.
             coinJoinSweepErrorMessage = WalletSendService.coinJoinSweepUserMessage(for: error)

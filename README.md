@@ -76,7 +76,7 @@ See [BUILD.md](BUILD.md) for more details.
 #### Localization
 
 - No extra tool: the build's "Sync String Catalog" phase keeps `DashWallet/Localizable.xcstrings` in step with the code (commit it with the code). Swift uses `String(localized:)`, Objective-C keeps `NSLocalizedString`.
-- Translation sync pause: the main-app texts are not pushed to or pulled from the translation service until the owner decides how the Catalog travels; only the Watch and App Store texts sync (see `DEVELOPER-NOTES.md`).
+- Translation sync: the main-app texts travel to and from the translation service by hand before a release, with `scripts/localization/translation_sync.py` (see `scripts/localization/TRANSLATION_SYNC.md`); the Watch and App Store texts sync with `tx` (see `DEVELOPER-NOTES.md`).
 
 ## Contribution Guidelines
 

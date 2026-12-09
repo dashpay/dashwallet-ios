@@ -1,5 +1,4 @@
 import Foundation
-import OSLog
 
 enum WalletEnvironment {
     static var activeWalletIdHex: String?
@@ -15,6 +14,14 @@ enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
+}
+/// Stands in for `PlatformRefusal`'s extractor the copied
+/// `AssetLockFailureStore` calls.
+enum PlatformRefusal {
+    static func consensusError(in error: Error) -> PlatformWalletError.Consensus? {
+        guard case PlatformWalletError.consensusRejection(let consensus, _)? = error as? PlatformWalletError else { return nil }
+        return consensus
+    }
 }
 struct WalletDrainOutpoint: Sendable {
     let txidWire: Data
@@ -100,6 +107,7 @@ extension Notification.Name {
 final class ShieldedTransferCoordinator {
     enum CoordinatorError: Error {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
+        case assetLockFeeRose(feeDuffs: UInt64)
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {
@@ -132,7 +140,7 @@ final class ShieldedTransferCoordinator {
     static let addressAssetLockFundingType = 4
     static let shieldedAssetLockFundingType = 5
     let failureStore = AssetLockFailureStore(defaults: UserDefaults(suiteName: "RecoveryHarness." + UUID().uuidString)!)
-    static let logger = Logger(subsystem: "RecoveryHarness", category: "test")
+    static let logger = AppLogger(category: "test")
     var phase: Phase = .idle {
         didSet {
             if !phase.isInFlight { releaseInFlightOutPoint() }
@@ -198,6 +206,7 @@ final class ShieldedTransferCoordinator {
     static let genericFailureMessage = "test failure"
     nonisolated static var unresumedLockMessage: String { "Resume the existing lock" }
     static func log(_ message: String) {}
+    static func logFailure(_ message: String) {}
     func unobservedConsolidationRefusal() -> String? { preconditionFailure("Unexpected fresh drain") }
     struct Plan {
         struct State { let binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding }
@@ -224,10 +233,15 @@ final class ShieldedTransferCoordinator {
     var destinationRaw43: Data?
     let coordinator: ShieldedTransferCoordinator
     var cancellations = 0
-    var confirmations = 0
+    /// The fee confirmed at Continue, and the fee a refusal raised it to.
+    var confirmedLockMinerFeeDuffs: UInt64?
+    var raisedLockMinerFeeDuffs: UInt64?
+    /// The fee ceiling of every fresh submission.
+    var submittedCeilings: [UInt64?] = []
+    var confirmations: Int { submittedCeilings.count }
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     func onCancel() { cancellations += 1 }
-    func confirm() { confirmations += 1 }
+    func submit(lockMinerFeeDuffs: UInt64?) { submittedCeilings.append(lockMinerFeeDuffs) }
     // SEND_RETRY
 }
 
@@ -290,7 +304,14 @@ enum DiagnosticLogExporter {
     static func fundingTypeName(_ value: Int) -> String { String(value) }
     static func assetLockStatusName(_ value: Int) -> String { String(value) }
 }
-enum DWLogger { static func log(_ message: String) {} }
+enum DWLogger {
+    static func log(_ message: String) {}
+    static func log(_ message: String, className: String) {}
+    static func logDebug(_ message: String, className: String) {}
+    static func logWarning(_ message: String, className: String) {}
+    static func logError(_ message: String, className: String) {}
+    static func sharedInstance() -> Any? { nil }
+}
 
 @MainActor final class DrainClaimSettler {
     init(operation: UUID, timeout: TimeInterval, lookup: ShieldedTxLookup) {}

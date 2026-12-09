@@ -1,4 +1,4 @@
-# 0074 — Journal Platform contact payments and defer Shielded funding
+# 0091 — Journal Platform contact payments and defer Shielded funding
 
 - **Status:** Proposed
 - **Date:** 2026-11-24

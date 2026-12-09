@@ -19,6 +19,7 @@
 
 import XCTest
 @testable import dashpay
+import SwiftDashSDK
 
 /// Which duffs a contact payment spends, and how often. A fiat entry used to
 /// be converted again at the Send tap, so the payment differed from the
@@ -196,4 +197,20 @@ final class ContactPaymentReviewTests: XCTestCase {
         XCTAssertNil(viewModel.contactUnavailableMessage)
     }
     #endif
+
+    /// The SDK's broadcast outcomes carry a reason and a payment class; only
+    /// the reason reaches the amount step's message.
+    func testABroadcastOutcomeShowsOnlyItsReason() {
+        let payment = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        let cases: [(PlatformWalletError, String, Int)] = [
+            (.transactionBroadcastUnconfirmed("node timed out", payment: payment), "node timed out", 10),
+            (.transactionBroadcastRejected("bad-txns", payment: payment), "bad-txns", 9),
+        ]
+        for (error, reason, code) in cases {
+            let mapped = WalletSendService.contactPaymentError(from: error) as NSError
+            XCTAssertEqual(mapped.code, code)
+            XCTAssertTrue(mapped.localizedDescription.hasSuffix(". \(reason)"), mapped.localizedDescription)
+            XCTAssertFalse(mapped.localizedDescription.contains("payment"), mapped.localizedDescription)
+        }
+    }
 }

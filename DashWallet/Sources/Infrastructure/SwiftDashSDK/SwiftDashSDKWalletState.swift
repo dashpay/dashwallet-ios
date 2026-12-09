@@ -27,7 +27,6 @@
 
 import Combine
 import Foundation
-import OSLog
 import SwiftData
 import SwiftDashSDK
 
@@ -80,12 +79,14 @@ public struct WalletBalance: Equatable, Sendable {
     /// disjoint, so it never overlapped `confirmed` to begin with.
     public var spendable: UInt64 { confirmed }
 
-    /// Conservative fee headroom reserved on top of a fixed-amount send so a
-    /// "Max"/affordability value stays sendable. Approximate — Core has no
-    /// pre-build fee-estimate FFI yet (the send path settles the exact fee
-    /// when it builds); sized for a realistic multi-input InstantSend
-    /// (10 × DashSync `TX_FEE_PER_INPUT` of 10_000 = 100_000 duffs ≈ 0.001 DASH).
-    public static let sendFeeReserveDuffs: UInt64 = 100_000
+    /// Flat reserve used by `WalletBalance.maxSendable`. Core Max falls back
+    /// to it when it has neither a send-all reserve nor a positive pooled UTXO
+    /// count, including for an empty pool. Home uses it for the CoinJoin floor
+    /// when the CoinJoin input count is unavailable.
+    /// The SDK prices this 100,000-byte allowance at its Core fee rate.
+    public static var sendFeeReserveDuffs: UInt64 {
+        SwiftDashSDKTransactionSender.fee(forBytes: 100_000)
+    }
 
     /// Fee-aware max single-tx output — the SwiftDashSDK replacement for
     /// DashSync `DSAccount.maxOutputAmount`: spendable minus a reserved fee,
@@ -176,9 +177,7 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
 
     public static let shared = SwiftDashSDKWalletState()
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.wallet-state")
+    private static let logger = AppLogger(category: "swift-sdk-migration.wallet-state")
 
     /// Latest wallet balance from SwiftDashSDK. `nil` until the first
     /// publication arrives, which `SwiftDashSDKSPVCoordinator`'s balance bridge
@@ -191,9 +190,9 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
     /// Fee-aware "Max" / all-funds amount for a core send: spendable minus a
     /// reserve sized from the account's real UTXO count
     /// (`SwiftDashSDKTransactionSender.maxSendFeeReserveDuffs`), floored at 0.
-    /// Prefer this over `WalletBalance.maxSendable` (flat 100k reserve) at every
-    /// core-send "Max" call site so the sent amount tracks the real fee instead
-    /// of stranding ~0.001 DASH as change.
+    /// Prefer this over `WalletBalance.maxSendable` (flat `sendFeeReserveDuffs`)
+    /// at every core-send "Max" call site so the sent amount tracks the real
+    /// fee instead of stranding the flat reserve as change.
     public func feeAwareMaxSendable() -> UInt64 {
         // The pooled figure, not `balance.spendable`: Max filling from the
         // wallet-wide balance is the same lie the amount gate told, one tap
@@ -618,7 +617,7 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
                 let context = ModelContext(container)
                 return try context.fetch(descriptor).reduce(UInt64(0)) { $0 + $1.balance }
             } catch {
-                Self.logger.warning("💰 WALLET :: platformPaymentCredits fetch failed: \(String(describing: error), privacy: .public)")
+                Self.logger.warning("💰 WALLET :: platformPaymentCredits fetch failed: \(error)")
                 return nil
             }
         }.value
@@ -626,7 +625,7 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
         guard let total, !Task.isCancelled else { return }
         if platformPaymentCredits != total {
             platformPaymentCredits = total
-            Self.logger.info("💰 WALLET :: platformPaymentCredits=\(total, privacy: .public) credits")
+            Self.logger.debug("💰 WALLET :: platformPaymentCredits=\(total, privacy: .private) credits")
         }
     }
 
@@ -702,10 +701,10 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
                     self.hasLoggedPooledSpendableOutage = false
                     if self.pooledSpendableDuffs != duffs {
                         self.pooledSpendableDuffs = duffs
-                        Self.logger.info("💰 WALLET :: pooledSpendableDuffs=\(duffs, privacy: .public)")
+                        Self.logger.debug("💰 WALLET :: pooledSpendableDuffs=\(duffs, privacy: .private)")
                     }
                 case .failure(let error):
-                    self.markPooledSpendableUnavailable(reason: String(describing: error))
+                    self.markPooledSpendableUnavailable(reason: AppLogMessage.errorSummary(error))
                 }
             }
 
@@ -756,7 +755,7 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
         let duffs = SwiftDashSDKCoinJoinBalanceReader.coinJoinSpendableDuffs()
         if coinJoinBalanceDuffs != duffs {
             coinJoinBalanceDuffs = duffs
-            Self.logger.info("💰 WALLET :: coinJoinBalanceDuffs=\(duffs, privacy: .public)")
+            Self.logger.debug("💰 WALLET :: coinJoinBalanceDuffs=\(duffs, privacy: .private)")
         }
     }
 

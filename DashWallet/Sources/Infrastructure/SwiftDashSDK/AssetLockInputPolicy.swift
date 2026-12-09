@@ -63,16 +63,19 @@ enum AssetLockInputPolicy {
     static let noChangeBaseBytes: UInt64 = 81
 
     /// The fee of an asset lock spending `inputCount` inputs with a change
-    /// output: the 1 duff/byte size model of a regular send plus the payload.
-    /// An upper estimate, used where a shortfall would cost the user a fee.
+    /// output: the size model of a regular send plus the payload, at the SDK's
+    /// Core fee rate. An upper estimate, used where a shortfall would cost the
+    /// user a fee.
     static func estimatedFeeDuffs(inputCount: Int) -> UInt64 {
-        SwiftDashSDKTransactionSender.estimatedFee(inputCount: inputCount) + payloadAllowanceBytes
+        SwiftDashSDKTransactionSender.fee(
+            forBytes: SwiftDashSDKTransactionSender.estimatedSizeBytes(inputCount: inputCount)
+                + payloadAllowanceBytes)
     }
 
-    /// The lowest fee an asset lock spending `inputCount` inputs can pay at
-    /// 1 duff/byte: no change output (`noChangeBaseBytes`).
+    /// The lowest fee an asset lock spending `inputCount` inputs can pay at the
+    /// SDK's Core fee rate: no change output (`noChangeBaseBytes`).
     static func minimumFeeDuffs(inputCount: Int) -> UInt64 {
-        noChangeBaseBytes + UInt64(inputCount) * 148
+        SwiftDashSDKTransactionSender.fee(forBytes: noChangeBaseBytes + UInt64(inputCount) * 148)
     }
 
     /// The verdict for locking `amountDuffs` from coins worth `utxoValues`,
@@ -101,6 +104,52 @@ enum AssetLockInputPolicy {
         }
         return .insufficientFunds
     }
+
+    /// The Core miner fee of an asset lock of `amountDuffs` funded from coins
+    /// worth `utxoValues`, priced the way key-wallet's selection falls back to
+    /// accumulating: the fewest of the largest coins that cover the lock
+    /// without change. With a change output (`estimatedFeeDuffs`) when the
+    /// change would clear dust; otherwise the whole surplus goes to miners.
+    /// Nil when the coins cannot cover the lock.
+    ///
+    /// An estimate: a change-free match of other coins can pay a different
+    /// fee. The SDK refuses a build whose fee is above the one confirmed.
+    static func lockFeeDuffs(utxoValues: [UInt64], amountDuffs: UInt64) -> UInt64? {
+        var total: UInt64 = 0
+        for (index, value) in utxoValues.sorted(by: >).enumerated() {
+            let (sum, overflow) = total.addingReportingOverflow(value)
+            total = overflow ? .max : sum
+            let inputCount = index + 1
+            let (needed, neededOverflow) = amountDuffs.addingReportingOverflow(minimumFeeDuffs(inputCount: inputCount))
+            guard !neededOverflow else { return nil }
+            guard total >= needed else { continue }
+            let surplus = total - amountDuffs
+            let changeFee = estimatedFeeDuffs(inputCount: inputCount)
+            if surplus > changeFee, surplus - changeFee > dustThresholdDuffs { return changeFee }
+            return surplus
+        }
+        return nil
+    }
+
+    /// The largest asset lock coins worth `utxoValues` can fund, with no
+    /// change output: the best of the largest-first selections `lockFeeDuffs`
+    /// prices, so a lock has a fee quote exactly when it is at most this. A
+    /// coin worth less than its own input fee lowers the sum of all coins, so
+    /// it is left out.
+    static func maxLockDuffs(utxoValues: [UInt64]) -> UInt64 {
+        var total: UInt64 = 0
+        var best: UInt64 = 0
+        for (index, value) in utxoValues.sorted(by: >).enumerated() {
+            let (sum, overflow) = total.addingReportingOverflow(value)
+            total = overflow ? .max : sum
+            let fee = minimumFeeDuffs(inputCount: index + 1)
+            if total > fee { best = max(best, total - fee) }
+        }
+        return best
+    }
+
+    /// Change at or below this is not created: key-wallet gives it to miners.
+    static let dustThresholdDuffs: UInt64 = 546
 
     /// The verdict for a whole-balance drain, which spends every final coin.
     static func drainVerdict(finalCount: Int, inputBudget: Int) -> Verdict {
@@ -259,7 +308,7 @@ enum AssetLockInputLimit {
             verdict = AssetLockInputPolicy.drainVerdict(finalCount: finalValues.count, inputBudget: check.inputBudget)
         }
         DWLogger.log(
-            "🔒 ASSET-LOCK-INPUTS :: amount=\(check.amountDuffs.map(String.init) ?? "drain") budget=\(check.inputBudget) "
+            "🔒 ASSET-LOCK-INPUTS :: amount=\(check.amountDuffs == nil ? "drain" : "<private>") budget=\(check.inputBudget) "
                 + "coins=\(utxos.count) final=\(finalValues.count) verdict=\(verdict)",
             className: "AssetLockInputLimit")
         return verdict
@@ -296,4 +345,88 @@ enum AssetLockInputLimit {
             throw TooManyInputsError(check: check)
         }
     }
+}
+
+/// The Core miner fee a confirmation shows for a Core-funded asset lock, and
+/// passes to the SDK as the lock's fee ceiling.
+///
+/// `AssetLockInputPolicy.lockFeeDuffs` estimates it. When the SDK refuses a
+/// lock because its own selection pays more
+/// (`PlatformWalletError.assetLockFeeAboveCeiling`), the fee it reported is
+/// kept for that lock value over the same coins, so the next confirmation
+/// shows it and a build at that ceiling goes through.
+@MainActor
+enum AssetLockFeeQuote {
+
+    private struct Reported: Equatable {
+        let lockDuffs: UInt64
+        let finalCoinValues: [UInt64]
+        let feeDuffs: UInt64
+    }
+
+    private static var reported: Reported?
+
+    /// The fee to confirm for a lock of `lockDuffs` from the final pooled
+    /// coins. Nil when the coins cannot be read or cannot cover the lock.
+    static func feeDuffs(lockDuffs: UInt64) -> UInt64? {
+        guard let values = finalPooledCoinValues() else { return nil }
+        return feeDuffs(lockDuffs: lockDuffs, finalCoinValues: values)
+    }
+
+    static func feeDuffs(lockDuffs: UInt64, finalCoinValues: [UInt64]) -> UInt64? {
+        if let reported, reported.lockDuffs == lockDuffs,
+           reported.finalCoinValues == finalCoinValues.sorted(by: >) {
+            return reported.feeDuffs
+        }
+        return AssetLockInputPolicy.lockFeeDuffs(utxoValues: finalCoinValues, amountDuffs: lockDuffs)
+    }
+
+    /// Keeps the fee the SDK reported when it refused a lock of `lockDuffs`
+    /// built from the coins the wallet holds now.
+    static func recordRefusal(lockDuffs: UInt64, feeDuffs: UInt64) {
+        guard let values = finalPooledCoinValues() else {
+            reported = nil
+            return
+        }
+        recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs, finalCoinValues: values)
+    }
+
+    static func recordRefusal(lockDuffs: UInt64, feeDuffs: UInt64, finalCoinValues: [UInt64]) {
+        reported = Reported(lockDuffs: lockDuffs, finalCoinValues: finalCoinValues.sorted(by: >), feeDuffs: feeDuffs)
+    }
+
+    /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.
+    nonisolated static func refusedFeeDuffs(_ error: Error) -> UInt64? {
+        guard case PlatformWalletError.assetLockFeeAboveCeiling(let feeDuffs, _, _) = error else { return nil }
+        return feeDuffs
+    }
+
+    /// The values of the pooled coins an asset lock may spend (final only).
+    static func finalPooledCoinValues() -> [UInt64]? {
+        pooledCoins()?.finalValues
+    }
+
+    /// One read of the pooled coins: the final ones an asset lock spends now,
+    /// and all of them, which it can spend once they are final.
+    struct PooledCoins: Equatable {
+        let finalValues: [UInt64]
+        let allValues: [UInt64]
+
+        /// Whether these coins fund a lock of `lockDuffs`, miner fee
+        /// included, once every one of them is final: what waiting for
+        /// confirmations can make possible.
+        func fundsOnceFinal(lockDuffs: UInt64) -> Bool {
+            lockDuffs <= AssetLockInputPolicy.maxLockDuffs(utxoValues: allValues)
+        }
+    }
+
+    /// The pooled coins, or nil when they cannot be read.
+    static func pooledCoins() -> PooledCoins? {
+        guard let coins = SwiftDashSDKTransactionSender.pooledSpendableUtxos() else { return nil }
+        return PooledCoins(finalValues: coins.filter(\.isFinal).map(\.valueDuffs), allValues: coins.map(\.valueDuffs))
+    }
+
+    #if DEBUG
+    static func resetForTesting() { reported = nil }
+    #endif
 }

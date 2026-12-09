@@ -1285,50 +1285,32 @@ final class ContactWithdrawalTotalTests: XCTestCase {
             ShieldedTransferCoordinator.withdrawalMaximumCredits)
     }
 
-    /// A contact's Platform withdrawal spends one explicit input, so it is
-    /// priced with Platform's minimum fee for one input and no change output
-    /// (`AddressCreditWithdrawalTransition::estimate_min_fee(1, false)`):
-    /// 400_000_000 for the withdrawal plus 500_000 for the input.
-    func testContactPlatformFeeIsTheSingleInputWithdrawalFee() {
-        XCTAssertEqual(ShieldedTransferCoordinator.platformSingleInputWithdrawalFeeCredits, 400_500_000)
-    }
-
-    func testContactPlatformPaymentIsHeldToItsConfirmedFeeAndTheMaximum() {
+    /// A contact's Platform withdrawal is checked again by the SDK right
+    /// before the PIN: it goes ahead only while the SDK accepts the amount
+    /// for no more than the fee the confirmation showed, the Core fee included.
+    func testContactPlatformPaymentIsHeldToItsConfirmedFee() {
         typealias Coordinator = ShieldedTransferCoordinator
-        let fee = Coordinator.platformSingleInputWithdrawalFeeCredits
-        XCTAssertNil(Coordinator.contactPlatformRefusal(submittedCredits: 5_000_000, confirmedFeeCredits: fee))
+        func check(canWithdraw: Bool = true, transitionFee: UInt64 = 400_500_000) -> PlatformWithdrawalAmountCheck {
+            PlatformWithdrawalAmountCheck(
+                recipientCredits: 5_000_000, canWithdraw: canWithdraw, transitionFeeCredits: transitionFee,
+                reason: canWithdraw ? nil : "refused",
+                grossMinWithdrawableCredits: nil, grossMaxWithdrawableCredits: nil)
+        }
+        let fee = check().estimatedFeeCredits
+        XCTAssertEqual(fee, 400_500_000 + WithdrawalCoreFee.feeCredits)
+        XCTAssertNil(Coordinator.contactPlatformRefusal(check: check(), confirmedFeeCredits: fee))
         XCTAssertEqual(
-            Coordinator.contactPlatformRefusal(submittedCredits: 5_000_000, confirmedFeeCredits: fee - 1)
-                .map { "\($0)" },
+            Coordinator.contactPlatformRefusal(check: check(), confirmedFeeCredits: fee - 1).map { "\($0)" },
             "contactFeeChanged")
         XCTAssertEqual(
-            Coordinator.contactPlatformRefusal(submittedCredits: 5_000_000, confirmedFeeCredits: nil).map { "\($0)" },
+            Coordinator.contactPlatformRefusal(check: check(), confirmedFeeCredits: nil).map { "\($0)" },
             "contactPaymentNotPriced")
-        XCTAssertNil(Coordinator.contactPlatformRefusal(
-            submittedCredits: Coordinator.withdrawalMaximumCredits, confirmedFeeCredits: fee))
         XCTAssertEqual(
-            Coordinator.contactPlatformRefusal(
-                submittedCredits: Coordinator.withdrawalMaximumCredits + 1, confirmedFeeCredits: fee)
+            Coordinator.contactPlatformRefusal(check: check(canWithdraw: false), confirmedFeeCredits: fee)
                 .map { "\($0)" },
-            "contactAbovePlatformWithdrawalMaximum")
-    }
-
-    /// What a contact can be paid from Platform depends only on the largest
-    /// address, never on the whole-account preflight: an account whose AUTO
-    /// withdrawal can't be planned (more than 16 addresses, or a total above
-    /// the withdrawal maximum) still pays a contact from one address.
-    func testContactPlatformCapComesFromTheLargestAddressAlone() {
-        let reserved = ShieldedTransferCoordinator.platformSingleInputWithdrawalFeeCredits
-            + ShieldedTransferCoordinator.contactCoreFeeCredits
-        XCTAssertEqual(SendViewModel.contactPlatformCapCredits(largestAddressCredits: 0), 0)
-        XCTAssertEqual(SendViewModel.contactPlatformCapCredits(largestAddressCredits: reserved), 0)
-        XCTAssertEqual(SendViewModel.contactPlatformCapCredits(largestAddressCredits: reserved + 1), 1)
-        XCTAssertEqual(
-            SendViewModel.contactPlatformCapCredits(largestAddressCredits: 1_000_000_000_000),
-            1_000_000_000_000 - 400_690_000)
-        XCTAssertEqual(
-            SendViewModel.contactPlatformCapCredits(largestAddressCredits: 60_000_000_000_000),
-            ShieldedTransferCoordinator.contactWithdrawalMaximumCredits)
+            "platformBalanceChanged")
+        XCTAssertNil(Coordinator.contactPlatformRefusal(
+            check: check(transitionFee: 1_000), confirmedFeeCredits: fee))
     }
 
     /// A Platform or Shielded payment claims the contact for its whole run:

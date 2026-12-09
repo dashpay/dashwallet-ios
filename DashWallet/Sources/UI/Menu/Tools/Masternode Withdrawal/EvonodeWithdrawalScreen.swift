@@ -594,7 +594,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 value: viewModel.signingKeyLabel)
             divider
             summaryRow(
-                label: String(localized: "Platform fee", comment: "Evonode withdrawal"),
+                label: String(localized: "Network fee", comment: "Evonode withdrawal"),
                 value: "≈ " + viewModel.estimatedFeeDashFormatted + " DASH")
         }
         .background(Color.dash.secondaryBackground)
