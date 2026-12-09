@@ -56,7 +56,8 @@ extension SendRoute {
 protocol SendFeeSourcing: Sendable {
     func coreSendFeeDuffs(amountDuffs: UInt64) async throws -> UInt64
     func shieldedFeeCredits(kind: PlatformWalletManager.ShieldedFeeKind, numActions: Int) async throws -> UInt64
-    func platformWithdrawalFeeCredits() async throws -> UInt64
+    /// The fee of a Platform to Core withdrawal of exactly `amountCredits`.
+    func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64
 }
 
 struct ExternalSendFeeEstimator: SendFeeEstimating {
@@ -102,7 +103,10 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
         case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
             return try await shieldedSourceFee(route: route)
         case .platformToCore:
-            return try await Self.duffs(sources.platformWithdrawalFeeCredits())
+            let (credits, overflow) = amount.multipliedReportingOverflow(
+                by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+            guard !overflow else { return nil }
+            return try await Self.duffs(sources.platformWithdrawalFeeCredits(amountCredits: credits))
         case .platformToShielded:
             return try await Self.duffs(shieldedFee(.transfer))
         case .platformToPlatform:
@@ -189,7 +193,10 @@ struct LiveSendFeeSources: SendFeeSourcing {
         }
     }
 
-    func platformWithdrawalFeeCredits() async throws -> UInt64 {
-        try await PlatformAddressSyncCoordinator.shared.preflightWithdrawal().estimatedFee
+    /// A refused amount has no fee (the SDK reports 0), so it is no answer.
+    func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64 {
+        let preflight = try await PlatformAddressSyncCoordinator.shared.preflightWithdrawal(amountCredits: amountCredits)
+        guard preflight.canWithdraw else { throw Unavailable() }
+        return preflight.estimatedFee
     }
 }

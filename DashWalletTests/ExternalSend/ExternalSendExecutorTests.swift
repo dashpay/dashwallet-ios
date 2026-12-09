@@ -298,7 +298,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         private(set) var identityAmounts: [UInt64] = []
         private(set) var transferRequests: [[UInt64]] = []
 
-        func canWithdrawToCore(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
+        func canWithdrawToCore(amountDuffs: UInt64) async -> SendFundingCheck {
             withdrawalAmounts.append(amountDuffs)
             return withdrawal
         }
@@ -1163,7 +1163,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     // MARK: Platform funding step
 
-    func testPlatformToCoreWhereTheSelectedRowCannotWithdrawTheAmountIsBalanceNotEnoughAtPrepare() async {
+    func testPlatformToCoreWhereTheSDKCannotWithdrawTheAmountIsBalanceNotEnoughAtPrepare() async {
         balances.spendable = Self.amount * 10
         platformFunding.withdrawal = .notFundable
         await assertPrepareThrows(.platformToCore, .balanceNotEnough)
@@ -1213,17 +1213,20 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(reports, 0)
     }
 
-    func testPlatformToCoreTheRowCanWithdrawPrepares() async throws {
+    func testPlatformToCoreTheSDKCanWithdrawPrepares() async throws {
         balances.spendable = Self.amount * 10
         _ = try await prepare(makeExecutor(), .platformToCore)
         XCTAssertEqual(platformFunding.withdrawalAmounts, [Self.amount])
     }
 
-    func testPlatformToCoreMaxSkipsTheRowCheckBecauseTheWithdrawalTakesTheWholeBalance() async throws {
+    /// The Max withdraws exactly the SDK's maximum, so prepare checks it like a typed amount.
+    func testPlatformToCoreMaxIsCheckedLikeATypedAmount() async throws {
         balances.spendable = Self.amount * 10
         platformFunding.withdrawal = .notFundable
+        await assertPrepareThrows(.platformToCore, .balanceNotEnough, isMax: true)
+        platformFunding.withdrawal = .fundable
         _ = try await prepare(makeExecutor(), .platformToCore, isMax: true)
-        XCTAssertTrue(platformFunding.withdrawalAmounts.isEmpty)
+        XCTAssertEqual(platformFunding.withdrawalAmounts, [Self.amount, Self.amount])
     }
 
     func testPlatformToPlatformWhereTheSelectedAccountCannotPayIsBalanceNotEnoughAtPrepare() async {
@@ -1250,7 +1253,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         balances.spendable = amount * 3
         var accountCredits: UInt64? = (amount + fee - 1) * 1000
         let funding = LivePlatformSendFunding(
-            fundingCandidates: FakeFundingCandidates(), withdrawalCapacity: { nil },
+            fundingCandidates: FakeFundingCandidates(), withdrawalCapacity: { _ in nil },
             transferAccountCredits: { accountCredits })
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: twoStep, creditsSend: credits,
@@ -1302,7 +1305,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let amount: UInt64 = 1_000_000
         fees.estimate = .fee(41_500)
         let candidates = FakeFundingCandidates()
-        let funding = LivePlatformSendFunding(fundingCandidates: candidates, withdrawalCapacity: { nil })
+        let funding = LivePlatformSendFunding(fundingCandidates: candidates, withdrawalCapacity: { _ in nil })
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: twoStep, creditsSend: credits,
             identityTopUp: identityTopUp, identityCredits: identityCredits, fees: fees, balances: balances,
@@ -1326,18 +1329,16 @@ final class ExternalSendExecutorTests: XCTestCase {
         _ = try await prepare(executor, .platformToIdentity, amount: amount)
     }
 
-    /// Two rows together cover the amount, but a typed withdrawal spends only the highest one, which must hold the
-    /// amount plus the fee held back for it; the account-wide preflight is the Max's, not this check's.
-    func testPlatformToCoreAggregateEnoughButTheSelectedRowIsNotIsRefusedAtPrepare() async throws {
+    /// A Platform to Core withdrawal pays exactly the amount and the SDK picks the addresses (#1606), so prepare asks
+    /// the SDK's preflight about that amount, in credits: its refusal is not enough balance, no answer is unavailable.
+    func testPlatformToCorePrepareAsksTheSDKPreflightAboutTheAmount() async throws {
         let amount: UInt64 = 1_000_000
-        let fee: UInt64 = 41_500
-        fees.estimate = .fee(fee)
+        fees.estimate = .fee(41_500)
         balances.spendable = 2 * amount
-        let accountWide = PlatformWithdrawalCapacity(canWithdraw: true, netWithdrawableCredits: 2 * amount * 1000)
-        var rowCredits: UInt64? = (amount + fee) * 1000 - 1
+        var answer: PlatformWithdrawalCapacity? = PlatformWithdrawalCapacity(canWithdraw: false, maxWithdrawableCredits: nil)
+        var asked: [UInt64] = []
         let funding = LivePlatformSendFunding(
-            fundingCandidates: FakeFundingCandidates(), withdrawalCapacity: { accountWide },
-            withdrawalRowCredits: { rowCredits })
+            fundingCandidates: FakeFundingCandidates(), withdrawalCapacity: { asked.append($0); return answer })
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: twoStep, creditsSend: credits,
             identityTopUp: identityTopUp, identityCredits: identityCredits, fees: fees, balances: balances,
@@ -1351,16 +1352,41 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough)
         }
 
-        rowCredits = (amount + fee) * 1000
+        answer = PlatformWithdrawalCapacity(canWithdraw: true, maxWithdrawableCredits: 2 * amount * 1000)
         _ = try await prepare(executor, .platformToCore, amount: amount)
 
-        rowCredits = nil
+        answer = nil
         do {
             _ = try await prepare(executor, .platformToCore, amount: amount)
             XCTFail("expected balanceUnavailable")
         } catch {
             XCTAssertEqual(error as? ExternalSendError, .balanceUnavailable)
         }
+        XCTAssertEqual(asked, [amount * 1000, amount * 1000, amount * 1000])
+    }
+
+    /// Max is the SDK's maximum for the whole account balance: the probe names that balance, and a refusal without a
+    /// maximum is no Max at all.
+    func testPlatformToCoreMaxIsTheSDKMaximumForTheAccountBalance() async {
+        var asked: [UInt64] = []
+        var answer = PlatformWithdrawalCapacity(canWithdraw: true, maxWithdrawableCredits: 4_000_500)
+        var balance: UInt64? = 5_000_000
+        let funding = LivePlatformSendFunding(
+            fundingCandidates: FakeFundingCandidates(),
+            withdrawalCapacity: { asked.append($0); return answer },
+            transferAccountCredits: { balance })
+
+        let max = await funding.withdrawableMaxDuffs()
+        XCTAssertEqual(max, 4_000)
+        XCTAssertEqual(asked, [5_000_000])
+
+        answer = PlatformWithdrawalCapacity(canWithdraw: false, maxWithdrawableCredits: nil)
+        let none = await funding.withdrawableMaxDuffs()
+        XCTAssertEqual(none, 0)
+
+        balance = nil
+        let unread = await funding.withdrawableMaxDuffs()
+        XCTAssertNil(unread)
     }
 
     func testTwoStepFeeUnavailableBlocksConfirm() async {
@@ -1947,7 +1973,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             _ = await executor.send(try await prepare(executor, route))
         }
 
-        // shieldedTo* live: sweepAll true; platformToCore live: fullBalance true.
+        // shieldedTo* live: sweepAll true; platformToCore withdraws the Max amount exactly.
         XCTAssertEqual(credits.runs.map(\.isMax), coordinatorRoutes.flatMap { _ in [true, false] })
     }
 
@@ -2008,7 +2034,8 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     /// Balance 1_234_567_890 credits reads as 1_234_567 duffs; the fee 12_345_678 credits as 12_346 duffs; the
     /// planner's Max is floor((1_234_567_890 - 12_345_678) / 1000) = 1_222_222 duffs. In duffs 1_222_222 + 12_346 >
-    /// 1_234_567, though the send fits in credits. Where the seam spends the whole balance itself, Max passes.
+    /// 1_234_567, though the send fits in credits. Where the seam spends the whole balance itself, Max passes, and so
+    /// does the Platform to Core Max, which the SDK's preflight checks instead.
     func testMaxWithNonRoundCreditsPassesConfirmWhereTheSeamSpendsTheWholeBalance() async throws {
         balances.spendable = 1_234_567_890 / 1000
         fees.estimate = .fee((12_345_678 + 999) / 1000)
@@ -2512,19 +2539,19 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertFalse(registry.hasActivity, "a refused send leaves no funding call counted")
     }
 
-    func testLiveCreditSendRefusesAnAmountOrFeeThatOverflowsInCredits() async {
+    /// The seam converts only the amount: no route holds the binding fee back any more (the Platform to Core
+    /// withdrawal adds its own fee, #1606).
+    func testLiveCreditSendRefusesAnAmountThatOverflowsInCredits() async {
         let live = LiveShieldedPlatformSend()
         for route in coordinatorRoutes {
-            for (amount, fee) in [(UInt64.max, UInt64(1)), (Self.amount, UInt64.max)] {
-                let result = await live.run(
-                    route: route, destination: destination(for: route), amount: amount, bindingFeeDuffs: fee,
-                    isMax: false, sweepCredits: nil)
-                let invalidAmount = isFailure(result, matching: {
-                    if case .invalidAmount? = $0 as? PlatformAddressSyncCoordinator.SendError { return true }
-                    return false
-                }, handedOver: false)
-                XCTAssertTrue(invalidAmount, "\(route) amount \(amount) fee \(fee): \(result)")
-            }
+            let result = await live.run(
+                route: route, destination: destination(for: route), amount: .max, bindingFeeDuffs: 1,
+                isMax: false, sweepCredits: nil)
+            let invalidAmount = isFailure(result, matching: {
+                if case .invalidAmount? = $0 as? PlatformAddressSyncCoordinator.SendError { return true }
+                return false
+            }, handedOver: false)
+            XCTAssertTrue(invalidAmount, "\(route): \(result)")
         }
     }
 
