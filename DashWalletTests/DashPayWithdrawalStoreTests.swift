@@ -434,23 +434,27 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
             coreHeight: live(.waitForEvents, Self.agedTip + DashPayWithdrawalStore.lockBlocks)), .awaitingDecision)
     }
 
-    /// Attaching replays the manager's cached value, and a poll already in flight may publish a
-    /// read from before the attachment next: neither stamps a payment.
-    func testResubscribingRefusesTheReplayAndTheInFlightPoll() {
+    /// A poll already in flight when the coordinator subscribes delivers a read begun before
+    /// it: refused by its read time, however late it arrives. The first read begun after the
+    /// subscription stamps a payment, with no tick skipped.
+    func testAReadBegunBeforeSubscribingNeverStampsAPayment() {
         var lifetime = ContactPaymentTipLifetime()
-        lifetime.invalidate(at: 1, refusing: 2)
-        XCTAssertNil(lifetime.tip(Self.recordedTip, observedAt: 2, isActive: true))
-        XCTAssertNil(lifetime.tip(Self.recordedTip, observedAt: 3, isActive: true))
-        XCTAssertEqual(lifetime.tip(Self.agedTip, observedAt: 4, isActive: true), Self.agedTip)
+        lifetime.invalidate(at: 10)
+        XCTAssertNil(lifetime.tip(Self.recordedTip, readStartedAt: 9, isActive: true))
+        XCTAssertNil(lifetime.tip(Self.recordedTip, readStartedAt: 10, isActive: true))
+        XCTAssertEqual(lifetime.tip(Self.agedTip, readStartedAt: 10.5, isActive: true), Self.agedTip)
+        lifetime.invalidate(at: 5)
+        XCTAssertNil(lifetime.tip(Self.recordedTip, readStartedAt: 9, isActive: true))
     }
 
     func testBackgroundTickCannotAgeANewPlatformPaymentOnResume() throws {
         var lifetime = ContactPaymentTipLifetime()
-        XCTAssertEqual(lifetime.tip(Self.recordedTip, observedAt: 1, isActive: true), Self.recordedTip)
+        XCTAssertEqual(lifetime.tip(Self.recordedTip, readStartedAt: 1, isActive: true), Self.recordedTip)
         lifetime.invalidate(at: 2)
-        XCTAssertNil(lifetime.tip(Self.recordedTip, observedAt: 3, isActive: false))
+        XCTAssertNil(lifetime.tip(Self.recordedTip, readStartedAt: 3, isActive: false))
         lifetime.invalidate(at: 4)
-        let queuedBackgroundTip = lifetime.tip(Self.recordedTip, observedAt: 3, isActive: true)
+        // Read in the background, delivered after the resume.
+        let queuedBackgroundTip = lifetime.tip(Self.recordedTip, readStartedAt: 3, isActive: true)
         XCTAssertNil(queuedBackgroundTip)
 
         _ = try begin(source: .platform, coreHeight: queuedBackgroundTip)
@@ -461,9 +465,9 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
             coreHeight: queuedBackgroundTip), .locked)
         XCTAssertEqual(try reopened.entries(scope: scope, contactIdentityId: contact).map(\.coreHeight), [nil])
 
-        // Published after the resume, but possibly read before it.
-        XCTAssertNil(lifetime.tip(Self.agedTip, observedAt: 5, isActive: true))
-        let freshTip = lifetime.tip(Self.agedTip, observedAt: 6, isActive: true)
+        // Begun just before the resume and delivered long after it.
+        XCTAssertNil(lifetime.tip(Self.agedTip, readStartedAt: 3.9, isActive: true))
+        let freshTip = lifetime.tip(Self.agedTip, readStartedAt: 4.1, isActive: true)
         XCTAssertEqual(freshTip, Self.agedTip)
         XCTAssertEqual(try reopened.lockState(
             scope: scope, contactIdentityId: contact, since: clockJump, coreHeight: freshTip), .locked)
@@ -471,7 +475,7 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
         XCTAssertEqual(try reopened.lockState(
             scope: scope, contactIdentityId: contact, since: clockJump,
             coreHeight: lifetime.tip(Self.agedTip + DashPayWithdrawalStore.lockBlocks,
-                                     observedAt: 6, isActive: true)), .awaitingDecision)
+                                     readStartedAt: 4.1, isActive: true)), .awaitingDecision)
     }
 
     /// A device clock moved forward does not move the chain: until the Core

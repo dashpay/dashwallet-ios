@@ -198,9 +198,9 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     @Published public private(set) var state: SPVSyncState = .idle
     @Published public private(set) var tipHeight: UInt32 = 0
     @Published public private(set) var bestPeerHeight: UInt32 = 0
-    /// The header tip from the last progress tick, when that tick found the
-    /// client caught up with a connected peer (`liveSyncedTip`); nil after any
-    /// other tick, once peers drop, and when the app goes to the background.
+    /// The header tip from the last native progress read, when that read found
+    /// the client caught up with a connected peer (`liveSyncedTip`); nil after
+    /// any other read, once peers drop, and when the app goes to the background.
     /// Persisted heights, published before any peer answers, never set it.
     @Published public private(set) var liveSyncedTipHeight: UInt32?
     @Published public private(set) var lastError: String? = nil
@@ -225,6 +225,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     private var devnetPreflight: DevnetStartPreflight?
 
     private var progressCancellable: AnyCancellable?
+    private var progressObservationCancellable: AnyCancellable?
     private var peersCancellable: AnyCancellable?
     private var balanceRefreshCancellable: AnyCancellable?
     private var backgroundCancellable: AnyCancellable?
@@ -778,6 +779,8 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         subscriptionsDetached = true
         progressCancellable?.cancel()
         progressCancellable = nil
+        progressObservationCancellable?.cancel()
+        progressObservationCancellable = nil
         peersCancellable?.cancel()
         peersCancellable = nil
         balanceRefreshCancellable?.cancel()
@@ -1179,19 +1182,24 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     @MainActor
     private func subscribeToManagerProgress(manager: PlatformWalletManager) {
         subscriptionsDetached = false
-        // The first value is the manager's cached one, replayed on attaching,
-        // and the next may come from a poll already in flight: either can
-        // be a read from before this subscription.
-        paymentTipLifetime.invalidate(at: ProcessInfo.processInfo.systemUptime, refusing: 2)
         progressCancellable = manager.$spvProgress
-            .map { ($0, ProcessInfo.processInfo.systemUptime) }
             .receive(on: RunLoop.main)
-            .sink { [weak self] platformProgress, observedAt in
+            .sink { [weak self] platformProgress in
                 // `.receive(on: RunLoop.main)` puts us on the main thread,
                 // so we can hop into MainActor isolation synchronously to
                 // touch the host's `@MainActor` wallet inside applyProgress.
                 MainActor.assumeIsolated {
-                    self?.applyProgress(platformProgress, observedAt: observedAt)
+                    self?.applyProgress(platformProgress)
+                }
+            }
+        // A poll already in flight may deliver a read begun before this
+        // subscription; its read time says so, and it is refused.
+        paymentTipLifetime.invalidate(at: ProcessInfo.processInfo.systemUptime)
+        progressObservationCancellable = manager.spvProgressObservations
+            .receive(on: RunLoop.main)
+            .sink { [weak self] observation in
+                MainActor.assumeIsolated {
+                    self?.applyPaymentTip(observation)
                 }
             }
         peersCancellable = manager.$spvPeers
@@ -1233,7 +1241,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     }
 
     @MainActor
-    private func applyProgress(_ p: PlatformSpvSyncProgress, observedAt: TimeInterval) {
+    private func applyProgress(_ p: PlatformSpvSyncProgress) {
         // Everything below runs on the main actor, once per progress tick
         // (~1Hz for as long as any sync phase advances), and reaches
         // synchronous FFI and a main-context SwiftData fetch. Nothing here has
@@ -1278,11 +1286,6 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         state = mappedState
         tipHeight = headersCurrent
         bestPeerHeight = max(headersTarget, headersCurrent)
-        liveSyncedTipHeight = paymentTipLifetime.tip(
-            Self.liveSyncedTip(
-                state: mappedState, progress: p.overallPercentage, hasConnectedPeer: !connectedPeers.isEmpty,
-                headersCurrent: headersCurrent, headersTarget: headersTarget),
-            observedAt: observedAt, isActive: UIApplication.shared.applicationState == .active)
         if mappedState != .error {
             setLastError(nil, log: nil)
         }
@@ -1349,6 +1352,22 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
             Self.logger.warning(
                 "🛰️ SPVCOORD :: balance bridge fetch failed: \(error)")
         }
+    }
+
+    /// Sets `liveSyncedTipHeight` from one native progress read. Every read is
+    /// delivered, changed or not, with the uptime taken just before it, so a
+    /// read begun before the app last left or returned to the foreground is
+    /// refused however late it arrives.
+    @MainActor
+    private func applyPaymentTip(_ observation: PlatformSpvProgressObservation) {
+        let p = observation.progress
+        liveSyncedTipHeight = paymentTipLifetime.tip(
+            Self.liveSyncedTip(
+                state: mapState(p.overallState), progress: p.overallPercentage,
+                hasConnectedPeer: !connectedPeers.isEmpty,
+                headersCurrent: p.headers?.currentHeight ?? 0, headersTarget: p.headers?.targetHeight ?? 0),
+            readStartedAt: observation.readStartedAtSystemUptime,
+            isActive: UIApplication.shared.applicationState == .active)
     }
 
     /// The header tip from a tick that finds the client caught up, with a
@@ -1613,28 +1632,20 @@ enum SPVChainResyncMarker {
     }
 }
 
-/// Which progress ticks may stamp a contact payment. A tick is timed when the
-/// SDK publishes it, not when its poll read the client, so the first one after
-/// the app leaves or returns to the foreground may carry a read from before:
-/// it is refused. The SDK polls one read at a time, so the next tick was read
-/// after that one was published.
+/// Which progress reads may stamp a contact payment: only those the SDK
+/// began after the last lifecycle cutoff (leaving or returning to the
+/// foreground, or subscribing to a manager), and only while the app is active.
+/// The read time is the SDK's (`PlatformSpvProgressObservation`), not the
+/// delivery time, so a read held up across a cutoff is still refused.
 struct ContactPaymentTipLifetime {
     private var invalidatedAt: TimeInterval = 0
-    private var ticksToRefuse = 0
 
-    /// - Parameter refusing: how many ticks after `uptime` may still carry a
-    ///   read from before it.
-    mutating func invalidate(at uptime: TimeInterval, refusing: Int = 1) {
-        invalidatedAt = uptime
-        ticksToRefuse = refusing
+    mutating func invalidate(at uptime: TimeInterval) {
+        invalidatedAt = max(invalidatedAt, uptime)
     }
 
-    mutating func tip(_ height: UInt32?, observedAt: TimeInterval, isActive: Bool) -> UInt32? {
-        guard observedAt > invalidatedAt else { return nil }
-        guard ticksToRefuse == 0 else {
-            ticksToRefuse -= 1
-            return nil
-        }
-        return isActive ? height : nil
+    func tip(_ height: UInt32?, readStartedAt: TimeInterval, isActive: Bool) -> UInt32? {
+        guard readStartedAt > invalidatedAt, isActive else { return nil }
+        return height
     }
 }
