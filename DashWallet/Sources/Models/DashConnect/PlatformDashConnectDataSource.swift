@@ -202,8 +202,8 @@ protocol DashConnectPlatformPort: Sendable {
     var identityId: Data { get }
     func authorize() async throws
     func readIdentity() async throws -> AppConnect.IdentitySnapshot
-    /// The hash160 of the public key the wallet derives for the fence under `keyId`.
-    func fenceKeyHash(keyId: UInt32) async throws -> Data
+    /// The 33-byte public key the wallet derives for the fence under `keyId`.
+    func fencePublicKey(keyId: UInt32) async throws -> Data
     /// This identity's response to the request, or `nil` when there is none.
     func findResponse(requestHash: Data) async throws -> (documentId: Data, values: AppConnect.ResponseValues)?
     /// Where the owners of contracts and contract groups come from.
@@ -536,7 +536,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     intents.contains { $0.appId == appConnect.request.appId && $0.requestHash == hash }
                 } ?? false
                 let hasWrongIdentityHint = appConnect.request.identityHint.map { $0 != context.identityId } ?? false
-                let shouldDeriveAuthKeyHashes = !pinnedUnavailable && !alreadyRecordedInIntents && !hasWrongIdentityHint
+                let shouldDeriveAuthKeys = !pinnedUnavailable && !alreadyRecordedInIntents && !hasWrongIdentityHint
 
                 async let fetchedSnapshot: Result<AppConnect.IdentitySnapshot, Error>? = {
                     guard !pinnedUnavailable else { return nil }
@@ -547,10 +547,10 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     }
                 }()
 
-                async let derivedAuthKeyHashes: Result<[Data], Error>? = {
-                    guard shouldDeriveAuthKeyHashes else { return nil }
+                async let derivedAuthKeys: Result<[AppConnect.DerivedPublicKey], Error>? = {
+                    guard shouldDeriveAuthKeys else { return nil }
                     do {
-                        return .success(try await deriveAuthKeyHashes(request: appConnect.request, context: context))
+                        return .success(try await deriveAuthPublicKeys(request: appConnect.request, context: context))
                     } catch {
                         return .failure(error)
                     }
@@ -568,7 +568,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                         protocolVersion: protocolVersion,
                         context: context,
                         snapshotResult: await fetchedSnapshot,
-                        authKeyHashesResult: await derivedAuthKeyHashes,
+                        authKeysResult: await derivedAuthKeys,
                         appContract: { await appContractTask.value }
                     )
                 }
@@ -731,7 +731,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         protocolVersion: UInt32,
         context: Context,
         snapshotResult: Result<AppConnect.IdentitySnapshot, Error>?,
-        authKeyHashesResult: Result<[Data], Error>?,
+        authKeysResult: Result<[AppConnect.DerivedPublicKey], Error>?,
         appContract: () async -> Result<[String: Any], Error>
     ) async -> (AppConnect.Login, String?) {
         guard AppConnect.isAvailable(protocolVersion: protocolVersion) else {
@@ -761,7 +761,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             try Task.checkCancellation()
             switch await answeredState(
                 of: uri.request, plan: plan, snapshot: snapshot, context: context,
-                prefetchedAuthKeyHashes: authKeyHashesResult) {
+                prefetchedAuthKeys: authKeysResult) {
             case .notAnswered: break
             case .answered: return (.refused(Self.spentRequest(after: nil)), nil)
             case .uncheckable: return (.unresolved, DashConnectPlatformError.answeredUncheckable.localizedDescription)
@@ -1948,10 +1948,13 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         let stores = context.stores
         var authKeys = try await deriveAuthKeys(request: request, plan: plan, context: context)
         defer { for index in authKeys.indices { Self.zero(&authKeys[index].privateKey) } }
-        // A derived key already on the identity with no intent of this
-        // request: an answer this wallet no longer has a record of. Platform
-        // never adds a key twice, so the app has to ask again.
-        guard !authKeys.contains(where: { key in currentPublicKeys.contains { $0.data == key.publicKeyHash160 } }) else {
+        // A derived key already on the identity, in either form, with no
+        // intent of this request: an answer this wallet no longer has a
+        // record of. Platform never adds a key twice, so the app has to ask
+        // again.
+        guard !authKeys.contains(where: { key in
+            currentPublicKeys.contains { $0.data == key.publicKey.publicKey || $0.data == key.publicKey.publicKeyHash160 }
+        }) else {
             throw DashConnectPlatformError.sessionKeyUnusable
         }
         var encryption = try await encryptionSlots(plan: plan, currentPublicKeys: currentPublicKeys, context: context)
@@ -1997,10 +2000,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         var keys: [AppConnect.IntendedKey] = []
         for (grant, key) in zip(plan.auth, authKeys) {
             guard let id = ids.next() else { throw DashConnectPlatformError.noFreeKeyId }
-            keys.append(AppConnect.IntendedKey(
-                id: id, purpose: .authentication, securityLevel: grant.securityLevel, keyType: .ecdsaHash160,
-                data: key.publicKeyHash160, readOnly: false, bound: grant.storedBound,
-                totalBudget: grant.totalBudget, expiresAt: grant.expiresAt))
+            keys.append(AppConnect.authIntendedKey(grant, keyId: id, publicKey: key.publicKey.publicKey))
         }
         for index in encryption.indices where encryption[index].keyId == nil {
             guard let id = ids.next() else { throw DashConnectPlatformError.noFreeKeyId }
@@ -2062,28 +2062,28 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         plan: AppConnect.GrantPlan,
         snapshot: AppConnect.IdentitySnapshot,
         context: Context,
-        prefetchedAuthKeyHashes: Result<[Data], Error>? = nil
+        prefetchedAuthKeys: Result<[AppConnect.DerivedPublicKey], Error>? = nil
     ) async -> AppConnect.AnsweredState {
         let intents = context.stores.intents.load()
         if intents.contains(where: { $0.appId == plan.appId && $0.requestHash == plan.appEphemeralPubKeyHash }) {
             return .answered
         }
         async let lookupTask = responseLookup(appEphemeralPubKeyHash: plan.appEphemeralPubKeyHash, context: context)
-        let hashesResult: Result<[Data], Error>
-        if let prefetchedAuthKeyHashes {
-            hashesResult = prefetchedAuthKeyHashes
+        let keysResult: Result<[AppConnect.DerivedPublicKey], Error>
+        if let prefetchedAuthKeys {
+            keysResult = prefetchedAuthKeys
         } else {
             do {
-                hashesResult = .success(try await deriveAuthKeyHashes(request: request, context: context))
+                keysResult = .success(try await deriveAuthPublicKeys(request: request, context: context))
             } catch {
-                hashesResult = .failure(error)
+                keysResult = .failure(error)
             }
         }
         var lookup = await lookupTask
-        var authKeyHashes: [Data] = []
-        switch hashesResult {
-        case .success(let hashes):
-            authKeyHashes = hashes
+        var authKeys: [AppConnect.DerivedPublicKey] = []
+        switch keysResult {
+        case .success(let keys):
+            authKeys = keys
         case .failure(let error):
             Self.logger.error("🔗 DASHCONNECT :: the request's keys were not derived — \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
             // Preserve a positive response lookup: any sign of an answer settles it.
@@ -2092,7 +2092,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             }
         }
         return AppConnect.answeredState(
-            responseLookup: lookup, requestAuthKeyHashes: authKeyHashes, snapshot: snapshot,
+            responseLookup: lookup, requestAuthKeys: authKeys, snapshot: snapshot,
             intents: intents, appId: plan.appId, requestHash: plan.appEphemeralPubKeyHash)
     }
 
@@ -2146,47 +2146,46 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
     }
 
-    /// Derives one session authentication key pair and its public-key hash160
-    /// on the main actor (where `deriveConnectKey` is isolated). Shared by both
-    /// replay checks and approval so the two paths cannot drift.
+    /// Derives one session authentication key pair, with its public key in
+    /// both forms, on the main actor (where `deriveConnectKey` is isolated).
+    /// Shared by both replay checks and approval so the two paths cannot drift.
     @MainActor
     private static func deriveAuthKey(
         appEphemeralPubKey: Data,
         bindingIndex: Int,
         context: Context
-    ) throws -> (publicKeyHash160: Data, privateKey: Data) {
+    ) throws -> (publicKey: AppConnect.DerivedPublicKey, privateKey: Data) {
         let leaf = AppConnect.authKeyLeaf(
             appEphemeralPubKey: appEphemeralPubKey, bindingIndex: bindingIndex)
         let key = try context.wallet.deriveConnectKey(
             subFeature: .sessionAuthentication, identityId: context.identityId, leaf: leaf, network: context.network)
         var privateKey = key.privateKeyData
         do {
-            let hash = try KeyExchangeCrypto.hash160(key.publicKeyData)
-            return (hash, privateKey)
+            return (try AppConnect.DerivedPublicKey(publicKey: key.publicKeyData), privateKey)
         } catch {
             Self.zero(&privateKey)
             throw error
         }
     }
 
-    /// The auth key hashes of `request`, derived directly from its binding
+    /// The auth public keys of `request`, derived directly from its binding
     /// indices without requiring a `GrantPlan` (whose expiry math needs
     /// Platform block time). Runs in a single MainActor hop and zeroes each
     /// private key buffer in place without triggering copy-on-write.
-    private func deriveAuthKeyHashes(
+    private func deriveAuthPublicKeys(
         request: AppConnectRequest,
         context: Context
-    ) async throws -> [Data] {
+    ) async throws -> [AppConnect.DerivedPublicKey] {
         try await MainActor.run {
-            var hashes: [Data] = []
-            hashes.reserveCapacity(request.authBindings.count)
+            var publicKeys: [AppConnect.DerivedPublicKey] = []
+            publicKeys.reserveCapacity(request.authBindings.count)
             for bindingIndex in request.authBindings.indices {
                 var derived = try Self.deriveAuthKey(
                     appEphemeralPubKey: request.appEphemeralPubKey, bindingIndex: bindingIndex, context: context)
                 defer { Self.zero(&derived.privateKey) }
-                hashes.append(derived.publicKeyHash160)
+                publicKeys.append(derived.publicKey)
             }
-            return hashes
+            return publicKeys
         }
     }
 
@@ -2196,9 +2195,9 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         request: AppConnectRequest,
         plan: AppConnect.GrantPlan,
         context: Context
-    ) async throws -> [(publicKeyHash160: Data, privateKey: Data)] {
+    ) async throws -> [(publicKey: AppConnect.DerivedPublicKey, privateKey: Data)] {
         try await MainActor.run {
-            var keys: [(publicKeyHash160: Data, privateKey: Data)] = []
+            var keys: [(publicKey: AppConnect.DerivedPublicKey, privateKey: Data)] = []
             keys.reserveCapacity(plan.auth.count)
             do {
                 for grant in plan.auth {
@@ -2520,7 +2519,11 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             }
             var privateKey = derivedPrivateKey
             defer { Self.zero(&privateKey) }
-            guard try KeyExchangeCrypto.hash160(publicKey) == key.data else { throw DashConnectPlatformError.approvalOutOfDate }
+            // The intent says which form it recorded: the point, or the
+            // hash160 of an intent from before the wallet registered the point.
+            guard try AppConnect.DerivedPublicKey(publicKey: publicKey).isKey(ofType: key.keyType, data: key.data) else {
+                throw DashConnectPlatformError.approvalOutOfDate
+            }
             signingKeys.value.append((key.data, privateKey))
         }
         for key in missing where !key.isAuthentication {
@@ -3396,8 +3399,11 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         var own: [UInt32] = []
         for key in snapshot.keys
         where (key.disabledAt != nil) == turnedOff && ids.contains(key.id) && key.bound == nil
-            && key.keyType == .ecdsaHash160 {
-            if try await port.fenceKeyHash(keyId: key.id) == key.data { own.append(key.id) }
+            && (key.keyType == .ecdsaSecp256k1 || key.keyType == .ecdsaHash160) {
+            // A fence is the point; one added before the wallet registered
+            // the point is its hash160.
+            let fence = try AppConnect.DerivedPublicKey(publicKey: try await port.fencePublicKey(keyId: key.id))
+            if fence.isKey(ofType: key.keyType, data: key.data) { own.append(key.id) }
         }
         return own
     }
@@ -3421,7 +3427,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             try await source.identitySnapshot(context: context).snapshot
         }
 
-        func fenceKeyHash(keyId: UInt32) async throws -> Data {
+        func fencePublicKey(keyId: UInt32) async throws -> Data {
             let leaf = AppConnect.fenceKeyLeaf(identityId: context.identityId, keyId: keyId)
             let context = context
             let (publicKey, derivedPrivateKey) = try await MainActor.run {
@@ -3431,7 +3437,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             }
             var privateKey = derivedPrivateKey
             PlatformDashConnectDataSource.zero(&privateKey)
-            return try KeyExchangeCrypto.hash160(publicKey)
+            return publicKey
         }
 
         func findResponse(requestHash: Data) async throws -> (documentId: Data, values: AppConnect.ResponseValues)? {
@@ -3475,8 +3481,10 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         signer: KeychainSigner?
     ) async throws -> DisconnectSubmission {
         var fenceKeys: [UInt32: ManagedPlatformWallet.IdentityPubkey] = [:]
+        let fenceExpiry = AppConnect.fenceExpiry(at: now())
         for id in plan.fence {
-            fenceKeys[id] = AppConnect.fenceKey(keyId: id, publicKeyHash160: try await port.fenceKeyHash(keyId: id))
+            fenceKeys[id] = AppConnect.fenceKey(
+                keyId: id, publicKey: try await port.fencePublicKey(keyId: id), expiresAt: fenceExpiry)
         }
         let fences = fenceKeys
         Self.logger.info("🔗 DASHCONNECT :: fencing \(fences.count, privacy: .public) key id(s), disabling \(plan.disable.count, privacy: .public) key(s)")

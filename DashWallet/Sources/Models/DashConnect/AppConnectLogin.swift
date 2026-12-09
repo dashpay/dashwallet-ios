@@ -134,24 +134,52 @@ enum AppConnect {
         case uncheckable
     }
 
+    /// A key the wallet derives for App Connect, in the two forms an identity
+    /// can hold it: the point itself (ECDSA_SECP256K1, what the wallet
+    /// registers) and its hash160 (ECDSA_HASH160, what it registered before
+    /// and what keys from that time still are).
+    struct DerivedPublicKey: Equatable, Sendable {
+        /// The 33-byte compressed public key.
+        let publicKey: Data
+        let publicKeyHash160: Data
+
+        init(publicKey: Data, publicKeyHash160: Data) {
+            self.publicKey = publicKey
+            self.publicKeyHash160 = publicKeyHash160
+        }
+
+        init(publicKey: Data) throws {
+            self.init(publicKey: publicKey, publicKeyHash160: try KeyExchangeCrypto.hash160(publicKey))
+        }
+
+        /// Whether a key of an identity with this type and data is this key.
+        func isKey(ofType keyType: KeyType, data: Data) -> Bool {
+            switch keyType {
+            case .ecdsaSecp256k1: return data == publicKey
+            case .ecdsaHash160: return data == publicKeyHash160
+            default: return false
+            }
+        }
+    }
+
     /// Whether a request was answered before, by this wallet's record
     /// (`intents`), a key of the identity that is one of the request's own
-    /// auth keys (`requestAuthKeyHashes`: their hash160s; a key counts
+    /// auth keys (`requestAuthKeys`, matched in either form; a key counts
     /// whether it is on, off or expired, as it was added for this request),
     /// or a response on Platform. Any sign of an answer settles it, even when
     /// the response lookup failed.
     static func answeredState(
         responseLookup: Result<Bool, Error>,
-        requestAuthKeyHashes: [Data],
+        requestAuthKeys: [DerivedPublicKey],
         snapshot: IdentitySnapshot,
         intents: [ConnectionIntent],
         appId: Data,
         requestHash: Data
     ) -> AnsweredState {
         if intents.contains(where: { $0.appId == appId && $0.requestHash == requestHash }) { return .answered }
-        let ownAuthKeyHashes = Set(requestAuthKeyHashes)
-        if snapshot.keys.contains(where: {
-            $0.purpose == .authentication && $0.keyType == .ecdsaHash160 && ownAuthKeyHashes.contains($0.data)
+        if snapshot.keys.contains(where: { key in
+            key.purpose == .authentication
+                && requestAuthKeys.contains { $0.isKey(ofType: key.keyType, data: key.data) }
         }) { return .answered }
         switch responseLookup {
         case .success(true): return .answered
