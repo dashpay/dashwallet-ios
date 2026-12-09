@@ -113837,6 +113837,9 @@
         }
       }
     },
+    "Checking connection request…" : {
+      "comment" : "DashConnect"
+    },
     "Checking how much of your Platform balance can be moved…" : {
       "comment" : "Platform to Shielded preflight in progress",
       "localizations" : {
