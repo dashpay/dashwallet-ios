@@ -10,18 +10,22 @@ import SwiftDashSDK
 /// The SDK's answer about withdrawing one amount from the Platform balance to
 /// a Core address: whether it can be done, the fee, and the range the SDK
 /// computed. The wallet (Rust) chooses the paying addresses and reserves the
-/// fee; nothing here is derived by the app.
+/// fee. Every amount here is what the Core recipient receives: the app
+/// submits it plus the Core fee (`WithdrawalCoreFee`), and translates the
+/// SDK's figures, which are about that gross amount, back.
 struct PlatformWithdrawalAmountCheck: Equatable {
-    /// The amount this answer is about, in credits.
+    /// The amount this answer is about, in credits: what the recipient receives.
     let amountCredits: UInt64
     let canWithdraw: Bool
-    /// Transition fee paid on top of the amount. `0` when `canWithdraw` is false.
+    /// The transition fee paid on top of the amount plus the Core fee taken
+    /// out of what leaves Platform. `0` when `canWithdraw` is false.
     let estimatedFeeCredits: UInt64
     /// The SDK's own explanation when `canWithdraw` is false.
     let reason: String?
-    /// Smallest and largest amount the SDK would accept. `nil` when the SDK
-    /// could not tell (the balances could not be read, or the account cannot
-    /// fund any withdrawal).
+    /// Smallest and largest amount the recipient can receive, from the SDK's
+    /// range less the Core fee. `nil` when the SDK could not tell (the
+    /// balances could not be read, or the account cannot fund any
+    /// withdrawal).
     let minWithdrawableCredits: UInt64?
     let maxWithdrawableCredits: UInt64?
 
@@ -41,14 +45,44 @@ struct PlatformWithdrawalAmountCheck: Equatable {
         self.maxWithdrawableCredits = maxWithdrawableCredits
     }
 
-    init(amountCredits: UInt64, preflight: ManagedPlatformAddressWallet.WithdrawalPreflight) {
+    /// The answer for a withdrawal that delivers `recipientCredits`, from the
+    /// SDK's answer about the gross amount (`recipientCredits` plus the Core
+    /// fee): the fee gains the Core fee, the range loses it.
+    init(
+        recipientCredits: UInt64,
+        canWithdraw: Bool,
+        transitionFeeCredits: UInt64,
+        reason: String?,
+        grossMinWithdrawableCredits: UInt64?,
+        grossMaxWithdrawableCredits: UInt64?
+    ) {
         self.init(
-            amountCredits: amountCredits,
+            amountCredits: recipientCredits,
+            canWithdraw: canWithdraw,
+            estimatedFeeCredits: canWithdraw ? transitionFeeCredits + WithdrawalCoreFee.feeCredits : 0,
+            reason: reason,
+            minWithdrawableCredits: grossMinWithdrawableCredits.map(WithdrawalCoreFee.recipientCredits(fromGrossCredits:)),
+            maxWithdrawableCredits: grossMaxWithdrawableCredits.map(WithdrawalCoreFee.recipientCredits(fromGrossCredits:)))
+    }
+
+    init(recipientCredits: UInt64, grossPreflight preflight: ManagedPlatformAddressWallet.WithdrawalPreflight) {
+        self.init(
+            recipientCredits: recipientCredits,
             canWithdraw: preflight.canWithdraw,
-            estimatedFeeCredits: preflight.estimatedFee,
+            transitionFeeCredits: preflight.estimatedFee,
             reason: preflight.reason,
-            minWithdrawableCredits: preflight.minWithdrawable,
-            maxWithdrawableCredits: preflight.maxWithdrawable)
+            grossMinWithdrawableCredits: preflight.minWithdrawable,
+            grossMaxWithdrawableCredits: preflight.maxWithdrawable)
+    }
+
+    /// Asks the SDK whether the wallet can withdraw so that the Core
+    /// recipient receives `recipientCredits`: it preflights the gross amount
+    /// `ShieldedTransferCoordinator.performPlatformWithdraw` submits for it.
+    @MainActor
+    static func preflight(recipientCredits: UInt64) async throws -> PlatformWithdrawalAmountCheck {
+        let preflight = try await PlatformAddressSyncCoordinator.shared.preflightWithdrawal(
+            amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits))
+        return PlatformWithdrawalAmountCheck(recipientCredits: recipientCredits, grossPreflight: preflight)
     }
 }
 
@@ -220,7 +254,8 @@ enum PlatformWithdrawalAmountPolicy {
     }
 
     /// What leaves the Platform balance: the amount and, on top of it, the
-    /// transition fee, rounded up to a whole duff. `nil` on overflow.
+    /// fee (the transition fee and the Core fee), rounded up to a whole duff.
+    /// `nil` on overflow.
     static func totalDuffs(amountDuffs: UInt64, feeCredits: UInt64) -> UInt64? {
         let (total, overflow) = amountDuffs.addingReportingOverflow(minimumDuffs(feeCredits))
         return overflow ? nil : total

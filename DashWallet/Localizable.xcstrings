@@ -526,6 +526,9 @@
         }
       }
     },
+    "“%@” already has the most requests a vote accepts. Please choose a different username." : {
+      "comment" : "Usernames"
+    },
     "“%@” could not be read as a Dash username." : {
       "comment" : "Voting",
       "localizations" : {
@@ -2627,6 +2630,9 @@
           }
         }
       }
+    },
+    "“%@” was just taken. Please choose a different username." : {
+      "comment" : "Usernames"
     },
     "“%@” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username." : {
       "comment" : "Usernames",
@@ -10028,6 +10034,31 @@
         }
       }
     },
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash — enough to register this username from it now." : {
+      "comment" : "Usernames",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash — enough to register this username from it now."
+          }
+        }
+      }
+    },
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash. Add %@ Dash there to try again." : {
+      "comment" : "Usernames",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash. Add %3$@ Dash there to try again."
+          }
+        }
+      }
+    },
+    "%@ Dash came back to your Platform balance." : {
+      "comment" : "Usernames"
+    },
     "%@ DASH is still confirming." : {
       "comment" : "Send amount fits the balance once incoming funds confirm",
       "localizations" : {
@@ -11868,6 +11899,9 @@
           }
         }
       }
+    },
+    "%@ in coins too small to move stays in CoinJoin." : {
+      "comment" : "CoinJoin move: value of the coins the move leaves behind"
     },
     "%@ is no longer for sale" : {
       "comment" : "Username marketplace: delist success",
@@ -111962,6 +111996,9 @@
         }
       }
     },
+    "Check the date and time on your device, then try again." : {
+      "comment" : "Usernames"
+    },
     "Check the Max transfer's status from the pending transaction in History, or by tapping Max again." : {
       "comment" : "Send confirm sheet: drain outcome pending",
       "localizations" : {
@@ -113802,6 +113839,9 @@
         }
       }
     },
+    "Checking connection request…" : {
+      "comment" : "DashConnect"
+    },
     "Checking how much of your Platform balance can be moved…" : {
       "comment" : "Platform to Shielded preflight in progress",
       "localizations" : {
@@ -114327,6 +114367,9 @@
           }
         }
       }
+    },
+    "Checking where the money went…" : {
+      "comment" : "Usernames"
     },
     "Checking…" : {
       "comment" : "Usernames\nVoting",
@@ -154886,6 +154929,9 @@
           }
         }
       }
+    },
+    "Couldn't read your mixed coins. Try again in a moment." : {
+      "comment" : "CoinJoin move: the coins could not be read to price the move"
     },
     "Couldn't read your vote history." : {
       "comment" : "Voting",
@@ -321381,7 +321427,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Masternode unban\nPayment confirmation",
+      "comment" : "Evonode withdrawal\nMasternode unban\nPayment confirmation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -321639,6 +321685,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Network fee"
+          }
+        }
+      }
+    },
+    "Network fee ≈ %@. You receive ≈ %@." : {
+      "comment" : "CoinJoin move to the spendable balance",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Network fee ≈ %1$@. You receive ≈ %2$@."
           }
         }
       }
@@ -439425,6 +439482,9 @@
         }
       }
     },
+    "Requests for “%@” are closed — its vote has started. Please choose a different username." : {
+      "comment" : "Usernames"
+    },
     "Rescan" : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -539372,6 +539432,12 @@
         }
       }
     },
+    "The network fee for this payment is higher than shown. Nothing was sent." : {
+      "comment" : "BIP70 payment error"
+    },
+    "The network fee for this transfer is now %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
+      "comment" : "Core-funded transfer: the asset lock's miner fee rose above the confirmed one"
+    },
     "The network has not caught up with your identity's keys yet. Try again in a moment." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -546502,8 +546568,12 @@
         }
       }
     },
+    "The registration did not go through." : {
+      "comment" : "Usernames"
+    },
     "The registration was submitted but its result couldn't be confirmed. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -556791,6 +556861,9 @@
           }
         }
       }
+    },
+    "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
+      "comment" : "DashPay"
     },
     "The wallet data on this device could not be reset. Try again or contact support for help." : {
       "comment" : "Wallet preparation",
@@ -689094,6 +689167,9 @@
         }
       }
     },
+    "You have already requested “%@”." : {
+      "comment" : "Usernames"
+    },
     "You have already voted for this username 4 times. You can only cast one more vote for this username." : {
       "comment" : "Voting",
       "localizations" : {
@@ -710163,6 +710239,12 @@
           }
         }
       }
+    },
+    "Your mixed coins are worth less than the network fee to move them." : {
+      "comment" : "CoinJoin move: nothing can pay its own fee"
+    },
+    "Your mixed coins changed. Review the move again." : {
+      "comment" : "CoinJoin move: the coins changed after the fee was shown"
     },
     "Your mixed coins were moved to your Dash Wallet balance." : {
       "comment" : "CoinJoin",

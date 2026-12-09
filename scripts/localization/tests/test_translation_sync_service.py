@@ -109,7 +109,7 @@ class WorkspaceTests(FakeService):
     def test_the_configuration_is_exactly_this(self):  # AC-02, AC-14: tx skips no locale however little of it is translated
         section = ("\n[o:dash:p:dash-mobile-wallets:r:%s]\nfile_filter  = <lang>.lproj/%s\nsource_file  = en.lproj/%s\n"
                    "source_lang  = en\ntype         = %s\nminimum_perc = 0\n")
-        self.assertEqual(service_tx._config(), "[main]\nhost = %s\n" % service_tx.HOST
+        self.assertEqual(service_tx._config(service_tx.HOST), "[main]\nhost = %s\n" % service_tx.HOST
                          + section % (STRINGS, "Localizable.strings", "Localizable.strings", "STRINGS")
                          + section % (DICT, "Localizable.stringsdict", "Localizable.stringsdict", "STRINGSDICT"))
 
@@ -302,7 +302,7 @@ class FakeTxTests(FakeService):
         cwd = os.path.join(self.tmp, "ws")
         os.makedirs(os.path.join(cwd, ".tx"), exist_ok=True)
         with open(os.path.join(cwd, ".tx", "config"), "w", encoding="utf-8") as f:
-            f.write(service_tx._config())
+            f.write(service_tx._config(service_tx.HOST))
         return subprocess.run([os.path.join(FAKE_TX_DIR, "tx")] + list(argv), cwd=cwd, capture_output=True, text=True,
                               env=dict(os.environ, FAKE_TX_NO_RESOURCE="1"), check=True).stdout
 
@@ -368,7 +368,8 @@ class UploadTests(FakeService):
 
     def test_no_token_sends_nothing(self):  # AC-06
         for rc in ("", "[https://www.transifex.com]\nrest_hostname = %s\n" % self.rest.url, "[broken\n",
-                   "[https://app.transifex.com]\ntoken = %s\n" % fake_rest.TOKEN):
+                   "[https://app.transifex.com]\nrest_hostname = %s\n" % self.rest.url,
+                   "[https://transifex.example]\ntoken = %s\n" % fake_rest.TOKEN):
             with self.subTest(rc=rc):
                 with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
                     f.write(rc)
@@ -384,8 +385,88 @@ class UploadTests(FakeService):
             self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
             self.upload()
         with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
-            f.write("[https://www.transifex.com]\ntoken = t\n")
-        self.assertEqual(service_tx.credentials(), (service_tx.REST_HOST, "t"))
+            f.write("[https://transifex.example]\nrest_hostname = %s\n" % self.rest.url)
+        with mock.patch.dict(os.environ, TX_TOKEN="t"):  # no section of HOSTS: tx's default host
+            self.assertEqual(service_tx.credentials(), (service_tx.REST_HOST, "t"))
+
+    def test_a_section_without_a_rest_host_cannot_be_used(self):  # tx 1.6.17 stops on it, defaults only without a section
+        for rc in ("[https://www.transifex.com]\ntoken = t\n", "[https://app.transifex.com]\ntoken = t\n",
+                   "[https://app.transifex.com]\nrest_hostname =\n"):
+            with self.subTest(rc=rc):
+                with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+                    f.write(rc)
+                with mock.patch.dict(os.environ, TX_TOKEN="t"), self.assertRaises(service_tx.BadCredentials):
+                    service_tx.credentials()
+                with mock.patch.dict(os.environ, TX_TOKEN=fake_rest.TOKEN), \
+                        self.assertRaises(service_tx.BadCredentials):
+                    self.upload()
+        self.assertEqual(self.calls(), [])
+
+    def test_quoted_values_read_as_tx_reads_them(self):  # go-ini drops one pair of surrounding quotes
+        for rest, token in (('"%s"', "'%s'"), ("'%s'", '"%s"'), (' "%s" ', "%s"), ('"%s" # a comment', "%s ; a comment"),
+                            ('"""%s"""', "`%s`")):
+            with self.subTest(rest=rest, token=token):
+                with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+                    f.write("[https://app.transifex.com]\nrest_hostname = %s\ntoken = %s\n"
+                            % (rest % self.rest.url, token % fake_rest.TOKEN))
+                self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
+        self.assertEqual(service_tx._unquoted('"a"b"'), '"a"b"')  # a quote inside: kept, as tx keeps it
+        self.assertEqual(service_tx._unquoted('a#b'), 'a')  # a comment needs no space before it
+        self.assertEqual(service_tx._unquoted('`a#b`'), 'a#b')  # not inside ` or """
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://app.transifex.com]\nrest_hostname = %s\nToken = %s\n" % (self.rest.url, fake_rest.TOKEN))
+        with self.assertRaises(service_tx.NoToken):  # keys keep their case, as tx reads them
+            service_tx.credentials()
+
+    def test_repeated_sections_and_keys_read_as_tx_reads_them(self):  # go-ini merges them; the last value wins
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://www.transifex.com]\nrest_hostname = https://other.invalid\nrest_hostname = %s\n"
+                    "[https://www.transifex.com]\ntoken = %s\n" % (self.rest.url, fake_rest.TOKEN))
+        self.assertEqual(service_tx.transifexrc(), (service_tx.HOST, {"rest_hostname": self.rest.url,
+                                                                       "token": fake_rest.TOKEN}))
+        self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
+
+    def test_the_host_and_the_rest_host_come_from_one_section(self):  # a section without a token, TX_TOKEN set
+        with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write("[https://app.transifex.com]\nrest_hostname = %s\n" % self.rest.url)
+        self.assertEqual(service_tx.transifexrc(), ("https://app.transifex.com", {"rest_hostname": self.rest.url}))
+        with mock.patch.dict(os.environ, TX_TOKEN=fake_rest.TOKEN):
+            self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
+            with service_tx.Workspace() as ws:
+                with open(os.path.join(ws.download_dir, ".tx", "config"), encoding="utf-8") as f:
+                    self.assertIn("[main]\nhost = https://app.transifex.com\n", f.read())
+
+    def test_a_credential_file_replaced_during_the_run_stops_every_call_after_it(self):  # the run's section is pinned
+        other = "[https://app.transifex.com]\nrest_hostname = %s\ntoken = %s\n" % (self.rest.url, fake_rest.TOKEN)
+        with service_tx.Workspace() as ws:
+            service_tx.write_upload(ws, '"B" = "B";\n', PLIST)
+            with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+                f.write(other)
+            with self.assertRaises(service_tx.CredentialsChanged):
+                service_tx.upload_source(ws)
+            self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
+            for download in (service_tx.download_source, service_tx.download_translations):
+                with self.subTest(download=download.__name__), self.assertRaises(service_tx.CredentialsChanged):
+                    download(ws)
+        folder = os.path.join(self.tmp, "backup")
+        with self.assertRaises(service_tx.CredentialsChanged):
+            service_tx.download_backup(folder, ("https://www.transifex.com", {"token": "t"}))
+
+    def test_either_name_of_the_service_holds_the_token(self):  # AC-06: tx 1.6 writes the section as app.transifex.com
+        for rc, host in (("[https://app.transifex.com]\nrest_hostname = %s\ntoken = %s\n", "https://app.transifex.com"),
+                         ("[https://www.transifex.com]\nrest_hostname = %s\n\n[https://app.transifex.com]\n"
+                          "rest_hostname = %s\ntoken = %s\n", "https://app.transifex.com"),
+                         ("[https://www.transifex.com]\nrest_hostname = %s\ntoken = %s\n\n[https://app.transifex.com]\n"
+                          "rest_hostname = http://127.0.0.1:9/\ntoken = other\n", "https://www.transifex.com")):
+            with self.subTest(host=host, rc=rc):
+                fill = (self.rest.url, self.rest.url, fake_rest.TOKEN)[3 - rc.count("%s"):]
+                with open(os.path.join(os.environ["HOME"], ".transifexrc"), "w", encoding="utf-8") as f:
+                    f.write(rc % fill)
+                self.assertEqual(service_tx.credentials(), (self.rest.url, fake_rest.TOKEN))
+                self.assertEqual(service_tx.transifexrc()[0], host)
+                with service_tx.Workspace() as ws:
+                    with open(os.path.join(ws.download_dir, ".tx", "config"), encoding="utf-8") as f:
+                        self.assertIn("[main]\nhost = %s\n" % host, f.read())  # tx reads the same section
 
     def test_non_english_file_refused_before_any_upload(self):  # AC-07
         with service_tx.Workspace() as ws:

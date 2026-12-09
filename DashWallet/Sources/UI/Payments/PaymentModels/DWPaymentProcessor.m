@@ -301,6 +301,14 @@ static NSString *DWReversedHexString(NSData *data) {
                          [self.delegate paymentInputProcessorHideProgressHUD:self];
                          self.bip70Coordinator = nil;
 
+                         // The built fee was above the one confirmed: nothing was sent, so the
+                         // confirm screen is shown again with the built fee.
+                         id repriced = error.userInfo[DWBIP70InteractiveCoordinator.repricedConfirmationKey];
+                         if (error.code == DWBIP70InteractiveCoordinator.feeChangedErrorCode && repriced) {
+                             [self confirmBIP70Output:repriced];
+                             return;
+                         }
+
                          if (error || result == nil) {
                              [self failedWithError:error
                                              title:NSLocalizedString(@"Couldn't make payment", nil)

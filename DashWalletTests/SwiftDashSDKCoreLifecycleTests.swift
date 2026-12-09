@@ -1957,7 +1957,7 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
 
         XCTAssertEqual(
             CoreWithdrawalReceiptMatchPolicy.selectedIndex(
-                expectedAmountDuffs: 2_000,
+                withdrawnAmountDuffs: 2_000 + WithdrawalCoreFee.feeDuffs,
                 activityDate: activityDate,
                 candidates: [
                     CoreWithdrawalReceiptCandidate(
@@ -1972,7 +1972,7 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
 
         XCTAssertEqual(
             CoreWithdrawalReceiptMatchPolicy.selectedIndex(
-                expectedAmountDuffs: 2_000,
+                withdrawnAmountDuffs: 2_000 + WithdrawalCoreFee.feeDuffs,
                 activityDate: activityDate,
                 candidates: [
                     CoreWithdrawalReceiptCandidate(
@@ -1998,7 +1998,7 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
 
         XCTAssertNil(
             CoreWithdrawalReceiptMatchPolicy.selectedIndex(
-                expectedAmountDuffs: 2_000,
+                withdrawnAmountDuffs: 2_000 + WithdrawalCoreFee.feeDuffs,
                 activityDate: activityDate,
                 candidates: candidates))
     }

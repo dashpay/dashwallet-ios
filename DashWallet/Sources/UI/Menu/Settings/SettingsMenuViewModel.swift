@@ -72,8 +72,16 @@ class SettingsMenuViewModel: ObservableObject {
 
     /// Formatted leftover amount for the confirmation dialog.
     var coinJoinLeftoverFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinLeftoverDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinLeftoverDuffs)
     }
+
+    /// The coins, fee and payout the move confirmation was opened with; its
+    /// move spends exactly these coins.
+    @Published private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    /// What the move confirmation says about `coinJoinMoveQuote`.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
     
     var networkName: String {
         return WalletEnvironment.networkDisplayName
@@ -343,8 +351,9 @@ class SettingsMenuViewModel: ObservableObject {
     /// row self-removes once the refreshed balance drops below the threshold.
     func performCoinJoinSweep() async {
         DWLogger.log("SettingsMenuViewModel: sweep invoked from Settings menu")
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
         } catch {
             WalletSendService.logCoinJoinSweepFailure(error, at: "SettingsMenuViewModel: sweep", to: logger)
             // Auth-cancel is an expected no-op (nil message); a real failure
@@ -367,6 +376,7 @@ class SettingsMenuViewModel: ObservableObject {
         case .destinationChoice:
             showCoinJoinMoveFundsSheet = true
         case .transparentConfirmation:
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepConfirmation = true
         case nil:
             DWLogger.log("SettingsMenuViewModel: move-funds tap ignored — chain not synced")

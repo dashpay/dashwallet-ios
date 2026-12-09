@@ -498,11 +498,11 @@ final class AppLoggerTests: XCTestCase {
         let lock = recipient + 1_000_000
         try await assertRedactedInExport(
             ":: core→platform fund route recipient=<private> lock=<private>", amounts: [recipient, lock]) {
-            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock)
+            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock, maxFeeDuffs: 30_000)
         }
         let assetLock = randomAmount()
         try await assertRedactedInExport(":: asset-lock route funding=bip44 external=false", amounts: [assetLock]) {
-            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock))
+            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock, maxFeeDuffs: 30_000))
         }
     }
 
@@ -1417,6 +1417,7 @@ final class AppLoggerTests: XCTestCase {
     /// Values redacted on purpose: an address and the amounts.
     private static let redactedInFile: [String: Set<String>] = [
         "WalletSendService.swift": ["destination", "amount", "Double(amount) / 1e8", "post"],
+        "BIP70PaymentService.swift": ["prepared.fee", "confirmation.estimatedFee"],
         "DWIdentityRegistrationCoordinator.swift": [
             "requiredIdentityFundingDuffs", "targetCredits", "requiredCredits", "heldCredits", "topUpDuffs",
             "priceCredits", "shortfallDuffs", "denomination",
