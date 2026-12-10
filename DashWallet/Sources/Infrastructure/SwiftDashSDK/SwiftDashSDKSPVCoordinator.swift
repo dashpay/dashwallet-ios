@@ -1210,9 +1210,13 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                     if peers.isEmpty { self?.liveSyncedTipHeight = nil }
                 }
             }
+        // Leaving the active state clears the tip, and becoming active again
+        // is the cutoff, so a read begun while inactive (an interruption, or
+        // the moments between entering the foreground and activation) never
+        // stamps a payment.
         backgroundCancellable = NotificationCenter.default
-            .publisher(for: UIApplication.didEnterBackgroundNotification)
-            .merge(with: NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification))
+            .publisher(for: UIApplication.willResignActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification))
             .sink { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.paymentTipLifetime.invalidate(at: ProcessInfo.processInfo.systemUptime)
@@ -1356,7 +1360,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
 
     /// Sets `liveSyncedTipHeight` from one native progress read. Every read is
     /// delivered, changed or not, with the uptime taken just before it, so a
-    /// read begun before the app last left or returned to the foreground is
+    /// read begun before the app last left or regained the active state is
     /// refused however late it arrives.
     @MainActor
     private func applyPaymentTip(_ observation: PlatformSpvProgressObservation) {
@@ -1634,8 +1638,8 @@ enum SPVChainResyncMarker {
 }
 
 /// Which progress reads may stamp a contact payment: only those the SDK
-/// began after the last lifecycle cutoff (leaving or returning to the
-/// foreground, or subscribing to a manager), and only while the app is active.
+/// began after the last lifecycle cutoff (leaving or regaining the active
+/// state, or subscribing to a manager), and only while the app is active.
 /// The read time is the SDK's (`PlatformSpvProgressObservation`), not the
 /// delivery time, so a read held up across a cutoff is still refused.
 struct ContactPaymentTipLifetime {
