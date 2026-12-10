@@ -114634,6 +114634,7 @@
     },
     "Choose Payment Method" : {
       "comment" : "Coinbase/Payment Methods",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -125153,6 +125154,7 @@
     },
     "Confirm (%lld%@)" : {
       "comment" : "Coinbase/Buy Dash/Confirm Order",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -335369,6 +335371,7 @@
     },
     "No payment methods" : {
       "comment" : "Coinbase/Buy Dash",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -373758,6 +373761,7 @@
     },
     "Pay with" : {
       "comment" : "Coinbase/Buy Dash",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
