@@ -2045,6 +2045,8 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		8F6614E45DD68E381E9B8C5B /* ConfirmOrderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8FEB4290F7706123D60C4B /* ConfirmOrderView.swift */; };
 		9ACB817EAC80EA91D3AB6796 /* ConfirmOrderHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27AF1533313EF33BFCED78F3 /* ConfirmOrderHostingController.swift */; };
 		55916BCBC9B9AA08A98926A3 /* ConfirmOrderHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27AF1533313EF33BFCED78F3 /* ConfirmOrderHostingController.swift */; };
+		B3604CDF0D784E8CC0721EF3 /* CoinbaseAmountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E14EE039DF2FB476A3D6A4A /* CoinbaseAmountModel.swift */; };
+		F7AE0CD2F5F422DE9BD08B9F /* CoinbaseAmountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E14EE039DF2FB476A3D6A4A /* CoinbaseAmountModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -3816,6 +3818,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		C287FF17B11A04954F254960 /* ConfirmOrderViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmOrderViewModel.swift; sourceTree = "<group>"; };
 		BC8FEB4290F7706123D60C4B /* ConfirmOrderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmOrderView.swift; sourceTree = "<group>"; };
 		27AF1533313EF33BFCED78F3 /* ConfirmOrderHostingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmOrderHostingController.swift; sourceTree = "<group>"; };
+		4E14EE039DF2FB476A3D6A4A /* CoinbaseAmountModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseAmountModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -6342,6 +6345,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			isa = PBXGroup;
 			children = (
 				47CDEECB294A2BAD008AE06D /* UIViewController+Coinbase.swift */,
+				4E14EE039DF2FB476A3D6A4A /* CoinbaseAmountModel.swift */,
 				477F501429531C07003C7508 /* ViewModel+Coinbase.swift */,
 			);
 			path = Base;
@@ -9340,6 +9344,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B3604CDF0D784E8CC0721EF3 /* CoinbaseAmountModel.swift in Sources */,
 				9ACB817EAC80EA91D3AB6796 /* ConfirmOrderHostingController.swift in Sources */,
 				F7852559E3A5869139D6BF32 /* ConfirmOrderView.swift in Sources */,
 				B4D185EA5861D101BF1EC55D /* ConfirmOrderViewModel.swift in Sources */,
@@ -10347,6 +10352,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F7AE0CD2F5F422DE9BD08B9F /* CoinbaseAmountModel.swift in Sources */,
 				55916BCBC9B9AA08A98926A3 /* ConfirmOrderHostingController.swift in Sources */,
 				8F6614E45DD68E381E9B8C5B /* ConfirmOrderView.swift in Sources */,
 				6057BFA530D5848F71E8FCE0 /* ConfirmOrderViewModel.swift in Sources */,
