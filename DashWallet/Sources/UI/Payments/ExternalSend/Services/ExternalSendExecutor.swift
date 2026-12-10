@@ -557,9 +557,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             fee = preview.candidateDuffs - amount
             minerFee = min(minerFee, fee)
         } else if !(isMax && Self.seamSpendsWholeBalance(route)) {
-            // A Platform to Core Max is the SDK's maximum, exact in credits: in duffs the balance rounds down and the
-            // fee up, so the aggregate check would refuse it. The SDK's preflight of that amount decides.
-            if !(isMax && route == .platformToCore) {
+            // Platform to Core, typed or Max, is decided by the SDK's preflight of that amount, exact in credits: in
+            // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits.
+            if route != .platformToCore {
                 try await requireFits(route: route, amount: amount, fee: fee, isMax: isMax)
             }
             try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)

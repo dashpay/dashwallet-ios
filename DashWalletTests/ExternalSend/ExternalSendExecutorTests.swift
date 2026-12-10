@@ -52,6 +52,9 @@ final class ExternalSendExecutorTests: XCTestCase {
     private let identityTopUpRoutes: [SendRoute] = [.platformToIdentity]
     private var coordinatorRoutes: [SendRoute] { shieldedCoordinatorRoutes + platformCoordinatorRoutes }
     private var creditRoutes: [SendRoute] { coordinatorRoutes + identityTopUpRoutes }
+    /// The credit routes prepare checks against the aggregate balance; Platform to Core asks the SDK's preflight of
+    /// the amount instead (`testPlatformToCoreFitsByTheSDKPreflightNotByTheDuffAggregate`).
+    private var aggregateCheckedCreditRoutes: [SendRoute] { creditRoutes.filter { $0 != .platformToCore } }
     private let identityRoutes: [SendRoute] = [.identityToCore, .identityToPlatform, .identityToIdentity]
 
     /// Identity amounts, fees and balances are credits (`AmountRules`). 2,000,000,000 credits is 2,000,000 duffs.
@@ -1219,6 +1222,20 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(platformFunding.withdrawalAmounts, [Self.amount])
     }
 
+    /// A balance that fits the amount and the fee in credits but not in whole duffs (the fee rounds up, the balance
+    /// down): the SDK's preflight says it fits, so prepare does not refuse it on the duff aggregate.
+    func testPlatformToCoreFitsByTheSDKPreflightNotByTheDuffAggregate() async throws {
+        fees.estimate = .fee(Self.twoStepFee)
+        balances.spendable = Self.amount + Self.twoStepFee - 1
+        platformFunding.withdrawal = .fundable
+
+        let prepared = try await prepare(makeExecutor(), .platformToCore)
+
+        XCTAssertEqual(prepared.amount, Self.amount)
+        XCTAssertEqual(platformFunding.withdrawalAmounts, [Self.amount])
+        XCTAssertFalse(balances.reads.contains(.platform), "the duff aggregate is not read for Platform to Core")
+    }
+
     /// The Max withdraws exactly the SDK's maximum, so prepare checks it like a typed amount.
     func testPlatformToCoreMaxIsCheckedLikeATypedAmount() async throws {
         balances.spendable = Self.amount * 10
@@ -1708,13 +1725,14 @@ final class ExternalSendExecutorTests: XCTestCase {
             _ = try await prepare(executor, route)
         }
 
-        XCTAssertEqual(balances.reads, creditRoutes.map(source(of:)),
-                       "the re-check counts the Shielded or Platform balance, never Core")
+        XCTAssertEqual(balances.reads, aggregateCheckedCreditRoutes.map(source(of:)),
+                       "the re-check counts the Shielded or Platform balance, never Core; Platform to Core asks the "
+                       + "SDK's preflight instead")
     }
 
     func testCreditSourceBindingFeeNoLongerFittingIsBalanceNotEnough() async {
         balances.spendable = Self.amount + Self.twoStepFee - 1
-        for route in creditRoutes {
+        for route in aggregateCheckedCreditRoutes {
             await assertPrepareThrows(route, .balanceNotEnough)
         }
         XCTAssertTrue(credits.runs.isEmpty)
@@ -1731,7 +1749,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     func testCreditSourceUnreadableBalanceBlocksConfirm() async {
         balances.spendable = nil
-        for route in creditRoutes {
+        for route in aggregateCheckedCreditRoutes {
             await assertPrepareThrows(route, .balanceUnavailable)
         }
         XCTAssertTrue(credits.runs.isEmpty)
@@ -2035,7 +2053,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// Balance 1_234_567_890 credits reads as 1_234_567 duffs; the fee 12_345_678 credits as 12_346 duffs; the
     /// planner's Max is floor((1_234_567_890 - 12_345_678) / 1000) = 1_222_222 duffs. In duffs 1_222_222 + 12_346 >
     /// 1_234_567, though the send fits in credits. Where the seam spends the whole balance itself, Max passes, and so
-    /// does the Platform to Core Max, which the SDK's preflight checks instead.
+    /// does Platform to Core, typed or Max, which the SDK's preflight checks instead.
     func testMaxWithNonRoundCreditsPassesConfirmWhereTheSeamSpendsTheWholeBalance() async throws {
         balances.spendable = 1_234_567_890 / 1000
         fees.estimate = .fee((12_345_678 + 999) / 1000)
@@ -2048,9 +2066,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             let prepared = try await prepare(executor, route, amount: max, isMax: true)
             XCTAssertTrue(prepared.isMax, "\(route)")
         }
-        for route in wholeBalanceRoutes {
+        for route in wholeBalanceRoutes where route != .platformToCore {
             await assertPrepareThrows(route, .balanceNotEnough, amount: max)
         }
+        let typed = try await prepare(executor, .platformToCore, amount: max)
+        XCTAssertFalse(typed.isMax, "a typed Platform to Core amount the preflight accepts prepares too")
         for route in [SendRoute.platformToPlatform, .platformToShielded] {
             do {
                 _ = try await prepare(executor, route, amount: max, isMax: true)
