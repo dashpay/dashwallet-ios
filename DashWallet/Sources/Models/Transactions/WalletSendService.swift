@@ -1081,7 +1081,7 @@ private final class SendAuthorizer {
     }
 }
 
-private extension WalletSendService {
+extension WalletSendService {
     enum ErrorCode: Int {
         case authenticationCancelled = 1
         case authenticationFailed = 2
