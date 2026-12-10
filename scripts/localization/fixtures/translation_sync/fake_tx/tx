@@ -28,9 +28,13 @@ Environment:
   FAKE_TX_SLEEP      seconds every call waits before it acts (a stalled connection), unless FAKE_TX_SLEEP_ONLY is
                      set: that one names an upload, which ../fake_rest.py delays
   FAKE_TX_GARBLE     "1": every call also writes bytes that are not UTF-8 to both its outputs
+  FAKE_TX_WRITE_RC   text a call writes as ~/.transifexrc once it is logged (the file replaced during the run): every
+                     call, or only the FAKE_TX_WRITE_RC_AT-th line of the log (1 = the first), or with
+                     FAKE_TX_WRITE_RC_AT="after-push" only a call after an upload of this run
 
 A line about one resource is cut to 78 characters and ".." unless the call passes --silent, as tx 1.6.17 does when
-its output is not a terminal. Every log line says whether stdin was closed ("stdin_closed").
+its output is not a terminal. Every log line says whether stdin was closed ("stdin_closed") and names the [main] host of
+the configuration ("host"): the ~/.transifexrc section tx would take the token from.
 """
 import json
 import os
@@ -41,6 +45,16 @@ import sys
 import time
 
 PROJECT = "dash-mobile-wallets"
+
+
+def main_host(cwd):
+    try:
+        with open(os.path.join(cwd, ".tx", "config"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    m = re.search(r"^\[main\]\s*\nhost\s*=\s*(\S+)", text, re.M)
+    return m.group(1) if m else None
 
 
 def config(cwd):
@@ -107,12 +121,18 @@ def main(argv):
     cwd = os.getcwd()
     refuse = refused(argv)  # read before this call is logged
     after_push = pushed_before(os.environ["FAKE_TX_LOG"])
-    entry = {"argv": argv, "cwd": cwd, "stdin_closed": stdin_closed()}
+    entry = {"argv": argv, "cwd": cwd, "stdin_closed": stdin_closed(), "host": main_host(cwd)}
     with open(os.environ["FAKE_TX_LOG"], "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
     if os.environ.get("FAKE_TX_GARBLE") == "1":
         sys.stdout.buffer.write(b"\xff\n")
         sys.stderr.buffer.write(b"\xff\n")
+    with open(os.environ["FAKE_TX_LOG"], encoding="utf-8") as f:
+        nth = sum(1 for _ in f)
+    at = os.environ.get("FAKE_TX_WRITE_RC_AT", str(nth))
+    if "FAKE_TX_WRITE_RC" in os.environ and (at == str(nth) or at == "after-push" and after_push):
+        with open(os.path.join(os.path.expanduser("~"), ".transifexrc"), "w", encoding="utf-8") as f:
+            f.write(os.environ["FAKE_TX_WRITE_RC"])
     if os.environ.get("FAKE_TX_TOUCH"):
         with open(os.environ["FAKE_TX_TOUCH"], "a", encoding="utf-8") as f:
             f.write("\n")

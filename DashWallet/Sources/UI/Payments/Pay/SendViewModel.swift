@@ -336,6 +336,55 @@ final class SendViewModel: ObservableObject {
         return true
     }
 
+    /// The Core → Shielded lock's miner fee, quoted once at Continue
+    /// (`freezeCoreLockMinerFee()`). The confirm sheet shows it and passes it
+    /// to the SDK as the lock's fee ceiling, so the fee shown is the most the
+    /// lock can pay. Nil on every other route and on Max.
+    private(set) var frozenCoreLockMinerFeeDuffs: UInt64?
+
+    /// Freezes the Core → Shielded lock's miner fee. `false` when that route
+    /// is active and no fee can be quoted for the amount on screen now; the
+    /// sheet must not open then.
+    func freezeCoreLockMinerFee() -> Bool {
+        guard route == .coreToShielded, !isCoreShieldedDrain else {
+            frozenCoreLockMinerFeeDuffs = nil
+            return true
+        }
+        guard let feeDuffs = coreToShieldedLockMinerFeeDuffs else {
+            frozenCoreLockMinerFeeDuffs = nil
+            // The screen showed an open Continue for an earlier coin set:
+            // redraw it.
+            objectWillChange.send()
+            return false
+        }
+        frozenCoreLockMinerFeeDuffs = feeDuffs
+        return true
+    }
+
+    /// Core → Shielded: the lock value for the amount on screen, the amount
+    /// plus the pool fee. Nil when the pool fee is unavailable or the sum
+    /// overflows.
+    private var coreToShieldedLockDuffs: UInt64? {
+        guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits else { return nil }
+        return CoreToShieldedAmountPolicy.lockValueDuffs(
+            forAmountDuffs: dashDuffsUnsigned, poolFeeCredits: poolFeeCredits)
+    }
+
+    /// The miner fee `AssetLockFeeQuote` gives for that lock now; nil when the
+    /// coins cannot be read or cannot cover it.
+    private var coreToShieldedLockMinerFeeDuffs: UInt64? {
+        coreToShieldedLockDuffs.flatMap { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) }
+    }
+
+    /// The largest Core → Shielded amount: the spendable balance and the
+    /// largest lock the final pooled coins fund, less the pool fee. An amount
+    /// above it has no lock miner fee quote (`AssetLockFeeQuote`).
+    static func coreToShieldedCeilingDuffs(spendableDuffs: UInt64, finalCoinValues: [UInt64],
+                                           poolFeeDuffs: UInt64) -> UInt64 {
+        let lockMaxDuffs = AssetLockInputPolicy.maxLockDuffs(utxoValues: finalCoinValues)
+        return SwiftDashSDKWalletState.feeAwareMax(spendable: min(spendableDuffs, lockMaxDuffs), reserve: poolFeeDuffs)
+    }
+
     /// Exact duff amount selected by Max. The two-decimal fiat value is only
     /// its display representation and must not be converted back for sending.
     private var maxAmountDuffs: UInt64?
@@ -414,9 +463,7 @@ final class SendViewModel: ObservableObject {
     @Published private(set) var withdrawalAmountState: PlatformWithdrawalAmountCheckState = .idle
     private lazy var withdrawalAmountChecker = PlatformWithdrawalAmountChecker(
         preflight: { amountCredits in
-            let preflight = try await PlatformAddressSyncCoordinator.shared
-                .preflightWithdrawal(amountCredits: amountCredits)
-            return PlatformWithdrawalAmountCheck(amountCredits: amountCredits, preflight: preflight)
+            try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
         },
         onChange: { [weak self] state in
             guard let self, self.withdrawalAmountState != state else { return }
@@ -1161,12 +1208,9 @@ final class SendViewModel: ObservableObject {
         let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
         withdrawalMaxProbe = .asking
         preflightTask = Task { [weak self] in
-            let result = try? await PlatformAddressSyncCoordinator.shared
-                .preflightWithdrawal(amountCredits: amount)
+            let result = try? await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amount)
             guard let self, !Task.isCancelled else { return }
-            self.withdrawalMaxProbe = result.map {
-                .answered(PlatformWithdrawalAmountCheck(amountCredits: amount, preflight: $0))
-            } ?? .failed
+            self.withdrawalMaxProbe = result.map { .answered($0) } ?? .failed
             self.preflightTask = nil
             if self.withdrawalMaxNotice != nil {
                 self.updateWithdrawalMaxNotice(to: PlatformWithdrawalAmountPolicy.maxNoticeAfterProbe(
@@ -1458,8 +1502,8 @@ final class SendViewModel: ObservableObject {
             // L1 send fees are handled by the payment processor; the
             // asset-lock shield's pool fee is duff-denominated and enforced
             // in the route branches (`canContinue`, Max) directly, mirroring
-            // the internal transfer; the full-balance platform withdrawal
-            // nets its fee out of the preflighted payout; the platform
+            // the internal transfer; the platform withdrawal's fees are
+            // checked by the SDK's amount preflight; the platform
             // shield's headroom is governed by the SDK preflight
             // (`platformShieldCapacity`) in its route branches.
             return 0
@@ -1467,9 +1511,8 @@ final class SendViewModel: ObservableObject {
             return Self.platformTransferFeeReserveCredits
         case .shieldedToCore:
             // Worst-case note selection for a bundle the size limit actually
-            // admits — same reasoning as the internal transfer's reserve.
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
-                kind: .withdrawal,
+            // admits, and the Core fee — same as the internal transfer's reserve.
+            return InternalTransferViewModel.shieldedWithdrawalFeeCredits(
                 numActions: ShieldedActionBudget.maxActionsPerTransition)
         case .shieldedToPlatform:
             return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
@@ -1624,19 +1667,30 @@ final class SendViewModel: ObservableObject {
             // The pool fee rides on top of the amount, so the spendable
             // envelope shrinks by the fee. Mirrors `canContinue`:
             // requested > spendable − fee ⟺ requested + fee > spendable.
-            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs else {
+            // The lock also pays its miner fee from the final pooled coins
+            // (`canContinue` needs that fee quoted), so the envelope is
+            // capped at the largest lock those coins fund; coins that cannot
+            // be read leave the fee unknown. One read serves the ceiling and
+            // the once-final check below.
+            guard let feeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+                  let coins = AssetLockFeeQuote.pooledCoins() else {
                 return Self.feeEstimateUnavailableMessage
             }
             let state = SwiftDashSDKWalletState.shared
             let (spendableDuffs, reserveDuffs) = state.feeAwareMaxSendableAndReserve()
-            let ceilingDuffs = SwiftDashSDKWalletState.feeAwareMax(spendable: spendableDuffs, reserve: feeDuffs)
+            let ceilingDuffs = Self.coreToShieldedCeilingDuffs(
+                spendableDuffs: spendableDuffs, finalCoinValues: coins.finalValues, poolFeeDuffs: feeDuffs)
             // The asset lock spends only confirmed or InstantSend-locked coins,
-            // so here waiting genuinely is the fix. It never says nothing is
-            // usable: this ceiling does not bound what a drain Max can lock.
+            // so waiting is the fix when the balance fits once confirmed and
+            // the coins then fund the lock, its miner fee included. It never
+            // says nothing is usable: this ceiling does not bound what a drain
+            // Max can lock.
             if case .confirming(let duffs) = state.sendVerdict(
                 requestedDuffs: dashDuffsUnsigned,
                 ceilingDuffs: ceilingDuffs,
-                reserveDuffs: reserveDuffs &+ feeDuffs) {
+                reserveDuffs: reserveDuffs &+ feeDuffs),
+               let lockDuffs = coreToShieldedLockDuffs,
+               coins.fundsOnceFinal(lockDuffs: lockDuffs) {
                 return SendAmountError.fundsStillConfirming(duffs, nothingUsableYet: false).errorDescription
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
@@ -1673,6 +1727,11 @@ final class SendViewModel: ObservableObject {
                 feeReserveCredits: 0)
 
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
+            // The protocol refuses a withdrawal whose Core recipient would
+            // receive less than the withdrawal minimum, Max included.
+            if route == .shieldedToCore, creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+                return InternalTransferViewModel.coreWithdrawalMinimumMessage
+            }
             // A Max sweep is planned against the real note set rather than the
             // amount+reserve envelope, so it is affordable by construction.
             if isFullShieldedSweep { return nil }
@@ -1788,14 +1847,11 @@ final class SendViewModel: ObservableObject {
             // Fee-on-top: the lock value is amount + pool fee, and the
             // asset-lock funding is an L1 spend — validate against the
             // fee-aware spendable envelope (same basis as Max), not the raw
-            // balance. Fails closed when the estimate is unavailable or the
-            // sum overflows — same policy as the internal transfer.
-            guard let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
-                  let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
-                      forAmountDuffs: dashDuffsUnsigned,
-                      poolFeeCredits: poolFeeCredits)
-            else { return false }
-            return lockDuffs <= coreSpendableDuffs
+            // balance. Fails closed when the estimate is unavailable, the
+            // sum overflows or no miner fee can be quoted for the lock — same
+            // policy as the internal transfer.
+            guard let lockDuffs = coreToShieldedLockDuffs else { return false }
+            return lockDuffs <= coreSpendableDuffs && coreToShieldedLockMinerFeeDuffs != nil
         case .platformToPlatform:
             guard let reserve = feeReserveCredits else { return false }
             return platformCredits >= reserve
@@ -1811,6 +1867,9 @@ final class SendViewModel: ObservableObject {
             return PlatformWithdrawalAmountPolicy.canSubmit(
                 requestedCredits: creditsPreview, state: withdrawalAmountState)
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
+            if route == .shieldedToCore, creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+                return false
+            }
             if isFullShieldedSweep {
                 return shieldedSweepAmountCredits != nil
             }
@@ -1890,10 +1949,21 @@ final class SendViewModel: ObservableObject {
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
-                // under the amount carries errors only.
+                // under the amount carries errors only. A withdrawal's
+                // recipient receives the plan less the Core fee.
+                let recipientCredits = ShieldedTransferCoordinator.recipientCredits(
+                    ofSpend: plan.amountCredits, feeKind: feeKind)
+                if feeKind == .withdrawal,
+                   recipientCredits < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+                    // The notes cover the pool fee but not the Core fee and
+                    // the withdrawal minimum on top: say so rather than fill 0.
+                    shieldedMaxNotice = InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)
+                    sourceDuffs = 0
+                    break
+                }
                 isFullShieldedSweep = true
-                shieldedSweepAmountCredits = plan.amountCredits
-                sourceDuffs = plan.amountCredits / 1000
+                shieldedSweepAmountCredits = recipientCredits
+                sourceDuffs = recipientCredits / 1000
             case .waitingForConfirmation(let credits):
                 shieldedMaxNotice = Self.shieldedConfirmingMessage(credits)
                 sourceDuffs = 0

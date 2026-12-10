@@ -19,8 +19,12 @@ import UIKit
 
 extension BaseViewController {
     public func showSuccessTransactionStatus(text: String) {
-        let vc = SuccessfulOperationStatusViewController.initiate(from: sb("OperationStatus"))
-        vc.closeHandler = { [weak self] in
+        let viewModel = OperationStatusViewModel(
+            kind: .success,
+            title: String(localized: "Transfer successful", comment: "Coinbase"),
+            message: text
+        )
+        viewModel.onClose = { [weak self] in
             guard let wSelf = self else { return }
             let nav = wSelf.navigationController
 
@@ -43,34 +47,38 @@ extension BaseViewController {
                 nav?.dismiss(animated: true) ?? wSelf.dismiss(animated: true)
             }
         }
-        vc.headerText = String(localized: "Transfer successful", comment: "Coinbase")
-        vc.descriptionText = text
 
-        navigationController?.pushViewController(vc, animated: true)
+        navigationController?.pushViewController(OperationStatusHostingController(viewModel: viewModel), animated: true)
     }
 
     public func showFailedTransactionStatus(text: String) {
-        let vc = FailedOperationStatusViewController.initiate(from: sb("OperationStatus"))
-        vc.headerText = String(localized: "Transfer Failed", comment: "Coinbase")
-        vc.descriptionText = text
-        vc.supportButtonText = String(localized: "Contact Coinbase Support", comment: "Coinbase")
-        vc.retryHandler = { [weak self] in
+        let viewModel = OperationStatusViewModel(
+            kind: .failure,
+            title: String(localized: "Transfer Failed", comment: "Coinbase"),
+            message: text,
+            supportButtonTitle: String(localized: "Contact Coinbase Support", comment: "Coinbase")
+        )
+        viewModel.onRetry = { [weak self] in
             guard let wSelf = self else { return }
             wSelf.navigationController?.popToViewController(wSelf, animated: true)
         }
-        vc.cancelHandler = { [weak self] in
-            guard let wSelf = self else { return }
-            wSelf.navigationController?.popToViewController(wSelf.previousControllerOnNavigationStack!, animated: true)
+        viewModel.onClose = { [weak self] in
+            guard let wSelf = self, let nav = wSelf.navigationController else { return }
+            if let previous = wSelf.previousControllerOnNavigationStack {
+                nav.popToViewController(previous, animated: true)
+            } else {
+                nav.popToViewController(wSelf, animated: true)
+            }
         }
-        vc.supportHandler = { UIApplication.shared.open(kCoinbaseContactURL) }
-        navigationController?.pushViewController(vc, animated: true)
+        viewModel.onSupport = { UIApplication.shared.open(kCoinbaseContactURL) }
+        navigationController?.pushViewController(OperationStatusHostingController(viewModel: viewModel), animated: true)
     }
 }
 
 // MARK: - CoinbaseCodeConfirmationPreviewing
 
 protocol CoinbaseCodeConfirmationPreviewing: ActivityIndicatorPreviewing {
-    var codeConfirmationController: TwoFactorAuthViewController? { set get }
+    var codeConfirmationController: TwoFactorAuthHostingController? { set get }
     var isCancelingToFail: Bool { get }
     func codeConfirmationControllerDidContinue(with code: String, for idem: UUID)
     func codeConfirmationControllerDidCancel()
@@ -80,7 +88,7 @@ extension CoinbaseCodeConfirmationPreviewing where Self: BaseViewController {
     var isCancelingToFail: Bool { false }
 
     func showCodeConfirmationController(idem: UUID) {
-        let vc = TwoFactorAuthViewController.controller(idem: idem)
+        let vc = TwoFactorAuthHostingController(idem: idem)
         vc.isCancelingToFail = isCancelingToFail
         vc.verifyHandler = { [weak self] (code: String, idem: UUID) in
             self?.codeConfirmationControllerDidContinue(with: code, for: idem)

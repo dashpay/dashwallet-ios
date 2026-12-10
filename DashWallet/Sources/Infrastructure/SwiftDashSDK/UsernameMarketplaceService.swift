@@ -356,6 +356,7 @@ struct UsernameMarketplaceService {
             throw ServiceError.noNetwork
         }
         try await authorize()
+        ShieldedChargedFailureStore.clearActive()
         _ = try await wallet.purchaseDpnsName(
             purchaserIdentityId: buyerId,
             name: name,
@@ -379,6 +380,7 @@ struct UsernameMarketplaceService {
         }
         let (wallet, container, identityId) = try requireOwnContext()
         try await authorize()
+        ShieldedChargedFailureStore.clearActive()
         _ = try await wallet.registerDpnsName(
             identityId: identityId,
             name: label,
@@ -418,6 +420,7 @@ struct UsernameMarketplaceService {
         let maxContestFund = try await ContestedUsernameFee.shared
             .contestFundCeilingCredits(scope: network.persistenceScope)
         try await authorize()
+        ShieldedChargedFailureStore.clearActive()
         _ = try await wallet.registerDpnsName(
             identityId: identityId,
             name: label,

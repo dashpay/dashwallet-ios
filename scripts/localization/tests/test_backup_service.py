@@ -189,6 +189,13 @@ class BackupServiceTest(TranslationSyncCase):
     def test_a_service_listing_every_shipped_locale_prints_no_local_only(self):
         self.assertNotIn("LOCAL ONLY", self.run_backup().stdout)
 
+    def test_a_credential_file_replaced_during_the_backup_stops_it(self):  # the inventory and downloads: one service
+        res = self.run_backup(FAKE_TX_WRITE_RC_AT="3", FAKE_TX_WRITE_RC="[https://app.transifex.com]\nrest_hostname = https://other.invalid\ntoken = other\n")
+        self.assertEqual((res.returncode, res.stderr), (2, "error: ~/.transifexrc changed during the run; run "
+                                                            "again\n"))
+        for name in self.new_backups():
+            self.assertFalse(os.path.exists(os.path.join(self.root, name, "BACKUP_COMPLETE")))
+
     def test_tx_hostname_stops_before_the_service(self):
         res = self.run_backup(TX_HOSTNAME="https://elsewhere.invalid")
         self.assertEqual((res.returncode, res.stderr), (2, "error: TX_HOSTNAME is set: unset it\n"))

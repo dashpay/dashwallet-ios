@@ -1,44 +1,13 @@
 //
-//  ServiceOverviewScreenModel.swift
+//  ServiceEntryPointModel.swift
 //  Coinbase
 //
 //  Created by hadia on 27/09/2022.
 //
 
-import AuthenticationServices
 import Foundation
 
-// MARK: - ServiceOverviewScreenModelDelegate
-
-protocol ServiceOverviewScreenModelDelegate: AnyObject {
-    func didSignIn()
-    func signInDidFail(error: Error)
-}
-
-// MARK: - ServiceOverviewScreenModel
-
-@MainActor
-class ServiceOverviewScreenModel {
-    weak var delegate: ServiceOverviewScreenModelDelegate?
-
-    var serviceType: Service
-
-    init(serviceType: Service) {
-        self.serviceType = serviceType
-    }
-
-    public func initiateCoinbaseAuthorization(with context: ASWebAuthenticationPresentationContextProviding) {
-        Task { [weak self] in
-            do {
-                try await Coinbase.shared.signIn(with: context)
-                self?.delegate?.didSignIn()
-            } catch {
-                self?.delegate?.signInDidFail(error: error)
-            }
-        }
-    }
-
-}
+// MARK: - Service + overview content
 
 extension Service {
 
@@ -110,13 +79,4 @@ struct SupportedFeature {
     var serviceName: String
     var imageName: String
     var serviceSubtitle: String?
-}
-
-extension ServiceOverviewScreenModel {
-    static var getCoinbaseServiceEnteryPoint =
-        ServiceOverviewScreenModel(serviceType:Service.coinbase)
-
-    static var getUpholdServiceEnteryPoint =
-        ServiceOverviewScreenModel(serviceType:Service.uphold)
-
 }

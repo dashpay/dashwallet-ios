@@ -112,7 +112,6 @@ final class UngroupedCountTests: XCTestCase {
         "Added %lld of %lld masternodes that vote with this key. Enter the key again to add the rest.",
         "All %lld nodes",
         "Between %ld and %ld characters",
-        "Confirm (%lld%@)",
         "Could not refresh %lld identities",
         "Dropped %lld unconfirmed transaction(s) — rescanning filters, watch the Filters row.",
         "Dropped %lld unconfirmed transaction(s), but the filter rescan couldn't start — run Rescan Filters above.",
