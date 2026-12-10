@@ -587,6 +587,15 @@ struct HomeViewContent<Content: View>: View {
                 }
             }
         }
+        // Fill the status bar with the header's blue. Without it, once the
+        // balance header scrolls away the feed rows (and the pinned date
+        // header's top edge) show through under the clock and battery.
+        .overlay(alignment: .top) {
+            Color.clear
+                .frame(height: 0)
+                .background(Color.navigationBarColor.ignoresSafeArea(edges: .top))
+                .allowsHitTesting(false)
+        }
         .internalTransferToast(runner: internalTransfers)
         .sheet(item: $selectedTxDataItem) { item in
             TransactionDetailsSheet(item: item)
