@@ -359,10 +359,11 @@ final class WalletSendService: NSObject {
         }
     }
 
-    func prepareStandardSendForConfirmation(address: String, amount: UInt64, sessionAuthSufficient: Bool = false) async throws -> PreparedStandardSend {
+    /// Builds and signs a standard send for the confirmation, without a PIN prompt: the
+    /// confirmation's Send asks for it, for the whole debit, before the broadcast.
+    func prepareStandardSendForConfirmation(address: String, amount: UInt64) async throws -> PreparedStandardSend {
         Self.logger.info("💸 TXSEND :: preparing standard send")
         try Self.ensureInitialRestoreSyncCompleted()
-        try await sendAuthorizer.authorizeSend(spendAmount: amount, sessionAuthSufficient: sessionAuthSufficient)
         let prepared = try buildPreparedStandardSend(address: address, amount: amount)
         Self.logger.info("💸 TXSEND :: standard send prepared")
         return prepared
@@ -405,8 +406,9 @@ final class WalletSendService: NSObject {
     ) async throws -> Data {
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
-        let preparedSend = try await prepareStandardSendForConfirmation(
-            address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient)
+        let preparedSend = try await prepareStandardSendForConfirmation(address: address, amount: amount)
+        try await sendAuthorizer.authorizeSend(
+            spendAmount: preparedSend.amount + preparedSend.fee, sessionAuthSufficient: sessionAuthSufficient)
         return try Self.broadcastCarryingUnknownOutcome(preparedSend)
     }
 
@@ -601,9 +603,9 @@ final class WalletSendService: NSObject {
         }
     }
 
-    /// DashPay pay-to-contact, first half: the spend-auth gate (same
-    /// `sendAuthorizer` as every other spend), then the SDK signs the payment
-    /// without broadcasting it — the contact's DIP-15 address is derived
+    /// DashPay pay-to-contact, first half: the SDK signs the payment without
+    /// broadcasting it and without a PIN prompt (`broadcastContactPayment`
+    /// asks for it) — the contact's DIP-15 address is derived
     /// Rust-side and never crosses the FFI. The returned payment carries the
     /// exact fee for the confirmation; nothing has left the wallet yet.
     func prepareContactPayment(
@@ -612,14 +614,10 @@ final class WalletSendService: NSObject {
         memo: String? = nil
     ) async throws -> PreparedContactPayment {
         Self.logger.info("💸 TXSEND :: pay-to-contact preparing — \(amount, privacy: .public) duffs")
-        // Refused before the PIN prompt: see `UnknownContactPaymentOutcomes`.
+        // Refused before signing: see `UnknownContactPaymentOutcomes`.
         try refuseContactWithUnknownOutcome(contactIdentityId)
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
-        // spendAmount engages the biometric spending limit (C7.4) —
-        // without it the gate is non-monetary and Face ID alone would
-        // authorize a contact payment of any size.
-        try await sendAuthorizer.authorizeSend(spendAmount: amount)
 
         let context: (wallet: ManagedPlatformWallet, ourId: Data, network: WalletEnvironment.NetworkKind)? =
             await MainActor.run {
@@ -661,8 +659,8 @@ final class WalletSendService: NSObject {
             payment: payment)
     }
 
-    /// DashPay pay-to-contact, second half: broadcasts the payment the user
-    /// confirmed. No PIN here — `prepareContactPayment` asked for it.
+    /// DashPay pay-to-contact, second half: asks for the PIN, then broadcasts
+    /// the payment the user confirmed. A refused prompt abandons the payment.
     ///
     /// - Parameter contact: the contact as the review showed it, which names
     ///   the payment on the success screen.
@@ -670,10 +668,15 @@ final class WalletSendService: NSObject {
     @discardableResult
     func broadcastContactPayment(_ prepared: PreparedContactPayment, contact: ContactItem?) async throws -> Data {
         let contactIdentityId = prepared.contactIdentityId
-        // While this one waited on the confirmation, another payment to this
-        // contact may have ended unknown, the device may have gone offline,
-        // or another wallet or DashPay identity may have become active.
+        // While this one waited on the confirmation and the prompt, another
+        // payment to this contact may have ended unknown, the device may have
+        // gone offline, or another wallet or DashPay identity may have become
+        // active.
         do {
+            // spendAmount engages the biometric spending limit (C7.4) —
+            // without it the gate is non-monetary and Face ID alone would
+            // authorize a contact payment of any size.
+            try await sendAuthorizer.authorizeSend(spendAmount: prepared.total)
             try refuseContactWithUnknownOutcome(contactIdentityId)
             try Self.ensureOnline()
             try await refuseIfSenderChanged(prepared)
@@ -800,6 +803,13 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.authenticationCancelled.rawValue
     }
 
+    /// The error a send reports when the PIN / biometric prompt failed (lockout, timeout), for
+    /// completion-based callers that get only a flag from `authenticateSpend`.
+    @objc(authenticationFailedError)
+    static func authenticationFailedError() -> NSError {
+        makeError(code: .authenticationFailed, description: String(localized: "Authentication failed", comment: ""))
+    }
+
     @objc(isBroadcastRejectedError:)
     static func isBroadcastRejectedError(_ error: NSError) -> Bool {
         error.domain == errorDomain && error.code == ErrorCode.broadcastRejected.rawValue
@@ -815,27 +825,15 @@ final class WalletSendService: NSObject {
     /// preference like every other spend gate, and guarantees the completion
     /// fires exactly once, on the main actor — a silently-non-presenting PIN
     /// prompt reports as not-authenticated after the watchdog instead of
-    /// never calling back.
-    @objc(authenticateSpendWithCompletion:)
-    static func authenticateSpend(completion: @escaping (_ authenticated: Bool, _ cancelled: Bool) -> Void) {
-        authenticateSpend(spendAmount: nil, completion: completion)
-    }
-
-    /// `authenticateSpend(completion:)` with the amount being spent, so the biometric spending
-    /// limit applies: over the remaining allowance the PIN is asked for, and a biometric
-    /// approval counts against the allowance.
+    /// never calling back. `amount` is what the send debits, so the biometric
+    /// spending limit applies: over the remaining allowance the PIN is asked
+    /// for, and a biometric approval counts against the allowance.
     @objc(authenticateSpendOfAmount:completion:)
     static func authenticateSpend(amount: UInt64, completion: @escaping (_ authenticated: Bool, _ cancelled: Bool) -> Void) {
-        authenticateSpend(spendAmount: amount, completion: completion)
-    }
-
-    /// The one gate call behind both Objective-C selectors.
-    private static func authenticateSpend(spendAmount: UInt64?,
-                                          completion: @escaping (_ authenticated: Bool, _ cancelled: Bool) -> Void) {
         Task { @MainActor in
             let outcome = await AuthenticationGate.authenticate(
                 biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
-                spendAmount: spendAmount)
+                spendAmount: amount)
             completion(outcome == .ok, outcome == .cancelled)
         }
     }

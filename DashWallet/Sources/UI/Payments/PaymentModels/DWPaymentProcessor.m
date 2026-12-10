@@ -107,30 +107,26 @@ static NSString *DWReversedHexString(NSData *data) {
     [self broadcastSwiftDashSDKPaymentOutput:paymentOutput];
 }
 
-/// Authenticate user, then broadcast the pre-signed SwiftDashSDK transaction.
+/// The confirmation's Send: authenticate (PIN / biometric), then broadcast the pre-signed
+/// SwiftDashSDK transaction. The prompt is given the whole debit (`amount` already includes the
+/// fee here), so the biometric spending limit covers it. A cancelled prompt leaves the
+/// confirmation open with Send enabled.
 - (void)broadcastSwiftDashSDKPaymentOutput:(DWPaymentOutput *)paymentOutput {
-    // Authenticate before broadcasting (PIN / biometric).
-    BOOL skipAuth = [[DWGlobalOptions sharedInstance] spendingConfirmationDisabled] ||
-                    paymentOutput.broadcastAuthorizationState == DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized;
-
-    if (skipAuth) {
-        [self performSwiftDashSDKBroadcast:paymentOutput];
-        return;
-    }
-
-    [DWWalletSendService authenticateSpendWithCompletion:^(BOOL authenticated, BOOL cancelled) {
-        if (cancelled) {
-            [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-            return;
-        }
-        if (!authenticated) {
-            [self failedWithError:nil
-                            title:NSLocalizedString(@"Couldn't make payment", nil)
-                          message:NSLocalizedString(@"Authentication failed", nil)];
-            return;
-        }
-        [self performSwiftDashSDKBroadcast:paymentOutput];
-    }];
+    [DWWalletSendService authenticateSpendOfAmount:paymentOutput.amount
+                                        completion:^(BOOL authenticated, BOOL cancelled) {
+                                            if (cancelled) {
+                                                [self.delegate paymentProcessorDidCancelTransactionSigning:self];
+                                                return;
+                                            }
+                                            if (!authenticated) {
+                                                NSError *error = [DWWalletSendService authenticationFailedError];
+                                                [self failedWithError:error
+                                                                title:NSLocalizedString(@"Couldn't make payment", nil)
+                                                              message:error.localizedDescription];
+                                                return;
+                                            }
+                                            [self performSwiftDashSDKBroadcast:paymentOutput];
+                                        }];
 }
 
 - (void)performSwiftDashSDKBroadcast:(DWPaymentOutput *)paymentOutput {
@@ -333,7 +329,8 @@ static NSString *DWReversedHexString(NSData *data) {
                               amount:intent.amount];
 }
 
-/// Shared SwiftDashSDK build+sign then show the confirmation UI with the real fee.
+/// Shared SwiftDashSDK build+sign then show the confirmation UI with the real fee. No PIN prompt
+/// here: the confirmation's Send asks for it (`broadcastSwiftDashSDKPaymentOutput:`).
 - (void)confirmSwiftDashSDKSendToAddress:(NSString *)address
                                   amount:(uint64_t)amount
                                     name:(nullable NSString *)name
@@ -344,11 +341,6 @@ static NSString *DWReversedHexString(NSData *data) {
                                                amount:amount
                                            completion:^(DWPreparedStandardSend *_Nullable preparedSend, NSError *_Nullable error) {
                                                if (error || !preparedSend) {
-                                                   if (error && [DWWalletSendService isAuthenticationCancelledError:error]) {
-                                                       [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-                                                       return;
-                                                   }
-
                                                    [self failedWithError:error
                                                                    title:NSLocalizedString(@"Couldn't make payment", nil)
                                                                  message:error.localizedDescription];
@@ -360,15 +352,14 @@ static NSString *DWReversedHexString(NSData *data) {
                                                // headline (`amount − fee`) shows what the recipient gets and "Total" shows
                                                // the true debit. `preparedSend.amount` keeps the recipient amount.
                                                DWPaymentOutput *paymentOutput = [[DWPaymentOutput alloc]
-                                                               initWithAddress:address
-                                                                        amount:amount + preparedSend.fee
-                                                                           fee:preparedSend.fee
-                                                                          name:name
-                                                                          memo:memo
-                                                                      isSecure:NO
-                                                                 localCurrency:localCurrency
-                                                          preparedStandardSend:preparedSend
-                                                   broadcastAuthorizationState:DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized];
+                                                        initWithAddress:address
+                                                                 amount:amount + preparedSend.fee
+                                                                    fee:preparedSend.fee
+                                                                   name:name
+                                                                   memo:memo
+                                                               isSecure:NO
+                                                          localCurrency:localCurrency
+                                                   preparedStandardSend:preparedSend];
 
                                                [self.delegate paymentProcessor:self confirmPaymentOutput:paymentOutput];
                                            }];

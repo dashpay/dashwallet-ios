@@ -783,12 +783,12 @@ final class SendViewModel: ObservableObject {
         return result
     }
 
-    /// The amount step's Send: asks for the PIN, has the SDK sign the payment
-    /// of the amount as it reads now, and opens the review on it with the
-    /// exact fee. Nothing is broadcast; see `sendToContact`.
+    /// The amount step's Send: has the SDK sign the payment of the amount as
+    /// it reads now, and opens the review on it with the exact fee. No PIN
+    /// prompt and nothing is broadcast; see `sendToContact`.
     /// - Returns: true when the review should open. False when the entry
-    ///   cannot be sent, the PIN prompt was cancelled, or signing failed — the
-    ///   reason, if any, is on `amountValidationMessage`.
+    ///   cannot be sent or signing failed — the reason, if any, is on
+    ///   `amountValidationMessage`.
     func prepareContactReview() async -> Bool {
         // The service's snapshot can be newer than the last change
         // notification this step has handled.
@@ -828,8 +828,8 @@ final class SendViewModel: ObservableObject {
             reportContactSendFailure(error)
             return false
         }
-        // The PIN prompt was up long enough for the contact to go, another
-        // wallet to open, a resync to start, or the amount step to close; a
+        // Signing took long enough for the contact to go, another wallet to
+        // open, a resync to start, or the amount step to close; a
         // payment that could not go out, or has no step to review it on, is
         // released instead of shown.
         refreshContactRecipient()
@@ -939,11 +939,12 @@ final class SendViewModel: ObservableObject {
         TxDetailModel(txidWire: txidWire)
     }
 
-    /// Broadcast the reviewed contact payment.
+    /// Ask for the PIN, then broadcast the reviewed contact payment.
     ///
-    /// The payment was signed, with the PIN, before the review opened
-    /// (`prepareContactReview`), so this only sends it: the amount and fee the
-    /// review showed are the ones that leave the wallet. It is the only route
+    /// The payment was signed before the review opened
+    /// (`prepareContactReview`), so the amount and fee the review showed are
+    /// the ones that leave the wallet; a cancelled prompt releases the payment
+    /// and sends nothing. It is the only route
     /// the amount step executes itself rather than handing on to the L1
     /// payment processor or `SendConfirmSheet`.
     ///
