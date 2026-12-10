@@ -198,6 +198,70 @@ class ExploreDatabaseConnection {
         }
 
         addPiggyCardsTestMerchants(db: db)
+        addCTXCountryTestMerchants(db: db)
+    }
+
+    // QA build only (qa/ctx-gift-cards, MO-1205): CTX staging's test merchants of other countries,
+    // from explore-v5-testnet.db, so QA can buy in other currencies before v5 is published.
+    // Each row copies the testnet "Mock Sync Variable Url" / "Mock Sync Fixed Url" row with the
+    // country's CTX id, so nothing is added where those rows are absent (mainnet).
+    private let ctxCountryTestMerchants: [(country: String, variableId: String, fixedId: String)] = [
+        ("AU", "fe87f4b0-6b34-4863-9f3e-efa46bee59d9", "c562b183-5f83-4177-bebe-95c2129b3c31"),
+        ("BH", "9c2c86e5-232c-4ca1-a532-644f76eda6f3", "97acd2a3-efbc-471d-bd16-73bca76cdafe"),
+        ("CA", "d81f4bf6-6387-4c73-89c5-5f10e11c1803", "accec09c-8291-4768-819a-7a8036c8b175"),
+        ("CH", "6b525bd9-a6be-4d22-bfc9-ad507cc262d7", "451596fa-e85c-408c-a584-e585c03ba1e5"),
+        ("CL", "5db386af-a388-44b9-9777-a0904ebe6ffd", "f9508065-41b0-41de-b5d0-3d9c5be8b1f2"),
+        ("DE", "11288683-97f9-4c82-bf07-970e1f0ce5e2", "e49b7e05-51e3-491c-b880-049e846bf4ac"),
+        ("GB", "0fb1839f-ba80-4008-96cb-22d25c25a1b1", "7d6edd73-e6e7-4acd-9931-b07f68df04c6"),
+        ("IN", "8a32f210-3d27-4773-83ed-152aead6c165", "0e9df1b5-3bb1-49dd-a98d-4bc6814d69fe"),
+        ("JO", "7c0b7a25-b6f6-44ca-8043-45bd44615c10", "2d179972-13af-44a9-b0f7-19518af55834"),
+        ("KW", "270b7a19-f41d-4f73-a99c-68f2f8d4516f", "fdb0771c-b086-4317-ab70-bb57a784e136"),
+    ]
+
+    private func addCTXCountryTestMerchants(db: Connection) {
+        let rows = ctxCountryTestMerchants.flatMap { c in
+            [(id: c.variableId, name: "Mock \(c.country) Sync Variable Url", template: "Mock Sync Variable Url"),
+             (id: c.fixedId, name: "Mock \(c.country) Sync Fixed Url", template: "Mock Sync Fixed Url")]
+        }
+        let allIds = rows.map { "'\($0.id)'" }.joined(separator: ", ")
+
+        do {
+            if let count = try db.scalar(
+                "SELECT COUNT(*) FROM merchant WHERE source = 'CTX' AND merchantId IN (\(allIds))"
+            ) as? Int64, count >= Int64(rows.count) {
+                return
+            }
+
+            let columns = try db.prepare("PRAGMA table_info(merchant)")
+                .compactMap { $0[1] as? String }
+                .filter { !["id", "merchantId", "sourceId", "name"].contains($0) }
+                .map { "`\($0)`" }
+                .joined(separator: ", ")
+
+            // The merchant table's FTS triggers index the inserted names for search.
+            try db.transaction {
+                try db.run("DELETE FROM gift_card_providers WHERE provider = 'CTX' AND merchantId IN (\(allIds))")
+                try db.run("DELETE FROM merchant WHERE source = 'CTX' AND merchantId IN (\(allIds))")
+
+                for row in rows {
+                    let template = "(SELECT merchantId FROM merchant WHERE source = 'CTX' AND name = '\(row.template)' LIMIT 1)"
+                    try db.run("""
+                        INSERT INTO merchant (merchantId, sourceId, name, \(columns))
+                        SELECT '\(row.id)', '\(row.id)', '\(row.name)', \(columns)
+                        FROM merchant WHERE merchantId = \(template) LIMIT 1
+                    """)
+                    try db.run("""
+                        INSERT INTO gift_card_providers
+                            (merchantId, provider, redeemType, savingsPercentage, active, denominationsType, sourceId)
+                        SELECT '\(row.id)', provider, redeemType, savingsPercentage, active, denominationsType, '\(row.id)'
+                        FROM gift_card_providers WHERE provider = 'CTX' AND merchantId = \(template) LIMIT 1
+                    """)
+                }
+            }
+            logger.debug("CTX country test merchants added")
+        } catch {
+            logger.warning("Error adding CTX country test merchants: \(error)")
+        }
     }
 
     private struct PiggyCardsTestMerchant {
