@@ -120,8 +120,8 @@ final class TxDetailViewModel: ObservableObject {
         model.resolveSwapExplorerLink { [weak self] in self?.rebuild() }
 
         // A received transaction whose fee this wallet can't derive asks the
-        // block explorer for it; the row reads "Paid by sender" until (and
-        // unless) an answer lands.
+        // block explorer for it; the row reads "—" until the lookup is over,
+        // then the fee, or "Paid by sender" when the explorer had none.
         model.resolveExplorerFee { [weak self] in self?.rebuild() }
 
         // The rows are rebuilt on the next main-queue turn after a recovery

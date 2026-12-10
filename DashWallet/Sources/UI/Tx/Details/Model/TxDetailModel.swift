@@ -43,6 +43,11 @@ class TxDetailModel: NSObject {
     /// landed one. Nil while unresolved and when the explorer had no answer.
     fileprivate(set) var explorerFeeDuffs: UInt64?
 
+    /// True while `resolveExplorerFee` waits for the explorer. The fee row
+    /// reads a placeholder meanwhile, so it never says "Paid by sender" and
+    /// then turns into an amount (MO-1214).
+    fileprivate(set) var isResolvingExplorerFee = false
+
     /// The Buy swap order this screen was opened for, when its Dash transaction does not exist
     /// yet. The model then runs on a placeholder `transaction`: what the order knows (where the
     /// Dash will arrive, when, its status) is shown, everything only a real transaction has
@@ -1017,6 +1022,9 @@ extension TxDetailModel {
         // sender spent outputs of transactions this wallet has never seen, so
         // their values — and with them the fee — are not recoverable here.
         // Say whose fee it was instead of printing a fabricated zero.
+        if feeValue == nil, direction == .received, isResolvingExplorerFee {
+            return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
+        }
         if feeValue == nil, direction == .received {
             let detail = String(localized: "Paid by sender", comment: "Network fee on a received transaction")
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
@@ -1039,18 +1047,23 @@ extension TxDetailModel {
     /// This sends the transaction id to a third-party explorer, so it is
     /// deliberately narrow — nothing is requested for a transaction whose fee
     /// is already known, for an outgoing row (whose inputs are ours), or on a
-    /// second call. `completion` runs only when a fee actually arrived, so a
-    /// failed lookup rebuilds nothing.
+    /// second call. `completion` runs once the lookup is over, with or
+    /// without a fee, so the row leaves its placeholder either way.
     func resolveExplorerFee(completion: @escaping () -> Void) {
         guard swapOrderPlaceholder == nil, direction == .received, localFeeDuffs == nil, explorerFeeDuffs == nil,
+              !isResolvingExplorerFee,
               let network = WalletEnvironment.network else { return }
         let displayTxid = transactionId
+        isResolvingExplorerFee = true
         Task {
-            guard let result = await InsightExplorerAPI.transaction(displayTxid: displayTxid, network: network),
-                  result.statusCode == 200, let body = result.body,
-                  let duffs = InsightExplorerAPI.feeDuffs(fromTransactionBody: body) else { return }
+            var duffs: UInt64?
+            if let result = await InsightExplorerAPI.transaction(displayTxid: displayTxid, network: network),
+               result.statusCode == 200, let body = result.body {
+                duffs = InsightExplorerAPI.feeDuffs(fromTransactionBody: body)
+            }
             await MainActor.run {
                 self.explorerFeeDuffs = duffs
+                self.isResolvingExplorerFee = false
                 completion()
             }
         }
