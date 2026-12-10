@@ -32,13 +32,13 @@ enum ExternalSendError: Error, Equatable {
     /// A typed Shielded amount was refused at planning (`ShieldedRefusal`); nothing was built. Send shows its reason
     /// under the amount (`typedReason`) and keeps Continue off only where the refusal says so (`blocksContinue`).
     case amountRefused(ShieldedRefusal)
-    /// A refusal that needs no PIN came before the prompt (offline, another send in the one send slot, a stopping
-    /// wallet, another wallet or network active): nothing was built for sending. Confirm reports it as the send's
-    /// outcome, in its own words, as Confirm's Send did when the prompt came after it.
+    /// A refusal that needs no PIN (offline, another send in the one send slot, a stopping wallet, another wallet or
+    /// network active), found while preparing or by Confirm's Send before its prompt (`authorize`): nothing was sent.
+    /// Confirm reports it as the send's outcome, in its own words.
     case refused(NotSentReason)
 }
 
-/// The Core standard send: builds and signs without broadcasting, then authenticates for the whole debit.
+/// The Core standard send: builds and signs without broadcasting and without a PIN prompt (Confirm's Send asks).
 protocol CoreStandardSending {
     func prepareStandardSend(address: String, amount: UInt64) async throws -> PreparedStandardSend
 }
@@ -53,13 +53,17 @@ final class PreparedPaymentRequestSend {
     let fee: UInt64
     private var sendAction: (() async throws -> SendResult)?
     private var release: (() -> Void)?
+    /// The send's own refusals that need no PIN (another send in the one send slot, a stopping wallet, offline):
+    /// Confirm's Send runs them before its prompt (`ExternalSendExecutor.authorize`).
+    let checkSendable: () throws -> Void
 
     init(txidWire: Data, fee: UInt64, sendAction: @escaping () async throws -> SendResult,
-         release: @escaping () -> Void = {}) {
+         release: @escaping () -> Void = {}, checkSendable: @escaping () throws -> Void = {}) {
         self.txidWire = txidWire
         self.fee = fee
         self.sendAction = sendAction
         self.release = release
+        self.checkSendable = checkSendable
     }
 
     /// Runs the POST + broadcast, once: a second call (or one after `discard`) gets nil.
@@ -78,8 +82,8 @@ final class PreparedPaymentRequestSend {
     }
 }
 
-/// The Core payment-request send (BIP70): authenticates and builds and signs the verified request without POSTing the
-/// Payment or broadcasting.
+/// The Core payment-request send (BIP70): builds and signs the verified request without POSTing the Payment or
+/// broadcasting, and without a PIN prompt (Confirm's Send asks).
 protocol CorePaymentRequestSending {
     @MainActor
     func preparePaymentRequestSend(_ request: BIP70ConfirmationBox) async throws -> PreparedPaymentRequestSend
@@ -626,6 +630,9 @@ final class PreparedExternalSend {
     private var plan: Plan?
     /// Whether a `send` took the plan, as opposed to `discard`.
     private var planTakenBySend = false
+    /// Whether the holder passed the PIN / biometric prompt of Confirm's Send (`ExternalSendExecutor.authorize`);
+    /// `send` refuses a send without it.
+    fileprivate(set) var isAuthorized = false
 
     init(route: SendRoute, amount: UInt64, recipientAmount: UInt64? = nil, recipientIsQuote: Bool = false,
          fee: UInt64, isRounded: Bool = false, isAmountRounded: Bool = false, assetLockMinerFee: UInt64 = 0,
@@ -664,6 +671,17 @@ final class PreparedExternalSend {
     /// Whether a send took the plan, so its result is not known here.
     fileprivate var sendTookPlan: Bool { planTakenBySend }
 
+    /// The plan's own refusals that need no PIN (a Core transaction's or a payment request's `checkSendable`); a routed
+    /// send has none of its own. A plan already taken or discarded is refused.
+    fileprivate func checkSendable() throws {
+        switch plan {
+        case let .standard(transaction, _)?: try transaction.checkSendable()
+        case .paymentRequest(let request)?: try request.checkSendable()
+        case .routed?: break
+        case nil: throw ExternalSendError.refused(.failed)
+        }
+    }
+
     fileprivate func opens(_ url: URL?) { callbackURL = url }
 
     /// Called once when a Core asset-lock send is still running `ExternalSendExecutor.slowNetworkDelay` after it
@@ -687,11 +705,16 @@ protocol ExternalSendExecuting: AnyObject {
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
         destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend
+    /// The PIN / biometric prompt of Confirm's Send, for the whole debit. The refusals that need no PIN come first and
+    /// throw `refused`; a prompt the holder did not pass throws `authenticationCancelled` or `authenticationFailed`,
+    /// and the prepared send is kept for another Send.
+    func authorize(_ prepared: PreparedExternalSend) async throws
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome
     func discard(_ prepared: PreparedExternalSend)
 }
 
-/// Authenticates on Continue, prepares the exact send with its binding fee, and broadcasts only in `send`.
+/// Prepares the exact send with its binding fee on Continue, without a prompt; Confirm's Send authenticates for the
+/// whole debit (`authorize`, ADR-0093) and only then `send` broadcasts.
 /// Every route with a source is wired; Identity to Shielded and Identity to its own identity have no route (ADR-0041).
 @MainActor
 final class ExternalSendExecutor: ExternalSendExecuting {
@@ -837,6 +860,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if prepared.sendTookPlan {
             return report(SendDecision(.inFlight, cause: "planAlreadySent"), of: prepared)
         }
+        // Nothing leaves the wallet without the prompt of Confirm's Send.
+        guard prepared.isAuthorized else {
+            discard(prepared)
+            return report(SendDecision(.notSent(.failed), cause: "notAuthorized"), of: prepared)
+        }
         guard isStillPreparedFor(prepared) else {
             discard(prepared)
             return report(SendDecision(.notSent(.failed), cause: "contextChanged"), of: prepared)
@@ -869,14 +897,40 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if case .paymentRequest(let request)? = prepared.takePlan() { request.discard() }
     }
 
+    /// Confirm's Send: the refusals that need no PIN first (the wallet, network or Current identity changed; for a
+    /// Core to Core send or a payment request, another send in the one send slot, a stopping wallet, offline), then
+    /// the PIN (or biometrics) for what the send takes from the source: the amount plus the fee, an identity's credits
+    /// counted in DASH, so the biometric spending limit counts the fee too (ADR-0093).
+    func authorize(_ prepared: PreparedExternalSend) async throws {
+        guard isStillPreparedFor(prepared) else { throw ExternalSendError.refused(.failed) }
+        do {
+            try prepared.checkSendable()
+        } catch {
+            let refusal = Self.preparationError(error)
+            DWLogger.log("External send: refused before Confirm's prompt for \(prepared.route): \(refusal)")
+            if case .refused = refusal { throw refusal }
+            throw ExternalSendError.refused(.failed)
+        }
+        let (debit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
+        guard !overflow else { throw ExternalSendError.refused(.failed) }
+        let authentication = await AuthenticationGate.authenticate(
+            biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
+            spendAmount: prepared.route.source == .identity ? AmountRules.dashValue(of: debit) : debit,
+            prompt: prompt)
+        DWLogger.log("External send: Confirm's prompt for \(prepared.route) ended \(authentication)")
+        switch authentication {
+        case .ok: prepared.isAuthorized = true
+        case .cancelled: throw ExternalSendError.authenticationCancelled
+        case .failed, .timedOut: throw ExternalSendError.authenticationFailed
+        }
+    }
+
     // MARK: - Core to Core
 
     private func prepareStandard(
         destination: Destination, amount: UInt64, isMax: Bool
     ) async throws -> PreparedExternalSend {
         let transaction: PreparedStandardSend
-        // The standard send builds, then authenticates for the whole debit (`LiveCoreStandardSend`).
-        try Self.requireNotAbandoned()
         do {
             transaction = try await standardSend.prepareStandardSend(address: destination.text, amount: amount)
         } catch {
@@ -989,23 +1043,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         // A Core to Shielded Max is a new drain: only where the wallet offers one. Send plans it again and says why.
         if isMax, route == .coreToShielded, !isNewDrainOffered() { throw ExternalSendError.balanceNotEnough }
-        // A Shielded source is planned before the PIN: a refusal needs none.
-        let shieldedPrepared = route.source == .shielded
-            ? try await prepareShielded(
+        // A Shielded source is planned by the SDK; Confirm's Send asks for the PIN (`authorize`).
+        if route.source == .shielded {
+            return try await prepareShielded(
                 route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
-            : nil
-        try Self.requireNotAbandoned()
-        let authentication = await AuthenticationGate.authenticate(
-            biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
-            spendAmount: route.source == .identity ? AmountRules.dashValue(of: amount) : amount,
-            prompt: prompt)
-        switch authentication {
-        case .ok: break
-        case .cancelled: throw ExternalSendError.authenticationCancelled
-        case .failed, .timedOut: throw ExternalSendError.authenticationFailed
         }
-
-        if let shieldedPrepared { return shieldedPrepared }
 
         let estimate: SendFeeEstimate
         if route.isDecidedBySDKPreflight {
@@ -1148,12 +1190,6 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return grossed
     }
 
-    /// A preparation its Confirm left (closed, or another source picked) asks for no PIN: every preparation path checks
-    /// this right before it authenticates (`prepareRouted`, `prepareStandard`, `LiveCorePaymentRequestSend`).
-    nonisolated static func requireNotAbandoned() throws {
-        guard !Task.isCancelled else { throw ExternalSendError.authenticationCancelled }
-    }
-
     /// A Max the SDK refuses goes back to Send, which plans it again and says why. A typed amount goes back to Send
     /// with the reason under it, and Continue plans it again; Continue stays off only for a refusal an app update alone
     /// lifts and for a link amount the recipient cannot be paid in full (`ShieldedRefusal.blocksContinue`). A plan the
@@ -1241,7 +1277,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return nil
     }
 
-    /// The user authenticated on Continue, so the seam's own prompt is suppressed for the run.
+    /// The user authenticated on Confirm's Send (`authorize`), so the seam's own prompt is suppressed for the run.
     private func runRouted(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {
         if let refusal = Self.minimumAmountRefusal(prepared) {
             return .decided(by: refusal)
@@ -1456,57 +1492,49 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
 // MARK: - Live conformances
 
-/// Builds and signs the send, then authenticates for what it debits: the amount plus the fee of the transaction
-/// built, so the biometric spending limit covers the whole debit. `prepareStandardSendForConfirmation` asks for no
-/// PIN since develop's #1614 (the old confirm screen asks before its broadcast); the new Send keeps its prompt
-/// before Confirm until its Send asks (TODO(new-send-pin-on-confirm): dashwallet-ios#1616). The send's own refusals
-/// come first (`checkSendable`: the send slot, offline, the signer); the executor's balance check of the built fee
-/// still follows the prompt until it leaves preparation. Nothing is broadcast before the prompt; a refused prompt
-/// drops the build, which releases its inputs.
+/// Builds and signs the send without a prompt (`prepareStandardSendForConfirmation` asks for no PIN since #1614):
+/// Confirm's Send asks for the amount plus the fee of the transaction built (`ExternalSendExecutor.authorize`,
+/// ADR-0093). The send's own refusals that need no PIN (`checkSendable`: the send slot, offline, the signer) refuse it
+/// here already, and Confirm's Send runs them again before its prompt. Dropping the build releases its inputs.
 struct LiveCoreStandardSend: CoreStandardSending {
     private let prepare: (_ address: String, _ amount: UInt64) async throws -> PreparedStandardSend
-    private let authorize: @MainActor (_ spendAmount: UInt64) async throws -> Void
 
     init(prepare: @escaping (_ address: String, _ amount: UInt64) async throws -> PreparedStandardSend = {
              try await WalletSendService.shared.prepareStandardSendForConfirmation(address: $0, amount: $1)
-         },
-         authorize: @escaping @MainActor (_ spendAmount: UInt64) async throws -> Void = {
-             try await SendAuthorizer().authorizeSend(spendAmount: $0)
          }) {
         self.prepare = prepare
-        self.authorize = authorize
     }
 
     func prepareStandardSend(address: String, amount: UInt64) async throws -> PreparedStandardSend {
         let prepared = try await prepare(address, amount)
-        try ExternalSendExecutor.requireNotAbandoned()
-        // The send's own refusals come before the prompt, as develop's `send` checks them: offline, another send in
-        // the one send slot, another wallet or network active.
+        // The send's own refusals, as develop's `send` checks them: offline, another send in the one send slot,
+        // another wallet or network active.
         try prepared.checkSendable()
-        try await authorize(prepared.debit)
         return prepared
     }
 }
 
-/// Builds and signs the request fetched when the link was opened, the one Confirm shows, then authenticates for what
-/// the send debits: the request's amount plus the fee of the transaction built, so the biometric spending limit covers
-/// the whole debit (the old confirm screen gives its prompt the amount and the fee too). Nothing is broadcast before
-/// the prompt; a refused prompt releases the request. The Payment POST and the broadcast run only in the prepared
-/// send's action, holding the one send slot (`SendInFlight`), then the send is recorded as the interactive BIP70
-/// coordinator records it.
+/// Builds and signs the request fetched when the link was opened, the one Confirm shows, without a prompt: Confirm's
+/// Send asks for the request's amount plus the fee of the transaction built (`ExternalSendExecutor.authorize`,
+/// ADR-0093). The send's own refusals that need no PIN refuse it here already, and Confirm's Send runs them again
+/// before its prompt (`PreparedPaymentRequestSend.checkSendable`). The Payment POST and the broadcast run only in the
+/// prepared send's action, holding the one send slot (`SendInFlight`), then the send is recorded as the interactive
+/// BIP70 coordinator records it; a send discarded before it ran releases the request.
 struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
     private let makeService: @MainActor () -> BIP70PaymentService
-    private let authorize: @MainActor (_ spendAmount: UInt64) async throws -> Void
 
     init(makeService: @escaping @MainActor () -> BIP70PaymentService = {
              // The transport rule of the interactive BIP70 path, which fetched this request.
              BIP70PaymentService.makeForCurrentWallet(requiresHTTPS: !BIP70InteractivePolicy.allowsInsecureTransport)
-         },
-         authorize: @escaping @MainActor (_ spendAmount: UInt64) async throws -> Void = {
-             try await SendAuthorizer().authorizeSend(spendAmount: $0)
          }) {
         self.makeService = makeService
-        self.authorize = authorize
+    }
+
+    /// The send's own refusals that need no PIN, as develop's sends check them: another send in the one send slot, a
+    /// stopping wallet, offline. A payment request adds its signer's check (`refuseIfSignerChanged`).
+    private static func checkSendable() throws {
+        try SendInFlight.refuseIfActive()
+        try WalletSendService.ensureOnline()
     }
 
     @MainActor
@@ -1517,19 +1545,14 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
         let unapproved = try await service.buildForSend(confirmation)
         let built: BuiltSend
         do {
-            let (debit, overflow) = confirmation.amount.addingReportingOverflow(unapproved.prepared.fee)
-            guard !overflow else { throw ExternalSendError.feeUnavailable }
             // Confirm shows and the PIN covers the built fee: that is the fee the send is held to
             // (`postAndBroadcast`'s check), not the request's one-input preview.
             built = BuiltSend(confirmation: try confirmation.confirmingFee(unapproved.prepared.fee),
                               prepared: unapproved.prepared)
-            try ExternalSendExecutor.requireNotAbandoned()
-            // The send's own refusals come before the prompt, as develop's sends check them: another send in the one
-            // send slot, a stopping wallet, offline, another wallet or network active.
-            try SendInFlight.refuseIfActive()
-            try WalletSendService.ensureOnline()
+            // The send's own refusals that need no PIN, here and again before Confirm's prompt: the send slot, offline,
+            // and the wallet and network that signed the build.
+            try Self.checkSendable()
             try service.refuseIfSignerChanged(built)
-            try await authorize(debit)
         } catch {
             confirmation.sendGuard.reset()
             throw error
@@ -1553,7 +1576,11 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
                     amount: result.amount, fee: result.fee)
                 return result
             },
-            release: { confirmation.sendGuard.reset() })
+            release: { confirmation.sendGuard.reset() },
+            checkSendable: {
+                try Self.checkSendable()
+                try service.refuseIfSignerChanged(built)
+            })
     }
 }
 
