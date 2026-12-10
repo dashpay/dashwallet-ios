@@ -20,32 +20,131 @@
 import XCTest
 @testable import dashpay
 
-/// Once a send of the form has gone on, the form can still be on screen (a
+/// Once a send of the form has gone out, the form can still be on screen (a
 /// sheet over it closing, the success screen not open yet) while that send
-/// reserves and spends the balance the amount was checked against. The amount
-/// is not judged against it then, or the form says the balance is short for a
-/// payment that is going through. Each test starts from an amount the balance
-/// does not cover, so the shortfall message is there to be hidden.
+/// spends the balance the amount was checked against. The amount is not judged
+/// against that balance then, or the form says the balance is short for a
+/// payment that is going through. The hand-off ends when the send is known to
+/// have sent nothing, when the entry changes, and when the host keeps the form
+/// for a new send. Each test starts from an amount the balance does not cover,
+/// so the shortfall message is there to be hidden.
 @MainActor
 final class SendHandOffAmountMessageTests: XCTestCase {
 
     // MARK: Internal Transfer
 
-    func testAHandedOffTransferHidesTheShortfall() {
+    private func transferStep() -> InternalTransferViewModel {
         let model = InternalTransferViewModel.makeForPreview(
             source: .core, target: .platform, amountText: "5", coreDuffs: 100_000_000)
         XCTAssertNotNil(model.amountValidationMessage, "precondition: 5 DASH from 1 DASH is short")
+        return model
+    }
+
+    func testAHandedOffTransferHidesTheShortfall() {
+        let model = transferStep()
 
         model.transferWasHandedOff()
 
         XCTAssertNil(model.amountValidationMessage)
     }
 
+    func testANewTransferAmountJudgesTheAmountAgain() {
+        let model = transferStep()
+        model.transferWasHandedOff()
+
+        model.amountText = "6"
+
+        XCTAssertFalse(model.isTransferHandedOff)
+        XCTAssertNotNil(model.amountValidationMessage)
+    }
+
+    func testANewTransferRouteJudgesTheAmountAgain() {
+        let model = transferStep()
+        model.transferWasHandedOff()
+
+        model.selectStandaloneTarget(.shielded)
+
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
+    func testAHostThatKeepsTheFormEndsTheTransferHandOff() {
+        let model = transferStep()
+        model.transferWasHandedOff()
+
+        model.endTransferHandOff()
+
+        XCTAssertNotNil(model.amountValidationMessage)
+    }
+
+    // MARK: L1 payment processor -> the amount step
+
+    private final class DelegateSpy: NSObject, PaymentControllerDelegate {
+        var failures = 0
+
+        func paymentControllerDidFinishTransaction(_ controller: PaymentController, txidWire: Data) {}
+        func paymentControllerDidCancelTransaction(_ controller: PaymentController) {}
+        func paymentControllerDidFailTransaction(_ controller: PaymentController) { failures += 1 }
+    }
+
+    private final class AnchorProvider: NSObject, PaymentControllerPresentationContextProviding {
+        let anchor = UIViewController()
+
+        func presentationAnchorForPaymentController(
+            _ controller: PaymentController
+        ) -> PaymentControllerPresentationAnchor {
+            anchor
+        }
+    }
+
+    func testAProcessorRejectionWithNoErrorIsAFailureThatSentNothing() {
+        let controller = PaymentController()
+        let spy = DelegateSpy()
+        controller.delegate = spy
+
+        controller.paymentProcessor(controller.paymentProcessor, didFailWithError: nil, title: nil, message: nil)
+
+        XCTAssertEqual(spy.failures, 1)
+    }
+
+    func testABroadcastWithAnUnknownOutcomeIsNotReportedAsSendingNothing() {
+        let controller = PaymentController()
+        let spy = DelegateSpy()
+        let provider = AnchorProvider()
+        controller.delegate = spy
+        controller.presentationContextProvider = provider
+        // The service's domain and code are file-private; the check below pins them.
+        let unknown = NSError(domain: "org.dashfoundation.dash.wallet-send-service", code: 10)
+        XCTAssertTrue(WalletSendService.isBroadcastUnknownError(unknown), "precondition: a broadcast-unknown error")
+
+        controller.paymentProcessor(controller.paymentProcessor, didFailWithError: unknown, title: nil, message: nil)
+
+        XCTAssertEqual(spy.failures, 0)
+    }
+
+    func testThePayControllerPassesTheProcessorsSendingStateOn() {
+        let host = DWBasePayViewController()
+        var states: [Bool] = []
+        host.paymentSendingDidChange = { states.append($0) }
+        let controller = PaymentController()
+
+        for name in ["paymentControllerWillSendTransaction:",
+                     "paymentControllerDidFailTransaction:",
+                     "paymentControllerWillSendTransaction:",
+                     "paymentControllerDidCancelTransaction:"] {
+            _ = host.perform(NSSelectorFromString(name), with: controller)
+        }
+
+        // A failure keeps the link for a retry; a cancel ends the send and drops it.
+        XCTAssertEqual(states, [true, false, true, false])
+        XCTAssertNil(host.paymentSendingDidChange)
+    }
+
     #if DASHPAY
     // MARK: Send (contact route; the test host has no wallet, so any amount is short)
 
-    private func contactStep(amount: String = "0.5") -> SendViewModel {
-        let contact = ContactItem.fixture(relationship: .established, createdAt: Date(timeIntervalSince1970: 0))
+    private func contactStep(amount: String = "0.5", idByte: UInt8 = 0xaa) -> SendViewModel {
+        let contact = ContactItem.fixture(
+            idByte: idByte, relationship: .established, createdAt: Date(timeIntervalSince1970: 0))
         let model = SendViewModel(contactLookup: { _ in contact })
         model.setContactRecipient(contact)
         model.amountText = amount
@@ -60,6 +159,15 @@ final class SendHandOffAmountMessageTests: XCTestCase {
 
         XCTAssertTrue(model.isSendHandedOff)
         XCTAssertNil(model.amountValidationMessage)
+    }
+
+    func testAHandOffKeepsAMessageThatDoesNotJudgeTheBalance() {
+        let model = contactStep(amount: "999999999999999")
+        let tooLarge = model.amountValidationMessage
+
+        model.sendWasHandedOff()
+
+        XCTAssertEqual(model.amountValidationMessage, tooLarge)
     }
 
     func testANewAmountJudgesTheAmountAgain() {
@@ -82,19 +190,8 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertNotNil(model.amountValidationMessage)
     }
 
-    func testAClosedReviewJudgesTheAmountAgain() {
-        let model = contactStep()
-        model.sendWasHandedOff()
-
-        model.cancelContactReview()
-
-        XCTAssertFalse(model.isSendHandedOff)
-        XCTAssertNotNil(model.amountValidationMessage)
-    }
-
     func testAContactSendThatSendsNothingJudgesTheAmountAgain() async {
         let model = contactStep()
-        model.sendWasHandedOff()
 
         let txid = await model.sendToContact()
 
@@ -103,13 +200,25 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertNotNil(model.amountValidationMessage)
     }
 
-    func testAReviewThatDoesNotOpenJudgesTheAmountAgain() async {
+    func testAContactSendWithAnUnknownOutcomeKeepsTheHandOff() async {
+        // Only this test uses this contact id: the record outlives the test.
+        let idByte: UInt8 = 0x5d
+        WalletSendService.shared.unknownContactPaymentOutcomes
+            .record(contactIdentityId: Data(repeating: idByte, count: 32))
+        let model = contactStep(idByte: idByte)
+
+        let txid = await model.sendToContact()
+
+        XCTAssertNil(txid)
+        XCTAssertTrue(model.isSendHandedOff, "the payment may have gone out")
+    }
+
+    func testANewSendOfAKeptFormJudgesTheAmountAgain() {
         let model = contactStep()
+        model.sendWasHandedOff()
 
-        let opens = await model.prepareContactReview()
+        model.endSendHandOff()
 
-        XCTAssertFalse(opens)
-        XCTAssertFalse(model.isSendHandedOff)
         XCTAssertNotNil(model.amountValidationMessage)
     }
     #endif

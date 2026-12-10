@@ -253,13 +253,27 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - PaymentControllerDelegate
 
+- (void)paymentControllerWillSendTransaction:(PaymentController *_Nonnull)controller {
+    if (self.paymentSendingDidChange) {
+        self.paymentSendingDidChange(YES);
+    }
+}
+
 - (void)paymentControllerDidCancelTransaction:(PaymentController *_Nonnull)controller {
+    if (self.paymentSendingDidChange) {
+        self.paymentSendingDidChange(NO);
+    }
+    self.paymentSendingDidChange = nil;
 }
 
 - (void)paymentControllerDidFailTransaction:(PaymentController *)controller {
+    if (self.paymentSendingDidChange) {
+        self.paymentSendingDidChange(NO);
+    }
 }
 
 - (void)paymentControllerDidFinishTransaction:(PaymentController *_Nonnull)controller txidWire:(NSData *_Nonnull)txidWire {
+    self.paymentSendingDidChange = nil;
     [self presentSendSuccessWithTxidWire:txidWire];
 }
 

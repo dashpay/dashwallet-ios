@@ -33,7 +33,18 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
             onViewTransaction: { [weak self] txid in self?.showTransaction(txid: txid) },
             onScanQR: { [weak self] in self?.performScanQRCodeAction() },
             embeddedTransferViewModel: embeddedTransferViewModel,
-            onTransferCompleted: { [weak self] in self?.dismiss(animated: true) },
+            onTransferCompleted: { [weak self] in
+                guard let self else { return }
+                // In the Payments tab the landing is a child, not presented:
+                // nothing leaves, and the transfer may still be spending the
+                // balance. Clear the amount: the form is ready for a new
+                // transfer, and the edit ends the hand-off.
+                if self.isPresentedModally {
+                    self.dismiss(animated: true)
+                } else {
+                    self.embeddedTransferViewModel.amountText = "0"
+                }
+            },
             transferSendFrom: transferSendFrom,
             transferReceivePinned: transferReceivePinned,
             embeddedSendViewModel: embeddedSendViewModel,

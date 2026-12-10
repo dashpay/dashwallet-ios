@@ -33,6 +33,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, assign) BOOL locksBalance;
 
+/// Told when a payment of the payment processor goes out (YES: the user
+/// confirmed it) and when it is known to have sent nothing (NO: cancelled, or
+/// failed with nothing broadcast). Set by the step that hands the payment over.
+@property (nullable, nonatomic, copy) void (^paymentSendingDidChange)(BOOL sending);
+
 - (void)performScanQRCodeAction;
 /// Assume pasteboard contains needed data and pay
 - (void)performPayToPasteboardAction;

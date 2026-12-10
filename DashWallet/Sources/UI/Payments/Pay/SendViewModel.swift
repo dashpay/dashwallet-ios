@@ -934,11 +934,6 @@ final class SendViewModel: ObservableObject {
         else { return false }
         isPreparingContactPayment = true
         defer { isPreparingContactPayment = false }
-        // Signing reserves the payment's inputs, which the amount must not be
-        // judged against; a review that does not open hands the step back.
-        sendWasHandedOff()
-        var reviewOpens = false
-        defer { if !reviewOpens { endSendHandOff() } }
         // A review that never closed cleanly leaves its payment behind,
         // holding inputs this one may need: release it first.
         if let leftover = preparedContactPayment {
@@ -982,7 +977,6 @@ final class SendViewModel: ObservableObject {
         }
         preparedContactPayment = prepared
         contactReviewID &+= 1
-        reviewOpens = true
         return true
     }
 
@@ -1052,8 +1046,6 @@ final class SendViewModel: ObservableObject {
     func cancelContactReview(id: Int? = nil) {
         if let id, id != contactReviewID { return }
         updateContactReview { $0.cancel() }
-        // A payment already going out keeps the step handed off.
-        if !isSendingToContact { endSendHandOff() }
         guard !isSendingToContact, let prepared = preparedContactPayment else { return }
         preparedContactPayment = nil
         let previous = pendingContactAbandon
@@ -1094,9 +1086,11 @@ final class SendViewModel: ObservableObject {
     /// - Returns: the payment's wire-order txid on success; `nil` when it
     ///   failed, with the reason on `amountValidationMessage`.
     func sendToContact() async -> Data? {
+        sendWasHandedOff()
         let txid = await broadcastReviewedContactPayment()
-        // A payment that did not go out hands the step back with its reason.
-        if txid == nil, !isSendingToContact { endSendHandOff() }
+        // A payment known not to have gone out hands the step back with its
+        // reason. An unknown outcome keeps it: the payment may have been sent.
+        if txid == nil, !isSendingToContact, !contactSendOutcomeIsUnknown { endSendHandOff() }
         return txid
     }
 
@@ -1600,34 +1594,33 @@ final class SendViewModel: ObservableObject {
             || (source == .platform && !platformBalanceState.isAvailable))
     }
 
-    /// Set from the moment a send of this step goes on (signed for a contact's
-    /// review, handed to the L1 payment processor, or finished in
-    /// `SendConfirmSheet`) until it comes back unsent or the entry changes.
-    /// That send reserves and then spends the balance the amount was checked
-    /// against, and this step can be on screen meanwhile: while a sheet over
-    /// it closes, or before the success screen opens.
+    /// Set from the moment a send of this step goes out (a contact payment's
+    /// broadcast, the L1 payment processor's confirm, or `SendConfirmSheet`
+    /// finishing) until it is known to have sent nothing, the entry changes,
+    /// or the amount step is opened again. That send spends the balance the
+    /// amount was checked against, and this step can be on screen meanwhile:
+    /// while a sheet over it closes, or before the success screen opens.
     @Published private(set) var isSendHandedOff = false
 
-    /// A send of the amount on screen went on: the amount is no longer judged
+    /// A send of the amount on screen went out: the amount is no longer judged
     /// against the balance it is spending.
     func sendWasHandedOff() {
         guard !isSendHandedOff else { return }
-        DWLogger.log("Send: handed off, amount checks stop until it comes back or the entry changes")
+        DWLogger.log("Send: handed off, the balance check stops until it is known unsent or the entry changes")
         isSendHandedOff = true
     }
 
-    /// The send came back unsent, or the entry changed: the amount is judged
-    /// again.
-    private func endSendHandOff() {
+    /// The send is known to have sent nothing, the entry changed, or the
+    /// amount step opens for a new send: the amount is judged again.
+    func endSendHandOff() {
         guard isSendHandedOff else { return }
-        DWLogger.log("Send: hand-off ended, amount checks resume")
+        DWLogger.log("Send: hand-off ended, the balance check resumes")
         isSendHandedOff = false
     }
 
     /// Inline explanation for an amount rejected before Confirm. Keep zero
     /// quiet until the user types.
     var amountValidationMessage: String? {
-        if isSendHandedOff { return nil }
         #if DASHPAY
         // Independent of the amount: a contact that is gone, or a channel that
         // can never carry a payment.
@@ -1672,7 +1665,8 @@ final class SendViewModel: ObservableObject {
             return Self.feeEstimateUnavailableMessage
         }
 
-        return insufficientBalanceMessage
+        // A handed-off send is spending the balance this would judge against.
+        return isSendHandedOff ? nil : insufficientBalanceMessage
     }
 
     /// Why `requestedDuffs` cannot go on the Core → Core route, or nil when it

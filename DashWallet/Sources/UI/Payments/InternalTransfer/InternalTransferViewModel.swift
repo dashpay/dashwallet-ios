@@ -423,6 +423,7 @@ final class InternalTransferViewModel: ObservableObject {
     private var isApplyingMax = false
     @Published var amountText: String = "0" {
         didSet {
+            endTransferHandOff()
             guard !isApplyingMax else { return }
             clearMaxSelection()
         }
@@ -1020,6 +1021,7 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     private func routeDidChange() {
+        endTransferHandOff()
         clearMaxSelection()
         refreshShieldedSpendCeiling()
         refreshIdentityPlatformCeiling()
@@ -1657,25 +1659,33 @@ final class InternalTransferViewModel: ObservableObject {
             lockFundedOnceFinal: lockFundedOnceFinal)
     }
 
-    /// Set when the confirm sheet handed the transfer to the runner. The screen
-    /// leaves only once that sheet has closed, and meanwhile the form under it
-    /// is on screen while the transfer spends the balance the amount was
-    /// checked against. Never cleared: the screen and this model leave with
-    /// the transfer.
+    /// Set when the confirm sheet handed the transfer to the runner, until the
+    /// amount or the route changes or the host ends it. The form stays on
+    /// screen while that sheet closes, and the transfer spends the balance the
+    /// amount was checked against meanwhile: the amount is not judged against
+    /// that balance then. A host that keeps the form after the transfer (the
+    /// Payments tab) ends the hand-off when the transfer is done.
     @Published private(set) var isTransferHandedOff = false
 
-    /// The confirm sheet handed the transfer off: the amount is no longer
-    /// judged against the balance it is spending.
+    /// The confirm sheet handed the transfer off.
     func transferWasHandedOff() {
-        DWLogger.log("Internal transfer: handed off, amount checks stop until the screen leaves")
+        guard !isTransferHandedOff else { return }
+        DWLogger.log("Internal transfer: handed off, the balance check stops until the entry changes")
         isTransferHandedOff = true
+    }
+
+    /// The entry changed, or the host keeps the form after a finished transfer:
+    /// the amount is judged against the balance again.
+    func endTransferHandOff() {
+        guard isTransferHandedOff else { return }
+        DWLogger.log("Internal transfer: hand-off ended, the balance check resumes")
+        isTransferHandedOff = false
     }
 
     /// Inline, user-facing explanation for an amount rejected before Confirm.
     /// Zero stays quiet while the user has not entered an amount; a
     /// fee-estimation failure fails closed with a generic retry.
     var amountValidationMessage: String? {
-        if isTransferHandedOff { return nil }
         if coreDrainCompleted { return nil }
         if isCoreShieldedDrain && !isChainSynced {
             return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription
@@ -1687,8 +1697,10 @@ final class InternalTransferViewModel: ObservableObject {
             return String(localized: "Balance unavailable", comment: "Selected source balance not restored")
         }
 
-        if isIdentitySource { return identityWithdrawalValidationMessage }
-        if isIdentityDestination { return identityAmountValidationMessage }
+        // The checks against a balance stay quiet while a handed-off transfer
+        // is spending it.
+        if isIdentitySource { return isTransferHandedOff ? nil : identityWithdrawalValidationMessage }
+        if isIdentityDestination { return isTransferHandedOff ? nil : identityAmountValidationMessage }
 
         // The Core → Shielded pool fee rides on top of the amount, so there
         // is no route minimum — but without the estimate the lock value
@@ -1698,7 +1710,7 @@ final class InternalTransferViewModel: ObservableObject {
             return Self.feeEstimateUnavailableMessage
         }
 
-        return insufficientBalanceMessage
+        return isTransferHandedOff ? nil : insufficientBalanceMessage
     }
 
     /// "You don't have that much" for the ACTIVE route, named after the balance
