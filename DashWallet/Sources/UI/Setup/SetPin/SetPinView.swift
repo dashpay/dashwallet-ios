@@ -191,16 +191,22 @@ struct SetPinView: View {
                 if viewModel.step == .set {
                     step(title: String(localized: "Set PIN", comment: ""), filled: viewModel.pin.count)
                         .accessibilityIdentifier("pin_set_step")
-                        .transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)))
+                        .frame(maxWidth: .infinity)
+                        .transition(.asymmetric(insertion: .move(edge: .leading), removal: .opacity.animation(.linear(duration: 0.01))))
                 } else {
                     step(title: String(localized: "Confirm PIN", comment: ""), filled: viewModel.confirmation.count)
                         .accessibilityIdentifier("pin_confirm_step")
                         .modifier(ShakeEffect(shakes: CGFloat(viewModel.rejections)))
                         .animation(.linear(duration: 0.4), value: viewModel.rejections)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)))
+                        .frame(maxWidth: .infinity)
+                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .opacity.animation(.linear(duration: 0.01))))
                 }
             }
             .frame(maxWidth: .infinity)
+            // The leaving step vanishes at once (a near-instant fade;
+            // .identity would keep it on screen until the slide ends), so its
+            // boxes never linger beside the incoming ones. Each step is full
+            // width, so the incoming one slides in from the screen edge.
             .clipped()
 
             Text(String(localized: "This PIN will be required to unlock your app every time when you use it.", comment: ""))
