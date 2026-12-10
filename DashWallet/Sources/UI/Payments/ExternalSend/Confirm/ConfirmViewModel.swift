@@ -335,8 +335,6 @@ final class ConfirmViewModel: ObservableObject {
             return line(.info, SendWarningText.doubleCheckTitle, SendWarningText.doubleCheckBody)
         case .processingTime:
             return line(.delay, SendWarningText.processingTimeTitle, SendWarningText.platformWithdrawalBody)
-        case .fullPlatformWithdrawal:
-            return line(.info, SendWarningText.fullPlatformWithdrawalBody)
         case .emptyingCoreBalance:
             return line(.info, SendWarningText.coreDrainTitle, SendWarningText.coreDrainBody)
         }

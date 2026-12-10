@@ -833,7 +833,7 @@ struct IdentityPublicKeysScreen: View {
     private func keyCard(_ key: IdentityKeyRowModel) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(String(localized: "Key #\(key.keyId)", comment: "Identities: one identity public key, by its DPP key id"))
+                Text(String(format: String(localized: "Key #%d", comment: "Identities: one identity public key, by its DPP key id"), key.keyId))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()

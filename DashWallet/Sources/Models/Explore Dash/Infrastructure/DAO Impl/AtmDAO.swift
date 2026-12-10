@@ -18,6 +18,9 @@
 import CoreLocation
 import Foundation
 import SQLite
+
+private let logger = AppLogger(category: "atm-dao")
+
 private typealias Expression = SQLite.Expression
 
 class AtmDAO: PointOfUseDAO {
@@ -82,10 +85,10 @@ class AtmDAO: PointOfUseDAO {
             query = query.limit(pageLimit, offset: offset)
 
             do {
-                let items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query)
+                let items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query, operation: "atm items")
                 completion(.success(PaginationResult(items: items, offset: offset)))
             } catch {
-                print(error)
+                logger.error("AtmDAO: items failed: \(error)")
                 completion(.failure(error))
             }
         }
@@ -102,11 +105,11 @@ class AtmDAO: PointOfUseDAO {
         serialQueue.async { [weak self] in
             guard let wSelf = self else { return }
             do {
-                let items: [Territory] = try wSelf.connection.execute(query: query)
+                let items: [Territory] = try wSelf.connection.execute(query: query, operation: "atm territories")
                 self?.cachedTerritories = items
                 completion(.success(items))
             } catch {
-                print(error)
+                logger.error("AtmDAO: territories failed: \(error)")
                 completion(.failure(error))
             }
         }

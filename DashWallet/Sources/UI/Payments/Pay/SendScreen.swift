@@ -555,11 +555,12 @@ struct ExternalSendAmountScreen: View {
                     route: route,
                     destinationAddress: viewModel.trimmedAddress,
                     destinationRaw43: shieldedRecipientRaw43,
-                    dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs ?? viewModel.dashDuffs,
-                    creditsAmount: viewModel.creditsPreview,
-                    fiatText: viewModel.frozenCoreDrainSubmission?.fiatText ?? viewModel.fiatAmountString,
-                    withdrawalFeeCredits: viewModel.withdrawalPreflight?.estimatedFee,
-                    isFullPlatformWithdrawal: viewModel.isFullPlatformWithdrawal,
+                    dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs
+                        ?? viewModel.frozenPlatformWithdrawal?.dashDuffs ?? viewModel.dashDuffs,
+                    creditsAmount: viewModel.frozenPlatformWithdrawal?.creditsAmount ?? viewModel.creditsPreview,
+                    fiatText: viewModel.frozenCoreDrainSubmission?.fiatText
+                        ?? viewModel.frozenPlatformWithdrawal?.fiatText ?? viewModel.fiatAmountString,
+                    withdrawalFeeCredits: viewModel.frozenPlatformWithdrawal?.feeCredits,
                     isFullShieldedSweep: viewModel.isFullShieldedSweep,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
                     onCancel: { showConfirm = false },
@@ -639,6 +640,7 @@ struct ExternalSendAmountScreen: View {
             // Frozen before the sheet is asked for, never read from view
             // state: see `frozenCoreDrainSubmission`.
             viewModel.freezeCoreDrainSubmission()
+            guard viewModel.freezePlatformWithdrawal() else { return }
             showConfirm = true
         }
     }
@@ -1187,9 +1189,9 @@ struct SendConfirmSheet: View {
     let dashDuffs: Int64
     let creditsAmount: UInt64
     let fiatText: String
-    /// Preflighted withdrawal fee — only meaningful for `.platformToCore`.
+    /// The fee the SDK reported for this amount, shown on the sheet — only
+    /// meaningful for `.platformToCore`.
     var withdrawalFeeCredits: UInt64? = nil
-    var isFullPlatformWithdrawal: Bool = false
     var isFullShieldedSweep: Bool = false
     /// `.coreToShielded` Max: the whole eligible Core balance drains into the
     /// recipient's address through the SDK wallet drain. `dashDuffs` and
@@ -1506,7 +1508,8 @@ struct SendConfirmSheet: View {
     }
 
     /// What actually leaves the source balance. Core→Shielded charges the
-    /// pool fee on top of the amount (the executed lock value); every other
+    /// pool fee on top of the amount (the executed lock value), and Platform
+    /// → Core pays the transition fee the SDK reported on top; every other
     /// route's total is the amount itself. "—" when the fee estimate is
     /// unavailable — `canContinue` fails closed before that can be confirmed,
     /// but the row must never show the un-inflated number.
@@ -1516,6 +1519,17 @@ struct SendConfirmSheet: View {
             // back as change. The SDK settles the exact figure at confirm.
             guard let total = Int64(exactly: drain.candidateBalanceDuffs) else { return "—" }
             return "≈ " + total.formattedDashAmount
+        }
+        if route == .platformToCore {
+            // The transition fee the SDK reported is paid on top of the
+            // amount, from the same Platform balance.
+            guard let amountDuffs = UInt64(exactly: dashDuffs),
+                  let feeCredits = withdrawalFeeCredits,
+                  let total = PlatformWithdrawalAmountPolicy.totalDuffs(
+                      amountDuffs: amountDuffs, feeCredits: feeCredits),
+                  let signedTotal = Int64(exactly: total)
+            else { return "—" }
+            return signedTotal.formattedDashAmount
         }
         guard route == .coreToShielded else {
             return dashDuffs.formattedDashAmount
@@ -1581,8 +1595,7 @@ struct SendConfirmSheet: View {
         case .shieldedToCore:
             return SendWarningText.shieldedWithdrawalBody
         case .platformToCore:
-            return isFullPlatformWithdrawal
-                ? SendWarningText.fullPlatformWithdrawalBody : SendWarningText.platformWithdrawalBody
+            return SendWarningText.platformWithdrawalBody
         default:
             return SendWarningText.doubleCheckBody
         }
@@ -1649,8 +1662,6 @@ struct SendConfirmSheet: View {
             case .platformToCore:
                 await coordinator.performPlatformWithdraw(
                     amountCredits: creditsAmount,
-                    fullBalance: isFullPlatformWithdrawal,
-                    feeHeadroomCredits: withdrawalFeeCredits,
                     toCoreAddress: destinationAddress)
             case .shieldedToCore:
                 await coordinator.performWithdraw(

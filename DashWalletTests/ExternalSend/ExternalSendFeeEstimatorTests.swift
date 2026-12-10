@@ -50,9 +50,12 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
             return fee
         }
 
-        func platformWithdrawalFeeCredits() async throws -> UInt64 {
+        private(set) var withdrawalAmounts: [UInt64] = []
+
+        func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64 {
             totalReads += 1
             withdrawalReads += 1
+            withdrawalAmounts.append(amountCredits)
             guard let withdrawalFeeCredits else { throw EdgeError.noAnswer }
             return withdrawalFeeCredits
         }
@@ -163,6 +166,7 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
         let result = await estimate(.platformToCore, sources)
         XCTAssertEqual(result, .fee(3_001)) // 3_000_001 credits, rounded up
         XCTAssertEqual(sources.withdrawalReads, 1)
+        XCTAssertEqual(sources.withdrawalAmounts, [amount * 1000], "the preflight is asked about the amount")
     }
 
     func testPlatformToShieldedIsTheShieldTransferFloorOfTwoActionsInDuffs() async {

@@ -45,7 +45,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 @property (nullable, nonatomic, weak) UIViewController *displayedLockNavigationController;
 
 /// The one payment entry held for the unlock: a link (`NSURL`) opened while locked, or a code scanned on the lock
-/// screen (`DWPaymentInput`). One slot, so the newest entry replaces an older one of either kind.
+/// screen (`DWPaymentInput`). One slot: a later link never replaces what is held; a scan on the lock screen, a
+/// deliberate act in the wallet itself, replaces either kind.
 @property (nullable, nonatomic, strong) id heldPaymentEntry;
 /// An invitation arrived while locked: it is already stored; after unlock
 /// only Home is brought forward. The link itself (a voucher key) is never
@@ -115,15 +116,29 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 - (void)handleURL:(NSURL *)url {
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
 
-    // Defer URL until unlocked, whether or not one is deferred already: a link opens Send, which shows the source
-    // balances and may contact a merchant, so nothing of it runs while locked. The newest link or scan is the one opened.
+    // Defer URL until unlocked: a link opens Send, which shows the source balances and may contact a merchant, so
+    // nothing of it runs while locked. Only the first entry is kept: a later link is dropped, never handled behind
+    // the lock and never replacing what is already held. A code scanned on the lock screen does replace it
+    // (`didHoldScannedInputForUnlock:`).
     // This also prevents an issue with too fast unlocking via Face ID.
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
     if (isLocked) {
-        self.heldPaymentEntry = url;
+        if (self.heldPaymentEntry == nil) {
+            self.heldPaymentEntry = url;
+            DWLog(@"URL: deferred until unlock (scheme %@)", url.scheme);
+        }
+        else {
+            DWLog(@"URL: dropped, another entry is already waiting for unlock (scheme %@)", url.scheme);
+        }
         return;
     }
 
+    [self processURL:url];
+}
+
+/// Acts on `url` without the lock check: callers have checked the wallet is
+/// unlocked.
+- (void)processURL:(NSURL *)url {
     DWURLAction *action = [DWURLParser actionForURL:url];
     if (!action) {
         UIAlertController *alert = [UIAlertController
@@ -497,6 +512,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 #endif
             // A scan or link held for the unlock opens only while the session that unlocked is still current: if
             // the app went to the background past the auto-lock meanwhile, both stay held for the next unlock.
+            // The URL skips the lock check on purpose: it was already held for this unlock.
             if (![self.model shouldShowLockScreen]) {
                 id heldEntry = self.heldPaymentEntry;
                 self.heldPaymentEntry = nil;
@@ -504,7 +520,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                     [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];
                 }
                 else if (!showsInvitation && [heldEntry isKindOfClass:[NSURL class]]) {
-                    [self handleURL:heldEntry];
+                    [self processURL:heldEntry];
                 }
             }
 
@@ -515,6 +531,9 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 - (void)lockScreenViewController:(DWLockScreenViewController *)controller
     didHoldScannedInputForUnlock:(DWPaymentInput *)paymentInput {
+    if (self.heldPaymentEntry != nil) {
+        DWLog(@"Scan on the lock screen replaces the entry waiting for unlock");
+    }
     self.heldPaymentEntry = paymentInput;
 }
 

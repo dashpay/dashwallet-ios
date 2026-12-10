@@ -152,7 +152,6 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     }
 
     private func platformMax(_ route: SendRoute) async -> UInt64? {
-        let coordinator = PlatformAddressSyncCoordinator.shared
         switch route {
         case .platformToPlatform:
             return await platformFunding.transferAccountCredits().map {
@@ -160,11 +159,14 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                     balanceCredits: $0, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
             }
         case .platformToShielded:
-            guard let preflight = try? await coordinator.preflightShield() else { return nil }
+            guard let preflight = try? await PlatformAddressSyncCoordinator.shared.preflightShield() else { return nil }
             return PlatformShieldAmountPolicy.maximumDuffs(capacity: PlatformShieldCapacity(preflight))
-        default:
-            guard let preflight = try? await coordinator.preflightWithdrawal() else { return nil }
-            return preflight.canWithdraw ? preflight.netWithdrawable / 1000 : 0
+        case .platformToCore:
+            // The executor sends a Max only while this is still the SDK's maximum (`platformMaxRefusal`).
+            return await platformFunding.withdrawableMaxDuffs()
+        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToIdentity, .shieldedToCore, .shieldedToPlatform,
+             .shieldedToShielded, .shieldedToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
+            return nil
         }
     }
 

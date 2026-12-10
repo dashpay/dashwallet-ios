@@ -43,4 +43,4 @@ worked out in separate places of `SendViewModel`.
 
 - Feature summary: [external-send](../features/external-send/README.md)
 - Android counterpart: [dashpay/dash-wallet#1680](https://github.com/dashpay/dash-wallet/pull/1680)
-- Related ADRs: [0076 — Build external send as a new module over the existing spend seams](0076-build-external-send-as-a-new-module-over-the-existing-spend-seams.md), [0041 — Keep Identity to Shielded off in this release](0041-keep-identity-to-shielded-off-in-this-release.md)
+- Related ADRs: [0092 — Build external send as a new module over the existing spend seams](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md), [0041 — Keep Identity to Shielded off in this release](0041-keep-identity-to-shielded-off-in-this-release.md)

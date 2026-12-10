@@ -21,7 +21,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 import SwiftData
 
@@ -57,9 +56,7 @@ extension DpnsNameStateRow: Identifiable {
 @MainActor
 struct UsernameMarketplaceService {
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.username-marketplace")
+    private static let logger = AppLogger(category: "swift-sdk-migration.username-marketplace")
 
     enum ServiceError: LocalizedError {
         case noIdentity
@@ -364,7 +361,7 @@ struct UsernameMarketplaceService {
             name: name,
             expectedPriceCredits: expectedPriceCredits,
             signer: KeychainSigner(modelContainer: container))
-        Self.logger.info("🏷️ MARKET :: purchased \(name, privacy: .public) for \(expectedPriceCredits, privacy: .public) credits")
+        Self.logger.info("🏷️ MARKET :: purchased \(name, privacy: .public) for \(expectedPriceCredits, privacy: .private) credits")
         // Bought now: an earlier lost contest for it no longer hides it.
         DWContestedNameStatusService.shared.clearRejected(
             label: name, for: network, identityId: buyerId, walletId: wallet.walletId)
@@ -434,7 +431,7 @@ struct UsernameMarketplaceService {
         do {
             _ = try await wallet.syncContestedDpnsNames(identityId: identityId)
         } catch {
-            Self.logger.warning("🏷️ MARKET :: syncContestedDpnsNames failed: \(String(describing: error), privacy: .public)")
+            Self.logger.warning("🏷️ MARKET :: syncContestedDpnsNames failed: \(error)")
         }
         var endTime: Date?
         if let state = try? await wallet.fetchContestVoteState(identityId: identityId, label: label) {
@@ -493,7 +490,7 @@ struct UsernameMarketplaceService {
         do {
             voteState = .success(try await sdk.dpnsGetContestedVoteState(name: normalized))
         } catch {
-            Self.logger.info("🏷️ MARKET :: contest precheck unavailable for \(label, privacy: .public): \(String(describing: error), privacy: .public)")
+            Self.logger.info("🏷️ MARKET :: contest precheck unavailable: \(error)")
             voteState = .failure(error)
         }
         let precheck = Self.contestPrecheck(voteState: voteState)
@@ -575,7 +572,7 @@ struct UsernameMarketplaceService {
                 return String(localized: "This username is not for sale.", comment: "Username marketplace")
             case .priceChanged:
                 return String(localized: "The seller changed the price before your purchase was accepted. Review the new price and try again.", comment: "Username marketplace")
-            case let .insufficientIdentityCredits(_, required, available):
+            case let .insufficientIdentityCredits(_, required, available, _):
                 return String(localized: "Your identity balance can't cover this purchase: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed (including a fee reserve), \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available. Top up your identity balance and try again.", comment: "Username marketplace")
             case .contestedNameNotTradable:
                 return String(localized: "This name is in an active network vote and can't be traded until the contest ends.", comment: "Username marketplace")

@@ -1,4 +1,4 @@
-# 0076 — Build external send as a new module over the existing spend seams
+# 0092 — Build external send as a new module over the existing spend seams
 
 - **Status:** Proposed
 - **Date:** 2026-11-09

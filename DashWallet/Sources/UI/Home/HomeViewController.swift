@@ -61,10 +61,6 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         set { }
     }
     
-    deinit {
-        print("☠️ \(String(describing: self))")
-    }
-
     override func loadView() {
         let frame = UIScreen.main.bounds
         homeView = HomeView(frame: frame, delegate: self, viewModel: viewModel)
@@ -355,7 +351,7 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.", comment: "CoinJoin"),
             positiveButtonText: String(localized: "Move funds", comment: "CoinJoin"),
             positiveButtonAction: {
-                DWLogger.log("HomeViewController: sweep invoked from Home popup (\(amount))")
+                DWLogger.log("HomeViewController: sweep invoked from Home popup")
                 self.viewModel.showCoinJoinSweepDialog = false
                 Task { @MainActor in
                     // The post-sync popup (LegacyModalDialog) is mid-dismissal here —

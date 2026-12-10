@@ -332,11 +332,10 @@ final class ConfirmViewModelTests: XCTestCase {
     }
 
     func testEveryWarningThatAppliesIsStacked() async {
-        let amount = platformBalance - fee
-        let expected = SendPairPolicy.warnings(source: .platform, destination: coreDestination, isMax: true)
-        XCTAssertTrue(expected.contains(.fullPlatformWithdrawal))
+        let amount = shieldedBalance - fee
+        let expected = SendPairPolicy.warnings(source: .shielded, destination: coreDestination, isMax: true)
         XCTAssertGreaterThan(expected.count, 1)
-        let vm = await readyVM(route: .platformToCore, amount: amount, isMax: true)
+        let vm = await readyVM(route: .shieldedToCore, amount: amount, isMax: true)
         XCTAssertEqual(vm.warnings.count, expected.count, "\(vm.warnings)")
         XCTAssertEqual(Set(vm.warnings).count, vm.warnings.count, "no warning is repeated")
     }

@@ -227,11 +227,13 @@ final class SendAmountViewModelTests: XCTestCase {
             self.candidates = candidates
         }
 
-        func canWithdrawToCore(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
+        func canWithdrawToCore(amountDuffs: UInt64) async -> SendFundingCheck {
             withdrawalAmounts.append(amountDuffs)
             return withdrawal
         }
-        func withdrawableMaxDuffs() async -> UInt64? { nil }
+        /// The SDK's Platform to Core maximum; nil reads as unreadable.
+        var withdrawableMax: UInt64?
+        func withdrawableMaxDuffs() async -> UInt64? { withdrawableMax }
         func canTransferOnPlatform(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
             transferRequests.append([amountDuffs, feeDuffs])
             return transfer
@@ -861,7 +863,9 @@ final class SendAmountViewModelTests: XCTestCase {
             func coreSendFeeDuffs(amountDuffs: UInt64) async throws -> UInt64 { 2_250 }
             func shieldedFeeCredits(kind: PlatformWalletManager.ShieldedFeeKind, numActions: Int) async throws
                 -> UInt64 { throw CancellationError() }
-            func platformWithdrawalFeeCredits() async throws -> UInt64 { throw CancellationError() }
+            func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64 {
+                throw CancellationError()
+            }
         }
         balances.table = [.core: 5_000_000]
         let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), balances: balances,
@@ -957,10 +961,23 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(toIdentity, .unknown)
         XCTAssertEqual(unknownFee, .unknown, "a transfer cannot be checked without its fee")
         XCTAssertEqual(core, .notChecked)
-        XCTAssertEqual(toCoreMax, .notChecked, "a Platform to Core Max is the account-wide withdrawal, not one row")
+        XCTAssertEqual(toCoreMax, .notFundable, "a Platform to Core Max is the SDK's to accept, like a typed amount")
         XCTAssertEqual(toPlatformMax, .notFundable, "a transfer Max still spends one account")
-        XCTAssertEqual(platformFunding.withdrawalAmounts, [7])
+        XCTAssertEqual(platformFunding.withdrawalAmounts, [7, 7])
         XCTAssertEqual(platformFunding.transferRequests, [[7, 2], [7, 2]])
+    }
+
+    /// A Platform to Core Max is the SDK's maximum the executor checks again at Send (`platformMaxRefusal`), so the two
+    /// read the same number; unreadable stays unknown rather than 0.
+    func testThePlatformToCoreMaxIsTheMaximumTheExecutorChecksAtSend() async {
+        let live = livePlanner()
+        platformFunding.withdrawableMax = 123_456_789
+        let readable = await live.maxPlan(route: .platformToCore)
+        XCTAssertEqual(readable?.duffs, 123_456_789)
+        XCTAssertNil(readable?.sweepCredits)
+        platformFunding.withdrawableMax = nil
+        let unreadable = await live.maxPlan(route: .platformToCore)
+        XCTAssertNil(unreadable)
     }
 
     /// O10: a Platform transfer pays from one account, so its Max is that account's credits less the fee reserve,
@@ -985,7 +1002,7 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.table[.platform] = 3 * oneDash
         estimator.results[.platformToPlatform] = .fee(10_000)
         let funding = LivePlatformSendFunding(
-            fundingCandidates: fundingCandidates, withdrawalCapacity: { nil },
+            fundingCandidates: fundingCandidates, withdrawalCapacity: { _ in nil },
             transferAccountCredits: { accountCredits })
         let live = LiveSendMaxPlanner(fees: estimator, balances: balances, fundingCandidates: fundingCandidates,
                                       platformFunding: funding)

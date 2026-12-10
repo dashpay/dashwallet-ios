@@ -1232,7 +1232,9 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let c = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
         await assertThrowsBIP70(
             try await svc.confirmAndSend(c),
-            .paymentNotAcknowledged(txHashDisplay: w.prepared.txHashDisplay, reason: "Unexpected response from h."))
+            .paymentNotAcknowledged(
+                txHashDisplay: w.prepared.txHashDisplay,
+                reason: AppLogMessage.errorSummary(BIP70Error.unexpectedResponse(host: "h"))))
         XCTAssertFalse(w.calls.contains("broadcast"))
         t.postShouldThrow = nil
         _ = try await svc.confirmAndSend(c) // guard was released: the retry goes through
@@ -1382,14 +1384,85 @@ final class BIP70PaymentServiceTests: XCTestCase {
     func testUnsignedOutputAlwaysRequiresAuthentication() async throws {
         let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"))
         XCTAssertFalse(output.isSecure)
-        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: false))
-        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: true))
+        for disabled in [false, true] {
+            for unlocked in [false, true] {
+                XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+                    for: output, spendingConfirmationDisabled: disabled, sessionAuthenticated: unlocked))
+            }
+        }
     }
 
-    func testSignedOutputFollowsTheSpendingConfirmationSetting() async throws {
+    func testSignedOutputFollowsTheSpendingConfirmationSettingOnceUnlocked() async throws {
         let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
-        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: false))
-        XCTAssertFalse(BIP70InteractiveCoordinator.requiresAuthentication(for: output, spendingConfirmationDisabled: true))
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: false, sessionAuthenticated: true))
+        XCTAssertFalse(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: true, sessionAuthenticated: true))
+    }
+
+    func testSignedOutputAlwaysRequiresAuthenticationWhileLocked() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: false, sessionAuthenticated: false))
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: true, sessionAuthenticated: false))
+    }
+
+    /// Runs `body` with the session flag and the spending-confirmation setting as given, and
+    /// puts both back afterwards (the setting is stored in the keychain).
+    private func withAuthState(sessionAuthenticated: Bool, spendingConfirmationDisabled: Bool,
+                               _ body: () throws -> Void) rethrows {
+        let auth = AuthenticationService.shared
+        let options = DWGlobalOptions.sharedInstance()
+        let savedSession = auth.didAuthenticate
+        let savedSetting = options.spendingConfirmationDisabled()
+        auth.didAuthenticate = sessionAuthenticated
+        options.setSpendingConfirmationDisabled(spendingConfirmationDisabled)
+        defer {
+            auth.didAuthenticate = savedSession
+            options.setSpendingConfirmationDisabled(savedSetting)
+        }
+        try body()
+    }
+
+    func testProcessorSkipsThePromptOnlyWhileUnlocked() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        let processor = DWPaymentProcessor()
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: true) {
+            XCTAssertTrue(processor.skipsAuthentication(forBIP70Output: output))
+        }
+        withAuthState(sessionAuthenticated: false, spendingConfirmationDisabled: true) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: false) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+    }
+
+    func testProcessorAlwaysPromptsOnTheLockScreen() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        let processor = DWPaymentProcessor()
+        processor.onLockScreen = true
+        // A PIN given on the lock screen for another payment sets the session flag.
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: true) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+    }
+
+    func testLockScreenPaymentControllerMarksItsProcessor() {
+        let controller = PaymentController()
+        XCTAssertFalse(controller.paymentProcessor.onLockScreen)
+        controller.locksBalance = true
+        XCTAssertTrue(controller.paymentProcessor.onLockScreen)
+    }
+
+    func testLockScreenAmountScreenAsksBeforeShowingTheBalance() {
+        let screen = ProvideAmountViewController(address: "", amount: 0)
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: false) {
+            XCTAssertTrue(screen.sendAmountModel.isUnlocked)
+            screen.locksBalance = true
+            XCTAssertFalse(screen.sendAmountModel.isUnlocked)
+        }
     }
 
     private var twoAddresses: [PaymentOutput] {
@@ -1793,6 +1866,29 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let repeated = BIP70URI("dash:X?r=https://a.b/caf%C3%A9&req-r=https://a.b/caf%C3%A9")
         XCTAssertEqual(repeated?.paymentRequestCount, 1)
         XCTAssertNotNil(repeated?.fetchableRequestURL)
+    }
+
+    /// A link naming many different requests is "more than one" (2), however many it names, and a repeat of the first
+    /// after a different one does not make it one again.
+    func testURICountsManyDifferentRequestsAsMoreThanOne() {
+        let requests = (0..<20_000).map { "r=https://a.b/\($0)" }.joined(separator: "&")
+        XCTAssertEqual(BIP70URI("dash:X?\(requests)")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/c&r=https://a.b/d&r=https://a.b/c")?.paymentRequestCount, 2)
+        XCTAssertEqual(BIP70URI("dash:X?r=https://a.b/c&r=https://a.b/c&r=https://a.b/c")?.paymentRequestCount, 1)
+    }
+
+    /// Repeated text fields and amounts are compared with the first value: many repeats after a difference still
+    /// read as a conflict, and identical repeats do not.
+    func testURIComparesRepeatedTextAndAmountWithTheFirstValue() {
+        let labels = (0..<20_000).map { "label=\($0)" }.joined(separator: "&")
+        XCTAssertEqual(BIP70URI("dash:X?req-label=a&\(labels)")?.hasConflictingRequiredText, true)
+        XCTAssertEqual(BIP70URI("dash:X?req-label=a&label=a&label=a")?.hasConflictingRequiredText, false)
+        XCTAssertEqual(BIP70URI("dash:X?req-message=a&message=b&message=a")?.hasConflictingRequiredText, true)
+        let amounts = (1..<20_000).map { "amount=\($0)" }.joined(separator: "&")
+        let manyAmounts = BIP70URI("dash:X?amount=1&\(amounts)")
+        XCTAssertEqual(manyAmounts?.hasInvalidAmount, true)
+        XCTAssertNil(manyAmounts?.amount)
+        XCTAssertEqual(BIP70URI("dash:X?amount=1&req-amount=1")?.amount, 100_000_000)
     }
 
     func testURIAmountExponent() {

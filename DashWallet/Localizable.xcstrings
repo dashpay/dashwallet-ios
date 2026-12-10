@@ -10031,6 +10031,269 @@
         }
       }
     },
+    "%@ DASH is still confirming." : {
+      "comment" : "Send amount fits the balance once incoming funds confirm",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "eo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "sl_SI" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "zh" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "zh_TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ DASH is still confirming."
+          }
+        }
+      }
+    },
     "%@ DASH is still confirming. Try again once it settles." : {
       "comment" : "Shielded sweep pending change",
       "localizations" : {
@@ -10553,269 +10816,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ DASH is still confirming. Use Max again once it settles."
-          }
-        }
-      }
-    },
-    "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount." : {
-      "comment" : "Send amount fits the balance once incoming funds confirm",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "bg" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "eo" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "et" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "mk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "ms" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "sl_SI" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "sq" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "zh" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "zh_TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ DASH is still confirming. Wait a few minutes or enter a smaller amount."
           }
         }
       }
@@ -36923,6 +36923,29 @@
         }
       }
     },
+    "%llu credits" : {
+      "comment" : "Wallet accounts — a Platform address balance in credits",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu credit"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu credits"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "~%.0f%%" : {
       "comment" : "Savings percentage",
       "localizations" : {
@@ -44549,6 +44572,7 @@
     },
     "A partial withdrawal is limited to %@. Tap Max to withdraw the full balance." : {
       "comment" : "Platform partial withdrawal cap",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -46694,6 +46718,9 @@
           }
         }
       }
+    },
+    "A voting key on this device couldn't be read." : {
+      "comment" : "Voting"
     },
     "A zero testnet balance cannot prove this wallet is empty on mainnet. Enter the recovery phrase to continue." : {
       "localizations" : {
@@ -75652,6 +75679,7 @@
     },
     "Approve token purchase?" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -75915,6 +75943,7 @@
     },
     "Approving pays the total price from this identity's Platform credits." : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -91950,7 +91979,7 @@
       }
     },
     "Block" : {
-      "comment" : "Block height of a confirmed shielded operation\nVoting",
+      "comment" : "Block height of a confirmed shielded operation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -92208,6 +92237,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Block"
+          }
+        }
+      }
+    },
+    "Block (vote)" : {
+      "comment" : "Voting: the button that casts a vote to block a username",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear"
           }
         }
       }
@@ -109307,7 +109353,7 @@
       }
     },
     "Change" : {
-      "comment" : "DashConnect approve sheet\nMasternode unban",
+      "comment" : "DashConnect approve sheet",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -109562,6 +109608,17 @@
           }
         },
         "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change"
+          }
+        }
+      }
+    },
+    "Change (transaction output)" : {
+      "comment" : "Masternode unban: an output of the unban transaction that returns change to the wallet",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change"
@@ -136706,6 +136763,7 @@
     },
     "Contract %@" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -139596,6 +139654,9 @@
         }
       }
     },
+    "Copy Identity ID" : {
+      "comment" : "Receive, Identity option"
+    },
     "Copy Logs" : {
       "comment" : "Log export",
       "localizations" : {
@@ -140646,6 +140707,9 @@
           }
         }
       }
+    },
+    "Copy username" : {
+      "comment" : "Receive, Identity option"
     },
     "Copyright © 2026 Dash Core Group" : {
       "comment" : "AboutDash",
@@ -157240,6 +157304,7 @@
     },
     "Create a username to buy tokens in apps, then ask the app again." : {
       "comment" : "DashConnect: a token purchase arrived while the wallet has no username",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171179,6 +171244,7 @@
     },
     "DashConnect URIs must include a non-empty Base58 body." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171442,6 +171508,7 @@
     },
     "DashConnect URIs must include query parameters." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171705,6 +171772,7 @@
     },
     "DashConnect URIs must include the network query item." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171968,6 +172036,7 @@
     },
     "DashConnect URIs must include the version query item." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -172231,6 +172300,7 @@
     },
     "DashConnect URIs must not contain // authority separators." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -208808,7 +208878,7 @@
       }
     },
     "Failed" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX\nDash DEX / tx history row: the error badge of a failed swap",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -220639,6 +220709,7 @@
     },
     "Finish syncing." : {
       "comment" : "Voting",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -231689,6 +231760,9 @@
         }
       }
     },
+    "Funds sent to your identity pay for Dash apps and usernames." : {
+      "comment" : "Receive, Identity option warning"
+    },
     "Funds will be traceable to your username" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -235893,6 +235967,15 @@
           }
         }
       }
+    },
+    "Gift card order expired. Please contact support." : {
+      "comment" : "DashSpend"
+    },
+    "Gift card order failed. Please contact support." : {
+      "comment" : "DashSpend"
+    },
+    "Gift card order was cancelled" : {
+      "comment" : "DashSpend"
     },
     "Gift card purchase successful" : {
       "comment" : "DashSpend",
@@ -247689,7 +247772,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ідентично"
+            "value" : "Ідентифікатор"
           }
         },
         "vi" : {
@@ -253255,6 +253338,9 @@
           }
         }
       }
+    },
+    "If this wallet claimed it before, turn on Advanced mode in Settings, then open More › Identities and tap Find identities to restore your identity." : {
+      "comment" : "DashPay Invitations"
     },
     "If you choose to grant permissions at a later time and you are not in the UK, you can use Coinbase" : {
       "comment" : "Geoblock",
@@ -271388,6 +271474,9 @@
           }
         }
       }
+    },
+    "It has no masternode voting-key account." : {
+      "comment" : "Voting"
     },
     "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash." : {
       "comment" : "DashSpend",
@@ -307940,6 +308029,7 @@
     },
     "Maximum price" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -313467,6 +313557,9 @@
           }
         }
       }
+    },
+    "Most exchanges and many wallets can send only to Core addresses" : {
+      "comment" : "Receive, Identity option warning"
     },
     "Move %@ from shielded balance" : {
       "comment" : "Masternode unban",
@@ -329509,6 +329602,7 @@
     },
     "No enabled AUTHENTICATION ECDSA key is available for this identity." : {
       "comment" : "DashConnect",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -356066,6 +356160,269 @@
         }
       }
     },
+    "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes." : {
+      "comment" : "Send amount fits the balance once incoming funds confirm; nothing can be sent before then",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "eo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "sl_SI" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "zh" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "zh_TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes."
+          }
+        }
+      }
+    },
     "Nothing to finish." : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -360541,6 +360898,7 @@
     },
     "Only DashConnect URI version 1 is supported." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -443620,6 +443978,12 @@
         }
       }
     },
+    "Restart" : {
+      "comment" : "SPV diagnostics: button that restarts Core sync"
+    },
+    "Restarting…" : {
+      "comment" : "SPV diagnostics: the Restart button while Core sync restarts"
+    },
     "Restore an existing wallet" : {
       "comment" : "Wallets",
       "localizations" : {
@@ -477804,6 +478168,9 @@
         }
       }
     },
+    "Share ID" : {
+      "comment" : "Receive, Identity option"
+    },
     "Share key" : {
       "localizations" : {
         "ar" : {
@@ -478330,7 +478697,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "External send\nSettings: advanced mode\nShielded activity: funds moved into the private shielded balance",
+      "comment" : "External send\nSettings: advanced mode\nThe private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478585,6 +478952,17 @@
           }
         },
         "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shielded"
+          }
+        }
+      }
+    },
+    "Shielded (activity type)" : {
+      "comment" : "Shielded activity: the title of a row whose funds moved into the private shielded balance",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shielded"
@@ -490168,6 +490546,7 @@
     },
     "Some of your masternodes may be missing from this list — the wallet could not read your full voting-key pool. Finish syncing and reopen this screen." : {
       "comment" : "Voting",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -490428,6 +490807,9 @@
           }
         }
       }
+    },
+    "Some of your masternodes may be missing from this list: a voting key on this device couldn't be read. Pull down to try again." : {
+      "comment" : "Voting"
     },
     "Some of your masternodes may be missing from this list." : {
       "comment" : "Voting",
@@ -496742,6 +497124,7 @@
     },
     "State transitions are not supported by the mock." : {
       "comment" : "DashConnect error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -519084,6 +519467,9 @@
         }
       }
     },
+    "The active wallet changed. Start the top-up again." : {
+      "comment" : "Identity top-up refused: the identity does not belong to the active wallet"
+    },
     "The active wallet or identity changed. Please try again." : {
       "comment" : "DashPay registration recovery",
       "localizations" : {
@@ -527244,6 +527630,7 @@
     },
     "The dash-key application label is not valid UTF-8." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -527507,6 +527894,7 @@
     },
     "The dash-key payload contains an invalid compressed secp256k1 point." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -527770,6 +528158,7 @@
     },
     "The dash-key payload is shorter than the minimum 67-byte format." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528033,6 +528422,7 @@
     },
     "The dash-key payload label is longer than 64 bytes." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528296,6 +528686,7 @@
     },
     "The dash-key payload label length overruns the payload." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528559,6 +528950,7 @@
     },
     "The dash-key payload version byte is not supported." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528822,6 +529214,7 @@
     },
     "The dash-st payload must be non-empty." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -538033,6 +538426,9 @@
         }
       }
     },
+    "The most you can withdraw is %@." : {
+      "comment" : "Platform to Core withdrawal: amount above the maximum the wallet reported"
+    },
     "The name is registered directly on your identity. Registration is a network transaction paid from your identity balance." : {
       "comment" : "Username marketplace: register sheet body",
       "localizations" : {
@@ -545173,6 +545569,7 @@
     },
     "The purchase was submitted but its result is unknown: %@. Check this identity's tokens and credit balance before buying again — approving a second time would pay twice." : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -545433,6 +545830,9 @@
           }
         }
       }
+    },
+    "The receive address changed. Enter the amount again." : {
+      "comment" : "Receive — toast after an amount request was dropped because the address changed while the amount was typed"
     },
     "The recipient identity couldn't be resolved." : {
       "comment" : "Username marketplace",
@@ -546751,6 +547151,7 @@
     },
     "The scanned token purchase names a token that does not belong to the contract and position it would buy from." : {
       "comment" : "DashConnect",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -547014,6 +547415,7 @@
     },
     "The scanned token purchase targets a different identity." : {
       "comment" : "DashConnect",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -548877,6 +549279,9 @@
     },
     "The signing key is unavailable. Your funds were not sent." : {
       "comment" : "External send"
+    },
+    "The smallest amount you can withdraw is %@." : {
+      "comment" : "Platform to Core withdrawal: amount below the minimum the wallet reported"
     },
     "The status of your %@ swap could not be confirmed" : {
       "comment" : "Dash DEX",
@@ -552036,6 +552441,7 @@
     },
     "The URI body is longer than the DashConnect payload format allows." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552299,6 +552705,7 @@
     },
     "The URI body is not valid Base58." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552562,6 +552969,7 @@
     },
     "The URI contains an unknown DashConnect network code." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552825,6 +553233,7 @@
     },
     "The URI does not use the dash-key scheme." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -553088,6 +553497,7 @@
     },
     "The URI does not use the dash-st scheme." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -553351,6 +553761,7 @@
     },
     "The URI query is longer than DashConnect allows." : {
       "comment" : "DashConnect QR code error",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -558608,6 +559019,9 @@
           }
         }
       }
+    },
+    "The wallet is still syncing with the network. Try again in a few minutes." : {
+      "comment" : "DashPay Invitations"
     },
     "The wallet isn't ready yet. Please try again in a moment." : {
       "comment" : "BIP70 payment error",
@@ -566511,6 +566925,9 @@
         }
       }
     },
+    "This amount cannot be withdrawn right now." : {
+      "comment" : "Platform to Core withdrawal refused without a reason"
+    },
     "This amount is below the minimum for this swap. Please enter a larger amount." : {
       "comment" : "Dash DEX / dex_error_amount_too_small",
       "localizations" : {
@@ -567300,8 +567717,12 @@
         }
       }
     },
+    "This app uses an older kind of code that this wallet no longer accepts. Ask the app for a DashPay connect link or code." : {
+      "comment" : "DashConnect: a dash-key or dash-st code or link"
+    },
     "This app uses an older sign-in that this wallet no longer supports. Ask the app for a new code." : {
       "comment" : "DashConnect App Connect v1",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570735,7 +571156,7 @@
       }
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
-      "comment" : "DashConnect error: the QR code's network name, then the wallet's\nDashConnect: the placeholders are network names",
+      "comment" : "DashConnect: the placeholders are network names",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -575998,6 +576419,7 @@
     },
     "This kind of code is not accepted on mainnet. Ask the app for a DashPay connect link or code." : {
       "comment" : "DashConnect App Connect: a dash-key code scanned on mainnet",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -583893,265 +584315,265 @@
         }
       }
     },
-    "This sign-in request is dated ahead of the network's time. Ask the app for a new code." : {
+    "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "eo" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "et" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "fa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "fil" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "mk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "ms" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "sl_SI" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "sq" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "zh" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "zh_TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This sign-in request is dated ahead of the network's time. Ask the app for a new code."
+            "value" : "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code."
           }
         }
       }
@@ -589156,8 +589578,15 @@
         }
       }
     },
+    "This wallet already claimed this invitation, but its identity isn't loaded. Turn on Advanced mode in Settings, open More › Identities and tap Find identities, then try again." : {
+      "comment" : "DashPay Invitations"
+    },
+    "This wallet already claimed this invitation. Check it on the Home screen to finish your username." : {
+      "comment" : "DashPay Invitations"
+    },
     "This wallet cannot approve the scanned request (%@)." : {
       "comment" : "DashConnect: the placeholder is the kind of the scanned state transition",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -589947,6 +590376,7 @@
     },
     "This wallet could not check your username. Ask the app again." : {
       "comment" : "DashConnect: a token purchase arrived and the username lookup failed",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -592048,6 +592478,9 @@
           }
         }
       }
+    },
+    "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it." : {
+      "comment" : "DashPay Invitations"
     },
     "This wallet has no identity to top up." : {
       "comment" : "Asset-lock retry: identity top-up with no identity",
@@ -595995,6 +596428,7 @@
     },
     "This withdraws your entire Platform balance in one transfer. The Dash arrives at the recipient's address once the network processes the withdrawal." : {
       "comment" : "Send confirm sheet",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -596257,6 +596691,7 @@
       }
     },
     "This withdraws your entire Platform balance in one transfer. The Dash arrives in your Transparent balance once the network processes the withdrawal." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599149,6 +599584,7 @@
     },
     "Token ID" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599412,6 +599848,7 @@
     },
     "Token purchase completed." : {
       "comment" : "DashConnect",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599675,6 +600112,7 @@
     },
     "Tokens" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599938,6 +600376,7 @@
     },
     "Tokens (base units)" : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -605984,6 +606423,7 @@
       }
     },
     "Transaction id" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -677202,6 +677642,7 @@
     },
     "Withdraws the entire balance" : {
       "comment" : "Full-balance Platform → Transparent withdrawal",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -692463,6 +692904,7 @@
     },
     "You pay up to this amount. The final price may be lower." : {
       "comment" : "DashConnect token purchase",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -697195,6 +697637,7 @@
     },
     "Your %@ balance is too low to cover the withdrawal fee." : {
       "comment" : "Platform withdrawal cannot fund its own fee",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -709324,6 +709767,9 @@
           }
         }
       }
+    },
+    "Your masternodes can't vote from this wallet." : {
+      "comment" : "Voting"
     },
     "Your mixed coins are being prepared for the Shielded balance. Please try again in a few minutes." : {
       "comment" : "CoinJoin",
