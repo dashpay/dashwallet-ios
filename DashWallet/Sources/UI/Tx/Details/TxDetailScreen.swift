@@ -160,7 +160,11 @@ struct TxDetailScreen: View {
             }
             .buttonStyle(.plain)
         case .taxCategory(let title, let category):
-            Button(action: viewModel.toggleTaxCategory) {
+            Button {
+                // A light tap confirms the category changed in place.
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                viewModel.toggleTaxCategory()
+            } label: {
                 HStack(spacing: 13) {
                     rowTitle(title)
                     Spacer(minLength: 8)

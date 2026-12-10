@@ -25,6 +25,7 @@ class DWDateFormatter: NSObject {
     private let iso8601DateFormatter: DateFormatter
     private let timeOnlyFormatter: DateFormatter
     private let dayOfWeekFormatter: DateFormatter
+    private let longDateTimeFormatter: DateFormatter
 
     private override init() {
         let locale = Locale.current
@@ -48,6 +49,9 @@ class DWDateFormatter: NSObject {
         
         dayOfWeekFormatter = DateFormatter()
         dayOfWeekFormatter.dateFormat = "EEEE"
+
+        longDateTimeFormatter = DateFormatter()
+        longDateTimeFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "dd MMMM yyyy jmm", options: 0, locale: locale)
     }
 
     func dateOnly(from date: Date, useRelative: Bool = true) -> String {
@@ -72,6 +76,12 @@ class DWDateFormatter: NSObject {
 
     func longString(from date: Date) -> String {
         return longDateFormatter.string(from: date)
+    }
+
+    /// Full date with the time of day in the user's locale and 12/24-hour
+    /// setting, e.g. "8 December 2026 at 10:25".
+    func longDateAndTime(from date: Date) -> String {
+        return longDateTimeFormatter.string(from: date)
     }
 
     /// Date and time together, for deadlines where the hour matters. A

@@ -239,8 +239,19 @@ class HomeViewModel: ObservableObject {
     /// and the privacy-preserving range scan.
     private let evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor
     
+    /// When the one-time reclassify sheet started watching for transactions.
+    /// A wallet reset clears the date and nothing sets it again until the
+    /// next launch, so the first read after that starts the clock instead of
+    /// returning "now" forever (which hid the sheet for a new wallet's first
+    /// transaction).
     private var reclassifyTransactionsActivatedAt: Date {
-        get { DWGlobalOptions.sharedInstance().dateReclassifyYourTransactionsFlowActivated ?? Date() }
+        let options = DWGlobalOptions.sharedInstance()
+        if let date = options.dateReclassifyYourTransactionsFlowActivated {
+            return date
+        }
+        let now = Date()
+        options.setActivationDateForReclassifyYourTransactionsFlowIfNeeded(now)
+        return options.dateReclassifyYourTransactionsFlowActivated ?? now
     }
     
     private var shouldDisplayReclassifyTransaction: Bool {
@@ -696,6 +707,7 @@ class HomeViewModel: ObservableObject {
             }
         }
         trimWindowIfNeeded()
+        offerReclassifyForNewestTransactionIfNeeded()
 
         // --- Stage 2: whole-history filter gates, answered by the store
         // without materializing rows; nil keeps the previous answer.
@@ -710,6 +722,22 @@ class HomeViewModel: ObservableObject {
             startedAt: startedAt,
             workStartedAt: workStartedAt,
             pageCompleted: false)
+    }
+
+    /// New transactions reach the feed through this reconcile (a SwiftData
+    /// save), not through `onTransactionStatusChanged`, so the one-time
+    /// "Reclassify your transactions" sheet is offered here: for the newest
+    /// transaction dated after the flow was activated, until it was shown.
+    private func offerReclassifyForNewestTransactionIfNeeded() {
+        guard shouldDisplayReclassifyTransaction else { return }
+        let activatedAt = reclassifyTransactionsActivatedAt
+        guard let newest = windowTxs.values
+            .filter({ $0.date > activatedAt })
+            .max(by: { $0.date < $1.date }) else { return }
+        DispatchQueue.main.async {
+            guard self.shouldDisplayReclassifyTransaction, self.showReclassifyTransaction == nil else { return }
+            self.showReclassifyTransaction = newest
+        }
     }
 
     /// Replace the window cache with a freshly fetched first page.
