@@ -377,11 +377,10 @@ final class ExternalSendFlow: ObservableObject {
         step = .send
     }
 
-    /// Authenticates and prepares the send while Send stays on screen, and opens Confirm only once that is over, so
-    /// the authentication prompt is never presented while the Confirm sheet animates in. Any prepare that did not
-    /// succeed keeps the holder on Send: a fee that could not be read shows there with Send's Try again, so no retry
-    /// authenticates over an open sheet. Only the latest preparation can open Confirm: one the flow has left is
-    /// cancelled, which discards its send.
+    /// Prepares the send while Send stays on screen, and opens Confirm only once that is over; the PIN prompt comes
+    /// later, on Confirm's Send (ADR-0093). Any prepare that did not succeed keeps the holder on Send: a fee that could
+    /// not be read shows there with Send's Try again. Only the latest preparation can open Confirm: one the flow has
+    /// left is cancelled, which discards its send.
     private func openConfirm(_ request: SendAmountRequest) async {
         guard !isEnded, let sendViewModel else { return }
         let confirm = ConfirmViewModel(
@@ -394,7 +393,7 @@ final class ExternalSendFlow: ObservableObject {
             case .balanceNotEnough: Task { await sendViewModel.confirmReportedNotEnough() }
             case .feeFailed: sendViewModel.confirmReportedFeeFailure()
             case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
-            case .cancelled, .authenticationNotCompleted: break
+            case .cancelled: break
             }
         }
         confirm.onOutcome = { [weak self] outcome in self?.route(outcome, request: request) }
@@ -487,6 +486,10 @@ private final class PreparedSendRecorder: ExternalSendExecuting {
     ) async throws -> PreparedExternalSend {
         try await base.prepare(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+    }
+
+    func authorize(_ prepared: PreparedExternalSend) async throws {
+        try await base.authorize(prepared)
     }
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {

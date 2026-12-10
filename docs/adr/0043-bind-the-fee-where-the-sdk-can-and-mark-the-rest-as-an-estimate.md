@@ -45,8 +45,10 @@ asset-lock routes, and "—" with Max off for the Platform and Identity sources.
 **Chosen:** option 1. It keeps ADR-0039's promise where the protocol allows it — Core and, through the
 SDK, Shielded, where the overrun was largest — and tells the truth everywhere else, as Android does,
 without taking Max away from the Platform and Identity sources. ADR-0039's flow stays: estimate on
-Send, authenticate and prepare at Continue, Confirm shows the prepared figure and its tap only sends;
-a prepared figure that no longer fits sends the holder back to Send.
+Send, prepare at Continue, Confirm shows the prepared figure, and its Send asks for the PIN for the
+whole debit and then sends (the PIN moved there from Continue with
+[ADR-0093](0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md)); a prepared figure
+that no longer fits sends the holder back to Send.
 
 ## Consequences
 
