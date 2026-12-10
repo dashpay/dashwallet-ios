@@ -69,6 +69,19 @@ final class IntegrationViewController: BaseViewController, NetworkReachabilityHa
         // it keeps showing an account that is no longer linked.
         guard let navigationController else { return }
         let showError = isNeedToShowSignOutError
+
+        // As the root of a presented stack (home shortcut, after linking) there
+        // is nothing to pop: close the stack instead.
+        if navigationController.viewControllers.first === self, let presenting = navigationController.presentingViewController {
+            presenting.dismiss(animated: true) {
+                guard showError else { return }
+                presenting.showAlert(with: String(localized: "Error", comment: ""),
+                                     message: Coinbase.Error.userSessionRevoked.localizedDescription,
+                                     presentingViewController: presenting)
+            }
+            return
+        }
+
         navigationController.popViewController(animated: true)
 
         if showError {
