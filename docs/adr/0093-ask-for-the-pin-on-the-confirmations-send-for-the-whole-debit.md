@@ -25,21 +25,22 @@ So today the user is asked for the PIN before seeing the fee and the total, and 
 
 ## Decision outcome
 
-**Chosen:** every send with a confirmation asks for the PIN or biometrics on the confirmation's Send, after the user saw amount, fee and total, for the whole debit, and broadcasts only after it (option 1). Preparing a send asks nothing. A send without a confirmation (programmatic sends) builds first and then asks once, for amount plus fee, before broadcasting. Option 2 is the order nobody chose; option 3 adds a prompt without protecting anything option 1 leaves open.
+**Chosen:** every send with a confirmation asks for the PIN or biometrics on the confirmation's Send, after the user saw amount, fee and total, for the whole debit, and broadcasts only after it (option 1). Preparing a send asks nothing. A send without a confirmation (programmatic sends, the swap deposit with a memo) builds first and then asks once, for amount plus fee, before broadcasting; a refused prompt drops the build. Checks that can change while the prompt is up (the contact, its payment channel, the restore sync, the network, the active wallet and identity) run again after it, before the broadcast. Option 2 is the order nobody chose; option 3 adds a prompt without protecting anything option 1 leaves open.
 
 ## Consequences
 
 **Positive**
 - The prompt is the user's approval of a spend they have just seen, on every route.
 - The biometric spending limit counts the fee too.
-- A cancelled prompt leaves the confirmation open with Send available again.
+- A cancelled prompt sends nothing and releases the prepared send.
 
 **Negative**
 - Building and signing run before the user authenticates, so anyone holding the unlocked app can see the fee of a send they cannot complete.
-- A contact payment's review closes before the prompt appears; a cancelled prompt releases the signed payment, and the user prepares it again from the amount step.
+- The confirmation (address send) and the review (contact payment) close before the prompt appears, so a cancelled prompt returns to the amount step, where Continue / Send prepares the send again; the order of DashSync-era builds.
 
 **Neutral**
 - BIP70 and Internal Transfer already asked on the confirmation and do not change.
+- The headless BIP70 payment (a payment request opened from another app, with no confirmation in this one) keeps asking before its build: it asks for the request's amount plus the estimated fee, and asks again if the build costs more. Moving it would change its own retry logic for no gain in what the user sees.
 - The new Send flow (dashwallet-ios#1358 and the PRs below it) asks at Continue under its ADR-0039/0043 ("authenticate and prepare at Continue"); it adopts this decision when rebased on it.
 
 ## Links

@@ -108,25 +108,37 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 /// The confirmation's Send: authenticate (PIN / biometric), then broadcast the pre-signed
-/// SwiftDashSDK transaction. The prompt is given the whole debit (`amount` already includes the
-/// fee here), so the biometric spending limit covers it. A cancelled prompt leaves the
-/// confirmation open with Send enabled.
+/// SwiftDashSDK transaction. The prompt is given the whole debit (amount plus fee), so the
+/// biometric spending limit covers it. The confirmation is already closed when the prompt shows
+/// (`PaymentController` dismisses it first); a cancelled prompt sends nothing, returns to the
+/// amount step, and the released `paymentOutput` frees the prepared transaction's inputs.
 - (void)broadcastSwiftDashSDKPaymentOutput:(DWPaymentOutput *)paymentOutput {
-    [DWWalletSendService authenticateSpendOfAmount:paymentOutput.amount
-                                        completion:^(BOOL authenticated, BOOL cancelled) {
-                                            if (cancelled) {
-                                                [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-                                                return;
-                                            }
-                                            if (!authenticated) {
-                                                NSError *error = [DWWalletSendService authenticationFailedError];
-                                                [self failedWithError:error
-                                                                title:NSLocalizedString(@"Couldn't make payment", nil)
-                                                              message:error.localizedDescription];
-                                                return;
-                                            }
-                                            [self performSwiftDashSDKBroadcast:paymentOutput];
-                                        }];
+    DWPreparedStandardSend *preparedSend = paymentOutput.preparedStandardSend;
+    if (preparedSend == nil) {
+        // Fails with the explicit missing-transaction error; nothing to authorize.
+        [self performSwiftDashSDKBroadcast:paymentOutput];
+        return;
+    }
+    [[DWWalletSendService sharedService] authorizeSpendOfAmount:preparedSend.debit
+                                                     completion:^(NSError *_Nullable error) {
+                                                         if (error == nil) {
+                                                             [self performSwiftDashSDKBroadcast:paymentOutput];
+                                                         }
+                                                         else {
+                                                             [self handleAuthorizationError:error];
+                                                         }
+                                                     }];
+}
+
+/// A refused send prompt: a cancel is not an error; a failure (lockout, timeout) is shown.
+- (void)handleAuthorizationError:(NSError *)error {
+    if ([DWWalletSendService isAuthenticationCancelledError:error]) {
+        [self.delegate paymentProcessorDidCancelTransactionSigning:self];
+        return;
+    }
+    [self failedWithError:error
+                    title:NSLocalizedString(@"Couldn't make payment", nil)
+                  message:error.localizedDescription];
 }
 
 - (void)performSwiftDashSDKBroadcast:(DWPaymentOutput *)paymentOutput {
@@ -241,20 +253,15 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
 
-    [DWWalletSendService authenticateSpendOfAmount:paymentOutput.amount + paymentOutput.fee
-                                        completion:^(BOOL authenticated, BOOL cancelled) {
-                                            if (cancelled) {
-                                                [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-                                                return;
-                                            }
-                                            if (!authenticated) {
-                                                [self failedWithError:nil
-                                                                title:NSLocalizedString(@"Couldn't make payment", nil)
-                                                              message:NSLocalizedString(@"Authentication failed", nil)];
-                                                return;
-                                            }
-                                            [self performBIP70Send:paymentOutput];
-                                        }];
+    [[DWWalletSendService sharedService] authorizeSpendOfAmount:paymentOutput.amount + paymentOutput.fee
+                                                     completion:^(NSError *_Nullable error) {
+                                                         if (error == nil) {
+                                                             [self performBIP70Send:paymentOutput];
+                                                         }
+                                                         else {
+                                                             [self handleAuthorizationError:error];
+                                                         }
+                                                     }];
 }
 
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
