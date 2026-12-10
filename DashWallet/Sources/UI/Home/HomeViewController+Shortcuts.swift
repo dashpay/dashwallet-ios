@@ -326,7 +326,7 @@ extension HomeViewController {
             let navigationController = BaseNavigationController(rootViewController: controller)
             present(navigationController, animated: true, completion: nil)
         } else {
-            let controller = ServiceOverviewViewController.controller()
+            let controller = ServiceOverviewHostingController()
             controller.hidesBottomBarWhenPushed = true
             let navigationController = BaseNavigationController(rootViewController: controller)
             present(navigationController, animated: true, completion: nil)

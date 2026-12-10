@@ -21,9 +21,9 @@ extension IntegrationViewController {
     internal func getCoinbaseVcFor(operation: IntegrationItemType) -> UIViewController {
         switch operation {
         case .buyDash:
-            return BuyDashViewController()
+            return BuyDashHostingController()
         case .sellDash:
-            return BuyDashViewController()
+            return BuyDashHostingController()
 //        case .convertCrypto:
 //            return CustodialSwapsViewController()
         case .transferDash:

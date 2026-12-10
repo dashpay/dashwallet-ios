@@ -21,8 +21,8 @@ import UIKit
 /// DashUIKit's numeric keypad is made of buttons and therefore has no text
 /// responder for a connected keyboard. This wrapper keeps the visible keypad
 /// unchanged while installing a hidden text responder for physical-keyboard
-/// input — the same hidden-text-field pattern the PIN (`DWPinField`), 2FA
-/// (`TwoFactorAuthViewController`), and legacy amount screens already use.
+/// input — the same hidden-text-field pattern the PIN (`DWPinField`) and
+/// legacy amount screens already use.
 struct HardwareNumericKeyboardView: View {
     @Binding private var value: String
     private let showDecimalSeparator: Bool
@@ -123,7 +123,7 @@ private struct HardwareNumericKeyboardResponder: UIViewRepresentable {
 
 /// Hidden `UITextField` whose `UIKeyInput` overrides forward hardware keys to
 /// the keypad's value instead of the field's own text. An empty `inputView`
-/// suppresses the software keyboard (as in `TwoFactorAuthViewController`).
+/// suppresses the software keyboard.
 ///
 /// The field only acts while its own screen is the frontmost interactive one —
 /// see `ownsHardwareKeyboard`. Everything else in the app that takes focus

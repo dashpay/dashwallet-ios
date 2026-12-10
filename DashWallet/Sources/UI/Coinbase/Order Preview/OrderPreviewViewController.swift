@@ -34,7 +34,7 @@ class OrderPreviewViewController: BaseViewController, NetworkReachabilityHandlin
     private var timer: Timer!
     private var timeRemaining = 10
 
-    internal weak var codeConfirmationController: TwoFactorAuthViewController?
+    internal weak var codeConfirmationController: TwoFactorAuthHostingController?
 
     let measurementFormatter: MeasurementFormatter = {
         let measurementFormatter = MeasurementFormatter()

@@ -90,7 +90,7 @@ final class BuySellPortalViewController: UIViewController, NavigationBarDisplaya
             }
             navigationController?.pushViewController(vc, animated: true)
         } else {
-            let vc = ServiceOverviewViewController.controller()
+            let vc = ServiceOverviewHostingController()
             navigationController?.pushViewController(vc, animated: true)
         }
     }
