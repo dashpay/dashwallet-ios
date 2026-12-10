@@ -46,6 +46,7 @@ final class PreparedStandardSend: NSObject {
     /// reserved inputs (the captured `FinalizedCoreTransaction`'s deinit).
     private let broadcastAction: () throws -> CoreTransactionBroadcastOutcome
     private let ensureOnlineAction: () throws -> Void
+    private let checkSendableAction: () throws -> Void
 
     /// A rejected or local failure returns to `ready`. An ambiguous network
     /// outcome is terminal for this prepared transaction: broadcasting it again
@@ -81,6 +82,10 @@ final class PreparedStandardSend: NSObject {
         self.ensureOnlineAction = {
             try WalletSendService.ensureOnline()
         }
+        self.checkSendableAction = {
+            try WalletSendService.ensureOnline()
+            try SwiftDashSDKTransactionSender.ensureSignerActive(signer)
+        }
         super.init()
     }
 
@@ -93,6 +98,7 @@ final class PreparedStandardSend: NSObject {
         address: String,
         amount: UInt64,
         ensureOnlineAction: @escaping () throws -> Void = {},
+        checkSendableAction: @escaping () throws -> Void = {},
         broadcastAction: @escaping () throws -> CoreTransactionBroadcastOutcome
     ) {
         self.txData = txData
@@ -101,8 +107,17 @@ final class PreparedStandardSend: NSObject {
         self.address = address
         self.amount = amount
         self.ensureOnlineAction = ensureOnlineAction
+        self.checkSendableAction = checkSendableAction
         self.broadcastAction = broadcastAction
         super.init()
+    }
+
+    /// The checks that need no PIN and can already refuse this send: the connection, and the
+    /// wallet and network it was signed with. Run before the prompt, so a send that cannot go out
+    /// neither asks nor uses up the biometric allowance; `broadcast()` runs them again.
+    @objc(checkSendableAndReturnError:)
+    func checkSendable() throws {
+        try checkSendableAction()
     }
 
     @objc(broadcastAndReturnError:)
@@ -394,6 +409,7 @@ final class WalletSendService: NSObject {
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
         let preparedSend = try await prepareStandardSendForConfirmation(address: address, amount: amount)
+        try preparedSend.checkSendable()
         try await sendAuthorizer.authorizeSend(
             spendAmount: preparedSend.debit, sessionAuthSufficient: sessionAuthSufficient)
         return try Self.broadcastCarryingUnknownOutcome(preparedSend)
@@ -430,6 +446,7 @@ final class WalletSendService: NSObject {
         } catch SwiftDashSDKTransactionSender.SendError.invalidSwapMemo(let reason) {
             throw Self.makeError(code: .invalidSwapMemo, description: reason)
         }
+        try preparedSend.checkSendable()
         try await sendAuthorizer.authorizeSend(spendAmount: preparedSend.debit)
         try preparedSend.broadcast()
         return preparedSend.txidWire

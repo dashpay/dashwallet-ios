@@ -967,6 +967,31 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
     // MARK: - Broadcast
 
+    /// Refuses with `SendError.signerChanged` when `signer` is no longer the active wallet and
+    /// network: the check `broadcast(_:signedBy:)` makes, for a caller to run before the PIN prompt.
+    static func ensureSignerActive(_ signer: CoinJoinWalletBinding) throws {
+        try onMain { try refuseIfSignerChanged(signer) }
+    }
+
+    @MainActor
+    private static func refuseIfSignerChanged(_ signer: CoinJoinWalletBinding) throws {
+        let host = SwiftDashSDKHost.shared
+        let mismatch: String?
+        if host.runningNetwork != signer.network {
+            mismatch = "network changed"
+        } else if host.wallet?.walletId != signer.walletId
+            || WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind) != signer.walletId {
+            // The app's selection moves before the host rebinds: check both.
+            mismatch = "wallet changed"
+        } else {
+            mismatch = nil
+        }
+        if let mismatch {
+            logger.info("💸 TXSEND :: send refused — signer check failed: \(mismatch, privacy: .public)")
+            throw SendError.signerChanged
+        }
+    }
+
     /// Broadcast a transaction previously built by `buildAndSign`. Resolves the
     /// core wallet fresh at call time (never cached in the prepared object) and
     /// submits the held `FinalizedCoreTransaction` to the network.
@@ -995,20 +1020,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
             }
             if let signer {
-                let mismatch: String?
-                if SwiftDashSDKHost.shared.runningNetwork != signer.network {
-                    mismatch = "network changed"
-                } else if wallet.walletId != signer.walletId
-                    || WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind) != signer.walletId {
-                    // The app's selection moves before the host rebinds: check both.
-                    mismatch = "wallet changed"
-                } else {
-                    mismatch = nil
-                }
-                if let mismatch {
-                    logger.info("💸 TXSEND :: broadcast refused — signer check failed: \(mismatch, privacy: .public)")
-                    throw SendError.signerChanged
-                }
+                try refuseIfSignerChanged(signer)
             }
             let core = try wallet.coreWallet()
             return try core.broadcastTransactionWithOutcome(tx)

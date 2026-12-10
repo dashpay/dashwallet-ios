@@ -543397,7 +543397,7 @@
         }
       }
     },
-    "The payment couldn't be prepared. Unlock the wallet to see why." : {
+    "The payment couldn't be prepared. Unlock the wallet and try again." : {
 
     },
     "The payment request could not be read." : {

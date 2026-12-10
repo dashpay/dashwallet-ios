@@ -461,6 +461,7 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
     private func prepared(
         hashByte: UInt8,
         ensureOnline: @escaping () throws -> Void = {},
+        checkSendable: @escaping () throws -> Void = {},
         action: @escaping () throws -> CoreTransactionBroadcastOutcome
     ) -> PreparedStandardSend {
         PreparedStandardSend(
@@ -470,8 +471,37 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
             address: "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr",
             amount: 100_000,
             ensureOnlineAction: ensureOnline,
+            checkSendableAction: checkSendable,
             broadcastAction: action
         )
+    }
+
+    /// The pre-prompt check refuses without broadcasting and leaves the send as it was, so the
+    /// same prepared send still goes out once the condition clears.
+    func testCheckSendableRefusesWithoutBroadcastingAndKeepsTheSendReady() throws {
+        var sendable = false
+        var calls = 0
+        let send = prepared(
+            hashByte: 0xc7,
+            checkSendable: {
+                if !sendable { throw SwiftDashSDKTransactionSender.SendError.signerChanged }
+            }
+        ) {
+            calls += 1
+            return .accepted(txid: String(repeating: "c7", count: 32))
+        }
+
+        XCTAssertThrowsError(try send.checkSendable()) { error in
+            guard case SwiftDashSDKTransactionSender.SendError.signerChanged = error else {
+                return XCTFail("unexpected error \(error)")
+            }
+        }
+        XCTAssertEqual(calls, 0)
+
+        sendable = true
+        try send.checkSendable()
+        try send.broadcast()
+        XCTAssertEqual(calls, 1)
     }
 
     func testAcceptedRecordsRecentSendAndBecomesOneShot() throws {

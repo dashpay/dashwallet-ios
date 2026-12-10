@@ -119,6 +119,15 @@ static NSString *DWReversedHexString(NSData *data) {
         [self performSwiftDashSDKBroadcast:paymentOutput];
         return;
     }
+    // The checks that need no PIN (connection, the wallet and network it was signed with) run
+    // first, so a send that cannot go out neither prompts nor uses up the biometric allowance.
+    NSError *notSendable = nil;
+    if (![preparedSend checkSendableAndReturnError:&notSendable]) {
+        [self failedWithError:notSendable
+                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                      message:notSendable.localizedDescription];
+        return;
+    }
     [[DWWalletSendService sharedService] authorizeSpendOfAmount:preparedSend.debit
                                                      completion:^(NSError *_Nullable error) {
                                                          if (error == nil) {
@@ -367,7 +376,7 @@ static NSString *DWReversedHexString(NSData *data) {
                                                    // hidden: the build's error text can carry wallet figures, so a
                                                    // fixed message stands in for it there.
                                                    NSString *message = self.onLockScreen
-                                                                           ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet to see why.", nil)
+                                                                           ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet and try again.", nil)
                                                                            : error.localizedDescription;
                                                    [self failedWithError:error
                                                                    title:NSLocalizedString(@"Couldn't make payment", nil)
