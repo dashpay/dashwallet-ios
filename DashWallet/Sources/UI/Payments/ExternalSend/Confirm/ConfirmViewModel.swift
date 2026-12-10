@@ -19,9 +19,9 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
-/// SCR-06 Confirm and SCR-08 Sending: prepares the exact send (which authenticates), shows From, To, the fee (exact or
-/// an estimate, by route), the total and every warning for the pair, and sends on the Confirm tap. Nothing is broadcast
-/// before it.
+/// SCR-06 Confirm and SCR-08 Sending: prepares the exact send, shows From, To, the fee (exact or an estimate, by
+/// route), the total and every warning for the pair, and on the Send tap asks for the PIN for the whole debit, then
+/// sends (ADR-0093). Nothing is broadcast before it.
 @MainActor
 final class ConfirmViewModel: ObservableObject {
     enum State: Equatable {
@@ -33,8 +33,6 @@ final class ConfirmViewModel: ObservableObject {
     /// Why the sheet closes back onto Send, which keeps everything the holder entered.
     enum BackToSend: Equatable {
         case cancelled
-        /// Authentication was cancelled or failed: nothing was prepared.
-        case authenticationNotCompleted
         /// The binding fee no longer fits the balance: Send recomputes Max.
         case balanceNotEnough
         /// The binding fee or the balance could not be read: Send shows that the fee could not be calculated, with
@@ -71,6 +69,8 @@ final class ConfirmViewModel: ObservableObject {
     @Published private(set) var warningItems: [Warning] = []
     /// The To row shows the whole recipient instead of the short one.
     @Published private(set) var isRecipientExpanded = false
+    /// Send's PIN / biometric prompt is up: Send is off until it ends.
+    @Published private var isAuthorizing = false
     /// The binding fee in DASH (an identity's credits converted); nil until prepared.
     @Published private var feeDuffs: UInt64?
     /// What the recipient receives in DASH once prepared: less than the amount for a Shielded withdrawal, whose Core
@@ -146,13 +146,13 @@ final class ConfirmViewModel: ObservableObject {
 
     var warnings: [String] { warningItems.map(\.text) }
 
-    var isConfirmEnabled: Bool { state == .ready }
+    var isConfirmEnabled: Bool { state == .ready && !isAuthorizing }
     var isCancelVisible: Bool { state != .sending }
     var isDismissLocked: Bool { state == .sending }
 
     // MARK: - Actions
 
-    /// Authenticates and prepares the send, before the sheet is shown; runs once. It stays `.preparing` when the
+    /// Prepares the send, before the sheet is shown; runs once. It stays `.preparing` when the
     /// holder was sent back to Send.
     func start() async {
         guard !hasStarted else { return }
@@ -164,8 +164,19 @@ final class ConfirmViewModel: ObservableObject {
         isRecipientExpanded.toggle()
     }
 
+    /// Asks for the PIN for the whole debit, then sends. A prompt the holder cancelled or failed sends nothing and keeps
+    /// Confirm open with Send on, the prepared send kept for another tap.
     func confirm() async {
-        guard state == .ready, let prepared else { return }
+        guard isConfirmEnabled, let prepared else { return }
+        isAuthorizing = true
+        do {
+            try await executor.authorize(prepared)
+        } catch {
+            isAuthorizing = false
+            return
+        }
+        isAuthorizing = false
+        guard !isClosed, state == .ready, self.prepared === prepared else { return }
         state = .sending
         self.prepared = nil
         prepared.onSlowNetwork = { [weak self] in self?.isWaitingForNetwork = true }
@@ -271,7 +282,8 @@ final class ConfirmViewModel: ObservableObject {
         guard !isClosed else { return }
         switch error {
         case .authenticationCancelled, .authenticationFailed:
-            onBackToSend?(.authenticationNotCompleted)
+            // Preparing does not prompt (Confirm's Send does); a seam that still reports a prompt sent nothing.
+            onBackToSend?(.cancelled)
         case .balanceNotEnough:
             onBackToSend?(.balanceNotEnough)
         case .feeUnavailable, .balanceUnavailable:

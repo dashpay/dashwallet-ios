@@ -20,8 +20,9 @@ import SwiftDashSDK
 import XCTest
 
 /// The Core-, Shielded- and Platform-source routes of the external send executor and its shared skeleton (AC-01,
-/// AC-01b, AC-19, ADR-0039, ADR-0040): authenticate on Continue, prepare (built and signed, never broadcast) with
-/// the binding fee, broadcast only on `send`, one of four outcomes, one log line per outcome.
+/// AC-01b, AC-19, ADR-0039, ADR-0040, ADR-0093): prepare on Continue (built and signed, never broadcast) with the
+/// binding fee and no prompt, the PIN for the whole debit on Confirm's Send, broadcast only on `send`, one of four
+/// outcomes, one log line per outcome.
 ///
 /// The executor, `AuthenticationGate`, `AmountRules`, `SendOutcome` and `PreparedStandardSend` (its broadcast state
 /// machine) are production. Only the edges are scripted: the PIN prompt (`SendAuthenticationPrompting`), the
@@ -464,6 +465,14 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// Confirm's Send: the PIN prompt for the whole debit, then the send (ADR-0093).
+    private func authorizedSend(
+        _ executor: ExternalSendExecutor, _ prepared: PreparedExternalSend
+    ) async throws -> SendOutcome {
+        try await executor.authorize(prepared)
+        return await executor.send(prepared)
+    }
+
     private func isNotSent(_ outcome: SendOutcome, _ reason: String) -> Bool {
         if case .notSent(let actual) = outcome { return actual.category == reason }
         return false
@@ -496,11 +505,15 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(logged.isEmpty, "preparing is not an outcome")
     }
 
-    func testCoreToCoreAuthenticatesOnlyInsideTheSeam() async throws {
-        _ = try await prepare(makeExecutor(), .coreToCore)
+    func testCoreToCorePromptsOnConfirmsSendForTheAmountPlusTheFee() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare(executor, .coreToCore)
+        XCTAssertTrue(prompt.spendAmounts.isEmpty, "Continue prepares without a prompt (ADR-0093)")
 
-        XCTAssertTrue(prompt.spendAmounts.isEmpty,
-                      "WalletSendService authenticates before it builds (WalletSendService.swift:339-343)")
+        try await executor.authorize(prepared)
+
+        XCTAssertEqual(prompt.spendAmounts, [Self.amount + Self.coreFee], "the prompt is given the whole debit")
+        XCTAssertEqual(standard.broadcasts, 0, "the prompt alone sends nothing")
     }
 
     // MARK: - Core to Core: cancel, failure, fee (AC-01b)
@@ -582,7 +595,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepare(executor, .coreToCore)
         XCTAssertEqual(standard.broadcasts, 0)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isSent(outcome), "\(outcome)")
         XCTAssertEqual(standard.broadcasts, 1)
@@ -595,7 +608,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .coreToCore)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "rejected"), "\(outcome)")
         XCTAssertEqual(logged.count, 1)
@@ -607,7 +620,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .coreToCore)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isInFlight(outcome), "\(outcome)")
         XCTAssertEqual(logged.count, 1)
@@ -629,7 +642,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepare(executor, .coreToCore)
         executor.discard(prepared)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         XCTAssertEqual(standard.broadcasts, 0)
@@ -641,7 +654,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             let prepared = try await prepare(executor, route)
             executor.discard(prepared)
 
-            let outcome = await executor.send(prepared)
+            let outcome = try await authorizedSend(executor, prepared)
 
             XCTAssertTrue(isNotSent(outcome, "failed"), "\(route): \(outcome)")
         }
@@ -779,7 +792,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepare(executor, .platformToCore, isMax: true)
         platformFunding.withdrawableMax = Self.amount + 1
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         guard case .notSent(.balanceChanged) = outcome else { return XCTFail("got \(outcome)") }
         XCTAssertTrue(credits.runs.isEmpty, "nothing is withdrawn")
@@ -795,7 +808,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             context = ExternalSendContext(walletId: Data([2]), network: .testnet)
         }
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         XCTAssertTrue(credits.runs.isEmpty, "nothing is withdrawn")
@@ -807,7 +820,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepare(executor, .platformToCore, isMax: true)
         platformFunding.withdrawableMax = nil
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         guard case .notSent(.balanceChanged) = outcome else { return XCTFail("got \(outcome)") }
         XCTAssertTrue(credits.runs.isEmpty)
@@ -818,7 +831,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .platformToCore, isMax: true)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         guard case .sent = outcome else { return XCTFail("got \(outcome)") }
         XCTAssertEqual(credits.runs.count, 1)
@@ -838,10 +851,15 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(prepared.amount, verifiedRequest.confirmation.amount)
     }
 
-    func testPaymentRequestAuthenticatesOnlyInsideTheSeam() async throws {
-        _ = try await prepareRequest(makeExecutor())
+    func testPaymentRequestPromptsOnConfirmsSendForTheAmountPlusTheFee() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepareRequest(executor)
+        XCTAssertTrue(prompt.spendAmounts.isEmpty, "Continue prepares without a prompt (ADR-0093)")
 
-        XCTAssertTrue(prompt.spendAmounts.isEmpty, "as Core to Core: the seam authenticates before it builds")
+        try await executor.authorize(prepared)
+
+        XCTAssertEqual(prompt.spendAmounts, [prepared.amount + prepared.fee], "the prompt is given the whole debit")
+        XCTAssertEqual(paymentRequest.sends, 0, "the prompt alone sends nothing")
     }
 
     func testPaymentRequestPreparedSendExposesItsTxidWire() async throws {
@@ -900,7 +918,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepareRequest(executor)
         XCTAssertEqual(paymentRequest.sends, 0)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isSent(outcome), "\(outcome)")
         XCTAssertEqual(paymentRequest.sends, 1)
@@ -912,9 +930,9 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testPaymentRequestSendTwiceRunsTheSeamOnce() async throws {
         let executor = makeExecutor()
         let prepared = try await prepareRequest(executor)
-        _ = await executor.send(prepared)
+        _ = try await authorizedSend(executor, prepared)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isInFlight(outcome), "\(outcome)")
         XCTAssertEqual(paymentRequest.sends, 1)
@@ -929,7 +947,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         let prepared = try await prepareRequest(executor)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isInFlight(outcome), "\(outcome)")
         XCTAssertEqual(paymentRequest.sends, 1, "no retry of the POST or the broadcast")
@@ -941,7 +959,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             txHashDisplay: Data(repeating: 0xb2, count: 32), reason: "no acceptance signal")
         let executor = makeExecutor()
 
-        let outcome = await executor.send(try await prepareRequest(executor))
+        let outcome = try await authorizedSend(executor, try await prepareRequest(executor))
 
         XCTAssertTrue(isInFlight(outcome), "\(outcome)")
         XCTAssertEqual(paymentRequest.sends, 1)
@@ -951,7 +969,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         paymentRequest.sendError = SenderError.transactionRejected(txid: "t", reason: "bad-txns")
         let executor = makeExecutor()
 
-        let outcome = await executor.send(try await prepareRequest(executor))
+        let outcome = try await authorizedSend(executor, try await prepareRequest(executor))
 
         XCTAssertTrue(isNotSent(outcome, "rejected"), "\(outcome)")
         XCTAssertTrue(logged.last.map { isNotSent($0, "rejected") } ?? false)
@@ -961,7 +979,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         paymentRequest.sendError = NSError(domain: "unmapped", code: 1)
         let executor = makeExecutor()
 
-        let outcome = await executor.send(try await prepareRequest(executor))
+        let outcome = try await authorizedSend(executor, try await prepareRequest(executor))
 
         XCTAssertTrue(isInFlight(outcome), "any doubt is inFlight (ADR-0040): \(outcome)")
     }
@@ -973,7 +991,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepareRequest(executor)
         XCTAssertNil(prepared.callbackURL, "nothing to open before send")
 
-        _ = await executor.send(prepared)
+        _ = try await authorizedSend(executor, prepared)
 
         XCTAssertEqual(prepared.callbackURL, callback, "the flow opens it as the current Send does")
     }
@@ -981,14 +999,14 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testPaymentRequestWithoutCallbackOrAFailedSendHasNoCallbackURL() async throws {
         let executor = makeExecutor()
         let plain = try await prepareRequest(executor)
-        _ = await executor.send(plain)
+        _ = try await authorizedSend(executor, plain)
         XCTAssertNil(plain.callbackURL, "the merchant gave none")
 
         paymentRequest.callbackURL = URL(fileURLWithPath: "/callback/paid")
         paymentRequest.sendError = BIP70Error.broadcastOutcomeUnknown(
             txHashDisplay: Data(repeating: 0xb2, count: 32), reason: "no acceptance signal")
         let failed = try await prepareRequest(executor)
-        _ = await executor.send(failed)
+        _ = try await authorizedSend(executor, failed)
         XCTAssertNil(failed.callbackURL, "only a sent payment opens the callback")
     }
 
@@ -996,7 +1014,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         for route in [SendRoute.coreToCore] + twoStepRoutes {
             let prepared = try await prepare(executor, route)
-            _ = await executor.send(prepared)
+            _ = try await authorizedSend(executor, prepared)
             XCTAssertNil(prepared.callbackURL, "\(route)")
         }
     }
@@ -1012,7 +1030,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             amount: Self.amount, isMax: false, sweepCredits: nil)
         XCTAssertNil(prepared.callbackURL, "nothing to open before send")
 
-        _ = await executor.send(prepared)
+        _ = try await authorizedSend(executor, prepared)
 
         XCTAssertEqual(
             prepared.callbackURL?.absoluteString,
@@ -1035,7 +1053,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for route in twoStepRoutes + creditRoutes {
             let prepared = try await prepareLinkAnotherAppOpened(executor, route)
 
-            let outcome = await executor.send(prepared)
+            let outcome = try await authorizedSend(executor, prepared)
 
             XCTAssertTrue(isSent(outcome), "\(route)")
             XCTAssertNil(prepared.callbackURL, "\(route)")
@@ -1048,7 +1066,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for route in identityRoutes {
             let prepared = try await prepareLinkAnotherAppOpened(executor, route, amount: Self.identityAmount)
 
-            let outcome = await executor.send(prepared)
+            let outcome = try await authorizedSend(executor, prepared)
 
             XCTAssertTrue(isSent(outcome), "\(route)")
             XCTAssertNil(prepared.callbackURL, "\(route)")
@@ -1064,7 +1082,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             twoStep.result = result
             for route in twoStepRoutes {
                 let prepared = try await prepareLinkAnotherAppOpened(executor, route)
-                _ = await executor.send(prepared)
+                _ = try await authorizedSend(executor, prepared)
                 XCTAssertNil(prepared.callbackURL, "only a sent payment opens the callback: \(route) \(result)")
             }
         }
@@ -1073,7 +1091,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             identityTopUp.result = result
             for route in creditRoutes {
                 let prepared = try await prepareLinkAnotherAppOpened(executor, route)
-                _ = await executor.send(prepared)
+                _ = try await authorizedSend(executor, prepared)
                 XCTAssertNil(prepared.callbackURL, "only a sent payment opens the callback: \(route) \(result)")
             }
         }
@@ -1085,7 +1103,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             route: .coreToCore, destination: Destination(type: .coreAddress, text: Self.coreAddress),
             amount: Self.amount, isMax: false, sweepCredits: nil)
 
-        _ = await executor.send(prepared)
+        _ = try await authorizedSend(executor, prepared)
 
         XCTAssertNil(prepared.callbackURL, "a scanned, pasted or typed address has no sender")
     }
@@ -1102,7 +1120,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 destination: Destination(type: .coreAddress, text: Self.coreAddress, callbackScheme: "app"),
                 amount: Self.amount, isMax: false, sweepCredits: nil)
 
-            _ = await executor.send(prepared)
+            _ = try await authorizedSend(executor, prepared)
 
             XCTAssertNil(prepared.callbackURL, "only a sent payment opens the callback: \(outcome)")
         }
@@ -1113,7 +1131,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepareRequest(executor)
 
         executor.discard(prepared)
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertEqual(paymentRequest.sends, 0)
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
@@ -1131,7 +1149,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(paymentRequest.releases, 1, "released once")
 
         let sent = try await prepareRequest(executor)
-        _ = await executor.send(sent)
+        _ = try await authorizedSend(executor, sent)
         executor.discard(sent)
         XCTAssertEqual(paymentRequest.releases, 1, "a send that ran keeps its claim")
     }
@@ -1147,7 +1165,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testPlainCoreDestinationStillUsesTheStandardSeam() async throws {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .coreToCore)
-        _ = await executor.send(prepared)
+        _ = try await authorizedSend(executor, prepared)
 
         XCTAssertEqual(standard.prepareCalls.count, 1)
         XCTAssertEqual(standard.broadcasts, 1)
@@ -1155,42 +1173,93 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(paymentRequest.sends, 0)
     }
 
-    // MARK: - Two-step routes: authenticate on Continue
+    // MARK: - Confirm's Send: the PIN for the whole debit (ADR-0093)
 
-    func testTwoStepAuthenticationCancelledPreparesNothing() async {
-        for route in twoStepRoutes {
-            prompt.results = [.cancelled]
-            await assertPrepareThrows(route, .authenticationCancelled)
-        }
-        XCTAssertEqual(prompt.spendAmounts.count, twoStepRoutes.count)
-        XCTAssertTrue(fees.calls.isEmpty, "nothing is prepared before the user authenticates")
-        XCTAssertTrue(twoStep.runs.isEmpty)
-        XCTAssertTrue(logged.isEmpty)
-    }
+    /// Every route but an Identity source (its own section) and a payment request (Core to Core).
+    private var promptRoutes: [SendRoute] { [.coreToCore] + twoStepRoutes + creditRoutes }
 
-    func testTwoStepAuthenticationFailedPreparesNothing() async {
-        for route in twoStepRoutes {
-            prompt.results = [.failed]
-            await assertPrepareThrows(route, .authenticationFailed)
-        }
-        XCTAssertTrue(fees.calls.isEmpty)
-        XCTAssertTrue(twoStep.runs.isEmpty)
-    }
-
-    func testTwoStepAuthenticatesTheAmountThroughTheGate() async throws {
+    func testEveryRoutePreparesWithoutAPromptAndAsksForTheWholeDebitOnSend() async throws {
         let executor = makeExecutor()
-        for route in twoStepRoutes {
-            _ = try await prepare(executor, route)
+        var debits: [UInt64?] = []
+        for route in promptRoutes {
+            let prepared = try await prepare(executor, route)
+            XCTAssertEqual(prompt.spendAmounts, debits, "\(route): Continue does not prompt")
+            try await executor.authorize(prepared)
+            debits.append(prepared.amount + prepared.fee)
+            XCTAssertEqual(prompt.spendAmounts, debits, "\(route): the prompt is given the amount plus the fee")
         }
-
-        XCTAssertEqual(prompt.spendAmounts, twoStepRoutes.map { _ in Self.amount })
+        XCTAssertEqual(standard.broadcasts, 0)
+        XCTAssertTrue(twoStep.runs.isEmpty, "the prompt alone sends nothing")
+        XCTAssertTrue(credits.runs.isEmpty)
+        XCTAssertTrue(identityTopUp.runs.isEmpty)
     }
+
+    func testARefusedPromptSendsNothingAndKeepsThePreparedSendForAnotherTap() async throws {
+        let executor = makeExecutor()
+        for route in promptRoutes {
+            let prepared = try await prepare(executor, route)
+            for (result, expected) in [(AuthenticationService.AuthOutcome.cancelled,
+                                        ExternalSendError.authenticationCancelled),
+                                       (.failed, .authenticationFailed)] {
+                prompt.results = [result]
+                do {
+                    try await executor.authorize(prepared)
+                    XCTFail("\(route): expected \(expected)")
+                } catch {
+                    XCTAssertEqual(error as? ExternalSendError, expected, "\(route)")
+                }
+            }
+            XCTAssertTrue(logged.isEmpty, "\(route): a refused prompt is not an outcome")
+
+            let outcome = try await authorizedSend(executor, prepared)
+            XCTAssertFalse(isNotSent(outcome, "failed"), "\(route): the kept send goes once the prompt passes")
+            logged.removeAll()
+        }
+    }
+
+    func testADebitBeyondUInt64IsNeverAuthorized() async {
+        let prepared = PreparedExternalSend(
+            route: .coreToShielded, amount: UInt64.max - 10, fee: Self.twoStepFee, isMax: false,
+            plan: .routed(destination: destination(for: .coreToShielded)))
+
+        do {
+            try await makeExecutor().authorize(prepared)
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
+        }
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
+    func testSendRefusesASendWhosePromptDidNotPass() async throws {
+        let executor = makeExecutor()
+        for route in promptRoutes {
+            let prepared = try await prepare(executor, route)
+            prompt.results = [.cancelled]
+            try? await executor.authorize(prepared)
+
+            let outcome = await executor.send(prepared)
+
+            XCTAssertTrue(isNotSent(outcome, "failed"), "\(route): \(outcome)")
+            let later = try await authorizedSend(executor, prepared)
+            XCTAssertTrue(isNotSent(later, "failed"), "\(route): the refused send was dropped, \(later)")
+        }
+        XCTAssertEqual(standard.broadcasts, 0)
+        XCTAssertTrue(twoStep.runs.isEmpty)
+        XCTAssertTrue(credits.runs.isEmpty)
+        XCTAssertTrue(identityTopUp.runs.isEmpty)
+    }
+
+    // MARK: - Two-step routes
+
+
+
 
     func testTwoStepSendsNothingToTheStandardSeam() async throws {
         let executor = makeExecutor()
         for route in twoStepRoutes {
             let prepared = try await prepare(executor, route)
-            _ = await executor.send(prepared)
+            _ = try await authorizedSend(executor, prepared)
         }
 
         XCTAssertTrue(standard.prepareCalls.isEmpty, "only Core to Core uses the standard send")
@@ -1243,6 +1312,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let release = AsyncStream<Void>.makeStream()
         twoStep.suspension = { for await _ in release.stream { return } }
 
+        try await executor.authorize(prepared)
         let send = Task { await executor.send(prepared) }
         while reports == 0 { try await Task.sleep(for: .milliseconds(5)) }
         try await Task.sleep(for: .milliseconds(60))
@@ -1260,7 +1330,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         var reports = 0
         prepared.onSlowNetwork = { reports += 1 }
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
         try await Task.sleep(for: .milliseconds(100))
         guard case .sent = outcome else { return XCTFail("expected .sent, got \(outcome)") }
         XCTAssertEqual(reports, 0)
@@ -1461,7 +1531,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for route in twoStepRoutes {
             let prepared = try await prepare(executor, route)
             XCTAssertEqual(prepared.fee, Self.twoStepFee + minerFee, "Confirm shows the whole fee for \(route)")
-            _ = await executor.send(prepared)
+            _ = try await authorizedSend(executor, prepared)
         }
         XCTAssertEqual(twoStep.runs.map(\.fee), twoStepRoutes.map { _ in Self.twoStepFee })
     }
@@ -1477,7 +1547,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         ]
         for error in errors {
             twoStep.result = .failed(error, assetLockRecorded: false)
-            let outcome = await executor.send(try await prepare(executor, .coreToShielded))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, .coreToShielded))
             XCTAssertTrue(isNotSent(outcome, "failed"), "\(error): \(outcome)")
         }
     }
@@ -1510,7 +1580,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         fees.estimate = .fee(platformFee + minerFee, assetLockMinerFee: minerFee)
         let executor = makeExecutor()
 
-        _ = await executor.send(try await prepare(executor, .coreToIdentity, amount: 1))
+        _ = try await authorizedSend(executor, try await prepare(executor, .coreToIdentity, amount: 1))
 
         let run = try XCTUnwrap(twoStep.runs.last)
         XCTAssertEqual(run.amount, 1)
@@ -1532,11 +1602,11 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testCoreToIdentityBelowTheTopUpMinimumIsNotSentAndNeverReachesTheSeam() async throws {
         fees.estimate = .fee(2_250, assetLockMinerFee: 2_250)
         let executor = makeExecutor()
-        let outcome = await executor.send(try await prepare(executor, .coreToIdentity, amount: 50_499))
+        let outcome = try await authorizedSend(executor, try await prepare(executor, .coreToIdentity, amount: 50_499))
         XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(outcome)")
         XCTAssertTrue(twoStep.runs.isEmpty, "no asset lock is started")
 
-        _ = await executor.send(try await prepare(executor, .coreToIdentity, amount: 50_500))
+        _ = try await authorizedSend(executor, try await prepare(executor, .coreToIdentity, amount: 50_500))
         XCTAssertEqual(twoStep.runs.map(\.amount), [50_500], "the minimum itself is sent")
     }
 
@@ -1547,25 +1617,18 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         let executor = makeExecutor()
         twoStep.result = LiveCoreTwoStepSend.identityTopUpFailure(after: refusal)
-        let outcome = await executor.send(try await prepare(executor, .coreToIdentity))
+        let outcome = try await authorizedSend(executor, try await prepare(executor, .coreToIdentity))
         XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(outcome)")
     }
 
-    func testRetryAfterFeeUnavailableAuthenticatesAgainEvenInAnAuthenticatedSession() async throws {
+    func testEverySendPromptsEvenInAnAuthenticatedSession() async throws {
         let executor = makeExecutor()
         prompt.didAuthenticate = true
-        fees.estimate = .unavailable
-        do {
-            _ = try await prepare(executor, .coreToShielded)
-            XCTFail("expected feeUnavailable")
-        } catch {
-            XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
+        for route in [SendRoute.coreToShielded, .platformToCore] {
+            try await executor.authorize(try await prepare(executor, route))
         }
 
-        fees.estimate = .fee(Self.twoStepFee)
-        _ = try await prepare(executor, .coreToShielded)
-
-        XCTAssertEqual(prompt.spendAmounts.count, 2, "no session reuse: Try again asks again")
+        XCTAssertEqual(prompt.spendAmounts.count, 2, "no session reuse: each Send asks")
     }
 
     func testTwoStepUnreadableBalanceBlocksConfirm() async {
@@ -1583,7 +1646,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for route in twoStepRoutes {
             let prepared = try await prepare(executor, route)
 
-            _ = await executor.send(prepared)
+            _ = try await authorizedSend(executor, prepared)
         }
 
         XCTAssertEqual(twoStep.runs.map(\.route), twoStepRoutes)
@@ -1593,15 +1656,15 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(twoStep.runs[index].fee, Self.twoStepFee, "the lock carries the fee Confirm showed")
         }
         XCTAssertEqual(twoStep.sawPreauthorized, twoStepRoutes.map { _ in true },
-                       "the user authenticated on Continue; the seam must not prompt again")
-        XCTAssertEqual(prompt.spendAmounts.count, twoStepRoutes.count, "send does not authenticate")
+                       "the user authenticated on Confirm's Send; the seam must not prompt again")
+        XCTAssertEqual(prompt.spendAmounts.count, twoStepRoutes.count, "only Confirm's Send prompts; the run does not")
     }
 
     func testTwoStepConfirmedIsSent() async throws {
         twoStep.result = .completed
         let executor = makeExecutor()
         for route in twoStepRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isSent(outcome), "\(route): \(outcome)")
         }
         XCTAssertEqual(logged.count, twoStepRoutes.count)
@@ -1612,7 +1675,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         twoStep.result = .unconfirmed
         let executor = makeExecutor()
         for route in twoStepRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isInFlight(outcome), "\(route): \(outcome)")
         }
         XCTAssertTrue(logged.allSatisfy(isInFlight))
@@ -1622,7 +1685,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         twoStep.result = .failed(CoordinatorError.noWallet, assetLockRecorded: true)
         let executor = makeExecutor()
         for route in twoStepRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isInFlight(outcome), "the money left; recovery finishes it. \(route): \(outcome)")
         }
     }
@@ -1632,7 +1695,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         twoStep.result = .lockHeld(Self.heldLock, after: PlatformWalletError.transactionBroadcastUnconfirmed("raw"))
         let executor = makeExecutor()
         for route in [SendRoute.coreToShielded, .coreToIdentity] {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             guard case .lockHeld(let lock) = outcome else { return XCTFail("\(route): \(outcome)") }
             XCTAssertEqual(lock, Self.heldLock, "\(route)")
         }
@@ -1650,7 +1713,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         ]
         for (error, reason) in cases {
             twoStep.result = .failed(error, assetLockRecorded: false)
-            let outcome = await executor.send(try await prepare(executor, .coreToShielded))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, .coreToShielded))
             XCTAssertTrue(isNotSent(outcome, reason), "\(error): \(outcome)")
             XCTAssertTrue(logged.last.map { isNotSent($0, reason) } ?? false)
         }
@@ -1661,7 +1724,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         twoStep.result = .failed(NSError(domain: "unmapped", code: 1), assetLockRecorded: false)
         let executor = makeExecutor()
 
-        let outcome = await executor.send(try await prepare(executor, .coreToShielded))
+        let outcome = try await authorizedSend(executor, try await prepare(executor, .coreToShielded))
 
         XCTAssertTrue(isInFlight(outcome), "any doubt is inFlight (ADR-0040): \(outcome)")
     }
@@ -1676,41 +1739,21 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(logged.isEmpty)
     }
 
-    // MARK: - Shielded and Platform sources: authenticate on Continue
+    // MARK: - Shielded and Platform sources: prepare
 
     private func source(of route: SendRoute) -> SendSource {
         shieldedCoordinatorRoutes.contains(route) ? .shielded : .platform
     }
 
-    func testCreditSourceAuthenticationCancelledPreparesNothing() async {
-        for route in creditRoutes {
-            prompt.results = [.cancelled]
-            await assertPrepareThrows(route, .authenticationCancelled)
-        }
-        XCTAssertEqual(prompt.spendAmounts.count, creditRoutes.count)
-        XCTAssertTrue(fees.calls.isEmpty, "nothing is prepared before the user authenticates")
-        XCTAssertTrue(credits.runs.isEmpty)
-        XCTAssertTrue(identityTopUp.runs.isEmpty)
-        XCTAssertTrue(logged.isEmpty, "a cancel is not an outcome")
-    }
 
-    func testCreditSourceAuthenticationFailedPreparesNothing() async {
-        for route in creditRoutes {
-            prompt.results = [.failed]
-            await assertPrepareThrows(route, .authenticationFailed)
-        }
-        XCTAssertTrue(fees.calls.isEmpty)
-        XCTAssertTrue(credits.runs.isEmpty)
-        XCTAssertTrue(identityTopUp.runs.isEmpty)
-    }
 
-    func testCreditSourceAuthenticatesTheAmountThroughTheGateAndNeverTouchesTheStandardSeam() async throws {
+    func testCreditSourcePreparesWithoutAPromptAndNeverTouchesTheStandardSeam() async throws {
         let executor = makeExecutor()
         for route in creditRoutes {
             _ = try await prepare(executor, route)
         }
 
-        XCTAssertEqual(prompt.spendAmounts, creditRoutes.map { _ in Self.amount })
+        XCTAssertTrue(prompt.spendAmounts.isEmpty, "Continue does not prompt (ADR-0093)")
         XCTAssertTrue(standard.prepareCalls.isEmpty)
         XCTAssertTrue(twoStep.runs.isEmpty)
     }
@@ -1777,29 +1820,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(credits.runs.isEmpty)
     }
 
-    func testCreditSourceRetryAfterFeeUnavailableAuthenticatesAgain() async throws {
-        let executor = makeExecutor()
-        prompt.didAuthenticate = true
-        fees.estimate = .unavailable
-        do {
-            _ = try await prepare(executor, .platformToCore)
-            XCTFail("expected feeUnavailable")
-        } catch {
-            XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
-        }
-
-        fees.estimate = .fee(Self.twoStepFee)
-        _ = try await prepare(executor, .platformToCore)
-
-        XCTAssertEqual(prompt.spendAmounts.count, 2, "no session reuse: Try again asks again")
-    }
 
     // MARK: - Shielded and Platform sources: send
 
     func testCoordinatorRoutesSendRunsTheFrozenPreparedRouteInsidePreauthorized() async throws {
         let executor = makeExecutor()
         for route in coordinatorRoutes {
-            _ = await executor.send(try await prepare(executor, route))
+            _ = try await authorizedSend(executor, try await prepare(executor, route))
         }
 
         XCTAssertEqual(credits.runs.map(\.route), coordinatorRoutes)
@@ -1809,15 +1836,15 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(credits.runs[index].fee, Self.twoStepFee, "the run carries the fee Confirm showed")
         }
         XCTAssertEqual(credits.sawPreauthorized, coordinatorRoutes.map { _ in true },
-                       "the user authenticated on Continue; the coordinator must not prompt again")
+                       "the user authenticated on Confirm's Send; the coordinator must not prompt again")
         XCTAssertTrue(identityTopUp.runs.isEmpty, "only Identity destinations use the identity top-up")
-        XCTAssertEqual(prompt.spendAmounts.count, coordinatorRoutes.count, "send does not authenticate")
+        XCTAssertEqual(prompt.spendAmounts.count, coordinatorRoutes.count, "only Confirm's Send prompts; the run does not")
     }
 
     func testIdentityDestinationRoutesSendThroughTheIdentityTopUpInsidePreauthorized() async throws {
         let executor = makeExecutor()
         for route in identityTopUpRoutes {
-            _ = await executor.send(try await prepare(executor, route))
+            _ = try await authorizedSend(executor, try await prepare(executor, route))
         }
 
         XCTAssertEqual(identityTopUp.runs.map(\.route), identityTopUpRoutes)
@@ -1833,7 +1860,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testCreditSourceCompletedIsSentOncePerRoute() async throws {
         let executor = makeExecutor()
         for route in creditRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isSent(outcome), "\(route): \(outcome)")
         }
         XCTAssertEqual(logged.count, creditRoutes.count)
@@ -1848,14 +1875,14 @@ final class ExternalSendExecutorTests: XCTestCase {
         for route in [SendRoute.platformToCore, .shieldedToCore] {
             for isMax in [false, true] {
                 let prepared = try await prepare(executor, route, amount: minimumDuffs - 1, isMax: isMax)
-                let outcome = await executor.send(prepared)
+                let outcome = try await authorizedSend(executor, prepared)
                 XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(route) isMax \(isMax): \(outcome)")
             }
         }
         XCTAssertTrue(credits.runs.isEmpty, "nothing reaches the seam")
 
         for route in [SendRoute.platformToCore, .shieldedToCore] {
-            _ = await executor.send(try await prepare(executor, route, amount: minimumDuffs))
+            _ = try await authorizedSend(executor, try await prepare(executor, route, amount: minimumDuffs))
         }
         XCTAssertEqual(credits.runs.map(\.route), [.platformToCore, .shieldedToCore], "the minimum itself is sent")
     }
@@ -1863,7 +1890,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testOtherCreditRoutesHaveNoWithdrawalMinimum() async throws {
         let executor = makeExecutor()
         for route in [SendRoute.shieldedToShielded, .shieldedToPlatform, .platformToShielded, .platformToPlatform] {
-            _ = await executor.send(try await prepare(executor, route, amount: 1))
+            _ = try await authorizedSend(executor, try await prepare(executor, route, amount: 1))
         }
         XCTAssertEqual(credits.runs.count, 4)
     }
@@ -1882,7 +1909,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             for (error, reason) in cases {
                 credits.result = .failed(error, handedOver: false)
                 identityTopUp.result = .failed(error, handedOver: false)
-                let outcome = await executor.send(try await prepare(executor, route))
+                let outcome = try await authorizedSend(executor, try await prepare(executor, route))
                 XCTAssertTrue(isNotSent(outcome, reason), "\(route) \(error): \(outcome)")
                 XCTAssertTrue(logged.last.map { isNotSent($0, reason) } ?? false)
             }
@@ -1895,7 +1922,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         identityTopUp.result = .notStarted
         let executor = makeExecutor()
         for route in creditRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isNotSent(outcome, "failed"), "beginTransfer refused: \(route): \(outcome)")
         }
         XCTAssertTrue(logged.allSatisfy { isNotSent($0, "failed") })
@@ -1906,7 +1933,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         identityTopUp.result = .unconfirmed
         let executor = makeExecutor()
         for route in creditRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isInFlight(outcome), "\(route): \(outcome)")
         }
         XCTAssertTrue(logged.allSatisfy(isInFlight))
@@ -1918,7 +1945,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         identityTopUp.result = .failed(afterHandover, handedOver: false)
         let executor = makeExecutor()
         for route in creditRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isInFlight(outcome), "a Platform rejection proves nothing: \(route): \(outcome)")
         }
     }
@@ -1929,7 +1956,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         identityTopUp.result = .failed(unmapped, handedOver: false)
         let executor = makeExecutor()
         for route in creditRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isInFlight(outcome), "any doubt is inFlight (ADR-0040): \(route): \(outcome)")
         }
     }
@@ -1939,7 +1966,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testPlatformToIdentityRefusedWithIdentityNotFoundIsNotSent() async throws {
         identityTopUp.result = .failed(PlatformWalletError.identityNotFound("raw"), handedOver: false)
         let executor = makeExecutor()
-        let outcome = await executor.send(try await prepare(executor, .platformToIdentity))
+        let outcome = try await authorizedSend(executor, try await prepare(executor, .platformToIdentity))
         XCTAssertTrue(isNotSent(outcome, "identityNotFound"), "\(outcome)")
         XCTAssertTrue(logged.last.map { isNotSent($0, "identityNotFound") } ?? false)
     }
@@ -1949,14 +1976,14 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testPlatformToIdentityIdentityLookupFailureIsNotSent() async throws {
         identityTopUp.result = .failed(PlatformWalletError.identityLookupFailed("raw"), handedOver: false)
         let executor = makeExecutor()
-        let outcome = await executor.send(try await prepare(executor, .platformToIdentity))
+        let outcome = try await authorizedSend(executor, try await prepare(executor, .platformToIdentity))
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
     }
 
     func testPlatformToIdentityFailureAfterTheMoneyWasHandedOverIsInFlightEvenForAPreBroadcastError() async throws {
         identityTopUp.result = .failed(CoordinatorError.noWallet, handedOver: true)
         let executor = makeExecutor()
-        let outcome = await executor.send(try await prepare(executor, .platformToIdentity))
+        let outcome = try await authorizedSend(executor, try await prepare(executor, .platformToIdentity))
         XCTAssertTrue(isInFlight(outcome), "the credits left the source: \(outcome)")
     }
 
@@ -1964,7 +1991,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// the amount, whoever owns the identity; the unshield-then-top-up seam is never used.
     func testShieldedToIdentityRunsTheOneStepTopUpOnceWithTheIdentityAndTheAmount() async throws {
         let executor = makeExecutor()
-        let outcome = await executor.send(try await prepare(executor, .shieldedToIdentity))
+        let outcome = try await authorizedSend(executor, try await prepare(executor, .shieldedToIdentity))
 
         XCTAssertTrue(isSent(outcome), "\(outcome)")
         XCTAssertEqual(credits.runs.map(\.route), [.shieldedToIdentity])
@@ -1976,9 +2003,9 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testShieldedToIdentityUnconfirmedIsInFlightAndARefusalBeforeSubmissionIsNotSent() async throws {
         let executor = makeExecutor()
         credits.result = .unconfirmed
-        let unconfirmed = await executor.send(try await prepare(executor, .shieldedToIdentity))
+        let unconfirmed = try await authorizedSend(executor, try await prepare(executor, .shieldedToIdentity))
         credits.result = .failed(CoordinatorError.shieldedBalanceUnavailable, handedOver: false)
-        let refused = await executor.send(try await prepare(executor, .shieldedToIdentity))
+        let refused = try await authorizedSend(executor, try await prepare(executor, .shieldedToIdentity))
 
         XCTAssertTrue(isInFlight(unconfirmed), "\(unconfirmed)")
         XCTAssertTrue(isNotSent(refused, "failed"), "\(refused)")
@@ -1993,7 +2020,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             executor.discard(prepared)
             XCTAssertEqual(logged.count, linesBefore, "Cancel on Confirm is not an outcome: \(route)")
 
-            let outcome = await executor.send(prepared)
+            let outcome = try await authorizedSend(executor, prepared)
 
             XCTAssertTrue(isNotSent(outcome, "failed"), "\(route): \(outcome)")
             XCTAssertEqual(logged.count, linesBefore + 1, "one outcome line per send: \(route)")
@@ -2018,8 +2045,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testShieldedAndPlatformCoordinatorRoutesReceiveIsMaxOnSend() async throws {
         let executor = makeExecutor()
         for route in coordinatorRoutes {
-            _ = await executor.send(try await prepare(executor, route, isMax: true))
-            _ = await executor.send(try await prepare(executor, route))
+            _ = try await authorizedSend(executor, try await prepare(executor, route, isMax: true))
+            _ = try await authorizedSend(executor, try await prepare(executor, route))
         }
 
         // shieldedTo* live: sweepAll true; platformToCore live: fullBalance true.
@@ -2032,9 +2059,9 @@ final class ExternalSendExecutorTests: XCTestCase {
         let planCredits: UInt64 = 6_082_800 + 800
         let executor = makeExecutor()
         for route in shieldedCoordinatorRoutes {
-            _ = await executor.send(try await prepare(
+            _ = try await authorizedSend(executor, try await prepare(
                 executor, route, amount: planCredits / 1000, isMax: true, sweepCredits: planCredits))
-            _ = await executor.send(try await prepare(executor, route))
+            _ = try await authorizedSend(executor, try await prepare(executor, route))
         }
 
         XCTAssertEqual(shieldedPlanner.calls.map(\.amount),
@@ -2062,7 +2089,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testShieldedSendRunsTheSamePlanItPrepared() async throws {
         let executor = makeExecutor()
         for route in shieldedCoordinatorRoutes {
-            _ = await executor.send(try await prepare(executor, route))
+            _ = try await authorizedSend(executor, try await prepare(executor, route))
         }
 
         XCTAssertEqual(credits.runs.map(\.route), shieldedCoordinatorRoutes)
@@ -2104,16 +2131,16 @@ final class ExternalSendExecutorTests: XCTestCase {
             CoordinatorError.transferFailed(PlatformWalletError.shieldedPlanChanged("notes moved")), handedOver: false)
         let executor = makeExecutor()
         for route in shieldedCoordinatorRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route))
             XCTAssertTrue(isNotSent(outcome, "balanceChanged"), "\(route): \(outcome)")
         }
     }
 
     func testCoreToShieldedReceivesIsMaxForTheWholeWalletDrain() async throws {
         let executor = makeExecutor()
-        _ = await executor.send(try await prepare(executor, .coreToShielded, isMax: true))
-        _ = await executor.send(try await prepare(executor, .coreToShielded))
-        _ = await executor.send(try await prepare(executor, .coreToIdentity, isMax: true))
+        _ = try await authorizedSend(executor, try await prepare(executor, .coreToShielded, isMax: true))
+        _ = try await authorizedSend(executor, try await prepare(executor, .coreToShielded))
+        _ = try await authorizedSend(executor, try await prepare(executor, .coreToIdentity, isMax: true))
 
         XCTAssertEqual(twoStep.runs.map(\.route), [.coreToShielded, .coreToShielded, .coreToIdentity])
         XCTAssertEqual(twoStep.runs.map(\.isMax), [true, false, true], "the seam decides what Max means per route")
@@ -2133,7 +2160,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
 
         for (amount, isMax) in [(Self.amount, false), (Self.amount, false), (max, true)] {
-            _ = await executor.send(try await prepare(executor, .coreToIdentity, amount: amount, isMax: isMax))
+            _ = try await authorizedSend(executor, try await prepare(executor, .coreToIdentity, amount: amount, isMax: isMax))
             let run = try XCTUnwrap(twoStep.runs.last)
             XCTAssertEqual(run.amount, amount, "the seam gets the typed amount")
             XCTAssertEqual(run.fee, platformFee, "the seam gets the Platform fee, without the lock's miner fee")
@@ -2220,7 +2247,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(typed.fee, estimated)
 
         // The drain is checked against the whole fee Confirm showed, miner fee included: Max + fee = the candidate.
-        _ = await executor.send(max)
+        _ = try await authorizedSend(executor, max)
         let run = try XCTUnwrap(twoStep.runs.last)
         XCTAssertEqual(run.fee, candidate - drainMax)
         XCTAssertEqual(run.amount + run.fee, candidate)
@@ -2278,32 +2305,42 @@ final class ExternalSendExecutorTests: XCTestCase {
         fees.estimate = .fee(fee)
     }
 
-    func testIdentityAuthenticationCancelledOrFailedPreparesNothing() async {
-        scriptIdentity()
-        for route in identityRoutes {
-            prompt.results = [.cancelled]
-            await assertPrepareThrows(route, .authenticationCancelled, amount: Self.identityAmount)
-            prompt.results = [.failed]
-            await assertPrepareThrows(route, .authenticationFailed, amount: Self.identityAmount)
-        }
-        XCTAssertEqual(prompt.spendAmounts.count, identityRoutes.count * 2)
-        XCTAssertTrue(fees.calls.isEmpty, "nothing is prepared before the user authenticates")
-        XCTAssertTrue(balances.reads.isEmpty)
-        XCTAssertTrue(identityCredits.runs.isEmpty)
-        XCTAssertTrue(logged.isEmpty, "a cancel is not an outcome")
-    }
-
-    func testIdentityAuthenticatesTheAmountAtItsDashValueAndUsesNoOtherSeam() async throws {
+    func testIdentityARefusedPromptSendsNothing() async throws {
         scriptIdentity()
         let executor = makeExecutor()
         for route in identityRoutes {
-            _ = try await prepare(executor, route, amount: Self.identityAmount)
+            let prepared = try await prepare(executor, route, amount: Self.identityAmount)
+            for (result, expected) in [(AuthenticationService.AuthOutcome.cancelled,
+                                        ExternalSendError.authenticationCancelled),
+                                       (.failed, .authenticationFailed)] {
+                prompt.results = [result]
+                do {
+                    try await executor.authorize(prepared)
+                    XCTFail("\(route): expected \(expected)")
+                } catch {
+                    XCTAssertEqual(error as? ExternalSendError, expected, "\(route)")
+                }
+            }
+        }
+        XCTAssertEqual(prompt.spendAmounts.count, identityRoutes.count * 2)
+        XCTAssertTrue(identityCredits.runs.isEmpty)
+        XCTAssertTrue(logged.isEmpty, "a refused prompt is not an outcome")
+    }
+
+    func testIdentityPromptsForTheDebitAtItsDashValueAndUsesNoOtherSeam() async throws {
+        scriptIdentity()
+        let executor = makeExecutor()
+        var debits: [UInt64?] = []
+        for route in identityRoutes {
+            let prepared = try await prepare(executor, route, amount: Self.identityAmount)
+            XCTAssertEqual(prompt.spendAmounts, debits, "\(route): Continue does not prompt")
+            try await executor.authorize(prepared)
+            debits.append(AmountRules.dashValue(of: Self.identityAmount + prepared.fee))
         }
 
-        let dashValue = AmountRules.dashValue(of: Self.identityAmount)
-        XCTAssertEqual(dashValue, 2_000_000)
-        XCTAssertEqual(prompt.spendAmounts, identityRoutes.map { _ in dashValue },
-                       "credits count at their DASH value for the biometric limit (spec 6.1), not as raw credits")
+        XCTAssertEqual(prompt.spendAmounts, debits,
+                       "credits count at their DASH value for the biometric limit (spec 6.1), not as raw credits, "
+                       + "and the fee counts too (ADR-0093)")
         XCTAssertTrue(standard.prepareCalls.isEmpty)
         XCTAssertTrue(twoStep.runs.isEmpty)
         XCTAssertTrue(credits.runs.isEmpty)
@@ -2412,7 +2449,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 let executor = makeExecutor()
                 let prepared = try await prepare(executor, route, amount: max, isMax: true)
                 identityNetwork.credits = lowered
-                let outcome = await executor.send(prepared)
+                let outcome = try await authorizedSend(executor, prepared)
                 guard case .notSent(.balanceChanged) = outcome else {
                     return XCTFail("\(route) \(String(describing: lowered)): got \(outcome)")
                 }
@@ -2425,7 +2462,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         let typed = try await prepare(executor, .identityToCore, amount: max)
         scriptIdentity(balance: max + Self.identityFee + reserve - 1)
-        _ = await executor.send(typed)
+        _ = try await authorizedSend(executor, typed)
         XCTAssertEqual(identityCredits.runs.count, 1, "a typed amount is only warned")
     }
 
@@ -2443,7 +2480,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         scriptIdentity()
         let executor = makeExecutor()
         for route in identityRoutes {
-            _ = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+            _ = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
         }
 
         XCTAssertEqual(identityCredits.runs.map(\.route), identityRoutes)
@@ -2456,8 +2493,8 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertFalse(run.isMax)
         }
         XCTAssertEqual(identityCredits.sawPreauthorized, identityRoutes.map { _ in true },
-                       "the user authenticated on Continue; the identity path must not prompt again")
-        XCTAssertEqual(prompt.spendAmounts.count, identityRoutes.count, "send does not authenticate")
+                       "the user authenticated on Confirm's Send; the identity path must not prompt again")
+        XCTAssertEqual(prompt.spendAmounts.count, identityRoutes.count, "only Confirm's Send prompts; the run does not")
         XCTAssertTrue(credits.runs.isEmpty)
         XCTAssertTrue(identityTopUp.runs.isEmpty)
         XCTAssertTrue(twoStep.runs.isEmpty)
@@ -2470,7 +2507,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await executor.prepare(
             route: .identityToCore, destination: p2sh, amount: Self.identityAmount, isMax: false, sweepCredits: nil)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isSent(outcome), "\(outcome)")
         XCTAssertEqual(identityCredits.runs.first?.destination, p2sh, "Platform accepts P2SH output scripts")
@@ -2481,7 +2518,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         for route in identityRoutes {
             let before = logged.count
-            let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
             XCTAssertTrue(isSent(outcome), "\(route): \(outcome)")
             XCTAssertEqual(logged.count - before, 1, "one outcome line per send: \(route)")
             XCTAssertTrue(logged.last.map(isSent) ?? false)
@@ -2494,7 +2531,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         for route in identityRoutes {
             let before = logged.count
-            let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
             XCTAssertTrue(isInFlight(outcome), "\(route): \(outcome)")
             XCTAssertEqual(logged.count - before, 1)
             XCTAssertTrue(logged.last.map(isInFlight) ?? false)
@@ -2513,7 +2550,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             let before = logged.count
             for (error, reason) in cases {
                 identityCredits.result = .failed(error, handedOver: false)
-                let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+                let outcome = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
                 XCTAssertTrue(isNotSent(outcome, reason), "\(route) \(error): \(outcome)")
                 XCTAssertTrue(logged.last.map { isNotSent($0, reason) } ?? false)
             }
@@ -2526,7 +2563,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         identityCredits.result = .failed(PlatformWalletError.transactionBroadcastRejected("r"), handedOver: true)
         let executor = makeExecutor()
         for route in identityRoutes {
-            let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
             XCTAssertTrue(isInFlight(outcome), "handed over, a rejection proves nothing: \(route): \(outcome)")
         }
     }
@@ -2536,7 +2573,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         identityCredits.result = .failed(NSError(domain: "unmapped", code: 1), handedOver: false)
         let executor = makeExecutor()
         for route in identityRoutes {
-            let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
             XCTAssertTrue(isInFlight(outcome), "any doubt is inFlight (ADR-0040): \(route): \(outcome)")
         }
     }
@@ -2546,7 +2583,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         identityCredits.result = .notStarted
         let executor = makeExecutor()
         for route in identityRoutes {
-            let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
             XCTAssertTrue(isNotSent(outcome, "failed"), "no Current identity or signer at send: \(route): \(outcome)")
         }
     }
@@ -2557,7 +2594,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         for route in identityRoutes {
             let before = logged.count
-            let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+            let outcome = try await authorizedSend(executor, try await prepare(executor, route, amount: Self.identityAmount))
             XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(route): \(outcome)")
             XCTAssertEqual(logged.count - before, 1)
         }
@@ -2572,7 +2609,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             executor.discard(prepared)
             XCTAssertEqual(logged.count, linesBefore, "Cancel on Confirm is not an outcome: \(route)")
 
-            let outcome = await executor.send(prepared)
+            let outcome = try await authorizedSend(executor, prepared)
 
             XCTAssertTrue(isNotSent(outcome, "failed"), "\(route): \(outcome)")
             XCTAssertEqual(logged.count, linesBefore + 1, "one outcome line per send: \(route)")
@@ -2593,8 +2630,8 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertTrue(prepared.isMax, "\(route)")
             XCTAssertEqual(prepared.amount, max, "\(route)")
 
-            _ = await executor.send(plain)
-            _ = await executor.send(prepared)
+            _ = try await authorizedSend(executor, plain)
+            _ = try await authorizedSend(executor, prepared)
         }
 
         XCTAssertEqual(identityCredits.runs.map(\.isMax), identityRoutes.flatMap { _ in [false, true] })
@@ -2625,7 +2662,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(prepared.fee, Self.identityFee)
         XCTAssertEqual(fees.calls.map(\.route), [.identityToShielded])
         XCTAssertEqual(balances.reads, [.identity])
-        XCTAssertEqual(prompt.spendAmounts, [AmountRules.dashValue(of: Self.identityAmount)])
+        XCTAssertTrue(prompt.spendAmounts.isEmpty, "Continue does not prompt (ADR-0093)")
         XCTAssertTrue(identityShield.runs.isEmpty, "prepare never spends")
     }
 
@@ -2636,14 +2673,14 @@ final class ExternalSendExecutorTests: XCTestCase {
         // Exactly the amount and the fee is enough.
         balances.spendable = Self.identityAmount + Self.identityFee
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isSent(outcome), "\(outcome)")
         XCTAssertEqual(balances.reads, [.identity, .identity], "read again right before the shield")
         XCTAssertEqual(identityShield.runs, [FakeIdentityShield.Run(
             identityId: Self.identityA, recipientRaw43: Self.shieldedRecipientRaw43, amountCredits: Self.identityAmount)])
-        XCTAssertEqual(identityShield.sawPreauthorized, [true], "the user authenticated on Continue")
-        XCTAssertEqual(prompt.spendAmounts.count, 1, "send does not authenticate")
+        XCTAssertEqual(identityShield.sawPreauthorized, [true], "the user authenticated on Confirm's Send")
+        XCTAssertEqual(prompt.spendAmounts.count, 1, "only Confirm's Send prompts; the run does not")
         XCTAssertTrue(identityCredits.runs.isEmpty)
         XCTAssertTrue(credits.runs.isEmpty)
         XCTAssertEqual(logged.count, 1)
@@ -2657,7 +2694,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepareIdentityShield(executor)
         balances.spendable = Self.identityAmount + Self.identityFee - 1
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "balanceNotEnough"), "\(outcome)")
         XCTAssertTrue(identityShield.runs.isEmpty)
@@ -2670,7 +2707,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepareIdentityShield(executor)
         balances.spendable = nil
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         XCTAssertTrue(identityShield.runs.isEmpty)
@@ -2683,7 +2720,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             route: .identityToShielded, destination: try shieldedRecipient(mainnet: !WalletEnvironment.isMainnet),
             amount: Self.identityAmount, isMax: false, sweepCredits: nil)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         XCTAssertTrue(identityShield.runs.isEmpty)
@@ -2696,7 +2733,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             route: .identityToShielded, destination: Destination(type: .shieldedAddress, text: "not-bech32m"),
             amount: Self.identityAmount, isMax: false, sweepCredits: nil)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         XCTAssertTrue(identityShield.runs.isEmpty)
@@ -2726,7 +2763,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         for (error, reason) in cases {
             identityShield.error = error
-            let outcome = await executor.send(try await prepareIdentityShield(executor))
+            let outcome = try await authorizedSend(executor, try await prepareIdentityShield(executor))
             if let reason {
                 XCTAssertTrue(isNotSent(outcome, reason), "\(error): \(outcome)")
             } else {
@@ -2854,12 +2891,12 @@ final class ExternalSendExecutorTests: XCTestCase {
         for (route, isMax) in cases {
             let prepared = try await executor.prepare(
                 route: route, destination: notShielded, amount: Self.amount, isMax: isMax, sweepCredits: nil)
-            let outcome = await executor.send(prepared)
+            let outcome = try await authorizedSend(executor, prepared)
             XCTAssertTrue(isNotSent(outcome, "failed"), "\(route) isMax \(isMax): \(outcome)")
         }
         let belowMinimum = try await executor.prepare(
             route: .shieldedToCore, destination: destination(for: .shieldedToCore), amount: 1, isMax: false, sweepCredits: nil)
-        let outcome = await executor.send(belowMinimum)
+        let outcome = try await authorizedSend(executor, belowMinimum)
         XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(outcome)")
     }
 
@@ -2871,15 +2908,16 @@ final class ExternalSendExecutorTests: XCTestCase {
         var release: CheckedContinuation<Void, Never>?
         credits.suspension = { await withCheckedContinuation { release = $0 } }
 
+        try await executor.authorize(prepared)
         let first = Task { await executor.send(prepared) }
         while release == nil { await Task.yield() }
-        let second = await executor.send(prepared)
+        let second = try await authorizedSend(executor, prepared)
         XCTAssertTrue(isInFlight(second), "\(second)")
 
         release?.resume()
         let firstOutcome = await first.value
         guard case .sent = firstOutcome else { return XCTFail("\(firstOutcome)") }
-        let third = await executor.send(prepared)
+        let third = try await authorizedSend(executor, prepared)
         XCTAssertTrue(isInFlight(third), "\(third)")
         XCTAssertEqual(credits.runs.count, 1)
     }
@@ -2889,7 +2927,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepare(executor, .platformToCore)
         executor.discard(prepared)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         XCTAssertTrue(credits.runs.isEmpty)
@@ -2907,7 +2945,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             let prepared = try await prepare(executor, .platformToCore)
             context = changed
 
-            let outcome = await executor.send(prepared)
+            let outcome = try await authorizedSend(executor, prepared)
 
             XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         }
@@ -2924,7 +2962,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 let prepared = try await prepare(executor, route, amount: Self.identityAmount)
                 currentIdentityId = changed
 
-                let outcome = await executor.send(prepared)
+                let outcome = try await authorizedSend(executor, prepared)
 
                 XCTAssertTrue(isNotSent(outcome, "failed"), "\(route) to \(String(describing: changed)): \(outcome)")
             }
@@ -2938,7 +2976,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .identityToCore, amount: Self.identityAmount)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
         XCTAssertTrue(identityCredits.runs.isEmpty)
@@ -2948,7 +2986,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .platformToCore)
 
-        let outcome = await executor.send(prepared)
+        let outcome = try await authorizedSend(executor, prepared)
 
         guard case .sent = outcome else { return XCTFail("\(outcome)") }
         XCTAssertEqual(credits.runs.count, 1)
@@ -3003,7 +3041,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     private func sendLine(_ executor: ExternalSendExecutor, _ route: SendRoute, isMax: Bool = false,
                           amount: UInt64 = amount) async throws -> String {
         let countBefore = loggedLines.count
-        _ = await executor.send(try await prepare(executor, route, amount: amount, isMax: isMax))
+        _ = try await authorizedSend(executor, try await prepare(executor, route, amount: amount, isMax: isMax))
         XCTAssertEqual(loggedLines.count, countBefore + 1, "one outcome line per send: \(route)")
         return loggedLines.last ?? ""
     }
@@ -3019,7 +3057,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testTheOutcomeLineOfAPaymentRequestFailureNamesTheError() async throws {
         paymentRequest.sendError = BIP70Error.expired
         let executor = makeExecutor()
-        _ = await executor.send(try await prepareRequest(executor, amount: verifiedRequest.confirmation.amount))
+        _ = try await authorizedSend(executor, try await prepareRequest(executor, amount: verifiedRequest.confirmation.amount))
         XCTAssertEqual(
             loggedLines.last,
             "External send outcome: notSent(expired) route=coreToCore max=false cause=BIP70Error.expired")
@@ -3108,8 +3146,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testTheOutcomeLineOfASecondSendOfTheSamePlanSaysThePlanWasAlreadySent() async throws {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .shieldedToCore)
-        _ = await executor.send(prepared)
-        _ = await executor.send(prepared)
+        _ = try await authorizedSend(executor, prepared)
+        _ = try await authorizedSend(executor, prepared)
         XCTAssertEqual(loggedLines, [
             "External send outcome: sent route=shieldedToCore max=false",
             "External send outcome: inFlight route=shieldedToCore max=false cause=planAlreadySent"
@@ -3193,9 +3231,8 @@ extension ExternalSendExecutorTests {
     }
 }
 
-/// The payment request's prompt is given what the send debits, the amount plus the built fee, so the biometric
-/// spending limit covers the fee too; nothing is authorized for a debit that does not fit `UInt64`, and a refused
-/// prompt releases the request for the next attempt.
+/// The payment request is built and signed on Continue without a prompt: Confirm's Send asks, for the amount plus the
+/// built fee (`ExternalSendExecutor.authorize`, ADR-0093).
 @MainActor
 final class LiveCorePaymentRequestSendTests: XCTestCase {
     private final class Wallet: WalletSending {
@@ -3214,54 +3251,19 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
 
     private struct NoReceive: ReceiveAddressProviding { func receiveAddress() -> String? { nil } }
     private struct NoAuth: SendAuthorizing { func authorize(spendAmount: UInt64) async throws {} }
-    private struct Refused: Error {}
 
     private let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
 
-    private func send(_ wallet: Wallet, authorize: @escaping @MainActor (UInt64) async throws -> Void)
-        -> LiveCorePaymentRequestSend {
-        LiveCorePaymentRequestSend(
-            makeService: { BIP70PaymentService(wallet: wallet, receiveAddress: NoReceive(), auth: NoAuth()) },
-            authorize: authorize)
-    }
-
-    func testThePromptIsGivenTheAmountPlusTheBuiltFee() async throws {
+    func testPreparingBuildsTheRequestWithoutAPromptAndBroadcastsNothing() async throws {
         let wallet = Wallet()
-        var authorized: [UInt64] = []
         let request = BIP70ConfirmationBox.fixture(address: address, amount: 100_000)
+        let send = LiveCorePaymentRequestSend(
+            makeService: { BIP70PaymentService(wallet: wallet, receiveAddress: NoReceive(), auth: NoAuth()) })
 
-        let prepared = try await send(wallet) { authorized.append($0) }.preparePaymentRequestSend(request)
+        let prepared = try await send.preparePaymentRequestSend(request)
 
-        XCTAssertEqual(authorized, [101_234])
         XCTAssertEqual(prepared.fee, 1_234)
+        XCTAssertEqual(wallet.builds, 1)
         XCTAssertEqual(wallet.broadcasts, 0)
-    }
-
-    func testARefusedPromptReleasesTheRequestAndBroadcastsNothing() async throws {
-        let wallet = Wallet()
-        let request = BIP70ConfirmationBox.fixture(address: address, amount: 100_000)
-
-        do {
-            _ = try await send(wallet) { _ in throw Refused() }.preparePaymentRequestSend(request)
-            XCTFail("expected the refusal")
-        } catch is Refused {}
-        XCTAssertEqual(wallet.broadcasts, 0)
-
-        _ = try await send(wallet) { _ in }.preparePaymentRequestSend(request)
-        XCTAssertEqual(wallet.builds, 2, "the refused attempt released the request")
-    }
-
-    func testADebitBeyondUInt64IsNeverAuthorized() async {
-        let wallet = Wallet()
-        var authorized: [UInt64] = []
-        let request = BIP70ConfirmationBox.fixture(address: address, amount: UInt64.max - 10)
-
-        do {
-            _ = try await send(wallet) { authorized.append($0) }.preparePaymentRequestSend(request)
-            XCTFail("expected a refusal")
-        } catch {
-            XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
-        }
-        XCTAssertTrue(authorized.isEmpty)
     }
 }

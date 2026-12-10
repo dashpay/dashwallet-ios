@@ -226,7 +226,7 @@ final class SendAmountViewModel: ObservableObject {
     private var isFeeFailureStreakReported = false
     /// The note that says why the source was changed, until the holder picks a source.
     @Published private(set) var sourceChangedNotice: String?
-    /// Continue's handler is still running (it authenticates and prepares the send).
+    /// Continue's handler is still running (it prepares the send).
     @Published private var isContinuing = false
     /// A restored wallet's first sync is still running (`WalletSendService.isBlockedByInitialRestoreSync`).
     /// The source balance is read again when it ends: funds the sync restored count without a new pick.

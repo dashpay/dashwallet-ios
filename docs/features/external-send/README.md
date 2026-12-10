@@ -29,8 +29,11 @@ this section describes the flow as it works once all three are in.
   calls the wallet's existing send, transfer, withdrawal, shield/unshield and identity seams. No
   new way of spending money.
   [ADR-0076](../../adr/0076-build-external-send-as-a-new-module-over-the-existing-spend-seams.md).
-- **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue authenticates and
-  prepares the send, Confirm shows the prepared fee and total, and its tap only broadcasts. A fee
+- **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue prepares the send
+  without a prompt, Confirm shows the prepared fee and total, and its Send asks for the PIN (or
+  biometrics) for the amount plus the fee, then broadcasts; a refused prompt keeps Confirm open
+  and sends nothing
+  ([ADR-0093](../../adr/0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md)). A fee
   that no longer fits sends the holder back to Send. The fee is exact only where the send is built
   before Confirm (Core → Core and payment requests); every other route marks it with "~" as an
   estimate, because Platform meters it while it runs the transition.

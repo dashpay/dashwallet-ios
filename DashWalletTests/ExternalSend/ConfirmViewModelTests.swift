@@ -40,6 +40,10 @@ final class ConfirmViewModelTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        resetFakes()
+    }
+
+    private func resetFakes() {
         executor = FakeExecutor()
         backToSend = []
         outcomes = []
@@ -89,7 +93,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     // MARK: - Preparing (AC-01)
 
-    func testStartAuthenticatesAndPreparesTheExactSendWhileShowingPreparing() async {
+    func testStartPreparesTheExactSendWhileShowingPreparing() async {
         executor.prepareResults = [.success(fee)]
         let vm = makeVM(route: .coreToCore, amount: 2 * oneDash, isMax: true)
         XCTAssertEqual(vm.state, .preparing)
@@ -249,25 +253,65 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(executor.discarded, 1)
     }
 
-    // MARK: - Auth cancelled / failed, balance not enough
+    // MARK: - The PIN on Send (ADR-0093), balance not enough
 
-    func testAuthenticationCancelledGoesBackToSendWithNothingPrepared() async {
-        executor.prepareResults = [.failure(.authenticationCancelled)]
-        let vm = makeVM(route: .coreToCore)
-        await vm.start()
-        XCTAssertEqual(backToSend, [.authenticationNotCompleted])
-        XCTAssertFalse(vm.isConfirmEnabled)
-        vm.cancel()
-        XCTAssertEqual(executor.discarded, 0, "nothing was prepared")
-        XCTAssertEqual(executor.sentCalls, 0)
+    func testStartDoesNotPromptAndSendPromptsBeforeItSends() async {
+        let vm = await readyVM(route: .coreToCore)
+        XCTAssertEqual(executor.events, [], "Confirm opens without a prompt")
+
+        await vm.confirm()
+
+        XCTAssertEqual(executor.events, [.authorize, .send], "the prompt comes before the send")
+        XCTAssertEqual(outcomes.count, 1)
     }
 
-    func testAuthenticationFailedGoesBackToSendWithNothingPrepared() async {
-        executor.prepareResults = [.failure(.authenticationFailed)]
-        let vm = makeVM(route: .platformToCore)
-        await vm.start()
-        XCTAssertEqual(backToSend, [.authenticationNotCompleted])
+    func testARefusedPromptKeepsConfirmOpenWithSendOnAndSendsNothing() async {
+        for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
+            resetFakes()
+            let vm = await readyVM(route: .platformToCore)
+            executor.authorizeResults = [refusal]
+
+            await vm.confirm()
+
+            XCTAssertEqual(executor.events, [.authorize], "\(refusal)")
+            XCTAssertEqual(vm.state, .ready, "\(refusal)")
+            XCTAssertTrue(vm.isConfirmEnabled, "\(refusal): Send can be tapped again")
+            XCTAssertEqual(executor.discarded, 0, "\(refusal): the prepared send is kept")
+            XCTAssertTrue(backToSend.isEmpty, "\(refusal)")
+            XCTAssertTrue(outcomes.isEmpty, "\(refusal): a refused prompt is not an outcome")
+
+            await vm.confirm()
+
+            XCTAssertEqual(executor.events, [.authorize, .authorize, .send], "\(refusal)")
+            XCTAssertEqual(outcomes.count, 1, "\(refusal)")
+        }
+    }
+
+    func testSendIsOffWhileThePromptIsUp() async {
+        let vm = await readyVM(route: .coreToCore)
+        executor.holdAuthorize = true
+
+        let first = Task { await vm.confirm() }
+        while executor.events.isEmpty { await Task.yield() }
         XCTAssertFalse(vm.isConfirmEnabled)
+        await vm.confirm()
+        XCTAssertEqual(executor.events, [.authorize], "a second tap while the prompt is up asks nothing")
+
+        executor.releaseAuthorize()
+        await first.value
+        XCTAssertEqual(executor.events, [.authorize, .send])
+    }
+
+    func testAPreparationThatReportsAPromptGoesBackToSendAsCancelled() async {
+        for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
+            resetFakes()
+            executor.prepareResults = [.failure(refusal)]
+            let vm = makeVM(route: .coreToCore)
+            await vm.start()
+            XCTAssertEqual(backToSend, [.cancelled], "\(refusal)")
+            XCTAssertFalse(vm.isConfirmEnabled)
+            XCTAssertEqual(executor.events, [])
+        }
     }
 
     func testBalanceNotEnoughGoesBackToSend() async {
@@ -782,9 +826,16 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// The send reports a late lock proof (as the executor does past its delay) before it holds.
     var reportsSlowNetwork = false
     private(set) var prepareCalls: [PrepareCall] = []
+    enum Event: Equatable { case authorize, send }
+
+    /// What `authorize` throws, one per call; none left authorizes.
+    var authorizeResults: [ExternalSendError] = []
+    var holdAuthorize = false
+    private(set) var events: [Event] = []
     private(set) var sentCalls = 0
     private(set) var discarded = 0
     private var gate: CheckedContinuation<Void, Never>?
+    private var authorizeGate: CheckedContinuation<Void, Never>?
 
     func prepare(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
@@ -802,7 +853,19 @@ private final class FakeExecutor: ExternalSendExecuting {
         }
     }
 
+    func authorize(_ prepared: PreparedExternalSend) async throws {
+        events.append(.authorize)
+        if holdAuthorize { await withCheckedContinuation { authorizeGate = $0 } }
+        if !authorizeResults.isEmpty { throw authorizeResults.removeFirst() }
+    }
+
+    func releaseAuthorize() {
+        authorizeGate?.resume()
+        authorizeGate = nil
+    }
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
+        events.append(.send)
         sentCalls += 1
         if reportsSlowNetwork { prepared.onSlowNetwork?() }
         if holdSend { await withCheckedContinuation { gate = $0 } }

@@ -386,8 +386,8 @@ struct SendSourceScreen: View {
 ///
 /// Also the amount step for a DashPay contact, which the picker and the
 /// contact profile open directly: same screen, same view model, with the
-/// recipient rendered as a contact. Send asks for the PIN and has the view
-/// model sign the payment (`prepareContactReview`), then opens
+/// recipient rendered as a contact. Send has the view model sign the payment
+/// without a PIN prompt (`prepareContactReview`), then opens
 /// `ConfirmContactSendSheet` on it with the exact fee and total; once the
 /// review is sent and closed, `onContinueContact` has the host run
 /// `sendToContact`, which broadcasts that signed payment.
@@ -616,9 +616,9 @@ struct ExternalSendAmountScreen: View {
 
     private func continueAction() {
         if isContactSend {
-            // Never straight to the broadcast: this signs the payment (after
-            // the PIN) and opens the review on its exact fee and total; only
-            // the review's Send broadcasts it.
+            // Never straight to the broadcast: this signs the payment and
+            // opens the review on its exact fee and total; only the review's
+            // Send asks for the PIN and broadcasts it.
             #if DASHPAY
             if let shown = shownContactReviewID, shown == viewModel.contactReviewID { return }
             // A review that was asked for and never appeared, or is still on
