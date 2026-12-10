@@ -127,6 +127,13 @@ class ExploreDatabaseConnection {
                 self?.insertTestMerchant()
             }
             #endif
+
+            // QA build only: not under DEBUG || Testflight, because the TestFlight workflow builds
+            // the Release configuration, where that flag is not set.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let db = self?.db else { return }
+                self?.addCTXCountryTestMerchants(db: db)
+            }
         } catch {
             logger.error("ExploreDatabaseConnection: connect failed: \(error)")
             // Fallback to in-memory database if connection fails
@@ -211,8 +218,8 @@ class ExploreDatabaseConnection {
         }
 
         addPiggyCardsTestMerchants(db: db)
-        addCTXCountryTestMerchants(db: db)
     }
+    #endif
 
     // QA build only (qa/ctx-gift-cards, MO-1205): CTX staging's test merchants of other countries,
     // from explore-v5-testnet.db, so QA can buy in other currencies before v5 is published.
@@ -232,6 +239,8 @@ class ExploreDatabaseConnection {
     ]
 
     private func addCTXCountryTestMerchants(db: Connection) {
+        guard !WalletEnvironment.isMainnet else { return }
+
         let rows = ctxCountryTestMerchants.flatMap { c in
             [(id: c.variableId, name: "Mock \(c.country) Sync Variable Url", template: "Mock Sync Variable Url"),
              (id: c.fixedId, name: "Mock \(c.country) Sync Fixed Url", template: "Mock Sync Fixed Url")]
@@ -277,6 +286,7 @@ class ExploreDatabaseConnection {
         }
     }
 
+    #if DEBUG || Testflight
     private struct PiggyCardsTestMerchant {
         let merchantId: String
         let name: String
