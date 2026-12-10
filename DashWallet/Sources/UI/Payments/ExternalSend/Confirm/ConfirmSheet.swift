@@ -171,8 +171,9 @@ struct ConfirmSheet: View {
 ///
 /// The bound starts at DashUIKit's cap. The system can give the sheet less (its own sheet limit below the status bar,
 /// a form sheet on iPad, a short window), and the sheet's layout cannot tell, since it is measured unconstrained:
-/// the body reads how far it reaches below the sheet's visible area and lowers its bound by that, so the end of its
-/// scroll is the bottom of what the holder sees. A new content height starts again from DashUIKit's cap.
+/// the body reads how far it reaches below the sheet's visible area once the sheet stopped moving
+/// (`SheetOverflowSettler`) and lowers its bound by that, so the end of its scroll is the bottom of what the holder
+/// sees. A new content height starts again from DashUIKit's cap.
 struct CappedSheetBody<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var contentHeight: CGFloat = 0
@@ -209,9 +210,43 @@ struct CappedSheetBody<Content: View>: View {
     static var headerHeight: CGFloat { 18 + 74 }
 }
 
+/// Decides when an overflow of a sheet's body is the sheet's limit: only one that still holds once the sheet stopped
+/// changing its size. While the sheet sits at its first detent, or grows to new content, its body reaches below it
+/// for a moment; taking that as the limit would cap the body below its content for good, and cut its buttons off.
+@MainActor
+final class SheetOverflowSettler {
+    private let schedule: (@escaping () -> Void) -> () -> Void
+    private let currentOverflow: () -> CGFloat
+    private let onSettledOverflow: (CGFloat) -> Void
+    private var cancelPending: (() -> Void)?
+
+    /// `schedule` runs its action once the sheet had time to settle and returns what cancels it.
+    init(schedule: @escaping (@escaping () -> Void) -> () -> Void, currentOverflow: @escaping () -> CGFloat,
+         onSettledOverflow: @escaping (CGFloat) -> Void) {
+        self.schedule = schedule
+        self.currentOverflow = currentOverflow
+        self.onSettledOverflow = onSettledOverflow
+    }
+
+    /// The sheet or the body moved: a check already waiting starts over, and one is scheduled while the body
+    /// reaches below the sheet.
+    func sheetChanged() {
+        cancelPending?()
+        cancelPending = nil
+        guard currentOverflow() > 0.5 else { return }
+        cancelPending = schedule { [weak self] in
+            guard let self else { return }
+            cancelPending = nil
+            let overflow = currentOverflow()
+            if overflow > 0.5 { onSettledOverflow(overflow) }
+        }
+    }
+}
+
 /// Reports how far the view it backs reaches below the visible area of the sheet it is shown in: the presented
 /// view's height less its bottom safe-area inset, in the presented view's own coordinates, so the presentation's
-/// slide-in does not count. Reported on every layout of the view or of the sheet.
+/// slide-in does not count. Checked on every layout of the view or of the sheet, and reported once it still holds after
+/// the sheet kept its size for a moment.
 private struct SheetOverflowReader: UIViewRepresentable {
     let onOverflow: (CGFloat) -> Void
 
@@ -230,6 +265,16 @@ private struct SheetOverflowReader: UIViewRepresentable {
     final class ProbeView: UIView {
         var onOverflow: ((CGFloat) -> Void)?
         private var sheetBoundsObservation: NSKeyValueObservation?
+        /// How long the sheet keeps its size before an overflow counts: longer than a detent's spring.
+        private static let settleDelay: TimeInterval = 0.6
+        private lazy var settler = SheetOverflowSettler(
+            schedule: { action in
+                let item = DispatchWorkItem(block: action)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: item)
+                return { item.cancel() }
+            },
+            currentOverflow: { [weak self] in self?.overflow ?? 0 },
+            onSettledOverflow: { [weak self] in self?.onOverflow?($0) })
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -247,11 +292,15 @@ private struct SheetOverflowReader: UIViewRepresentable {
         }
 
         private func report() {
-            guard let sheet = presentedView else { return }
+            settler.sheetChanged()
+        }
+
+        /// How far this view reaches below the sheet's visible area, home-indicator strip excluded; 0 outside a
+        /// sheet.
+        private var overflow: CGFloat {
+            guard let sheet = presentedView else { return 0 }
             let bottom = convert(bounds, to: sheet).maxY
-            let overflow = bottom - (sheet.bounds.height - sheet.safeAreaInsets.bottom)
-            guard overflow > 0.5 else { return }
-            DispatchQueue.main.async { [onOverflow] in onOverflow?(overflow) }
+            return bottom - (sheet.bounds.height - sheet.safeAreaInsets.bottom)
         }
 
         /// The root view of the presented view controller this view is shown in (not a child controller's, which
