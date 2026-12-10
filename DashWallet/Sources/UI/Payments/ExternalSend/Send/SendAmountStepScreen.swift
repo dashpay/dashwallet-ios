@@ -64,7 +64,7 @@ struct SendAmountScreen: View {
                 title: viewModel.sourceTitle,
                 dashBalance: Int64(viewModel.sourceBalanceDuffs ?? 0),
                 fiat: viewModel.sourceBalanceFiatText,
-                trailingView: viewModel.sourceBalanceDuffs == nil ? AnyView(Text("—")) : nil,
+                trailingView: viewModel.sourceBalanceDuffs == nil ? AnyView(Text(verbatim: "—")) : nil,
                 onTap: onSelectSource),
             toItem: DashUIKit.ConverterCardItem(
                 id: "to",

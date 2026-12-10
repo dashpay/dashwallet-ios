@@ -516,10 +516,15 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             if (![self.model shouldShowLockScreen]) {
                 id heldEntry = self.heldPaymentEntry;
                 self.heldPaymentEntry = nil;
-                if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
+                // The invitation shows Home and may explain itself in a notice: a scan or link opening over it
+                // would hide both, so either is dropped then.
+                if (heldEntry && showsInvitation) {
+                    DWLog(@"Held scan or link dropped: an invitation shows after this unlock");
+                }
+                else if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
                     [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];
                 }
-                else if (!showsInvitation && [heldEntry isKindOfClass:[NSURL class]]) {
+                else if ([heldEntry isKindOfClass:[NSURL class]]) {
                     [self processURL:heldEntry];
                 }
             }

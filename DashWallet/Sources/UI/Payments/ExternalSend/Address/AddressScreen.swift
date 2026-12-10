@@ -107,7 +107,7 @@ struct AddressScreen: View {
             return String(localized: "Not a valid address for this network", comment: "External send")
         case .notFound:
             return String(localized: "Identity not found", comment: "External send")
-        default:
+        case .initial, .clipboard, .clipboardNone, .entered, .checking, .checkFailed:
             return nil
         }
     }
@@ -137,7 +137,7 @@ struct AddressScreen: View {
             Text(String(localized: "No address, Identity ID or dash: link on the clipboard", comment: "External send"))
                 .dashFont(.footnote)
                 .foregroundStyle(Color.dash.secondaryText)
-        default:
+        case .initial, .entered, .invalid, .checking, .notFound, .checkFailed:
             DashUIKit.DashButton(
                 text: String(localized: "Show clipboard", comment: "External send"),
                 isEnabled: !viewModel.isFieldReadOnly,

@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import DashUIKit
 import SwiftUI
 import UIKit
 
@@ -35,12 +36,28 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     /// A swipe, a pop, or a dismissal of the screens below it: the flow ends with the host, so a scan or link
     /// it was opening no longer holds the next one. A finish that caused the dismissal already ended the flow.
+    /// A send that is running is not ended: a link, a scan or DashConnect dismisses every modal, and the money may
+    /// already be moving, so its outcome is still shown (`reportAfterLeaving`).
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         guard isLeavingForGood else { return }
-        flow.onFinish = nil
-        flow.close()
+        flow.onRequestFailed = nil
+        guard flow.isSending else {
+            flow.onFinish = nil
+            return flow.close()
+        }
+        DWLogger.log("External send: the screen was closed while sending; the outcome shows as a Toast")
+        let flow = flow
+        Self.flowsSendingAfterLeaving.append(flow)
+        flow.onFinish = { [weak flow] finish in
+            if let flow { Self.flowsSendingAfterLeaving.removeAll { $0 === flow } }
+            Self.reportAfterLeaving(finish)
+        }
+        flow.detach()
     }
+
+    /// Flows whose host left while their send ran, kept until the send reports its outcome.
+    private static var flowsSendingAfterLeaving: [ExternalSendFlow] = []
 
     /// Popped, or dismissed itself or with a controller below it; not merely covered by a screen it presented.
     private var isLeavingForGood: Bool {
@@ -72,13 +89,18 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     /// Identity ID is checked or a payment request is fetched. A scan or link that read into no input (nil) presents
     /// nothing and shows the invalid-address alert.
     static func present(_ input: ScanInput?, from presenter: UIViewController) {
-        guard opening?.isOpening != true else { return }
+        guard opening?.isOpening != true else {
+            DWLogger.log("External send: a scan or link was dropped, another one is still opening")
+            return
+        }
         let anchor = presenter.topController()
         // Checked before presenting: a dismiss while the host is still animating in would be dropped.
         guard let input else {
+            DWLogger.log("External send: a scan or link read into no destination")
             presentInvalidAddressAlert(on: anchor)
             return
         }
+        DWLogger.log("External send: opening a \(input.destination.type) scan or link")
         let flow = ExternalSendFlow()
         let host = ExternalSendHostController(flow: flow)
         flow.open(input)
@@ -102,7 +124,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         case .closed:
             switch flow.step {
             case .sent, .sendFailed: dismissAll()
-            default: leave()
+            case .none, .address, .send, .selectSource, .confirm: leave()
             }
         case let .toast(title, message):
             let text = Self.toastText(title: title, message: message)
@@ -110,7 +132,39 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         case let .success(view, txidWire, callbackURL):
             if let callbackURL { UIApplication.shared.open(callbackURL) }
             showSuccess(view, txidWire: txidWire)
+        case .failedAfterLeaving:
+            // Reported only by a detached flow, whose finish goes to `reportAfterLeaving`, never here.
+            Self.reportAfterLeaving(finish)
         }
+    }
+
+    /// The outcome of a send whose host is gone, over whatever is on screen now: the merchant's callback still opens.
+    /// A Core send's transaction screen is not opened over another flow; the Sent Toast says it went.
+    static func reportAfterLeaving(_ finish: ExternalSendFlow.Finish) {
+        let toast: (style: ToastStyle, text: String)?
+        switch finish {
+        case .closed, .backToMenu:
+            toast = nil
+        case let .toast(title, message):
+            toast = (.info, toastText(title: title, message: message))
+        case let .success(view, _, callbackURL):
+            if let callbackURL { UIApplication.shared.open(callbackURL) }
+            switch view {
+            case .transactionDetails:
+                guard case .toast(let message) = SendSuccessView.sentToast else { return }
+                toast = (.success, message)
+            case .toast(let message):
+                toast = (.success, message)
+            }
+        case .failedAfterLeaving(let content):
+            toast = (.error, toastText(title: content.title, message: content.info))
+        }
+        DWLogger.log("External send: outcome after the screen closed: \(finish.logLabel)")
+        guard let toast,
+              let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                  .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
+        else { return }
+        root.topController().presentDashUIKitToast(style: toast.style, message: toast.text)
     }
 
     private func showSuccess(_ view: SendSuccessView, txidWire: Data?) {
@@ -124,9 +178,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     /// The Toast has one text line, so the title leads the message; VoiceOver reads the two as one label.
     static func toastText(title: String, message: String) -> String {
-        guard !title.isEmpty else { return message }
-        let endsSentence = title.last.map { ".!?".contains($0) } ?? false
-        return title + (endsSentence ? " " : ". ") + message
+        SendOutcomeText.joined(title: title, message: message)
     }
 
     /// Address stays open under the alert to correct the entry.

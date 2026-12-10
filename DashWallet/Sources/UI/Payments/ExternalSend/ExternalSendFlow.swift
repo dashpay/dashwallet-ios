@@ -42,6 +42,19 @@ final class ExternalSendFlow: ObservableObject {
         /// The in-progress info Toast over Home.
         case toast(title: String, message: String)
         case success(SendSuccessView, txidWire: Data?, callbackURL: URL?)
+        /// A send that failed after its host left the screen (`detach()`): no Send failed sheet to show it on.
+        case failedAfterLeaving(SendFailedContent)
+
+        /// The case alone, for the log: never the text it carries.
+        var logLabel: String {
+            switch self {
+            case .closed: "closed"
+            case .backToMenu: "backToMenu"
+            case .toast: "inProgressToast"
+            case .success: "sent"
+            case .failedAfterLeaving: "notSent"
+            }
+        }
     }
 
     /// A payment request that could not be fetched and has no address of its own to fall back to. Recoverable: the
@@ -81,6 +94,8 @@ final class ExternalSendFlow: ObservableObject {
     private var openID = 0
     /// A `Finish` was reported: nothing opens or reports after it.
     private var isEnded = false
+    /// The host left the screen while the send ran (`detach()`): the outcome is still reported, as a `Finish`.
+    private var isDetached = false
     /// A Retry is fetching the payment request again; another Retry meanwhile starts nothing.
     @Published private(set) var isRefetchingRequest = false
     /// Why Retry's fetch of the payment request failed, shown on the Send-failed sheet that is on screen then; a new
@@ -243,6 +258,20 @@ final class ExternalSendFlow: ObservableObject {
         finish(.closed)
     }
 
+    /// Confirm's send is running: the money may already be moving, so the flow must not end before its outcome.
+    var isSending: Bool { confirmViewModel?.isDismissLocked == true }
+
+    /// The host left the screen while the send ran (a link, a scan or DashConnect dismissed it): the send goes on and
+    /// its outcome is still reported, a failure included, which would otherwise wait on a Send failed sheet that is
+    /// gone. Nothing else opens: the open and a Retry's fetch are cancelled.
+    func detach() {
+        guard isSending, !isEnded else { return }
+        isDetached = true
+        isOpening = false
+        openTask?.cancel()
+        cancelRefetch()
+    }
+
     // MARK: - Internals
 
     private func resolved(_ destination: Destination, _ recipient: IdentityRecipient?) {
@@ -316,6 +345,7 @@ final class ExternalSendFlow: ObservableObject {
             openSend(fetched, nil, pinnedSource: source)
         } catch {
             guard !Task.isCancelled else { return }
+            DWLogger.log("External send: Retry could not fetch the payment request (\(type(of: error)))")
             endRefetch()
             retryFailure = Self.requestFailure(error)
         }
@@ -333,6 +363,7 @@ final class ExternalSendFlow: ObservableObject {
 
     /// Recoverable: the flow stays open on Address, so the open is over but nothing is closed.
     private func finishRequestFailed(_ error: Error) {
+        DWLogger.log("External send: the payment request could not be fetched (\(type(of: error)))")
         isOpening = false
         onRequestFailed?(Self.requestFailure(error))
     }
@@ -368,6 +399,8 @@ final class ExternalSendFlow: ObservableObject {
             request: request, recipient: recipient, executor: recorder, balances: balances, converter: converter)
         confirm.onBackToSend = { [weak self] reason in
             guard let self, !isEnded else { return }
+            // Only a Max whose balance changed comes back from a running send; with its host gone it ends as not sent.
+            if isDetached { return route(.notSent(.balanceChanged), request: request) }
             confirmViewModel = nil
             step = .send
             switch reason {
@@ -417,6 +450,7 @@ final class ExternalSendFlow: ObservableObject {
         case let .infoToast(title, message):
             finish(.toast(title: title, message: message))
         case .sendFailed(let content):
+            if isDetached { return finish(.failedAfterLeaving(content)) }
             step = .sendFailed(content)
         }
     }

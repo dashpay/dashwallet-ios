@@ -28,6 +28,20 @@ enum SendSuccessView: Equatable {
     }
 }
 
+/// A title and the sentence after it, on one line (a Toast, a message box). The joining is a localized format, so a
+/// language can order and punctuate the two its own way.
+enum SendOutcomeText {
+    static func joined(title: String, message: String) -> String {
+        guard !title.isEmpty else { return message }
+        let endsSentence = title.last.map { ".!?".contains($0) } ?? false
+        return endsSentence
+            ? String(localized: "\(title) \(message)",
+                     comment: "External send: a title that already ends a sentence, then the sentence after it")
+            : String(localized: "\(title). \(message)",
+                     comment: "External send: a title, then the sentence after it")
+    }
+}
+
 /// What Send failed (SCR-10) shows, all of it already localized text.
 struct SendFailedContent: Equatable {
     let title: String

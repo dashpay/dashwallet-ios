@@ -51,7 +51,7 @@ struct SendFailedSheet: View {
                 backgroundColor: Color.dash.blueAlpha5)
             if let retryFailure {
                 DashUIKit.SystemMessageView(
-                    title: retryFailure.title + ". " + retryFailure.message,
+                    title: SendOutcomeText.joined(title: retryFailure.title, message: retryFailure.message),
                     backgroundColor: Color.dash.redAlpha5)
                     .accessibilityIdentifier("send_failed_retry_error")
             }

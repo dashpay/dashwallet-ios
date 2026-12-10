@@ -526,9 +526,6 @@
         }
       }
     },
-    "—" : {
-
-    },
     "“%@” could not be read as a Dash username." : {
       "comment" : "Voting",
       "localizations" : {
@@ -7092,6 +7089,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@（付款位址）"
+          }
+        }
+      }
+    },
+    "%@ %@" : {
+      "comment" : "External send: a title that already ends a sentence, then the sentence after it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
           }
         }
       }
@@ -16106,6 +16114,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@. %@" : {
+      "comment" : "External send: a title, then the sentence after it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. %2$@"
           }
         }
       }

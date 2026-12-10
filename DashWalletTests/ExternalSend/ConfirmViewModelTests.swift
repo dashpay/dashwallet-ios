@@ -70,7 +70,7 @@ final class ConfirmViewModelTests: XCTestCase {
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")
         case .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
             return Destination(type: .platformAddress, text: "dash1platformaddressabcdefghijklmnop")
-        default:
+        case .coreToCore, .shieldedToCore, .platformToCore, .identityToCore:
             return coreDestination
         }
     }
@@ -409,11 +409,12 @@ final class ConfirmViewModelTests: XCTestCase {
 
     // MARK: - A link's label and message, a payment request's merchant and memo (AC-15)
 
+    /// The label is the sender's own text: To names it as unverified, as an unsigned request's name.
     func testALabelledLinkShowsItsLabelInToAndItsMessageAsAnInfoLine() async {
         let labelled = Destination(type: .coreAddress, text: coreDestination.text, label: "Coffee Shop",
                                    message: "Table 4")
         let vm = await readyVM(route: .coreToCore, destination: labelled)
-        XCTAssertTrue(vm.toText.hasPrefix("Coffee Shop · "), vm.toText)
+        XCTAssertTrue(vm.toText.hasPrefix("Unverified recipient: Coffee Shop · "), vm.toText)
         XCTAssertTrue(vm.toText.contains("…"), vm.toText)
         XCTAssertTrue(vm.warnings.contains("Table 4"), "\(vm.warnings)")
     }

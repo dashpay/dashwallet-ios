@@ -122,7 +122,13 @@ Code comments name the screens by these ids.
   recipient. The holder's own Platform address is funded from Internal Transfer.
 - No progress view while a Core payment locks, and no pending or failed sends in History; deferred
   like on Android.
-- The old Send screen stays: send to a username and the older Payments screens still use it.
+- The old Send screen (`SendScreenViewController`) has no entry point left: every Send entry opens the new flow,
+  and send to a username has its own screen. Removing its code is a follow-up.
+- **NFC** still pays through the old payment processor (`PaymentController` / `DWPaymentProcessor`), not the new
+  flow.
+- The payment entry held for the unlock (a link opened while locked, a code scanned on the lock screen) has no unit
+  tests: `DWAppRootViewController` has no test host. Its rules are in the code: a later link never replaces a held
+  entry, a lock-screen scan does, and nothing held opens over an invitation shown at that unlock.
 
 ## Not in scope
 

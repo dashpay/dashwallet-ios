@@ -115,7 +115,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             return await sweepPlan(.transfer)
         case .shieldedToIdentity:
             return await sweepPlan(.identityTopUpFromPool)
-        default:
+        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return await maxDuffs(route: route).map { SendMaxPlan(duffs: $0, sweepCredits: nil) }
         }
     }
@@ -662,13 +663,15 @@ final class SendAmountViewModel: ObservableObject {
             .joined(separator: "\n")
     }
 
-    /// The label, sanitized. A fetched payment request is named as every confirm screen names it
-    /// (`BIP70InteractivePolicy.recipientName`): 🔒 for a verified merchant, "Unverified recipient" for an unsigned
-    /// request, named or not.
+    /// The label, as every confirm screen names a payment request's recipient (`BIP70InteractivePolicy.recipientName`):
+    /// 🔒 for a verified merchant, "Unverified recipient" for an unsigned request, named or not. A link's own `label=`
+    /// is the sender's text as well, so it is labelled unverified too: it shares the slot of a looked-up username on
+    /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out.
     static func label(of destination: Destination) -> String? {
         if let request = destination.verifiedRequest { return request.recipientName }
-        guard let label = sanitized(destination.label) else { return nil }
-        return destination.isVerifiedMerchant ? "🔒 " + label : label
+        guard sanitized(destination.label) != nil else { return nil }
+        return BIP70InteractivePolicy.recipientName(
+            merchantName: destination.label, isSecure: destination.isVerifiedMerchant)
     }
 
     /// The message, sanitized; a fetched payment request's note as every confirm screen shows it

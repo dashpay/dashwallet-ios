@@ -77,7 +77,7 @@ final class AddressViewModel: ObservableObject {
     var canContinue: Bool {
         switch state {
         case .clipboard, .clipboardNone: stateBeforeClipboard == .entered
-        default: state == .entered
+        case .initial, .entered, .invalid, .checking, .notFound, .checkFailed: state == .entered
         }
     }
     var isFieldReadOnly: Bool { state == .checking }
@@ -118,7 +118,7 @@ final class AddressViewModel: ObservableObject {
         let found = pasteboard.readString().flatMap { DestinationParser.find(in: $0, network: network) }
         switch state {
         case .clipboard, .clipboardNone: break
-        default: stateBeforeClipboard = state
+        case .initial, .entered, .invalid, .checking, .notFound, .checkFailed: stateBeforeClipboard = state
         }
         state = found.map { .clipboard($0) } ?? .clipboardNone
     }

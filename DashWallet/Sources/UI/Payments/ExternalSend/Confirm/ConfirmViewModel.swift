@@ -279,7 +279,9 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToIdentity:
             return String(localized: "Any unused part of the Platform fee goes to the identity.",
                                      comment: "External send")
-        default:
+        case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
         }
     }

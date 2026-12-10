@@ -454,7 +454,7 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(send.amountDuffs, oneDash)
         XCTAssertFalse(send.isAmountLocked)
         XCTAssertEqual(send.source, .core)
-        XCTAssertEqual(send.destinationLabel, "Coffee Shop")
+        XCTAssertEqual(send.destinationLabel, "Unverified recipient: Coffee Shop")
         XCTAssertEqual(send.destinationNote, "Table 4")
     }
 
@@ -556,12 +556,25 @@ final class ExternalSendFlowTests: XCTestCase {
         let send = try XCTUnwrap(harness.flow.sendViewModel)
         await send.load()
 
-        XCTAssertEqual(send.destinationLabel, "Coffee Shop")
+        XCTAssertEqual(send.destinationLabel, "Unverified recipient: Coffee Shop")
         XCTAssertEqual(send.destinationNote, "Table 4")
     }
 
     /// An unsigned link cannot pass itself off as a verified merchant: its label and message are sanitized the way
     /// the old Send does, so a leading 🔒 shows as its name and only a verified request gets the lock.
+    /// An Identity ID with no username: the link's `label=` fills the To title only marked as the sender's text, so it
+    /// cannot pass for a looked-up DashPay name on Send.
+    func testAnIdentityLinksLabelNeverPassesForAUsername() async throws {
+        let harness = makeHarness()
+        harness.lookup.results = [.found(IdentityRecipient(id: identityID, username: nil, isOwnCurrentIdentity: false))]
+        await scan(harness, "dash:\(identityID)?amount=1&label=bob")
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+
+        XCTAssertNil(send.recipientName)
+        XCTAssertEqual(send.destinationLabel, "Unverified recipient: bob")
+    }
+
     func testALinksLabelStartingWithTheLockIsSanitizedAndNeverLooksVerified() async throws {
         let harness = makeHarness()
         await scan(
@@ -569,7 +582,7 @@ final class ExternalSendFlowTests: XCTestCase {
         let send = try XCTUnwrap(harness.flow.sendViewModel)
         await send.load()
 
-        XCTAssertEqual(send.destinationLabel, "\\N{LOCK} Amazon")
+        XCTAssertEqual(send.destinationLabel, "Unverified recipient: \\N{LOCK} Amazon")
         XCTAssertEqual(send.destinationNote, "\\N{LOCK} Paid")
     }
 
@@ -1190,6 +1203,77 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertTrue(harness.finishes.all.isEmpty, "the flow stays open for Retry or Close")
     }
 
+    // MARK: - The host left while the send ran
+
+    /// A link, a scan or DashConnect dismissed the host mid-send: the failure is still reported, as the flow's finish,
+    /// rather than waiting on a Send failed sheet that is gone.
+    func testASendThatFailsAfterItsHostLeftIsReportedAsAFinish() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .notSent(.offline)
+        let confirm = try await openConfirm(harness)
+        var wasSending = false
+        harness.executor.onSend = { [flow = harness.flow] in
+            wasSending = flow.isSending
+            flow.detach()
+        }
+
+        await confirm.confirm()
+
+        XCTAssertTrue(wasSending)
+        guard case .failedAfterLeaving(let content) = harness.finishes.all.first else {
+            return XCTFail("expected failedAfterLeaving, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(harness.finishes.all.count, 1)
+        XCTAssertEqual(content.reason, NotSentReason.offline.localizedMessage)
+        XCTAssertNotEqual(harness.flow.step, .sendFailed(content), "no sheet opens for a host that is gone")
+    }
+
+    /// The money moved while the host was gone: the success is reported, with the merchant's callback data.
+    func testASendThatSucceedsAfterItsHostLeftStillReportsTheSuccess() async throws {
+        let harness = makeHarness()
+        let confirm = try await openConfirm(harness)
+        harness.executor.onSend = { [flow = harness.flow] in flow.detach() }
+
+        await confirm.confirm()
+
+        guard case .success = harness.finishes.all.first else {
+            return XCTFail("expected success, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(harness.finishes.all.count, 1)
+    }
+
+    /// A Max refused because the balance changed comes back to Send; with the host gone nothing would show it, so it
+    /// ends as not sent.
+    func testAMaxRefusedAfterItsHostLeftEndsAsNotSent() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let confirm = try await openConfirm(harness)
+        harness.executor.onSend = { [flow = harness.flow] in flow.detach() }
+
+        await confirm.confirm()
+
+        guard case .failedAfterLeaving = harness.finishes.all.first else {
+            return XCTFail("expected failedAfterLeaving, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(harness.finishes.all.count, 1)
+    }
+
+    /// Only a running send keeps the flow: before Confirm's tap there is nothing to wait for.
+    func testDetachBeforeTheSendStartsDoesNothing() async throws {
+        let harness = makeHarness()
+        let confirm = try await openConfirm(harness)
+        XCTAssertFalse(harness.flow.isSending)
+
+        harness.flow.detach()
+        harness.executor.sendOutcome = .notSent(.offline)
+        await confirm.confirm()
+
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertTrue(harness.finishes.all.isEmpty)
+    }
+
     func testIdentityNotFoundOpensSendFailedNotTheInProgressToast() async throws {
         let harness = makeHarness()
         harness.executor.sendOutcome = .notSent(.identityNotFound)
@@ -1543,6 +1627,20 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(controller.modalPresentationStyle, .fullScreen)
     }
 
+    /// Pushed on the Payments landing's navigation stack, the host keeps the UIKit bar down: its screens draw their own.
+    /// Every `UIHostingController` adopts `NavigationBarDisplayable` with the bar hidden (`POIDetailsViewController`).
+    func testTheHostPushedOnTheLandingShowsNoSecondNavigationBar() {
+        let landing = UIViewController()
+        let navigation = BaseNavigationController(rootViewController: landing)
+        let host = ExternalSendHostController(flow: makeHarness().flow)
+
+        navigation.pushViewController(host, animated: false)
+        navigation.navigationController(navigation, willShow: host, animated: false)
+
+        XCTAssertTrue(navigation.isNavigationBarHidden)
+        XCTAssertNil(host.navigationItem.leftBarButtonItem, "no UIKit back button over the screen's own")
+    }
+
     func testClosingTheFlowFromAddressFinishesWithClosed() {
         let harness = makeHarness()
         harness.flow.start()
@@ -1685,7 +1783,7 @@ final class ExternalSendFlowTests: XCTestCase {
         let send = try XCTUnwrap(harness.flow.sendViewModel)
         await send.load()
         XCTAssertEqual(send.amountDuffs, oneDash, "with the link's amount")
-        XCTAssertEqual(send.destinationLabel, "Shop")
+        XCTAssertEqual(send.destinationLabel, "Unverified recipient: Shop")
     }
 }
 
@@ -1863,7 +1961,13 @@ private final class FakeExecutor: ExternalSendExecuting {
         return PreparedExternalSend(route: route, amount: amount, fee: fee, isMax: isMax, plan: .standard(standard))
     }
 
-    func send(_ prepared: PreparedExternalSend) async -> SendOutcome { sendOutcome }
+    /// Runs while the send is running, before it answers.
+    var onSend: (() -> Void)?
+
+    func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
+        onSend?()
+        return sendOutcome
+    }
 
     func discard(_ prepared: PreparedExternalSend) {}
 }
