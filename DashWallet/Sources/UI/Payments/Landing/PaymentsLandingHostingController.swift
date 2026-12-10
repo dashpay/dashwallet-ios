@@ -37,12 +37,11 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
                 guard let self else { return }
                 // In the Payments tab the landing is a child, not presented:
                 // nothing leaves, and the transfer may still be spending the
-                // balance. Clear the amount: the form is ready for a new
-                // transfer, and the edit ends the hand-off.
+                // balance.
                 if self.isPresentedModally {
                     self.dismiss(animated: true)
                 } else {
-                    self.embeddedTransferViewModel.amountText = "0"
+                    self.embeddedTransferViewModel.clearAmountAfterHandOff()
                 }
             },
             transferSendFrom: transferSendFrom,

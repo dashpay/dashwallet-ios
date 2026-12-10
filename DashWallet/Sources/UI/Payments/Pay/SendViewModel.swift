@@ -1086,7 +1086,6 @@ final class SendViewModel: ObservableObject {
     /// - Returns: the payment's wire-order txid on success; `nil` when it
     ///   failed, with the reason on `amountValidationMessage`.
     func sendToContact() async -> Data? {
-        sendWasHandedOff()
         let txid = await broadcastReviewedContactPayment()
         // A payment known not to have gone out hands the step back with its
         // reason. An unknown outcome keeps it: the payment may have been sent.
@@ -1116,6 +1115,8 @@ final class SendViewModel: ObservableObject {
         }
         contactSendError = nil
         contactBalanceMissDuffs = nil
+        // The payment goes out from here; a review refused above sent nothing.
+        sendWasHandedOff()
 
         do {
             let txid = try await WalletSendService.shared.broadcastContactPayment(prepared, contact: contactRecipient)

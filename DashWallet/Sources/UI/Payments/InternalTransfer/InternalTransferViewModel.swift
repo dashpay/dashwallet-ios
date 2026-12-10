@@ -1674,9 +1674,17 @@ final class InternalTransferViewModel: ObservableObject {
         isTransferHandedOff = true
     }
 
-    /// The entry changed, or the host keeps the form after a finished transfer:
-    /// the amount is judged against the balance again.
-    func endTransferHandOff() {
+    /// A host that keeps the form (the Payments tab) clears the amount of a
+    /// handed-off transfer: the form is ready for a new one, and the edit ends
+    /// the hand-off. A refused transfer sent nothing, so its amount stays for
+    /// a retry.
+    func clearAmountAfterHandOff() {
+        guard isTransferHandedOff else { return }
+        amountText = "0"
+    }
+
+    /// The entry changed: the amount is judged against the balance again.
+    private func endTransferHandOff() {
         guard isTransferHandedOff else { return }
         DWLogger.log("Internal transfer: hand-off ended, the balance check resumes")
         isTransferHandedOff = false

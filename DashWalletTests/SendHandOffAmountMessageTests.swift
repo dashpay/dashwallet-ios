@@ -67,13 +67,32 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertFalse(model.isTransferHandedOff)
     }
 
-    func testAHostThatKeepsTheFormEndsTheTransferHandOff() {
+    func testAHostThatKeepsTheFormClearsAHandedOffAmountAndEndsTheHandOff() {
         let model = transferStep()
         model.transferWasHandedOff()
 
-        model.endTransferHandOff()
+        model.clearAmountAfterHandOff()
 
-        XCTAssertNotNil(model.amountValidationMessage)
+        XCTAssertEqual(model.amountText, "0")
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
+    func testAHostThatKeepsTheFormKeepsTheAmountOfARefusedTransfer() {
+        let model = transferStep()
+
+        model.clearAmountAfterHandOff()
+
+        XCTAssertEqual(model.amountText, "5")
+    }
+
+    // MARK: Internal Transfer confirm -> hand-off
+
+    func testOnlyAStartedTransferIsHandedOff() {
+        typealias Confirm = InternalTransferConfirmViewModel
+        XCTAssertEqual(Confirm.result(of: .started), .handedOff)
+        XCTAssertEqual(Confirm.result(of: .busy), .refused)
+        XCTAssertEqual(Confirm.result(of: .walletReloading), .refused)
+        XCTAssertEqual(Confirm.result(of: .notAuthorized), .staysOpen)
     }
 
     // MARK: L1 payment processor -> the amount step
@@ -206,11 +225,28 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         WalletSendService.shared.unknownContactPaymentOutcomes
             .record(contactIdentityId: Data(repeating: idByte, count: 32))
         let model = contactStep(idByte: idByte)
+        // The test host has no wallet to broadcast with: hand off as the
+        // broadcast does.
+        model.sendWasHandedOff()
 
         let txid = await model.sendToContact()
 
         XCTAssertNil(txid)
         XCTAssertTrue(model.isSendHandedOff, "the payment may have gone out")
+    }
+
+    func testAContactSendRefusedBeforeTheBroadcastIsNotHandedOff() async {
+        // An earlier payment's unknown outcome does not make this one, which
+        // never went out, a hand-off. Only this test uses this contact id.
+        let idByte: UInt8 = 0x5e
+        WalletSendService.shared.unknownContactPaymentOutcomes
+            .record(contactIdentityId: Data(repeating: idByte, count: 32))
+        let model = contactStep(idByte: idByte)
+
+        let txid = await model.sendToContact()
+
+        XCTAssertNil(txid)
+        XCTAssertFalse(model.isSendHandedOff)
     }
 
     func testANewSendOfAKeptFormJudgesTheAmountAgain() {
