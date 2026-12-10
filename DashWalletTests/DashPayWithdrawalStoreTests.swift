@@ -465,7 +465,7 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
             coreHeight: queuedBackgroundTip), .locked)
         XCTAssertEqual(try reopened.entries(scope: scope, contactIdentityId: contact).map(\.coreHeight), [nil])
 
-        // Begun just before the resume and delivered long after it.
+        // Begun while inactive, just before activation (the cutoff), and delivered long after it.
         XCTAssertNil(lifetime.tip(Self.agedTip, readStartedAt: 3.9, isActive: true))
         let freshTip = lifetime.tip(Self.agedTip, readStartedAt: 4.1, isActive: true)
         XCTAssertEqual(freshTip, Self.agedTip)
@@ -794,6 +794,10 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
             PlatformWalletError.shieldedNoRecordedAnchor("mid-block"),
             PlatformWalletError.shieldedBroadcastFailed("rejected"),
             PlatformWalletError.shieldedInsufficientBalance("short"),
+            PlatformWalletError.noSelectableInputs(
+                "only dust", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)),
+            PlatformWalletError.unknown(
+                "refused before signing", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)),
         ]
         for error in definite {
             XCTAssertTrue(ShieldedTransferCoordinator.provesWithdrawalNotSubmitted(error), "\(error)")
@@ -806,6 +810,9 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
             PlatformWalletError.shieldedSpendUnconfirmed("timeout"),
             PlatformWalletError.transactionBroadcastUnconfirmed("timeout"),
             PlatformWalletError.walletOperation("unexpected"),
+            PlatformWalletError.noSelectableInputs("unclassified"),
+            PlatformWalletError.unknown(
+                "planner read timed out", payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)),
             URLError(.timedOut),
         ]
         for error in ambiguous {

@@ -2090,6 +2090,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         let contactWithdrawal: ContactWithdrawal?
         do {
+            // The contact or sender may have changed during the SDK check;
+            // a payment reservation would refuse must not use up the PIN's
+            // spending allowance.
+            #if DASHPAY
+            if let contactRecipient { try WalletSendService.validateContactRecipient(contactRecipient) }
+            #endif
             // The fee the SDK reported includes the Core fee, so the amount
             // authorized is the contact's amount plus that fee.
             try await authorize(contactSpendDuffs: try Self.contactSpendDuffs(
@@ -2433,10 +2439,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Errors that prove a withdrawal never executed: the app's own guards
-    /// in front of the Platform withdrawal, and the shielded failures the
-    /// SDK documents as not broadcast (or definitively rejected) with every
-    /// note released.
+    /// in front of the Platform withdrawal, any SDK error Rust classed
+    /// `.notSent` (such as an account left with only dust when the SDK plans
+    /// the inputs), and the shielded failures the SDK documents as not
+    /// broadcast (or definitively rejected) with every note released. An
+    /// unclassified or `.maybeSent` error proves nothing, whether or not it
+    /// is retryable.
     static func provesWithdrawalNotSubmitted(_ error: Error) -> Bool {
+        if let walletError = error as? PlatformWalletError, walletError.delivery == .notSent {
+            return true
+        }
         switch error {
         case PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
              PlatformAddressSyncCoordinator.SendError.noFundedAddress,
