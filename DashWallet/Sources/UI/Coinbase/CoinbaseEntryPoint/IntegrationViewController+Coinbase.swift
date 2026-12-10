@@ -24,8 +24,6 @@ extension IntegrationViewController {
             return BuyDashHostingController()
         case .sellDash:
             return BuyDashHostingController()
-//        case .convertCrypto:
-//            return CustodialSwapsViewController()
         case .transferDash:
             return TransferAmountHostingController()
         }
