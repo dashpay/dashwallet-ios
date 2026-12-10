@@ -519945,6 +519945,9 @@
         }
       }
     },
+    "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again." : {
+      "comment" : "Send refused: another wallet or network became active between the confirmation and the broadcast"
+    },
     "The amount is more than what you're sending." : {
       "comment" : "Dash DEX / dex_error_insufficient_balance",
       "localizations" : {
@@ -543393,6 +543396,9 @@
           }
         }
       }
+    },
+    "The payment couldn't be prepared. Unlock the wallet to see why." : {
+
     },
     "The payment request could not be read." : {
       "comment" : "BIP70 payment error",

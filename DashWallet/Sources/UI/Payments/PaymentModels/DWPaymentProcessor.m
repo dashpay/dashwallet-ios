@@ -363,9 +363,15 @@ static NSString *DWReversedHexString(NSData *data) {
                                                amount:amount
                                            completion:^(DWPreparedStandardSend *_Nullable preparedSend, NSError *_Nullable error) {
                                                if (error || !preparedSend) {
+                                                   // No PIN has been given yet, and on the lock screen the balance is
+                                                   // hidden: the build's error text can carry wallet figures, so a
+                                                   // fixed message stands in for it there.
+                                                   NSString *message = self.onLockScreen
+                                                                           ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet to see why.", nil)
+                                                                           : error.localizedDescription;
                                                    [self failedWithError:error
                                                                    title:NSLocalizedString(@"Couldn't make payment", nil)
-                                                                 message:error.localizedDescription];
+                                                                 message:message];
                                                    return;
                                                }
 

@@ -15,7 +15,7 @@ So today the user is asked for the PIN before seeing the fee and the total, and 
 - The user approves a spend after seeing what it costs: amount, fee and total.
 - One order on every send route, so a user does not meet the prompt at different steps.
 - The biometric spending limit counts what the send debits, fee included.
-- Nothing leaves the wallet without the prompt; a refused prompt sends nothing and releases what the prepared send reserved.
+- On the sends this decision covers, nothing leaves the wallet without the prompt; a refused prompt sends nothing and releases what the prepared send reserved.
 
 ## Considered options
 
@@ -25,7 +25,7 @@ So today the user is asked for the PIN before seeing the fee and the total, and 
 
 ## Decision outcome
 
-**Chosen:** every send with a confirmation asks for the PIN or biometrics on the confirmation's Send, after the user saw amount, fee and total, for the whole debit, and broadcasts only after it (option 1). Preparing a send asks nothing. A send without a confirmation (programmatic sends, the swap deposit with a memo) builds first and then asks once, for amount plus fee, before broadcasting; a refused prompt drops the build. Checks that can change while the prompt is up (the contact, its payment channel, the restore sync, the network, the active wallet and identity) run again after it, before the broadcast. Option 2 is the order nobody chose; option 3 adds a prompt without protecting anything option 1 leaves open.
+**Chosen:** the address send and the DashPay contact payment ask for the PIN or biometrics on the confirmation's Send, after the user saw amount, fee and total, for the whole debit, and broadcast only after it (option 1). Preparing them asks nothing. The programmatic Core sends without a confirmation (`WalletSendService.send`, the swap deposit with a memo) build first and then ask once, for amount plus fee, before broadcasting; a refused prompt drops the build. A check that needs no prompt and can already refuse the send runs before the prompt, so a send that cannot go out neither asks nor uses up the biometric allowance. Checks that can change while the confirmation or the prompt is up run again after it, before the broadcast: for every send above, the active wallet and network are still the ones it was signed with (checked in the same main-actor operation that submits it); for the contact payment also the DashPay identity, the contact, its payment channel, the restore sync and the connection. BIP70 requests and Internal Transfer keep their own prompt rules (Neutral, below). Option 2 is the order nobody chose; option 3 adds a prompt without protecting anything option 1 leaves open.
 
 ## Consequences
 
@@ -39,8 +39,9 @@ So today the user is asked for the PIN before seeing the fee and the total, and 
 - The confirmation (address send) and the review (contact payment) close before the prompt appears, so a cancelled prompt returns to the amount step, where Continue / Send prepares the send again; the order of DashSync-era builds.
 
 **Neutral**
-- BIP70 and Internal Transfer already asked on the confirmation and do not change.
-- The headless BIP70 payment (a payment request opened from another app, with no confirmation in this one) keeps asking before its build: it asks for the request's amount plus the estimated fee, and asks again if the build costs more. Moving it would change its own retry logic for no gain in what the user sees.
+- An interactive BIP70 request asks on the confirmation, as before, under its own rule (`BIP70InteractivePolicy.requiresAuthentication`): a signed request in an unlocked session with spending confirmation turned off goes out without a new prompt; an unsigned request, or one made on the lock screen or before the session's first PIN, always asks, for amount plus the estimated fee. Unchanged here.
+- Internal Transfer asks on its confirmation, as before, and passes no spend amount to the prompt, so the biometric spending limit does not count it. Unchanged here.
+- The headless BIP70 payment, the in-app CTX gift-card purchase (`SendCoinsService.payWithDashUrl`, with no confirmation of its own), keeps asking before its build: it asks for the request's amount plus the estimated fee, and asks again if the build costs more. Moving it would change its own retry logic for no gain in what the user sees.
 - The new Send flow (dashwallet-ios#1358 and the PRs below it) asks at Continue under its ADR-0039/0043 ("authenticate and prepare at Continue"); it adopts this decision when rebased on it.
 
 ## Links

@@ -19,7 +19,7 @@ import SwiftDashSDK
 final class SwiftDashSDKWalletSending: WalletSending {
 
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
-        let (tx, txHash) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
+        let (tx, txHash, _) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
         return PreparedSend(
             txData: try tx.serializedData(), fee: tx.fee, txHashDisplay: txHash, sdkTransaction: tx)
     }

@@ -66,7 +66,8 @@ final class PreparedStandardSend: NSObject {
         fee: UInt64,
         address: String,
         amount: UInt64,
-        coreTransaction: FinalizedCoreTransaction
+        coreTransaction: FinalizedCoreTransaction,
+        signer: SwiftDashSDKTransactionSender.CoinJoinWalletBinding
     ) {
         self.txData = txData
         self.txHash = txHash
@@ -74,7 +75,8 @@ final class PreparedStandardSend: NSObject {
         self.address = address
         self.amount = amount
         self.broadcastAction = {
-            try SwiftDashSDKTransactionSender.broadcast(coreTransaction)
+            // Refused if another wallet or network became active since the build.
+            try SwiftDashSDKTransactionSender.broadcast(coreTransaction, signedBy: signer)
         }
         self.ensureOnlineAction = {
             try WalletSendService.ensureOnline()
@@ -678,7 +680,9 @@ final class WalletSendService: NSObject {
         // biometric allowance.
         do {
             try refuseContactWithUnknownOutcome(contactIdentityId)
+            try Self.ensureInitialRestoreSyncCompleted()
             try Self.ensureOnline()
+            try await refuseIfSenderChanged(prepared)
             // spendAmount engages the biometric spending limit (C7.4) —
             // without it the gate is non-monetary and Face ID alone would
             // authorize a contact payment of any size.
@@ -978,7 +982,7 @@ final class WalletSendService: NSObject {
     }
 
     private func buildPreparedStandardSend(address: String, amount: UInt64) throws -> PreparedStandardSend {
-        let (tx, txHash) = try SwiftDashSDKTransactionSender.buildAndSign(address: address, amount: amount)
+        let (tx, txHash, signer) = try SwiftDashSDKTransactionSender.buildAndSign(address: address, amount: amount)
 
         return PreparedStandardSend(
             txData: try tx.serializedData(),
@@ -986,12 +990,13 @@ final class WalletSendService: NSObject {
             fee: tx.fee,
             address: address,
             amount: amount,
-            coreTransaction: tx
+            coreTransaction: tx,
+            signer: signer
         )
     }
 
     private func buildPreparedSwapDeposit(vaultAddress: String, amount: UInt64, memo: String) throws -> PreparedStandardSend {
-        let (tx, txHash) = try SwiftDashSDKTransactionSender.buildAndSignSwapDeposit(
+        let (tx, txHash, signer) = try SwiftDashSDKTransactionSender.buildAndSignSwapDeposit(
             vaultAddress: vaultAddress,
             amountDuffs: amount,
             memo: memo
@@ -1003,7 +1008,8 @@ final class WalletSendService: NSObject {
             fee: tx.fee,
             address: vaultAddress,
             amount: amount,
-            coreTransaction: tx
+            coreTransaction: tx,
+            signer: signer
         )
     }
 }

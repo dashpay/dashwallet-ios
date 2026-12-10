@@ -86,18 +86,19 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ///   - amount: Amount to send in duffs (1 DASH = 100_000_000 duffs).
     /// - Returns: Tuple of (the finalized transaction handle — exposes the
     ///   serialized bytes via `serializedData()` and the exact FFI fee in
-    ///   `.fee`, 32-byte display-order txHash).
-    static func buildAndSign(address: String, amount: UInt64) throws -> (tx: FinalizedCoreTransaction, txHash: Data) {
+    ///   `.fee`, 32-byte display-order txHash, the wallet and network it was
+    ///   signed with, for `broadcast(_:signedBy:)`).
+    static func buildAndSign(address: String, amount: UInt64) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: CoinJoinWalletBinding) {
         try buildAndSign(recipients: [(address: address, amountDuffs: amount)])
     }
 
     /// Multi-recipient variant — used by the app-side BIP70 send, where a merchant request may
     /// carry several outputs. Build + sign via the same `CoreTransactionBuilder`
     /// path as the single-recipient variant; broadcast is deferred to `broadcast(_:)`.
-    static func buildAndSign(recipients: [(address: String, amountDuffs: UInt64)]) throws -> (tx: FinalizedCoreTransaction, txHash: Data) {
+    static func buildAndSign(recipients: [(address: String, amountDuffs: UInt64)]) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: CoinJoinWalletBinding) {
         logger.info("💸 TXSEND :: building+signing \(recipients.count, privacy: .public) recipient(s) via PlatformWalletManager.coreWallet")
 
-        let build = { @MainActor () throws -> FinalizedCoreTransaction in
+        let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, signer: CoinJoinWalletBinding) in
             guard let wallet = SwiftDashSDKHost.shared.wallet,
                   let network = SwiftDashSDKHost.shared.runningNetwork else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
@@ -118,24 +119,27 @@ final class SwiftDashSDKTransactionSender: NSObject {
             // outputs beside transparent ones would undo the mixing), as are
             // a contact's watch-only external coins. Change returns to BIP44,
             // the first pooled source.
-            return try builder.finalizeAtomic(wallet: wallet, accountType: .allSpendable)
+            let tx = try builder.finalizeAtomic(wallet: wallet, accountType: .allSpendable)
+            return (tx, CoinJoinWalletBinding(walletId: wallet.walletId, network: network))
         }
 
-        let tx: FinalizedCoreTransaction
+        let built: (tx: FinalizedCoreTransaction, signer: CoinJoinWalletBinding)
         if Thread.isMainThread {
-            tx = try MainActor.assumeIsolated { try build() }
+            built = try MainActor.assumeIsolated { try build() }
         } else {
-            var captured: Result<FinalizedCoreTransaction, Error> = .failure(SendError.walletNotReady("uninitialized result"))
+            var captured: Result<(tx: FinalizedCoreTransaction, signer: CoinJoinWalletBinding), Error> =
+                .failure(SendError.walletNotReady("uninitialized result"))
             DispatchQueue.main.sync {
                 captured = Result { try MainActor.assumeIsolated { try build() } }
             }
-            tx = try captured.get()
+            built = try captured.get()
         }
+        let tx = built.tx
 
         let txData = try tx.serializedData()
         let txHash = computeTxHash(from: txData)
         logger.info("💸 TXSEND :: built+signed — txHash=\(txHash.map { String(format: "%02x", $0) }.joined(), privacy: .public) fee=\(tx.fee, privacy: .public) duffs size=\(txData.count, privacy: .public) bytes")
-        return (tx, txHash)
+        return (tx, txHash, built.signer)
     }
 
     /// Build + sign a MAYACHAIN-style swap deposit: vault payment at VOUT0, a zero-value
@@ -145,7 +149,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
         vaultAddress: String,
         amountDuffs: UInt64,
         memo: String
-    ) throws -> (tx: FinalizedCoreTransaction, txHash: Data) {
+    ) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: CoinJoinWalletBinding) {
         let memoData = Data(memo.utf8)
         guard memoData.count <= Self.maxSwapMemoBytes else {
             throw SendError.invalidSwapMemo("Swap memo is too long. Please refresh and try again.")
@@ -153,7 +157,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
         logger.info("💸 TXSEND :: building+signing MAYA swap deposit via PlatformWalletManager.coreWallet")
 
-        let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, network: Network) in
+        let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, network: Network, signer: CoinJoinWalletBinding) in
             guard let wallet = SwiftDashSDKHost.shared.wallet,
                   let network = SwiftDashSDKHost.shared.runningNetwork else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
@@ -170,14 +174,14 @@ final class SwiftDashSDKTransactionSender: NSObject {
             // from, and the builder sizes the change output for the largest
             // eligible routing script.
             let tx = try builder.finalizeAtomic(wallet: wallet, accountType: .allSpendable)
-            return (tx, network)
+            return (tx, network, CoinJoinWalletBinding(walletId: wallet.walletId, network: network))
         }
 
-        let built: (tx: FinalizedCoreTransaction, network: Network)
+        let built: (tx: FinalizedCoreTransaction, network: Network, signer: CoinJoinWalletBinding)
         if Thread.isMainThread {
             built = try MainActor.assumeIsolated { try build() }
         } else {
-            var captured: Result<(tx: FinalizedCoreTransaction, network: Network), Error> =
+            var captured: Result<(tx: FinalizedCoreTransaction, network: Network, signer: CoinJoinWalletBinding), Error> =
                 .failure(SendError.walletNotReady("uninitialized result"))
             DispatchQueue.main.sync {
                 captured = Result { try MainActor.assumeIsolated { try build() } }
@@ -197,7 +201,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
         let txHash = computeTxHash(from: txData)
         logger.info("💸 TXSEND :: built+signed MAYA swap deposit — txHash=\(txHash.map { String(format: "%02x", $0) }.joined(), privacy: .public) fee=\(built.tx.fee, privacy: .public) duffs size=\(txData.count, privacy: .public) bytes")
-        return (built.tx, txHash)
+        return (built.tx, txHash, built.signer)
     }
 
     // MARK: - CoinJoin Sweep
@@ -617,6 +621,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// The wallet and network a CoinJoin → Shielded move was authorized for.
     /// Each step of the move re-checks it, so a wallet or network switch while
     /// it runs stops the move instead of carrying it over to another wallet.
+    /// `buildAndSign` and `buildAndSignSwapDeposit` also return it for the wallet that
+    /// signed, and `broadcast(_:signedBy:)` refuses the transaction if it is no longer active.
     struct CoinJoinWalletBinding: Equatable {
         let walletId: Data
         let network: Network
@@ -970,10 +976,16 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// throw, rebuild via `buildAndSign` rather than retrying the same object;
     /// the reservation is reconciled Rust-side.
     ///
-    /// - Parameter tx: The finalized transaction returned by `buildAndSign`.
+    /// - Parameters:
+    ///   - tx: The finalized transaction returned by `buildAndSign`.
+    ///   - signer: The wallet and network `buildAndSign` returned with it. When given, the
+    ///     transaction is refused with `SendError.signerChanged`, before it is submitted, if the
+    ///     host's wallet, the running network or the app's active wallet is no longer the one it
+    ///     was signed with (a wallet or network switch while the confirmation or the PIN prompt
+    ///     was up). The check and the submit run in one main-actor operation.
     /// - Returns: The SDK's authoritative network-acceptance outcome.
     @discardableResult
-    static func broadcast(_ tx: FinalizedCoreTransaction) throws -> CoreTransactionBroadcastOutcome {
+    static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: CoinJoinWalletBinding? = nil) throws -> CoreTransactionBroadcastOutcome {
         // Serialize for logging BEFORE submit — broadcasting consumes the handle.
         let displayHash = computeTxHash(from: try tx.serializedData())
             .map { String(format: "%02x", $0) }.joined()
@@ -981,6 +993,22 @@ final class SwiftDashSDKTransactionSender: NSObject {
         let submit = { @MainActor () throws -> CoreTransactionBroadcastOutcome in
             guard let wallet = SwiftDashSDKHost.shared.wallet else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
+            }
+            if let signer {
+                let mismatch: String?
+                if SwiftDashSDKHost.shared.runningNetwork != signer.network {
+                    mismatch = "network changed"
+                } else if wallet.walletId != signer.walletId
+                    || WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind) != signer.walletId {
+                    // The app's selection moves before the host rebinds: check both.
+                    mismatch = "wallet changed"
+                } else {
+                    mismatch = nil
+                }
+                if let mismatch {
+                    logger.info("💸 TXSEND :: broadcast refused — signer check failed: \(mismatch, privacy: .public)")
+                    throw SendError.signerChanged
+                }
             }
             let core = try wallet.coreWallet()
             return try core.broadcastTransactionWithOutcome(tx)
@@ -1211,6 +1239,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
         case transactionStatusUnknown(txid: String, reason: String)
         /// The coins a CoinJoin move was priced for changed before it was built.
         case coinJoinMoveQuoteStale
+        /// The wallet or network the transaction was signed with is no longer the active one.
+        case signerChanged
 
         var errorDescription: String? {
             switch self {
@@ -1226,6 +1256,10 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
             case .coinJoinMoveQuoteStale:
                 return String(localized: "Your mixed coins changed. Review the move again.", comment: "CoinJoin move: the coins changed after the fee was shown")
+            case .signerChanged:
+                return String(
+                    localized: "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again.",
+                    comment: "Send refused: another wallet or network became active between the confirmation and the broadcast")
             }
         }
     }
