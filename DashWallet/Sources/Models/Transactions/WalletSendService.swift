@@ -23,6 +23,10 @@ final class PreparedStandardSend: NSObject {
     @objc let address: String
     @objc let amount: UInt64
 
+    /// What the send takes from the wallet, amount plus fee: the figure the PIN / biometric
+    /// prompt is given, so the biometric spending limit counts the fee too.
+    @objc var debit: UInt64 { amount + fee }
+
     /// Wire-order txid (`Transaction.txHashData` convention — the storage/
     /// metadata key order). `txHash` stays DISPLAY order (see `buildAndSign`);
     /// this accessor and the registry `record` calls are the only conversion
@@ -389,7 +393,7 @@ final class WalletSendService: NSObject {
         try Self.ensureOnline()
         let preparedSend = try await prepareStandardSendForConfirmation(address: address, amount: amount)
         try await sendAuthorizer.authorizeSend(
-            spendAmount: preparedSend.amount + preparedSend.fee, sessionAuthSufficient: sessionAuthSufficient)
+            spendAmount: preparedSend.debit, sessionAuthSufficient: sessionAuthSufficient)
         return try Self.broadcastCarryingUnknownOutcome(preparedSend)
     }
 
@@ -407,22 +411,26 @@ final class WalletSendService: NSObject {
 
     /// - Returns: the wire-order txid of the broadcast transaction
     ///   (`Transaction.txHashData` convention).
+    ///
+    /// Builds first, then asks for the PIN for the whole debit, then broadcasts, as `send`
+    /// does. A refused prompt drops the build, which releases its inputs.
     func sendSwapDeposit(vaultAddress: String, amount: UInt64, memo: String) async throws -> Data {
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
-        try await sendAuthorizer.authorizeSend(spendAmount: amount)
 
+        let preparedSend: PreparedStandardSend
         do {
-            let preparedSend = try buildPreparedSwapDeposit(
+            preparedSend = try buildPreparedSwapDeposit(
                 vaultAddress: vaultAddress,
                 amount: amount,
                 memo: memo
             )
-            try preparedSend.broadcast()
-            return preparedSend.txidWire
         } catch SwiftDashSDKTransactionSender.SendError.invalidSwapMemo(let reason) {
             throw Self.makeError(code: .invalidSwapMemo, description: reason)
         }
+        try await sendAuthorizer.authorizeSend(spendAmount: preparedSend.debit)
+        try preparedSend.broadcast()
+        return preparedSend.txidWire
     }
 
     /// Move the CoinJoin coins `quote` priced into the user's own BIP44
@@ -639,27 +647,50 @@ final class WalletSendService: NSObject {
             payment: payment)
     }
 
+    /// The caller's own checks on a contact payment refused it after the PIN prompt
+    /// (`broadcastContactPayment`'s `stillWanted`): the payment was abandoned, nothing was
+    /// sent, and the caller already shows why.
+    struct ContactPaymentWithdrawn: Error {}
+
     /// DashPay pay-to-contact, second half: asks for the PIN, then broadcasts
     /// the payment the user confirmed. A refused prompt abandons the payment.
     ///
-    /// - Parameter contact: the contact as the review showed it, which names
-    ///   the payment on the success screen.
+    /// - Parameters:
+    ///   - contact: the contact as the review showed it, which names the
+    ///     payment on the success screen.
+    ///   - stillWanted: the caller's own go / no-go checks (the contact is
+    ///     still there, its channel works, the wallet is not resyncing), run
+    ///     again after the prompt, which can stay up for a while. `false`
+    ///     abandons the payment and throws `ContactPaymentWithdrawn`.
     /// - Returns: the 32-byte transaction id, wire order.
     @discardableResult
-    func broadcastContactPayment(_ prepared: PreparedContactPayment, contact: ContactItem?) async throws -> Data {
+    func broadcastContactPayment(
+        _ prepared: PreparedContactPayment,
+        contact: ContactItem?,
+        stillWanted: @MainActor () -> Bool = { true }
+    ) async throws -> Data {
         let contactIdentityId = prepared.contactIdentityId
         // While this one waited on the confirmation and the prompt, another
         // payment to this contact may have ended unknown, the device may have
         // gone offline, or another wallet or DashPay identity may have become
-        // active.
+        // active. The cheap refusals run before the prompt too, so a payment
+        // that cannot go out does not ask for the PIN or use up the
+        // biometric allowance.
         do {
+            try refuseContactWithUnknownOutcome(contactIdentityId)
+            try Self.ensureOnline()
             // spendAmount engages the biometric spending limit (C7.4) —
             // without it the gate is non-monetary and Face ID alone would
             // authorize a contact payment of any size.
             try await sendAuthorizer.authorizeSend(spendAmount: prepared.total)
             try refuseContactWithUnknownOutcome(contactIdentityId)
+            try Self.ensureInitialRestoreSyncCompleted()
             try Self.ensureOnline()
             try await refuseIfSenderChanged(prepared)
+            guard await stillWanted() else {
+                Self.logger.info("💸 TXSEND :: pay-to-contact withdrawn after the prompt")
+                throw ContactPaymentWithdrawn()
+            }
         } catch {
             await abandonContactPayment(prepared)
             throw error
@@ -783,13 +814,6 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.authenticationCancelled.rawValue
     }
 
-    /// The error a send reports when the PIN / biometric prompt failed (lockout, timeout), for
-    /// completion-based callers that get only a flag from `authenticateSpend`.
-    @objc(authenticationFailedError)
-    static func authenticationFailedError() -> NSError {
-        makeError(code: .authenticationFailed, description: String(localized: "Authentication failed", comment: ""))
-    }
-
     /// A PIN prompt the user cancelled, in any form a payment reports it.
     static func isUserAuthenticationCancel(_ error: Error) -> Bool {
         if case .some(.authCancelled) = error as? BIP70Error { return true }
@@ -818,21 +842,23 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.broadcastUnknown.rawValue
     }
 
-    /// ObjC facade over `AuthenticationGate` for completion-based callers
-    /// (DWPaymentProcessor's broadcast paths). Reads the user's biometric
-    /// preference like every other spend gate, and guarantees the completion
-    /// fires exactly once, on the main actor — a silently-non-presenting PIN
-    /// prompt reports as not-authenticated after the watchdog instead of
-    /// never calling back. `amount` is what the send debits, so the biometric
-    /// spending limit applies: over the remaining allowance the PIN is asked
-    /// for, and a biometric approval counts against the allowance.
-    @objc(authenticateSpendOfAmount:completion:)
-    static func authenticateSpend(amount: UInt64, completion: @escaping (_ authenticated: Bool, _ cancelled: Bool) -> Void) {
+    /// The send gate for completion-based callers (DWPaymentProcessor's broadcast paths): the
+    /// same PIN / biometric prompt, outcome log and errors as every send of this service. The
+    /// completion fires exactly once, on the main actor, with nil when the user authorized, or
+    /// the `authenticationCancelled` / `authenticationFailed` error (`isAuthenticationCancelledError`
+    /// tells them apart); a silently-non-presenting prompt fails after the watchdog instead of
+    /// never calling back. `amount` is what the send debits, so the biometric spending limit
+    /// applies: over the remaining allowance the PIN is asked for, and a biometric approval
+    /// counts against the allowance.
+    @objc(authorizeSpendOfAmount:completion:)
+    func authorizeSpend(amount: UInt64, completion: @escaping (NSError?) -> Void) {
         Task { @MainActor in
-            let outcome = await AuthenticationGate.authenticate(
-                biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
-                spendAmount: amount)
-            completion(outcome == .ok, outcome == .cancelled)
+            do {
+                try await sendAuthorizer.authorizeSend(spendAmount: amount)
+                completion(nil)
+            } catch {
+                completion(error as NSError)
+            }
         }
     }
 

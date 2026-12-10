@@ -88,8 +88,8 @@ final class SendViewModel: ObservableObject {
     var contactReviewFeeDuffs: UInt64? { contactReview.feeDuffs }
     /// Amount plus fee, as the SDK computed it for the signed payment.
     var contactReviewTotalDuffs: UInt64? { contactReview.totalDuffs }
-    /// From the Send tap on the amount step until the review opens: the PIN
-    /// prompt and the signing.
+    /// From the Send tap on the amount step until the review opens: the
+    /// signing.
     @Published private(set) var isPreparingContactPayment = false
     /// The signed payment the open review shows; broadcast by
     /// `sendToContact`, abandoned when the review closes without Send.
@@ -1107,7 +1107,16 @@ final class SendViewModel: ObservableObject {
         contactBalanceMissDuffs = nil
 
         do {
-            let txid = try await WalletSendService.shared.broadcastContactPayment(prepared, contact: contactRecipient)
+            // The PIN prompt comes inside the broadcast and can stay up for a
+            // while: the same checks run again once it is answered.
+            let txid = try await WalletSendService.shared.broadcastContactPayment(
+                prepared, contact: contactRecipient,
+                stillWanted: { [weak self] in
+                    guard let self else { return false }
+                    self.refreshContactRecipient()
+                    return self.contactRecipient?.contactIdentityId == prepared.contactIdentityId
+                        && self.contactPaymentCanGoOut
+                })
             // Project the freshly recorded Sent entry to SwiftData right away
             // — the entry lives only in Rust memory until a projection runs,
             // and an app kill before one would lose it permanently (the SDK
@@ -1118,6 +1127,9 @@ final class SendViewModel: ObservableObject {
             // the row.
             Tx.shared.updateRateIfNeeded(txHashData: txid, date: Date())
             return txid
+        } catch is WalletSendService.ContactPaymentWithdrawn {
+            // The unavailable-contact, unknown-outcome and sync messages say why.
+            return nil
         } catch {
             reportContactSendFailure(error)
             return nil

@@ -11,11 +11,10 @@
 //  UTXOs in one native operation (no funding/signing race with a concurrent
 //  build), so discarding a built-but-unconfirmed transaction is still safe:
 //  releasing the handle abandons it Rust-side and returns the reserved inputs
-//  to spendable. The user has already authenticated by the time the build path
-//  runs (PIN auth fires in
-//  `WalletSendService.prepareStandardSendForConfirmation`), and the
-//  payment-output broadcast path stamps `alreadyAuthorized` so it doesn't
-//  re-prompt.
+//  to spendable. The build runs without a PIN prompt: `WalletSendService`
+//  asks for the PIN after the build, for the whole debit, before the
+//  broadcast (the confirmation's Send, or right after the build for
+//  programmatic sends).
 //
 //  The CoinJoin-sweep path below broadcasts inline — a post-auth
 //  programmatic flow with no confirmation UI.
