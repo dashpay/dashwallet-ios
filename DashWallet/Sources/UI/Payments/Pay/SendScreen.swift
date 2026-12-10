@@ -566,6 +566,7 @@ struct ExternalSendAmountScreen: View {
                     confirmedLockMinerFeeDuffs: viewModel.frozenCoreLockMinerFeeDuffs,
                     onCancel: { showConfirm = false },
                     onCompleted: {
+                        viewModel.sendWasHandedOff()
                         didCompleteSend = true
                         showConfirm = false
                     })
@@ -636,6 +637,11 @@ struct ExternalSendAmountScreen: View {
         }
         guard let route = viewModel.route else { return }
         if route == .coreToCore {
+            // The processor signs, confirms and broadcasts over this step. A
+            // cancel there sends nothing and does not reach this step: the
+            // next edit judges the amount again, and the processor refuses
+            // an amount the balance cannot pay with its own error.
+            viewModel.sendWasHandedOff()
             onContinueCore(viewModel.trimmedAddress, viewModel.dashDuffsUnsigned)
         } else {
             // Frozen before the sheet is asked for, never read from view

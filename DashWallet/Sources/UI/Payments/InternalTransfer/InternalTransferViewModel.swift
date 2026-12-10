@@ -1657,10 +1657,25 @@ final class InternalTransferViewModel: ObservableObject {
             lockFundedOnceFinal: lockFundedOnceFinal)
     }
 
+    /// Set when the confirm sheet handed the transfer to the runner. The screen
+    /// leaves only once that sheet has closed, and meanwhile the form under it
+    /// is on screen while the transfer spends the balance the amount was
+    /// checked against. Never cleared: the screen and this model leave with
+    /// the transfer.
+    @Published private(set) var isTransferHandedOff = false
+
+    /// The confirm sheet handed the transfer off: the amount is no longer
+    /// judged against the balance it is spending.
+    func transferWasHandedOff() {
+        DWLogger.log("Internal transfer: handed off, amount checks stop until the screen leaves")
+        isTransferHandedOff = true
+    }
+
     /// Inline, user-facing explanation for an amount rejected before Confirm.
     /// Zero stays quiet while the user has not entered an amount; a
     /// fee-estimation failure fails closed with a generic retry.
     var amountValidationMessage: String? {
+        if isTransferHandedOff { return nil }
         if coreDrainCompleted { return nil }
         if isCoreShieldedDrain && !isChainSynced {
             return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription
