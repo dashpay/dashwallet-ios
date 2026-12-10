@@ -881,8 +881,8 @@ private struct SendContactIntro: View {
     /// The selected source's balance in duffs, shown on its own line. It is
     /// the spendable figure the button is gated on, not the raw balance —
     /// typing the number shown here must not come back as "insufficient
-    /// balance".
-    let balanceDuffs: UInt64
+    /// balance". Nil while it is unknown, shown as unavailable, never as 0.
+    let balanceDuffs: UInt64?
 
     /// Hidden first, like the merchant pay screen: the number is here to be
     /// consulted, not broadcast to whoever is looking at the phone.
@@ -924,10 +924,12 @@ private struct SendContactIntro: View {
 
                     if balanceHidden {
                         Text(verbatim: "***********")
-                    } else {
+                    } else if let balanceDuffs {
                         DashAmount(amount: Int64(balanceDuffs), font: .subheadline, showDirection: false)
                         Text(verbatim: "~").font(.subheadline)
-                        fiatText
+                        fiatText(balanceDuffs)
+                    } else {
+                        Text(String(localized: "Not available", comment: ""))
                     }
 
                     Button(action: {
@@ -967,7 +969,7 @@ private struct SendContactIntro: View {
     }
 
     @ViewBuilder
-    private var fiatText: some View {
+    private func fiatText(_ balanceDuffs: UInt64) -> some View {
         let text = try? CurrencyExchanger.shared
             .convertDash(amount: balanceDuffs.dashAmount, to: App.fiatCurrency)
             .formattedFiatAmount

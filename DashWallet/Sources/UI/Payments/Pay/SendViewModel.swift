@@ -1003,12 +1003,13 @@ final class SendViewModel: ObservableObject {
     /// What the contact intro offers as the balance to spend: the envelope
     /// the Send button is gated on for the selected source, not its raw
     /// balance, so typing the number shown never comes back as insufficient.
-    var contactSpendableDuffs: UInt64 {
+    /// Nil while Platform's is unknown: the SDK has not reported a maximum.
+    var contactSpendableDuffs: UInt64? {
         switch source {
         case .core:
             return coreToCoreSpendableDuffs
         case .platform:
-            return platformWithdrawableDuffs ?? 0
+            return platformWithdrawableDuffs
         case .shielded:
             // Without the note-priced ceiling, `canContinue` falls back to
             // the balance less the worst-case reserve; so does this.
