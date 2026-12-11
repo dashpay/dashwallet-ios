@@ -84,8 +84,10 @@ where they disagree, ADR-0001 wins.
 | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) | Download through the tx client and upload the source through the REST API, with the credentials read once per run | l10n | Accepted | |
 | [0094](0094-own-cardsrelay-session-renewal-in-one-actor-per-network.md) | Own CardsRelay session renewal in one actor per network | payments | Proposed | |
 | [0095](0095-report-cardsrelay-refusals-as-a-dedicated-error.md) | Report CardsRelay refusals as a dedicated error | payments | Proposed | |
+| [0096](0096-extend-the-cardsrelay-client-with-check-session-and-context-bound-verification.md) | Extend the CardsRelay client with a session check and context-bound verification | payments | Proposed | |
 | [0097](0097-keep-each-session-and-its-email-in-one-device-only-keychain-item.md) | Keep each CardsRelay session and its email in one device-only Keychain item | storage | Proposed | |
 | [0098](0098-retire-unremovable-sessions-in-a-list-outside-the-keychain.md) | Retire unremovable CardsRelay sessions in a list outside the Keychain | storage | Proposed | |
+| [0099](0099-sign-out-of-cardsrelay-through-its-own-throwing-call.md) | Sign out of CardsRelay through its own throwing call | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

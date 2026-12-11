@@ -2076,32 +2076,50 @@ final class CardsRelaySessionCoordinatorTests: XCTestCase {
 
     // MARK: - A failed save ends the replaced record (T36: AC-02)
 
-    func testAdoptWhoseSaveFailsEndsThePreviousAccountsRecordAndHoldsTheNewPair() async throws {
+    /// A sign-in whose save failed is no sign-in: the code verification fails, nothing is held, and the previous
+    /// account's record is ended (review R8).
+    func testAdoptWhoseSaveFailsThrowsEndsThePreviousAccountsRecordAndHoldsNothing() async throws {
         try await seed(walletA, 1)
         await store.inner.setFailing(.save, true)
 
-        let adopted = await coordinator.adopt(pair(2), for: walletA)
+        do {
+            _ = try await coordinator.adopt(pair(2), for: walletA, signOutsBefore: 0)
+            XCTFail("a sign-in whose save failed reported success")
+        } catch {
+            XCTAssertEqual(error as? CardsRelayError, .sessionStoreFailed)
+        }
 
-        XCTAssertEqual(adopted.accessToken, "test-access-2")
         let stored = try await store.inner.load(key(walletA))
         XCTAssertNil(stored, "the previous account's record is still in the store: \(String(describing: stored))")
-        let held = try await coordinator.credential(for: walletA)
-        XCTAssertEqual(held, adopted)
+        await store.inner.setFailing(.save, false)
+        do {
+            let held = try await coordinator.credential(for: walletA)
+            XCTFail("the unsaved pair is still held: \(held)")
+        } catch {
+            XCTAssertEqual(error as? CardsRelayError, .noSession)
+        }
         XCTAssertEqual(recorder.lines.filter { $0.contains("saving the new session failed") }.count, 1)
     }
 
-    func testAdoptWhoseSaveAndEndFailLogsBothAndStillHoldsTheNewPair() async throws {
+    func testAdoptWhoseSaveAndEndFailLogsBothThrowsAndHoldsNothing() async throws {
         try await seed(walletA, 1)
         await store.inner.setFailing(.save, true)
         await store.inner.setFailing(.end, true)
 
-        let adopted = await coordinator.adopt(pair(2), for: walletA)
+        do {
+            _ = try await coordinator.adopt(pair(2), for: walletA, signOutsBefore: 0)
+            XCTFail("a sign-in whose save failed reported success")
+        } catch {
+            XCTAssertEqual(error as? CardsRelayError, .sessionStoreFailed)
+        }
 
         XCTAssertEqual(recorder.lines.filter { $0.contains("saving the new session failed") }.count, 1)
         XCTAssertEqual(recorder.lines.filter { $0.contains("removing the replaced session's record failed") }.count, 1,
                        "no line for the failed removal: \(recorder.lines)")
-        let held = try await coordinator.credential(for: walletA)
-        XCTAssertEqual(held, adopted)
+        await store.inner.setFailing(.save, false)
+        await store.inner.setFailing(.end, false)
+        let held = try? await coordinator.credential(for: walletA)
+        XCTAssertNotEqual(held?.accessToken, "test-access-2", "the unsaved pair is still held")
     }
 
     /// A store that takes neither the save nor the end still takes the mark: a relaunch ends the previous account's
@@ -2184,17 +2202,21 @@ final class CardsRelaySessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(stored, CardsRelayStoredSession(pair: pair(1), renewalStarted: false))
     }
 
-    func testRateLimitedRenewalAfterAnAdoptWhoseSaveAndEndFailedKeepsTheMark() async throws {
+    /// An adopt whose save failed holds nothing, so its credential has no renewal to run: nothing is sent, and the
+    /// previous account's record keeps the mark the failed end left.
+    func testRefusalOfAnAdoptWhoseSaveAndEndFailedSendsNoRenewalAndKeepsTheMark() async throws {
         try await seed(walletA, 1)
         await store.failSave(entry: 1)
         await store.inner.setFailing(.end, true)
         let adopted = await coordinator.adopt(pair(2), for: walletA)
         CardsRelayStubURLProtocol.stub(path: renewalPath, status: 429, body: CardsRelayGuideFixtures.errorRateLimited)
 
-        await assertThrows(.rateLimited(retryAfter: 30)) {
+        await assertThrows(.noSession) {
             try await self.coordinator.sessionRefused(adopted, for: self.walletA)
         }
 
+        XCTAssertTrue(CardsRelayStubURLProtocol.requests(forPath: renewalPath).isEmpty,
+                      "a renewal was sent for a pair that was never kept")
         let stored = try await store.inner.load(key(walletA))
         XCTAssertEqual(stored?.renewalStarted, true, "the previous account's record lost its mark")
     }

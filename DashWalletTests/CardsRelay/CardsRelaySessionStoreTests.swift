@@ -235,6 +235,35 @@ final class CardsRelaySessionStoreTests: XCTestCase {
         XCTAssertEqual(source.current(), CardsRelayCallContext(walletId: nil, network: network))
     }
 
+    /// Every write that changes a network's active-wallet registry moves that network's revision; a write of the same
+    /// wallet does not, nor a write on another network (review C9, C10).
+    func testActiveWalletRevisionMovesOnlyWhenTheRegistryOfItsNetworkChanges() {
+        let network = WalletEnvironment.networkKind
+        let other: WalletEnvironment.NetworkKind = network == .mainnet ? .testnet : .mainnet
+        let previous = WalletEnvironment.activeWalletId(for: network)
+        let previousOther = WalletEnvironment.activeWalletId(for: other)
+        defer {
+            WalletEnvironment.setActiveWalletId(previous, for: network)
+            WalletEnvironment.setActiveWalletId(previousOther, for: other)
+        }
+        WalletEnvironment.setActiveWalletId(walletB, for: network)
+        let start = WalletEnvironment.activeWalletRevision(for: network)
+
+        WalletEnvironment.setActiveWalletId(walletB, for: network)
+        XCTAssertEqual(WalletEnvironment.activeWalletRevision(for: network), start,
+                       "a write of the same wallet moved the revision")
+
+        WalletEnvironment.setActiveWalletId(previousOther == nil ? walletB : nil, for: other)
+        XCTAssertEqual(WalletEnvironment.activeWalletRevision(for: network), start,
+                       "a write on another network moved this network's revision")
+
+        WalletEnvironment.setActiveWalletId(nil, for: network)
+        XCTAssertEqual(WalletEnvironment.activeWalletRevision(for: network), start + 1)
+        WalletEnvironment.setActiveWalletId(walletB, for: network)
+        XCTAssertEqual(WalletEnvironment.activeWalletRevision(for: network), start + 2,
+                       "a switch back did not move the revision")
+    }
+
     // MARK: - Helpers
 
     private func assertThrows(

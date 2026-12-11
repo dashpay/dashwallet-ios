@@ -53,9 +53,12 @@ final class CardsRelayAPI {
     private let transport: CardsRelayTransport
     private let log: @Sendable (String) -> Void
     let sleep: @Sendable (TimeInterval) async -> Void
+    /// The wall clock an access credential's `exp` (Unix time) is compared with. The coordinators' clock is
+    /// monotonic and measures only intervals.
+    private let wallClock: @Sendable () -> Date
 
-    /// `log` and `sleep` are test seams; the default `log` writes to `DWLogger`, so the line reaches the exported
-    /// bundle, and the default `sleep` waits for real.
+    /// `log`, `sleep` and `wallClock` are test seams; the default `log` writes to `DWLogger`, so the line reaches the
+    /// exported bundle, the default `sleep` waits for real, and the default `wallClock` is the device's time.
     init(callContext: CardsRelayCallContextSource,
          coordinators: CardsRelaySessionCoordinators,
          transport: CardsRelayTransport = .live,
@@ -64,19 +67,33 @@ final class CardsRelayAPI {
              // Clamped so the conversion cannot trap; a cancelled task wakes early and its caller checks.
              let seconds = $0.isNaN ? 0 : min(max($0, 0), 3600)
              try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-         }) {
+         },
+         wallClock: @escaping @Sendable () -> Date = { Date() }) {
         self.callContext = callContext
         self.coordinators = coordinators
         self.transport = transport
         self.log = log
         self.sleep = sleep
+        self.wallClock = wallClock
     }
 
     // MARK: - Calls
 
-    func sendLoginCode(email: String) async throws -> CardsRelayLoginCodeSent {
+    /// `expecting`, when given, is the wallet and network the code is asked for; another active context sends nothing.
+    /// `isStillCurrent` is the caller's own switch check: `false` before the request sends nothing.
+    func sendLoginCode(email: String, expecting: CardsRelaySessionKey? = nil,
+                       isStillCurrent: @escaping @Sendable () async -> Bool = { true })
+        async throws -> CardsRelayLoginCodeSent {
         let context = callContext.current()
         return try await perform(.sendLoginCode, context, outcome: { _ in .completed }, work: { baseURL in
+            if let expecting {
+                guard let walletId = context.walletId,
+                      CardsRelaySessionKey(walletId: walletId, network: context.network) == expecting else {
+                    throw CardsRelayError.noSession
+                }
+            }
+            // The caller's sign-in step was closed by a switch, a switch and back included: nothing is sent for it.
+            guard await isStillCurrent() else { throw CardsRelayError.noSession }
             let (status, body) = try await self.send(.sendLoginCode(baseURL: baseURL, email: email))
             guard let answer = try? JSONDecoder().decode(LoginAnswer.self, from: body) else {
                 throw CardsRelayError.unexpectedResponse(httpStatus: status)
@@ -85,20 +102,47 @@ final class CardsRelayAPI {
         })
     }
 
-    func verifyLoginCode(_ code: String, email: String) async throws {
+    /// `expecting` is the wallet and network the code was asked on; a call pinned to another context sends nothing.
+    /// `isStillCurrent` is the caller's own switch check: `false` before the request sends nothing, `false` after the
+    /// answer keeps no pair.
+    func verifyLoginCode(_ code: String, email: String, expecting: CardsRelaySessionKey,
+                         isStillCurrent: @escaping @Sendable () async -> Bool = { true }) async throws {
         let context = callContext.current()
         try await perform(.verifyLoginCode, context, outcome: { _ in .completed }, work: { baseURL in
             guard Self.isSixDigits(code) else { throw CardsRelayError.invalidInput(inputs: ["code"]) }
-            guard let walletId = context.walletId else { throw CardsRelayError.noSession }
+            guard let walletId = context.walletId,
+                  CardsRelaySessionKey(walletId: walletId, network: context.network) == expecting else {
+                throw CardsRelayError.noSession
+            }
             let coordinator = self.coordinators.coordinator(for: context.network)
             // Read before sending: a sign-out that lands while the code is being verified makes `adopt` refuse.
             let signOutsBefore = await coordinator.signOutCount(for: walletId)
+            // A switch during that read, or one the caller saw (a switch and back included): the code is not sent.
+            guard self.callContext.current() == context, await isStillCurrent() else { throw CardsRelayError.noSession }
             let (status, body) = try await self.send(.verifyLoginCode(baseURL: baseURL, email: email, code: code))
             guard let answer = try? JSONDecoder().decode(PairAnswer.self, from: body) else {
                 throw CardsRelayError.unexpectedResponse(httpStatus: status)
             }
+            // A switch while the code was verified, or one the caller saw (a switch and back included): the pair is
+            // not kept.
+            guard self.callContext.current() == context, await isStillCurrent() else { throw CardsRelayError.noSession }
             let pair = CardsRelaySessionPair(accessToken: answer.accessToken, refreshToken: answer.refreshToken)
             _ = try await coordinator.adopt(pair, for: walletId, signOutsBefore: signOutsBefore)
+        })
+    }
+
+    /// Whether the wallet has a session whose access credential is valid now, renewing it when it has expired.
+    func checkSession() async throws -> CardsRelaySessionState {
+        let context = callContext.current()
+        return try await perform(.checkSession, context, outcome: { _ in .completed }, work: { _ in
+            guard let walletId = context.walletId else { return .none }
+            let coordinator = self.coordinators.coordinator(for: context.network)
+            let wallClock = self.wallClock
+            let found = try await coordinator.renewIfExpired(for: walletId, isValid: { token in
+                guard let expiresAt = Self.accessExpiry(of: token) else { return false }
+                return expiresAt > wallClock()
+            })
+            return found ? .active : .none
         })
     }
 
@@ -175,7 +219,7 @@ final class CardsRelayAPI {
     /// One send, never repeated. A 2xx answer is returned; any other becomes a `Refused`.
     func send(_ endpoint: CardsRelayEndpoint) async throws -> (status: Int, body: Data) {
         switch await transport.send(endpoint) {
-        case .connectionFailure:
+        case .connectionFailure, .notSent:
             throw CardsRelayError.connectionFailed
         case let .response(status, body):
             guard (200..<300).contains(status) else { throw Self.refusal(httpStatus: status, body: body) }
@@ -195,6 +239,20 @@ final class CardsRelayAPI {
             return Refused(error: .stillProcessing, code: code, messageLength: messageLength,
                            inProgress: Refused.InProgress(retryAfter: retryAfter))
         }
+    }
+
+    /// The `exp` claim of a JWT access credential, in seconds since 1970. It is read, not verified: the payload is
+    /// decoded without checking the signature, and only decides whether to renew. Nil when the credential is not a
+    /// readable JWT or carries no numeric `exp`.
+    private static func accessExpiry(of token: String) -> Date? {
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3 else { return nil }
+        var payload = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        guard let data = Data(base64Encoded: payload),
+              let claims = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let exp = claims["exp"] as? NSNumber, exp.doubleValue.isFinite else { return nil }
+        return Date(timeIntervalSince1970: exp.doubleValue)
     }
 
     private static func isSixDigits(_ code: String) -> Bool {
