@@ -633,7 +633,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         switch error {
         case .signerChanged:
             return .walletChanged
-        // A network rejection may be tried again as a new transaction, as every Core send allows
+        // A network rejection may be tried again as a new transaction, as the standard send allows
         // (the SDK's "not retryable" on a rejection is about that same transaction).
         case .transactionRejected, .walletNotReady:
             return .notSent

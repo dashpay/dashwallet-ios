@@ -33,7 +33,7 @@ The unban adds one more case: until the ProUpServTx is mined, the masternode lis
 - **BIP70.** The wallet and network are captured when the request is prepared (`Confirmation.signingContext`). The build refuses unless they are still the active ones. The signer is checked again before the Payment POST and at the broadcast. A refusal after the merchant's acknowledgement is reported as an unknown outcome with the transaction hash, never as "nothing was sent". A request opened with no wallet bound is refused at its build and the user is told to open it again.
 - **Masternode unban.** The wallet and network are captured before the PIN and checked after it, before the SDK builds. Both the one-tap and the reviewed unban build with the SDK's prepare and send through `broadcast(_:signedBy:)`. A send failure counts as "nothing sent" only in these cases:
   - the wallet says so (`payment.delivery == .notSent`), and it is retried only when the wallet allows it (`isRetryable`);
-  - a network rejection that the wallet does not class as possibly sent. As every Core send does on a rejection, the one-tap unban may try again with a new transaction: the SDK marks the rejected transaction itself not retryable, and a new attempt builds another;
+  - a network rejection that the wallet does not class as possibly sent. As the standard send does on a rejection, the one-tap unban may try again with a new transaction: the SDK marks the rejected transaction itself not retryable, and a new attempt builds another;
   - the send refused before the submit.
 
   Anything else ends the sheet with "don't retry". On every Core send, a rejection that the wallet classes as possibly sent counts as an unknown outcome (`classified(_:)`).
