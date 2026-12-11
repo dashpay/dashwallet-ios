@@ -146,7 +146,6 @@ final class ExternalSendFlow: ObservableObject {
         self.clipboard = clipboard
         self.initialRestoreSync = initialRestoreSync
         self.initialRestoreSyncNow = initialRestoreSyncNow
-        Self.live.add(self)
     }
 
     // MARK: - Entry points
@@ -271,12 +270,9 @@ final class ExternalSendFlow: ObservableObject {
     /// Confirm's send is running: the money may already be moving, so the flow must not end before its outcome.
     var isSending: Bool { confirmViewModel?.isDismissLocked == true }
 
-    /// Every flow alive now, its host on screen or gone (a detached send).
-    private static let live = NSHashTable<ExternalSendFlow>.weakObjects()
-
-    /// A send is running in some flow: a new scan or link would let the holder pay the same request again before
-    /// its outcome is known, so none opens until it ends.
-    static var isAnySendRunning: Bool { live.allObjects.contains(where: \.isSending) }
+    /// A send is running in some flow, until its executor returned, also after Close on a slow network: paying the
+    /// same request again before its outcome is known is refused, at a new scan or link and at every Continue.
+    static var isAnySendRunning: Bool { PreparedSendRecorder.runningSends > 0 }
 
     /// The wallet generation the running or last send was prepared under (`ExternalSendContext`); nil before a send.
     var sendWalletGeneration: UInt64? { recorder.lastSent?.context?.generation }
@@ -415,6 +411,13 @@ final class ExternalSendFlow: ObservableObject {
     /// cancelled, which discards its send.
     private func openConfirm(_ request: SendAmountRequest) async {
         guard !isEnded, let sendViewModel else { return }
+        // Whatever opened this flow (the menu, a paste, a scan): no second send while one runs.
+        guard !Self.isAnySendRunning else {
+            DWLogger.log("External send: Continue refused, a send is still running")
+            onRequestFailed?(RequestFailure(
+                title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage))
+            return
+        }
         let confirm = ConfirmViewModel(
             request: request, recipient: recipient, executor: recorder, balances: balances, converter: converter)
         confirm.onBackToSend = { [weak self] reason in
@@ -507,8 +510,13 @@ private final class PreparedSendRecorder: ExternalSendExecuting {
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
     }
 
+    /// Sends running now in any flow, counted until the executor returns.
+    private(set) static var runningSends = 0
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         lastSent = prepared
+        Self.runningSends += 1
+        defer { Self.runningSends -= 1 }
         return await base.send(prepared)
     }
 

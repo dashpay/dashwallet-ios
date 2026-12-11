@@ -527,14 +527,21 @@ final class SendAmountViewModel: ObservableObject {
         guard !isAmountLocked, !isContinuing else { return }
         let value = amountValue(of: text)
         amountText = text
-        facts.max = nil
-        facts.confirmRefusedAmount = false
+        // One mutation, before the amount changes: the SDK's verdict (and a fee that failed with its refusal) was
+        // for the previous amount and decides nothing for this one until asked again, so no state in between reads
+        // the old refusal's failed fee as a fee failure.
+        var next = facts
+        next.max = nil
+        next.confirmRefusedAmount = false
+        if route?.isDecidedBySDKPreflight == true {
+            next.funding = .pending
+            if next.fee == .failed { next.fee = .pending }
+        }
+        facts = next
         switch unit {
         case .dash: amountDuffs = Self.duffs(of: value) ?? 0
         case .fiat: amountDuffs = value > 0 ? (converter.duffs(forFiat: value) ?? 0) : 0
         }
-        // The SDK's verdict was for the previous amount: it decides nothing for this one until asked again.
-        if route?.isDecidedBySDKPreflight == true { facts.funding = .pending }
         await runEstimate(reusingKnownFee: true)
     }
 
@@ -674,16 +681,21 @@ final class SendAmountViewModel: ObservableObject {
     /// is the sender's text as well, so it is labelled unverified too: it shares the slot of a looked-up username on
     /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out.
     static func label(of destination: Destination) -> String? {
-        if let request = destination.verifiedRequest { return request.recipientName }
-        guard let label = destination.label?.trimmingCharacters(in: .whitespacesAndNewlines),
-              sanitized(label) != nil else { return nil }
-        // The To title has no line limit, so a label is cut to a title's length before it is spelled out.
-        let shown = label.count > labelMaxLength ? label.prefix(labelMaxLength) + "..." : label
-        return BIP70InteractivePolicy.recipientName(merchantName: shown, isSecure: destination.isVerifiedMerchant)
+        let name: String?
+        if let request = destination.verifiedRequest {
+            name = request.recipientName
+        } else if sanitized(destination.label) != nil {
+            name = BIP70InteractivePolicy.recipientName(
+                merchantName: destination.label, isSecure: destination.isVerifiedMerchant)
+        } else {
+            name = nil
+        }
+        // The To title has no line limit: a sender-supplied name is cut once spelled out, which can make it longer.
+        return name.map { $0.count > labelMaxLength ? $0.prefix(labelMaxLength) + "..." : $0 }
     }
 
-    /// The longest link label the To title shows, in characters, before "...".
-    static let labelMaxLength = 40
+    /// The longest name the To title shows, in characters, before "...".
+    static let labelMaxLength = 64
 
     /// The message, sanitized; a fetched payment request's note as every confirm screen shows it
     /// (`BIP70InteractivePolicy.note`: an unsigned one's labelled, on one line and capped).
@@ -819,7 +831,8 @@ final class SendAmountViewModel: ObservableObject {
             isFeeFailureDialogPresented = true
             DWLogger.log("External send: fee estimate failed, route \(route.map { "\($0)" } ?? "none")")
         } else if facts.knownBalance != nil,
-                  facts.fee == .noAmount || facts.knownFee != nil && (facts.funding == .ok || facts.funding == .refused) {
+                  facts.fee == .noAmount || facts.knownFee != nil && (facts.funding == .ok || facts.funding == .refused)
+                      || route?.isDecidedBySDKPreflight == true && facts.funding == .refused {
             isFeeFailureStreakReported = false
             isFeeFailureDialogPresented = false
         }

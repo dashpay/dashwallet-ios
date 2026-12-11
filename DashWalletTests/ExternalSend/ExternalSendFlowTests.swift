@@ -575,12 +575,15 @@ final class ExternalSendFlowTests: XCTestCase {
 
     /// An unsigned link cannot pass itself off as a verified merchant: its label and message are sanitized the way
     /// the old Send does, so a leading 🔒 shows as its name and only a verified request gets the lock.
-    /// The To title has no line limit: a long label is cut, marked unverified still.
-    func testALongLinkLabelIsCutToATitlesLength() {
-        let label = String(repeating: "a", count: 60)
-        let destination = Destination(type: .coreAddress, text: coreAddress, label: label)
-        XCTAssertEqual(SendAmountViewModel.label(of: destination),
-                       "Unverified recipient: " + String(repeating: "a", count: 40) + "...")
+    /// The To title has no line limit: a long label is cut after it is spelled out, marked unverified still.
+    func testALongLinkLabelIsCutToATitlesLength() throws {
+        for label in [String(repeating: "a", count: 100), String(repeating: "🙂", count: 40)] {
+            let destination = Destination(type: .coreAddress, text: coreAddress, label: label)
+            let shown = try XCTUnwrap(SendAmountViewModel.label(of: destination))
+            XCTAssertTrue(shown.hasPrefix("Unverified recipient: "), shown)
+            XCTAssertEqual(shown.count, SendAmountViewModel.labelMaxLength + 3, shown)
+            XCTAssertTrue(shown.hasSuffix("..."), shown)
+        }
     }
 
     func testALinksLabelStartingWithTheLockIsSanitizedAndNeverLooksVerified() async throws {
@@ -1280,13 +1283,42 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(ExternalSendFlow.isAnySendRunning, "over once the send reported")
     }
 
+    /// Another flow, opened from the menu or a paste, cannot pay while a send runs: its Continue says the send is
+    /// in progress and opens no Confirm.
+    func testContinueInAnotherFlowIsRefusedWhileASendRuns() async throws {
+        let first = makeHarness()
+        let confirm = try await openConfirm(first)
+        first.executor.holdsSend = true
+        let sending = Task { await confirm.confirm() }
+        for _ in 0 ..< 200 where !first.executor.isHoldingSend { await Task.yield() }
+        XCTAssertTrue(first.executor.isHoldingSend)
+
+        let second = makeHarness()
+        let send = try await openSend(second)
+        await send.proceed()
+        XCTAssertNil(second.flow.confirmViewModel)
+        XCTAssertEqual(second.finishes.requestFailures.map(\.title), ["Send in progress"])
+
+        // A link or the Home scan is refused before it closes the running send's screen.
+        let tabBar = UIViewController()
+        XCTAssertTrue(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
+
+        first.executor.releaseSend()
+        await sending.value
+        XCTAssertFalse(ExternalSendFlow.isAnySendRunning)
+        XCTAssertFalse(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
+    }
+
     /// The app locked while the send ran with the host still up: its outcome waits for the unlock too, instead of
     /// showing (and opening the merchant's callback) under the lock window.
     func testAnOutcomeWhileLockedWithTheHostUpWaitsForTheUnlock() async throws {
+        let savedIsLocked = DetachedSendOutcomes.isLocked
         let savedCanShow = DetachedSendOutcomes.canShow
         DetachedSendOutcomes.resetForTests()
+        DetachedSendOutcomes.isLocked = { true }
         DetachedSendOutcomes.canShow = { false }
         defer {
+            DetachedSendOutcomes.isLocked = savedIsLocked
             DetachedSendOutcomes.canShow = savedCanShow
             DetachedSendOutcomes.resetForTests()
         }
@@ -2006,8 +2038,20 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// Runs while the send is running, before it answers.
     var onSend: (() -> Void)?
 
+    /// When set, a send suspends until `releaseSend`.
+    var holdsSend = false
+    private var heldSend: CheckedContinuation<Void, Never>?
+    var isHoldingSend: Bool { heldSend != nil }
+
+    func releaseSend() {
+        holdsSend = false
+        heldSend?.resume()
+        heldSend = nil
+    }
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         onSend?()
+        if holdsSend { await withCheckedContinuation { heldSend = $0 } }
         return sendOutcome
     }
 

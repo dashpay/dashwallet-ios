@@ -1010,6 +1010,24 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
     }
 
+    /// After a refusal, typing or deleting asks again without a fee-failure dialog: the failed fee went with the
+    /// refused amount.
+    func testEditingAfterAPlatformToCoreRefusalShowsNoFeeFailure() async {
+        let vm = await makeVM(pinned: .platform)
+        estimator.results[.platformToCore] = .unavailable
+        planner.fundingCheck = .notFundable
+        await vm.setAmountText("3")
+        XCTAssertEqual(vm.state, .notEnough)
+
+        await vm.setAmountText("30")
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+
+        await vm.setAmountText("")
+        XCTAssertEqual(vm.state, .amountEmpty)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+    }
+
     /// While the SDK is asked about a new amount the last fee stays shown: Continue is off, not progress.
     func testTypingOnPlatformToCoreKeepsTheLastFeeAndNeverLoads() async {
         let vm = await makeVM(pinned: .platform)

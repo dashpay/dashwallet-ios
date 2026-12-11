@@ -630,6 +630,8 @@ extension MainTabbarController {
 
     @objc
     public func performScanQRCodeAction() {
+        // A running send keeps its screen: a new scan would only be refused after closing it.
+        guard !ExternalSendHostController.refusedWhileASendRuns(over: self) else { return }
         dismiss(animated: false, completion: nil)
         selectedIndex = MainTabbarTabs.home.rawValue
         homeController?.performScanQRCodeAction()
@@ -637,6 +639,8 @@ extension MainTabbarController {
 
     @objc
     public func performPay(to url: URL) {
+        // A running send keeps its screen: a new link would only be refused after closing it.
+        guard !ExternalSendHostController.refusedWhileASendRuns(over: self) else { return }
         dismiss(animated: false, completion: nil)
         selectedIndex = MainTabbarTabs.home.rawValue
         homeController?.performPay(to: url)
