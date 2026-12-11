@@ -1566,10 +1566,17 @@ final class ExternalSendExecutorTests: XCTestCase {
             delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
         XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: PlatformWalletError.assetLockTooManyInputs("x", payment: held)))
         XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: PlatformWalletError.noSelectableInputs("x", payment: held)))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+            PlatformWalletError.walletOperation("x", payment: held))))
         guard case .failed(let error, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(
             after: PlatformWalletError.invalidParameter("x", payment: held)) else { return XCTFail() }
         XCTAssertFalse(error is MinimumAmountRefusal)
         XCTAssertTrue(mayExist)
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x", payment: notSent)) else { return XCTFail() }
+        XCTAssertTrue(refusal is MinimumAmountRefusal, "the top-up's own refusal classed not sent")
+        XCTAssertFalse(recorded)
     }
 
     /// The SDK applies its minimum to the lock, the amount plus the Platform fee it carries: with the live fee policy

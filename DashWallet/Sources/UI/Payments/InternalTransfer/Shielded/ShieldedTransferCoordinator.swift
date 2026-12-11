@@ -683,18 +683,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         switch result.drainVerdict {
         case .notSent:
-            if let error = result.error {
-                // More final coins than one lock may spend: the preview warns
-                // of it, and the shared sheet offers to combine them.
-                if AssetLockInputLimit.isTooManyInputs(error) {
-                    handleFailure(AssetLockInputLimit.TooManyInputsError(
-                        check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget)))
-                } else {
-                    handleFailure(error)
-                }
-            } else {
-                handleFailure(CoreShieldedDrainService.ServiceError.unavailable)
-            }
+            handleFailure(Self.drainNotSentFailure(result.error))
             return
         case .pending:
             phase = .submittedUnconfirmed
@@ -1300,12 +1289,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
+    /// The failure a drain the wallet reports not sent ends with. More final
+    /// coins than one lock may spend: the preview warns of it, and the shared
+    /// sheet offers to combine them, unless the wallet classes the refusal as
+    /// a payment that may have left (it keeps its class for the outcome).
+    nonisolated static func drainNotSentFailure(_ error: Error?) -> Error {
+        guard let error else { return CoreShieldedDrainService.ServiceError.unavailable }
+        guard AssetLockInputLimit.isTooManyInputs(error) else { return error }
+        return AssetLockInputLimit.TooManyInputsError(
+            check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget))
+    }
+
     /// A Platform to Shielded capacity refusal, unless the wallet classes it as a payment that may have left: that one
     /// keeps its class for the outcome (`SendOutcome`).
     nonisolated static func isShieldCapacityRefusal(_ error: Error) -> Bool {
         guard case PlatformWalletError.shieldedInsufficientBalance = error, let refusal = error as? PlatformWalletError
         else { return false }
-        return AssetLockInputLimit.isRefusalBeforeAnyLock(refusal)
+        return AssetLockInputLimit.isReadByItsCase(refusal)
     }
 
     /// Whether a fresh build's lock is still there after `failure`: every

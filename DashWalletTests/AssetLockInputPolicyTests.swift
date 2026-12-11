@@ -308,8 +308,38 @@ final class AssetLockInputPolicyTests: XCTestCase {
                 XCTAssertEqual((error as? PlatformWalletError)?.delivery, payment.delivery, "thrown as it came")
             }
         }
-        let classedNotSent = PlatformWalletError.assetLockTooManyInputs(
-            "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
-        XCTAssertTrue(Limit.isTooManyInputs(classedNotSent))
+        for isRetryable in [false, true] {
+            let classedNotSent = PlatformWalletError.assetLockTooManyInputs(
+                "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: isRetryable))
+            XCTAssertTrue(Limit.isTooManyInputs(classedNotSent))
+            do {
+                _ = try await Limit.mappingRefusal(check) { () async throws -> Int in throw classedNotSent }
+                XCTFail("expected the refusal")
+            } catch {
+                XCTAssertTrue(error is Limit.TooManyInputsError, "a fresh build's refusal is the input limit")
+            }
+        }
+    }
+
+    /// A drain the wallet reports not sent ends with the input limit only when its refusal is not classed as a payment
+    /// that may have left; that one, and any other failure, reaches the outcome as it came.
+    func testADrainNotSentFailureKeepsAMaybeSentClass() {
+        typealias Coordinator = ShieldedTransferCoordinator
+        let fresh = PlatformWalletError.assetLockTooManyInputs(
+            "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        XCTAssertTrue(Coordinator.drainNotSentFailure(fresh) is Limit.TooManyInputsError)
+        XCTAssertTrue(Coordinator.drainNotSentFailure(PlatformWalletError.assetLockTooManyInputs("x"))
+            is Limit.TooManyInputsError)
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        for payment in [PlatformPaymentClass.maybeSent, held] {
+            let resumed = PlatformWalletError.assetLockTooManyInputs("x", payment: payment)
+            let failure = Coordinator.drainNotSentFailure(resumed)
+            XCTAssertEqual((failure as? PlatformWalletError)?.delivery, payment.delivery, "thrown as it came")
+            guard case .inFlight = SendOutcome(error: failure) else { return XCTFail("a Retry could fund a second lock") }
+        }
+        XCTAssertTrue(Coordinator.drainNotSentFailure(nil) is CoreShieldedDrainService.ServiceError)
+        XCTAssertEqual((Coordinator.drainNotSentFailure(PlatformWalletError.walletOperation("x")) as? PlatformWalletError)?
+            .delivery, nil)
     }
 }

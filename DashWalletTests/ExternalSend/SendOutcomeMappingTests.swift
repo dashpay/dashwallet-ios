@@ -62,7 +62,6 @@ final class SendOutcomeMappingTests: XCTestCase {
         return reason
     }
 
-
     private func assertInFlight(_ error: Error, file: StaticString = #filePath, line: UInt = #line) {
         guard case .inFlight = outcome(error) else {
             XCTFail("expected .inFlight for \(error), got \(outcome(error))", file: file, line: line)
@@ -193,25 +192,41 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
-    /// Classed not sent, it is not sent whether or not the wallet would run the same call again (Retry returns to
-    /// Send for a new attempt), and its words come from the case: the app's own reason, the earlier payment for the two
-    /// cases an earlier payment blocks, otherwise a plain failure.
+    /// Classed not sent, it is not sent whether or not the wallet would run the same call again (Retry starts a new
+    /// attempt from Send), with the words of its case: the app's own reason, otherwise a plain failure.
     func testANotSentClassIsNotSentWithTheCasesWordsWhateverItsRetryFlag() {
         for isRetryable in [false, true] {
             let payment = PlatformPaymentClass(delivery: .notSent, isRetryable: isRetryable)
             let cases: [(PlatformWalletError, String)] = [
                 (.coreInsufficientFunds(Self.rawSdkText, payment: payment), "failed"),
                 (.transactionBroadcastRejected(Self.rawSdkText, payment: payment), "rejected"),
+                (.signingKeyUnavailable(Self.rawSdkText, payment: payment), "signingKeyUnavailable"),
                 (.walletOperation(Self.rawSdkText, payment: payment), "failed"),
-                (.unknown(Self.rawSdkText, payment: payment), "failed"),
-                (.shieldedTipPending(Self.rawSdkText, payment: payment), "earlierPaymentPending"),
-                (.shieldedIdentityDebitPending(Self.rawSdkText, payment: payment), "earlierPaymentPending"),
+                (.invalidParameter(Self.rawSdkText, payment: payment), "failed"),
             ]
             for (error, words) in cases {
                 XCTAssertEqual(assertNotSent(error)?.category, words, "\(error)")
             }
         }
-        // Unclassified, the app keeps them in progress (not proven safe).
+    }
+
+    /// Classed not sent because another payment blocks it, it is in progress: that earlier payment may be this same
+    /// one and may still pay the recipient, so no Retry. `unknown` carries the wallet's input still held by an earlier
+    /// broadcast. Unclassified, the app reads them by case (in progress too).
+    func testANotSentRefusalAnotherPaymentBlocksIsInFlight() {
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        let blocked: [PlatformWalletError] = [
+            .shieldedTipPending(Self.rawSdkText, payment: notSent),
+            .shieldedIdentityDebitPending(Self.rawSdkText, payment: notSent),
+            .privateContactRequestPending(Self.rawSdkText, payment: notSent),
+            .shieldedRecoveryCorrupted(Self.rawSdkText, payment: notSent),
+            .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: notSent),
+            .unknown(Self.rawSdkText, payment: notSent),
+        ]
+        for error in blocked {
+            assertInFlight(error)
+            assertInFlight(CoordinatorError.transferFailed(error))
+        }
         assertInFlight(PlatformWalletError.shieldedTipPending(Self.rawSdkText))
         assertInFlight(PlatformWalletError.shieldedIdentityDebitPending(Self.rawSdkText))
     }

@@ -199,15 +199,14 @@ enum AssetLockInputLimit {
         guard case PlatformWalletError.assetLockTooManyInputs = inner, let refusal = inner as? PlatformWalletError else {
             return false
         }
-        return isRefusalBeforeAnyLock(refusal)
+        return isReadByItsCase(refusal)
     }
 
-    /// True when the wallet classes the refusal not sent, or does not class it
-    /// (`nil`: a Swift-side refusal, or a Rust failure no wallet error
-    /// classified), so it is read by its case as before the class existed;
-    /// false for one that may have left (maybe sent, a held lock). Rust
-    /// classes the input-limit and shield-capacity refusals it returns.
-    static func isRefusalBeforeAnyLock(_ error: PlatformWalletError) -> Bool {
+    /// True when the wallet classes the failure not sent, or does not class it
+    /// (`nil`: a failure no wallet error classified), so the caller reads it by
+    /// its case as before the class existed; false for one that may have left
+    /// (maybe sent, a held lock), whatever its case.
+    static func isReadByItsCase(_ error: PlatformWalletError) -> Bool {
         switch error.delivery {
         case .notSent?, nil: return true
         case .maybeSent?, .lockHeld?: return false
@@ -251,7 +250,7 @@ enum AssetLockInputLimit {
         do {
             return try await work()
         } catch let refusal as PlatformWalletError {
-            guard case .assetLockTooManyInputs = refusal, isRefusalBeforeAnyLock(refusal) else { throw refusal }
+            guard case .assetLockTooManyInputs = refusal, isReadByItsCase(refusal) else { throw refusal }
             throw TooManyInputsError(check: check)
         }
     }

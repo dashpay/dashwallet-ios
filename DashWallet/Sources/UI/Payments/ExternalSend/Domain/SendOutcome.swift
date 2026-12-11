@@ -120,28 +120,57 @@ enum SendOutcome {
     /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
     /// error case can come back in different classes (a resumed tracked lock, or the dispatch wrapper re-classing the
     /// source error), so a case alone never proves nothing left. Maybe sent or a held lock is in progress whatever the
-    /// case (a Retry could fund a second lock); not sent is not sent (it never left and can never execute), with the
-    /// words of its case. Its Retry returns to Send for a new attempt, which is safe whether or not the wallet would
-    /// run the same call again (`isRetryable`): the new attempt is prepared and checked anew. An unclassified error
-    /// (`nil`) stays the app's own judgement by case.
+    /// case (a Retry could fund a second lock). Not sent is not sent (it never left and can never execute), with the
+    /// words of its case, unless another payment blocks it (`isBlockedByAnEarlierPayment`), which is in progress. The
+    /// wallet's `isRetryable` is not read: it says whether the same call may run again, while Retry starts a new
+    /// attempt from Send (AC-19). An unclassified error (`nil`) stays the app's own judgement by case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
         switch error.delivery {
         case .maybeSent?, .lockHeld?:
             return .inFlight
         case .notSent?:
-            return .notSent(notSentWords(for: error))
+            if isBlockedByAnEarlierPayment(error) { return .inFlight }
+            if case .notSent(let reason) = outcomeByCase(for: error) { return .notSent(reason) }
+            return .notSent(.failed)
         case nil:
             return outcomeByCase(for: error)
         }
     }
 
-    /// The words of a payment the wallet classes not sent: the app's own reason for the case, the earlier payment
-    /// for the two cases an earlier payment blocks, otherwise a plain failure.
-    private static func notSentWords(for error: PlatformWalletError) -> NotSentReason {
-        if case .notSent(let reason) = outcomeByCase(for: error) { return reason }
-        if case .shieldedTipPending = error { return .earlierPaymentPending }
-        if case .shieldedIdentityDebitPending = error { return .earlierPaymentPending }
-        return .failed
+    /// Whether a payment the wallet classes not sent was refused because another payment blocks it: an earlier payment
+    /// for the same inputs, contact or identity is still settling, or the shielded recovery that would settle it
+    /// cannot run yet (Rust's `is_retryable`). That earlier payment may be this same payment and may still pay the
+    /// recipient, so the send is in progress, never Retry (ADR-0040: doubt is `inFlight`). `unknown` is among them:
+    /// the wallet's `InputMidBroadcast` (an input still held by an earlier broadcast) and the token pool's pending
+    /// spend reach Swift with that code (dashpay/platform#4309), and the case cannot tell them apart.
+    private static func isBlockedByAnEarlierPayment(_ error: PlatformWalletError) -> Bool {
+        switch error {
+        case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
+             .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .unknown:
+            return true
+        case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .invalidNetwork, .walletOperation,
+             .identityNotFound, .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
+             .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds, .assetLockNotTracked,
+             .assetLockAlreadyConsumed, .assetLockFundingMismatch, .assetLockInsufficientFunds, .assetLockTooManyInputs,
+             .assetLockRecipientMismatch, .assetLockNotChainLocked, .invitationKeysAlreadyRegistered,
+             .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
+             .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
+             .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
+             .publicContactRequestUnconfirmed, .shieldedPlanChanged, .shieldedSpendTooManyNotes,
+             .shieldedWithdrawalAmountOutOfRange, .networkProtocolVersionUnsupported, .identityLookupFailed,
+             .balanceHistoryInconsistentHeights, .shieldedOperationInProgress, .shieldedTipRecipientMismatch,
+             .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
+             .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
+             .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,
+             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
+             .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired,
+             .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch,
+             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
+             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
+             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
+             .consensusRejection:
+            return false
+        }
     }
 
     /// The app's reading of an error case, for an unclassified error and for the words of a not-sent one.
