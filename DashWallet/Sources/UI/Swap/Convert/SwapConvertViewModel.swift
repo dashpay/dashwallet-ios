@@ -189,7 +189,8 @@ final class SwapConvertViewModel: ObservableObject {
         // What Max fills in is the balance rounded down to the field's precision: a dust balance
         // that rounds to nothing has nothing to fill in either.
         let fill = Self.dashRoundedDown(balance.dashAmount)
-        guard Self.fieldCanHold(duffs: balance) else {
+        // `fieldCanHold` is this same rounding, so the guard checks the fill it protects.
+        guard fill > 0 else {
             // As Max on the Send screen: nothing to fill in, so it says why instead of leaving
             // an empty field and a disabled Convert. A quote still in flight for a typed amount
             // would replace the reason when it answers, and its spinner would hide it.
@@ -885,7 +886,9 @@ extension SwapConvertViewModel {
     }
 
     /// Whether the DASH field can hold any of `duffs`: Max fills the balance rounded down to its
-    /// 5 decimals, so less than 0.00001 DASH is nothing Max can fill in or the screen can sell.
+    /// 5 decimals, so less than 0.00001 DASH is nothing Max can fill in, and the over-limit and
+    /// still-confirming messages count such a ceiling as nothing to spend.
+    /// TODO(#1639): a typed coin or fiat amount below 0.00001 DASH is still judged and quoted.
     static func fieldCanHold(duffs: UInt64) -> Bool {
         dashRoundedDown(duffs.dashAmount) > 0
     }
