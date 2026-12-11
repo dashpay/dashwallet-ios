@@ -7093,6 +7093,17 @@
         }
       }
     },
+    "%@ %@" : {
+      "comment" : "External send: a title that already ends a sentence, then the sentence after it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
     "%@ ~ %lu contacts / %lu profile updates" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -16103,6 +16114,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@. %@" : {
+      "comment" : "External send: a title, then the sentence after it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. %2$@"
           }
         }
       }
@@ -70413,6 +70435,9 @@
           }
         }
       }
+    },
+    "Another payment is in progress" : {
+      "comment" : "External send"
     },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
@@ -152568,6 +152593,7 @@
       }
     },
     "Couldn't make payment" : {
+      "comment" : "External send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -187277,6 +187303,9 @@
           }
         }
       }
+    },
+    "Don't send it again. It can take a few minutes to finish." : {
+      "comment" : "External send"
     },
     "Done" : {
       "comment" : "Receive receipt action",
@@ -356942,6 +356971,9 @@
         }
       }
     },
+    "Nothing was sent. Your money is still in your %@ balance." : {
+      "comment" : "External send"
+    },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
       "localizations" : {
@@ -446868,7 +446900,7 @@
       }
     },
     "Retry" : {
-      "comment" : "Coinbase\nDash DEX\nDashSpend\nUsernames",
+      "comment" : "Coinbase\nDash DEX\nDashSpend\nExternal send\nUsernames",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -467371,6 +467403,12 @@
         }
       }
     },
+    "Send failed" : {
+      "comment" : "External send"
+    },
+    "Send in progress" : {
+      "comment" : "External send"
+    },
     "Send this name to another identity for free. The transfer also removes any sale listing. This can't be undone — the new owner would have to transfer it back." : {
       "comment" : "Username marketplace: transfer sheet body",
       "localizations" : {
@@ -472634,7 +472672,7 @@
       }
     },
     "Sent" : {
-      "comment" : "Send confirm sheet\nSent transaction",
+      "comment" : "External send\nSend confirm sheet\nSent transaction",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -581674,6 +581712,9 @@
         }
       }
     },
+    "This payment was not started. Try again once the other one finishes." : {
+      "comment" : "External send"
+    },
     "This permanently removes all wallets, private keys, and recovery phrases stored by this app on this device. They can only be restored from backups. This cannot be undone." : {
       "localizations" : {
         "ar" : {
@@ -617447,6 +617488,9 @@
           }
         }
       }
+    },
+    "Try again once it finishes." : {
+      "comment" : "External send: the scanner refused while a payment runs"
     },
     "Try again or copy the support address and write to us from your mail app." : {
       "comment" : "Wallet preparation support",
