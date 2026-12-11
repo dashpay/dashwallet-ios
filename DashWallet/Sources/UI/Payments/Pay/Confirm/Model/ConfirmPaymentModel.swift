@@ -51,17 +51,21 @@ public protocol ConfirmPaymentDataSource {
 
 // MARK: - ConfirmPaymentModel
 
-class ConfirmPaymentModel {
+/// What the confirmation sheet shows, and the "Sending…" animation of its
+/// confirm button. `ConfirmPaymentSheet` observes it directly.
+@MainActor
+class ConfirmPaymentModel: ObservableObject {
     private(set) var dataSource: ConfirmPaymentDataSource!
-    private(set) var items: [DWTitleDetailItem]!
+    @Published private(set) var items: [DWTitleDetailItem] = []
     /// The members of `items` that carry the fee and the total — handed out so
     /// a renderer can tell those rows apart without matching their titles.
     private(set) var feeItem: DWTitleDetailItem?
     private(set) var totalItem: DWTitleDetailItem?
 
-    public var actionButtonTitleDidChange: (() -> ())?
-    public var dataSourceDidChange: (() -> ())?
-    public var period: UInt8 = 0
+    /// Off while a payment is in flight: the confirm button locks, Cancel
+    /// does not (see `ConfirmPaymentSheet`).
+    @Published var isSendingEnabled = true
+    @Published public private(set) var period: UInt8 = 0
 
     private var isSendingNow = false
     private var sendingTimer: Timer?
@@ -73,21 +77,34 @@ class ConfirmPaymentModel {
         self.fiatCurrency = fiatCurrency
         update(with: dataSource)
 
+        // The fiat line follows the exchange rate. The exchanger promises no
+        // thread, so the hop to the main actor is explicit.
         currencyExchangeToken = CurrencyExchanger.shared.addObserver { [weak self] _ in
-            self?.dataSourceDidChange?()
+            DispatchQueue.main.async {
+                self?.objectWillChange.send()
+            }
         }
     }
 
+    /// Starts the "Sending…" animation. Idempotent: the Uphold flow calls it
+    /// once from the Confirm button and again when it commits, and a second
+    /// timer would otherwise leave the first one scheduled for good.
     public func confirmPayment() {
+        objectWillChange.send()
         isSendingNow = true
 
+        sendingTimer?.invalidate()
+        // Scheduled on the main run loop, so its callback runs on the main actor.
         sendingTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self else { return }
-
-            self.period += 1
-            self.period %= 4
-            self.actionButtonTitleDidChange?()
+            MainActor.assumeIsolated {
+                self?.advanceSendingAnimation()
+            }
         }
+    }
+
+    /// One step of the "Sending. / .. / ..." cycle — the timer's tick.
+    func advanceSendingAnimation() {
+        period = (period + 1) % 4
     }
 
     public func stopPayment() {
@@ -96,14 +113,11 @@ class ConfirmPaymentModel {
 
         sendingTimer?.invalidate()
         sendingTimer = nil
-
-        actionButtonTitleDidChange?()
     }
 
     public func update(with dataSource: ConfirmPaymentDataSource) {
         self.dataSource = dataSource
         items = items(from: dataSource)
-        dataSourceDidChange?()
     }
 
     @inline(__always)
@@ -138,7 +152,9 @@ class ConfirmPaymentModel {
     }
 
     deinit {
-        stopPayment()
+        // `deinit` is not isolated, so it releases the timer itself rather
+        // than through `stopPayment()`.
+        sendingTimer?.invalidate()
 
         CurrencyExchanger.shared.removeObserver(currencyExchangeToken)
     }
@@ -176,9 +192,12 @@ extension ConfirmPaymentModel {
     }
 }
 
-// MARK: BalanceViewDataSource
+// MARK: Amount lines
 
-extension ConfirmPaymentModel: BalanceViewDataSource {
+/// The amount lines the sheet shows. Not a `BalanceViewDataSource` conformance:
+/// nothing hands this model to a `BalanceView`, and the protocol is not
+/// main-actor isolated.
+extension ConfirmPaymentModel {
     var mainAmountString: String {
         dataSource.amountToDisplay.formattedDashAmount
     }

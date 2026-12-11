@@ -31,51 +31,70 @@ protocol ConfirmPaymentViewControllerDelegate: AnyObject {
 
 /// The last step of an L1 send: the amount, what it costs, and the two buttons.
 ///
-/// Drawn with `DashUIKit.BottomSheet` rather than the hand-built stack of
-/// `BalanceView` + `UITableView` + `ActionButton` it used to be, so it matches
-/// the confirmation the internal transfer and the non-Core send routes present.
-/// Everything around the drawing is unchanged: it is still a `SheetViewController`
-/// (same presentation, same content-measured detent), still reports through
-/// `ConfirmPaymentViewControllerDelegate`, and `ConfirmPaymentModel` still owns
-/// what the rows say and when the button turns into "Sending…".
+/// `ConfirmPaymentSheet` draws it with the design system's parts, as the
+/// contact-payment and internal-transfer confirmations do, and observes
+/// `ConfirmPaymentModel` directly: the model owns what the rows say and when the
+/// button turns into "Sending…". This controller only presents the sheet (a
+/// `SheetViewController`, with the detent measured from the content), and
+/// reports the two buttons through `ConfirmPaymentViewControllerDelegate`.
 ///
-/// The model predates `ObservableObject` and pushes updates through two
-/// closures, so `State` below is the thin adapter between them and SwiftUI.
+/// The height comes from the laid-out SwiftUI content, at the sheet's real
+/// width, through `BottomSheetHeightPreferenceKey` — the same route
+/// `RequestAmountHostingController` takes. The hosting view's intrinsic size is
+/// not used: UIKit asks for it without a width, so a merchant memo measured as
+/// one wide line came out shorter than the wrapped text, and the buttons fell
+/// outside the view's hit-test bounds.
 class ConfirmPaymentViewController: SheetViewController {
     public var delegate: ConfirmPaymentViewControllerDelegate?
-    public var isSendingEnabled = true {
-        didSet {
-            if !oldValue && isSendingEnabled {
+
+    public var isSendingEnabled: Bool {
+        get { model.isSendingEnabled }
+        set {
+            if !model.isSendingEnabled && newValue {
                 model.stopPayment()
             }
-
-            state.isSendingEnabled = isSendingEnabled
-            isModalInPresentation = !isSendingEnabled
+            model.isSendingEnabled = newValue
+            isModalInPresentation = !newValue
         }
     }
 
     internal let model: ConfirmPaymentModel
 
-    private let state = State()
+    /// The content's height as last laid out, at the sheet's width. Seeded by
+    /// `sizeThatFits` before the first layout; both the detent and the hosting
+    /// view's height read it.
+    private var measuredHeight: CGFloat = 0
+    private var hostingHeightConstraint: NSLayoutConstraint?
 
-    /// Rebuilt from the model, so the detent can be re-resolved against it.
+    /// Kept so the detent can be measured against it.
     private lazy var hostingController: UIHostingController<AnyView> = {
         // `BottomSheet` stores its content closure, and this controller owns
         // the hosting controller that owns the sheet — so the closure holds
-        // the state object and a weak controller, never `self`. A strong
-        // capture kept every confirmation alive, and with it the model's
-        // exchange-rate observer and its "Sending…" timer.
-        let state = self.state
+        // the model and a weak controller, never `self`. A strong capture kept
+        // every confirmation alive, and with it the model's exchange-rate
+        // observer and its "Sending…" timer.
+        let model = self.model
         let sheet = DashUIKit.BottomSheet.selfSizing(
             title: String(localized: "Confirm", comment: "Payment confirmation"),
             showBackButton: .constant(false)
         ) { [weak self] in
             ConfirmPaymentSheet(
-                state: state,
+                model: model,
                 onCancel: { self?.cancel() },
                 onConfirm: { self?.confirm() })
         }
-        return UIHostingController(rootView: AnyView(sheet))
+        // SwiftUI hands preference updates to a `@Sendable` closure, so the hop
+        // back to the main actor is explicit.
+        .onPreferenceChange(DashUIKit.BottomSheetHeightPreferenceKey.self) { [weak self] height in
+            Task { @MainActor [weak self] in
+                self?.contentHeightDidChange(height)
+            }
+        }
+        let hosting = UIHostingController(rootView: AnyView(sheet))
+        // Left on, the sheet's safe areas are counted into `sizeThatFits`, so
+        // the detent came out taller than the content.
+        hosting.safeAreaRegions = []
+        return hosting
     }()
 
     convenience init(dataSource: ConfirmPaymentDataSource, fiatCurrency: String) {
@@ -85,7 +104,6 @@ class ConfirmPaymentViewController: SheetViewController {
 
     init(model: ConfirmPaymentModel) {
         self.model = model
-
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -102,12 +120,15 @@ class ConfirmPaymentViewController: SheetViewController {
     /// is `selfSizing`, and the row count is not the only thing that moves its
     /// height — a wrapped address or Dynamic Type does too.
     override func contentViewHeight() -> CGFloat {
-        let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
-        let bottomInset = view.window?.safeAreaInsets.bottom ?? 0
-        let measured = hostingController
-            .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-            .height
-        return measured + bottomInset
+        // No home-indicator inset added: a custom detent's height already
+        // excludes the bottom safe area, and UIKit adds it on top.
+        if measuredHeight <= 0 {
+            let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+            measuredHeight = hostingController
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+                .height
+        }
+        return measuredHeight
     }
 
     override func viewDidLoad() {
@@ -118,51 +139,23 @@ class ConfirmPaymentViewController: SheetViewController {
         sheetPresentationController?.prefersGrabberVisible = false
         presentationController?.delegate = self
 
-        configureModel()
         configureHierarchy()
     }
 }
 
 extension ConfirmPaymentViewController {
-    private func configureModel() {
-        reloadState()
+    /// Follows the height that just came out of layout — a row added or
+    /// dropped by an updated payment output, a memo wrapping, Dynamic Type —
+    /// into the hosting view's height and the detent. Sub-point changes are
+    /// ignored: the detent rounds to the same height anyway, and re-entering
+    /// `animateChanges` on every pass makes the sheet twitch.
+    private func contentHeightDidChange(_ height: CGFloat) {
+        guard height > 0, abs(height - measuredHeight) > 0.5 else { return }
+        measuredHeight = height
+        hostingHeightConstraint?.constant = height
 
-        model.actionButtonTitleDidChange = { [weak self] in
-            self?.state.actionTitle = self?.model.actionButtonTitle ?? ""
-        }
-
-        model.dataSourceDidChange = { [weak self] in
-            self?.reloadState()
-        }
-    }
-
-    /// Pull everything the sheet draws off the model in one pass, and re-resolve
-    /// the detent when the rows changed — an updated payment output can add or
-    /// drop one.
-    ///
-    /// Only then: the model also calls this on every exchange-rate tick, which
-    /// moves the fiat text but never the row set, and re-resolving the detent
-    /// measures the whole SwiftUI tree for a height that did not change.
-    private func reloadState() {
-        let items = model.items ?? []
-        let rowsChanged = !items.elementsEqual(state.items) { $0 === $1 }
-        state.feeItem = model.feeItem
-        state.totalItem = model.totalItem
-        state.items = items
-        state.actionTitle = model.actionButtonTitle
-        // Digits only. `mainAmountString` is `formattedDashAmount`, which spells
-        // the currency out — "DASH 0.02" — and the component draws the symbol.
-        state.mainAmount = model.dataSource.amountToDisplay.dashAmount
-            .formattedDashAmountWithoutCurrencySymbol
-        state.feeDuffs = model.dataSource.feeDuffs
-        state.totalDuffs = model.dataSource.totalDuffs
-        state.supplementaryAmount = model.supplementaryAmountString
-
-        if rowsChanged, #available(iOS 16.0, *) {
-            sheetPresentationController?.animateChanges {
-                sheetPresentationController?.invalidateDetents()
-            }
-        }
+        guard let sheet = sheetPresentationController else { return }
+        sheet.animateChanges { sheet.invalidateDetents() }
     }
 
     private func configureHierarchy() {
@@ -172,12 +165,23 @@ extension ConfirmPaymentViewController {
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
         hostingController.view.backgroundColor = .clear
         view.addSubview(hostingController.view)
+
+        // Pinned to the top at the content's own height: stretched to the
+        // sheet, a fixed-height `BottomSheet` centres in any slack, which put
+        // ~40pt of empty space above the grabber. The safe-area bound wins
+        // over the measured height when the detent is capped.
+        let height = hostingController.view.heightAnchor.constraint(equalToConstant: contentViewHeight())
+        height.priority = .defaultHigh + 1
+        hostingHeightConstraint = height
+
         NSLayoutConstraint.activate([
             hostingController.view.topAnchor.constraint(equalTo: view.topAnchor),
-            hostingController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            hostingController.view.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor),
+            height,
             hostingController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
+
         hostingController.didMove(toParent: self)
     }
 
@@ -191,26 +195,6 @@ extension ConfirmPaymentViewController {
         isSendingEnabled = false
         model.confirmPayment()
         delegate?.confirmPaymentViewControllerDidConfirm(self)
-    }
-}
-
-// MARK: - ConfirmPaymentViewController.State
-
-extension ConfirmPaymentViewController {
-    /// What the sheet draws, republished from `ConfirmPaymentModel`'s callbacks.
-    @MainActor
-    fileprivate final class State: ObservableObject {
-        @Published var items: [DWTitleDetailItem] = []
-        /// The members of `items` that carry the fee and the total, by identity.
-        @Published var feeItem: DWTitleDetailItem?
-        @Published var totalItem: DWTitleDetailItem?
-        /// Absent when the data source has no duff figures; see `ConfirmPaymentDataSource`.
-        @Published var feeDuffs: UInt64?
-        @Published var totalDuffs: UInt64?
-        @Published var actionTitle = ""
-        @Published var mainAmount = ""
-        @Published var supplementaryAmount = ""
-        @Published var isSendingEnabled = true
     }
 }
 
@@ -233,8 +217,8 @@ extension ConfirmPaymentViewController: UIAdaptivePresentationControllerDelegate
 /// Nothing below decides anything: the rows arrive as `DWTitleDetailItem`s the
 /// model already assembled, and the confirm title is whatever the model says it
 /// is right now — including its "Sending. / .. / ..." animation.
-private struct ConfirmPaymentSheet: View {
-    @ObservedObject var state: ConfirmPaymentViewController.State
+struct ConfirmPaymentSheet: View {
+    @ObservedObject var model: ConfirmPaymentModel
 
     /// Every place a duff can occupy. A Core fee is a few hundred of them, and
     /// the component's five-place default renders that as "0" — a confirmation
@@ -248,7 +232,7 @@ private struct ConfirmPaymentSheet: View {
 
     /// The untitled rows the list opens with, up to its first titled row.
     private var leadingNotes: [DWTitleDetailItem] {
-        Array(state.items.prefix { ($0.title ?? "").isEmpty })
+        Array(model.items.prefix { ($0.title ?? "").isEmpty })
     }
 
     var onCancel: () -> Void
@@ -256,11 +240,10 @@ private struct ConfirmPaymentSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // `mainAmount` is digits only (see `reloadState`), so the Dash
-            // symbol is the component's own logo.
+            // Digits only, so the Dash symbol is the component's own logo.
             DashUIKit.SwapAmountView(
-                amount: state.mainAmount,
-                secondaryText: state.supplementaryAmount,
+                amount: mainAmount,
+                secondaryText: model.supplementaryAmountString,
                 showDashLogo: true)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 14)
@@ -282,7 +265,7 @@ private struct ConfirmPaymentSheet: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: Self.maxNotesHeight)
                 }
-                ForEach(Array(state.items.dropFirst(leadingNotes.count).enumerated()), id: \.offset) { _, item in
+                ForEach(Array(model.items.dropFirst(leadingNotes.count).enumerated()), id: \.offset) { _, item in
                     if let title = item.title, !title.isEmpty {
                         DashUIKit.MenuItem(
                             title: title,
@@ -298,7 +281,7 @@ private struct ConfirmPaymentSheet: View {
             HStack(spacing: 20) {
                 DashUIKit.DashButton(
                     text: String(localized: "Cancel", comment: "Payment confirmation"),
-                    // Deliberately not `state.isSendingEnabled`: confirming
+                    // Deliberately not `model.isSendingEnabled`: confirming
                     // also sets `isModalInPresentation`, so disabling Cancel
                     // too would leave a send that never resolves with no way
                     // off the sheet. Only the confirm button locks, as before.
@@ -310,8 +293,8 @@ private struct ConfirmPaymentSheet: View {
                 )
 
                 DashUIKit.DashButton(
-                    text: state.actionTitle,
-                    isEnabled: state.isSendingEnabled,
+                    text: model.actionButtonTitle,
+                    isEnabled: model.isSendingEnabled,
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue,
@@ -324,23 +307,29 @@ private struct ConfirmPaymentSheet: View {
         .padding(.bottom, 20)
     }
 
+    /// Digits only: `mainAmountString` is `formattedDashAmount`, which spells
+    /// the currency out — "DASH 0.02" — and the component draws the symbol.
+    private var mainAmount: String {
+        model.dataSource.amountToDisplay.dashAmount.formattedDashAmountWithoutCurrencySymbol
+    }
+
     /// How a row's value is drawn.
     ///
     /// The two money rows go through `.balance`, which renders the amount with
     /// the library's own Dash symbol. Their `attributedDetail` carries one too,
     /// but as an image attachment — read back as plain text it disappears and
-    /// the row shows a bare number, which is what it did.
+    /// the row shows a bare number.
     ///
     /// Matched by identity against the items `ConfirmPaymentModel` handed over
     /// as the fee and the total, not by title: data sources title those rows
     /// differently ("Network fee" on the L1 path, "Fee" on Uphold), and a
     /// title match that misses degrades silently into the plain-text row.
     private func accessory(for item: DWTitleDetailItem) -> DashUIKit.MenuItemAccessory {
-        if let fee = state.feeDuffs, item === state.feeItem {
+        if let fee = model.dataSource.feeDuffs, item === model.feeItem {
             return .balance(dash: Int64(clamping: fee), sign: .none,
                             maximumFractionDigits: Self.dashFractionDigits)
         }
-        if let total = state.totalDuffs, item === state.totalItem {
+        if let total = model.dataSource.totalDuffs, item === model.totalItem {
             return .balance(dash: Int64(clamping: total), sign: .none,
                             maximumFractionDigits: Self.dashFractionDigits)
         }

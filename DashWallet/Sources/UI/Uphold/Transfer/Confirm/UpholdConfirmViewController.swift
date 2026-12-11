@@ -70,12 +70,15 @@ extension UpholdConfirmViewController: UpholdConfirmTransferModelStateNotifier {
             showError(with: String(localized: "Something went wrong", comment: ""))
         case .otp:
             otpProvider?.requestOTP { [weak self] otpToken in
-                guard let strongSelf = self else { return }
+                // An ObjC completion with no isolation; the model is main-actor.
+                DispatchQueue.main.async {
+                    guard let strongSelf = self else { return }
 
-                if let otpToken {
-                    strongSelf.upholdModel.confirm(withOTPToken: otpToken)
-                } else {
-                    strongSelf.upholdModel.resetState()
+                    if let otpToken {
+                        strongSelf.upholdModel.confirm(withOTPToken: otpToken)
+                    } else {
+                        strongSelf.upholdModel.resetState()
+                    }
                 }
             }
         }
