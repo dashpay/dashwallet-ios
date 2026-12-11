@@ -82,6 +82,7 @@ where they disagree, ADR-0001 wins.
 | [0088](0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md) | Download through the tx client with a per-run configuration, upload the source through the REST API | l10n | Superseded | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) |
 | [0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) | Hold a login while the username is unknown, and answer it once the names are read | ui | Proposed | |
 | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) | Download through the tx client and upload the source through the REST API, with the credentials read once per run | l10n | Accepted | |
+| [0094](0094-own-cardsrelay-session-renewal-in-one-actor-per-network.md) | Own CardsRelay session renewal in one actor per network | payments | Proposed | |
 | [0095](0095-report-cardsrelay-refusals-as-a-dedicated-error.md) | Report CardsRelay refusals as a dedicated error | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
