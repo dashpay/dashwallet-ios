@@ -268,6 +268,13 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         }
     }
 
+    func testTheSendSheetOffersCombiningCoinsOnlyAfterAProvenNoSend() {
+        let check = AssetLockInputLimit.Check(amountDuffs: 1_000, inputBudget: 100)
+        XCTAssertEqual(SendConfirmSheet.consolidationCheck(check, failureSentNothing: true), check)
+        XCTAssertNil(SendConfirmSheet.consolidationCheck(check, failureSentNothing: false),
+                     "the combine reopens Confirm for a send that may have gone out")
+    }
+
     func testAnIdentityWithdrawalWithNoWalletProvesNothingWasSent() async throws {
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "A loaded wallet would let the withdrawal go on")
         let executor = IdentityWithdrawViewModel()

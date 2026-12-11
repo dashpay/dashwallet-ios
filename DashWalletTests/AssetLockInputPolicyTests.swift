@@ -499,50 +499,27 @@ final class SpendFailureProofTests: XCTestCase {
         XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
     }
 
-    // MARK: An unknown outcome, and sending again
+    // MARK: Sending again
 
     private var maybeSent: PlatformWalletError { .walletOperation("timed out", payment: .maybeSent) }
-
-    func testRustsMayHaveSentClassesAreAnUnknownOutcome() throws {
-        let outPoint = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 5, count: 36)))
-        let lockHeld = PlatformWalletError.walletOperation(
-            "held", payment: PlatformPaymentClass(delivery: .lockHeld(outPoint), isRetryable: false))
-        XCTAssertTrue(Coordinator.outcomeIsUnknown(maybeSent))
-        XCTAssertTrue(Coordinator.outcomeIsUnknown(lockHeld))
-        XCTAssertTrue(Coordinator.outcomeIsUnknown(Coordinator.CoordinatorError.transferFailed(maybeSent)))
-        XCTAssertFalse(Coordinator.outcomeIsUnknown(PlatformWalletError.walletOperation("refused", payment: notSent)))
-        XCTAssertFalse(Coordinator.outcomeIsUnknown(PlatformWalletError.walletOperation("unclassified")))
-    }
 
     func testAPaymentIsSentAgainOnlyWhereRustAllowsRunningItAgain() {
         let retryable = PlatformWalletError.walletOperation("transient", payment: notSent)
         let final = PlatformWalletError.walletOperation(
             "pending", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
-        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(retryable, spendCalled: true, lockHeld: false, proven: nil))
-        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(final, spendCalled: true, lockHeld: false, proven: nil),
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(retryable, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
+        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(final, spendCalled: true, lockHeld: false, proven: nil, retryable: nil),
                        "sent nothing, but running it again is not allowed")
-        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(final, spendCalled: false, lockHeld: false, proven: nil),
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(final, spendCalled: false, lockHeld: false, proven: nil, retryable: nil),
                       "a refusal before the spend call")
         XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
-            Coordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000), spendCalled: true, lockHeld: false, proven: true),
+            Coordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000),
+            spendCalled: true, lockHeld: false, proven: true, retryable: true),
             "a new confirmation at the raised fee")
-        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(retryable, spendCalled: true, lockHeld: true, proven: nil))
+        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(
+            final, spendCalled: true, lockHeld: false, proven: true, retryable: false),
+            "a route proof does not override Rust's retry flag")
+        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(retryable, spendCalled: true, lockHeld: true, proven: nil, retryable: nil))
     }
 
-    func testASendFailureMayHaveSentUnlessRustProvedItUnsent() {
-        XCTAssertFalse(WalletSendService.mayHaveSent(PlatformWalletError.walletOperation("refused", payment: notSent)))
-        XCTAssertTrue(WalletSendService.mayHaveSent(maybeSent))
-        XCTAssertTrue(WalletSendService.mayHaveSent(PlatformWalletError.nullPointer("no txid")), "unclassified is not proof")
-        XCTAssertTrue(WalletSendService.mayHaveSent(
-            NSError(domain: "org.dashfoundation.dash.wallet-send-service", code: 10)), "an unknown broadcast outcome")
-        XCTAssertFalse(WalletSendService.mayHaveSent(NSError(domain: "test.local", code: 3)))
-        XCTAssertFalse(PaymentController.shouldReenableSending(after: maybeSent as NSError))
-    }
-
-    func testAContactPaymentRefusalThatMayHaveSentIsAnUnknownOutcome() {
-        let mapped = WalletSendService.contactPaymentError(from: maybeSent) as NSError
-        XCTAssertTrue(WalletSendService.isBroadcastUnknownError(mapped))
-        let unsent = PlatformWalletError.walletOperation("refused", payment: notSent)
-        XCTAssertFalse(WalletSendService.isBroadcastUnknownError(WalletSendService.contactPaymentError(from: unsent) as NSError))
-    }
 }

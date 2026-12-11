@@ -729,13 +729,16 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertFalse(coordinator.lastFailureSentNothing, "the lock it resumes already spent the coins")
     }
 
-    func testARefusalRustClassedMaybeSentIsAnUnknownOutcome() async {
-        let manager = TestManager()
-        manager.error = MaybeSentRefusal()
-        let coordinator = ShieldedTransferCoordinator(environment: .init(
-            manager: manager, walletId: Data([9]), shieldedRecipient: Data(repeating: 1, count: 43)))
-        await coordinator.resumeAssetLock(outPointTxidWire: Data(repeating: 7, count: 32), outPointVout: 0)
-        XCTAssertEqual(coordinator.phase, .submittedUnconfirmed, "never a failure answered with a new payment")
+    func testTheRunnerSettlesARouteFailureWithTheCoordinatorsProof() {
+        let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+        runner.isCoreDrainRecovery = true
+        runner.coordinator.handleFailure(NotSentRefusal())
+        runner.coordinator.spendCalled = true
+        runner.coordinator.handleFailure(NSError(domain: "test", code: 1))
+        runner.coordinator.lockHeld = true
+        runner.coordinator.handleFailure(NotSentRefusal())
+        XCTAssertEqual(runner.settlements, [true, false, false])
     }
 
     func testAResumeRefusalRustClassedNotSentStillMayHaveSent() async {

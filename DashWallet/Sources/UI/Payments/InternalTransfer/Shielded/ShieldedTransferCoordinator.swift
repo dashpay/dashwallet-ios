@@ -711,9 +711,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 // of it, and the shared sheet offers to combine them.
                 if case PlatformWalletError.assetLockTooManyInputs = error {
                     handleFailure(AssetLockInputLimit.TooManyInputsError(
-                        check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget)), sentNothing: true)
+                        check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget)),
+                        sentNothing: true, maySendAgain: Self.sdkAllowsRunningAgain(error))
                 } else {
-                    handleFailure(error, sentNothing: true)
+                    handleFailure(error, sentNothing: true, maySendAgain: Self.sdkAllowsRunningAgain(error))
                 }
             } else {
                 handleFailure(CoreShieldedDrainService.ServiceError.unavailable, sentNothing: true)
@@ -1407,7 +1408,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
             if case PlatformWalletError.shieldedInsufficientBalance = error {
                 handleFailure(
                     CoordinatorError.platformShieldCapacityChanged(maxShieldableCredits: nil),
-                    sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled))
+                    sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled),
+                    maySendAgain: Self.sdkAllowsRunningAgain(error))
                 // The rejection came from live Platform state while the
                 // preflight reads cache, so another immediate preflight would
                 // only repeat the stale maximum. Refresh the address cache and
@@ -1722,6 +1724,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } catch {
             finishNewAssetLock(newLock)
+            // No outpoint is recorded for a fresh Core → Platform lock, but a
+            // definitely rejected broadcast removed it: nothing holds the coins.
+            if !Self.keepsLockForRetry(after: error) { lockHeld = false }
             if handleFeeAboveCeiling(error, lockDuffs: lockValueDuffs) { return }
             handlePlatformSpendError(error)
             return
@@ -2280,15 +2285,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// `sentNothing` overrides the proof only where the failure replaced
-    /// the SDK's own error, which carried the class.
-    private func handleFailure(_ error: Error, sentNothing: Bool? = nil) {
+    /// `sentNothing` and `maySendAgain` override the proof only where the
+    /// failure replaced the SDK's own error, which carried its class.
+    private func handleFailure(_ error: Error, sentNothing: Bool? = nil, maySendAgain: Bool? = nil) {
         Self.logger.error("🛡️ SHIELD-TX :: failure \(error)")
         lastFailure = error
         lastFailureSentNothing = Self.failureProvesNothingSent(
             error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
         lastFailureMaySendAgain = Self.failureAllowsSendingAgain(
-            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing, retryable: maySendAgain)
         phase = .failed(Self.failureMessage(for: error))
     }
 
@@ -2310,14 +2315,20 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// Whether the payment may be sent again: only after a failure that
     /// proves nothing was sent, and after the spend call only where Rust
-    /// allows running it again (`isRetryable`) or the route's own proof
-    /// stands in for the SDK's error (a new confirmation at a raised fee).
+    /// allows running it again (`sdkAllowsRunningAgain`). `retryable` is the
+    /// route's answer where its failure replaced the SDK's error.
     nonisolated static func failureAllowsSendingAgain(
-        _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?
+        _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?, retryable: Bool?
     ) -> Bool {
         guard failureProvesNothingSent(error, spendCalled: spendCalled, lockHeld: lockHeld, proven: proven)
         else { return false }
-        if proven != nil || !spendCalled { return true }
+        if let retryable { return retryable }
+        return !spendCalled || sdkAllowsRunningAgain(error)
+    }
+
+    /// Whether Rust allows running the failed call again (`isRetryable`).
+    /// The Platform-address helpers' own refusals come before their SDK call.
+    nonisolated static func sdkAllowsRunningAgain(_ error: Error) -> Bool {
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError:
             return refusal.isRetryable
@@ -2378,36 +2389,28 @@ final class ShieldedTransferCoordinator: ObservableObject {
         guard let feeDuffs = AssetLockFeeQuote.refusedFeeDuffs(error) else { return false }
         Self.logger.error("🛡️ SHIELD-TX :: asset lock refused — its fee is above the confirmed one")
         AssetLockFeeQuote.recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs)
+        // Running the same call again would be refused the same way; sending
+        // again is a new confirmation at the reported fee.
+        let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
         handleFailure(
             CoordinatorError.assetLockFeeRose(feeDuffs: feeDuffs),
-            sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled))
+            sentNothing: sentNothing, maySendAgain: sentNothing)
         return true
     }
 
-    /// An ambiguous broadcast cannot prove the dispatch did not execute, and
-    /// neither can a refusal Rust classed as one that may have sent
-    /// (`SpendFailureProof.rustSaysMayHaveSent`). Keep the submitted state so
-    /// this sheet never offers a fresh payment.
+    /// An ambiguous broadcast cannot prove the dispatch did not execute.
+    /// Keep the submitted state so this sheet never offers a fresh payment.
     private func handlePlatformSpendError(_ error: Error) {
-        if Self.outcomeIsUnknown(error) {
+        switch error {
+        case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
+             PlatformWalletError.shieldedSpendUnconfirmed:
             phase = .submittedUnconfirmed
             schedulePlatformResync()
             if let manager = SwiftDashSDKHost.shared.manager {
                 scheduleShieldedResync(manager: manager)
             }
-        } else {
-            handleFailure(CoordinatorError.transferFailed(error))
-        }
-    }
-
-    /// Whether a spend's error leaves its outcome unknown.
-    nonisolated static func outcomeIsUnknown(_ error: Error) -> Bool {
-        switch error {
-        case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-             PlatformWalletError.shieldedSpendUnconfirmed:
-            return true
         default:
-            return SpendFailureProof.rustSaysMayHaveSent(error)
+            handleFailure(CoordinatorError.transferFailed(error))
         }
     }
 

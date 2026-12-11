@@ -31,7 +31,7 @@ def check_spend_calls_are_marked():
         for call in calls:
             start = max(text.rfind("\n    func ", 0, call.start()), text.rfind("\n    private func ", 0, call.start()))
             before = text[start:call.start()]
-            assert "spendCalled = true" in before or "beginTransfer(\n" in before, \
+            assert "spendCalled = true" in before or re.search(r"beginTransfer\(\s*consuming:", before), \
                 f"{path}:{text.count(chr(10), 0, call.start()) + 1}: spend call without `spendCalled = true` before it"
 
 
@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    nonisolated static func resumePaidOwnBalanceWithoutRecord(",
                    "    nonisolated static func failureProvesNothingSent(",
                    "    nonisolated static func failureAllowsSendingAgain(",
-                   "    nonisolated static func outcomeIsUnknown("):
+                   "    nonisolated static func sdkAllowsRunningAgain("):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1

@@ -1285,6 +1285,14 @@ struct SendConfirmSheet: View {
         !isInFlight && !Self.leavesAsSent(coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
     }
 
+    /// The input limit to offer combining coins for: only after a failure that
+    /// proved nothing was sent, since the combine reopens Confirm.
+    nonisolated static func consolidationCheck(
+        _ check: AssetLockInputLimit.Check?, failureSentNothing: Bool
+    ) -> AssetLockInputLimit.Check? {
+        failureSentNothing ? check : nil
+    }
+
     /// Whether the sheet in `phase` closes as a finished send (`onCompleted`):
     /// after a success, an unknown result, and a failure that does not prove
     /// nothing was sent (`ShieldedTransferCoordinator.lastFailureSentNothing`).
@@ -1363,7 +1371,8 @@ struct SendConfirmSheet: View {
                     .padding(.bottom, 16)
 
             case .failed:
-                if let check = coordinator.inputLimitCheck, coordinator.lastFailureSentNothing {
+                if let check = Self.consolidationCheck(
+                    coordinator.inputLimitCheck, failureSentNothing: coordinator.lastFailureSentNothing) {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,
