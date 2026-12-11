@@ -423,16 +423,17 @@ final class InternalTransferViewModel: ObservableObject {
     private var isApplyingMax = false
     /// Set while a unit switch re-renders the amount.
     private var isConvertingUnit = false
-    /// Set while the user's Max tap fills the amount: unlike Max re-applied on
-    /// its own, a new entry.
-    private var isApplyingUsersMax = false
+    /// Set by the user's Max tap during a hand-off, until Max writes the
+    /// amount (now, or once its quote or estimate comes in) or the hand-off
+    /// ends: that amount is a new entry, unlike Max re-applied on its own.
+    private var isUsersMaxPending = false
     @Published var amountText: String = "0" {
         didSet {
             // Only the user's edit ends a hand-off, their Max tap included
             // when it changes the amount: Max re-applied after a quote or a
             // balance publication, the amount re-rendered in the other unit,
             // or a kept form cleared at the hand-off is not a new entry.
-            if !isApplyingMax || isApplyingUsersMax, !isConvertingUnit, !isClearingKeptForm, amountText != oldValue {
+            if !isApplyingMax || isUsersMaxPending, !isConvertingUnit, !isClearingKeptForm, amountText != oldValue {
                 endTransferHandOff()
             }
             guard !isApplyingMax else { return }
@@ -1725,8 +1726,8 @@ final class InternalTransferViewModel: ObservableObject {
         DWLogger.log("Internal transfer: the handed-off transfer settled: \(settlement)")
         switch settlement {
         case .sentNothing:
-            // Only into the form's own clear: anything written since (a Max
-            // estimate that came in meanwhile) stays.
+            // Only into the form's own clear: a user's Max tap since then
+            // drops it (`fillMaxFromWallet`), and anything written since stays.
             if let cleared = amountClearedAtHandOff, cleared.unit == unit, amountText == "0" {
                 amountText = cleared.text
             }
@@ -1767,6 +1768,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard isTransferHandedOff else { return }
         DWLogger.log("Internal transfer: hand-off ended, the balance check resumes")
         isTransferHandedOff = false
+        isUsersMaxPending = false
         handOffSettlement = nil
         handOffMayHaveSent = false
         keepsFormAfterHandOff = false
@@ -2446,8 +2448,11 @@ final class InternalTransferViewModel: ObservableObject {
     /// Source-aware Max fill. Keeps the same unit semantics — DASH or fiat —
     /// but draws the upper bound from whichever bucket the user picked.
     func fillMaxFromWallet() {
-        isApplyingUsersMax = true
-        defer { isApplyingUsersMax = false }
+        if isTransferHandedOff {
+            isUsersMaxPending = true
+            // The user chose Max over the cleared amount: it is not given back.
+            amountClearedAtHandOff = nil
+        }
         if route == .coreToShielded, !isIdentitySource, !isIdentityDestination {
             clearMaxSelection()
             coreDrainMax.select()

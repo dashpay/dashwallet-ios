@@ -152,6 +152,24 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertEqual(model.amountText, "0")
     }
 
+    func testAUsersMaxOverTheClearedAmountIsNotUndoneByTheSettlement() {
+        // An empty Core balance: Max fills "0", so the tap leaves the cleared
+        // form as it is and the hand-off goes on, as with a Max that is
+        // filled later.
+        let model = InternalTransferViewModel.makeForPreview(
+            source: .core, target: .platform, amountText: "5", coreDuffs: 0)
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+
+        model.fillMaxFromWallet()
+        XCTAssertEqual(model.amountText, "0", "precondition: Max wrote nothing new")
+        XCTAssertTrue(model.isTransferHandedOff, "precondition: the hand-off goes on")
+        settlement.send(.sentNothing)
+
+        XCTAssertEqual(model.amountText, "0")
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
     func testAMaxThatChangesNothingKeepsTheHandOff() {
         let model = InternalTransferViewModel.makeForPreview(
             source: .platform, target: .core, identitySource: true)
