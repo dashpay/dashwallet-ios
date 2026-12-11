@@ -1242,8 +1242,8 @@ struct SendConfirmSheet: View {
                 detailsBody
             }
         }
-        // Nothing was sent: once the sheet closes, Confirm is offered again
-        // for the user to retry.
+        // Offered only after a failure that proved nothing was sent: once the
+        // sheet closes, Confirm is offered again for the user to retry.
         .coreCoinConsolidationSheet(check: $coinConsolidationCheck) { coordinator.reset() }
     }
 
@@ -1269,36 +1269,32 @@ struct SendConfirmSheet: View {
     }
 
     /// The close button has to do what the visible button of the current phase
-    /// does. In the terminal phases that is `onCompleted`, which also unwinds
-    /// the send flow — `onCancel` only closes the sheet, so routing every phase
+    /// does: `onCompleted` once the send may have gone out, which also unwinds
+    /// the send flow. `onCancel` only closes the sheet, so routing those phases
     /// there would drop the user back on the amount screen with the amount
-    /// still entered, one tap away from sending it twice. A failure counts as
-    /// terminal unless it proves nothing was sent
-    /// (`lastFailureSentNothing`): the send may have gone out.
+    /// still entered, one tap away from sending it twice.
     private var closeAction: () -> Void {
-        switch coordinator.phase {
-        case .success, .submittedUnconfirmed:
-            return onCompleted
-        case .failed:
-            return coordinator.lastFailureSentNothing ? onCancel : onCompleted
-        case .idle, .signing, .locking, .proving, .broadcasting:
-            return onCancel
-        }
+        Self.leavesAsSent(coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+            ? onCompleted : onCancel
     }
 
     /// A swipe closes the sheet without any of its callbacks, which has the
-    /// effect of `onCancel`: back to the amount. Only the phases whose close
-    /// button cancels may close so. A finished send, or a failure that may
-    /// have sent, leaves through its buttons or the close button
-    /// (`onCompleted`, see `closeAction`), which hands it off and leaves the
-    /// flow instead of offering the same amount again.
+    /// effect of `onCancel`: back to the amount. So only a sheet whose close
+    /// button cancels, and that is not sending, may close so.
     private var isSwipeDismissible: Bool {
-        switch coordinator.phase {
-        case .idle:
+        !isInFlight && !Self.leavesAsSent(coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+    }
+
+    /// Whether the sheet in `phase` closes as a finished send (`onCompleted`):
+    /// after a success, an unknown result, and a failure that does not prove
+    /// nothing was sent (`ShieldedTransferCoordinator.lastFailureSentNothing`).
+    nonisolated static func leavesAsSent(_ phase: ShieldedTransferCoordinator.Phase, failureSentNothing: Bool) -> Bool {
+        switch phase {
+        case .success, .submittedUnconfirmed:
             return true
         case .failed:
-            return coordinator.lastFailureSentNothing
-        case .signing, .locking, .proving, .broadcasting, .success, .submittedUnconfirmed:
+            return !failureSentNothing
+        case .idle, .signing, .locking, .proving, .broadcasting:
             return false
         }
     }
@@ -1367,7 +1363,7 @@ struct SendConfirmSheet: View {
                     .padding(.bottom, 16)
 
             case .failed:
-                if let check = coordinator.inputLimitCheck {
+                if let check = coordinator.inputLimitCheck, coordinator.lastFailureSentNothing {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,

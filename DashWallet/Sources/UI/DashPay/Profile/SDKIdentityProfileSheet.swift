@@ -647,9 +647,9 @@ final class IdentityTopUpViewModel: ObservableObject {
     }
 
     private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
+        guard canTopUp(from: source) else { return nil }
         failureSentNothing = false
         spendCalled = false
-        guard canTopUp(from: source) else { return nil }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")

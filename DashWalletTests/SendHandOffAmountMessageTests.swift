@@ -256,6 +256,18 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertEqual(Runner.settlement(of: .failed("x"), refusedBeforeSpending: true), .sentNothing)
     }
 
+    func testTheSendSheetClosesAsASendUnlessItsFailureProvedNothingWasSent() {
+        typealias Sheet = SendConfirmSheet
+        for phase: ShieldedTransferCoordinator.Phase in [.success, .submittedUnconfirmed] {
+            XCTAssertTrue(Sheet.leavesAsSent(phase, failureSentNothing: true), "\(phase)")
+        }
+        XCTAssertTrue(Sheet.leavesAsSent(.failed("x"), failureSentNothing: false))
+        XCTAssertFalse(Sheet.leavesAsSent(.failed("x"), failureSentNothing: true))
+        for phase: ShieldedTransferCoordinator.Phase in [.idle, .signing, .locking, .proving, .broadcasting] {
+            XCTAssertFalse(Sheet.leavesAsSent(phase, failureSentNothing: false), "\(phase)")
+        }
+    }
+
     func testAnIdentityWithdrawalWithNoWalletProvesNothingWasSent() async throws {
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "A loaded wallet would let the withdrawal go on")
         let executor = IdentityWithdrawViewModel()

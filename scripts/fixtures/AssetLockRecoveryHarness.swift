@@ -156,6 +156,7 @@ final class ShieldedTransferCoordinator {
     var lastFailure: Error?
     var lastFailureSentNothing = false
     var spendCalled = false
+    var lockHeld = false
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment
@@ -170,11 +171,10 @@ final class ShieldedTransferCoordinator {
         if let authorizationError { throw authorizationError }
     }
     func stopAssetLockPolling() {}
-    /// The harness's SDK errors carry no Rust class, so after the spend call
-    /// none proves that nothing was sent (`SpendFailureProof`).
     func handleFailure(_ error: Error, sentNothing: Bool? = nil) {
         lastFailure = error
-        lastFailureSentNothing = sentNothing ?? !spendCalled
+        lastFailureSentNothing = Self.failureProvesNothingSent(
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
         phase = .failed(error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure")
     }
     enum Funding { case coinJoinDrain }
@@ -282,6 +282,14 @@ enum DWIdentityAuthorizer {
 
 // Input-limit edge: no recovery test exceeds it, and the coordinator's only
 // envelope is `transferFailed`.
+/// Stands in for an SDK refusal Rust classed `.notSent`.
+struct NotSentRefusal: Error {}
+/// The production proof reads Rust's class; here only `NotSentRefusal` has one.
+enum SpendFailureProof {
+    static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
+        !afterSpendCall || AssetLockInputLimit.innermost(error) is NotSentRefusal
+    }
+}
 enum AssetLockInputLimit {
     struct Check: Equatable {}
     static func innermost(_ error: Error) -> Error {
@@ -324,6 +332,7 @@ enum DWLogger {
 }
 
 @MainActor final class PlatformAddressSyncCoordinator {
+    enum SendError: Error {}
     static let shared = PlatformAddressSyncCoordinator()
     var resume: ((Data, UInt32, UInt64) async throws -> Void)?
     func resumeFundFromCore(outPointTxid: Data, outPointVout: UInt32, recipientAmountDuffs: UInt64) async throws {

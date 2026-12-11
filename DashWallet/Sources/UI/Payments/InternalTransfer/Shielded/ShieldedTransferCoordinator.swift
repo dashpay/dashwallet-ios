@@ -236,14 +236,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// read the error itself here rather than matching localized strings.
     /// Cleared when a transfer starts and on `reset()`.
     private(set) var lastFailure: Error?
-    /// Whether `lastFailure` proves this attempt sent nothing
-    /// (`SpendFailureProof`): it came before the spend call, or Rust classed
-    /// it `.notSent`, or a Max drain reported `.notSent`. False while there
-    /// is no failure, and for a resume, whose lock already spent the coins.
+    /// Whether `lastFailure` proves this payment sent nothing
+    /// (`failureProvesNothingSent`). False while there is no failure.
     private(set) var lastFailureSentNothing = false
-    /// Set just before this attempt's SDK spend call, and by a resume from
-    /// its start; cleared when an attempt begins.
+    /// Set just before this attempt's SDK spend call; cleared when an
+    /// attempt begins.
     private var spendCalled = false
+    /// Set while an asset lock built for this payment holds its coins: from
+    /// the start of a resume, and once a fresh build reported its lock.
+    /// Cleared when an attempt begins.
+    private var lockHeld = false
 
     /// The lock to re-check after combining coins when the current failure is
     /// the asset-lock input limit (`CoreCoinConsolidationSheet`); nil otherwise.
@@ -1300,6 +1302,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     func finishNewAssetLock(_ capture: NewAssetLockCapture, armingRetryAfter failure: Error? = nil) {
         stopAssetLockPolling()
         guard let key = capture.withLock({ $0 }) else { return }
+        // A built lock holds the payment's coins unless its broadcast was
+        // definitely rejected, which removes it again.
+        if failure.map(Self.keepsLockForRetry) ?? true { lockHeld = true }
         // A fresh build starts from `beginTransfer()`, which claims nothing,
         // and the terminal phase clears `inFlightOutPoint`, so another claim
         // here means the coordinator was reused while a funding call ran.
@@ -2053,6 +2058,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastFailure = nil
         lastFailureSentNothing = false
         spendCalled = false
+        lockHeld = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .idle
@@ -2142,6 +2148,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastFailure = nil
         lastFailureSentNothing = false
         spendCalled = false
+        lockHeld = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .signing
@@ -2167,9 +2174,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // A running or finished attempt keeps its claim; the phase gate
         // refuses (and logs) this tap.
         guard phase == .idle else { return beginTransfer() }
-        // The lock was built by an earlier attempt: this payment's coins have
-        // left the wallet already, so no failure of the resume proves otherwise.
+        // The lock was built by an earlier attempt and holds this payment's
+        // coins, so no failure of the resume proves that nothing was sent.
         spendCalled = true
+        lockHeld = true
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
         switch ShieldedAssetLocksInFlight.shared.admitResume(outPoint, drainOperation: drainOperation) {
         case .walletReloading:
@@ -2193,6 +2201,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // Idle was checked above with no suspension since, so this admits.
         _ = beginTransfer()
         spendCalled = true
+        lockHeld = true
         inFlightOutPoint = outPoint
         return true
     }
@@ -2271,8 +2280,25 @@ final class ShieldedTransferCoordinator: ObservableObject {
     private func handleFailure(_ error: Error, sentNothing: Bool? = nil) {
         Self.logger.error("🛡️ SHIELD-TX :: failure \(error)")
         lastFailure = error
-        lastFailureSentNothing = sentNothing ?? SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+        lastFailureSentNothing = Self.failureProvesNothingSent(
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
         phase = .failed(Self.failureMessage(for: error))
+    }
+
+    /// Whether a failure proves this payment sent nothing. Never while an
+    /// asset lock built for it holds its coins: Rust's `.notSent` is about
+    /// one call, and the lock may still pay. Otherwise `proven`, the route's
+    /// own proof where its failure replaced the SDK's error, or
+    /// `SpendFailureProof`. The Platform-address helpers' own refusals
+    /// (`PlatformAddressSyncCoordinator.SendError`) are all thrown before
+    /// their SDK call.
+    nonisolated static func failureProvesNothingSent(
+        _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?
+    ) -> Bool {
+        guard !lockHeld else { return false }
+        if let proven { return proven }
+        if AssetLockInputLimit.innermost(error) is PlatformAddressSyncCoordinator.SendError { return true }
+        return SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
     }
 
     /// Whether `error` refused a resume's recipient: the app's own check or

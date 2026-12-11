@@ -729,6 +729,17 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertFalse(coordinator.lastFailureSentNothing, "the lock it resumes already spent the coins")
     }
 
+    func testAResumeRefusalRustClassedNotSentStillMayHaveSent() async {
+        let manager = TestManager()
+        manager.error = NotSentRefusal()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data([9]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        await coordinator.resumeAssetLock(outPointTxidWire: Data(repeating: 6, count: 32), outPointVout: 0)
+        XCTAssertEqual(manager.calls, 1, "the resume reached the SDK")
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
+        XCTAssertFalse(coordinator.lastFailureSentNothing, "Rust's .notSent is about the call; the lock holds the coins")
+    }
+
     func testAFailureThatMayHaveSentOffersNoFreshSend() {
         let coordinator = ShieldedTransferCoordinator(environment: .init(
             manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))

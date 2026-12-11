@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    private func markInFlightLockConsumed(", "    func finishResumedAssetLock(",
                    "    private static func releaseDrainClaim(", "    static func isRecipientMismatch(",
                    "    var resumePaidOwnBalanceWithoutRecord: Bool", "    var raisedAssetLockFeeDuffs: UInt64?",
-                   "    nonisolated static func resumePaidOwnBalanceWithoutRecord("):
+                   "    nonisolated static func resumePaidOwnBalanceWithoutRecord(",
+                   "    nonisolated static func failureProvesNothingSent("):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1

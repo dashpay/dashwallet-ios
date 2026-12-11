@@ -475,4 +475,27 @@ final class SpendFailureProofTests: XCTestCase {
         XCTAssertFalse(SpendFailureProof.sentNothing(Limit.TooManyInputsError(check: check), afterSpendCall: true),
                        "a refusal with no class proves nothing after the spend call")
     }
+
+    // MARK: The coordinator's proof
+
+    private typealias Coordinator = ShieldedTransferCoordinator
+
+    func testALockHeldForThePaymentNeverProvesNothingWasSent() {
+        let refusal = PlatformWalletError.walletOperation("refused", payment: notSent)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+        XCTAssertFalse(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: true, proven: nil),
+                       "a resume, or a fresh build that reported its lock")
+        XCTAssertFalse(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: true, proven: true))
+    }
+
+    func testARouteProofStandsInForTheReplacedSDKError() {
+        let feeRose = Coordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(feeRose, spendCalled: true, lockHeld: false, proven: true))
+        XCTAssertFalse(Coordinator.failureProvesNothingSent(feeRose, spendCalled: true, lockHeld: false, proven: nil))
+    }
+
+    func testAPlatformAddressHelperRefusalComesBeforeItsSDKCall() {
+        let refusal = Coordinator.CoordinatorError.transferFailed(PlatformAddressSyncCoordinator.SendError.coordinatorNotReady)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+    }
 }
