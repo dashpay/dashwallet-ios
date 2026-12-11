@@ -1492,6 +1492,27 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// The wallet's class decides first: a coin-selection refusal classed maybe sent (a resumed tracked lock) may have
+    /// a lock; any failure classed not sent has none.
+    func testAnInvalidParameterClassedMaybeSentIsNotTheMinimumRefusal() {
+        guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x")) else { return XCTFail() }
+        XCTAssertTrue(refusal is MinimumAmountRefusal)
+        XCTAssertFalse(recorded)
+        guard case .failed(let error, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x", payment: .maybeSent)) else { return XCTFail() }
+        XCTAssertFalse(error is MinimumAmountRefusal)
+        XCTAssertTrue(mayExist)
+    }
+
+    func testAWalletClassDecidesWhetherALockMayExist() {
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(
+            after: PlatformWalletError.assetLockTooManyInputs("x", payment: .maybeSent)))
+        XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(
+            after: PlatformWalletError.walletOperation("x", payment: PlatformPaymentClass(delivery: .notSent,
+                                                                                          isRetryable: true))))
+    }
+
     /// The SDK applies its minimum to the lock, the amount plus the Platform fee it carries: with the live fee policy
     /// a top-up of one duff is sent, and the lock it asks for meets the minimum.
     func testASmallCoreToIdentityTopUpWhoseLockMeetsTheMinimumIsSent() async throws {

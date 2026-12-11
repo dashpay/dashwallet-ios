@@ -1051,11 +1051,20 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             && quote.candidateBalanceDuffs == confirmedCandidate
     }
 
-    /// Whether an asset lock may have been built when a Core top-up threw `error`. Only refusals of the lock's coin
-    /// selection, and the SDK's parameter checks that run before it, prove it was not: any other failure counts as a
-    /// possibly built lock (ADR-0040: doubt is `inFlight`).
+    /// Whether an asset lock may have been built when a Core top-up threw `error`. The wallet's class decides first
+    /// (`PlatformWalletError.delivery`): not sent proves no lock left Core, maybe sent or a held lock means one may
+    /// have. An unclassified failure is read by its case: only refusals of the lock's coin selection, and the SDK's
+    /// parameter checks that run before it, prove it was not; any other counts as a possibly built lock (ADR-0040:
+    /// doubt is `inFlight`).
     static func lockMayExist(after error: Error) -> Bool {
         if error is AssetLockInputLimit.TooManyInputsError { return false }
+        if let walletError = error as? PlatformWalletError {
+            switch walletError.delivery {
+            case .notSent?: return false
+            case .maybeSent?, .lockHeld?: return true
+            case nil: break
+            }
+        }
         switch error as? PlatformWalletError {
         case .assetLockInsufficientFunds?, .coreInsufficientFunds?, .noSelectableInputs?, .assetLockTooManyInputs?,
              .invalidParameter?:
@@ -1116,9 +1125,10 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
 
     /// What a Core top-up that threw `error` reports. `toIdentity` passes a 32-byte identity id, so the SDK's
-    /// invalid-parameter refusal is its minimum-amount check.
+    /// invalid-parameter refusal is its minimum-amount check, unless the wallet classes it as a payment that may have
+    /// left (`lockMayExist`).
     static func identityTopUpFailure(after error: Error) -> CoreTwoStepResult {
-        if case .invalidParameter? = error as? PlatformWalletError {
+        if case .invalidParameter? = error as? PlatformWalletError, !lockMayExist(after: error) {
             return .failed(coreTopUpMinimumRefusal, assetLockRecorded: false)
         }
         return .failed(error, assetLockRecorded: lockMayExist(after: error))

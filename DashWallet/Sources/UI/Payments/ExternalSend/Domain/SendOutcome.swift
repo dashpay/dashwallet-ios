@@ -117,7 +117,26 @@ enum SendOutcome {
         }
     }
 
+    /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
+    /// error case can come back in different classes (a resumed tracked lock, or the dispatch wrapper re-classing the
+    /// source error), so a case alone never proves nothing left. Maybe sent or a held lock is in progress whatever the
+    /// case (a Retry could fund a second lock); not sent is not sent, the case only picking the reason's words. An
+    /// unclassified error (`nil`, not proven safe to retry) stays the app's own judgement by case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
+        let byCase = outcomeByCase(for: error)
+        switch error.delivery {
+        case .maybeSent?, .lockHeld?:
+            return .inFlight
+        case .notSent?:
+            if case .notSent = byCase { return byCase }
+            return .notSent(.failed)
+        case nil:
+            return byCase
+        }
+    }
+
+    /// The app's reading of an error case, for an unclassified error and for the words of a not-sent one.
+    private static func outcomeByCase(for error: PlatformWalletError) -> SendOutcome {
         switch error {
         case .transactionBroadcastRejected:
             return .notSent(.rejected)
@@ -125,7 +144,8 @@ enum SendOutcome {
             return .notSent(.signingKeyUnavailable)
         case .staleReservationToken, .coreInsufficientFunds, .shieldedNoRecordedAnchor:
             return .notSent(.failed)
-        // Refusals of an asset lock's coin selection: nothing was built or broadcast.
+        // Refusals of an asset lock's coin selection, for a fresh build: nothing was built or broadcast. (A resumed
+        // tracked lock comes back classed maybe sent, which decides before this table.)
         case .assetLockInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs:
             return .notSent(.failed)
         // The only producer of this code is the FFI's `identity_manager_remove_identity`, which no send calls.
@@ -138,7 +158,7 @@ enum SendOutcome {
         // The SDK documents it as definitively not executed, with any note reservations released and retry safe.
         case .shieldedBroadcastFailed:
             return .notSent(.failed)
-        // Stays maybe-sent: the SDK's coming Rust-owned delivery class (dashpay/platform#5928) classes it so.
+        // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
         default:
