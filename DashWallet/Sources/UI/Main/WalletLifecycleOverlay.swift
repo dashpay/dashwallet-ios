@@ -90,7 +90,8 @@ final class WalletLifecycleOverlayPresenter {
         updateVisibility()
     }
 
-    /// Whether the app is active; replaced in tests.
+    /// Whether the app is active, read live: `applicationActive` follows the notifications only once `ensureActive`
+    /// subscribed, which the root's lock decisions do not wait for. Replaced in tests.
     var isApplicationActive: () -> Bool = { UIApplication.shared.applicationState == .active }
 
     /// Called synchronously by the root controller when the app resigns active: the lock state is undecided until

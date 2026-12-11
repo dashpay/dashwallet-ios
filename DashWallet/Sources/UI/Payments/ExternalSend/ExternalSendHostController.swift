@@ -374,14 +374,14 @@ final class ExternalSendLauncher: NSObject {
         return age > heldScanLifetime || age < 0
     }
 
-    /// Tells the holder at the unlock that the code they scanned on the lock screen was not opened. An alert over the
-    /// top controller, as a scan opens over it: an invitation's notice may be on screen at the same unlock, and a
-    /// Toast would sit under it unseen.
+    /// Tells the holder at the unlock that the code they scanned on the lock screen was not opened: a notice in the
+    /// same queue as a send's outcome (`DetachedSendOutcomes`), shown in the unlocked app over what is on screen, and
+    /// never a second presentation racing the unlock's own.
     @objc @MainActor
-    static func presentHeldScanExpired(from presenter: UIViewController) {
-        let alert = UIAlertController(title: nil, message: heldScanExpiredText, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
-        presenter.topController().present(alert, animated: true)
+    static func reportHeldScanExpired() {
+        DetachedSendOutcomes.post(.init(
+            style: .info, text: heldScanExpiredText, callbackURL: nil,
+            walletGeneration: DetachedSendOutcomes.currentWalletGeneration()))
     }
 
     static var heldScanExpiredText: String {

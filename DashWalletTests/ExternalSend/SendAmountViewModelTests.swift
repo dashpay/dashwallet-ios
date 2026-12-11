@@ -1205,9 +1205,10 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(vm.amountErrorMessage)
     }
 
-    /// A Max tap over a typed amount that finds no maximum keeps the amount and says why, as on the old Send; the line
-    /// stays until the amount changes, not only while the amount is asked again.
-    func testAMaxThatFindsNothingOverATypedAmountSaysWhyUntilTheAmountChanges() async {
+    /// A Max tap over a typed amount that finds no maximum keeps the amount and says why, as on the old Send: the
+    /// line stays through the tap's own check of the amount, and goes with an edit or with the SDK's answer after a
+    /// later reread.
+    func testAMaxThatFindsNothingOverATypedAmountSaysWhyUntilTheAmountChangesOrIsAnsweredAgain() async {
         let vm = await makeVM(pinned: .platform)
         await vm.setAmountText("1")
         planner.withdrawalProbe = .failed
@@ -1220,15 +1221,39 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(vm.amountErrorMessage)
 
         await vm.tapMax()
-        XCTAssertNotNil(vm.amountErrorMessage)
-        withdrawalProbeAcceptsAgain()
-        await vm.retryFee()
-        XCTAssertNil(vm.amountErrorMessage, "a later answer about the amount replaces the Max line")
-        XCTAssertEqual(vm.state, .ready)
+        XCTAssertNotNil(vm.maxNotice)
+        // Preparation refuses the amount; the SDK's answer on the re-ask replaces the Max line.
+        planner.fundingCheck = .withdrawal(.answer(oneDash * 3 / 2 * 1000, canWithdraw: false, reason: "Only dust"))
+        await vm.confirmReportedNotEnough()
+        XCTAssertNil(vm.maxNotice)
+        XCTAssertEqual(vm.amountErrorMessage, "Only dust")
     }
 
-    private func withdrawalProbeAcceptsAgain() {
-        planner.fundingCheck = .fundable
+    /// A reread with no amount to ask about leaves the Max line: no answer replaced it.
+    func testAMaxLineOnAnEmptyFieldStaysWhenNothingIsAskedAfterIt() async {
+        let vm = await makeVM(pinned: .platform)
+        planner.withdrawalProbe = .failed
+        await vm.tapMax()
+        XCTAssertNotNil(vm.maxNotice)
+        await vm.retryFee()
+        XCTAssertEqual(vm.amountErrorMessage, InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+    }
+
+    /// A fee-failure streak ends when a Max planned again answers with no maximum: the dialog closes for its reason.
+    func testAMaxPlannedAgainWithNoMaximumEndsTheFeeFailureStreak() async {
+        let vm = await makeVM(pinned: .platform)
+        await vm.tapMax()
+        planner.fundingCheck = .unknown
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .feeFailed)
+        XCTAssertTrue(vm.isFeeFailureDialogPresented)
+        planner.withdrawalProbe = .answered(.answer(platformBalance * 1000, canWithdraw: false, reason: "Only dust"))
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .withdrawalRefused)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        planner.withdrawalProbe = .failed
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .withdrawalRefused, "a failed lookup says so too, without the dialog")
     }
 
     /// The fee failure kept after a failed preparation ends with an edit, a source pick and a Max tap, not only Try

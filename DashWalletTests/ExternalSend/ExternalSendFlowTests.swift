@@ -2465,6 +2465,15 @@ final class DetachedSendOutcomesTests: XCTestCase {
         XCTAssertFalse(DetachedSendOutcomes.mustWait(), "the root decided while active: unlocked")
     }
 
+    /// A lock-screen scan that expired before the unlock is told through the same queue as a send's outcome.
+    func testAnExpiredHeldScanIsToldThroughTheQueue() {
+        ExternalSendLauncher.reportHeldScanExpired()
+        XCTAssertTrue(shown.isEmpty, "not on the lock screen")
+        unlocked = true
+        center.post(name: Notification.Name("DWAppDidUnlockNotification"), object: nil)
+        XCTAssertEqual(shown, [ExternalSendLauncher.heldScanExpiredText])
+    }
+
     func testInTheUnlockedAppItShowsAtOnce() {
         unlocked = true
         DetachedSendOutcomes.post(notice("Send in progress"))

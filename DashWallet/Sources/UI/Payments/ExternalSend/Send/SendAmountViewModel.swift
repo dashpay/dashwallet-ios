@@ -244,8 +244,12 @@ final class SendAmountViewModel: ObservableObject {
     @Published private(set) var sourceChangedNotice: String?
     /// Why a Platform to Core Max tap filled no amount (the SDK's reason, or that it could not be asked). It stays
     /// through the tap's own check of the amount on screen, and goes with the amount, the source, the next Max, or
-    /// any later reread (Try again, a re-ask after preparation, the end of a restore sync).
-    @Published private(set) var maxNotice: String?
+    /// the SDK's answer after a later reread (Try again, a re-ask after preparation, the end of a restore sync).
+    @Published private(set) var maxNotice: String? {
+        didSet { maxNoticeEndsWithNextAnswer = false }
+    }
+    /// A reread started after the Max line was set: the next SDK answer about the amount replaces the line.
+    private var maxNoticeEndsWithNextAnswer = false
     /// How long typing must pause before the SDK is asked about a Platform to Core amount. Tests set it to zero.
     var typingDebounce: Duration = .milliseconds(400)
     /// The last Platform to Core SDK call (an amount preflight or the Max lookup), finished or not: it outlives a
@@ -253,7 +257,7 @@ final class SendAmountViewModel: ObservableObject {
     private var sdkCall: Task<Void, Never>?
     /// Preparation at Continue failed for this typed Platform to Core amount: Send keeps the fee failure with Try
     /// again even when the SDK accepts the amount on its own re-ask, so the holder is not sent back to a ready screen
-    /// with no word. Ends with Try again, an edit, a source pick or a Max tap.
+    /// with no word. Ends with Try again, an edit, a source pick, or a Max tap (offered while the SDK refuses).
     private var preparationFailed = false
     /// Continue's handler is still running (it authenticates and prepares the send).
     @Published private var isContinuing = false
@@ -963,10 +967,11 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Reads the current source's balance again, keeping the amount and its Max intent: a Max, planned or being
     /// re-planned, is planned again on the new balance; a first plan it overtakes ends.
-    /// A Max line goes with it: the answer about the amount that follows replaces it, as on the old Send
-    /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`); a Max planned again sets its own.
+    /// A Max line goes once the SDK's answer about the amount that follows lands, as on the old Send
+    /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`: a check still running replaces nothing); a Max
+    /// planned again sets its own.
     private func rereadSource() async {
-        maxNotice = nil
+        maxNoticeEndsWithNextAnswer = true
         let max: SourceFacts.Max? = switch facts.max {
         case .planned, .replanning, .unplanned: .replanning
         case .planning, nil: nil
@@ -1121,6 +1126,7 @@ extension SendAmountViewModel {
         case .unknown, .notChecked, .fundable, .notFundable:
             answered.fee = .failed
         }
+        if maxNoticeEndsWithNextAnswer { maxNotice = nil }
         facts = answered
     }
 

@@ -536,7 +536,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                 if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
                     if (heldScanDate == nil || [DWExternalSendLauncher isHeldScanExpired:heldScanDate]) {
                         DWLog(@"Held scan not opened: it was scanned too long before this unlock");
-                        [DWExternalSendLauncher presentHeldScanExpiredFrom:self.mainController];
+                        [DWExternalSendLauncher reportHeldScanExpired];
                     }
                     else {
                         [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];
