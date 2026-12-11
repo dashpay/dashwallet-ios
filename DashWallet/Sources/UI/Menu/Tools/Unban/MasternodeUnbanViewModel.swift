@@ -413,7 +413,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
             prepared = reviewed
             phase = .previewing
         } else {
-            await send(reviewed, retryable: true)
+            send(reviewed, retryable: true)
         }
     }
 
@@ -499,19 +499,17 @@ final class MasternodeUnbanViewModel: ObservableObject {
         errorText = nil
         phase = .submitting
         prepared = nil
-        await send(transaction, retryable: false)
+        send(transaction, retryable: false)
     }
 
     /// Sends a prepared ProUpServTx. Reuses the wallet's own broadcast path, so acceptance is
     /// classified exactly like an ordinary send. `retryable`: whether a failure other than an
     /// unknown outcome leaves the sheet ready for another attempt (the one-tap unban) or ends it
     /// (the reviewed one, as before).
-    private func send(_ transaction: ReviewedTransaction, retryable: Bool) async {
+    private func send(_ transaction: ReviewedTransaction, retryable: Bool) {
         do {
-            // Refused, before it is submitted, if another wallet or network is active. Off the
-            // main actor: the broadcast waits there for the network's answer.
-            let send = transaction.send
-            let outcome = try await Task.detached(priority: .userInitiated) { try send() }.value
+            // Refused, before it is submitted, if another wallet or network is active.
+            let outcome = try transaction.send()
             let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
             preview = nil
