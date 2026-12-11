@@ -152561,6 +152561,7 @@
       }
     },
     "Couldn't make payment" : {
+      "comment" : "Send failed",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -607147,6 +607148,7 @@
       }
     },
     "Transaction not sent" : {
+      "comment" : "Send failed: the network rejected the transaction",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -608198,6 +608200,7 @@
       }
     },
     "Transaction status unknown" : {
+      "comment" : "Send failed: the network gave no verdict",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

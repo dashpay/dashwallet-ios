@@ -387,16 +387,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         do {
             reviewed = try await Self.performUpdate(request, signer: signer, operations: .live)
         } catch {
-            // A build that fails because the wallet or network switched while the SDK built is
-            // that switch, not the SDK's error: a retry here would build for the new wallet.
-            if (try? SwiftDashSDKTransactionSender.ensureSignerActive(signer)) == nil {
-                refuseWalletChanged()
-            } else if let error = error as? PlatformWalletError {
-                handleSubmitError(error)
-            } else {
-                errorText = error.localizedDescription
-                phase = .ready
-            }
+            failBuild(error, signer: signer)
             return
         }
 
@@ -406,8 +397,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
             do {
                 preview = try reviewed.makePreview()
             } catch {
-                errorText = error.localizedDescription
-                phase = .ready
+                failBuild(error, signer: signer)
                 return
             }
             prepared = reviewed
@@ -429,6 +419,19 @@ final class MasternodeUnbanViewModel: ObservableObject {
     ) async throws -> ReviewedTransaction {
         try SwiftDashSDKTransactionSender.ensureSignerActive(signer)
         return try await operations.prepareUpdateService(request, signer)
+    }
+
+    /// A build or its preview failed, and nothing was sent. A failure while the wallet or network
+    /// switched is that switch, not the SDK's error: a retry here would build for the new wallet.
+    private func failBuild(_ error: Error, signer: SwiftDashSDKTransactionSender.SendSigner) {
+        if (try? SwiftDashSDKTransactionSender.ensureSignerActive(signer)) == nil {
+            refuseWalletChanged()
+        } else if let error = error as? PlatformWalletError {
+            handleSubmitError(error)
+        } else {
+            errorText = error.localizedDescription
+            phase = .ready
+        }
     }
 
     /// Another wallet or network became active after the unban was started, and nothing was
@@ -503,9 +506,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
     }
 
     /// Sends a prepared ProUpServTx. Reuses the wallet's own broadcast path, so acceptance is
-    /// classified exactly like an ordinary send. `retryable`: whether a failure other than an
-    /// unknown outcome leaves the sheet ready for another attempt (the one-tap unban) or ends it
-    /// (the reviewed one, as before).
+    /// classified exactly like an ordinary send. `retryable`: whether a failure known to have sent
+    /// nothing leaves the sheet ready for another attempt (the one-tap unban) or ends it (the
+    /// reviewed one, as before).
     private func send(_ transaction: ReviewedTransaction, retryable: Bool) {
         do {
             // Refused, before it is submitted, if another wallet or network is active.
@@ -514,26 +517,58 @@ final class MasternodeUnbanViewModel: ObservableObject {
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
             preview = nil
             phase = .submitted(txidHex: txid)
-        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
-            refuseWalletChanged()
-        } catch SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown {
-            // Ambiguous outcome: the transaction may be on the network, so a
-            // retry risks paying twice. Terminal — the DML refresh tells.
-            PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
-            preview = nil
-            errorText = String(
-                localized: "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
-                comment: "Masternode unban")
-            terminal = true
-            phase = .ready
         } catch {
-            // The handle is consumed either way: a rejected broadcast
-            // released its reservation, an ambiguous one keeps it. Neither
-            // may be re-sent from here — prepare again for a fresh attempt.
-            preview = nil
-            errorText = error.localizedDescription
-            terminal = !retryable
-            phase = .ready
+            let failure = Self.sendFailure(error, retryable: retryable)
+            switch failure {
+            case .walletChanged:
+                refuseWalletChanged()
+            case .outcomeUnknown:
+                // Ambiguous outcome: the transaction may be on the network, so a
+                // retry risks paying twice. Terminal — the DML refresh tells.
+                PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
+                preview = nil
+                errorText = String(
+                    localized: "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
+                    comment: "Masternode unban")
+                terminal = true
+                phase = .ready
+            case .retry, .end:
+                // The handle is consumed either way: a rejected broadcast
+                // released its reservation. It may not be re-sent from here.
+                preview = nil
+                errorText = error.localizedDescription
+                terminal = failure == .end
+                phase = .ready
+            }
+        }
+    }
+
+    enum SendFailure: Equatable {
+        /// Refused before the submit: another wallet or network is active.
+        case walletChanged
+        /// The transaction may be on the network.
+        case outcomeUnknown
+        /// Nothing was sent; the sheet stays ready for another attempt.
+        case retry
+        /// Ends the sheet.
+        case end
+    }
+
+    /// How a send failure ends. Only failures known to have sent nothing are retried: a network
+    /// rejection, or a refusal before the submit. Any other error may come after the bytes left,
+    /// so it ends the sheet.
+    static func sendFailure(_ error: Error, retryable: Bool) -> SendFailure {
+        switch error {
+        case SwiftDashSDKTransactionSender.SendError.signerChanged:
+            return .walletChanged
+        case SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown,
+             PlatformWalletError.transactionBroadcastUnconfirmed:
+            return .outcomeUnknown
+        case SwiftDashSDKTransactionSender.SendError.transactionRejected,
+             SwiftDashSDKTransactionSender.SendError.walletNotReady:
+            return retryable ? .retry : .end
+        default:
+            return .end
         }
     }
 

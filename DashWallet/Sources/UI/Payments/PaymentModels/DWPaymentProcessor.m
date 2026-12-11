@@ -170,15 +170,8 @@ static NSString *DWReversedHexString(NSData *data) {
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error) {
-                NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
-                if ([DWWalletSendService isBroadcastUnknownError:error]) {
-                    title = NSLocalizedString(@"Transaction status unknown", nil);
-                }
-                else if ([DWWalletSendService isBroadcastRejectedError:error]) {
-                    title = NSLocalizedString(@"Transaction not sent", nil);
-                }
                 [self failedWithError:error
-                                title:title
+                                title:[DWWalletSendService paymentFailureTitleForError:error]
                               message:error.localizedDescription];
             }
             else {
@@ -224,8 +217,11 @@ static NSString *DWReversedHexString(NSData *data) {
                                            if (box) {
                                                [strongSelf confirmBIP70Output:box];
                                            }
-                                           else if (parsed.isAddressValidForCurrentNetwork) {
-                                               // fetch failed but there's a valid fallback address → plain send (app-side, C8 step 4)
+                                           else if (parsed.isAddressValidForCurrentNetwork &&
+                                                    !(error && [DWBIP70InteractiveCoordinator isWalletNotReadyError:error])) {
+                                               // fetch failed but there's a valid fallback address → plain send (app-side, C8 step 4).
+                                               // Not when no wallet is bound: that is not a failed fetch, and the
+                                               // plain send would skip the merchant.
                                                [strongSelf confirmPaymentIntent:strongSelf.paymentInput.paymentIntent];
                                            }
                                            else {
@@ -301,12 +297,8 @@ static NSString *DWReversedHexString(NSData *data) {
 
                          if (error || result == nil) {
                              // Titled as the plain send titles its outcomes (`performSwiftDashSDKBroadcast:`).
-                             NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
-                             if (error && [DWWalletSendService isBroadcastUnknownError:error]) {
-                                 title = NSLocalizedString(@"Transaction status unknown", nil);
-                             }
                              [self failedWithError:error
-                                             title:title
+                                             title:[DWWalletSendService paymentFailureTitleForError:error]
                                            message:error.localizedDescription];
                              return;
                          }

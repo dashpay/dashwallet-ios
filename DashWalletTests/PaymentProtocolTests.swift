@@ -921,8 +921,6 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(w.calls, ["build", "post"])
     }
 
-    /// The send builds with the wallet and network captured when the request was prepared; a
-    /// switch while the confirmation or the PIN prompt is up is refused before anything is built.
     /// With no wallet bound there is nothing to send from: the request is refused before it is
     /// fetched, so no confirmation that cannot be sent is shown.
     func testPrepareWithoutAWalletIsRefusedBeforeTheFetch() async {
@@ -938,6 +936,8 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertTrue(w.calls.isEmpty)
     }
 
+    /// The send builds with the wallet and network captured when the request was prepared; a
+    /// switch while the confirmation or the PIN prompt is up is refused before anything is built.
     func testSendBuildsWithTheContextCapturedAtPrepare() async throws {
         let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
         let svc = service(t, w)
@@ -1483,10 +1483,26 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(error.localizedDescription, BIP70Error.broadcastOutcomeUnknown(
             txHashDisplay: Data(), reason: "").errorDescription)
 
+        XCTAssertEqual(WalletSendService.paymentFailureTitle(for: error),
+                       String(localized: "Transaction status unknown", comment: "Send failed: the network gave no verdict"))
+
         // Every other BIP70 error keeps its own domain and lets the user try again.
         let refused = BIP70InteractiveCoordinator.nsError(BIP70Error.walletChanged)
         XCTAssertFalse(WalletSendService.isBroadcastUnknownError(refused))
         XCTAssertTrue(PaymentController.shouldReenableSending(after: refused))
+        XCTAssertEqual(WalletSendService.paymentFailureTitle(for: refused),
+                       String(localized: "Couldn't make payment", comment: "Send failed"))
+    }
+
+    /// No wallet bound is not a failed fetch: the payment screen does not fall back to the
+    /// request's plain address for it, and every other failure still may.
+    func testNoWalletIsNotAFailedFetch() {
+        XCTAssertTrue(BIP70InteractiveCoordinator.isWalletNotReady(
+            BIP70InteractiveCoordinator.nsError(BIP70Error.walletNotReady)))
+        XCTAssertFalse(BIP70InteractiveCoordinator.isWalletNotReady(
+            BIP70InteractiveCoordinator.nsError(BIP70Error.expired)))
+        XCTAssertFalse(BIP70InteractiveCoordinator.isWalletNotReady(
+            BIP70InteractiveCoordinator.nsError(BIP70Error.insecureTransport)))
     }
 
     func testUnsignedOutputAlwaysRequiresAuthentication() async throws {

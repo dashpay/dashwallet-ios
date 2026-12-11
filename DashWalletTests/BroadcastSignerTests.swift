@@ -176,6 +176,26 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertTrue(calls.prepares.isEmpty)
     }
 
+    /// Only a failure known to have sent nothing leaves the one-tap unban retryable; anything
+    /// that may come after the bytes left ends the sheet, and the reviewed unban always ends.
+    func testUnbanRetriesOnlyWhatSentNothing() {
+        typealias VM = MasternodeUnbanViewModel
+        typealias SendError = SwiftDashSDKTransactionSender.SendError
+        let rejected = SendError.transactionRejected(txid: "", reason: "")
+        let unknown = SendError.transactionStatusUnknown(txid: "", reason: "")
+
+        XCTAssertEqual(VM.sendFailure(SendError.signerChanged, retryable: true), .walletChanged)
+        XCTAssertEqual(VM.sendFailure(unknown, retryable: true), .outcomeUnknown)
+        XCTAssertEqual(VM.sendFailure(PlatformWalletError.transactionBroadcastUnconfirmed("no relay"), retryable: true),
+                       .outcomeUnknown)
+        XCTAssertEqual(VM.sendFailure(rejected, retryable: true), .retry)
+        XCTAssertEqual(VM.sendFailure(SendError.walletNotReady("gone"), retryable: true), .retry)
+        XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown("after the submit"), retryable: true), .end)
+
+        XCTAssertEqual(VM.sendFailure(rejected, retryable: false), .end)
+        XCTAssertEqual(VM.sendFailure(unknown, retryable: false), .outcomeUnknown)
+    }
+
     /// The transaction is built with the signer captured before the PIN, the one its broadcast
     /// is checked against (`broadcast(_:signedBy:)`), with review on or off.
     func testUnbanBuildsWithTheSignerCapturedBeforeThePIN() async throws {
