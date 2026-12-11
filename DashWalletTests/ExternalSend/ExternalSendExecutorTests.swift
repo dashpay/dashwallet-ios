@@ -1518,9 +1518,8 @@ final class ExternalSendExecutorTests: XCTestCase {
             delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
         XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
             PlatformWalletError.shieldedInsufficientBalance("x", payment: held)))
-        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(ShieldedTransferCoordinator.CoordinatorError
-            .transferFailed(PlatformWalletError.shieldedInsufficientBalance(
-                "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)))))
+        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(PlatformWalletError.shieldedInsufficientBalance(
+            "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))))
     }
 
     /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check, unless the wallet classes it
