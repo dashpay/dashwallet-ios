@@ -69639,6 +69639,9 @@
         }
       }
     },
+    "An unban for this masternode was sent less than an hour ago. Don't send another — check the masternode's status again in a few minutes." : {
+      "comment" : "Masternode unban: a previous unban for the node may still be on its way into a block"
+    },
     "An unknown error occurred. Please try again later." : {
       "comment" : "DashSpend",
       "localizations" : {

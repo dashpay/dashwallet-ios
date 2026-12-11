@@ -608,6 +608,8 @@
 		5AFDE1012FA1000000000018 /* TrackedMasternodeDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AFDE1012FA1000000000004 /* TrackedMasternodeDetailScreen.swift */; };
 		UB26A0012FA2000000000011 /* PendingMasternodeUnbanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = UB26A0012FA2000000000001 /* PendingMasternodeUnbanStore.swift */; };
 		UB26A0012FA2000000000012 /* PendingMasternodeUnbanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = UB26A0012FA2000000000001 /* PendingMasternodeUnbanStore.swift */; };
+		UB26A0012FA2000000000092 /* SentMasternodeUnbanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = UB26A0012FA2000000000091 /* SentMasternodeUnbanStore.swift */; };
+		UB26A0012FA2000000000093 /* SentMasternodeUnbanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = UB26A0012FA2000000000091 /* SentMasternodeUnbanStore.swift */; };
 		UB26A0012FA2000000000013 /* MasternodeUnbanViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = UB26A0012FA2000000000002 /* MasternodeUnbanViewModel.swift */; };
 		UB26A0012FA2000000000014 /* MasternodeUnbanViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = UB26A0012FA2000000000002 /* MasternodeUnbanViewModel.swift */; };
 		UB26A0012FA2000000000015 /* UnbanMasternodeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = UB26A0012FA2000000000003 /* UnbanMasternodeSheet.swift */; };
@@ -2886,6 +2888,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		5AFDE1012FA1000000000003 /* AddMasternodeScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AddMasternodeScreen.swift; sourceTree = "<group>"; };
 		5AFDE1012FA1000000000004 /* TrackedMasternodeDetailScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackedMasternodeDetailScreen.swift; sourceTree = "<group>"; };
 		UB26A0012FA2000000000001 /* PendingMasternodeUnbanStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PendingMasternodeUnbanStore.swift; sourceTree = "<group>"; };
+		UB26A0012FA2000000000091 /* SentMasternodeUnbanStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SentMasternodeUnbanStore.swift; sourceTree = "<group>"; };
 		UB26A0012FA2000000000002 /* MasternodeUnbanViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MasternodeUnbanViewModel.swift; sourceTree = "<group>"; };
 		UB26A0012FA2000000000003 /* UnbanMasternodeSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UnbanMasternodeSheet.swift; sourceTree = "<group>"; };
 		5AE5700E2F9C000000000001 /* EvonodeStatusViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EvonodeStatusViewModel.swift; sourceTree = "<group>"; };
@@ -4060,6 +4063,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			isa = PBXGroup;
 			children = (
 				UB26A0012FA2000000000001 /* PendingMasternodeUnbanStore.swift */,
+				UB26A0012FA2000000000091 /* SentMasternodeUnbanStore.swift */,
 				UB26A0012FA2000000000002 /* MasternodeUnbanViewModel.swift */,
 				UB26A0012FA2000000000003 /* UnbanMasternodeSheet.swift */,
 			);
@@ -10181,6 +10185,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5AFDE1012FA1000000000016 /* AddMasternodeScreen.swift in Sources */,
 				5AFDE1012FA1000000000018 /* TrackedMasternodeDetailScreen.swift in Sources */,
 				UB26A0012FA2000000000012 /* PendingMasternodeUnbanStore.swift in Sources */,
+				UB26A0012FA2000000000092 /* SentMasternodeUnbanStore.swift in Sources */,
 				UB26A0012FA2000000000014 /* MasternodeUnbanViewModel.swift in Sources */,
 				UB26A0012FA2000000000016 /* UnbanMasternodeSheet.swift in Sources */,
 				5AE5700E2F9C000000000004 /* EvonodeStatusViewModel.swift in Sources */,
@@ -11320,6 +11325,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5AFDE1012FA1000000000015 /* AddMasternodeScreen.swift in Sources */,
 				5AFDE1012FA1000000000017 /* TrackedMasternodeDetailScreen.swift in Sources */,
 				UB26A0012FA2000000000011 /* PendingMasternodeUnbanStore.swift in Sources */,
+				UB26A0012FA2000000000093 /* SentMasternodeUnbanStore.swift in Sources */,
 				UB26A0012FA2000000000013 /* MasternodeUnbanViewModel.swift in Sources */,
 				UB26A0012FA2000000000015 /* UnbanMasternodeSheet.swift in Sources */,
 				5AE5700E2F9C000000000003 /* EvonodeStatusViewModel.swift in Sources */,

@@ -201,6 +201,33 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown("after the submit")), .mayHaveBeenSent)
     }
 
+    /// A sent or possibly-sent unban holds its node for an hour, per wallet, so a reopened sheet
+    /// cannot send a second ProUpServTx before the first is mined; after that a retry is open.
+    func testASentUnbanHoldsItsNodeForAnHour() throws {
+        let suite = "BroadcastSignerTests.sentUnban"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        var wallet = "aa"
+        let store = SentMasternodeUnbanStore(defaults: defaults, now: { now }, activeWalletIdHex: { wallet })
+        let node = Data(repeating: 0x11, count: 32)
+        let other = Data(repeating: 0x22, count: 32)
+
+        XCTAssertFalse(store.isHeld(proTxHash: node))
+        store.record(proTxHash: node)
+        XCTAssertTrue(store.isHeld(proTxHash: node))
+        XCTAssertFalse(store.isHeld(proTxHash: other))
+
+        wallet = "bb"
+        XCTAssertFalse(store.isHeld(proTxHash: node), "another wallet's unban holds nothing")
+        wallet = "aa"
+
+        now = now.addingTimeInterval(SentMasternodeUnbanStore.holdInterval - 1)
+        XCTAssertTrue(store.isHeld(proTxHash: node))
+        now = now.addingTimeInterval(1)
+        XCTAssertFalse(store.isHeld(proTxHash: node))
+    }
+
     /// The transaction is built with the signer captured before the PIN, the one its broadcast
     /// is checked against (`broadcast(_:signedBy:)`), with review on or off.
     func testUnbanBuildsWithTheSignerCapturedBeforeThePIN() async throws {

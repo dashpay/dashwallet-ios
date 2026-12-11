@@ -202,6 +202,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 payoutAddressRequired = true
             }
         }
+        // An unban sent (or possibly sent) a moment ago is not mined yet, so the list may still
+        // show the node as banned: a second one would pay the fee twice.
+        if SentMasternodeUnbanStore.shared.isHeld(proTxHash: record.proTxHash) {
+            errorText = String(
+                localized: "An unban for this masternode was sent less than an hour ago. Don't send another — check the masternode's status again in a few minutes.",
+                comment: "Masternode unban: a previous unban for the node may still be on its way into a block")
+            terminal = true
+        }
     }
 
     var isEvonode: Bool { record.isEvonode }
@@ -515,6 +523,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
             let outcome = try transaction.send()
             let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
+            SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
             preview = nil
             phase = .submitted(txidHex: txid)
         } catch {
@@ -532,6 +541,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 // Terminal — the DML refresh tells. Cleared in the step whose broadcast
                 // passed the signer check, so the key is still this wallet's.
                 PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
+                SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
                 preview = nil
                 errorText = Self.wasSubmitted(error)
                     ? String(
