@@ -274,6 +274,47 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertEqual(provider.quoteCount, quotes, "nothing is quoted for an empty field")
     }
 
+    /// A dust balance that rounds to nothing at the field's precision gives Max's reason, not an
+    /// empty field without one, and dust that arrives does not clear the reason.
+    func testMaxOnADustBalanceGivesTheReason() async {
+        state.applyBalanceOnMainActor(WalletBalance())
+        let model = makeModel(provider: ScriptedQuoteProvider())
+        model.selectedCurrency = .dash
+        model.setMax()
+        XCTAssertTrue(model.isShowingMaxUnavailable)
+
+        // Above the fee reserve by less than the field's 0.00001 DASH.
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: WalletBalance.sendFeeReserveDuffs + 500))
+        await sleep(milliseconds: 100)
+        XCTAssertTrue(model.isShowingMaxUnavailable, "dust does not clear the reason")
+        model.setMax()
+        XCTAssertEqual(model.inputValue, "")
+        XCTAssertTrue(model.isShowingMaxUnavailable)
+        XCTAssertNotNil(model.errorMessage)
+    }
+
+    /// A typed amount (not a Max fill) survives Max with nothing to spend in every currency, and
+    /// an earlier DASH Max fill is emptied as the coin one is.
+    func testMaxOnAnEmptyWalletKeepsATypedAmountAndEmptiesADashFill() async {
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
+        model.selectedCurrency = .dash
+        model.setMax()
+        await waitUntil { model.canOpenOrderPreview }
+        state.applyBalanceOnMainActor(WalletBalance())
+        await waitUntil { model.errorMessage != nil }
+        model.setMax()
+        XCTAssertEqual(model.inputValue, "", "the DASH Max fill is emptied")
+
+        model.selectedCurrency = .coin(model.coin.code)
+        model.setInput("1")
+        model.setMax()
+        XCTAssertEqual(model.inputValue, "1", "a typed coin amount is kept")
+        XCTAssertTrue(model.isShowingMaxUnavailable)
+    }
+
     /// Funds that arrive take Max's reason away: it no longer holds.
     func testMaxReasonGoesWhenFundsArrive() async {
         state.applyBalanceOnMainActor(WalletBalance())
