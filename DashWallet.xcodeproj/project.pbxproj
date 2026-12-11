@@ -54,6 +54,7 @@
 		E5E0D00B0000000000000002 /* ExternalSendExecutorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D00B0000000000000001 /* ExternalSendExecutorTests.swift */; };
 		E5E0D0030000000000000002 /* SendPairPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0030000000000000001 /* SendPairPolicyTests.swift */; };
 		E5E0D0110000000000000002 /* AddressViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0110000000000000001 /* AddressViewModelTests.swift */; };
+		E5E0D0990000000000000002 /* SelectSourceViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0990000000000000001 /* SelectSourceViewModelTests.swift */; };
 		E5E0D0B90000000000000002 /* SendAmountViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0B90000000000000001 /* SendAmountViewModelTests.swift */; };
 		E5E0D0C80000000000000002 /* ConfirmViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0C80000000000000001 /* ConfirmViewModelTests.swift */; };
 		E5E0D0070000000000000002 /* IdentityLookupServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0070000000000000001 /* IdentityLookupServiceTests.swift */; };
@@ -2227,6 +2228,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		E5E0D00B0000000000000001 /* ExternalSendExecutorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendExecutorTests.swift; sourceTree = "<group>"; };
 		E5E0D0030000000000000001 /* SendPairPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendPairPolicyTests.swift; sourceTree = "<group>"; };
 		E5E0D0110000000000000001 /* AddressViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressViewModelTests.swift; sourceTree = "<group>"; };
+		E5E0D0990000000000000001 /* SelectSourceViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectSourceViewModelTests.swift; sourceTree = "<group>"; };
 		E5E0D0B90000000000000001 /* SendAmountViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendAmountViewModelTests.swift; sourceTree = "<group>"; };
 		E5E0D0C80000000000000001 /* ConfirmViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmViewModelTests.swift; sourceTree = "<group>"; };
 		E5E0D0070000000000000001 /* IdentityLookupServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityLookupServiceTests.swift; sourceTree = "<group>"; };
@@ -4150,6 +4152,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E5E0D0010000000000000050 /* SendOutcomeMappingTests.swift */,
 				E5E0D0070000000000000001 /* IdentityLookupServiceTests.swift */,
 				E5E0D0110000000000000001 /* AddressViewModelTests.swift */,
+				E5E0D0990000000000000001 /* SelectSourceViewModelTests.swift */,
 				E5E0D0B90000000000000001 /* SendAmountViewModelTests.swift */,
 				E5E0D0C80000000000000001 /* ConfirmViewModelTests.swift */,
 				E5E0D0D30000000000000001 /* PreparedExternalSendTxidTests.swift */,
@@ -10570,6 +10573,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E5E0D0030000000000000002 /* SendPairPolicyTests.swift in Sources */,
 				E5E0D0070000000000000002 /* IdentityLookupServiceTests.swift in Sources */,
 				E5E0D0110000000000000002 /* AddressViewModelTests.swift in Sources */,
+				E5E0D0990000000000000002 /* SelectSourceViewModelTests.swift in Sources */,
 				E5E0D0B90000000000000002 /* SendAmountViewModelTests.swift in Sources */,
 				E5E0D0C80000000000000002 /* ConfirmViewModelTests.swift in Sources */,
 				E5E0D0040000000000000002 /* AmountRulesTests.swift in Sources */,
