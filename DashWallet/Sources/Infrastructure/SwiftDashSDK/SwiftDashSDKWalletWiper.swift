@@ -295,13 +295,15 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // last so a failure preparing the inactive network leaves the live
         // wallet untouched.
         //
-        // Every exit from here on, success and failure alike, signs the wallets the registry named out of CardsRelay
-        // last: a code verification is sent only for the active wallet, so one that read the sign-out count after
-        // the deletions' sign-out is ended here. On success the registry names no wallet after its reset below, so
-        // none starts after this.
-        var registryWalletIdsBeforeReset: Set<Data> = []
+        // On the wipe queue, every exit from here on signs the wallets the registry names out of CardsRelay once more:
+        // a code verification is sent only for the active wallet, so one that read the sign-out count after the
+        // deletions' sign-out is ended by it. The success path does it right after the registry reset below, after
+        // which no verification for a deleted wallet starts; an exit before that reset does it here.
+        var signedOutRegistryWallets = false
         defer {
-            signOutOfCardsRelayFromWipeQueue(walletIds: registryWalletIdsBeforeReset.union(registryWalletIds()))
+            if !signedOutRegistryWallets {
+                signOutOfCardsRelayFromWipeQueue(walletIds: registryWalletIds())
+            }
         }
         guard deleteWalletsFromSDK(walletIdsByNetwork) else {
             let elapsed = startedAt.duration(to: .now)
@@ -348,10 +350,12 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // the network stores and the global SDK Keychain inventory are empty.
         // Devnet included: its ids are network-scoped, so a surviving
         // DW_ACTIVE_WALLET_ID_2 would point at deleted material.
-        registryWalletIdsBeforeReset = registryWalletIds()
+        let registryWalletIdsBeforeReset = registryWalletIds()
         WalletEnvironment.setActiveWalletId(nil, for: .mainnet)
         WalletEnvironment.setActiveWalletId(nil, for: .testnet)
         WalletEnvironment.setActiveWalletId(nil, for: .devnet)
+        signOutOfCardsRelayFromWipeQueue(walletIds: registryWalletIdsBeforeReset)
+        signedOutRegistryWallets = true
         // The wallet devnet was last entered from is gone too.
         WalletEnvironment.devnetProvisioningSourceWalletId = nil
 #if DASHPAY
