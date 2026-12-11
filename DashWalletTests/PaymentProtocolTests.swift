@@ -1472,6 +1472,23 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(try rows(of: output).generalInfo?.plainDetail, "This payment goes to 2 addresses.")
     }
 
+    /// An unknown outcome reaches the payment screen as the send's own unknown-outcome error:
+    /// "Transaction status unknown", and Send is not re-enabled, so it cannot be paid twice.
+    func testUnknownOutcomeIsTheSendsUnknownError() {
+        let error = BIP70InteractiveCoordinator.nsError(
+            BIP70Error.broadcastOutcomeUnknown(txHashDisplay: Data(repeating: 0xab, count: 32), reason: "no relay"))
+
+        XCTAssertTrue(WalletSendService.isBroadcastUnknownError(error))
+        XCTAssertFalse(PaymentController.shouldReenableSending(after: error))
+        XCTAssertEqual(error.localizedDescription, BIP70Error.broadcastOutcomeUnknown(
+            txHashDisplay: Data(), reason: "").errorDescription)
+
+        // Every other BIP70 error keeps its own domain and lets the user try again.
+        let refused = BIP70InteractiveCoordinator.nsError(BIP70Error.walletChanged)
+        XCTAssertFalse(WalletSendService.isBroadcastUnknownError(refused))
+        XCTAssertTrue(PaymentController.shouldReenableSending(after: refused))
+    }
+
     func testUnsignedOutputAlwaysRequiresAuthentication() async throws {
         let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"))
         XCTAssertFalse(output.isSecure)

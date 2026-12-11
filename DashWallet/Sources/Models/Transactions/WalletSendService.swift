@@ -871,6 +871,12 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.broadcastUnknown.rawValue
     }
 
+    /// The error `isBroadcastUnknownError` recognizes, for a send made outside this service
+    /// (BIP70), so the payment screen treats its unknown outcome like every other send's.
+    static func broadcastUnknownError(description: String, diagnostic: String?) -> NSError {
+        makeError(code: .broadcastUnknown, description: description, diagnostic: diagnostic)
+    }
+
     /// The send gate for completion-based callers (DWPaymentProcessor's broadcast paths): the
     /// same PIN / biometric prompt, outcome log and errors as every send of this service. The
     /// completion fires exactly once, on the main actor, with nil when the user authorized, or
