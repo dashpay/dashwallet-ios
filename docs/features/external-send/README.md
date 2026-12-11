@@ -39,7 +39,8 @@ this section describes the flow as it works once all three are in.
 - **Three outcomes:** sent; not sent (nothing left the source, Retry returns to Send with the same
   destination, source and amount); in progress (any doubt, no Retry, the sheet closes with a
   "Send in progress" Toast telling the holder not to send it again; the existing recovery usually
-  finishes it).
+  finishes it). When a send closed while it waited ends before that Toast shows, only its outcome
+  shows.
   [ADR-0040](../../adr/0040-report-three-send-outcomes-and-retry-only-when-nothing-left-the-source.md).
   Shielded → Identity is one top-up transition, so it has no half-done outcome of its own.
   [ADR-0044](../../adr/0044-top-up-an-identity-from-shielded-in-one-step.md), superseding ADR-0042.
@@ -75,7 +76,9 @@ this section describes the flow as it works once all three are in.
 - **AC-06** An unavailable pair shows in Select source with its reason and cannot be picked.
 - **AC-07** Without a Current identity with a username, Identity is not offered.
 - **AC-08** Max is the balance minus the fee; a larger amount cannot continue and says the balance
-  is not enough.
+  is not enough. From Platform to Core the SDK's answer for the amount decides and says why, in its
+  own range or reason (as on the old Send), with Try again: it reports a balance read that failed the
+  same way as a refusal.
 - **AC-09** Max on Identity keeps the DashPay reserve and explains it; a typed amount below the
   reserve is allowed with a warning on Send and Confirm; with nothing above the reserve Max is
   disabled with a note.
@@ -96,8 +99,9 @@ this section describes the flow as it works once all three are in.
   Shielded that it takes some time, from Platform the Processing time notice.
 - **AC-17** From Shielded to anything but Shielded, Confirm warns that the amount and destination
   become public.
-- **AC-18** The warnings the old Send showed (wrong address, processing time, full withdrawal,
-  emptying Core) still show on Confirm.
+- **AC-18** Confirm keeps the old Send's wrong-address, processing-time and emptying-Core warnings.
+  Platform to Core Max does not claim to withdraw the whole Platform balance: it is the most one
+  withdrawal can carry.
 - **AC-19** A send that fails before money left the source says why, and Retry returns to Send.
 - **AC-20** The username row opens the send-to-username flow as before.
 
@@ -122,7 +126,23 @@ Code comments name the screens by these ids.
   recipient. The holder's own Platform address is funded from Internal Transfer.
 - No progress view while a Core payment locks, and no pending or failed sends in History; deferred
   like on Android.
-- The old Send screen stays: send to a username and the older Payments screens still use it.
+- The old Send screen (`SendScreenViewController`) has no entry point left: every Send entry opens the new flow,
+  and send to a username has its own screen. Removing its code is a follow-up.
+- **NFC** still pays through the old payment processor (`PaymentController` / `DWPaymentProcessor`), not the new
+  flow.
+- The payment entry held for the unlock (a link opened while locked, a code scanned on the lock screen) has no unit
+  tests: `DWAppRootViewController` has no test host. Its rules are in the code: a later link never replaces a held
+  entry; a lock-screen scan replaces either kind; a held entry opens after an invitation's notice is on screen
+  (over it); a held link is not opened when an invitation brings Home forward at that unlock. A held scan has no
+  lifetime yet: it opens at the next unlock however late, and keeps a later link out
+  ([#1634](https://github.com/dashpay/dashwallet-ios/issues/1634), with one owner of what the unlock shows).
+- The root marks the lock decision pending when the app resigns active, and only a decision made while the app is
+  active clears it; an outcome shown after a send's screen left waits until then (tested through
+  `WalletLifecycleOverlayPresenter`; the root's own calls have no test host).
+- While a send runs, a new scan or link opens nothing: it says another payment is in progress and this one was not
+  started (the scanner itself: try again once it finishes). A send whose screen closed meanwhile, or that was
+  closed while it waited on the network, shows its outcome as a Toast once the same wallet is unlocked; the
+  outcomes waiting are kept in memory only.
 
 ## Not in scope
 

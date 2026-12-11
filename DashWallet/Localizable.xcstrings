@@ -630381,7 +630381,7 @@
       "comment" : "Payment confirmation: unsigned payment request without a name"
     },
     "Unverified recipient: %@" : {
-      "comment" : "Payment confirmation: a name the sender supplied, by an unsigned payment request or a payment link's label\nPayment confirmation: name supplied by an unsigned payment request"
+      "comment" : "Payment confirmation: a name the sender supplied, by an unsigned payment request or a payment link's label"
     },
     "Up to 10 minutes to spend" : {
       "localizations" : {

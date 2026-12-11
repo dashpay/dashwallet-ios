@@ -51,6 +51,7 @@
 		E5E0D0010000000000000033 /* Destination.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000021 /* Destination.swift */; };
 		E5E0D0010000000000000034 /* DestinationParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000022 /* DestinationParser.swift */; };
 		E5E0D0010000000000000035 /* DestinationParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000022 /* DestinationParser.swift */; };
+		E5E0D0010000000000000002 /* SendMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000001 /* SendMenuTests.swift */; };
 		E5E0D0040000000000000002 /* AmountRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0040000000000000001 /* AmountRulesTests.swift */; };
 		E5E0D0090000000000000002 /* ExternalSendFeeEstimatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0090000000000000001 /* ExternalSendFeeEstimatorTests.swift */; };
 		E5E0D00B0000000000000002 /* ExternalSendExecutorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D00B0000000000000001 /* ExternalSendExecutorTests.swift */; };
@@ -685,6 +686,8 @@
 		58825FFD2913876CC5D4AA21 /* InternalTransferScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62C70E4EBB7458C362B7669 /* InternalTransferScreen.swift */; };
 		C0172000000000000003A2 /* PaymentsTabRootController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0172000000000000003A1 /* PaymentsTabRootController.swift */; };
 		C0172000000000000003A3 /* PaymentsTabRootController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0172000000000000003A1 /* PaymentsTabRootController.swift */; };
+		E5E0D0010000000000000011 /* SendMenuRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000010 /* SendMenuRow.swift */; };
+		E5E0D0010000000000000012 /* SendMenuRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000010 /* SendMenuRow.swift */; };
 		C0172000000000000006A2 /* PaymentsSendCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0172000000000000006A1 /* PaymentsSendCard.swift */; };
 		C0172000000000000006A3 /* PaymentsSendCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0172000000000000006A1 /* PaymentsSendCard.swift */; };
 		C0172000000000000007A2 /* PaymentsReceiveContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0172000000000000007A1 /* PaymentsReceiveContent.swift */; };
@@ -2238,6 +2241,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		E5E0D0010000000000000021 /* Destination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Destination.swift; sourceTree = "<group>"; };
 		E5E0D00100000000000000C0 /* ScanInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanInput.swift; sourceTree = "<group>"; };
 		E5E0D0010000000000000022 /* DestinationParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DestinationParser.swift; sourceTree = "<group>"; };
+		E5E0D0010000000000000001 /* SendMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendMenuTests.swift; sourceTree = "<group>"; };
 		E5E0D0040000000000000001 /* AmountRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountRulesTests.swift; sourceTree = "<group>"; };
 		E5E0D0090000000000000001 /* ExternalSendFeeEstimatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendFeeEstimatorTests.swift; sourceTree = "<group>"; };
 		E5E0D00B0000000000000001 /* ExternalSendExecutorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendExecutorTests.swift; sourceTree = "<group>"; };
@@ -3267,6 +3271,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		A59D5720437F8A4137605940 /* PaymentRequestVerifier.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PaymentRequestVerifier.swift; sourceTree = "<group>"; };
 		A62C70E4EBB7458C362B7669 /* InternalTransferScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InternalTransferScreen.swift; sourceTree = "<group>"; };
 		C0172000000000000003A1 /* PaymentsTabRootController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentsTabRootController.swift; sourceTree = "<group>"; };
+		E5E0D0010000000000000010 /* SendMenuRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendMenuRow.swift; sourceTree = "<group>"; };
 		C0172000000000000006A1 /* PaymentsSendCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentsSendCard.swift; sourceTree = "<group>"; };
 		C0172000000000000007A1 /* PaymentsReceiveContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentsReceiveContent.swift; sourceTree = "<group>"; };
 		C0172000000000000002A1 /* PaymentsActionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentsActionCard.swift; sourceTree = "<group>"; };
@@ -4172,6 +4177,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		E5E0D0010000000000000003 /* ExternalSend */ = {
 			isa = PBXGroup;
 			children = (
+				E5E0D0010000000000000001 /* SendMenuTests.swift */,
 				E5E0D0030000000000000001 /* SendPairPolicyTests.swift */,
 				E5E0D0040000000000000001 /* AmountRulesTests.swift */,
 				E5E0D0090000000000000001 /* ExternalSendFeeEstimatorTests.swift */,
@@ -6982,6 +6988,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0172000000000000002A1 /* PaymentsActionCard.swift */,
 				C0172000000000000007A1 /* PaymentsReceiveContent.swift */,
 				C0172000000000000006A1 /* PaymentsSendCard.swift */,
+				E5E0D0010000000000000010 /* SendMenuRow.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -10450,6 +10457,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0172000000000000002A2 /* PaymentsActionCard.swift in Sources */,
 				C0172000000000000007A2 /* PaymentsReceiveContent.swift in Sources */,
 				C0172000000000000006A2 /* PaymentsSendCard.swift in Sources */,
+				E5E0D0010000000000000011 /* SendMenuRow.swift in Sources */,
 				C0172000000000000003A2 /* PaymentsTabRootController.swift in Sources */,
 				C0171F000000000000001A2 /* TransferSourceRow.swift in Sources */,
 				C0172000000000000011A2 /* TransferPrivacyTip.swift in Sources */,
@@ -10606,6 +10614,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				AA06A0012FF6000000000001 /* PlatformDashConnectDataSourceTests.swift in Sources */,
 				47976E4A2987772700612988 /* AmountObjectTests.swift in Sources */,
 				A17EED0126C7000000000001 /* WalletWipeSerialExecutorTests.swift in Sources */,
+				E5E0D0010000000000000002 /* SendMenuTests.swift in Sources */,
 				E5E0D0030000000000000002 /* SendPairPolicyTests.swift in Sources */,
 				E5E0D0070000000000000002 /* IdentityLookupServiceTests.swift in Sources */,
 				E5E0D0110000000000000002 /* AddressViewModelTests.swift in Sources */,
@@ -11623,6 +11632,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0172000000000000002A3 /* PaymentsActionCard.swift in Sources */,
 				C0172000000000000007A3 /* PaymentsReceiveContent.swift in Sources */,
 				C0172000000000000006A3 /* PaymentsSendCard.swift in Sources */,
+				E5E0D0010000000000000012 /* SendMenuRow.swift in Sources */,
 				C0172000000000000003A3 /* PaymentsTabRootController.swift in Sources */,
 				C0171F000000000000001A3 /* TransferSourceRow.swift in Sources */,
 				C0172000000000000011A3 /* TransferPrivacyTip.swift in Sources */,
