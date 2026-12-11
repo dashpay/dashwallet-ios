@@ -38,17 +38,18 @@ final class SwiftDashSDKWalletSending: WalletSending {
         }
     }
 
-    /// What `Confirmation.signingContext` carries: the wallet and network active at prepare.
+    /// What `Confirmation.signingContext` carries: the wallet and network active at prepare,
+    /// nil when no wallet was bound (its build refuses).
     final class SigningContext {
-        let signer: SwiftDashSDKTransactionSender.SendSigner
+        let signer: SwiftDashSDKTransactionSender.SendSigner?
 
-        init(signer: SwiftDashSDKTransactionSender.SendSigner) {
+        init(signer: SwiftDashSDKTransactionSender.SendSigner?) {
             self.signer = signer
         }
     }
 
-    func captureSigningContext() async -> AnyObject? {
-        await MainActor.run { SwiftDashSDKTransactionSender.activeSigner().map(SigningContext.init) }
+    func captureSigningContext() async -> AnyObject {
+        await MainActor.run { SigningContext(signer: SwiftDashSDKTransactionSender.activeSigner()) }
     }
 
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
@@ -56,15 +57,17 @@ final class SwiftDashSDKWalletSending: WalletSending {
         guard let context = signingContext as? SigningContext else {
             throw SwiftDashSDKTransactionSender.SendError.invalidInput("Confirmation carries no signing context")
         }
+        // No wallet was bound when the request was prepared: there is nothing to send from.
+        guard let expected = context.signer else { throw BIP70Error.walletNotReady }
         do {
-            try SwiftDashSDKTransactionSender.ensureSignerActive(context.signer)
+            try SwiftDashSDKTransactionSender.ensureSignerActive(expected)
         } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
             throw BIP70Error.walletChanged
         }
         let (tx, txHash, signer) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
         // The build reads the active wallet again; one that is not the prepared request's is
         // refused. Dropping `tx` abandons the build and releases its inputs.
-        guard signer.walletId == context.signer.walletId, signer.network == context.signer.network else {
+        guard signer.walletId == expected.walletId, signer.network == expected.network else {
             throw BIP70Error.walletChanged
         }
         return PreparedSend(

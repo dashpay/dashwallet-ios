@@ -33,9 +33,9 @@ private let logger = AppLogger(category: "bip70-payment-service")
 
 /// Build/sign/broadcast over the funded SwiftDashSDK wallet.
 protocol WalletSending {
-    /// The active wallet and network now, as an opaque token for `buildSignedTransaction`.
-    /// nil when no wallet is bound.
-    func captureSigningContext() async -> AnyObject?
+    /// The active wallet and network now, as an opaque token for `buildSignedTransaction`. With
+    /// no wallet bound, the token's build refuses with `BIP70Error.walletNotReady`.
+    func captureSigningContext() async -> AnyObject
     /// Build + sign a multi-recipient tx. Does NOT broadcast — the returned `PreparedSend`
     /// carries the built transaction handle for a later `broadcast(_:)`. Throws
     /// `BIP70Error.walletChanged`, building nothing, unless the wallet and network of
@@ -221,12 +221,8 @@ final class BIP70PaymentService {
                                 callbackScheme: String? = nil,
                                 now: Date = Date()) async throws -> Confirmation {
 
-        // The wallet and network `network` was resolved for; the send is refused once they
-        // change. With none bound there is nothing to send from: refused before the fetch,
-        // rather than showing a confirmation that cannot be sent.
-        guard let signingContext = await wallet.captureSigningContext() else {
-            throw BIP70Error.walletNotReady
-        }
+        // The wallet and network `network` was resolved for; the send is refused once they change.
+        let signingContext = await wallet.captureSigningContext()
 
         // 1. Fetch (L3).
         let request = try await transport.fetchRequest(from: requestURL, scheme: scheme)

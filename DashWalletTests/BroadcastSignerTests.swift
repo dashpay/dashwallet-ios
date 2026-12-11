@@ -132,6 +132,15 @@ final class BroadcastSignerTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? BIP70Error, .walletChanged)
         }
+
+        // No wallet was bound when the request was prepared: nothing to send from.
+        do {
+            _ = try await wallet.buildSignedTransaction(
+                recipients: recipients, signingContext: SwiftDashSDKWalletSending.SigningContext(signer: nil))
+            XCTFail("expected walletNotReady")
+        } catch {
+            XCTAssertEqual(error as? BIP70Error, .walletNotReady)
+        }
     }
 
     // MARK: Masternode unban
@@ -176,24 +185,19 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertTrue(calls.prepares.isEmpty)
     }
 
-    /// Only a failure known to have sent nothing leaves the one-tap unban retryable; anything
-    /// that may come after the bytes left ends the sheet, and the reviewed unban always ends.
-    func testUnbanRetriesOnlyWhatSentNothing() {
+    /// Only the failures named as "nothing sent" may be retried; every other error, the SDK's
+    /// included, may come after the submit and ends the unban as possibly sent.
+    func testUnbanSendFailuresByWhatWentOut() {
         typealias VM = MasternodeUnbanViewModel
         typealias SendError = SwiftDashSDKTransactionSender.SendError
-        let rejected = SendError.transactionRejected(txid: "", reason: "")
-        let unknown = SendError.transactionStatusUnknown(txid: "", reason: "")
 
-        XCTAssertEqual(VM.sendFailure(SendError.signerChanged, retryable: true), .walletChanged)
-        XCTAssertEqual(VM.sendFailure(unknown, retryable: true), .outcomeUnknown)
-        XCTAssertEqual(VM.sendFailure(PlatformWalletError.transactionBroadcastUnconfirmed("no relay"), retryable: true),
-                       .outcomeUnknown)
-        XCTAssertEqual(VM.sendFailure(rejected, retryable: true), .retry)
-        XCTAssertEqual(VM.sendFailure(SendError.walletNotReady("gone"), retryable: true), .retry)
-        XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown("after the submit"), retryable: true), .end)
-
-        XCTAssertEqual(VM.sendFailure(rejected, retryable: false), .end)
-        XCTAssertEqual(VM.sendFailure(unknown, retryable: false), .outcomeUnknown)
+        XCTAssertEqual(VM.sendFailure(SendError.signerChanged), .walletChanged)
+        XCTAssertEqual(VM.sendFailure(SendError.transactionRejected(txid: "", reason: "")), .notSent)
+        XCTAssertEqual(VM.sendFailure(SendError.walletNotReady("gone")), .notSent)
+        XCTAssertEqual(VM.sendFailure(SendError.transactionStatusUnknown(txid: "", reason: "")), .mayHaveBeenSent)
+        XCTAssertEqual(VM.sendFailure(SendError.invalidInput("")), .mayHaveBeenSent)
+        XCTAssertEqual(VM.sendFailure(PlatformWalletError.transactionBroadcastUnconfirmed("no relay")), .mayHaveBeenSent)
+        XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown("after the submit")), .mayHaveBeenSent)
     }
 
     /// The transaction is built with the signer captured before the PIN, the one its broadcast

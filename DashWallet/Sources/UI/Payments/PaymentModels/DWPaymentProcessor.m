@@ -217,11 +217,8 @@ static NSString *DWReversedHexString(NSData *data) {
                                            if (box) {
                                                [strongSelf confirmBIP70Output:box];
                                            }
-                                           else if (parsed.isAddressValidForCurrentNetwork &&
-                                                    !(error && [DWBIP70InteractiveCoordinator isWalletNotReadyError:error])) {
-                                               // fetch failed but there's a valid fallback address → plain send (app-side, C8 step 4).
-                                               // Not when no wallet is bound: that is not a failed fetch, and the
-                                               // plain send would skip the merchant.
+                                           else if (parsed.isAddressValidForCurrentNetwork) {
+                                               // fetch failed but there's a valid fallback address → plain send (app-side, C8 step 4)
                                                [strongSelf confirmPaymentIntent:strongSelf.paymentInput.paymentIntent];
                                            }
                                            else {

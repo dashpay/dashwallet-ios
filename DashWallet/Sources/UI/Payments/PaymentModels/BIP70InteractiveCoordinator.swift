@@ -118,9 +118,6 @@ final class BIP70InteractiveCoordinator: NSObject {
     /// NSError code of a request the app refused by rule (not https), as opposed to one that
     /// failed to load or verify.
     static let refusalErrorCode = 3
-    /// NSError code of a request refused because no wallet is bound to pay it from. Not a failed
-    /// fetch: the payment screen does not fall back to the request's plain address for it.
-    static let walletNotReadyErrorCode = 5
     private static let errorDomain = "org.dashfoundation.dash.bip70"
 
     private let service: BIP70PaymentService
@@ -147,12 +144,6 @@ final class BIP70InteractiveCoordinator: NSObject {
         BIP70InteractivePolicy.requiresAuthentication(isSecure: output.isSecure,
                                                       spendingConfirmationDisabled: spendingConfirmationDisabled,
                                                       sessionAuthenticated: sessionAuthenticated)
-    }
-
-    /// Whether `error` (as delivered by `fetchAndVerify`) was refused because no wallet is bound.
-    @objc(isWalletNotReadyError:)
-    static func isWalletNotReady(_ error: NSError) -> Bool {
-        error.domain == errorDomain && error.code == walletNotReadyErrorCode
     }
 
     /// Whether `error` (as delivered by `fetchAndVerify`) is a refusal by rule.
@@ -243,18 +234,6 @@ final class BIP70InteractiveCoordinator: NSObject {
         }
     }
 
-    private static func code(for error: BIP70Error) -> Int {
-        switch error {
-        case .insecureTransport: return refusalErrorCode
-        case .walletNotReady: return walletNotReadyErrorCode
-        case .badURL, .unexpectedResponse, .payloadTooLarge, .malformedRequest, .malformedACK,
-             .networkMismatch, .expired, .untrustedCertificate, .unsignedRequest, .nonStandardScript,
-             .missingPaymentURL, .ackRejected, .authCancelled, .alreadySent, .paymentNotAcknowledged,
-             .broadcastOutcomeUnknown, .feeAboveConfirmed, .walletChanged:
-            return 1
-        }
-    }
-
     static func nsError(_ error: Error) -> NSError {
         if let bip = error as? BIP70Error, case .broadcastOutcomeUnknown(_, let reason) = bip {
             // The send's own unknown-outcome error, so the payment screen treats it as every
@@ -267,7 +246,7 @@ final class BIP70InteractiveCoordinator: NSObject {
         }
         if let bip = error as? BIP70Error {
             return NSError(domain: errorDomain,
-                           code: code(for: bip),
+                           code: bip == .insecureTransport ? refusalErrorCode : 1,
                            userInfo: [NSLocalizedDescriptionKey: bip.errorDescription
                                ?? String(localized: "Payment failed", comment: "BIP70 payment error")])
         }

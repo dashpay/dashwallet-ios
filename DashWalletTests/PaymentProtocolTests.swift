@@ -718,9 +718,7 @@ private final class FakeWallet: WalletSending {
     var builtWithContexts: [AnyObject] = []
     /// When set, a build throws it before building (the context is no longer active).
     var buildContextError: BIP70Error?
-    /// false: no wallet is bound, so there is no context to capture.
-    var hasWallet = true
-    func captureSigningContext() async -> AnyObject? { hasWallet ? signingContext : nil }
+    func captureSigningContext() async -> AnyObject { signingContext }
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
                                 signingContext: AnyObject) async throws -> PreparedSend {
         calls.append("build")
@@ -919,21 +917,6 @@ final class BIP70PaymentServiceTests: XCTestCase {
             XCTAssertEqual(txHashDisplay, w.prepared.txHashDisplay)
         }
         XCTAssertEqual(w.calls, ["build", "post"])
-    }
-
-    /// With no wallet bound there is nothing to send from: the request is refused before it is
-    /// fetched, so no confirmation that cannot be sent is shown.
-    func testPrepareWithoutAWalletIsRefusedBeforeTheFetch() async {
-        let w = FakeWallet(); w.hasWallet = false
-        let t = FakeTransport(unsigned())
-        var fetched = false
-        t.onFetch = { fetched = true }
-
-        await assertThrowsBIP70(
-            try await service(t, w).prepareForConfirmation(from: url, scheme: "dash", network: .testnet),
-            .walletNotReady)
-        XCTAssertFalse(fetched)
-        XCTAssertTrue(w.calls.isEmpty)
     }
 
     /// The send builds with the wallet and network captured when the request was prepared; a
@@ -1492,17 +1475,6 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertTrue(PaymentController.shouldReenableSending(after: refused))
         XCTAssertEqual(WalletSendService.paymentFailureTitle(for: refused),
                        String(localized: "Couldn't make payment", comment: "Send failed"))
-    }
-
-    /// No wallet bound is not a failed fetch: the payment screen does not fall back to the
-    /// request's plain address for it, and every other failure still may.
-    func testNoWalletIsNotAFailedFetch() {
-        XCTAssertTrue(BIP70InteractiveCoordinator.isWalletNotReady(
-            BIP70InteractiveCoordinator.nsError(BIP70Error.walletNotReady)))
-        XCTAssertFalse(BIP70InteractiveCoordinator.isWalletNotReady(
-            BIP70InteractiveCoordinator.nsError(BIP70Error.expired)))
-        XCTAssertFalse(BIP70InteractiveCoordinator.isWalletNotReady(
-            BIP70InteractiveCoordinator.nsError(BIP70Error.insecureTransport)))
     }
 
     func testUnsignedOutputAlwaysRequiresAuthentication() async throws {
