@@ -57,8 +57,10 @@ final class SwiftDashSDKWalletSending: WalletSending {
         guard let context = signingContext as? SigningContext else {
             throw SwiftDashSDKTransactionSender.SendError.invalidInput("Confirmation carries no signing context")
         }
-        // No wallet was bound when the request was prepared: there is nothing to send from.
-        guard let expected = context.signer else { throw BIP70Error.walletNotReady }
+        // No wallet was bound when the request was prepared, so this confirmation has nothing to
+        // send from even once one is: refused like a switch, which tells the user to start the
+        // payment again (a retry of the same confirmation would fail the same way).
+        guard let expected = context.signer else { throw BIP70Error.walletChanged }
         do {
             try SwiftDashSDKTransactionSender.ensureSignerActive(expected)
         } catch SwiftDashSDKTransactionSender.SendError.signerChanged {

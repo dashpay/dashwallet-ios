@@ -552122,11 +552122,10 @@
       }
     },
     "The unban may have been sent, and its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes." : {
-      "comment" : "Masternode unban: the broadcast may have reached the network"
+      "comment" : "Masternode unban: an error after which the broadcast may have reached the network"
     },
     "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes." : {
       "comment" : "Masternode unban",
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

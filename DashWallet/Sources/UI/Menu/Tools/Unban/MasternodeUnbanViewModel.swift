@@ -533,12 +533,27 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 // passed the signer check, so the key is still this wallet's.
                 PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
                 preview = nil
-                errorText = String(
-                    localized: "The unban may have been sent, and its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
-                    comment: "Masternode unban: the broadcast may have reached the network")
+                errorText = Self.wasSubmitted(error)
+                    ? String(
+                        localized: "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
+                        comment: "Masternode unban")
+                    : String(
+                        localized: "The unban may have been sent, and its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
+                        comment: "Masternode unban: an error after which the broadcast may have reached the network")
                 terminal = true
                 phase = .ready
             }
+        }
+    }
+
+    /// Whether the network got the transaction and only its verdict is missing.
+    private static func wasSubmitted(_ error: Error) -> Bool {
+        switch error {
+        case SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown,
+             PlatformWalletError.transactionBroadcastUnconfirmed:
+            return true
+        default:
+            return false
         }
     }
 
