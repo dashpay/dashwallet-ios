@@ -133,6 +133,9 @@ struct ShieldedActivityItem: Identifiable {
     /// wallet's own address: the read's one own value, which also keeps a decoded
     /// recipient from `isExternalDestination` (an account of the wallet that cannot answer does not make it own).
     let contactName: String?
+    /// The identity of the contact `contactName` names: what a contact's profile lists the row by
+    /// (pay-contact-from-profile ADR-0001). Nil exactly when `contactName` is.
+    let contactIdentityId: Data?
 
     var id: String {
         Self.id(entryId: entryId, accountIndex: accountIndex)
@@ -192,7 +195,7 @@ struct ShieldedActivityItem: Identifiable {
         isExternalDestination: Bool = false,
         isAwaitingTransparentReceipt: Bool = false,
         ownTransfer: ShieldedOwnTransferPresentation? = nil,
-        contactName: String? = nil
+        contact: ShieldedContactAttribution? = nil
     ) {
         self.ownTransfer = ownTransfer
         // An own transfer never leaves the wallet, whatever the counterparty decoded to.
@@ -201,8 +204,9 @@ struct ShieldedActivityItem: Identifiable {
         let awaitingReceipt = isAwaitingTransparentReceipt && (storedStatus == .pending || storedStatus == .confirmed)
         self.isAwaitingTransparentReceipt = awaitingReceipt
         let effectiveKind = kindOverride ?? Kind(rawValue: row.kindTag) ?? .shieldedSpend
-        let named = effectiveKind == .sent && ownTransfer == nil ? contactName : nil
-        self.contactName = named
+        let named = effectiveKind == .sent && ownTransfer == nil ? contact : nil
+        self.contactName = named?.name
+        contactIdentityId = named?.contactIdentityId
         // A row named for a contact holds no address, so neither the row nor its details can show it (SCR-09,
         // SCR-10).
         self.destinationAddress = named == nil ? destinationAddress : nil
@@ -879,35 +883,50 @@ enum ShieldedOwnTransferPairing {
 /// the SDK, whatever its outcome (`ContactPaymentRecipientStore`). An address two contacts publish names neither
 /// unless a payment recorded whom it paid, and the read names no one for an address any account of the wallet, the
 /// paying one included, answers it owns (`ownershipQuestions`).
+/// The contact a shielded Sent row's address paid: whom History names on the row, by identity, so two contacts with
+/// the same name are never one (pay-contact-from-profile ADR-0001).
+struct ShieldedContactAttribution: Equatable {
+    let contactIdentityId: Data
+    let name: String
+}
+
+/// Two reads of the same row compare equal while nothing shown of it changed, so an unchanged pass republishes nothing.
+extension ShieldedActivityItem: Equatable {}
+
 enum ShieldedHistoryContactNames {
     private static let addressLength = 43
 
-    static func byAddress(_ contacts: [ContactItem]) -> [Data: String] {
-        var names: [Data: String] = [:]
+    static func byAddress(_ contacts: [ContactItem]) -> [Data: ShieldedContactAttribution] {
+        var attributions: [Data: ShieldedContactAttribution] = [:]
         var shared: Set<Data> = []
         for contact in contacts where contact.relationship == .established {
             guard let address = contact.shieldedAddress, address.count == addressLength else { continue }
-            if names[address] != nil { shared.insert(address) }
-            names[address] = contact.displayTitle
+            if attributions[address] != nil { shared.insert(address) }
+            attributions[address] = ShieldedContactAttribution(
+                contactIdentityId: contact.contactIdentityId, name: contact.displayTitle)
         }
-        for address in shared { names[address] = nil }
-        return names
+        for address in shared { attributions[address] = nil }
+        return attributions
     }
 
     /// The names by address, where each address a contact payment of this scope was recorded at
     /// (`ContactPaymentRecipientStore`) names the contact it paid, as the contact list names that contact now, or by
     /// the name it was paid under once it is no longer listed. The record knows whom the payment paid, so it names
     /// the address even when the remembered profile has no address yet, or two contacts publish it.
-    static func byAddress(_ contacts: [ContactItem], paid: [Data: ContactPaymentRecipient]) -> [Data: String] {
-        var names = byAddress(contacts)
-        guard !paid.isEmpty else { return names }
+    static func byAddress(
+        _ contacts: [ContactItem], paid: [Data: ContactPaymentRecipient]
+    ) -> [Data: ShieldedContactAttribution] {
+        var attributions = byAddress(contacts)
+        guard !paid.isEmpty else { return attributions }
         let listed = Dictionary(
             contacts.filter { $0.relationship == .established }.map { ($0.contactIdentityId, $0.displayTitle) },
             uniquingKeysWith: { first, _ in first })
         for (address, recipient) in paid where address.count == addressLength {
-            names[address] = listed[recipient.contactIdentityId] ?? recipient.name
+            attributions[address] = ShieldedContactAttribution(
+                contactIdentityId: recipient.contactIdentityId,
+                name: listed[recipient.contactIdentityId] ?? recipient.name)
         }
-        return names
+        return attributions
     }
 
     /// Whether a named Sent row's recipient is the wallet's own: each address in `namedAddresses` a Sent row paid,
@@ -954,6 +973,7 @@ private extension ShieldedActivityItem {
         isExternalDestination = false
         isAwaitingTransparentReceipt = false
         contactName = nil
+        contactIdentityId = nil
     }
 
     /// Fixed mock Sent row for previews: a payment to `contactName` (nil: an unnamed address) from `account`.
@@ -965,6 +985,7 @@ private extension ShieldedActivityItem {
         self.status = status
         ownTransfer = nil
         self.contactName = contactName
+        contactIdentityId = contactName == nil ? nil : Data(repeating: 0xC1, count: 32)
         amountDuffs = 25_000_000
         feeDuffs = 114_140
         blockHeight = status == .confirmed ? 2_400_000 : nil

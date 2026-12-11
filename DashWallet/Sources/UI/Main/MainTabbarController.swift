@@ -280,7 +280,10 @@ extension MainTabbarController {
         let homeVC = HomeViewController()
         homeVC.delegate = self
         homeVC.model = homeModel
-        homeVC.viewModel = homeModel is DWHomeModelStub ? HomeViewModel(transactionSource: StubTransactionSource()) : HomeViewModel.shared
+        homeVC.viewModel = homeModel is DWHomeModelStub
+            ? HomeViewModel(transactionSource: StubTransactionSource(), walletCenter: .default,
+                            contactPayments: .shared)
+            : HomeViewModel.shared
         homeController = homeVC
 
         var nvc = BaseNavigationController(rootViewController: homeVC)
