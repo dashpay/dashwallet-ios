@@ -1191,25 +1191,45 @@ final class ExternalSendFlowTests: XCTestCase {
                        [.success(.transactionDetails, txidWire: Data(display.reversed()), callbackURL: nil)])
     }
 
-    func testSentFromShieldedClosesTheSheetOnTheSentToast() async throws {
-        let harness = makeHarness()
-        let confirm = try await openConfirm(harness, pinned: .shielded)
+    /// A send with no Core transaction shows what its Confirm showed, sent now.
+    func testSentFromShieldedOrPlatformShowsTheSendDetailsOfItsConfirm() async throws {
+        for source in [SendSource.shielded, .platform] {
+            let harness = makeHarness()
+            let confirm = try await openConfirm(harness, pinned: source)
+            let before = Date()
 
-        await confirm.confirm()
+            await confirm.confirm()
 
-        XCTAssertEqual(harness.finishes.all, [.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil)])
-        XCTAssertEqual(harness.flow.step, .sent(.toast(message: "Sent")))
-        XCTAssertNil(harness.flow.confirmViewModel)
+            guard harness.finishes.all.count == 1,
+                  case let .success(.sendDetails(details), txidWire, callbackURL)? = harness.finishes.all.first else {
+                return XCTFail("\(source): expected the send details, got \(harness.finishes.all)")
+            }
+            XCTAssertEqual(details, confirm.sentDetails(at: details.date), "\(source)")
+            XCTAssertGreaterThanOrEqual(details.date, before, "\(source)")
+            XCTAssertEqual(details.fromText, confirm.fromText, "\(source)")
+            XCTAssertEqual(details.feeText, confirm.feeText, "\(source)")
+            XCTAssertNotNil(details.feeText, "\(source)")
+            XCTAssertNil(txidWire)
+            XCTAssertNil(callbackURL)
+            XCTAssertEqual(harness.flow.step, .sent(.sendDetails(details)))
+            XCTAssertNil(harness.flow.confirmViewModel)
+        }
     }
 
-    func testSentCoreToCoreWithoutATxidShowsTheSentToastNotAnInlineSent() async throws {
+    /// A Core send with no transaction screen to open (a routed Core → Shielded / Identity plan has no txid) shows
+    /// what its Confirm showed, as every other send without one.
+    func testSentFromCoreWithoutATxidShowsTheSendDetailsOfItsConfirm() async throws {
         let harness = makeHarness()
         harness.executor.coreHasTxid = false
         let confirm = try await openConfirm(harness)
 
         await confirm.confirm()
 
-        XCTAssertEqual(harness.finishes.all, [.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil)])
+        guard harness.finishes.all.count == 1,
+              case let .success(.sendDetails(details), nil, nil)? = harness.finishes.all.first else {
+            return XCTFail("expected the send details, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(details, confirm.sentDetails(at: details.date))
     }
 
     func testInFlightShowsTheToastAndClosesTheFlow() async throws {
@@ -1237,7 +1257,8 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertTrue(harness.finishes.all.isEmpty, "the flow stays open for Finish or Close")
     }
 
-    func testFinishOnALockHeldSendResumesTheLockAndShowsTheSentToast() async throws {
+    /// The held lock finishes the send Confirm showed: the success screen shows it, sent when Finish ended.
+    func testFinishOnALockHeldSendResumesTheLockAndShowsTheSendDetailsOfItsConfirm() async throws {
         let lock = HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x0D, count: 32), vout: 3)
         let resumer = FakeLockResumer()
         let harness = makeHarness(lockResumer: resumer)
@@ -1245,10 +1266,17 @@ final class ExternalSendFlowTests: XCTestCase {
         let confirm = try await openConfirm(harness)
         await confirm.confirm()
 
+        let beforeFinish = Date()
         await harness.flow.lockHeldViewModel?.finish()
 
         XCTAssertEqual(resumer.resumed, [lock])
-        XCTAssertEqual(harness.finishes.all, [.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil)])
+        guard harness.finishes.all.count == 1,
+              case let .success(.sendDetails(details), nil, nil)? = harness.finishes.all.first else {
+            return XCTFail("expected the send details, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(details, confirm.sentDetails(at: details.date))
+        XCTAssertGreaterThanOrEqual(details.date, beforeFinish, "dated when Finish ended, not when Confirm sent")
+        XCTAssertEqual(harness.flow.step, .sent(.sendDetails(details)))
     }
 
     func testCloseOnALockHeldSendClosesWithoutResuming() async throws {
@@ -1658,6 +1686,21 @@ final class ExternalSendFlowTests: XCTestCase {
         let controller = UIViewController()
         ExternalSendHostController.presentsTransactionDetails(controller)
         XCTAssertEqual(controller.modalPresentationStyle, .fullScreen)
+    }
+
+    /// The send details cannot be swiped away either, and their Close runs the closure the host gives them
+    /// (`dismissAll`, which ends the flow; the Maestro flow checks Close returns to Home).
+    func testTheSendDetailsAreFullScreenAndCloseRunsTheHostsClose() {
+        var closes = 0
+        let details = SendSuccessDetails(
+            amountDuffs: 1, isAmountEstimate: false, amountAccessibilityText: "", fiatText: nil, fromText: "",
+            toText: "", feeText: nil, feeAccessibilityText: "", date: Date(timeIntervalSince1970: 0), dateText: "")
+        let controller = ExternalSendHostController.sendDetailsController(details) { closes += 1 }
+
+        XCTAssertEqual(controller.modalPresentationStyle, .fullScreen)
+        XCTAssertEqual(controller.rootView.details, details)
+        controller.rootView.onClose()
+        XCTAssertEqual(closes, 1)
     }
 
     func testClosingTheFlowFromAddressFinishesWithClosed() {

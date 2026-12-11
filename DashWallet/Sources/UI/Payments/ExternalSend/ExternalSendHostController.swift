@@ -117,6 +117,8 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         switch view {
         case .transactionDetails:
             if let txidWire { presentTransactionDetails(txidWire: txidWire) }
+        case .sendDetails(let details):
+            presentSendDetails(details)
         case .toast(let message):
             dismissAll { $0.presentDashUIKitToast(style: .success, message: message) }
         }
@@ -139,10 +141,32 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     }
 
     private func presentTransactionDetails(txidWire: Data) {
-        let showDetails = { [weak self] in
-            guard let self else { return }
+        presentSuccess {
             let controller = SuccessTxDetailViewController(model: TxDetailModel(txidWire: txidWire))
             controller.delegate = self
+            return controller
+        }
+    }
+
+    /// The success screen of a send with no Core transaction; its Close ends the flow as the Core screen's does.
+    private func presentSendDetails(_ details: SendSuccessDetails) {
+        presentSuccess { Self.sendDetailsController(details) { [weak self] in self?.dismissAll() } }
+    }
+
+    /// The success screen of `details`, full screen as the transaction details are, with `onClose` behind its Close.
+    static func sendDetailsController(
+        _ details: SendSuccessDetails, onClose: @escaping () -> Void
+    ) -> UIHostingController<SendSuccessDetailsView> {
+        let controller = UIHostingController(rootView: SendSuccessDetailsView(details: details, onClose: onClose))
+        presentsTransactionDetails(controller)
+        return controller
+    }
+
+    /// Presents a success screen full screen over the host, once the flow's own sheet is dismissed.
+    private func presentSuccess(_ makeController: @escaping () -> UIViewController) {
+        let showDetails = { [weak self] in
+            guard let self else { return }
+            let controller = makeController()
             Self.presentsTransactionDetails(controller)
             self.present(controller, animated: true)
         }
