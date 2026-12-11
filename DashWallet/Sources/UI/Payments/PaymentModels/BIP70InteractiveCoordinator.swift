@@ -106,7 +106,7 @@ enum BIP70InteractivePolicy {
                               comment: "Payment confirmation: unsigned payment request without a name")
             }
             return String(localized: "Unverified recipient: \(name)",
-                          comment: "Payment confirmation: name supplied by an unsigned payment request")
+                          comment: "Payment confirmation: a name the sender supplied, by an unsigned payment request or a payment link's label")
         }
         return name.map { "🔒 " + $0 }
     }

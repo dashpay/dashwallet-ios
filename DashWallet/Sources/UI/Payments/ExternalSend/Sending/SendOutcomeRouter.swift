@@ -31,6 +31,11 @@ enum SendSuccessView: Equatable {
 /// A title and the sentence after it, on one line (a Toast, a message box). The joining is a localized format, so a
 /// language can order and punctuate the two its own way.
 enum SendOutcomeText {
+    static var inProgressTitle: String { String(localized: "Send in progress", comment: "External send") }
+    static var inProgressMessage: String {
+        String(localized: "Don't send it again. It can take a few minutes to finish.", comment: "External send")
+    }
+
     static func joined(title: String, message: String) -> String {
         guard !title.isEmpty else { return message }
         let endsSentence = title.last.map { ".!?".contains($0) } ?? false
@@ -66,10 +71,7 @@ struct SendOutcomeRouter {
         case .sent:
             return .success(request.route.source == .core ? .transactionDetails : .sentToast)
         case .inFlight:
-            return .infoToast(
-                title: String(localized: "Send in progress", comment: "External send"),
-                message: String(
-                    localized: "Don't send it again. It can take a few minutes to finish.", comment: "External send"))
+            return .infoToast(title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage)
         case .notSent(let reason):
             return .sendFailed(SendFailedContent(
                 title: String(localized: "Send failed", comment: "External send"),

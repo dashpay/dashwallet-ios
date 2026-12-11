@@ -560,8 +560,6 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(send.destinationNote, "Table 4")
     }
 
-    /// An unsigned link cannot pass itself off as a verified merchant: its label and message are sanitized the way
-    /// the old Send does, so a leading 🔒 shows as its name and only a verified request gets the lock.
     /// An Identity ID with no username: the link's `label=` fills the To title only marked as the sender's text, so it
     /// cannot pass for a looked-up DashPay name on Send.
     func testAnIdentityLinksLabelNeverPassesForAUsername() async throws {
@@ -573,6 +571,16 @@ final class ExternalSendFlowTests: XCTestCase {
 
         XCTAssertNil(send.recipientName)
         XCTAssertEqual(send.destinationLabel, "Unverified recipient: bob")
+    }
+
+    /// An unsigned link cannot pass itself off as a verified merchant: its label and message are sanitized the way
+    /// the old Send does, so a leading 🔒 shows as its name and only a verified request gets the lock.
+    /// The To title has no line limit: a long label is cut, marked unverified still.
+    func testALongLinkLabelIsCutToATitlesLength() {
+        let label = String(repeating: "a", count: 60)
+        let destination = Destination(type: .coreAddress, text: coreAddress, label: label)
+        XCTAssertEqual(SendAmountViewModel.label(of: destination),
+                       "Unverified recipient: " + String(repeating: "a", count: 40) + "...")
     }
 
     func testALinksLabelStartingWithTheLockIsSanitizedAndNeverLooksVerified() async throws {
@@ -1256,6 +1264,40 @@ final class ExternalSendFlowTests: XCTestCase {
             return XCTFail("expected failedAfterLeaving, got \(harness.finishes.all)")
         }
         XCTAssertEqual(harness.finishes.all.count, 1)
+    }
+
+    /// While a send runs, in any flow, no new scan or link opens: the same request could be paid again.
+    func testASendRunningInAnyFlowRefusesANewScanOrLink() async throws {
+        let harness = makeHarness()
+        let confirm = try await openConfirm(harness)
+        var runningDuringSend = false
+        harness.executor.onSend = { runningDuringSend = ExternalSendFlow.isAnySendRunning }
+        XCTAssertFalse(ExternalSendFlow.isAnySendRunning)
+
+        await confirm.confirm()
+
+        XCTAssertTrue(runningDuringSend)
+        XCTAssertFalse(ExternalSendFlow.isAnySendRunning, "over once the send reported")
+    }
+
+    /// The app locked while the send ran with the host still up: its outcome waits for the unlock too, instead of
+    /// showing (and opening the merchant's callback) under the lock window.
+    func testAnOutcomeWhileLockedWithTheHostUpWaitsForTheUnlock() async throws {
+        let savedCanShow = DetachedSendOutcomes.canShow
+        DetachedSendOutcomes.resetForTests()
+        DetachedSendOutcomes.canShow = { false }
+        defer {
+            DetachedSendOutcomes.canShow = savedCanShow
+            DetachedSendOutcomes.resetForTests()
+        }
+        let harness = makeHarness()
+        let confirm = try await openConfirm(harness)
+        let host = ExternalSendHostController(flow: harness.flow)
+
+        await confirm.confirm()
+
+        XCTAssertEqual(DetachedSendOutcomes.pending.count, 1)
+        withExtendedLifetime(host) {}
     }
 
     /// Only a running send keeps the flow: before Confirm's tap there is nothing to wait for.
@@ -2102,6 +2144,15 @@ final class DetachedSendOutcomesTests: XCTestCase {
         DetachedSendOutcomes.post(notice("Sent"))
         XCTAssertTrue(shown.isEmpty)
         XCTAssertEqual(DetachedSendOutcomes.pending.count, 1, "kept, not lost")
+    }
+
+    /// A failure after the screen closed says why, not only that nothing was sent.
+    func testTheFailureToastSaysWhy() {
+        let content = SendFailedContent(title: "Send failed", reason: "You are offline.",
+                                        info: "Nothing was sent. Your money is still in your Core balance.")
+        ExternalSendHostController.reportAfterLeaving(.failedAfterLeaving(content), walletGeneration: 7)
+        XCTAssertEqual(DetachedSendOutcomes.pending.first?.text,
+                       "Send failed. You are offline. Nothing was sent. Your money is still in your Core balance.")
     }
 
     func testInTheUnlockedAppItShowsAtOnce() {

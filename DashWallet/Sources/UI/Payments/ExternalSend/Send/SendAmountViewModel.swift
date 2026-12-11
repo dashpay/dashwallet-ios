@@ -442,6 +442,10 @@ final class SendAmountViewModel: ObservableObject {
         // An empty source is not enough before any fee answer: a pool-sized fee cannot even be estimated without coins.
         if facts.balance == .known(0) { return .notEnough }
         if facts.fee == .pending { return .estimating }
+        // The SDK refused this exact amount: its fee quote fails with it, and that is too little, not a failed read.
+        if route?.isDecidedBySDKPreflight == true, amountDuffs > 0, !isMax, facts.funding == .refused {
+            return .notEnough
+        }
         // An unreadable balance is a failure before any amount is typed, so its error and Try again show at once.
         if facts.fee == .failed || facts.funding == .unknown || facts.balance == .unknown { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
@@ -529,6 +533,8 @@ final class SendAmountViewModel: ObservableObject {
         case .dash: amountDuffs = Self.duffs(of: value) ?? 0
         case .fiat: amountDuffs = value > 0 ? (converter.duffs(forFiat: value) ?? 0) : 0
         }
+        // The SDK's verdict was for the previous amount: it decides nothing for this one until asked again.
+        if route?.isDecidedBySDKPreflight == true { facts.funding = .pending }
         await runEstimate(reusingKnownFee: true)
     }
 
@@ -669,10 +675,15 @@ final class SendAmountViewModel: ObservableObject {
     /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out.
     static func label(of destination: Destination) -> String? {
         if let request = destination.verifiedRequest { return request.recipientName }
-        guard sanitized(destination.label) != nil else { return nil }
-        return BIP70InteractivePolicy.recipientName(
-            merchantName: destination.label, isSecure: destination.isVerifiedMerchant)
+        guard let label = destination.label?.trimmingCharacters(in: .whitespacesAndNewlines),
+              sanitized(label) != nil else { return nil }
+        // The To title has no line limit, so a label is cut to a title's length before it is spelled out.
+        let shown = label.count > labelMaxLength ? label.prefix(labelMaxLength) + "..." : label
+        return BIP70InteractivePolicy.recipientName(merchantName: shown, isSecure: destination.isVerifiedMerchant)
     }
+
+    /// The longest link label the To title shows, in characters, before "...".
+    static let labelMaxLength = 40
 
     /// The message, sanitized; a fetched payment request's note as every confirm screen shows it
     /// (`BIP70InteractivePolicy.note`: an unsigned one's labelled, on one line and capped).
@@ -807,7 +818,8 @@ final class SendAmountViewModel: ObservableObject {
             isFeeFailureStreakReported = true
             isFeeFailureDialogPresented = true
             DWLogger.log("External send: fee estimate failed, route \(route.map { "\($0)" } ?? "none")")
-        } else if facts.knownBalance != nil, facts.knownFee != nil, facts.funding == .ok || facts.funding == .refused {
+        } else if facts.knownBalance != nil,
+                  facts.fee == .noAmount || facts.knownFee != nil && (facts.funding == .ok || facts.funding == .refused) {
             isFeeFailureStreakReported = false
             isFeeFailureDialogPresented = false
         }
@@ -902,7 +914,10 @@ final class SendAmountViewModel: ObservableObject {
                 return
             }
             let reused = reusingKnownFee && route.hasAmountIndependentFee ? self.facts.knownFee : nil
-            if reused == nil { self.facts.fee = .pending }
+            // A preflight route asks again for every amount, keeping the last fee while it asks: Continue stays off
+            // on the pending verdict instead of turning into progress per keystroke.
+            let keepsShownFee = reusingKnownFee && route.isDecidedBySDKPreflight && self.facts.knownFee != nil
+            if reused == nil, !keepsShownFee { self.facts.fee = .pending }
             self.facts.funding = .pending
             let result: SendFeeEstimate
             if let reused {

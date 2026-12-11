@@ -506,28 +506,37 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             if (showsInvitation) {
                 [self.mainController showHomeForInvitation];
             }
-            // Explain a link refused while locked (already has a username,
-            // another invitation pending, could not be saved).
-            [DWInvitationEntry presentHeldNoticeFrom:self];
 #endif
             // A scan or link held for the unlock opens only while the session that unlocked is still current: if
             // the app went to the background past the auto-lock meanwhile, both stay held for the next unlock.
-            // The URL skips the lock check on purpose: it was already held for this unlock.
-            if (![self.model shouldShowLockScreen]) {
+            // The URL skips the lock check on purpose: it was already held for this unlock. A scan opens even when
+            // an invitation brought Home forward (its card stays there); a link does not then, as before.
+            void (^openHeldEntry)(void) = ^{
+                if ([self.model shouldShowLockScreen]) {
+                    return;
+                }
                 id heldEntry = self.heldPaymentEntry;
                 self.heldPaymentEntry = nil;
-                // The invitation shows Home and may explain itself in a notice: a scan or link opening over it
-                // would hide both, so either is dropped then.
-                if (heldEntry && showsInvitation) {
-                    DWLog(@"Held scan or link dropped: an invitation shows after this unlock");
-                }
-                else if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
+                if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
                     [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];
                 }
                 else if ([heldEntry isKindOfClass:[NSURL class]]) {
-                    [self processURL:heldEntry];
+                    if (showsInvitation) {
+                        DWLog(@"Held link not opened: an invitation shows after this unlock");
+                    }
+                    else {
+                        [self processURL:heldEntry];
+                    }
                 }
-            }
+            };
+#if DASHPAY
+            // Explain a link refused while locked (already has a username,
+            // another invitation pending, could not be saved). A held scan or link opens once that dialog is on
+            // screen, over it, rather than being dropped while it animates in.
+            [DWInvitationEntry presentHeldNoticeFrom:self then:openHeldEntry];
+#else
+            openHeldEntry();
+#endif
 
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];

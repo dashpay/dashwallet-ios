@@ -45,6 +45,14 @@ final class ExternalSendFlow: ObservableObject {
         /// A send that failed after its host left the screen (`detach()`): no Send failed sheet to show it on.
         case failedAfterLeaving(SendFailedContent)
 
+        /// An outcome of the send itself, as opposed to the holder closing the flow.
+        var isSendOutcome: Bool {
+            switch self {
+            case .toast, .success, .failedAfterLeaving: true
+            case .closed, .backToMenu: false
+            }
+        }
+
         /// The case alone, for the log: never the text it carries.
         var logLabel: String {
             switch self {
@@ -138,6 +146,7 @@ final class ExternalSendFlow: ObservableObject {
         self.clipboard = clipboard
         self.initialRestoreSync = initialRestoreSync
         self.initialRestoreSyncNow = initialRestoreSyncNow
+        Self.live.add(self)
     }
 
     // MARK: - Entry points
@@ -253,13 +262,24 @@ final class ExternalSendFlow: ObservableObject {
         finish(.closed)
     }
 
-    /// The holder's Close, and every dismissal of the host. A flow that already ended reports nothing.
+    /// The holder's Close, and every dismissal of the host but one while a send runs (`detach()`). A flow that
+    /// already ended reports nothing.
     func close() {
         finish(.closed)
     }
 
     /// Confirm's send is running: the money may already be moving, so the flow must not end before its outcome.
     var isSending: Bool { confirmViewModel?.isDismissLocked == true }
+
+    /// Every flow alive now, its host on screen or gone (a detached send).
+    private static let live = NSHashTable<ExternalSendFlow>.weakObjects()
+
+    /// A send is running in some flow: a new scan or link would let the holder pay the same request again before
+    /// its outcome is known, so none opens until it ends.
+    static var isAnySendRunning: Bool { live.allObjects.contains(where: \.isSending) }
+
+    /// The wallet generation the running or last send was prepared under (`ExternalSendContext`); nil before a send.
+    var sendWalletGeneration: UInt64? { recorder.lastSent?.context?.generation }
 
     /// The host left the screen while the send ran (a link, a scan or DashConnect dismissed it): the send goes on and
     /// its outcome is still reported, a failure included, which would otherwise wait on a Send failed sheet that is

@@ -999,6 +999,35 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .ready)
     }
 
+    /// Live, the SDK's refusal fails the fee quote too (`platformWithdrawalFeeCredits` throws when it cannot
+    /// withdraw): that is "Balance not enough", not a fee failure with Try again.
+    func testAPlatformToCoreAmountTheSDKRefusesIsNotEnoughNotAFeeFailure() async {
+        let vm = await makeVM(pinned: .platform)
+        estimator.results[.platformToCore] = .unavailable
+        planner.fundingCheck = .notFundable
+        await vm.setAmountText("3")
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+    }
+
+    /// While the SDK is asked about a new amount the last fee stays shown: Continue is off, not progress.
+    func testTypingOnPlatformToCoreKeepsTheLastFeeAndNeverLoads() async {
+        let vm = await makeVM(pinned: .platform)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.fee, 3_000)
+        planner.holdFunding = true
+        let typing = Task { await vm.setAmountText("1.5") }
+        for _ in 0 ..< 200 where !planner.isHoldingFunding { await Task.yield() }
+        XCTAssertTrue(planner.isHoldingFunding)
+        XCTAssertFalse(vm.isContinueLoading, "no progress per keystroke")
+        XCTAssertFalse(vm.isContinueEnabled, "the new amount's verdict is pending")
+        XCTAssertEqual(vm.fee, 3_000)
+        planner.holdFunding = false
+        planner.releaseFunding()
+        await typing.value
+        XCTAssertEqual(vm.state, .ready)
+    }
+
     /// The SDK's preflight of the exact amount decides a Platform to Core withdrawal: an amount it accepts is ready
     /// even when the balance read at opening, in duffs, says it does not fit (funds arrived since, or rounding).
     func testPlatformToCoreTakesTheSDKVerdictOverTheBalanceSnapshot() async {

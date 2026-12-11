@@ -21,7 +21,8 @@ import UIKit
 
 /// The UIKit side of `ExternalSendFlow`: the host for `ExternalSendFlowScreen` (a step pushed in the Payments sheet,
 /// or full screen when presented), the QR scanner behind the address field's scan button, and what each way the flow
-/// finishes does to the screens around it. Every way the host leaves the screen closes the flow.
+/// finishes does to the screens around it. Every way the host leaves the screen closes the flow, except while a send
+/// runs: then the flow is detached and its outcome is shown later (`DetachedSendOutcomes`).
 final class ExternalSendHostController: UIHostingController<ExternalSendFlowScreen> {
     private let flow: ExternalSendFlow
 
@@ -34,28 +35,38 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         flow.onRequestFailed = { [weak self] in self?.presentRequestFailedAlert($0) }
     }
 
-    /// A swipe, a pop, or a dismissal of the screens below it: the flow ends with the host, so a scan or link
-    /// it was opening no longer holds the next one. A finish that caused the dismissal already ended the flow.
-    /// A send that is running is not ended: a link, a scan or DashConnect dismisses every modal, and the money may
-    /// already be moving, so its outcome is still shown (`reportAfterLeaving`).
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        guard isLeavingForGood else { return }
+    /// A send that is running is not ended with the host: a link, a scan or DashConnect dismisses every modal, and
+    /// the money may already be moving. It is detached as the dismissal starts, so an outcome that lands while the
+    /// host animates out is not lost, and is shown later (`reportAfterLeaving`).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        guard isLeavingForGood, flow.isSending, !isDetached else { return }
+        isDetached = true
         flow.onRequestFailed = nil
-        guard flow.isSending else {
-            flow.onFinish = nil
-            return flow.close()
-        }
         DWLogger.log("External send: the screen was closed while sending; the outcome shows as a Toast")
         let flow = flow
-        let walletGeneration = SwiftDashSDKWalletRuntime.activeWalletGeneration
         Self.flowsSendingAfterLeaving.append(flow)
         flow.onFinish = { [weak flow] finish in
+            let generation = flow?.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration
             if let flow { Self.flowsSendingAfterLeaving.removeAll { $0 === flow } }
-            Self.reportAfterLeaving(finish, walletGeneration: walletGeneration)
+            Self.reportAfterLeaving(finish, walletGeneration: generation)
         }
         flow.detach()
     }
+
+    /// A swipe, a pop, or a dismissal of the screens below it: the flow ends with the host, so a scan or link
+    /// it was opening no longer holds the next one. A finish that caused the dismissal already ended the flow; a
+    /// detached send ends on its own.
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isLeavingForGood, !isDetached else { return }
+        flow.onRequestFailed = nil
+        flow.onFinish = nil
+        flow.close()
+    }
+
+    /// The running send was handed over to `DetachedSendOutcomes` when the host started to leave.
+    private var isDetached = false
 
     /// Flows whose host left while their send ran, kept until the send reports its outcome.
     private static var flowsSendingAfterLeaving: [ExternalSendFlow] = []
@@ -95,6 +106,12 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             return
         }
         let anchor = presenter.topController()
+        guard !ExternalSendFlow.isAnySendRunning else {
+            DWLogger.log("External send: a scan or link was refused, a send is still running")
+            anchor.presentDashUIKitToast(style: .info, message: toastText(
+                title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage))
+            return
+        }
         // Checked before presenting: a dismiss while the host is still animating in would be dropped.
         guard let input else {
             DWLogger.log("External send: a scan or link read into no destination")
@@ -119,6 +136,13 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     // MARK: - Finishing
 
     private func handle(_ finish: ExternalSendFlow.Finish) {
+        // The app locked while the send ran, with this host still under the lock window: nothing of the outcome
+        // (a Toast, the transaction screen, the merchant's callback) shows or opens before the unlock.
+        if !DetachedSendOutcomes.canShow(), finish.isSendOutcome {
+            Self.reportAfterLeaving(
+                finish, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
+            return dismissAll()
+        }
         switch finish {
         case .backToMenu:
             leave()
@@ -158,7 +182,8 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
                 toast = (.success, message)
             }
         case .failedAfterLeaving(let content):
-            toast = (.error, toastText(title: content.title, message: content.info))
+            toast = (.error, toastText(
+                title: content.title, message: SendOutcomeText.joined(title: content.reason, message: content.info)))
         }
         DWLogger.log("External send: outcome after the screen closed: \(finish.logLabel)")
         var callbackURL: URL?
@@ -349,15 +374,24 @@ enum DetachedSendOutcomes {
     static var canShow: () -> Bool = {
         !WalletLifecycleOverlayPresenter.shared.lockScreenVisible && UIApplication.shared.applicationState == .active
     }
-    /// The controller a notice is shown over; nil when there is none. Replaced in tests.
+    /// The controller a notice is shown over: the top of the app's main window (not whichever window is key: the
+    /// lock window just stopped being it at the unlock), below an alert or a screen being dismissed, which would take
+    /// the Toast with them. nil when there is none. Replaced in tests.
     static var presenter: () -> UIViewController? = {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController?.topController()
+        guard let window = UIApplication.shared.delegate?.window ?? nil,
+              var top = window.rootViewController?.topController() else { return nil }
+        while top is UIAlertController || top.isBeingDismissed, let below = top.presentingViewController {
+            top = below
+        }
+        return top
     }
     static var currentWalletGeneration: () -> UInt64 = { SwiftDashSDKWalletRuntime.activeWalletGeneration }
     static var show: (Notice, UIViewController) -> Void = { notice, presenter in
         if let url = notice.callbackURL { UIApplication.shared.open(url) }
-        if let text = notice.text { presenter.presentDashUIKitToast(style: notice.style, message: text) }
+        guard let text = notice.text else { return }
+        presenter.presentDashUIKitToast(style: notice.style, message: text)
+        // The Toast takes no focus: VoiceOver says it, the only word a failure after the screen closed gets.
+        UIAccessibility.post(notification: .announcement, argument: text)
     }
 
     private(set) static var pending: [Notice] = []
