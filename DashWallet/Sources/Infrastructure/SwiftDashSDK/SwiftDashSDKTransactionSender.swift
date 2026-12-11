@@ -303,7 +303,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ) throws -> CoinJoinSweepOutcome {
         logger.info("💸 TXSEND :: sweeping CoinJoin account → spendable balance")
 
-        let sweep = { @MainActor () throws -> CoinJoinSweepOutcome in
+        let plan = { @MainActor () throws -> SweepPlan? in
             let host = SwiftDashSDKHost.shared
             guard let wallet = host.wallet, let manager = host.manager,
                   let network = host.runningNetwork else {
@@ -318,15 +318,19 @@ final class SwiftDashSDKTransactionSender: NSObject {
             if exactly, utxos.count != outpoints?.count {
                 throw SendError.coinJoinMoveQuoteStale
             }
-            guard !utxos.isEmpty else {
-                return SweepOutcome(txids: [], failedChunkCount: 0, firstFailure: nil, unknownTxids: [])
-            }
-            return try Self.sweepChunks(
-                utxos, accountType: .coinJoin, accountIndex: Self.coinJoinAccountIndex,
-                to: address, wallet: wallet, core: core, network: network, label: "coinjoin sweep")
+            guard !utxos.isEmpty else { return nil }
+            // In the same main-actor step as the binding check.
+            try Self.admitCoreBroadcast()
+            return SweepPlan(utxos: utxos, wallet: wallet, core: core, network: network)
         }
 
-        let outcome = try onMain(sweep)
+        guard let sweep = try onMain(plan) else {
+            return SweepOutcome(txids: [], failedChunkCount: 0, firstFailure: nil, unknownTxids: [])
+        }
+        defer { endCoreBroadcast() }
+        let outcome = try Self.sweepChunks(
+            sweep, accountType: .coinJoin, accountIndex: Self.coinJoinAccountIndex,
+            to: address, label: "coinjoin sweep")
         logSweepBroadcast(outcome, label: "coinjoin sweep")
         return outcome
     }
@@ -343,17 +347,18 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// and throw only if none was accepted (`CoinJoinSweepUnknownError` when
     /// one may still land). A mixed outcome is reported through
     /// `SweepOutcome`, not swallowed.
-    @MainActor
+    ///
+    /// Runs with the sweep admitted as a Core broadcast (`admitCoreBroadcast`), so the wallet
+    /// cannot be switched under it: each chunk is built on the main actor and waits for the
+    /// network on the calling thread.
     private static func sweepChunks(
-        _ utxos: [PlatformWalletManager.AccountUtxo],
+        _ plan: SweepPlan,
         accountType: CoreTransactionBuilder.AccountType,
         accountIndex: UInt32,
         to address: String,
-        wallet: ManagedPlatformWallet,
-        core: ManagedCoreWallet,
-        network: Network,
         label: String
     ) throws -> SweepOutcome {
+        let (utxos, wallet, core, network) = (plan.utxos, plan.wallet, plan.core, plan.network)
         var txids: [Data] = []
         var failedChunkCount = 0
         var firstOther: Error?
@@ -365,29 +370,31 @@ final class SwiftDashSDKTransactionSender: NSObject {
         for (index, chunk) in Self.balancedChunks(utxos, maxPerChunk: Self.maxInputsPerSweep).enumerated() {
             var chunkTxid: Data?
             do {
-                let builder = try CoreTransactionBuilder(network: network)
-                try builder.addInputs(
-                    wallet: wallet, accountType: accountType,
-                    accountIndex: accountIndex, utxos: chunk)
-                // Without this the finalizer adds every unreserved UTXO of
-                // the account on top of the chunk and `.all` takes the lot,
-                // so the chunking below has no effect and an account over
-                // the input cap fails on every chunk and every retry.
-                try builder.useOnlyAddedInputs()
-                try builder.setSelectionStrategy(.all)
-                try builder.setFeeRate(satPerKb: Self.feeRateSatPerKb)
-                // No setCurrentHeight: the finalizer sets the height from the
-                // wallet's last_processed_height, overriding anything set here.
-                try builder.addOutput(address: address, amountDuffs: 0)
-                let tx = try builder.finalizeAtomic(
-                    wallet: wallet, accountType: accountType,
-                    accountIndex: accountIndex)
-                // Serialize BEFORE broadcast — broadcasting consumes the handle.
-                let txData = try tx.serializedData()
-                // Wire (internal) byte order to match `Transaction.txHashData` /
-                // `CoinJoinWithdrawalStore`: `computeTxHash` yields display order,
-                // so reverse it back to wire order.
-                let txid = Data(Self.computeTxHash(from: txData).reversed())
+                let (tx, txid) = try onMain { () throws -> (FinalizedCoreTransaction, Data) in
+                    let builder = try CoreTransactionBuilder(network: network)
+                    try builder.addInputs(
+                        wallet: wallet, accountType: accountType,
+                        accountIndex: accountIndex, utxos: chunk)
+                    // Without this the finalizer adds every unreserved UTXO of
+                    // the account on top of the chunk and `.all` takes the lot,
+                    // so the chunking below has no effect and an account over
+                    // the input cap fails on every chunk and every retry.
+                    try builder.useOnlyAddedInputs()
+                    try builder.setSelectionStrategy(.all)
+                    try builder.setFeeRate(satPerKb: Self.feeRateSatPerKb)
+                    // No setCurrentHeight: the finalizer sets the height from the
+                    // wallet's last_processed_height, overriding anything set here.
+                    try builder.addOutput(address: address, amountDuffs: 0)
+                    let tx = try builder.finalizeAtomic(
+                        wallet: wallet, accountType: accountType,
+                        accountIndex: accountIndex)
+                    // Serialize BEFORE broadcast — broadcasting consumes the handle.
+                    let txData = try tx.serializedData()
+                    // Wire (internal) byte order to match `Transaction.txHashData` /
+                    // `CoinJoinWithdrawalStore`: `computeTxHash` yields display order,
+                    // so reverse it back to wire order.
+                    return (tx, Data(Self.computeTxHash(from: txData).reversed()))
+                }
                 chunkTxid = txid
                 let outcome = try core.broadcastTransactionWithOutcome(tx)
                 _ = try Self.requireAccepted(outcome)
@@ -412,6 +419,14 @@ final class SwiftDashSDKTransactionSender: NSObject {
         return SweepOutcome(
             txids: txids, failedChunkCount: failedChunkCount, firstFailure: firstOther ?? firstUnknown,
             unknownTxids: unknownTxids)
+    }
+
+    /// What a sweep spends, resolved on the main actor with its admission.
+    private struct SweepPlan {
+        let utxos: [PlatformWalletManager.AccountUtxo]
+        let wallet: ManagedPlatformWallet
+        let core: ManagedCoreWallet
+        let network: Network
     }
 
     /// Runs `work` on the main actor: inline when already on main, else by a
@@ -460,7 +475,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ) throws -> SweepOutcome {
         logger.info("💸 TXSEND :: combining BIP44 coins for an asset lock")
 
-        let consolidate = { @MainActor () throws -> SweepOutcome in
+        let plan = { @MainActor () throws -> SweepPlan? in
             let host = SwiftDashSDKHost.shared
             guard let wallet = host.wallet, let manager = host.manager,
                   let network = host.runningNetwork else {
@@ -471,7 +486,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
             }
             let core = try wallet.coreWallet()
             guard let bip44 = Self.bip44AccountBalance(in: manager.accountBalances(for: wallet.walletId)) else {
-                return SweepOutcome(txids: [], failedChunkCount: 0, firstFailure: nil, unknownTxids: [])
+                return nil
             }
             let utxos = Self.sweepInputs(
                 manager.accountUtxos(for: wallet.walletId, balance: bip44).filter { !$0.isLocked },
@@ -480,14 +495,20 @@ final class SwiftDashSDKTransactionSender: NSObject {
             guard utxos.count >= 2 else {
                 Self.logger.info(
                     "💸 TXSEND :: core consolidation — \(utxos.count, privacy: .public) of \(outpoints.count, privacy: .public) planned UTXO(s) still spendable, not combining")
-                return SweepOutcome(txids: [], failedChunkCount: 0, firstFailure: nil, unknownTxids: [])
+                return nil
             }
-            return try Self.sweepChunks(
-                utxos, accountType: .bip44, accountIndex: Self.bip44AccountIndex,
-                to: address, wallet: wallet, core: core, network: network, label: "core consolidation")
+            // In the same main-actor step as the binding check.
+            try Self.admitCoreBroadcast()
+            return SweepPlan(utxos: utxos, wallet: wallet, core: core, network: network)
         }
 
-        let outcome = try onMain(consolidate)
+        guard let consolidation = try onMain(plan) else {
+            return SweepOutcome(txids: [], failedChunkCount: 0, firstFailure: nil, unknownTxids: [])
+        }
+        defer { endCoreBroadcast() }
+        let outcome = try Self.sweepChunks(
+            consolidation, accountType: .bip44, accountIndex: Self.bip44AccountIndex,
+            to: address, label: "core consolidation")
         logSweepBroadcast(outcome, label: "core consolidation")
         return outcome
     }
@@ -1060,12 +1081,14 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ///     transaction is refused with `SendError.signerChanged`, before it is submitted, if the
     ///     host's wallet instance, the running or selected network or the app's active wallet is
     ///     no longer the one it was signed with (a wallet or network switch while the confirmation or the PIN prompt
-    ///     was up). The check and the submit run in one main-actor operation.
-    /// - Returns: The SDK's authoritative network-acceptance outcome.
+    ///     was up). The check admits the broadcast in the same main-actor step
+    ///     (`admitBroadcast`), and no wallet or network switch begins until it ends.
+    /// - Returns: The SDK's authoritative network-acceptance outcome. The network wait runs on
+    ///   the calling thread, not on the main thread.
     @discardableResult
     static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner) throws -> CoreTransactionBroadcastOutcome {
-        let (outcome, displayHash) = try onMain {
-            try submitChecked(signedBy: signer) {
+        let (core, displayHash) = try onMain {
+            try admitBroadcast(signedBy: signer) {
                 // After the signer check: removing the signing wallet frees its handles, so a
                 // serialize first would fail with the SDK's error instead of `signerChanged`.
                 // Serialize for logging BEFORE submit — broadcasting consumes the handle.
@@ -1074,10 +1097,11 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 guard let wallet = SwiftDashSDKHost.shared.wallet else {
                     throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
                 }
-                let core = try wallet.coreWallet()
-                return (try core.broadcastTransactionWithOutcome(tx), displayHash)
+                return (try wallet.coreWallet(), displayHash)
             }
         }
+        defer { endCoreBroadcast() }
+        let outcome = try core.broadcastTransactionWithOutcome(tx)
 
         if case .accepted = outcome {
             logger.info(broadcastLine(outcome, displayHash: displayHash))
@@ -1087,14 +1111,47 @@ final class SwiftDashSDKTransactionSender: NSObject {
         return outcome
     }
 
-    /// The signer check and the submit as one main-actor step: `submit` runs only while `signer`
-    /// is still the active wallet and network. It comes before the wallet guard, so a torn-down
-    /// host refuses a signed send as `signerChanged`, the same answer `ensureSignerActive` gives
-    /// before the prompt.
+    /// The signer check and the broadcast's admission as one main-actor step: `prepare` runs,
+    /// and the broadcast is counted in flight, only while `signer` is still the active wallet
+    /// and network. While it is counted, `WalletLifecycleTransitionState.tryBegin` refuses a
+    /// wallet or network switch, so the submit may then wait for the network off the main
+    /// thread; the caller ends it with `endCoreBroadcast()`. The check comes before the wallet
+    /// guard, so a torn-down host refuses a signed send as `signerChanged`, the same answer
+    /// `ensureSignerActive` gives before the prompt.
     @MainActor
-    static func submitChecked<T>(signedBy signer: SendSigner, _ submit: @MainActor () throws -> T) throws -> T {
+    static func admitBroadcast<T>(
+        signedBy signer: SendSigner,
+        lifecycle: WalletLifecycleTransitionState = .shared,
+        _ prepare: @MainActor () throws -> T
+    ) throws -> T {
         try refuseIfSignerChanged(signer)
-        return try submit()
+        try admitCoreBroadcast(lifecycle)
+        do {
+            return try prepare()
+        } catch {
+            lifecycle.endCoreBroadcast()
+            throw error
+        }
+    }
+
+    /// Counts a Core broadcast in flight, or refuses it while a wallet is opened, replaced or
+    /// failed (`beginCoreBroadcast`).
+    @MainActor
+    private static func admitCoreBroadcast(_ lifecycle: WalletLifecycleTransitionState = .shared) throws {
+        guard lifecycle.beginCoreBroadcast() else {
+            throw SendError.walletNotReady("a wallet operation is in progress")
+        }
+    }
+
+    /// Ends a broadcast `admitBroadcast` admitted, from any thread.
+    private static func endCoreBroadcast() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { WalletLifecycleTransitionState.shared.endCoreBroadcast() }
+        } else {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { WalletLifecycleTransitionState.shared.endCoreBroadcast() }
+            }
+        }
     }
 
     /// The TXSEND line for a broadcast outcome: the full txid and hash, and

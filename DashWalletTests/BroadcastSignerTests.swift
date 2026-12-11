@@ -19,7 +19,7 @@ private final class ActiveContext {
 
     func signer() -> SwiftDashSDKTransactionSender.SendSigner {
         SwiftDashSDKTransactionSender.SendSigner(
-            walletId: Data(repeating: 0x5a, count: 32), network: .testnet) { [unowned self] in mismatch }
+            walletId: Data(repeating: 0x5a, count: 32), network: .testnet) { self.mismatch }
     }
 }
 
@@ -32,29 +32,80 @@ final class BroadcastSignerTests: XCTestCase {
 
     // MARK: broadcast(_:signedBy:) — the check and the submit as one step
 
-    func testSubmitCheckedRefusesASwitchedSignerWithoutSubmitting() throws {
+    func testAdmitBroadcastRefusesASwitchedSignerWithoutPreparing() throws {
         let context = ActiveContext()
         let signer = context.signer()
-        var submitted = 0
+        let lifecycle = WalletLifecycleTransitionState()
+        var prepared = 0
 
         context.mismatch = "wallet changed"
-        XCTAssertThrowsError(try SwiftDashSDKTransactionSender.submitChecked(signedBy: signer) {
-            submitted += 1
-        }) { error in
+        XCTAssertThrowsError(try SwiftDashSDKTransactionSender.admitBroadcast(
+            signedBy: signer, lifecycle: lifecycle) { prepared += 1 }) { error in
             guard case SwiftDashSDKTransactionSender.SendError.signerChanged = error else {
                 return XCTFail("unexpected error \(error)")
             }
         }
-        XCTAssertEqual(submitted, 0)
+        XCTAssertEqual(prepared, 0)
+        XCTAssertEqual(lifecycle.coreBroadcastsInFlight, 0)
 
         context.mismatch = nil
-        try SwiftDashSDKTransactionSender.submitChecked(signedBy: signer) { submitted += 1 }
-        XCTAssertEqual(submitted, 1)
+        try SwiftDashSDKTransactionSender.admitBroadcast(signedBy: signer, lifecycle: lifecycle) { prepared += 1 }
+        XCTAssertEqual(prepared, 1)
+        XCTAssertEqual(lifecycle.coreBroadcastsInFlight, 1)
+    }
+
+    /// While a Core broadcast runs, nothing that replaces the active wallet or network begins,
+    /// so the wallet checked before the submit is still the active one when the network answers.
+    func testAWalletOrNetworkSwitchWaitsForTheBroadcastsInFlight() throws {
+        let signer = ActiveContext().signer()
+        let lifecycle = WalletLifecycleTransitionState()
+        try SwiftDashSDKTransactionSender.admitBroadcast(signedBy: signer, lifecycle: lifecycle) {}
+
+        let replacing: [WalletLifecycleTransitionState.Phase] = [
+            .switchingNetwork(from: .mainnet, to: .testnet), .switchingWallet(targetName: nil),
+            .removingWallet, .addingWallet(isImport: false), .wiping(title: nil),
+        ]
+        for next in replacing {
+            XCTAssertFalse(lifecycle.tryBegin(next), "\(next.logLabel) began during a broadcast")
+        }
+        XCTAssertEqual(lifecycle.phase, .idle)
+
+        lifecycle.endCoreBroadcast()
+        XCTAssertTrue(lifecycle.tryBegin(.switchingWallet(targetName: nil)))
+    }
+
+    /// A broadcast is refused while a wallet is being opened, replaced or failed, and nothing is
+    /// prepared for it.
+    func testABroadcastIsRefusedOutsideIdle() {
+        let signer = ActiveContext().signer()
+        let lifecycle = WalletLifecycleTransitionState()
+        XCTAssertTrue(lifecycle.tryBegin(.switchingWallet(targetName: nil)))
+        var prepared = 0
+
+        XCTAssertThrowsError(try SwiftDashSDKTransactionSender.admitBroadcast(
+            signedBy: signer, lifecycle: lifecycle) { prepared += 1 }) { error in
+            guard case SwiftDashSDKTransactionSender.SendError.walletNotReady = error else {
+                return XCTFail("unexpected error \(error)")
+            }
+        }
+        XCTAssertEqual(prepared, 0)
+        XCTAssertEqual(lifecycle.coreBroadcastsInFlight, 0)
+    }
+
+    /// A broadcast whose preparation fails is not left counted.
+    func testAFailedPreparationEndsTheBroadcast() {
+        let signer = ActiveContext().signer()
+        let lifecycle = WalletLifecycleTransitionState()
+
+        XCTAssertThrowsError(try SwiftDashSDKTransactionSender.admitBroadcast(
+            signedBy: signer, lifecycle: lifecycle) { throw SwiftDashSDKTransactionSender.SendError.coinJoinMoveQuoteStale })
+        XCTAssertEqual(lifecycle.coreBroadcastsInFlight, 0)
+        XCTAssertTrue(lifecycle.tryBegin(.switchingWallet(targetName: nil)))
     }
 
     // MARK: BIP70 adapter
 
-    /// A prepared send whose submit runs the check and the submit as `broadcast(_:signedBy:)`
+    /// A prepared send whose submit runs the check and the admission as `broadcast(_:signedBy:)`
     /// does. `SignedTransaction.init(tx:signer:)` itself needs a `FinalizedCoreTransaction`,
     /// which tests cannot build; the non-optional `signedBy:` is what binds it to its signer.
     private func preparedSend(
@@ -68,7 +119,10 @@ final class BroadcastSignerTests: XCTestCase {
             DispatchQueue.main.sync {
                 result = Result {
                     try MainActor.assumeIsolated {
-                        try SwiftDashSDKTransactionSender.submitChecked(signedBy: signer) {
+                        let lifecycle = WalletLifecycleTransitionState()
+                        defer { if lifecycle.coreBroadcastsInFlight > 0 { lifecycle.endCoreBroadcast() } }
+                        return try SwiftDashSDKTransactionSender.admitBroadcast(
+                            signedBy: signer, lifecycle: lifecycle) {
                             onSubmit()
                             return outcome
                         }

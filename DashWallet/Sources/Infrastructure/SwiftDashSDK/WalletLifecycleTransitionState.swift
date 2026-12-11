@@ -17,6 +17,10 @@ import Foundation
 ///    MainActor check-and-set — every interactive entry point calls it
 ///    synchronously (no suspension between check and set), so at most one
 ///    interactive operation is admitted at a time.
+/// 3. **Core broadcasts in flight**: `beginCoreBroadcast` admits a Core
+///    broadcast only at `.idle`, and `tryBegin` refuses an operation that
+///    replaces the wallet or the network while one runs, so a broadcast checked
+///    against its signer cannot have the active wallet change under it.
 ///
 /// What this type does NOT do: it does not serialize execution — the
 /// runtime's `SerialAsyncLifecycleQueue` and the wiper's
@@ -126,6 +130,45 @@ final class WalletLifecycleTransitionState: ObservableObject {
     /// fresh instances; production code uses only `shared`.
     init() {}
 
+    /// Core broadcasts between their signer check and the network's answer
+    /// (`SwiftDashSDKTransactionSender.broadcast(_:signedBy:)`).
+    private(set) var coreBroadcastsInFlight = 0
+
+    /// Admits a Core broadcast. Only at `.idle`: every other phase is a wallet
+    /// being opened, replaced or failed, and nothing may be sent from it.
+    func beginCoreBroadcast() -> Bool {
+        switch phase {
+        case .idle:
+            coreBroadcastsInFlight += 1
+            return true
+        case .openingWallet, .resettingLocalStores, .failedWalletOpen, .migratingLegacyWallet,
+             .failedLegacyMigration, .switchingNetwork, .failedNetworkSwitch, .switchingWallet,
+             .removingWallet, .addingWallet, .failedWalletSwitch, .failedWalletRemoval, .wiping:
+            DWLogger.log("🚦 LIFECYCLE core broadcast refused: phase=\(phase.logLabel)")
+            return false
+        }
+    }
+
+    func endCoreBroadcast() {
+        guard coreBroadcastsInFlight > 0 else {
+            assertionFailure("endCoreBroadcast() without a matching beginCoreBroadcast()")
+            return
+        }
+        coreBroadcastsInFlight -= 1
+    }
+
+    /// Whether `next` replaces the active wallet or network, and so must wait
+    /// for the Core broadcasts in flight.
+    private static func replacesActiveWallet(_ next: Phase) -> Bool {
+        switch next {
+        case .switchingNetwork, .switchingWallet, .removingWallet, .addingWallet, .wiping:
+            return true
+        case .idle, .openingWallet, .resettingLocalStores, .failedWalletOpen, .migratingLegacyWallet,
+             .failedLegacyMigration, .failedNetworkSwitch, .failedWalletSwitch, .failedWalletRemoval:
+            return false
+        }
+    }
+
     /// Automatic kicks must leave the failure card and any unsent support
     /// draft intact. Explicit Retry / Sync Now use their existing entry points.
     /// A keys card leaves automatic preparation on: a keychain status that
@@ -179,8 +222,14 @@ final class WalletLifecycleTransitionState: ObservableObject {
     /// an independently authorized wipe may begin from any failure phase.
     /// A local-store reset reserves its own phase through deletion and
     /// restart, including when the failure occurred during a network switch.
-    /// Every other combination is rejected and the caller surfaces or logs it.
+    /// Every other combination is rejected and the caller surfaces or logs it,
+    /// as is an operation that replaces the wallet or the network while a Core
+    /// broadcast runs (`beginCoreBroadcast`).
     func tryBegin(_ next: Phase) -> Bool {
+        if coreBroadcastsInFlight > 0, Self.replacesActiveWallet(next) {
+            DWLogger.log("🚦 LIFECYCLE tryBegin rejected: next=\(next.logLabel) while \(coreBroadcastsInFlight) Core broadcast(s) run")
+            return false
+        }
         if next == .migratingLegacyWallet { deferredLegacyFailure = nil }
         switch (phase, next) {
         case (.idle, .openingWallet),
