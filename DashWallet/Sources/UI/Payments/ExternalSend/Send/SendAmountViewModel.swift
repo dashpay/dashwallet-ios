@@ -676,8 +676,9 @@ final class SendAmountViewModel: ObservableObject {
             .joined(separator: "\n")
     }
 
-    /// The label, as every confirm screen names a payment request's recipient (`BIP70InteractivePolicy.recipientName`):
-    /// 🔒 for a verified merchant, "Unverified recipient" for an unsigned request, named or not. A link's own `label=`
+    /// The label, named as a payment request's recipient is (`BIP70InteractivePolicy.recipientName`): 🔒 for a
+    /// verified merchant, "Unverified recipient" for an unsigned request, named or not; an unsigned name is cut to
+    /// the To title's length here (the old confirm screen shows it whole). A link's own `label=`
     /// is the sender's text as well, so it is labelled unverified too: it shares the slot of a looked-up username on
     /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out.
     static func label(of destination: Destination) -> String? {
@@ -700,7 +701,19 @@ final class SendAmountViewModel: ObservableObject {
     /// cut text is already spelled out, plain ASCII, which spelling out again leaves as it is.
     private static func cut(_ text: String) -> String {
         let spelled = text.trimmingCharacters(in: .whitespacesAndNewlines).spellingOutUnicodeNames
-        return spelled.count > labelMaxLength ? spelled.prefix(labelMaxLength) + "..." : text
+        guard spelled.count > labelMaxLength else { return text }
+        var head = String(spelled.prefix(labelMaxLength))
+        // Never end inside a spelled-out name (`\N{SLIGHTLY SMI`): back off to before it, or keep the whole first
+        // one when nothing comes before it.
+        if let open = head.range(of: "\\N{", options: .backwards), !head[open.upperBound...].contains("}") {
+            let before = String(head[..<open.lowerBound])
+            if !before.isEmpty {
+                head = before
+            } else if let close = spelled.firstIndex(of: "}") {
+                head = String(spelled[...close])
+            }
+        }
+        return head + "..."
     }
 
     /// The message, sanitized; a fetched payment request's note as every confirm screen shows it

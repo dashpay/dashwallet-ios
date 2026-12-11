@@ -82,14 +82,25 @@ final class InvitationEntry: NSObject {
         presentHeldNotice(from: presenter, then: {})
     }
 
-    /// As `presentHeldNotice(from:)`, then runs `then` once the dialog is on screen, or at once when there is
-    /// none: what `then` presents goes over the dialog instead of being dropped while it animates in.
+    /// As `presentHeldNotice(from:)`, then runs `then` exactly once: when the dialog is on screen, at once when
+    /// there is none, or on the next turn of the main loop when UIKit did not take the presentation (a busy
+    /// presenter never calls its completion). What `then` presents goes over the dialog instead of being dropped
+    /// while it animates in.
     @objc
     static func presentHeldNotice(from presenter: UIViewController, then: @escaping () -> Void) {
         guard let outcome = heldNotice.take(), let dialog = dialog(for: outcome) else { return then() }
-        topmost(from: presenter).present(dialog, animated: true, completion: then)
-        // A presentation UIKit refused (the presenter busy) never calls its completion: `then` runs anyway.
-        if dialog.presentingViewController == nil { then() }
+        var didRun = false
+        let runOnce = {
+            guard !didRun else { return }
+            didRun = true
+            then()
+        }
+        topmost(from: presenter).present(dialog, animated: true, completion: runOnce)
+        DispatchQueue.main.async {
+            guard dialog.presentingViewController == nil else { return }
+            DWLogger.log("Invitation: the held notice could not be presented")
+            runOnce()
+        }
     }
 
     /// A wipe: nothing received before it is explained after it.

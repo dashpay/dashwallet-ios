@@ -160,9 +160,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     // MARK: - Finishing
 
     private func handle(_ finish: ExternalSendFlow.Finish) {
-        // The app locked, or went to the background (the lock comes up only on the return), while the send ran with
-        // this host still up: nothing of the outcome (a Toast, the transaction screen, the merchant's callback, which
-        // iOS would not open from the background) shows or opens before the unlocked app is back.
+        // The unlocked app is not active on screen (locked, in the background, or inactive: on the way back the lock
+        // comes up only at didBecomeActive) while the send ran with this host still up: nothing of the outcome (a
+        // Toast, the transaction screen, the merchant's callback, which iOS would not open from the background) shows
+        // or opens before it is; a Core send's transaction screen then becomes the Sent Toast.
         if DetachedSendOutcomes.mustWait(), finish.isSendOutcome {
             Self.reportAfterLeaving(
                 finish, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)

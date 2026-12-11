@@ -588,7 +588,22 @@ final class ExternalSendFlowTests: XCTestCase {
             XCTAssertLessThanOrEqual(shown.count, "Unverified recipient: ".count + SendAmountViewModel.labelMaxLength + 3)
             XCTAssertTrue(shown.hasSuffix("..."), shown)
             XCTAssertGreaterThan(shown.count, "Unverified recipient: ...".count, "something of the label shows")
+            XCTAssertEqual(shown.components(separatedBy: "\\N{").count, shown.components(separatedBy: "}").count,
+                           "never ends inside a spelled-out name: \(shown)")
         }
+    }
+
+    /// An unsigned request's merchant name is the issuer's text too: cut like a label; a signed one stays whole.
+    func testAnUnsignedRequestsLongNameIsCutAndASignedOneIsNot() {
+        let long = String(repeating: "m", count: 100)
+        let unsigned = Destination(type: .paymentRequest, text: coreAddress, verifiedRequest: .fixture(
+            address: coreAddress, amount: oneDash, merchantName: long, isSecure: false))
+        XCTAssertEqual(SendAmountViewModel.label(of: unsigned),
+                       "Unverified recipient: " + String(repeating: "m", count: SendAmountViewModel.labelMaxLength) + "...")
+        let signed = Destination(type: .paymentRequest, text: coreAddress, isVerifiedMerchant: true,
+                                 verifiedRequest: .fixture(address: coreAddress, amount: oneDash, merchantName: long,
+                                                           isSecure: true))
+        XCTAssertEqual(SendAmountViewModel.label(of: signed), "🔒 " + long)
     }
 
     func testALinksLabelStartingWithTheLockIsSanitizedAndNeverLooksVerified() async throws {
@@ -1324,6 +1339,9 @@ final class ExternalSendFlowTests: XCTestCase {
     /// running send (which would trap off the main actor), as it carries no payment.
     func testAnEmptyNFCInputOffTheMainThreadIsNotChecked() async {
         let controller = PaymentController()
+        // With an anchor, as on the Pay screens: the check would trap off the main actor if the input were asked.
+        let provider = AnchorProvider()
+        controller.presentationContextProvider = provider
         let empty = DWPaymentInputBuilder().emptyPaymentInput(with: .NFC)
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             DispatchQueue.global().async {
@@ -2223,9 +2241,23 @@ final class DetachedSendOutcomesTests: XCTestCase {
                        "Send failed. You are offline. Nothing was sent. Your money is still in your Core balance.")
     }
 
+    /// An inactive app (on the way back the lock comes up only at didBecomeActive) holds an on-screen outcome too.
+    func testAnInactiveAppHoldsAnOnScreenOutcome() {
+        XCTAssertTrue(DetachedSendOutcomes.mustWait(), "locked or inactive: canShow is false")
+        unlocked = true
+        XCTAssertFalse(DetachedSendOutcomes.mustWait())
+    }
+
     func testInTheUnlockedAppItShowsAtOnce() {
         unlocked = true
         DetachedSendOutcomes.post(notice("Send in progress"))
         XCTAssertEqual(shown, ["Send in progress"])
+    }
+}
+
+private final class AnchorProvider: PaymentControllerPresentationContextProviding {
+    let anchor = UIViewController()
+    func presentationAnchorForPaymentController(_ controller: PaymentController) -> PaymentControllerPresentationAnchor {
+        anchor
     }
 }
