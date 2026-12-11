@@ -54,9 +54,20 @@ final class SwapConvertOverBalanceMessageTests: XCTestCase {
         let message = SwapConvertViewModel.overBalanceMessage(
             availableDuffs: 999,
             zeroReason: { "The fee is more than the balance." },
-            confirming: { XCTFail("Nothing to spend has no confirming verdict"); return nil },
+            confirming: { nil },
             maximum: { XCTFail("Dust has no maximum"); return "Max 0.00000999 DASH" })
         XCTAssertEqual(message, "The fee is more than the balance.")
+    }
+
+    /// Above a dust ceiling, an amount that fits once incoming funds confirm still says so, as the
+    /// Send screen's gate does for a typed amount.
+    func testADustCeilingKeepsTheConfirmingVerdict() {
+        let message = SwapConvertViewModel.overBalanceMessage(
+            availableDuffs: 999,
+            zeroReason: { XCTFail("A confirming amount has no zero reason"); return "" },
+            confirming: { "1 DASH is still confirming." },
+            maximum: { XCTFail("Dust has no maximum"); return "" })
+        XCTAssertEqual(message, "1 DASH is still confirming.")
     }
 
     /// An amount above a non-zero ceiling that fits once incoming funds confirm says so, as the

@@ -467,6 +467,8 @@ final class SwapConvertViewModel: ObservableObject {
                         self.isShowingMaxUnavailable = false
                     } else {
                         self.errorMessage = self.maxUnavailableMessage()
+                        // An empty field has nothing to judge, and each judgement scans the coins.
+                        if self.parseInput(self.inputValue) == nil { return }
                     }
                     // Either way the amount in the field is judged now: one that fits clears the
                     // reason and is quoted, whatever the timing. This request takes over a
@@ -863,16 +865,19 @@ private extension CurrencyOption {
 extension SwapConvertViewModel {
     /// The message for an amount above what the wallet can spend: when nothing can be spent, the
     /// reason, where "Max 0 DASH" would read as a limit on the swap rather than as why Convert is
-    /// disabled; when the amount fits once incoming funds confirm, that; else the short "Max …" form.
+    /// disabled; when the amount fits once incoming funds confirm, that; when the ceiling is dust
+    /// Max cannot fill, the reason again; else the short "Max …" form.
     static func overBalanceMessage(
         availableDuffs: UInt64,
         zeroReason: () -> String,
         confirming: () -> String?,
         maximum: () -> String?
     ) -> String? {
+        guard availableDuffs > 0 else { return zeroReason() }
+        if let confirming = confirming() { return confirming }
         // The same rounding as Max: a maximum the field cannot hold is nothing to spend.
         guard dashRoundedDown(availableDuffs.dashAmount) > 0 else { return zeroReason() }
-        return confirming() ?? maximum()
+        return maximum()
     }
 
     /// Whether a written amount has no non-zero digit: a maximum that rounds to "0" or "$0.00",
