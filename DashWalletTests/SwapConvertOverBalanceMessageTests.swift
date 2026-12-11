@@ -167,6 +167,57 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertEqual(model.errorMessage, reason)
     }
 
+    /// UI lane: an edit's debounced request still to come when Max finds nothing does not replace
+    /// the reason ("Exchange rate not available" for a coin amount without a pool rate).
+    func testMaxReasonIsNotReplacedByTheDebounceOfAnEditJustBefore() async {
+        state.applyBalanceOnMainActor(WalletBalance())
+        let provider = ScriptedQuoteProvider()
+        provider.priceUSD = "0"
+        let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
+        model.selectedCurrency = .coin(model.coin.code)
+        model.setInput("5")
+        model.setMax()
+        let reason = model.errorMessage
+        XCTAssertNotNil(reason)
+        await sleep(milliseconds: 700)
+        XCTAssertEqual(model.errorMessage, reason)
+    }
+
+    /// Concurrency lane: after Max on a typed amount, a currency switch whose debounce finds no pool
+    /// rate keeps the reason.
+    func testMaxReasonSurvivesASwitchToAnUnjudgeableCurrency() async {
+        state.applyBalanceOnMainActor(WalletBalance())
+        let provider = ScriptedQuoteProvider()
+        provider.priceUSD = "0"
+        let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
+        model.selectedCurrency = .dash
+        model.setInput("5")
+        await sleep(milliseconds: 700)
+        model.setMax()
+        let reason = model.errorMessage
+        model.selectedCurrency = .fiat(model.currentFiatCurrency)
+        await sleep(milliseconds: 700)
+        XCTAssertEqual(model.errorMessage, reason)
+    }
+
+    /// Funds that arrive while Max holds an edit's debounced request quote the edited amount once.
+    func testFundsArrivingAfterMaxTookOverAnEditQuoteTheAmount() async {
+        state.applyBalanceOnMainActor(WalletBalance())
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
+        model.selectedCurrency = .dash
+        model.setInput("5")
+        model.setMax()
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        await waitUntil { model.canOpenOrderPreview }
+        await sleep(milliseconds: 700)
+        XCTAssertTrue(model.canOpenOrderPreview)
+        XCTAssertEqual(provider.quoteCount, 1)
+    }
+
     /// Funds that arrive take Max's reason away: it no longer holds.
     func testMaxReasonGoesWhenFundsArrive() async {
         state.applyBalanceOnMainActor(WalletBalance())
@@ -201,8 +252,9 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertTrue(model.canOpenOrderPreview)
     }
 
-    /// thepastaclaw, the funds recheck: the Max quote writes the coin amount (suppressed debounce),
-    /// funds drop and come back before that debounce fires. Convert opens again without an edit.
+    /// thepastaclaw, the funds recheck: after the Max quote writes the coin amount, funds drop and
+    /// come back. Convert opens again without an edit. (A drop while the Max quote is still in
+    /// flight is `testAQuoteInFlightWhenFundsDropIsNotApplied`.)
     func testFundsThatRecoverDuringASuppressedDebounceReopenConvert() async {
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
         let provider = ScriptedQuoteProvider()
@@ -250,6 +302,7 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
         let provider = ScriptedQuoteProvider()
         let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
         model.selectedCurrency = .dash
         provider.holdQuotes = true
         model.setInput("5")
@@ -270,6 +323,7 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
         let provider = ScriptedQuoteProvider()
         let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
         model.selectedCurrency = .dash
         model.setInput("5")
         await sleep(milliseconds: 700)
@@ -284,16 +338,27 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertEqual(provider.quoteCount, 1, "the funds observer does not request it a second time")
     }
 
-    /// CodeRabbit: an over-limit amount that is deleted leaves nothing for a rate update to restore.
-    func testADeletedOverLimitAmountGetsNoMessageBack() async {
+    /// CodeRabbit: an over-limit amount that is deleted leaves nothing behind: no message comes
+    /// back with a rate or funds update, and the model no longer holds the amount.
+    func testADeletedOverLimitAmountLeavesNothingBehind() async {
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
-        let model = makeModel(provider: ScriptedQuoteProvider())
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
         model.selectedCurrency = .dash
         model.setInput("5")
+        await sleep(milliseconds: 700)
         XCTAssertNotNil(model.errorMessage)
         model.setInput("")
+        XCTAssertTrue(model.enteredAmountIsZero, "the source row does not keep the deleted 5 DASH")
+        await sleep(milliseconds: 700)
         model.exchangeRatesChanged()
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 50_000_000))
+        await sleep(milliseconds: 100)
         XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(provider.quoteCount, 0)
+        model.selectedCurrency = .fiat(model.currentFiatCurrency)
+        XCTAssertEqual(model.inputValue, "", "a currency switch does not write the deleted amount back")
     }
 
     /// Funds that drop below an amount that fitted take its quote away and say so.
@@ -362,13 +427,23 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
 }
 
 /// Quotes 1 coin for any amount; `holdQuotes` keeps a request in flight until it is cleared.
-private final class ScriptedQuoteProvider: SwapProvider {
-    private(set) var quoteCount = 0
-    private(set) var poolsFetched = false
-    var holdQuotes = false
-    var holdPools = false
-    var failQuotes = false
-    var priceUSD = "2"
+private final class ScriptedQuoteProvider: SwapProvider, @unchecked Sendable {
+    // The provider's calls run off the main actor while the test sets and polls these.
+    private let lock = NSLock()
+    private var _quoteCount = 0
+    private var _poolsFetched = false
+    private var _holdQuotes = false
+    private var _holdPools = false
+    private var _failQuotes = false
+    private var _priceUSD = "2"
+    private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+
+    var quoteCount: Int { locked { _quoteCount } }
+    var poolsFetched: Bool { locked { _poolsFetched } }
+    var holdQuotes: Bool { get { locked { _holdQuotes } } set { locked { _holdQuotes = newValue } } }
+    var holdPools: Bool { get { locked { _holdPools } } set { locked { _holdPools = newValue } } }
+    var failQuotes: Bool { get { locked { _failQuotes } } set { locked { _failQuotes = newValue } } }
+    var priceUSD: String { get { locked { _priceUSD } } set { locked { _priceUSD = newValue } } }
 
     var displayName: String { "Scripted" }
     var routeAvailabilityChanges: AnyPublisher<SwapDirection, Never> { Empty().eraseToAnyPublisher() }
@@ -377,7 +452,7 @@ private final class ScriptedQuoteProvider: SwapProvider {
         while holdPools {
             try await _Concurrency.Task.sleep(for: .milliseconds(10))
         }
-        defer { poolsFetched = true }
+        defer { locked { _poolsFetched = true } }
         return SwapCryptoCurrency.supportedCoins.map { SwapPool(asset: $0.swapAsset, status: "available", assetPriceUSD: priceUSD) }
     }
     func fetchInboundAddresses() async throws -> [SwapInboundAddress] { [] }
@@ -385,7 +460,7 @@ private final class ScriptedQuoteProvider: SwapProvider {
     func fetchQuote(
         dashSatoshis: Int64, toAsset: String, destination: String, origin: SwapActionOrigin
     ) async throws -> SwapQuoteResult {
-        quoteCount += 1
+        locked { _quoteCount += 1 }
         while holdQuotes {
             try await _Concurrency.Task.sleep(for: .milliseconds(10))
         }
