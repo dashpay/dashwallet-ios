@@ -215,7 +215,18 @@ final class ExternalSendFlow: ObservableObject {
 
     func backFromSend() {
         guard !isEnded else { return }
+        // A running send keeps Send and its Confirm: its outcome is still to show.
+        guard confirmViewModel?.state != .sending else {
+            DWLogger.log("External send: Back refused while a send runs")
+            // A navigation pop that already happened reads the step again and comes back to Confirm, on the next
+            // turn of the main loop: a change sent inside the pop's own update can be folded into it.
+            DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+            return
+        }
         abandonPreparation()
+        // A Confirm still shown reports nothing back once the flow left Send.
+        if let confirm = confirmViewModel { abandon(confirm) }
+        sendViewModel?.close()
         sendViewModel = nil
         confirmViewModel = nil
         step = .address
@@ -424,8 +435,9 @@ final class ExternalSendFlow: ObservableObject {
             request: request, recipient: recipient, executor: recorder, balances: balances, converter: converter)
         confirm.onBackToSend = { [weak self] reason in
             guard let self, !isEnded else { return }
-            // Only a Max whose balance changed comes back from a running send; with its host gone it ends as not sent.
-            if isDetached { return route(.notSent(.balanceChanged), request: request) }
+            // Only preparation sends Confirm back; a running send reports an outcome instead, so a detached flow has
+            // nothing to go back to.
+            if isDetached { return DWLogger.log("External send: a detached flow ignored a return to Send") }
             confirmViewModel = nil
             step = .send
             switch reason {
@@ -481,6 +493,11 @@ final class ExternalSendFlow: ObservableObject {
         case .sendFailed(let content):
             if isDetached { return finish(.failedAfterLeaving(content)) }
             step = .sendFailed(content)
+            // A Max not confirmed at send: Send plans it again behind Send failed, so Retry opens it planned on the
+            // balance as it is now, or with the SDK's reason and Try again.
+            if case .notSent(.balanceChanged) = outcome, let sendViewModel {
+                Task { await sendViewModel.confirmReportedNotEnough() }
+            }
         }
     }
 
@@ -510,6 +527,8 @@ final class ExternalSendFlow: ObservableObject {
         openTask?.cancel()
         cancelRefetch()
         abandonPreparation()
+        // Its reads and plans (the Max planned again behind Send failed, a source pick) end with it.
+        sendViewModel?.close()
         addressViewModel?.close()
         onFinish?(result)
     }
