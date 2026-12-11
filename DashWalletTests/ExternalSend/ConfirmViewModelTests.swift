@@ -647,13 +647,13 @@ final class ConfirmViewModelTests: XCTestCase {
         guard case .sent? = outcomes.first else { return XCTFail("expected .sent, got \(outcomes)") }
     }
 
-    /// A whole-balance send whose balance changed after Confirm sent nothing: Send plans Max again.
-    func testABalanceChangedAtDispatchReturnsToSendInsteadOfAnOutcome() async {
+    /// A Max not confirmed at send sent nothing and is an outcome like any other, so Send failed says why.
+    func testAMaxNotConfirmedAtDispatchIsHandedOnAsAnOutcome() async {
         executor.sendOutcome = .notSent(.balanceChanged)
         let vm = await readyVM(route: .platformToCore)
         await vm.confirm()
-        XCTAssertTrue(outcomes.isEmpty)
-        XCTAssertEqual(backToSend, [.balanceNotEnough])
+        guard case .notSent(.balanceChanged)? = outcomes.first else { return XCTFail("got \(outcomes)") }
+        XCTAssertTrue(backToSend.isEmpty)
     }
 
     func testNotSentOutcomeIsHandedOnUnchanged() async {
