@@ -20,7 +20,7 @@ import XCTest
 
 /// A self-sizing sheet's body lowers its bound only for an overflow that holds once the sheet stopped moving: one
 /// read while the sheet is still at its first detent, or while it grows to new content, is not the sheet's limit
-/// (owner, 2026-12-07, manual run M3: Confirm cut its buttons off).
+/// (taking it would cap Confirm below its content and cut its buttons off).
 @MainActor
 final class SheetOverflowSettlerTests: XCTestCase {
     private final class FakeClock {
