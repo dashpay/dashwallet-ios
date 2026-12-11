@@ -137,5 +137,6 @@ struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
 @MainActor final class InternalTransferRunner {
     var phase: Phase = .idle
     var notice: Notice?
+    func settle() {}
     // PRODUCTION_RUNNER
 }

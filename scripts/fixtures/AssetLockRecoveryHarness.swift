@@ -271,6 +271,7 @@ enum DWIdentityAuthorizer {
         coordinator.onPhaseChange = { [weak self] in self?.apply($0) }
     }
     func notePlatformShieldCapacityChange() {}
+    func settle() {}
     // RUNNER_RESUME
 }
 
