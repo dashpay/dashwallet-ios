@@ -75,6 +75,8 @@ struct SendSuccessDetailsView: View {
                         amount: details.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
                         maximumFractionDigits: SendSuccessDetails.amountFractionDigits)
                 }
+                // Every digit stays on screen: a figure wider than the row scales down rather than end in "…".
+                .minimumScaleFactor(0.4)
                 if let fiatText = details.fiatText {
                     Text(fiatText)
                         .dashFont(.subhead)
@@ -108,13 +110,16 @@ struct SendSuccessDetailsView: View {
 #if DEBUG
 private func previewDetails(
     amount: Int64 = 12_345_000, isEstimate: Bool = false, fiat: String? = "€ 3.09", from: String = "Shielded balance",
-    to: String = "alice · dash1qx0f8kz3m2vlfh7t6m9d2r5u8yqe4pz0xn3j7u4k", fee: String? = "0.0001 DASH"
+    to: String = "alice · dash1qx0f8kz3m2vlfh7t6m9d2r5u8yqe4pz0xn3j7u4k", fee: String = "0.0001 DASH"
 ) -> SendSuccessDetails {
-    SendSuccessDetails(
-        amountDuffs: amount, isAmountEstimate: isEstimate, amountAccessibilityText: "0.12345 Dash, € 3.09",
-        fiatText: fiat, fromText: from, toText: to, feeText: fee,
-        feeAccessibilityText: fee ?? "", date: Date(timeIntervalSince1970: 1_796_000_000),
-        dateText: "29 November 2026 at 10:13")
+    let about: (String) -> String = { isEstimate ? "about " + $0 : $0 }
+    let spoken = about(SendSuccessDetails.amountFigure(of: amount) + " DASH")
+    return SendSuccessDetails(
+        amountDuffs: amount, isAmountEstimate: isEstimate,
+        amountAccessibilityText: [spoken, fiat.map(about)].compactMap { $0 }.joined(separator: ", "),
+        fiatText: fiat.map { isEstimate ? "~ " + $0 : $0 }, fromText: from, toText: to, feeText: fee,
+        feeAccessibilityText: fee.hasPrefix("~ ") ? "about " + fee.dropFirst(2) : fee,
+        date: Date(timeIntervalSince1970: 1_796_000_000), dateText: "29 November 2026 at 10:13")
 }
 
 #Preview("Shielded, exact fee") {
@@ -128,12 +133,12 @@ private func previewDetails(
 
 #Preview("Platform → Core Max, estimated amount") {
     SendSuccessDetailsView(details: previewDetails(
-        isEstimate: true, fiat: "~ € 3.09", from: "Platform balance", to: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226",
-        fee: "~ 0.00002 DASH")) {}
+        amount: 123_456_789_012, isEstimate: true, fiat: "€ 30,864.20", from: "Platform balance",
+        to: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226", fee: "~ 0.00002 DASH")) {}
 }
 
-#Preview("No fiat, no fee") {
-    SendSuccessDetailsView(details: previewDetails(fiat: nil, fee: nil)) {}
+#Preview("No fiat rate") {
+    SendSuccessDetailsView(details: previewDetails(fiat: nil)) {}
 }
 
 #Preview("Long name, large amount") {
