@@ -230,15 +230,18 @@ final class SendOutcomeMappingTests: XCTestCase {
             assertInFlight(make(notAgain))
             assertInFlight(CoordinatorError.transferFailed(make(notAgain)))
         }
-        let blocked: [PlatformWalletError] = [
-            .shieldedTipPending(Self.rawSdkText, payment: notAgain),
-            .shieldedIdentityDebitPending(Self.rawSdkText, payment: notAgain),
-            .privateContactRequestPending(Self.rawSdkText, payment: notAgain),
-            .publicContactRequestUnconfirmed(Self.rawSdkText, payment: notAgain),
-            .shieldedRecoveryCorrupted(Self.rawSdkText, payment: notAgain),
-            .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: notAgain),
-        ]
-        for error in blocked { assertInFlight(error) }
+        // A code of its own carries only refusals another payment causes, so the retry flag does not decide.
+        for payment in [notAgain, again] {
+            let blocked: [PlatformWalletError] = [
+                .shieldedTipPending(Self.rawSdkText, payment: payment),
+                .shieldedIdentityDebitPending(Self.rawSdkText, payment: payment),
+                .privateContactRequestPending(Self.rawSdkText, payment: payment),
+                .publicContactRequestUnconfirmed(Self.rawSdkText, payment: payment),
+                .shieldedRecoveryCorrupted(Self.rawSdkText, payment: payment),
+                .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: payment),
+            ]
+            for error in blocked { assertInFlight(error) }
+        }
         assertInFlight(PlatformWalletError.shieldedTipPending(Self.rawSdkText))
         assertInFlight(PlatformWalletError.shieldedIdentityDebitPending(Self.rawSdkText))
     }
