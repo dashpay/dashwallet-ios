@@ -1371,7 +1371,10 @@ final class SendAmountViewModelTests: XCTestCase {
         let first = Task { await vm.setAmountText("1") }
         for _ in 0 ..< 200 where vm.amountText != "1" { await Task.yield() }
         XCTAssertEqual(vm.amountText, "1", "the first amount is typed and waits for typing to settle")
-        await vm.setAmountText("12")
+        XCTAssertFalse(vm.isContinueEnabled)
+        XCTAssertFalse(vm.isKeypadLocked, "the next key is taken during the pause")
+        await vm.keypadInput("12")
+        XCTAssertEqual(vm.amountText, "12")
         await first.value
         XCTAssertEqual(Array(planner.fundingAmounts.dropFirst(before)), [12 * oneDash], "only the settled amount")
     }
@@ -1564,6 +1567,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let continuing = Task { await vm.proceed() }
         for _ in 0 ..< 200 where release == nil { await Task.yield() }
         XCTAssertTrue(vm.isContinueLoading)
+        XCTAssertTrue(vm.isKeypadLocked, "the keypad stops while Continue prepares")
 
         XCTAssertFalse(vm.isMaxEnabled)
         await vm.tapMax()

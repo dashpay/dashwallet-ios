@@ -521,6 +521,10 @@ final class SendAmountViewModel: ObservableObject {
         state == .ready && facts.funding != .pending && !isContinuing && !isBlockedBySync && !isPlanningMax
     }
     var isContinueLoading: Bool { state == .estimating || isContinuing }
+    /// The keypad stops taking keys only while Continue prepares the amount on screen. A check that waits for typing
+    /// to settle (the Platform to Core pause, a first fee) only keeps Continue off: a key tapped meanwhile is the
+    /// next edit, and dropping it would check and send a shorter amount.
+    var isKeypadLocked: Bool { isContinuing }
     /// Off while a Max plan runs, so a second tap cannot start a plan that races the first one, and while Continue
     /// prepares, so Confirm opens for the amount that was on screen when Continue was tapped.
     var isMaxEnabled: Bool {
