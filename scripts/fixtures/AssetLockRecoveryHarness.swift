@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+typealias NewAssetLockCapture = OSAllocatedUnfairLock<ShieldedAssetLocksInFlight.OutPoint?>
 
 enum WalletEnvironment {
     static var activeWalletIdHex: String?
@@ -14,6 +17,7 @@ enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
+    case transactionBroadcastRejected(String)
     var isRetryable: Bool { false }
 }
 /// Stands in for `PlatformRefusal`'s extractor the copied
@@ -149,7 +153,7 @@ final class ShieldedTransferCoordinator {
         }
     }
     var onPhaseChange: ((Phase) -> Void)?
-    var inputLimitCheck: AssetLockInputLimit.Check? { nil }
+    var inputLimitCheck: AssetLockInputLimit.Check?
     var inFlightOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     static let drainSettleTimeout: TimeInterval = 30
     var lastResumeReport: ResumeReport?
@@ -173,13 +177,9 @@ final class ShieldedTransferCoordinator {
         if let authorizationError { throw authorizationError }
     }
     func stopAssetLockPolling() {}
-    func handleFailure(_ error: Error, sentNothing: Bool? = nil, maySendAgain: Bool? = nil) {
-        lastFailure = error
-        lastFailureSentNothing = Self.failureProvesNothingSent(
-            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
-        lastFailureMaySendAgain = Self.failureAllowsSendingAgain(
-            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing, retryable: maySendAgain)
-        phase = .failed(error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure")
+    // `handleFailure` is production's (PRODUCTION_METHODS); only its text is the harness's.
+    static func failureMessage(for error: Error, sentNothing: Bool) -> String {
+        error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure"
     }
     enum Funding { case coinJoinDrain }
     var newAssetLockCalls = 0

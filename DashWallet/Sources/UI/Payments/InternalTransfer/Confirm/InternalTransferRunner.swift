@@ -608,7 +608,7 @@ final class InternalTransferRunner: ObservableObject {
                 notice = .failed(message)
             }
             notePlatformShieldCapacityChange()
-        default:
+        case .idle:
             phase = .idle
         }
         settle(sentNothing: coordinator.lastFailureSentNothing)

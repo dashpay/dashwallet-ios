@@ -29,7 +29,20 @@ def check_spend_calls_are_marked():
         calls = list(re.finditer(pattern, text))
         assert calls, f"{path}: no spend call found; update this check"
         for call in calls:
-            start = max(text.rfind("\n    func ", 0, call.start()), text.rfind("\n    private func ", 0, call.start()))
+            # The innermost function whose body holds the call, declared at
+            # any indent and with any modifiers or attributes.
+            def body_end(declaration):
+                index = text.index("{", declaration.end())
+                depth = 1
+                while depth:
+                    index += 1
+                    depth += (text[index] == "{") - (text[index] == "}")
+                return index
+            declarations = [d for d in re.finditer(r"\n[ \t]*(?:@\w+(?:\([^)]*\))?\s+)*(?:\w+\s+)*func \w+",
+                                                   text[:call.start()])
+                            if body_end(d) > call.start()]
+            assert declarations, f"{path}: spend call outside a function"
+            start = declarations[-1].start()
             before = text[start:call.start()]
             assert "spendCalled = true" in before or re.search(r"beginTransfer\(\s*consuming:", before), \
                 f"{path}:{text.count(chr(10), 0, call.start()) + 1}: spend call without `spendCalled = true` before it"
@@ -62,7 +75,9 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    nonisolated static func failureProvesNothingSent(",
                    "    nonisolated static func failureAllowsSendingAgain(",
                    "    nonisolated static func sdkAllowsRunningAgain(",
-                   "    private func handleFeeAboveCeiling("):
+                   "    private func handleFeeAboveCeiling(",
+                   "    private func handleFailure(",
+                   "    func finishNewAssetLock(", "    static func keepsLockForRetry("):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1
@@ -89,7 +104,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
             end += 1
         return text[start:end].replace("private func", "func", 1)
     harness = harness.replace("// PRODUCTION_METHODS", "\n".join(methods).replace(
-        "    private func handleFeeAboveCeiling(", "    func handleFeeAboveCeiling("))
+        "    private func handleFeeAboveCeiling(", "    func handleFeeAboveCeiling(").replace(
+        "    private func handleFailure(", "    func handleFailure("))
     harness = harness.replace("// COINJOIN_RETRY", caller_method(
         "DashWallet/Sources/UI/Home/Views/CoinJoinMoveFunds/CoinJoinMoveFundsViewModel.swift",
         "    func retryShielded()"))

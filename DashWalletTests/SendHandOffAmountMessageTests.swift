@@ -154,6 +154,32 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertEqual(model.amountText, "0")
     }
 
+    /// The settlement can land before the form hears of the switch: the
+    /// previous wallet's amount is still not given back.
+    func testASettlementAfterAWalletSwitchGivesNoAmountBack() {
+        let model = transferStep()
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .testnet) }
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .mainnet) }
+        settlement.send(.sentNothing)
+
+        XCTAssertFalse(model.isTransferHandedOff)
+        XCTAssertEqual(model.amountText, "0")
+    }
+
+    func testANetworkSwitchOfTheSameWalletDropsTheTransferHandOff() {
+        let model = transferStep()
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .testnet) }
+        _ = handOff(model)
+
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .mainnet) }
+        model.activeWalletDidChange()
+
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
     func testAUsersMaxOverTheClearedAmountIsNotUndoneByTheSettlement() {
         // An empty Core balance: Max fills "0", the cleared form's own text,
         // as a Max filled later does at first.

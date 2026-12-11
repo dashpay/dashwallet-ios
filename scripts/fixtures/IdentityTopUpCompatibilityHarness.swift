@@ -112,6 +112,7 @@ enum Network: Hashable { case testnet }
     var isProcessing = false
     var submittedUnconfirmed = false
     var movedToPlatform = false
+    var failedAfterPossibleSend = false
     var errorMessage: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
     var failureSentNothing = false
@@ -128,7 +129,7 @@ enum DWIdentityRegistrationCoordinator {
     enum CoordinatorError: Error { case identityRegistration(Error), identityTopUp(Error), purchase(Error) }
 }
 enum DWLogger {
-    static func log(_ message: String, className: String) {}
+    static func log(_ message: String, className: String = "") {}
 }
 // The SDK prices a size at 100 duffs per byte, rounded up as its builder rounds.
 enum CoreTransactionBuilder {

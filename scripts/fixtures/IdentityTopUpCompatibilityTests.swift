@@ -331,4 +331,35 @@ import XCTest
         }
     }
 
+    /// The sheet never offers the same top-up again after a failure that may
+    /// have sent, from any source; a proven no-send leaves it open.
+    func testAFailureThatMayHaveSentClosesEverySource() async {
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.classified(.init(delivery: .maybeSent)), false),
+            (.walletOperation("unclassified"), false),
+            (.classified(.init(delivery: .notSent)), true),
+        ]
+        for (failure, open) in cases {
+            host.wallet = ManagedPlatformWallet()
+            host.wallet!.fundingFailure = failure
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
+            XCTAssertNotNil(model.errorMessage, "\(failure)")
+            for source in [IdentityTopUpViewModel.FundingSource.transparent, .platform, .shielded] {
+                XCTAssertEqual(model.canTopUp(from: source), open, "\(failure) \(source)")
+            }
+        }
+    }
+
+    /// The input limit's advice to combine coins and try again only after a
+    /// proven no-send.
+    func testAnInputLimitRefusalThatMayHaveSentDoesNotAdviseTryingAgain() async {
+        host.wallet = ManagedPlatformWallet()
+        host.wallet!.fundingFailure = AssetLockInputLimit.TooManyInputsError(
+            check: .drain(inputBudget: 100), delivery: .maybeSent)
+        let model = IdentityTopUpViewModel()
+        _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
+        XCTAssertEqual(model.errorMessage, AssetLockInputLimit.mayHaveSentMessage)
+    }
+
 }

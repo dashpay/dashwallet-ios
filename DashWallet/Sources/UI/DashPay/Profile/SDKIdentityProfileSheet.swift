@@ -526,6 +526,9 @@ final class IdentityTopUpViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var submittedUnconfirmed = false
     @Published private(set) var movedToPlatform = false
+    /// A failure that did not prove nothing was sent: the payment may have
+    /// gone out, so this screen does not offer the same top-up again.
+    @Published private(set) var failedAfterPossibleSend = false
     /// Set instead of `errorMessage` when a transparent top-up would need
     /// more inputs than one asset lock may carry: the lock to re-check once
     /// `CoreCoinConsolidationSheet` has combined the coins.
@@ -605,7 +608,8 @@ final class IdentityTopUpViewModel: ObservableObject {
 
     /// A settled first leg must not unshield again on this screen.
     func canTopUp(from source: FundingSource) -> Bool {
-        !isProcessing && !submittedUnconfirmed && !(source == .shielded && movedToPlatform)
+        !isProcessing && !submittedUnconfirmed && !failedAfterPossibleSend
+            && !(source == .shielded && movedToPlatform)
     }
 
     /// nil = cancelled or failed (errorMessage carries the failure).
@@ -623,6 +627,9 @@ final class IdentityTopUpViewModel: ObservableObject {
         if let key { IdentityTopUpsInFlight.shared.begin(key) }
         defer { if let key { IdentityTopUpsInFlight.shared.end(key) } }
         let balanceAfter = await executeTopUp(identityId: identityId, amountDuffs: amountDuffs, source: source)
+        if balanceAfter == nil, errorMessage != nil || inputLimitCheck != nil {
+            DWLogger.log("Identity top-up: failed, spend called: \(spendCalled), sent nothing: \(failureSentNothing)")
+        }
         if let wallet, let network {
             IdentityTopUpDidComplete.announce(
                 balanceAfter: balanceAfter,
@@ -719,11 +726,18 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         } catch let error as TopUpError {
             failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
-            if case .movedToPlatform = error { movedToPlatform = true }
+            // A failed second leg leaves the Dash on Platform, where the
+            // top-up is finished from: only the shielded source is closed.
+            if case .movedToPlatform = error {
+                movedToPlatform = true
+            } else {
+                failedAfterPossibleSend = !failureSentNothing
+            }
             errorMessage = error.localizedDescription
             return nil
         } catch let error as PlatformPaymentIdentityFundingPolicy.PlanningError {
             failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+            failedAfterPossibleSend = !failureSentNothing
             if case .insufficient(let required, let available) = error {
                 errorMessage = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
             } else {
@@ -732,12 +746,14 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         } catch {
             failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+            failedAfterPossibleSend = !failureSentNothing
             // Combining coins leads to another top-up: only after a refusal
             // that proved nothing was sent.
             if failureSentNothing, let check = AssetLockInputLimit.check(for: error) {
                 inputLimitCheck = check
             } else {
-                errorMessage = error.localizedDescription
+                errorMessage = AssetLockInputLimit.failureMessage(for: error, sentNothing: failureSentNothing)
+                    ?? error.localizedDescription
             }
             return nil
         }

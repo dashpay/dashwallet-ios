@@ -741,6 +741,42 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(runner.settlements, [true, false, false])
     }
 
+    /// Combining coins leads to another payment: the runner offers it only
+    /// after a failure that proved nothing was sent.
+    func testTheRunnerOffersCombiningCoinsOnlyAfterAProvenNoSend() {
+        let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+        runner.isCoreDrainRecovery = true
+        runner.coordinator.inputLimitCheck = AssetLockInputLimit.Check()
+        runner.coordinator.handleFailure(NotSentRefusal())
+        XCTAssertEqual(runner.notice, .needsCoinConsolidation(AssetLockInputLimit.Check()))
+        runner.coordinator.spendCalled = true
+        runner.coordinator.handleFailure(NSError(domain: "test", code: 1))
+        XCTAssertEqual(runner.notice, .failed("test failure"))
+    }
+
+    /// A fresh build that reported its lock holds the payment's coins: a
+    /// later failure Rust classed `.notSent` still may have sent, unless the
+    /// broadcast was definitely rejected.
+    func testAFreshLockThatWasBuiltHoldsThePayment() {
+        let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: Data(repeating: 7, count: 32), vout: 0)
+        let cases: [(Error?, Bool)] = [
+            (nil, true),
+            (NotSentRefusal(), true),
+            (PlatformWalletError.transactionBroadcastRejected("rejected"), false),
+        ]
+        for (failure, held) in cases {
+            let coordinator = ShieldedTransferCoordinator(environment: .init(
+                manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+            coordinator.spendCalled = true
+            coordinator.finishNewAssetLock(NewAssetLockCapture(initialState: outPoint), armingRetryAfter: failure)
+            XCTAssertEqual(coordinator.lockHeld, held, "\(String(describing: failure))")
+            coordinator.handleFailure(NotSentRefusal())
+            XCTAssertEqual(coordinator.lastFailureSentNothing, !held, "\(String(describing: failure))")
+            ShieldedAssetLocksInFlight.shared.release(outPoint)
+        }
+    }
+
     func testAResumeRefusalRustClassedNotSentStillMayHaveSent() async {
         let manager = TestManager()
         manager.error = NotSentRefusal()

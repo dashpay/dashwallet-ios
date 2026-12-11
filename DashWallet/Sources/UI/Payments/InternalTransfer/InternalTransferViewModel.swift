@@ -1729,8 +1729,10 @@ final class InternalTransferViewModel: ObservableObject {
         DWLogger.log("Internal transfer: the handed-off transfer settled: \(settlement)")
         switch settlement {
         case .sentNothing:
-            // Only into the form's own clear: anything written since stays.
-            if let cleared = amountClearedAtHandOff, cleared.unit == unit, amountText == "0" {
+            // Only into the form's own clear, and only in the wallet it was
+            // typed in: anything written since stays.
+            if let cleared = amountClearedAtHandOff, cleared.unit == unit, amountText == "0",
+               activeWalletContext() == handOffWalletContext {
                 amountText = cleared.text
             }
             endTransferHandOff()

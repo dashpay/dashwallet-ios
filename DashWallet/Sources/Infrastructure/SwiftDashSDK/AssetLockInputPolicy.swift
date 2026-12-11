@@ -240,6 +240,20 @@ enum AssetLockInputLimit {
             comment: "Asset-lock input limit")
     }
 
+    /// The text for a failure that is the input limit, nil for any other.
+    /// The advice to combine coins and try again only after a refusal that
+    /// proved nothing was sent: a resumed lock over the cap may have paid.
+    static func failureMessage(for error: Error, sentNothing: Bool) -> String? {
+        guard isTooManyInputs(error) else { return nil }
+        return sentNothing ? message : mayHaveSentMessage
+    }
+
+    static var mayHaveSentMessage: String {
+        String(
+            localized: "The transfer may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your balances and history before making another transfer.",
+            comment: "Identity transfer result unknown")
+    }
+
     /// Whether `error` is the asset-lock input limit — the SDK's typed refusal
     /// (FFI code 60) or `TooManyInputsError` — directly or wrapped by one of
     /// the coordinators that report it.
@@ -262,7 +276,7 @@ enum AssetLockInputLimit {
     }
 
     /// The error the coordinators' wrappers carry, unwrapped all the way.
-    /// `ShieldedTransferCoordinator.failureMessage(for:)` unwraps the
+    /// `ShieldedTransferCoordinator.failureMessage(for:sentNothing:)` unwraps the
     /// recipient-mismatch refusal through it too.
     static func innermost(_ error: Error) -> Error {
         switch error {
