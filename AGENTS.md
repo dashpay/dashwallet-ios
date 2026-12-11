@@ -59,7 +59,7 @@ For Figma Dev Mode MCP setup and cleaning Figma-exported SVG assets for iOS, fol
 - `DashWallet/Sources/Infrastructure/SwiftDashSDK/` — the SwiftDashSDK adapter layer (host, wallet runtime/state, SPV coordinator, transaction sender, identity coordinators) — the app-side boundary to the Rust SDK
 
 ### Notable services & files
-- `WalletSendService.swift` — the send boundary: auth → build+sign (`SwiftDashSDKTransactionSender`) → user confirm → broadcast. `SendCoinsService.swift` is a thin programmatic wrapper over it.
+- `WalletSendService.swift` — the send boundary: build+sign (`SwiftDashSDKTransactionSender`) → user confirm → PIN/biometric for the whole debit → broadcast. `SendCoinsService.swift` is a thin programmatic wrapper over it.
 - `SwiftDashSDKHost.swift` / `SwiftDashSDKWalletRuntime.swift` / `SwiftDashSDKWalletState.swift` / `SwiftDashSDKSPVCoordinator.swift` — SDK lifecycle ownership, published wallet state (balance), and chain sync
 - `CurrencyExchanger.swift` — fiat currency conversion
 - `DatabaseConnection.swift` + `Migrations.bundle/` — SQLite (schema changes require a new timestamped migration)
