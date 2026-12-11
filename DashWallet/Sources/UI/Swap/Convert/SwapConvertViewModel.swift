@@ -80,8 +80,8 @@ final class SwapConvertViewModel: ObservableObject {
     // another. A synced quote input, whose debounce is suppressed, leaves it false.
     private var isInputQuotePending = false
     // Max found nothing to fill in and its reason is on screen, the amount field empty or not. The
-    // user's next input, a Max that fills, funds that arrive and an amount found to fit clear it;
-    // while funds stay at zero the funds observer rewrites the reason. A programmatic write of the
+    // user's next input, a Max that fills, funds that give Max something to fill in and an amount
+    // found to fit clear it; while Max still has nothing to fill in the funds observer rewrites it. A programmatic write of the
     // field (a currency switch, the pool rate landing) and the other verdicts leave the reason.
     @Published private(set) var isShowingMaxUnavailable = false
     private var exchangerObserver: CurrencyExchangerObserver?
@@ -461,15 +461,16 @@ final class SwapConvertViewModel: ObservableObject {
             .sink { [weak self] _ in
                 guard let self else { return }
                 if self.isShowingMaxUnavailable {
-                    guard Self.dashRoundedDown(self.availableDashDuffs.dashAmount) > 0 else {
-                        // Still nothing to spend, but the reason can change (funds now confirming).
+                    // Max has something to fill in now (the same rounding as `setMax`): its reason
+                    // no longer holds. Otherwise the reason can change (funds now confirming).
+                    if Self.dashRoundedDown(self.availableDashDuffs.dashAmount) > 0 {
+                        self.isShowingMaxUnavailable = false
+                    } else {
                         self.errorMessage = self.maxUnavailableMessage()
-                        return
                     }
-                    // Max has something to fill in now (the same rounding as `setMax`), so the
-                    // reason no longer holds: the amount is judged now, and this request takes
-                    // over a debounced one still to come, so later changes are judged as usual.
-                    self.isShowingMaxUnavailable = false
+                    // Either way the amount in the field is judged now: one that fits clears the
+                    // reason and is quoted, whatever the timing. This request takes over a
+                    // debounced one still to come.
                     if self.isInputQuotePending {
                         self.suppressNextDebouncedQuoteFetch = true
                         self.isInputQuotePending = false
@@ -869,7 +870,8 @@ extension SwapConvertViewModel {
         confirming: () -> String?,
         maximum: () -> String?
     ) -> String? {
-        guard availableDuffs > 0 else { return zeroReason() }
+        // The same rounding as Max: a maximum the field cannot hold is nothing to spend.
+        guard dashRoundedDown(availableDuffs.dashAmount) > 0 else { return zeroReason() }
         return confirming() ?? maximum()
     }
 

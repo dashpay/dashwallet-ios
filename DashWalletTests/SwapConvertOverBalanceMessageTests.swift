@@ -42,11 +42,21 @@ final class SwapConvertOverBalanceMessageTests: XCTestCase {
 
     func testABalanceKeepsTheShortMaximum() {
         let message = SwapConvertViewModel.overBalanceMessage(
-            availableDuffs: 1,
+            availableDuffs: 1_000,
             zeroReason: { XCTFail("A balance has no zero reason"); return "" },
             confirming: { nil },
-            maximum: { "Max 0.00000001 DASH" })
-        XCTAssertEqual(message, "Max 0.00000001 DASH")
+            maximum: { "Max 0.00001 DASH" })
+        XCTAssertEqual(message, "Max 0.00001 DASH")
+    }
+
+    /// A dust balance below the field's 0.00001 DASH is nothing to spend, as for Max.
+    func testADustBalanceGivesTheReason() {
+        let message = SwapConvertViewModel.overBalanceMessage(
+            availableDuffs: 999,
+            zeroReason: { "The fee is more than the balance." },
+            confirming: { XCTFail("Nothing to spend has no confirming verdict"); return nil },
+            maximum: { XCTFail("Dust has no maximum"); return "Max 0.00000999 DASH" })
+        XCTAssertEqual(message, "The fee is more than the balance.")
     }
 
     /// An amount above a non-zero ceiling that fits once incoming funds confirm says so, as the
@@ -286,6 +296,8 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         // Above the fee reserve by less than the field's 0.00001 DASH.
         state.applyBalanceOnMainActor(WalletBalance(confirmed: WalletBalance.sendFeeReserveDuffs + 500))
         await sleep(milliseconds: 100)
+        let dust = state.feeAwareMaxSendable()
+        XCTAssertTrue(dust > 0 && dust < 1_000, "the test needs a dust Max, got \(dust) duffs")
         XCTAssertTrue(model.isShowingMaxUnavailable, "dust does not clear the reason")
         model.setMax()
         XCTAssertEqual(model.inputValue, "")
@@ -293,8 +305,8 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertNotNil(model.errorMessage)
     }
 
-    /// A typed amount (not a Max fill) survives Max with nothing to spend in every currency, and
-    /// an earlier DASH Max fill is emptied as the coin one is.
+    /// A typed coin amount (not a Max fill) survives Max with nothing to spend, and an earlier
+    /// DASH Max fill is emptied as the coin one is.
     func testMaxOnAnEmptyWalletKeepsATypedAmountAndEmptiesADashFill() async {
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
         let provider = ScriptedQuoteProvider()
