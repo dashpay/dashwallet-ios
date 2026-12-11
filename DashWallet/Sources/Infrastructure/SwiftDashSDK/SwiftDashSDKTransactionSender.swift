@@ -966,20 +966,50 @@ final class SwiftDashSDKTransactionSender: NSObject {
     // MARK: - Broadcast
 
     /// The wallet instance and network a transaction was built and signed with, as
-    /// `buildAndSign` and `buildAndSignSwapDeposit` return it. `broadcast(_:signedBy:)` and
+    /// `buildAndSign` and `buildAndSignSwapDeposit` return it, or the active ones a flow
+    /// captured before its PIN prompt (`activeSigner()`). `broadcast(_:signedBy:)` and
     /// `ensureSignerActive` refuse the transaction once it is no longer the active one.
     struct SendSigner {
-        /// Weak: a prepared send does not keep a torn-down wallet alive; once it is gone the
-        /// signer no longer matches.
-        weak var wallet: ManagedPlatformWallet?
         let walletId: Data
         let network: Network
+        /// Why the signer is no longer the active wallet and network, or nil while it is.
+        private let mismatch: @MainActor () -> String?
 
         init(wallet: ManagedPlatformWallet, network: Network) {
-            self.wallet = wallet
-            self.walletId = wallet.walletId
-            self.network = network
+            // Weak: a prepared send does not keep a torn-down wallet alive; once it is gone
+            // the signer no longer matches.
+            weak var signerWallet = wallet
+            let walletId = wallet.walletId
+            self.init(walletId: walletId, network: network) {
+                let host = SwiftDashSDKHost.shared
+                return SwiftDashSDKTransactionSender.signerMismatch(
+                    signerWallet: signerWallet, signerWalletId: walletId, signerNetwork: network,
+                    selectedNetwork: WalletEnvironment.network,
+                    runningNetwork: host.runningNetwork,
+                    hostWallet: host.wallet,
+                    activeWalletId: WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind))
+            }
         }
+
+        /// Test seam: a `ManagedPlatformWallet` cannot be built outside the SDK, so tests give
+        /// the answer of the live check directly.
+        init(walletId: Data, network: Network, mismatch: @escaping @MainActor () -> String?) {
+            self.walletId = walletId
+            self.network = network
+            self.mismatch = mismatch
+        }
+
+        @MainActor
+        func currentMismatch() -> String? { mismatch() }
+    }
+
+    /// The host's wallet and running network now, as a signer: for a flow that reads the wallet
+    /// before its PIN prompt and has the SDK build after it. nil when no wallet is bound.
+    @MainActor
+    static func activeSigner() -> SendSigner? {
+        let host = SwiftDashSDKHost.shared
+        guard let wallet = host.wallet, let network = host.runningNetwork else { return nil }
+        return SendSigner(wallet: wallet, network: network)
     }
 
     /// Refuses with `SendError.signerChanged` when `signer` is no longer the active wallet and
@@ -990,14 +1020,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
     @MainActor
     private static func refuseIfSignerChanged(_ signer: SendSigner) throws {
-        let host = SwiftDashSDKHost.shared
-        let mismatch = signerMismatch(
-            signerWallet: signer.wallet, signerWalletId: signer.walletId, signerNetwork: signer.network,
-            selectedNetwork: WalletEnvironment.network,
-            runningNetwork: host.runningNetwork,
-            hostWallet: host.wallet,
-            activeWalletId: WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind))
-        if let mismatch {
+        if let mismatch = signer.currentMismatch() {
             logger.info("💸 TXSEND :: send refused — signer check failed: \(mismatch, privacy: .public)")
             throw SendError.signerChanged
         }
@@ -1033,41 +1056,26 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ///
     /// - Parameters:
     ///   - tx: The finalized transaction returned by `buildAndSign`.
-    ///   - signer: The wallet and network `buildAndSign` returned with it. When given, the
+    ///   - signer: The wallet and network `buildAndSign` returned with it. The
     ///     transaction is refused with `SendError.signerChanged`, before it is submitted, if the
     ///     host's wallet instance, the running or selected network or the app's active wallet is
     ///     no longer the one it was signed with (a wallet or network switch while the confirmation or the PIN prompt
     ///     was up). The check and the submit run in one main-actor operation.
     /// - Returns: The SDK's authoritative network-acceptance outcome.
     @discardableResult
-    static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner?) throws -> CoreTransactionBroadcastOutcome {
+    static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner) throws -> CoreTransactionBroadcastOutcome {
         // Serialize for logging BEFORE submit — broadcasting consumes the handle.
         let displayHash = computeTxHash(from: try tx.serializedData())
             .map { String(format: "%02x", $0) }.joined()
 
-        let submit = { @MainActor () throws -> CoreTransactionBroadcastOutcome in
-            // Before the wallet guard: a torn-down host refuses a signed send as `signerChanged`,
-            // the same answer `ensureSignerActive` gives before the prompt.
-            if let signer {
-                try refuseIfSignerChanged(signer)
+        let outcome = try onMain {
+            try submitChecked(signedBy: signer) {
+                guard let wallet = SwiftDashSDKHost.shared.wallet else {
+                    throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
+                }
+                let core = try wallet.coreWallet()
+                return try core.broadcastTransactionWithOutcome(tx)
             }
-            guard let wallet = SwiftDashSDKHost.shared.wallet else {
-                throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
-            }
-            let core = try wallet.coreWallet()
-            return try core.broadcastTransactionWithOutcome(tx)
-        }
-
-        let outcome: CoreTransactionBroadcastOutcome
-        if Thread.isMainThread {
-            outcome = try MainActor.assumeIsolated { try submit() }
-        } else {
-            var captured: Result<CoreTransactionBroadcastOutcome, Error> =
-                .failure(SendError.walletNotReady("uninitialized result"))
-            DispatchQueue.main.sync {
-                captured = Result { try MainActor.assumeIsolated { try submit() } }
-            }
-            outcome = try captured.get()
         }
 
         if case .accepted = outcome {
@@ -1076,6 +1084,16 @@ final class SwiftDashSDKTransactionSender: NSObject {
             logger.error(broadcastLine(outcome, displayHash: displayHash))
         }
         return outcome
+    }
+
+    /// The signer check and the submit as one main-actor step: `submit` runs only while `signer`
+    /// is still the active wallet and network. It comes before the wallet guard, so a torn-down
+    /// host refuses a signed send as `signerChanged`, the same answer `ensureSignerActive` gives
+    /// before the prompt.
+    @MainActor
+    static func submitChecked<T>(signedBy signer: SendSigner, _ submit: @MainActor () throws -> T) throws -> T {
+        try refuseIfSignerChanged(signer)
+        return try submit()
     }
 
     /// The TXSEND line for a broadcast outcome: the full txid and hash, and

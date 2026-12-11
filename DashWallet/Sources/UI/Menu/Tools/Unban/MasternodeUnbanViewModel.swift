@@ -62,6 +62,88 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let rawHex: String
     }
 
+    /// The operator key an unban signs with, resolved from `keySource`.
+    enum OperatorKey {
+        case walletIndex(UInt32)
+        case tracked(keyText: String)
+    }
+
+    /// The fields of one ProUpServTx.
+    struct UpdateRequest {
+        let walletId: Data
+        let proTxHash: Data
+        let operatorKey: OperatorKey
+        let platformP2PPort: UInt16?
+        let operatorPayoutAddress: String?
+    }
+
+    /// A built and signed ProUpServTx held for the review step.
+    struct ReviewedTransaction {
+        let preview: Preview
+        /// Submits it through `broadcast(_:signedBy:)` with the signer captured before the PIN.
+        let send: () throws -> CoreTransactionBroadcastOutcome
+    }
+
+    /// The SDK calls of `performUpdate`, injected so tests can run it without a wallet.
+    struct Operations {
+        /// Builds, signs and broadcasts in the SDK; returns the wire-order txid.
+        var updateService: @MainActor (UpdateRequest) async throws -> Data
+        /// Builds and signs only, for the review step.
+        var prepareUpdateService: @MainActor (UpdateRequest, SwiftDashSDKTransactionSender.SendSigner) async throws -> ReviewedTransaction
+
+        static var live: Operations { Operations(
+            updateService: { request in
+                let manager = try liveManager()
+                switch request.operatorKey {
+                case .walletIndex(let index):
+                    return try await manager.masternodeUpdateService(
+                        walletId: request.walletId,
+                        proTxHash: request.proTxHash,
+                        operatorKeyIndex: index,
+                        platformP2PPort: request.platformP2PPort,
+                        operatorPayoutAddress: request.operatorPayoutAddress)
+                case .tracked(let keyText):
+                    return try await manager.trackedMasternodeUpdateService(
+                        walletId: request.walletId,
+                        proTxHash: request.proTxHash,
+                        operatorKey: keyText,
+                        platformP2PPort: request.platformP2PPort,
+                        operatorPayoutAddress: request.operatorPayoutAddress)
+                }
+            },
+            prepareUpdateService: { request, signer in
+                let manager = try liveManager()
+                let prepared: FinalizedCoreTransaction
+                switch request.operatorKey {
+                case .walletIndex(let index):
+                    prepared = try await manager.masternodePrepareUpdateService(
+                        walletId: request.walletId,
+                        proTxHash: request.proTxHash,
+                        operatorKeyIndex: index,
+                        platformP2PPort: request.platformP2PPort,
+                        operatorPayoutAddress: request.operatorPayoutAddress)
+                case .tracked(let keyText):
+                    prepared = try await manager.trackedMasternodePrepareUpdateService(
+                        walletId: request.walletId,
+                        proTxHash: request.proTxHash,
+                        operatorKey: keyText,
+                        platformP2PPort: request.platformP2PPort,
+                        operatorPayoutAddress: request.operatorPayoutAddress)
+                }
+                return ReviewedTransaction(preview: try makePreview(from: prepared)) {
+                    try SwiftDashSDKTransactionSender.broadcast(prepared, signedBy: signer)
+                }
+            }) }
+
+        @MainActor
+        private static func liveManager() throws -> PlatformWalletManager {
+            guard let manager = SwiftDashSDKHost.shared.manager else {
+                throw SwiftDashSDKTransactionSender.SendError.walletNotReady("PlatformWalletManager is not available")
+            }
+            return manager
+        }
+    }
+
     let record: PlatformMasternode
     let keySource: UnbanOperatorKeySource
 
@@ -83,7 +165,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// The signed, reserved transaction behind `preview`. Held only between
     /// preparing and the user's decision; releasing it abandons the
     /// transaction and frees its inputs.
-    private var prepared: FinalizedCoreTransaction?
+    private var prepared: ReviewedTransaction?
 
     @Published private(set) var phase: Phase = .ready
     @Published private(set) var errorText: String?
@@ -272,8 +354,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// the status badge.
     func submit() async {
         guard canSubmit else { return }
-        guard let manager = SwiftDashSDKHost.shared.manager,
-              let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
+        // The wallet and network the unban is for. A switch while the PIN prompt is up is
+        // refused after it, before anything is built.
+        guard let signer = SwiftDashSDKTransactionSender.activeSigner() else {
             errorText = String(localized: "Wallet is not ready. Try again in a moment.", comment: "Masternode unban")
             return
         }
@@ -290,53 +373,88 @@ final class MasternodeUnbanViewModel: ObservableObject {
             return
         }
 
-        let port = isEvonode ? p2pPort : nil
-        let payout = payoutAddressRequired
-            ? payoutAddressText.trimmingCharacters(in: .whitespacesAndNewlines)
-            : nil
-
-        // With review on, stop at a signed transaction and show it; the
-        // broadcast is a second, explicit decision.
-        guard !reviewBeforeBroadcast else {
-            await prepareForReview(
-                manager: manager, walletId: walletId, port: port, payout: payout)
-            return
+        let operatorKey: OperatorKey
+        switch keySource {
+        case .wallet(let operatorKeyIndex):
+            operatorKey = .walletIndex(operatorKeyIndex)
+        case .tracked(let vault):
+            guard let keyText = vault.key(for: record.proTxHash, role: .operator) else {
+                errorText = String(
+                    localized: "The operator key is missing from the keychain — re-add it and try again.",
+                    comment: "Masternode unban")
+                phase = .ready
+                return
+            }
+            operatorKey = .tracked(keyText: keyText)
         }
+        let request = UpdateRequest(
+            walletId: signer.walletId,
+            proTxHash: record.proTxHash,
+            operatorKey: operatorKey,
+            platformP2PPort: isEvonode ? p2pPort : nil,
+            operatorPayoutAddress: payoutAddressRequired
+                ? payoutAddressText.trimmingCharacters(in: .whitespacesAndNewlines)
+                : nil)
 
         do {
-            let txid: Data
-            switch keySource {
-            case .wallet(let operatorKeyIndex):
-                txid = try await manager.masternodeUpdateService(
-                    walletId: walletId,
-                    proTxHash: record.proTxHash,
-                    operatorKeyIndex: operatorKeyIndex,
-                    platformP2PPort: port,
-                    operatorPayoutAddress: payout)
-            case .tracked(let vault):
-                guard let keyText = vault.key(for: record.proTxHash, role: .operator) else {
-                    errorText = String(
-                        localized: "The operator key is missing from the keychain — re-add it and try again.",
-                        comment: "Masternode unban")
-                    phase = .ready
-                    return
-                }
-                txid = try await manager.trackedMasternodeUpdateService(
-                    walletId: walletId,
-                    proTxHash: record.proTxHash,
-                    operatorKey: keyText,
-                    platformP2PPort: port,
-                    operatorPayoutAddress: payout)
+            switch try await Self.performUpdate(
+                request, signer: signer, review: reviewBeforeBroadcast, operations: .live) {
+            case .submitted(let txid):
+                PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
+                let displayHex = txid.reversed().map { String(format: "%02x", $0) }.joined()
+                phase = .submitted(txidHex: displayHex)
+            case .reviewing(let reviewed):
+                // With review on, stop at a signed transaction and show it; the
+                // broadcast is a second, explicit decision.
+                preview = reviewed.preview
+                prepared = reviewed
+                phase = .previewing
             }
-            PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
-            let displayHex = txid.reversed().map { String(format: "%02x", $0) }.joined()
-            phase = .submitted(txidHex: displayHex)
+        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
+            refuseWalletChanged()
         } catch let error as PlatformWalletError {
             handleSubmitError(error)
         } catch {
             errorText = error.localizedDescription
             phase = .ready
         }
+    }
+
+    enum UpdateOutcome {
+        /// Broadcast and accepted; the wire-order txid.
+        case submitted(txid: Data)
+        /// Built and signed, held for the review step.
+        case reviewing(ReviewedTransaction)
+    }
+
+    /// The step after the PIN prompt. Throws `SendError.signerChanged`, before anything is
+    /// built, when `signer` (the wallet and network captured before the prompt) is no longer
+    /// active; the check is the last thing before the SDK call, with no suspension in between.
+    /// A reviewed transaction is sent later with the same signer.
+    static func performUpdate(
+        _ request: UpdateRequest,
+        signer: SwiftDashSDKTransactionSender.SendSigner,
+        review: Bool,
+        operations: Operations
+    ) async throws -> UpdateOutcome {
+        try SwiftDashSDKTransactionSender.ensureSignerActive(signer)
+        if review {
+            return .reviewing(try await operations.prepareUpdateService(request, signer))
+        }
+        return .submitted(txid: try await operations.updateService(request))
+    }
+
+    /// Another wallet or network became active after the unban was started, and nothing was
+    /// sent. Terminal: the sheet belongs to the previous wallet's masternode.
+    private func refuseWalletChanged() {
+        DWLogger.log("Masternode unban refused: the active wallet or network changed")
+        prepared = nil
+        preview = nil
+        errorText = String(
+            localized: "The active wallet or network changed during the unban. Nothing was sent; open the masternode again to retry.",
+            comment: "Masternode unban: another wallet or network became active between starting the unban and sending it")
+        terminal = true
+        phase = .ready
     }
 
     private func handleSubmitError(_ error: PlatformWalletError) {
@@ -373,51 +491,6 @@ final class MasternodeUnbanViewModel: ObservableObject {
 
     // MARK: Review before broadcasting
 
-    /// Build and sign the ProUpServTx without sending it, then decode the
-    /// exact bytes for the review step. The signed transaction holds its
-    /// funding inputs reserved until it is broadcast or discarded.
-    private func prepareForReview(
-        manager: PlatformWalletManager,
-        walletId: Data,
-        port: UInt16?,
-        payout: String?
-    ) async {
-        do {
-            let prepared: FinalizedCoreTransaction
-            switch keySource {
-            case .wallet(let operatorKeyIndex):
-                prepared = try await manager.masternodePrepareUpdateService(
-                    walletId: walletId,
-                    proTxHash: record.proTxHash,
-                    operatorKeyIndex: operatorKeyIndex,
-                    platformP2PPort: port,
-                    operatorPayoutAddress: payout)
-            case .tracked(let vault):
-                guard let keyText = vault.key(for: record.proTxHash, role: .operator) else {
-                    errorText = String(
-                        localized: "The operator key is missing from the keychain — re-add it and try again.",
-                        comment: "Masternode unban")
-                    phase = .ready
-                    return
-                }
-                prepared = try await manager.trackedMasternodePrepareUpdateService(
-                    walletId: walletId,
-                    proTxHash: record.proTxHash,
-                    operatorKey: keyText,
-                    platformP2PPort: port,
-                    operatorPayoutAddress: payout)
-            }
-            preview = try Self.makePreview(from: prepared)
-            self.prepared = prepared
-            phase = .previewing
-        } catch let error as PlatformWalletError {
-            handleSubmitError(error)
-        } catch {
-            errorText = error.localizedDescription
-            phase = .ready
-        }
-    }
-
     /// Decode the signed bytes — the same inspector the transaction detail
     /// screen uses — so what is shown is what will be sent.
     private static func makePreview(
@@ -450,12 +523,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
         phase = .submitting
         prepared = nil
         do {
-            // No signer check yet: dashwallet-ios#1624.
-            let outcome = try SwiftDashSDKTransactionSender.broadcast(transaction, signedBy: nil)
+            // Refused, before it is submitted, if another wallet or network is active.
+            let outcome = try transaction.send()
             let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
             preview = nil
             phase = .submitted(txidHex: txid)
+        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
+            refuseWalletChanged()
         } catch {
             // The handle is consumed either way: a rejected broadcast
             // released its reservation, an ambiguous one keeps it. Neither

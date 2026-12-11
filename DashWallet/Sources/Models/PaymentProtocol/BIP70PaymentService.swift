@@ -36,7 +36,11 @@ protocol WalletSending {
     /// Build + sign a multi-recipient tx. Does NOT broadcast — the returned `PreparedSend`
     /// carries the built transaction handle for a later `broadcast(_:)`.
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend
-    /// Broadcast a previously-prepared tx; returns the display-order txid hex.
+    /// Throws `BIP70Error.walletChanged` when the wallet or network that signed `prepared` is
+    /// no longer the active one. Run before the signed bytes go to the merchant.
+    func ensureSendable(_ prepared: PreparedSend) async throws
+    /// Broadcast a previously-prepared tx; returns the display-order txid hex. Throws
+    /// `BIP70Error.walletChanged`, without submitting, when the signer is no longer active.
     func broadcast(_ prepared: PreparedSend) async throws -> String
 }
 
@@ -88,8 +92,8 @@ struct PreparedSend: Equatable {
     let fee: UInt64
     /// 32-byte txid in **display order** (double-SHA256, byte-reversed). Logging / callback only.
     let txHashDisplay: Data
-    /// Opaque SDK transaction handle (the built `FinalizedCoreTransaction`), carried so the
-    /// L6 adapter can broadcast the exact built tx. Kept as `AnyObject` so this module stays
+    /// Opaque SDK transaction handle (the built `FinalizedCoreTransaction` and its signer),
+    /// carried so the L6 adapter can broadcast the exact built tx. Kept as `AnyObject` so this module stays
     /// Foundation-only. nil in test fakes. Excluded from equality.
     let sdkTransaction: AnyObject?
 
@@ -324,6 +328,16 @@ final class BIP70PaymentService {
             throw BIP70Error.feeAboveConfirmed(builtFee: prepared.fee)
         }
 
+        // The merchant receives the signed bytes with the Payment and can broadcast them, so a
+        // wallet or network switch since the build is refused here, while nothing has left
+        // the device. The broadcast checks again for a switch during the POST.
+        do {
+            try await wallet.ensureSendable(prepared)
+        } catch {
+            confirmation.sendGuard.reset()
+            throw error
+        }
+
         // 5. Merchant round-trip BEFORE broadcast, if there's a payment_url. A decoded ACK is
         //    the acknowledgement (BIP70 has no reject bit — rejection surfaces as an HTTP or
         //    decode failure). A failure here is a hard throw with the money unspent; the guard
@@ -361,7 +375,17 @@ final class BIP70PaymentService {
 
         let txidHexDisplay: String
         if awaitAcceptance || !acknowledged {
-            txidHexDisplay = try await wallet.broadcast(prepared)
+            do {
+                txidHexDisplay = try await wallet.broadcast(prepared)
+            } catch BIP70Error.walletChanged where acknowledged {
+                // The wallet or network switched during the POST. The app does not broadcast,
+                // but the merchant acknowledged the signed bytes and can broadcast them, so this
+                // is not "nothing was sent": report it as a spend whose outcome is unknown.
+                logger.info("BIP70: wallet or network changed after the merchant's acknowledgement; not broadcast")
+                throw BIP70Error.broadcastOutcomeUnknown(
+                    txHashDisplay: prepared.txHashDisplay,
+                    reason: "the active wallet or network changed after the merchant received the payment")
+            }
         } else {
             // The merchant already acknowledged the signed bytes, so the spend is committed
             // whatever the network verdict turns out to be. Hand the broadcast off and report

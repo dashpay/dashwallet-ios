@@ -720,6 +720,13 @@ private final class FakeWallet: WalletSending {
         guard !builtFees.isEmpty else { return prepared }
         return PreparedSend(txData: prepared.txData, fee: builtFees.removeFirst(), txHashDisplay: prepared.txHashDisplay)
     }
+    /// Kept out of `calls`, so the call-order assertions stay about build, post and broadcast.
+    var ensureSendableCount = 0
+    var ensureSendableError: BIP70Error?
+    func ensureSendable(_ p: PreparedSend) async throws {
+        ensureSendableCount += 1
+        if let ensureSendableError { throw ensureSendableError }
+    }
     func broadcast(_ p: PreparedSend) async throws -> String {
         calls.append("broadcast")
         if let broadcastError { throw broadcastError }
@@ -833,6 +840,52 @@ final class BIP70PaymentServiceTests: XCTestCase {
         await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .alreadySent)
         XCTAssertEqual(w.calls.filter { $0 == "build" }.count, 1) // no second build...
         XCTAssertEqual(w.calls.filter { $0 == "broadcast" }.count, 1) // ...and no second broadcast
+    }
+
+    /// A wallet or network switch after the build is refused before the merchant gets the
+    /// signed bytes; nothing was sent, so the same confirmation can be sent again.
+    func testWalletChangedBeforeThePostSendsNothing() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        w.ensureSendableError = .walletChanged
+        let svc = service(t, w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .walletChanged)
+        XCTAssertEqual(w.calls, ["build"])
+        XCTAssertNil(t.postedPayment)
+
+        w.ensureSendableError = nil
+        _ = try await svc.confirmAndSend(confirmation)
+        XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+        XCTAssertEqual(w.ensureSendableCount, 2)
+    }
+
+    /// A switch during the POST: the app does not broadcast, but the merchant acknowledged the
+    /// signed bytes, so the send is reported with its tx hash as of unknown outcome.
+    func testWalletChangedAfterTheACKIsReportedAsUnknownOutcome() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        w.broadcastError = .walletChanged
+        let svc = service(t, w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+
+        do {
+            _ = try await svc.confirmAndSend(confirmation)
+            XCTFail("expected broadcastOutcomeUnknown")
+        } catch BIP70Error.broadcastOutcomeUnknown(let txHashDisplay, _) {
+            XCTAssertEqual(txHashDisplay, w.prepared.txHashDisplay)
+        }
+        XCTAssertEqual(w.calls, ["build", "post", "broadcast"])
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .alreadySent)
+    }
+
+    /// With no payment URL nobody else holds the bytes: a switch is "nothing was sent".
+    func testWalletChangedWithoutAPaymentURLSendsNothing() async throws {
+        let w = FakeWallet()
+        w.broadcastError = .walletChanged
+        let svc = service(FakeTransport(unsigned(paymentURL: nil)), w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .walletChanged)
     }
 
     func testRetryAfterPreSpendFailureSucceeds() async throws {
