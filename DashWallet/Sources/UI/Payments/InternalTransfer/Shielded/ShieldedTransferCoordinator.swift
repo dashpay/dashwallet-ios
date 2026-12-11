@@ -141,6 +141,23 @@ enum ShieldedSweepPlanner {
         maxActions: Int = ShieldedActionBudget.maxActionsPerTransition,
         feeForActions: (Int) -> UInt64?
     ) -> ShieldedSweepCandidate? {
+        guard let selected = selection(
+            noteValues: noteValues, amountCredits: amountCredits,
+            maxActions: maxActions, feeForActions: feeForActions),
+              selected.inputCredits == amountCredits + selected.feeCredits
+        else { return nil }
+        return selected
+    }
+
+    /// Rust's iterative largest-first selection for `amountCredits`: the
+    /// notes it would spend and the fee it would charge for them, change
+    /// allowed. Nil when no selection within `maxActions` covers the amount.
+    static func selection(
+        noteValues: [UInt64],
+        amountCredits: UInt64,
+        maxActions: Int = ShieldedActionBudget.maxActionsPerTransition,
+        feeForActions: (Int) -> UInt64?
+    ) -> ShieldedSweepCandidate? {
         let values = noteValues.sorted(by: >)
         guard let initialFee = feeForActions(2) else { return nil }
         var feeEstimate = initialFee
@@ -165,9 +182,6 @@ enum ShieldedSweepPlanner {
             let exactRequired = amountCredits.addingReportingOverflow(exactFee)
             guard !exactRequired.overflow else { return nil }
             if accumulated >= exactRequired.partialValue {
-                guard accumulated == exactRequired.partialValue else {
-                    return nil
-                }
                 return ShieldedSweepCandidate(
                     amountCredits: amountCredits,
                     inputCredits: accumulated,
@@ -228,6 +242,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         }
     }
+
+    /// True when `.submittedUnconfirmed` came from a DashPay contact
+    /// withdrawal whose outcome could not be established, rather than from a
+    /// shielded spend the relay accepted. Cleared on `reset()`.
+    @Published private(set) var contactWithdrawalOutcomeUnknown = false
 
     /// The typed error behind the current `.failed(_)` phase. `Phase`
     /// carries only display text (that's what the confirm sheets render), so
@@ -319,9 +338,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// lock's last failure. Injected so a test reads what it wrote without
     /// touching the shared store.
     private let failureStore: AssetLockFailureStore
+    /// The journal of contact withdrawals; injected for the same reason.
+    private let contactWithdrawalStore: DashPayWithdrawalStore
 
-    init(failureStore: AssetLockFailureStore = .shared, authorize: (@MainActor () async throws -> Void)? = nil) {
+    init(
+        failureStore: AssetLockFailureStore = .shared,
+        contactWithdrawalStore: DashPayWithdrawalStore = .shared,
+        authorize: (@MainActor () async throws -> Void)? = nil
+    ) {
         self.failureStore = failureStore
+        self.contactWithdrawalStore = contactWithdrawalStore
         let authorizer = DWIdentityAuthorizer()
         authorizeUser = authorize ?? { try await authorizer.authorize() }
     }
@@ -359,6 +385,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         case shieldedSweepWaiting(UInt64)
         case shieldedSweepChanged
+        case platformBalanceChanged
+        case belowWithdrawalMinimum
+        /// A contact payment's fee was not known, so neither the
+        /// confirmation nor the PIN could have covered all it spends.
+        case contactPaymentNotPriced
+        case shieldedContactPaymentsUnavailable
+        /// A contact payment, priced again, would now be charged more than
+        /// the fee it was confirmed and authorized with.
+        case contactFeeChanged
+        /// A Shielded contact payment above what one withdrawal may carry.
+        case contactAboveShieldedWithdrawalMaximum
         case shieldedAmountExceedsBundle(UInt64)
         case coinJoinDrainRequiresSync
         /// Another attempt is still consuming this asset lock — typically a
@@ -385,6 +422,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
             switch self {
             case .noWallet:
                 return String(localized: "Wallet is not ready for transfer", comment: "InternalTransfer")
+            case .shieldedContactPaymentsUnavailable:
+                return String(localized: "Shielded payments to contacts are not available yet. Use your Transparent or Platform balance.", comment: "Send to contact: Shielded funding is deferred")
             case .noNetwork:
                 return String(localized: "Network is not configured", comment: "InternalTransfer")
             case .noModelContainer:
@@ -427,6 +466,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "Your Shielded balance changed. Close this confirmation and tap Max again.",
                     comment: "Shielded sweep changed before submit")
+            case .belowWithdrawalMinimum:
+                return String.localizedStringWithFormat(
+                    String(localized: "Enter at least %@ DASH", comment: "Identity top-up sheet — custom amount below the floor"),
+                    (ShieldedTransferCoordinator.contactWithdrawalMinimumCredits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol)
+            case .contactPaymentNotPriced:
+                return String(
+                    localized: "The fee for this payment could not be worked out. Go back and try again.",
+                    comment: "DashPay contact payment from Platform or Shielded: its network fee was unknown at confirmation")
+            case .contactAboveShieldedWithdrawalMaximum:
+                return ShieldedTransferCoordinator.contactShieldedMaximumMessage
+            case .contactFeeChanged:
+                return String(
+                    localized: "The network fee for this payment changed. Close this confirmation and review it again.",
+                    comment: "DashPay contact payment from Platform or Shielded: priced again, it would now cost more than the confirmed fee")
+            case .platformBalanceChanged:
+                return String(
+                    localized: "Your Platform balance changed. Close this confirmation and review the payment again.",
+                    comment: "DashPay contact payment from Platform: checked again before the PIN, the amount can no longer be withdrawn")
             case .shieldedAmountExceedsBundle(let ceiling):
                 let formatted = (ceiling / 1000).formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.", comment: "Shielded amount above the single-transaction ceiling")
@@ -495,12 +552,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return .waitingForConfirmation(balanceCoordinator.shieldedBalance)
         }
 
-        let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
-            predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
-        let noteValues = ((try? context.fetch(noteDescriptor)) ?? [])
-            .filter { $0.accountIndex == 0 }
-            .map(\.value)
-            .sorted(by: >)
+        let noteValues = unspentNoteValues(walletId: walletId, context: context).sorted(by: >)
 
         guard !noteValues.isEmpty else { return .unavailable }
 
@@ -548,6 +600,100 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 inputCredits: exact.inputCredits,
                 remainingCredits: allCredits - exact.inputCredits,
                 followUpCredits: followUpCredits))
+    }
+
+    /// Account-0 unspent note values, as the Rust selector sees them.
+    private static func unspentNoteValues(walletId: Data, context: ModelContext) -> [UInt64] {
+        ((try? context.fetch(FetchDescriptor<PersistentShieldedNote>(
+            predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId)))) ?? [])
+            .filter { $0.accountIndex == 0 }
+            .map(\.value)
+    }
+
+    /// The persisted notes a withdrawal would select from, or nil while
+    /// they don't describe the published balance (`sweepAvailability` is not
+    /// `.ready`). Read once and price amounts with `withdrawalFeeCredits`.
+    static func withdrawalNoteValues() -> [UInt64]? {
+        guard let wallet = SwiftDashSDKHost.shared.wallet,
+              let modelContainer = SwiftDashSDKHost.shared.modelContainer,
+              case .ready = sweepAvailability(feeKind: .withdrawal)
+        else { return nil }
+        return unspentNoteValues(walletId: wallet.walletId, context: modelContainer.mainContext)
+    }
+
+    /// The most a non-sweep withdrawal of `amountCredits` is charged: the fee
+    /// of the notes Rust's selector would spend from `noteValues`, not a
+    /// two-action estimate — or, with no notes ready to price (nil), a full
+    /// bundle's, which the selector never exceeds. Nil when the notes cannot
+    /// cover the amount in one transition, or the fee can't be estimated.
+    static func withdrawalFeeCredits(amountCredits: UInt64, noteValues: [UInt64]?) -> UInt64? {
+        guard let noteValues else { return fullBundleWithdrawalFeeCredits() }
+        return ShieldedSweepPlanner.selection(
+            noteValues: noteValues,
+            amountCredits: amountCredits,
+            feeForActions: withdrawalFee(actions:))?.feeCredits
+    }
+
+    /// The fee of the largest withdrawal bundle one transition admits.
+    static func fullBundleWithdrawalFeeCredits() -> UInt64? {
+        withdrawalFee(actions: ShieldedActionBudget.maxActionsPerTransition)
+    }
+
+    private static func withdrawalFee(actions: Int) -> UInt64? {
+        try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .withdrawal, numActions: actions)
+    }
+
+    /// Prices a Shielded contact payment again from the notes as they are
+    /// now (`contactShieldedFeeRefusal(confirmedFeeCredits:notesReady:liveFeeCredits:)`).
+    private static func contactShieldedFeeRefusal(
+        submittedCredits: UInt64, confirmedFeeCredits: UInt64?
+    ) -> CoordinatorError? {
+        let noteValues = withdrawalNoteValues()
+        return contactShieldedFeeRefusal(
+            confirmedFeeCredits: confirmedFeeCredits,
+            notesReady: noteValues != nil,
+            liveFeeCredits: noteValues.flatMap {
+                withdrawalFeeCredits(amountCredits: submittedCredits, noteValues: $0)
+            })
+    }
+
+    /// Why a Shielded contact payment can't go ahead at the fee its
+    /// confirmation showed and the PIN covers. Nil while that fee covers what
+    /// the notes, priced now, would be charged. Notes that aren't ready to
+    /// price refuse it for now: what they will be charged isn't known.
+    nonisolated static func contactShieldedFeeRefusal(
+        confirmedFeeCredits: UInt64?, notesReady: Bool, liveFeeCredits: UInt64?
+    ) -> CoordinatorError? {
+        guard let confirmedFeeCredits else { return .contactPaymentNotPriced }
+        guard notesReady else { return .shieldedBalanceUnavailable }
+        guard let liveFeeCredits else { return .contactPaymentNotPriced }
+        return liveFeeCredits > confirmedFeeCredits ? .contactFeeChanged : nil
+    }
+
+    /// Why a Platform contact payment can't go ahead at the fee its
+    /// confirmation showed, from the SDK's check of its amount made now: nil
+    /// while that check accepts the amount for no more than that fee.
+    nonisolated static func contactPlatformRefusal(
+        check: PlatformWithdrawalAmountCheck, confirmedFeeCredits: UInt64?
+    ) -> CoordinatorError? {
+        guard let confirmedFeeCredits else { return .contactPaymentNotPriced }
+        guard check.canWithdraw else { return .platformBalanceChanged }
+        return check.estimatedFeeCredits > confirmedFeeCredits ? .contactFeeChanged : nil
+    }
+
+    /// `contactPlatformRefusal(check:confirmedFeeCredits:)` with the SDK asked
+    /// now. A check that throws refuses the payment too.
+    private static func contactPlatformRefusalNow(
+        recipientCredits: UInt64, confirmedFeeCredits: UInt64?
+    ) async -> CoordinatorError? {
+        do {
+            return contactPlatformRefusal(
+                check: try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: recipientCredits),
+                confirmedFeeCredits: confirmedFeeCredits)
+        } catch {
+            logger.error("🛡️ SHIELD-TX :: contact withdrawal check failed \(error)")
+            return .platformBalanceChanged
+        }
     }
 
     /// Largest amount the recipient can receive from ONE transition — the
@@ -1423,12 +1569,19 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// transfer); an external Send passes the recipient's address. The
     /// withdrawal-store tag (which classifies the incoming L1 tx as
     /// "Shielded received") only applies to the own-wallet payout.
+    /// Contact payments are refused until SDK withdrawal recovery is available.
     func performWithdraw(
         amountCredits: UInt64,
         sweepAll: Bool = false,
-        toCoreAddress destinationOverride: String? = nil
+        toCoreAddress destinationOverride: String? = nil,
+        contactRecipient: ContactPaymentRecipient? = nil,
+        contactNetworkFeeCredits: UInt64? = nil
     ) async {
         guard beginTransfer() else { return }
+        guard contactRecipient == nil else {
+            handleFailure(CoordinatorError.shieldedContactPaymentsUnavailable)
+            return
+        }
         Self.logger.info("🛡️ SHIELD-TX :: withdraw route amount=\(amountCredits, privacy: .private) credits external=\(destinationOverride != nil)")
 
         let env: Environment
@@ -1439,8 +1592,34 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
+        guard beginContactPayment(contactRecipient) else { return }
+        defer { endContactPayment(contactRecipient) }
+
         let submittedAmount: UInt64
-        if sweepAll {
+        if contactRecipient != nil {
+            // A sweep sends whatever the notes hold; a contact is only ever
+            // paid an exact amount (`SendViewModel` never offers it).
+            guard !sweepAll else {
+                handleFailure(CoordinatorError.shieldedSweepChanged)
+                return
+            }
+            do {
+                submittedAmount = try Self.contactWithdrawalCredits(recipientCredits: amountCredits)
+            } catch {
+                handleFailure(error)
+                return
+            }
+            guard submittedAmount <= Self.withdrawalMaximumCredits else {
+                handleFailure(CoordinatorError.contactAboveShieldedWithdrawalMaximum)
+                return
+            }
+            if rejectIfAboveSpendCeiling(submittedAmount, feeKind: .withdrawal) { return }
+            if let refusal = Self.contactShieldedFeeRefusal(
+                submittedCredits: submittedAmount, confirmedFeeCredits: contactNetworkFeeCredits) {
+                handleFailure(refusal)
+                return
+            }
+        } else if sweepAll {
             switch Self.sweepAvailability(feeKind: .withdrawal) {
             case .ready(let plan)
                 where plan.amountCredits == WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits):
@@ -1462,9 +1641,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // the phase — same ordering as `resolveEnvironment()`. The reader is
         // main-actor-safe and we're already on @MainActor, so call it
         // directly (no GCD hop).
-        let coreAddress: String
+        var coreAddress: String
         let paysOwnWallet: Bool
-        if let destinationOverride, !destinationOverride.isEmpty {
+        if contactRecipient != nil {
+            // Reserved after authorization, below.
+            coreAddress = ""
+            paysOwnWallet = false
+        } else if let destinationOverride, !destinationOverride.isEmpty {
             coreAddress = destinationOverride
             paysOwnWallet = false
         } else {
@@ -1477,11 +1660,47 @@ final class ShieldedTransferCoordinator: ObservableObject {
             paysOwnWallet = true
         }
 
+        let contactWithdrawal: ContactWithdrawal?
         do {
-            try await authorize()
+            try await authorize(contactSpendDuffs: try Self.contactSpendDuffs(
+                contactRecipient, submittedCredits: submittedAmount, networkFeeCredits: contactNetworkFeeCredits))
+            // Notes can reconcile while the PIN is up: priced again before a
+            // reservation uses up one of the contact's addresses.
+            if contactRecipient != nil, let refusal = Self.contactShieldedFeeRefusal(
+                submittedCredits: submittedAmount, confirmedFeeCredits: contactNetworkFeeCredits) {
+                throw refusal
+            }
+            contactWithdrawal = try await reserveContactWithdrawal(
+                contactRecipient,
+                // What the contact receives: the Core fee is carved out of
+                // the submitted amount on the network.
+                amountDuffs: amountCredits / 1000,
+                amountIsEstimate: false,
+                source: .shielded)
         } catch {
             handleFailure(error)
             return
+        }
+        if let contactWithdrawal {
+            // Submit through the runtime the reservation and fee check read,
+            // not one replaced while the PIN or the reservation was pending.
+            guard let current = try? resolveBasicEnvironment(),
+                  current.walletId == env.walletId, current.network == env.network,
+                  current.manager === env.manager else {
+                failUnsubmittedContactWithdrawal(contactWithdrawal, error: CoordinatorError.noWallet)
+                return
+            }
+            // And again after the reservation's await, the last point before
+            // the SDK spends them.
+            // TODO(shielded-withdraw-fee-cap): `shieldedWithdraw` takes no
+            // maximum fee, so notes that change after this check can still be
+            // charged up to a full bundle's fee (dashpay/platform#5698).
+            if let refusal = Self.contactShieldedFeeRefusal(
+                submittedCredits: submittedAmount, confirmedFeeCredits: contactNetworkFeeCredits) {
+                failUnsubmittedContactWithdrawal(contactWithdrawal, error: refusal)
+                return
+            }
+            coreAddress = contactWithdrawal.address
         }
 
         phase = .proving
@@ -1497,6 +1716,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 toCoreAddress: coreAddress,
                 amount: submittedAmount)
         } catch {
+            if concludeUncertainContactWithdrawal(contactWithdrawal, error: error) {
+                scheduleShieldedResync(manager: env.manager)
+                return
+            }
             // shieldedSpendUnconfirmed means the spend may already be on
             // chain (non-retryable), so its payout can still arrive — tag
             // the destination so the incoming tx classifies as a shielded
@@ -1514,6 +1737,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if paysOwnWallet {
             ShieldedWithdrawalStore.shared.record(address: coreAddress)
         }
+        markContactWithdrawalSubmitted(contactWithdrawal)
 
         Self.logger.info("🛡️ SHIELD-TX :: withdraw route completed")
         phase = .broadcasting
@@ -1822,18 +2046,27 @@ final class ShieldedTransferCoordinator: ObservableObject {
     ///
     /// `toCoreAddress` nil = the wallet's own receive address (the internal
     /// transfer); an external Send passes the recipient's L1 address.
+    /// `contactRecipient` pays a DashPay contact instead, as in
+    /// `performWithdraw`.
     func performPlatformWithdraw(
         amountCredits: UInt64,
-        toCoreAddress destinationOverride: String? = nil
+        toCoreAddress destinationOverride: String? = nil,
+        contactRecipient: ContactPaymentRecipient? = nil,
+        contactNetworkFeeCredits: UInt64? = nil
     ) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: platform→core withdraw route amount=\(amountCredits, privacy: .private) external=\(destinationOverride != nil)")
+        guard beginContactPayment(contactRecipient) else { return }
+        defer { endContactPayment(contactRecipient) }
 
         // Destination Core (BIP44, Base58Check) address — for the internal
         // transfer, the wallet's own receive address (same resolution as the
         // shielded withdraw route).
-        let coreAddress: String
-        if let destinationOverride, !destinationOverride.isEmpty {
+        var coreAddress: String
+        if contactRecipient != nil {
+            // Reserved after authorization, below.
+            coreAddress = ""
+        } else if let destinationOverride, !destinationOverride.isEmpty {
             coreAddress = destinationOverride
         } else {
             guard let ownAddress = SwiftDashSDKReceiveAddressReader.receiveAddress(),
@@ -1844,11 +2077,56 @@ final class ShieldedTransferCoordinator: ObservableObject {
             coreAddress = ownAddress
         }
 
+        // Refused before the PIN and before a reservation uses up one of the
+        // contact's addresses: the SDK checks the amount again, and the fee it
+        // reports now must not exceed the one the confirmation showed. Asked
+        // once more after the PIN, which can stay open while balances change.
+        // TODO(shielded-withdraw-fee-cap): `withdrawToCore` takes no maximum
+        // fee (dashpay/platform#5698).
+        if contactRecipient != nil, let refusal = await Self.contactPlatformRefusalNow(
+            recipientCredits: amountCredits, confirmedFeeCredits: contactNetworkFeeCredits) {
+            handleFailure(refusal)
+            return
+        }
+        let contactWithdrawal: ContactWithdrawal?
         do {
-            try await authorize()
+            // The contact or sender may have changed during the SDK check;
+            // a payment reservation would refuse must not use up the PIN's
+            // spending allowance.
+            #if DASHPAY
+            if let contactRecipient { try WalletSendService.validateContactRecipient(contactRecipient) }
+            #endif
+            // The fee the SDK reported includes the Core fee, so the amount
+            // authorized is the contact's amount plus that fee.
+            try await authorize(contactSpendDuffs: try Self.contactSpendDuffs(
+                contactRecipient, submittedCredits: amountCredits, networkFeeCredits: contactNetworkFeeCredits))
+            if contactRecipient != nil, let refusal = await Self.contactPlatformRefusalNow(
+                recipientCredits: amountCredits, confirmedFeeCredits: contactNetworkFeeCredits) {
+                throw refusal
+            }
+            contactWithdrawal = try await reserveContactWithdrawal(
+                contactRecipient,
+                amountDuffs: amountCredits / 1000,
+                amountIsEstimate: false,
+                source: .platform)
         } catch {
             handleFailure(error)
             return
+        }
+        if let contactWithdrawal {
+            // `withdrawToCore` spends from whichever wallet is active, so the
+            // one the address was reserved and journaled for must still be.
+            #if DASHPAY
+            if let contactRecipient {
+                do {
+                    try WalletSendService.validateContactRecipient(contactRecipient)
+                } catch {
+                    failUnsubmittedContactWithdrawal(contactWithdrawal, error: error)
+                    return
+                }
+            }
+            #endif
+            coreAddress = contactWithdrawal.address
         }
 
         phase = .broadcasting
@@ -1858,10 +2136,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
                 address: coreAddress)
         } catch {
+            if concludeUncertainContactWithdrawal(contactWithdrawal, error: error) {
+                schedulePlatformResync()
+                return
+            }
             handlePlatformSpendError(error)
             return
         }
 
+        markContactWithdrawalSubmitted(contactWithdrawal)
         Self.logger.info("🛡️ SHIELD-TX :: platform→core withdraw completed")
         phase = .success
         schedulePlatformResync()
@@ -2016,6 +2299,240 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - DashPay contact withdrawals
+
+    /// The smallest amount a contact can be paid from Platform or Shielded:
+    /// the consensus withdrawal floor (`system_limits.min_withdrawal_amount`,
+    /// 1000 duffs since protocol v12). From v14 the floor applies to the
+    /// amount plus the Core fee (`min_withdrawal_amount_with_core_fee`), which
+    /// is added on top (`contactWithdrawalCredits` for Shielded,
+    /// `WithdrawalCoreFee` for Platform), so the recipient-side floor
+    /// stays 1000 duffs. Below it Platform rejects the transition, and that
+    /// rejection is not one `provesWithdrawalNotSubmitted` can tell apart from
+    /// an unknown outcome, so it is refused before anything is reserved.
+    nonisolated static let contactWithdrawalMinimumCredits: UInt64 = 1_000_000
+
+    /// The Core fee a Shielded contact withdrawal adds on top (a Platform one
+    /// adds `WithdrawalCoreFee.feeCredits`, the same figure): the 190-byte
+    /// asset unlock at the 1 duff/byte every withdrawal here uses. From
+    /// protocol 14 the network carves it out of the withdrawal
+    /// (`try_into_asset_unlock_base_transaction_info_v1`), so adding it pays
+    /// the contact exactly the amount entered. It is added on every version
+    /// rather than by the version in force: the conversion runs when Platform
+    /// builds the asset unlock, not when the payment is submitted, so a
+    /// payment submitted before 14 can still be converted after it activates.
+    /// Before 14 the contact receives these 190 duffs as well — never less
+    /// than the amount entered.
+    nonisolated static let contactCoreFeeCredits: UInt64 = 190_000
+
+    /// The most one withdrawal may carry, Core fee included: the protocol's
+    /// `max_withdrawal_amount` (500 DASH). `ShieldedWithdrawalTransition`
+    /// checks it against the amount it reserves, and
+    /// `AddressCreditWithdrawalTransition` (`validate_structure_v0`, which v1
+    /// calls) against the amount a Platform withdrawal pays out.
+    nonisolated static let withdrawalMaximumCredits: UInt64 = 50_000_000_000_000
+
+    nonisolated static var contactShieldedMaximumMessage: String {
+        String.localizedStringWithFormat(
+            String(
+                localized: "You can send up to %@ to a contact from your Shielded balance in one payment.",
+                comment: "DashPay contact payment from Shielded: the protocol's single-withdrawal maximum"),
+            "\((contactWithdrawalMaximumCredits / 1000).formattedDashAmountWithoutCurrencySymbol) DASH")
+    }
+
+    /// The most a contact can be paid from Platform or Shielded in one
+    /// payment: the withdrawal maximum less the Core fee added on top.
+    nonisolated static var contactWithdrawalMaximumCredits: UInt64 {
+        withdrawalMaximumCredits - contactCoreFeeCredits
+    }
+
+    /// The amount a withdrawal carries for the contact to receive
+    /// `recipientCredits`: the amount plus `contactCoreFeeCredits`. Throws
+    /// for an amount below the floor, before anything is authorized or
+    /// reserved.
+    nonisolated static func contactWithdrawalCredits(recipientCredits: UInt64) throws -> UInt64 {
+        guard recipientCredits >= contactWithdrawalMinimumCredits else {
+            throw CoordinatorError.belowWithdrawalMinimum
+        }
+        let (total, overflow) = recipientCredits.addingReportingOverflow(contactCoreFeeCredits)
+        guard !overflow else { throw CoordinatorError.contactPaymentNotPriced }
+        return total
+    }
+
+    /// What a contact payment authorizes against the spending limit: all it
+    /// takes from the funding balance — the submitted amount and the network
+    /// fee the confirmation showed. Nil for every other withdrawal, which
+    /// keeps the identity gate. Throws for a contact payment whose fee is
+    /// unknown rather than authorizing less than it spends.
+    nonisolated static func contactSpendDuffs(
+        _ recipient: ContactPaymentRecipient?,
+        submittedCredits: UInt64,
+        networkFeeCredits: UInt64?
+    ) throws -> UInt64? {
+        guard recipient != nil else { return nil }
+        guard let networkFeeCredits else { throw CoordinatorError.contactPaymentNotPriced }
+        let (total, overflow) = submittedCredits.addingReportingOverflow(networkFeeCredits)
+        // Rounded up: a partial duff of fee is still spent.
+        let credits = overflow ? UInt64.max : total
+        return credits / 1000 + (credits % 1000 == 0 ? 0 : 1)
+    }
+
+    typealias ContactWithdrawal = DashPayWithdrawalStore.Entry
+
+    /// Claims the contact for the whole payment, before its first await
+    /// (`WalletSendService.beginContactPayment`), so no other payment to it,
+    /// from any balance, runs alongside. True with no contact to pay; false
+    /// after failing the transfer.
+    private func beginContactPayment(_ recipient: ContactPaymentRecipient?) -> Bool {
+        guard let recipient else { return true }
+        #if DASHPAY
+        do {
+            try WalletSendService.shared.beginContactPayment(recipient)
+            return true
+        } catch {
+            handleFailure(error)
+            return false
+        }
+        #else
+        handleFailure(CoordinatorError.noWallet)
+        return false
+        #endif
+    }
+
+    private func endContactPayment(_ recipient: ContactPaymentRecipient?) {
+        #if DASHPAY
+        if let recipient { WalletSendService.shared.endContactPayment(recipient) }
+        #endif
+    }
+
+    /// Reserve a fresh address of the contact's and record the withdrawal to
+    /// it. Call after `authorize()` and right before submitting: the SDK marks
+    /// the address used, and the record — the only trace the sender keeps,
+    /// since the SDK returns no Core transaction — must exist before anything
+    /// is sent, so a failed write stops the payment. Nil for every withdrawal
+    /// that does not pay a contact.
+    private func reserveContactWithdrawal(
+        _ recipient: ContactPaymentRecipient?,
+        amountDuffs: UInt64,
+        amountIsEstimate: Bool,
+        source: DashPayWithdrawalStore.Source
+    ) async throws -> ContactWithdrawal? {
+        guard let recipient else { return nil }
+        guard source != .shielded else { throw CoordinatorError.shieldedContactPaymentsUnavailable }
+        #if DASHPAY
+        return try await WalletSendService.shared.reserveContactPaymentAddress(
+            for: recipient,
+            reserving: {
+                try self.contactWithdrawalStore.beginReservation(
+                    scope: .init(recipient),
+                    contactIdentityId: recipient.identityId,
+                    amountDuffs: amountDuffs,
+                    amountIsEstimate: amountIsEstimate,
+                    source: source,
+                    coreHeight: WalletSendService.coreTipHeight(chain: recipient.chain))
+            },
+            journal: { try self.contactWithdrawalStore.recordReservedAddress($0, address: $1) })
+        #else
+        // Only the DashPay target creates a `ContactPaymentRecipient`.
+        throw CoordinatorError.noWallet
+        #endif
+    }
+
+    /// Errors that prove a withdrawal never executed: the app's own guards
+    /// in front of the Platform withdrawal, any SDK error Rust classed
+    /// `.notSent` (such as an account left with only dust when the SDK plans
+    /// the inputs), and the shielded failures the SDK documents as not
+    /// broadcast (or definitively rejected) with every note released. An
+    /// unclassified or `.maybeSent` error proves nothing, whether or not it
+    /// is retryable.
+    static func provesWithdrawalNotSubmitted(_ error: Error) -> Bool {
+        if let walletError = error as? PlatformWalletError, walletError.delivery == .notSent {
+            return true
+        }
+        switch error {
+        case PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
+             PlatformAddressSyncCoordinator.SendError.noFundedAddress,
+             PlatformAddressSyncCoordinator.SendError.notSubmitted,
+             PlatformWalletError.withdrawalAmountOutOfRange,
+             PlatformWalletError.shieldedNoRecordedAnchor,
+             PlatformWalletError.shieldedBroadcastFailed,
+             PlatformWalletError.shieldedInsufficientBalance:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True when `error` left a contact withdrawal's outcome unknown: the
+    /// record is marked `.unconfirmed`, the contact is locked and the sheet
+    /// ends on `.submittedUnconfirmed`, so the caller only schedules its
+    /// resync. Platform may have accepted the withdrawal with only the
+    /// response lost, so it is never offered for retry — a second attempt
+    /// would reserve another address and could pay the contact twice.
+    ///
+    /// False for a withdrawal that does not pay a contact, and for one the
+    /// error proves never executed once its record is dropped: the caller
+    /// fails it as retryable like any other. A record that can't be dropped
+    /// ends on the unknown outcome too.
+    func concludeUncertainContactWithdrawal(_ withdrawal: ContactWithdrawal?, error: Error) -> Bool {
+        guard let withdrawal else { return false }
+        if Self.provesWithdrawalNotSubmitted(error) {
+            if dropUnsubmittedContactWithdrawal(withdrawal) { return false }
+        } else {
+            Self.logger.error("🛡️ SHIELD-TX :: contact withdrawal outcome unknown \(error)")
+        }
+        endOnUnknownContactOutcome(withdrawal)
+        return true
+    }
+
+    /// Fails a contact withdrawal refused after its record was written but
+    /// before the SDK was called, as retryable once its record is dropped.
+    func failUnsubmittedContactWithdrawal(_ withdrawal: ContactWithdrawal, error: Error) {
+        if dropUnsubmittedContactWithdrawal(withdrawal) {
+            handleFailure(error)
+        } else {
+            endOnUnknownContactOutcome(withdrawal)
+        }
+    }
+
+    /// Marks the record of a withdrawal known never to have been submitted
+    /// `.unused`: left as it is it would show as an unknown payment that never
+    /// left, and dropped it would no longer count the address it used up
+    /// (`WalletSendService.maxUnpaidContactReservations`). False when it
+    /// can't be marked — it then still reads as unknown and locks the
+    /// contact, so a retry would only be refused, and the payment has to end
+    /// on the unknown outcome instead.
+    private func dropUnsubmittedContactWithdrawal(_ withdrawal: ContactWithdrawal) -> Bool {
+        do {
+            try contactWithdrawalStore.update(withdrawal, status: .unused)
+            return true
+        } catch {
+            Self.logger.error("🛡️ SHIELD-TX :: unsubmitted contact withdrawal record could not be dropped \(error)")
+            return false
+        }
+    }
+
+    private func endOnUnknownContactOutcome(_ withdrawal: ContactWithdrawal) {
+        // The `.submitting` record already on disk reads as unknown too, so a
+        // failure of this write loses nothing.
+        try? contactWithdrawalStore.update(withdrawal, status: .unconfirmed)
+        #if DASHPAY
+        // The same per-contact lock an unknown Transparent contact payment
+        // takes, so reopening the contact cannot start a duplicate.
+        WalletSendService.shared.unknownContactPaymentOutcomes
+            .record(scope: withdrawal.scope, contactIdentityId: withdrawal.contactIdentityId)
+        #endif
+        contactWithdrawalOutcomeUnknown = true
+        phase = .submittedUnconfirmed
+    }
+
+    private func markContactWithdrawalSubmitted(_ withdrawal: ContactWithdrawal?) {
+        guard let withdrawal else { return }
+        // Never turn an accepted withdrawal into an error because this write
+        // failed: the record then stays `.submitting`, shown as unknown.
+        try? contactWithdrawalStore.update(withdrawal, status: .submitted)
+    }
+
     /// Reset to `.idle` so the user can retry from a `.failed` state.
     /// Keeps no in-flight observers — the FFI calls themselves are
     /// uncancellable, so this just resets UI state. Does nothing while an
@@ -2034,6 +2551,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastFailure = nil
         lastResumeRecipientSource = nil
         lastResumeReport = nil
+        contactWithdrawalOutcomeUnknown = false
         phase = .idle
     }
 
@@ -2229,7 +2747,28 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// PIN/biometric gate. `phase` is already `.signing` (set synchronously
     /// by `beginTransfer()`); this just awaits user authorization and maps
     /// the cancel/fail outcomes onto coordinator errors.
-    private func authorize() async throws {
+    ///
+    /// `contactSpendDuffs` is set for a payment to a DashPay contact, which
+    /// authorizes like the Transparent contact send: the amount engages the
+    /// biometric spending limit (an amount over the remaining allowance needs
+    /// the PIN) and is deducted from it. Every other route keeps the
+    /// identity gate.
+    private func authorize(contactSpendDuffs: UInt64? = nil) async throws {
+        if let contactSpendDuffs {
+            #if DASHPAY
+            do {
+                try await WalletSendService.shared.authorizeContactPayment(amountDuffs: contactSpendDuffs)
+            } catch {
+                throw WalletSendService.isAuthenticationCancelledError(error as NSError)
+                    ? CoordinatorError.authCancelled
+                    : CoordinatorError.authFailed
+            }
+            return
+            #else
+            // Only the DashPay target pays contacts.
+            throw CoordinatorError.authFailed
+            #endif
+        }
         do {
             try await authorizeUser()
         } catch DWIdentityAuthorizer.AuthError.cancelled {
