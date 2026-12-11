@@ -78,9 +78,10 @@ final class SwapConvertViewModel: ObservableObject {
     // judges the amount against the funds of its own moment, so a change of funds does not request
     // another. A synced quote input, whose debounce is suppressed, leaves it false.
     private var isInputQuotePending = false
-    // Max found nothing to fill in and its reason is on screen: it stays until the next input,
-    // not cleared by a quote check of the empty field (pools landing, a fiat currency change).
-    private var isShowingMaxUnavailable = false
+    // Max found nothing to fill in and its reason is on screen, the amount field empty or not: it
+    // stays until the user's next input, not cleared by a programmatic write of the field (a
+    // currency switch, the pool rate landing) or a quote check of the empty field.
+    @Published private(set) var isShowingMaxUnavailable = false
     private var exchangerObserver: CurrencyExchangerObserver?
     private var cancellables = Set<AnyCancellable>()
 
@@ -185,7 +186,9 @@ final class SwapConvertViewModel: ObservableObject {
         let balance = availableDashDuffs
         guard balance > 0 else {
             // As Max on the Send screen: nothing to fill in, so it says why instead of leaving
-            // an empty field and a disabled Convert.
+            // an empty field and a disabled Convert. A quote still in flight for a typed amount
+            // would replace the reason when it answers, and its spinner would hide it.
+            clearQuoteState()
             errorMessage = maximumTransactionAmountMessage(requested: 0, available: 0, reserve: 0)
             isShowingMaxUnavailable = true
             return
@@ -289,8 +292,10 @@ final class SwapConvertViewModel: ObservableObject {
 
     // MARK: - Private: Validation
 
-    private func validate() -> ValidationResult {
-        guard parseInput(inputValue) != nil else { return .empty }
+    /// `input` is the field's text; the input observer passes the new value, which `@Published`
+    /// delivers before `inputValue` holds it.
+    private func validate(input: String? = nil) -> ValidationResult {
+        guard parseInput(input ?? inputValue) != nil else { return .empty }
 
         if selectedCurrency.isReceiveTargetMode, amount.cryptoFiatRate == 0 {
             return .exchangeRateUnavailable
@@ -305,18 +310,30 @@ final class SwapConvertViewModel: ObservableObject {
         return .valid(dashSatoshis: satoshis)
     }
 
-    private func checkBalance() {
-        let satoshis = activeSellSatoshis
-        let (available, reserve) = SwiftDashSDKWalletState.shared.feeAwareMaxSendableAndReserve()
-        isOverBalance = satoshis > Int64(available)
-        errorMessage = isOverBalance
-            ? maximumTransactionAmountMessage(requested: UInt64(satoshis), available: available, reserve: reserve)
-            : nil
+    /// The funds verdict on the amount, without requesting a quote. It is `validate()`'s, so an
+    /// amount that cannot be judged yet (no pool rate for a coin amount) shows no funds message.
+    private func checkBalance(input: String? = nil) {
+        switch validate(input: input) {
+        case .insufficientBalance(let available, let reserve):
+            isOverBalance = true
+            errorMessage = maximumTransactionAmountMessage(
+                requested: UInt64(activeSellSatoshis), available: available, reserve: reserve)
+        case .empty:
+            isOverBalance = false
+            if !isShowingMaxUnavailable { errorMessage = nil }
+        case .exchangeRateUnavailable, .valid:
+            isOverBalance = false
+            errorMessage = nil
+        }
     }
 
     // MARK: - Private: Quote State
 
+    /// Drops the quote and the request still in flight: a response requested before the amount or
+    /// its verdict changed is not applied, success or failure.
     private func clearQuoteState(keepingEffectiveSell: Bool = false) {
+        quoteRequestID += 1
+        isLoading = false
         latestQuote = nil
         receiveAmount = nil
         if !keepingEffectiveSell {
@@ -381,18 +398,19 @@ final class SwapConvertViewModel: ObservableObject {
                     return
                 }
                 self.suppressNextDebouncedQuoteFetch = false
-                self.isShowingMaxUnavailable = false
                 self.isInputQuotePending = true
                 guard !self.isSwitchingCurrency else { return }
 
+                self.isShowingMaxUnavailable = false
                 self.isMaxFromBalance = false
                 self.clearQuoteState()
                 guard self.parseInput(value) != nil else {
+                    self.isOverBalance = false
                     self.errorMessage = nil
                     return
                 }
                 self.updateAmountModel(input: value, currency: self.selectedCurrency)
-                self.checkBalance()
+                self.checkBalance(input: value)
             }
             .store(in: &cancellables)
 
@@ -419,11 +437,35 @@ final class SwapConvertViewModel: ObservableObject {
             .dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self,
-                      Self.spendableFundsChangeRequestsQuote(
-                          isOverBalance: self.isOverBalance,
-                          isInputQuotePending: self.isInputQuotePending,
-                          exceedsFunds: { self.amountExceedsFunds })
+                guard let self else { return }
+                if self.isShowingMaxUnavailable {
+                    guard self.availableDashDuffs > 0 else {
+                        // Still nothing to spend, but the reason can change (funds now confirming).
+                        self.errorMessage = self.maximumTransactionAmountMessage(requested: 0, available: 0, reserve: 0)
+                        return
+                    }
+                    // The reason no longer holds: the amount is judged as for any change of funds.
+                    self.isShowingMaxUnavailable = false
+                    if !self.isInputQuotePending {
+                        self.scheduleQuoteFetch()
+                        return
+                    }
+                }
+                if self.isInputQuotePending {
+                    // The debounced request still to come judges the amount. Until then a quote the
+                    // new funds do not cover is not usable.
+                    if self.amountExceedsFunds {
+                        self.checkBalance()
+                        if self.isOverBalance {
+                            self.clearQuoteState(keepingEffectiveSell: self.effectiveSellSatoshis != nil)
+                        }
+                    }
+                    return
+                }
+                guard Self.spendableFundsChangeRequestsQuote(
+                    isOverBalance: self.isOverBalance,
+                    isInputQuotePending: self.isInputQuotePending,
+                    exceedsFunds: { self.amountExceedsFunds })
                 else { return }
                 self.scheduleQuoteFetch()
             }
@@ -448,18 +490,28 @@ final class SwapConvertViewModel: ObservableObject {
         return satoshis > 0 && satoshis > Int64(availableDashDuffs)
     }
 
-    /// Rates can land after an over-balance message was written: a fiat maximum written in DASH
-    /// while they were fetching is written again, in fiat. The amount is not re-quoted: a change of
-    /// funds, not of rates, can make it fit.
+    /// Rates can land after an amount was found above the funds: a fiat amount judged at the
+    /// fallback rate is worked out again at the real one, and a fiat maximum written in DASH while
+    /// rates were fetching is written in fiat. The amount is judged again through the quote path,
+    /// so one that fits now is quoted. A debounced input request still to come does that itself.
     private func observeExchangeRates() {
         exchangerObserver = CurrencyExchanger.shared.addObserver { [weak self] _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self, self.isOverBalance else { return }
-                    self.checkBalance()
+                    self?.exchangeRatesChanged()
                 }
             }
         }
+    }
+
+    /// Internal for the tests, which cannot make the shared exchanger publish rates.
+    func exchangeRatesChanged() {
+        guard isOverBalance, !isInputQuotePending else { return }
+        if case .fiat = selectedCurrency,
+           let rate = try? CurrencyExchanger.shared.rate(for: currentFiatCurrency) {
+            amount.updateRates(dashFiatRate: rate, cryptoFiatRate: amount.cryptoFiatRate)
+        }
+        scheduleQuoteFetch()
     }
 
     private func observeCurrencySwitch() {
@@ -826,7 +878,7 @@ private extension SwapConvertViewModel {
                     ceilingDuffs: available,
                     reserveDuffs: reserve)
                 else { return nil }
-                return SendAmountError.fundsStillConfirming(duffs).errorDescription
+                return SendAmountError.stillConfirming(duffs, ceilingDuffs: available).errorDescription
             },
             maximum: { shortMaximumMessage(available: available) })
     }

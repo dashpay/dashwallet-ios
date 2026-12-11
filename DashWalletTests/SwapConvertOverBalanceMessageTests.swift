@@ -95,15 +95,12 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
     private let state = SwiftDashSDKWalletState.shared
 
     /// A wallet bound in the host app publishes its own pooled figure, which caps the funds these
-    /// tests set: they run on a host without one, as on CI's fresh simulator.
+    /// tests set: they run on a host without one, as on CI's fresh simulator. The shared state is
+    /// cleared only once the skip check passed: XCTest calls teardown for a skipped test too.
     override func setUpWithError() throws {
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "the host app has a wallet bound")
         state.clearAllState()
-    }
-
-    override func tearDown() {
-        state.clearAllState()
-        super.tearDown()
+        addTeardownBlock { @MainActor [state] in state.clearAllState() }
     }
 
     func testMaxOnAnEmptyWalletGivesTheReasonAndKeepsIt() async {
@@ -121,7 +118,65 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         await waitForCoinRate(provider)
         await sleep(milliseconds: 700)
         XCTAssertEqual(model.errorMessage, reason)
+        XCTAssertTrue(model.isShowingMaxUnavailable, "the empty field shows it")
         model.setInput("")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isShowingMaxUnavailable)
+    }
+
+    /// thepastaclaw/CodeRabbit: a programmatic write of the field (a currency switch, the pool rate
+    /// landing in coin mode) does not clear Max's reason.
+    func testMaxReasonSurvivesACurrencySwitchAndThePoolRateInCoinMode() async {
+        state.applyBalanceOnMainActor(WalletBalance())
+        let provider = ScriptedQuoteProvider()
+        provider.holdPools = true
+        let model = makeModel(provider: provider)
+        model.selectedCurrency = .coin(model.coin.code)
+
+        model.setMax()
+        let reason = model.errorMessage
+        XCTAssertNotNil(reason)
+        model.selectedCurrency = .dash
+        model.selectedCurrency = .coin(model.coin.code)
+        provider.holdPools = false
+        await waitForCoinRate(provider)
+        await sleep(milliseconds: 700)
+        XCTAssertEqual(model.errorMessage, reason)
+        XCTAssertTrue(model.isShowingMaxUnavailable)
+    }
+
+    /// A quote in flight for a typed amount when Max finds nothing is dropped: its answer does not
+    /// replace the reason, and no spinner hides it.
+    func testMaxOnAnEmptyWalletDropsAQuoteInFlight() async {
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        model.selectedCurrency = .dash
+        provider.holdQuotes = true
+        provider.failQuotes = true
+        model.setInput("5")
+        await waitUntil { provider.quoteCount == 1 }
+
+        state.applyBalanceOnMainActor(WalletBalance())
+        model.setMax()
+        let reason = model.errorMessage
+        XCTAssertNotNil(reason)
+        XCTAssertFalse(model.isLoading)
+        provider.holdQuotes = false
+        await sleep(milliseconds: 200)
+        XCTAssertEqual(model.errorMessage, reason)
+    }
+
+    /// Funds that arrive take Max's reason away: it no longer holds.
+    func testMaxReasonGoesWhenFundsArrive() async {
+        state.applyBalanceOnMainActor(WalletBalance())
+        let model = makeModel(provider: ScriptedQuoteProvider())
+        model.setMax()
+        XCTAssertTrue(model.isShowingMaxUnavailable)
+
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        await waitUntil { !model.isShowingMaxUnavailable }
+        XCTAssertFalse(model.isShowingMaxUnavailable)
         XCTAssertNil(model.errorMessage)
     }
 
@@ -146,9 +201,8 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertTrue(model.canOpenOrderPreview)
     }
 
-    /// thepastaclaw, the funds recheck: funds drop while the Max quote is in flight, its response
-    /// writes the coin amount (suppressed debounce), and funds come back before that debounce
-    /// fires. Convert opens again without another edit.
+    /// thepastaclaw, the funds recheck: the Max quote writes the coin amount (suppressed debounce),
+    /// funds drop and come back before that debounce fires. Convert opens again without an edit.
     func testFundsThatRecoverDuringASuppressedDebounceReopenConvert() async {
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
         let provider = ScriptedQuoteProvider()
@@ -156,22 +210,90 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         await waitForCoinRate(provider)
         model.selectedCurrency = .coin(model.coin.code)
 
-        provider.holdQuotes = true
         model.setMax()
-        await waitUntil { provider.quoteCount == 1 }
+        await waitUntil { model.inputValue == quotedCoinAmount && model.canOpenOrderPreview }
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 500_000_000))
         await waitUntil { model.errorMessage != nil }
-        provider.holdQuotes = false
-        // The response writes the coin amount; its debounce is suppressed.
-        await waitUntil { model.inputValue == quotedCoinAmount }
-        XCTAssertEqual(model.inputValue, quotedCoinAmount)
-        XCTAssertNotNil(model.errorMessage)
         XCTAssertFalse(model.canOpenOrderPreview, "the Max amount is above the lowered funds")
 
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
         await waitUntil { model.errorMessage == nil && model.canOpenOrderPreview }
         XCTAssertNil(model.errorMessage)
         XCTAssertTrue(model.canOpenOrderPreview)
+    }
+
+    /// thepastaclaw/CodeRabbit: a quote request in flight when funds drop below the amount is not
+    /// applied when it answers: its failure does not replace the funds message.
+    func testAQuoteInFlightWhenFundsDropIsNotApplied() async {
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        model.selectedCurrency = .dash
+        provider.holdQuotes = true
+        provider.failQuotes = true
+        model.setInput("5")
+        await waitUntil { provider.quoteCount == 1 }
+
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
+        await waitUntil { model.errorMessage != nil }
+        let fundsMessage = model.errorMessage
+        XCTAssertNotNil(fundsMessage)
+        provider.holdQuotes = false
+        await sleep(milliseconds: 200)
+        XCTAssertEqual(model.errorMessage, fundsMessage)
+        XCTAssertFalse(model.isLoading)
+    }
+
+    /// An edit while a quote is in flight drops that request: its answer is not shown for the
+    /// new amount.
+    func testAQuoteInFlightForAnEarlierAmountIsNotApplied() async {
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        model.selectedCurrency = .dash
+        provider.holdQuotes = true
+        model.setInput("5")
+        await waitUntil { provider.quoteCount == 1 }
+
+        model.setInput("4")
+        provider.holdQuotes = false
+        await sleep(milliseconds: 100)
+        XCTAssertNil(model.receiveAmount, "the answer for 5 DASH is not shown under 4")
+        XCTAssertFalse(model.canOpenOrderPreview)
+        await waitUntil { model.canOpenOrderPreview }
+        XCTAssertEqual(provider.quoteCount, 2, "4 DASH got its own quote")
+    }
+
+    /// thepastaclaw/CodeRabbit: rates that land for an amount found above the funds judge it again
+    /// through the quote path, so an amount that fits now is quoted once, not left without a quote.
+    func testRatesLandingForAnAmountThatNowFitsRequestOneQuote() async {
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        model.selectedCurrency = .dash
+        model.setInput("5")
+        await sleep(milliseconds: 700)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(provider.quoteCount, 0)
+
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        model.exchangeRatesChanged()
+        await waitUntil { model.canOpenOrderPreview }
+        await sleep(milliseconds: 100)
+        XCTAssertTrue(model.canOpenOrderPreview)
+        XCTAssertEqual(provider.quoteCount, 1, "the funds observer does not request it a second time")
+    }
+
+    /// CodeRabbit: an over-limit amount that is deleted leaves nothing for a rate update to restore.
+    func testADeletedOverLimitAmountGetsNoMessageBack() async {
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
+        let model = makeModel(provider: ScriptedQuoteProvider())
+        model.selectedCurrency = .dash
+        model.setInput("5")
+        XCTAssertNotNil(model.errorMessage)
+        model.setInput("")
+        model.exchangeRatesChanged()
+        XCTAssertNil(model.errorMessage)
     }
 
     /// Funds that drop below an amount that fitted take its quote away and say so.
@@ -189,9 +311,9 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertFalse(model.canOpenOrderPreview)
     }
 
-    /// Coin input without a pool rate: an amount above the funds names the maximum in DASH at
-    /// once, instead of no message until the debounce.
-    func testACoinAmountWithoutARateNamesTheMaximumInDash() async {
+    /// thepastaclaw: coin input without a pool rate cannot be judged, so the previous DASH amount
+    /// gives no funds message; the missing rate is named instead.
+    func testACoinAmountWithoutARateGetsNoFundsVerdict() async {
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
         let provider = ScriptedQuoteProvider()
         provider.priceUSD = "0"
@@ -202,7 +324,9 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
 
         model.selectedCurrency = .coin(model.coin.code)
         model.setInput("5")
-        XCTAssertTrue(model.errorMessage?.hasSuffix(" DASH") ?? false, "\(String(describing: model.errorMessage))")
+        XCTAssertNil(model.errorMessage, "the 50 DASH from before is not judged as the coin amount")
+        await waitUntil { model.errorMessage != nil }
+        XCTAssertEqual(model.errorMessage, String(localized: "Exchange rate not available", comment: "Dash DEX"))
     }
 
     // MARK: - Helpers
@@ -242,12 +366,17 @@ private final class ScriptedQuoteProvider: SwapProvider {
     private(set) var quoteCount = 0
     private(set) var poolsFetched = false
     var holdQuotes = false
+    var holdPools = false
+    var failQuotes = false
     var priceUSD = "2"
 
     var displayName: String { "Scripted" }
     var routeAvailabilityChanges: AnyPublisher<SwapDirection, Never> { Empty().eraseToAnyPublisher() }
 
     func fetchPools() async throws -> [SwapPool] {
+        while holdPools {
+            try await _Concurrency.Task.sleep(for: .milliseconds(10))
+        }
         defer { poolsFetched = true }
         return SwapCryptoCurrency.supportedCoins.map { SwapPool(asset: $0.swapAsset, status: "available", assetPriceUSD: priceUSD) }
     }
@@ -260,6 +389,7 @@ private final class ScriptedQuoteProvider: SwapProvider {
         while holdQuotes {
             try await _Concurrency.Task.sleep(for: .milliseconds(10))
         }
+        if failQuotes { throw SwapProviderError.unsupportedBuyOrder }
         return SwapQuoteResult(
             error: nil, expectedAmountOut: "100000000", fees: nil, inboundAddress: nil, memo: nil, executionNetwork: nil)
     }
