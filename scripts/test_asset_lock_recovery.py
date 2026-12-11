@@ -74,6 +74,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     send = "DashWallet/Sources/UI/Payments/Pay/SendScreen.swift"
     harness = harness.replace("// SEND_RETRY", "\n".join((
         caller_method(send, "    private func tryAgain()"),
+        caller_method(send, "    private var canTryAgain: Bool").replace("private var", "var", 1),
+        caller_method(send, "    private var retriesRecordedLock: Bool").replace("private var", "var", 1),
         caller_method(send, "    private var canResumeUnconfirmedLock: Bool").replace("private var", "var", 1),
         caller_method(send, "    private var coreLockMinerFeeDuffs: UInt64?").replace("private var", "var", 1))))
     runner = "DashWallet/Sources/UI/Payments/InternalTransfer/Confirm/InternalTransferRunner.swift"

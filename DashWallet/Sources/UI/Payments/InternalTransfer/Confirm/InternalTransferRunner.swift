@@ -497,14 +497,14 @@ final class InternalTransferRunner: ObservableObject {
         if let check = consume(&topUpExecutor.inputLimitCheck) {
             phase = .failed(AssetLockInputLimit.message)
             notice = .needsCoinConsolidation(check)
-            settle()
+            settle(sentNothing: topUpExecutor.failureSentNothing)
             return
         }
         let message = consume(&topUpExecutor.errorMessage)
         phase = topUpExecutor.submittedUnconfirmed ? .submittedUnconfirmed
             : outcome(succeeded: newBalance != nil, message: message)
         announce(phase)
-        settle()
+        settle(sentNothing: topUpExecutor.failureSentNothing)
     }
 
     private func runWithdrawal(
@@ -518,26 +518,25 @@ final class InternalTransferRunner: ObservableObject {
             target: withdrawal.target)
         phase = outcome(succeeded: succeeded, message: consume(&withdrawExecutor.errorMessage))
         announce(phase)
-        settle()
+        settle(sentNothing: withdrawExecutor.failureSentNothing)
     }
 
     /// Publishes the started transfer's settlement once its phase is terminal.
     /// Called after the phase, the notice and the capacity change are set.
-    private func settle() {
+    /// `sentNothing` is the executor's proof for its failure
+    /// (`SpendFailureProof`); it is read only for a failure.
+    private func settle(sentNothing: Bool) {
         guard awaitsSettlement else { return }
-        let refusedBeforeSpending = platformShieldCapacityChange != nil
-            || notice?.coinConsolidationCheck != nil
-        guard let settlement = Self.settlement(of: phase, refusedBeforeSpending: refusedBeforeSpending)
+        guard let settlement = Self.settlement(of: phase, refusedBeforeSpending: sentNothing)
         else { return }
         awaitsSettlement = false
         lastSettlement = settlement
     }
 
-    /// A failure is taken as a possible send unless the runner can tell it
-    /// came before any spend call: the Platform shield capacity change and the
-    /// asset-lock input limit. Other early refusals are not told apart from a
-    /// failure after a spend, so they count as a possible send and the kept
-    /// form is cleared rather than offering the amount again.
+    /// A failure is taken as a possible send unless its executor proved that
+    /// nothing was sent: it came before the spend call, or Rust classed it
+    /// `.notSent`. An unproven failure clears the kept form rather than
+    /// offering the amount again.
     nonisolated static func settlement(of phase: Phase, refusedBeforeSpending: Bool) -> Settlement? {
         switch phase {
         case .inFlight:
@@ -610,7 +609,7 @@ final class InternalTransferRunner: ObservableObject {
         default:
             phase = .idle
         }
-        settle()
+        settle(sentNothing: coordinator.lastFailureSentNothing)
     }
 
     /// Reported once — a retry against a stale figure would only fail the same

@@ -154,6 +154,8 @@ final class ShieldedTransferCoordinator {
     var lastResumeReport: ResumeReport?
     var lastResumeRecipientSource: ShieldedResumeRecipient.Source?
     var lastFailure: Error?
+    var lastFailureSentNothing = false
+    var spendCalled = false
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment
@@ -168,8 +170,11 @@ final class ShieldedTransferCoordinator {
         if let authorizationError { throw authorizationError }
     }
     func stopAssetLockPolling() {}
-    func handleFailure(_ error: Error) {
+    /// The harness's SDK errors carry no Rust class, so after the spend call
+    /// none proves that nothing was sent (`SpendFailureProof`).
+    func handleFailure(_ error: Error, sentNothing: Bool? = nil) {
         lastFailure = error
+        lastFailureSentNothing = sentNothing ?? !spendCalled
         phase = .failed(error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure")
     }
     enum Funding { case coinJoinDrain }
@@ -271,7 +276,7 @@ enum DWIdentityAuthorizer {
         coordinator.onPhaseChange = { [weak self] in self?.apply($0) }
     }
     func notePlatformShieldCapacityChange() {}
-    func settle() {}
+    func settle(sentNothing: Bool) {}
     // RUNNER_RESUME
 }
 

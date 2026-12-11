@@ -717,4 +717,43 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(coordinator.newAssetLockCalls, 0)
     }
 
+    func testAResumeFailureNeverProvesNothingWasSent() async {
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data(repeating: 0x53, count: 32), shieldedRecipient: Data(repeating: 1, count: 43)))
+        ShieldedTransferCoordinator.recordedRecipient = Data(repeating: 7, count: 43)
+        await coordinator.resumeAssetLock(
+            outPointTxidWire: Data(repeating: 0x83, count: 32), outPointVout: 0,
+            recipientRaw43: Data(repeating: 8, count: 43))
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
+        XCTAssertFalse(coordinator.lastFailureSentNothing, "the lock it resumes already spent the coins")
+    }
+
+    func testAFailureThatMayHaveSentOffersNoFreshSend() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastFailure = NSError(domain: "test", code: 1)
+        let caller = SendRetryHarness(coordinator)
+        caller.route = .coreToShielded
+        caller.destinationRaw43 = Data(repeating: 2, count: 43)
+        XCTAssertFalse(caller.canTryAgain, "no recorded lock to resume, and the send may have gone out")
+        coordinator.lastFailureSentNothing = true
+        XCTAssertTrue(caller.canTryAgain, "a proven refusal may be sent afresh")
+    }
+
+    func testARecordedLockIsResumedEvenWhenTheFailureMayHaveSent() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 3, count: 32), vout: 0)
+        let caller = SendRetryHarness(coordinator)
+        caller.route = .coreToShielded
+        caller.destinationRaw43 = Data(repeating: 2, count: 43)
+        XCTAssertTrue(caller.canTryAgain)
+        XCTAssertTrue(caller.retriesRecordedLock)
+        caller.isCoreDrain = true
+        XCTAssertFalse(caller.canTryAgain, "a drain resumes from its marker, not from this sheet")
+    }
+
 }

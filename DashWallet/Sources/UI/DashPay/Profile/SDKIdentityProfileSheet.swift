@@ -532,6 +532,11 @@ final class IdentityTopUpViewModel: ObservableObject {
     @Published var inputLimitCheck: AssetLockInputLimit.Check?
     /// User-visible progress for the shielded route's two steps.
     @Published var stepLabel: String?
+    /// Whether the last top-up's failure proves nothing was sent
+    /// (`SpendFailureProof`). False after a success or an unknown result.
+    private(set) var failureSentNothing = false
+    /// Set just before the top-up's first SDK spend call.
+    private var spendCalled = false
     private let authorizer = DWIdentityAuthorizer()
 
     enum TopUpError: LocalizedError {
@@ -642,10 +647,13 @@ final class IdentityTopUpViewModel: ObservableObject {
     }
 
     private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
+        failureSentNothing = false
+        spendCalled = false
         guard canTopUp(from: source) else { return nil }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            failureSentNothing = true
             return nil
         }
         isProcessing = true
@@ -659,6 +667,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             amountDuffs: amountDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
         if source == .transparent, AssetLockInputLimit.verdict(for: inputCheck) == .needsConsolidation {
             inputLimitCheck = inputCheck
+            failureSentNothing = true
             return nil
         }
         do {
@@ -671,6 +680,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             try requireActiveWallet(wallet, manages: identityId)
             switch source {
             case .transparent:
+                spendCalled = true
                 return try await AssetLockInputLimit.mappingRefusal(inputCheck) {
                     try await wallet.topUpIdentityWithFunding(
                         identityId: identityId,
@@ -687,6 +697,7 @@ final class IdentityTopUpViewModel: ObservableObject {
                     candidates: candidates,
                     targetCredits: credits)
                 let signer = KeychainSigner(modelContainer: modelContainer)
+                spendCalled = true
                 return try await wallet.topUpIdentityFromAddresses(
                     identityId: identityId,
                     inputs: inputs,
@@ -707,10 +718,12 @@ final class IdentityTopUpViewModel: ObservableObject {
                 comment: "Identity transfer result unknown")
             return nil
         } catch let error as TopUpError {
+            failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
             if case .movedToPlatform = error { movedToPlatform = true }
             errorMessage = error.localizedDescription
             return nil
         } catch let error as PlatformPaymentIdentityFundingPolicy.PlanningError {
+            failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
             if case .insufficient(let required, let available) = error {
                 errorMessage = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
             } else {
@@ -718,6 +731,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             }
             return nil
         } catch {
+            failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
             if let check = AssetLockInputLimit.check(for: error) {
                 inputLimitCheck = check
             } else {
@@ -754,6 +768,7 @@ final class IdentityTopUpViewModel: ObservableObject {
         // destination when it returns; the unshield's own fee comes from
         // the shielded side on top of `credits`.
         stepLabel = String(localized: "Step 1 of 2 — moving Dash out of your Shielded balance…", comment: "Identity top-up sheet — shielded route progress")
+        spendCalled = true
         try await manager.shieldedUnshield(
             walletId: wallet.walletId,
             resolver: MnemonicResolver(),

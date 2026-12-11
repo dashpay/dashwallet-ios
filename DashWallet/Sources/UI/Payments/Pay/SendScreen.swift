@@ -1272,25 +1272,32 @@ struct SendConfirmSheet: View {
     /// does. In the terminal phases that is `onCompleted`, which also unwinds
     /// the send flow — `onCancel` only closes the sheet, so routing every phase
     /// there would drop the user back on the amount screen with the amount
-    /// still entered, one tap away from sending it twice.
+    /// still entered, one tap away from sending it twice. A failure counts as
+    /// terminal unless it proves nothing was sent
+    /// (`lastFailureSentNothing`): the send may have gone out.
     private var closeAction: () -> Void {
         switch coordinator.phase {
         case .success, .submittedUnconfirmed:
             return onCompleted
-        default:
+        case .failed:
+            return coordinator.lastFailureSentNothing ? onCancel : onCompleted
+        case .idle, .signing, .locking, .proving, .broadcasting:
             return onCancel
         }
     }
 
     /// A swipe closes the sheet without any of its callbacks, which has the
     /// effect of `onCancel`: back to the amount. Only the phases whose close
-    /// button cancels may close so. A finished send leaves through Done or
-    /// the close button (`onCompleted`, see `closeAction`), which hands it off
-    /// and leaves the flow instead of offering the same amount again.
+    /// button cancels may close so. A finished send, or a failure that may
+    /// have sent, leaves through its buttons or the close button
+    /// (`onCompleted`, see `closeAction`), which hands it off and leaves the
+    /// flow instead of offering the same amount again.
     private var isSwipeDismissible: Bool {
         switch coordinator.phase {
-        case .idle, .failed:
+        case .idle:
             return true
+        case .failed:
+            return coordinator.lastFailureSentNothing
         case .signing, .locking, .proving, .broadcasting, .success, .submittedUnconfirmed:
             return false
         }
@@ -1367,17 +1374,25 @@ struct SendConfirmSheet: View {
                         positiveButtonText: CoreCoinConsolidationViewModel.combineButtonTitle,
                         positiveButtonAction: { coinConsolidationCheck = check },
                         negativeButtonText: String(localized: "Close", comment: ""),
-                        negativeButtonAction: onCancel)
+                        negativeButtonAction: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
-                } else {
+                } else if canTryAgain {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,
                         positiveButtonText: String(localized: "Try again", comment: ""),
                         positiveButtonAction: tryAgain,
                         negativeButtonText: String(localized: "Close", comment: ""),
-                        negativeButtonAction: onCancel)
+                        negativeButtonAction: closeAction)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                } else {
+                    DashButton(
+                        text: String(localized: "Close", comment: ""),
+                        style: .filled,
+                        stretch: true,
+                        action: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
                 }
@@ -1753,6 +1768,18 @@ struct SendConfirmSheet: View {
         }
     }
 
+    /// A retry either resumes this send's recorded lock or sends afresh. A
+    /// fresh send is offered only when the failure proved nothing was sent:
+    /// after any other failure it could pay twice.
+    private var canTryAgain: Bool {
+        retriesRecordedLock || coordinator.lastFailureSentNothing
+    }
+
+    private var retriesRecordedLock: Bool {
+        route == .coreToShielded && !isCoreDrain
+            && coordinator.lastAssetLockOutPoint != nil && destinationRaw43 != nil
+    }
+
     private func tryAgain() {
         // If the just-failed Core → Shielded attempt already committed its
         // asset lock, RESUME that exact outpoint with the same recipient
@@ -1760,9 +1787,7 @@ struct SendConfirmSheet: View {
         // mirrors the internal transfer's retry. A drain that reached a lock
         // ends in `.submittedUnconfirmed`, never here; a failed one left no
         // marker, so it confirms afresh under a new operation.
-        if route == .coreToShielded, !isCoreDrain,
-           coordinator.lastAssetLockOutPoint != nil,
-           let destinationRaw43 {
+        if retriesRecordedLock, let destinationRaw43 {
             Task {
                 await coordinator.retryLastAssetLock(recipientRaw43: destinationRaw43)
             }

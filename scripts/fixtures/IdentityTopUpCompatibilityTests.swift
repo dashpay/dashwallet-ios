@@ -252,4 +252,46 @@ import XCTest
         XCTAssertEqual(original.topUpCalls, 0)
         XCTAssertEqual(host.wallet!.topUpCalls, 0)
     }
+
+    func testARefusalBeforeAnySpendCallProvesNothingWasSent() async {
+        for source in [IdentityTopUpViewModel.FundingSource.shielded, .platform, .transparent] {
+            host.wallet = ManagedPlatformWallet()
+            host.manager = NativeManager()
+            host.wallet!.managedIdentityIds = []
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: source)
+            XCTAssertTrue(model.failureSentNothing, "\(source)")
+        }
+        host.wallet = nil
+        let unready = IdentityTopUpViewModel()
+        _ = await unready.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNotNil(unready.errorMessage)
+        XCTAssertTrue(unready.failureSentNothing)
+    }
+
+    func testAnUnshieldRefusalProvesNothingSentOnlyWhenRustClassedItSo() async {
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.classified(.init(delivery: .notSent)), true),
+            (.classified(.init(delivery: .maybeSent)), false),
+            (.walletOperation("unclassified"), false),
+        ]
+        for (failure, sentNothing) in cases {
+            host.wallet = ManagedPlatformWallet()
+            host.manager = NativeManager()
+            host.manager!.failure = failure
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+            XCTAssertEqual(host.manager!.unshieldCalls, 1)
+            XCTAssertEqual(model.failureSentNothing, sentNothing, "\(failure)")
+        }
+    }
+
+    func testASecondLegRefusalNeverProvesNothingWasSent() async {
+        host.wallet!.failure = PlatformWalletError.classified(.init(delivery: .notSent))
+        let model = IdentityTopUpViewModel()
+        _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertTrue(model.movedToPlatform)
+        XCTAssertFalse(model.failureSentNothing, "the unshield already moved the funds")
+    }
+
 }

@@ -7,8 +7,20 @@ enum PlatformWalletError: Error {
     case walletOperation(String)
     case assetLockTooManyInputs
     case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64, payment: PlatformPaymentClass? = nil)
+    /// A refusal carrying the class Rust gave it.
+    case classified(PlatformPaymentClass)
+
+    var delivery: PlatformPaymentDelivery? {
+        switch self {
+        case .classified(let payment): return payment.delivery
+        case .assetLockFeeAboveCeiling(_, _, let payment): return payment?.delivery
+        case .transactionBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .walletOperation, .assetLockTooManyInputs:
+            return nil
+        }
+    }
 }
-enum PlatformPaymentClass {}
+enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent }
+struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
 enum TestBoundaryError: Error { case unusedRoute }
 struct ModelContainer {}
@@ -101,6 +113,8 @@ enum Network: Hashable { case testnet }
     var movedToPlatform = false
     var errorMessage: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
+    var failureSentNothing = false
+    var spendCalled = false
     let authorizer = TestAuthorizer()
     // PRODUCTION_TOP_UP
 }
@@ -137,6 +151,6 @@ struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
 @MainActor final class InternalTransferRunner {
     var phase: Phase = .idle
     var notice: Notice?
-    func settle() {}
+    func settle(sentNothing: Bool) {}
     // PRODUCTION_RUNNER
 }

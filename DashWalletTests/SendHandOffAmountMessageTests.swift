@@ -256,6 +256,15 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertEqual(Runner.settlement(of: .failed("x"), refusedBeforeSpending: true), .sentNothing)
     }
 
+    func testAnIdentityWithdrawalWithNoWalletProvesNothingWasSent() async throws {
+        try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "A loaded wallet would let the withdrawal go on")
+        let executor = IdentityWithdrawViewModel()
+        let succeeded = await executor.withdraw(identityId: Data([2]), amountCredits: 1_000, target: .platform)
+        XCTAssertFalse(succeeded)
+        XCTAssertNotNil(executor.errorMessage)
+        XCTAssertTrue(executor.failureSentNothing)
+    }
+
     // MARK: Internal Transfer confirm -> hand-off
 
     func testOnlyAStartedTransferIsHandedOff() {

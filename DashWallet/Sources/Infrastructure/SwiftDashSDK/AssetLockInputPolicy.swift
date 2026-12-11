@@ -219,10 +219,13 @@ enum AssetLockInputLimit {
     }
 
     /// The input limit, as the pre-check or a route that caught the SDK's
-    /// refusal reports it: nothing was broadcast. `check` is the refused
-    /// lock, re-checked once the coins are combined.
+    /// refusal reports it. `check` is the refused lock, re-checked once the
+    /// coins are combined. `delivery` is the class Rust gave the SDK's
+    /// refusal (a resumed lock over the cap may have been sent); nil for the
+    /// app's own pre-check and for a refusal reported without one.
     struct TooManyInputsError: LocalizedError {
         let check: Check
+        var delivery: PlatformPaymentDelivery?
 
         var errorDescription: String? { AssetLockInputLimit.message }
     }
@@ -283,8 +286,9 @@ enum AssetLockInputLimit {
     static func mappingRefusal<T>(_ check: Check, _ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
-        } catch PlatformWalletError.assetLockTooManyInputs {
-            throw TooManyInputsError(check: check)
+        } catch let error as PlatformWalletError {
+            guard case .assetLockTooManyInputs = error else { throw error }
+            throw TooManyInputsError(check: check, delivery: error.delivery)
         }
     }
 
@@ -429,4 +433,22 @@ enum AssetLockFeeQuote {
     #if DEBUG
     static func resetForTesting() { reported = nil }
     #endif
+}
+
+/// Whether a failed spend proves that nothing left the wallet. Before the
+/// spend call nothing can have. After it, only the class Rust gave the failure
+/// proves it (`PlatformPaymentDelivery.notSent`), never a list of error cases;
+/// an unclassified failure may have sent.
+enum SpendFailureProof {
+    static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
+        guard afterSpendCall else { return true }
+        switch AssetLockInputLimit.innermost(error) {
+        case let refusal as PlatformWalletError:
+            return refusal.delivery == .notSent
+        case let refusal as AssetLockInputLimit.TooManyInputsError:
+            return refusal.delivery == .notSent
+        default:
+            return false
+        }
+    }
 }
