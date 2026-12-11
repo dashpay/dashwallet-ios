@@ -419,7 +419,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     private func isNotSent(_ outcome: SendOutcome, _ reason: String) -> Bool {
-        if case .notSent(let actual) = outcome { return actual.category == reason }
+        if case .notSent(let actual, _) = outcome { return actual.category == reason }
         return false
     }
 
@@ -666,7 +666,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             lockKept: false)
         guard case .failed(let error, let recorded) = result else { return XCTFail("expected failed, got \(result)") }
         XCTAssertFalse(recorded)
-        guard case .notSent(.rejected) = SendOutcome(error: error) else {
+        guard case .notSent(.rejected, _) = SendOutcome(error: error) else {
             return XCTFail("expected notSent(rejected), got \(SendOutcome(error: error))")
         }
     }
@@ -731,7 +731,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         let outcome = await executor.send(prepared)
 
-        guard case .notSent(.balanceChanged) = outcome else { return XCTFail("got \(outcome)") }
+        guard case .notSent(.balanceChanged, _) = outcome else { return XCTFail("got \(outcome)") }
         XCTAssertTrue(credits.runs.isEmpty, "nothing is withdrawn")
     }
 
@@ -759,7 +759,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         let outcome = await executor.send(prepared)
 
-        guard case .notSent(.balanceChanged) = outcome else { return XCTFail("got \(outcome)") }
+        guard case .notSent(.balanceChanged, _) = outcome else { return XCTFail("got \(outcome)") }
         XCTAssertTrue(credits.runs.isEmpty)
     }
 
@@ -2384,7 +2384,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 let prepared = try await prepare(executor, route, amount: max, isMax: true)
                 identityNetwork.credits = lowered
                 let outcome = await executor.send(prepared)
-                guard case .notSent(.balanceChanged) = outcome else {
+                guard case .notSent(.balanceChanged, _) = outcome else {
                     return XCTFail("\(route) \(String(describing: lowered)): got \(outcome)")
                 }
             }

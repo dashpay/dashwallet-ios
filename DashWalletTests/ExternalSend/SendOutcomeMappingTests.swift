@@ -55,11 +55,20 @@ final class SendOutcomeMappingTests: XCTestCase {
     }
 
     private func assertNotSent(_ error: Error, file: StaticString = #filePath, line: UInt = #line) -> NotSentReason? {
-        guard case .notSent(let reason) = outcome(error) else {
+        guard case .notSent(let reason, _) = outcome(error) else {
             XCTFail("expected .notSent for \(error), got \(outcome(error))", file: file, line: line)
             return nil
         }
         return reason
+    }
+
+    /// Whether a not-sent outcome offers Retry; nil (with a failure) for any other outcome.
+    private func retryable(_ error: Error, file: StaticString = #filePath, line: UInt = #line) -> Bool? {
+        guard case .notSent(_, let retryable) = outcome(error) else {
+            XCTFail("expected .notSent for \(error), got \(outcome(error))", file: file, line: line)
+            return nil
+        }
+        return retryable
     }
 
     private func assertInFlight(_ error: Error, file: StaticString = #filePath, line: UInt = #line) {
@@ -192,28 +201,42 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
-    /// Classed not sent, it is not sent. A case the app reads as not sent keeps its words; otherwise a retryable one
-    /// is a plain failure, and one the wallet will not run again (the same refusal, or an earlier payment holding it,
-    /// which the case cannot tell apart) is `waitBeforeSendingAgain`.
-    func testANotSentClassIsNotSentAndSaysWhetherItCanRunAgain() {
+    /// Classed not sent, it offers Retry exactly when the wallet says it can run again, and its words come from the
+    /// case: the app's own reason, the earlier payment for the two cases an earlier payment blocks, otherwise a plain
+    /// failure.
+    func testANotSentClassOffersRetryOnlyWhenTheWalletRunsItAgain() {
         let notAgain = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
         let again = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
-        XCTAssertEqual(assertNotSent(PlatformWalletError.coreInsufficientFunds(Self.rawSdkText, payment: notAgain))?
-            .category, "failed", "the app's own reading")
-        XCTAssertEqual(assertNotSent(PlatformWalletError.walletOperation(Self.rawSdkText, payment: again))?.category,
-                       "failed")
-        let blocked: [PlatformWalletError] = [
-            .walletOperation(Self.rawSdkText, payment: notAgain),
-            .unknown(Self.rawSdkText, payment: notAgain),
-            .shieldedTipPending(Self.rawSdkText, payment: notAgain),
-            .shieldedIdentityDebitPending(Self.rawSdkText, payment: notAgain),
+        let cases: [(PlatformWalletError, PlatformWalletError, String)] = [
+            (.coreInsufficientFunds(Self.rawSdkText, payment: notAgain),
+             .coreInsufficientFunds(Self.rawSdkText, payment: again), "failed"),
+            (.transactionBroadcastRejected(Self.rawSdkText, payment: notAgain),
+             .transactionBroadcastRejected(Self.rawSdkText, payment: again), "rejected"),
+            (.walletOperation(Self.rawSdkText, payment: notAgain),
+             .walletOperation(Self.rawSdkText, payment: again), "failed"),
+            (.unknown(Self.rawSdkText, payment: notAgain), .unknown(Self.rawSdkText, payment: again), "failed"),
+            (.shieldedTipPending(Self.rawSdkText, payment: notAgain),
+             .shieldedTipPending(Self.rawSdkText, payment: again), "earlierPaymentPending"),
+            (.shieldedIdentityDebitPending(Self.rawSdkText, payment: notAgain),
+             .shieldedIdentityDebitPending(Self.rawSdkText, payment: again), "earlierPaymentPending"),
         ]
-        for error in blocked {
-            XCTAssertEqual(assertNotSent(error)?.category, "waitBeforeSendingAgain", "\(error)")
+        for (refused, runsAgain, words) in cases {
+            XCTAssertEqual(assertNotSent(refused)?.category, words, "\(refused)")
+            XCTAssertEqual(retryable(refused), false, "\(refused)")
+            XCTAssertEqual(assertNotSent(runsAgain)?.category, words, "\(runsAgain)")
+            XCTAssertEqual(retryable(runsAgain), true, "\(runsAgain)")
         }
         // Unclassified, the app keeps them in progress (not proven safe).
         assertInFlight(PlatformWalletError.shieldedTipPending(Self.rawSdkText))
         assertInFlight(PlatformWalletError.shieldedIdentityDebitPending(Self.rawSdkText))
+    }
+
+    /// The app's own not-sent readings (an unclassified SDK error, a non-SDK error) keep Retry.
+    func testTheAppsOwnNotSentReadingsOfferRetry() {
+        XCTAssertEqual(retryable(PlatformWalletError.coreInsufficientFunds(Self.rawSdkText)), true)
+        XCTAssertEqual(retryable(walletSend(.offline)), true)
+        XCTAssertEqual(retryable(CoordinatorError.shieldedSweepWaiting(1000)), true)
+        XCTAssertEqual(retryable(MinimumAmountRefusal(minimumCredits: 1)), true)
     }
 
     /// The class reaches through the coordinator's wrapper too.

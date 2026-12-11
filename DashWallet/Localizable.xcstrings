@@ -705193,9 +705193,6 @@
         }
       }
     },
-    "Your funds were not sent. Wait for the wallet to finish syncing before you send this payment again." : {
-      "comment" : "External send"
-    },
     "Your history, organized" : {
       "comment" : "DashPay intro: feature title",
       "localizations" : {

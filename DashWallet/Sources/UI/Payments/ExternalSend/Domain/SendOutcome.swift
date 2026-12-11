@@ -23,12 +23,14 @@ struct MinimumAmountRefusal: Error {
     let minimumCredits: UInt64
 }
 
-/// What happened to a send. Only `notSent` offers Retry; any error not proven to be before the broadcast is
-/// `inFlight` (ADR-0040).
+/// What happened to a send. Only `notSent` can offer Retry, and only when `retryable`; any error not proven to be
+/// before the broadcast is `inFlight` (ADR-0040).
 enum SendOutcome {
     case sent
     case inFlight
-    case notSent(NotSentReason)
+    /// Nothing left. `retryable` is false when the wallet classes the failure not sent and will not run the payment
+    /// again as it is (`PlatformPaymentClass.isRetryable`); the app's own not-sent readings are retryable.
+    case notSent(NotSentReason, retryable: Bool = true)
 
     init(error: Error) {
         if let error = error as? ShieldedTransferCoordinator.CoordinatorError {
@@ -61,8 +63,8 @@ enum SendOutcome {
             DWLogger.log("External send outcome: sent")
         case .inFlight:
             DWLogger.log("External send outcome: inFlight")
-        case .notSent(let reason):
-            DWLogger.log("External send outcome: notSent(\(reason.category))")
+        case .notSent(let reason, let retryable):
+            DWLogger.log("External send outcome: notSent(\(reason.category), retryable: \(retryable))")
         }
     }
 
@@ -120,22 +122,27 @@ enum SendOutcome {
     /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
     /// error case can come back in different classes (a resumed tracked lock, or the dispatch wrapper re-classing the
     /// source error), so a case alone never proves nothing left. Maybe sent or a held lock is in progress whatever the
-    /// case (a Retry could fund a second lock); not sent is not sent (it never left and can never execute). Its words
-    /// come from the case when the app reads the case as not sent, or are a plain failure when the wallet allows
-    /// running it again; otherwise the wallet refuses to run it again (the same refusal would come back, or an earlier
-    /// payment still holds it, which the case cannot tell apart), so it is `waitBeforeSendingAgain`. An unclassified
-    /// error (`nil`, not proven safe to retry) stays the app's own judgement by case.
+    /// case (a Retry could fund a second lock); not sent is not sent (it never left and can never execute), retryable
+    /// exactly when the wallet says so, with the words of its case. An unclassified error (`nil`, not proven safe to
+    /// retry) stays the app's own judgement by case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
-        let byCase = outcomeByCase(for: error)
         switch error.delivery {
         case .maybeSent?, .lockHeld?:
             return .inFlight
         case .notSent?:
-            if case .notSent = byCase { return byCase }
-            return .notSent(error.isRetryable ? .failed : .waitBeforeSendingAgain)
+            return .notSent(notSentWords(for: error), retryable: error.isRetryable)
         case nil:
-            return byCase
+            return outcomeByCase(for: error)
         }
+    }
+
+    /// The words of a payment the wallet classes not sent: the app's own reason for the case, the earlier payment
+    /// for the two cases an earlier payment blocks, otherwise a plain failure.
+    private static func notSentWords(for error: PlatformWalletError) -> NotSentReason {
+        if case .notSent(let reason, _) = outcomeByCase(for: error) { return reason }
+        if case .shieldedTipPending = error { return .earlierPaymentPending }
+        if case .shieldedIdentityDebitPending = error { return .earlierPaymentPending }
+        return .failed
     }
 
     /// The app's reading of an error case, for an unclassified error and for the words of a not-sent one.
@@ -198,10 +205,6 @@ enum NotSentReason {
     case expired
     /// The balance a whole-balance send pays changed after Confirm showed it; nothing was sent, Send plans Max again.
     case balanceChanged
-    /// Nothing was sent, and the wallet will not run the payment again as it is: the same refusal would come back, or
-    /// an earlier payment still holds what it needs. No Retry (the SDK allows running it again only when it is
-    /// retryable). TODO(external-send-screens): the outcome router shows this reason without Retry.
-    case waitBeforeSendingAgain
     case failed
 
     var category: String {
@@ -214,7 +217,6 @@ enum NotSentReason {
         case .belowMinimum: return "belowMinimum"
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
-        case .waitBeforeSendingAgain: return "waitBeforeSendingAgain"
         case .failed: return "failed"
         }
     }
@@ -252,10 +254,6 @@ enum NotSentReason {
         case .balanceChanged:
             return String(
                 localized: "Your balance changed. Check the amount and try again. Your funds were not sent.",
-                comment: "External send")
-        case .waitBeforeSendingAgain:
-            return String(
-                localized: "Your funds were not sent. Wait for the wallet to finish syncing before you send this payment again.",
                 comment: "External send")
         case .failed:
             return String(
