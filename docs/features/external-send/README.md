@@ -96,8 +96,9 @@ this section describes the flow as it works once all three are in.
   Shielded that it takes some time, from Platform the Processing time notice.
 - **AC-17** From Shielded to anything but Shielded, Confirm warns that the amount and destination
   become public.
-- **AC-18** The warnings the old Send showed (wrong address, processing time, full withdrawal,
-  emptying Core) still show on Confirm.
+- **AC-18** Confirm keeps the old Send's wrong-address, processing-time and emptying-Core warnings.
+  Platform to Core Max does not claim to withdraw the whole Platform balance: it is the most one
+  withdrawal can carry.
 - **AC-19** A send that fails before money left the source says why, and Retry returns to Send.
 - **AC-20** The username row opens the send-to-username flow as before.
 

@@ -980,6 +980,38 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(unreadable)
     }
 
+    /// A Platform to Core withdrawal is quoted by the SDK for an exact amount, which refuses zero: with no amount
+    /// entered Send asks nothing, says nothing failed, and Max works as the first amount.
+    func testPlatformToCoreWithNoAmountAsksNothingAndMaxIsTheFirstAmount() async {
+        estimator.results[.platformToCore] = .unavailable
+        planner.fundingCheck = .unknown
+        let vm = await makeVM(pinned: .platform)
+
+        XCTAssertEqual(vm.route, .platformToCore)
+        XCTAssertEqual(vm.state, .amountEmpty)
+        XCTAssertFalse(estimator.calls.contains { $0.route == .platformToCore && $0.amount == 0 })
+        XCTAssertTrue(vm.isMaxEnabled)
+
+        estimator.results[.platformToCore] = .fee(3_000)
+        planner.fundingCheck = .fundable
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 199_000_000)
+        XCTAssertEqual(vm.state, .ready)
+    }
+
+    /// The SDK's preflight of the exact amount decides a Platform to Core withdrawal: an amount it accepts is ready
+    /// even when the balance read at opening, in duffs, says it does not fit (funds arrived since, or rounding).
+    func testPlatformToCoreTakesTheSDKVerdictOverTheBalanceSnapshot() async {
+        let vm = await makeVM(pinned: .platform)
+        planner.fundingCheck = .fundable
+        await vm.setAmountText("2.00000001") // one duff above platformBalance
+        XCTAssertEqual(vm.state, .ready, "the SDK accepts it")
+
+        planner.fundingCheck = .notFundable
+        await vm.setAmountText("0.1")
+        XCTAssertEqual(vm.state, .notEnough, "the SDK refuses it")
+    }
+
     /// O10: a Platform transfer pays from one account, so its Max is that account's credits less the fee reserve,
     /// not the wallet's total.
     func testThePlatformTransferMaxIsThePayingAccountsCreditsLessTheReserve() async {
@@ -1280,41 +1312,29 @@ final class SendAmountViewModelTests: XCTestCase {
 
     // MARK: - AC-01b: the fee estimate states
 
-    /// The Platform withdrawal fee does not depend on the amount, so typing reuses the fee already known: no new
-    /// estimate and no progress per keystroke; affordability stays a local check (AC-08). A failure is never reused.
-    func testTypingOnPlatformToCoreReusesTheFeeAndNeverLoads() async {
+    /// A Platform to Core withdrawal is quoted by the SDK for each exact amount (its inputs, and so its fee, depend
+    /// on the amount), and whether it fits is that verdict, not the balance read when Send opened. A failed quote
+    /// fails like any fee, with Try again.
+    func testTypingOnPlatformToCoreAsksTheSDKForEachAmount() async {
         let vm = await makeVM(pinned: .platform)
         XCTAssertEqual(vm.route, .platformToCore)
-        XCTAssertEqual(vm.fee, 3_000)
-        let before = estimator.calls.count
+        XCTAssertEqual(vm.state, .amountEmpty)
 
-        estimator.gatedAmounts = [oneDash]
-        let typing = Task { await vm.setAmountText("1") }
-        var loaded = false
-        for _ in 0 ..< 50 {
-            loaded = loaded || vm.isContinueLoading
-            await Task.yield()
-        }
-        estimator.gatedAmounts = []
-        estimator.release(oneDash)
-        await typing.value
-        XCTAssertFalse(loaded, "Continue never turns into progress while typing")
-        XCTAssertFalse(vm.isContinueLoading)
-        XCTAssertEqual(estimator.calls.count, before, "the known fee is reused")
+        planner.fundingCheck = .fundable
+        await vm.setAmountText("1")
+        XCTAssertEqual(estimator.calls.last?.amount, oneDash)
+        XCTAssertEqual(vm.fee, 3_000)
         XCTAssertEqual(vm.state, .ready)
 
-        await vm.setAmountText("1.99998")
-        XCTAssertEqual(vm.state, .notEnough, "200_000_000 - 3_000 is the most")
-        XCTAssertEqual(estimator.calls.count, before)
+        planner.fundingCheck = .notFundable
+        await vm.setAmountText("1.5")
+        XCTAssertEqual(estimator.calls.last?.amount, oneDash * 3 / 2, "the fee is asked again for the new amount")
+        XCTAssertEqual(vm.state, .notEnough)
 
         estimator.results[.platformToCore] = .unavailable
-        let failing = await makeVM(pinned: .platform)
-        XCTAssertEqual(failing.state, .feeFailed)
-        estimator.results[.platformToCore] = .fee(3_000)
-        let afterFailure = estimator.calls.count
-        await failing.setAmountText("1")
-        XCTAssertEqual(estimator.calls.count, afterFailure + 1, "a failed estimate is estimated again")
-        XCTAssertEqual(failing.state, .ready)
+        planner.fundingCheck = .fundable
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .feeFailed)
     }
 
     func testWhileTheEstimateRunsContinueIsLoadingAndMaxIsDisabled() async {
@@ -1596,6 +1616,8 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNotEqual(vm.state, .ready, "3 DASH fits Core's 5, not Platform's 2")
         XCTAssertFalse(vm.isContinueEnabled)
 
+        // Platform to Core fits by the SDK's verdict for the amount: it refuses 3 DASH from Platform's 2.
+        planner.fundingCheck = .notFundable
         balances.release()
         await pick.value
         XCTAssertEqual(vm.state, .notEnough)

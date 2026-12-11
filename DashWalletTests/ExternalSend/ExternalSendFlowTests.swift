@@ -2041,3 +2041,72 @@ private final class FakePaymentRequestSend: CorePaymentRequestSending {
             release: { [unowned self] in releases += 1 })
     }
 }
+
+/// The outcome of a send whose screen closed waits for the unlocked app of the same wallet, and shows once.
+@MainActor
+final class DetachedSendOutcomesTests: XCTestCase {
+    private var unlocked = false
+    private var generation: UInt64 = 7
+    private var shown: [String?] = []
+    private let presenter = UIViewController()
+    private var saved: (() -> Bool, () -> UIViewController?, () -> UInt64, (DetachedSendOutcomes.Notice, UIViewController) -> Void)?
+
+    override func setUp() async throws {
+        saved = (DetachedSendOutcomes.canShow, DetachedSendOutcomes.presenter,
+                 DetachedSendOutcomes.currentWalletGeneration, DetachedSendOutcomes.show)
+        DetachedSendOutcomes.resetForTests()
+        DetachedSendOutcomes.canShow = { [unowned self] in unlocked }
+        DetachedSendOutcomes.presenter = { [unowned self] in presenter }
+        DetachedSendOutcomes.currentWalletGeneration = { [unowned self] in generation }
+        DetachedSendOutcomes.show = { [unowned self] notice, _ in shown.append(notice.text) }
+    }
+
+    override func tearDown() async throws {
+        DetachedSendOutcomes.resetForTests()
+        if let saved {
+            DetachedSendOutcomes.canShow = saved.0
+            DetachedSendOutcomes.presenter = saved.1
+            DetachedSendOutcomes.currentWalletGeneration = saved.2
+            DetachedSendOutcomes.show = saved.3
+        }
+    }
+
+    private func notice(_ text: String, generation: UInt64 = 7) -> DetachedSendOutcomes.Notice {
+        .init(style: .success, text: text, callbackURL: nil, walletGeneration: generation)
+    }
+
+    func testNothingShowsWhileLockedAndItShowsOnceAfterTheUnlock() {
+        DetachedSendOutcomes.post(notice("Sent"))
+        XCTAssertTrue(shown.isEmpty, "not on the lock screen")
+        XCTAssertEqual(DetachedSendOutcomes.pending.count, 1)
+
+        unlocked = true
+        NotificationCenter.default.post(name: Notification.Name("DWAppDidUnlockNotification"), object: nil)
+        XCTAssertEqual(shown, ["Sent"])
+        DetachedSendOutcomes.deliver()
+        XCTAssertEqual(shown, ["Sent"], "shown once")
+    }
+
+    func testAnOutcomeFromAnotherWalletIsDiscarded() {
+        DetachedSendOutcomes.post(notice("Sent"))
+        generation = 8
+        unlocked = true
+        DetachedSendOutcomes.deliver()
+        XCTAssertTrue(shown.isEmpty)
+        XCTAssertTrue(DetachedSendOutcomes.pending.isEmpty)
+    }
+
+    func testWithNoPresenterTheOutcomeWaits() {
+        unlocked = true
+        DetachedSendOutcomes.presenter = { nil }
+        DetachedSendOutcomes.post(notice("Sent"))
+        XCTAssertTrue(shown.isEmpty)
+        XCTAssertEqual(DetachedSendOutcomes.pending.count, 1, "kept, not lost")
+    }
+
+    func testInTheUnlockedAppItShowsAtOnce() {
+        unlocked = true
+        DetachedSendOutcomes.post(notice("Send in progress"))
+        XCTAssertEqual(shown, ["Send in progress"])
+    }
+}

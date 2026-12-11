@@ -739,6 +739,9 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     private var isAffordable: Bool {
+        // The SDK's preflight of this exact amount decides (its fee included): the balance read when Send opened,
+        // rounded to duffs, is not a second authority. A pending verdict keeps Continue off, not "not enough".
+        if route?.isDecidedBySDKPreflight == true { return facts.funding != .refused }
         guard let fee, let nativeBalance else { return false }
         guard let native = source == .identity ? amountCredits : amountDuffs else { return false }
         return facts.funding != .refused
@@ -892,6 +895,12 @@ final class SendAmountViewModel: ObservableObject {
         return await runAmountOperation {
             let amount = self.amountDuffs
             let isMax = self.isMax
+            if amount == 0, !isMax, route.isDecidedBySDKPreflight {
+                // Nothing to ask the SDK about: a zero amount is refused, which would read as a fee failure.
+                self.facts.fee = .noAmount
+                self.facts.funding = .pending
+                return
+            }
             let reused = reusingKnownFee && route.hasAmountIndependentFee ? self.facts.knownFee : nil
             if reused == nil { self.facts.fee = .pending }
             self.facts.funding = .pending

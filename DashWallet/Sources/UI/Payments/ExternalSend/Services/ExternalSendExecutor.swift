@@ -559,7 +559,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         } else if !(isMax && Self.seamSpendsWholeBalance(route)) {
             // Platform to Core, typed or Max, is decided by the SDK's preflight of that amount, exact in credits: in
             // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits.
-            if route != .platformToCore {
+            if !route.isDecidedBySDKPreflight {
                 try await requireFits(route: route, amount: amount, fee: fee, isMax: isMax)
             }
             try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)

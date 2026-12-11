@@ -38,15 +38,29 @@ protocol SendFeeEstimating {
 }
 
 extension SendRoute {
-    /// The routes whose `ExternalSendFeeEstimator` fee ignores the amount: the Platform withdrawal preflight and the
-    /// fixed Platform transfer, top-up and Identity fees. Core, Shielded and the asset-lock routes are left out.
+    /// The routes whose `ExternalSendFeeEstimator` fee ignores the amount: the fixed Platform transfer, top-up and
+    /// Identity fees. Core, Shielded, the asset-lock routes and the Platform withdrawal (its SDK preflight plans the
+    /// inputs, and so the fee, for the exact amount) are left out.
     var hasAmountIndependentFee: Bool {
         switch self {
-        case .platformToCore, .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform,
-             .identityToIdentity:
+        case .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return true
         case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
-             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded:
+             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToCore:
+            return false
+        }
+    }
+
+    /// The routes whose fee and whether an amount fits are the SDK preflight's answer for that exact amount, in
+    /// credits. Send and preparation take that answer alone: the aggregate balance in duffs (rounded down, the fee
+    /// rounded up, read once) would refuse an amount that fits. With no amount there is nothing to ask.
+    var isDecidedBySDKPreflight: Bool {
+        switch self {
+        case .platformToCore:
+            return true
+        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
+             .identityToPlatform, .identityToIdentity:
             return false
         }
     }

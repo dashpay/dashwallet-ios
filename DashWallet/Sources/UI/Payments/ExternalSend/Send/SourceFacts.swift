@@ -33,6 +33,9 @@ struct SourceFacts: Equatable {
         case pending
         case known(UInt64)
         case failed
+        /// Not asked: the route's fee is the SDK preflight's answer for an exact amount
+        /// (`SendRoute.isDecidedBySDKPreflight`), and no amount is entered yet.
+        case noAmount
     }
 
     /// Whether the route's funding step can pay the amount (`SendMaxPlanning.canFund`).

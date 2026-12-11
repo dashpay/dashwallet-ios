@@ -48,10 +48,11 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         }
         DWLogger.log("External send: the screen was closed while sending; the outcome shows as a Toast")
         let flow = flow
+        let walletGeneration = SwiftDashSDKWalletRuntime.activeWalletGeneration
         Self.flowsSendingAfterLeaving.append(flow)
         flow.onFinish = { [weak flow] finish in
             if let flow { Self.flowsSendingAfterLeaving.removeAll { $0 === flow } }
-            Self.reportAfterLeaving(finish)
+            Self.reportAfterLeaving(finish, walletGeneration: walletGeneration)
         }
         flow.detach()
     }
@@ -134,21 +135,21 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             showSuccess(view, txidWire: txidWire)
         case .failedAfterLeaving:
             // Reported only by a detached flow, whose finish goes to `reportAfterLeaving`, never here.
-            Self.reportAfterLeaving(finish)
+            Self.reportAfterLeaving(finish, walletGeneration: SwiftDashSDKWalletRuntime.activeWalletGeneration)
         }
     }
 
-    /// The outcome of a send whose host is gone, over whatever is on screen now: the merchant's callback still opens.
-    /// A Core send's transaction screen is not opened over another flow; the Sent Toast says it went.
-    static func reportAfterLeaving(_ finish: ExternalSendFlow.Finish) {
+    /// The outcome of a send whose host is gone, handed to `DetachedSendOutcomes`, which shows it once the wallet the
+    /// send was made in is unlocked and on screen: the merchant's callback still opens. A Core send's transaction
+    /// screen is not opened over another flow; the Sent Toast says it went.
+    static func reportAfterLeaving(_ finish: ExternalSendFlow.Finish, walletGeneration: UInt64) {
         let toast: (style: ToastStyle, text: String)?
         switch finish {
         case .closed, .backToMenu:
             toast = nil
         case let .toast(title, message):
             toast = (.info, toastText(title: title, message: message))
-        case let .success(view, _, callbackURL):
-            if let callbackURL { UIApplication.shared.open(callbackURL) }
+        case let .success(view, _, _):
             switch view {
             case .transactionDetails:
                 guard case .toast(let message) = SendSuccessView.sentToast else { return }
@@ -160,11 +161,12 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             toast = (.error, toastText(title: content.title, message: content.info))
         }
         DWLogger.log("External send: outcome after the screen closed: \(finish.logLabel)")
-        guard let toast,
-              let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                  .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
-        else { return }
-        root.topController().presentDashUIKitToast(style: toast.style, message: toast.text)
+        var callbackURL: URL?
+        if case .success(_, _, let url) = finish { callbackURL = url }
+        guard toast != nil || callbackURL != nil else { return }
+        DetachedSendOutcomes.post(.init(
+            style: toast?.style ?? .success, text: toast?.text, callbackURL: callbackURL,
+            walletGeneration: walletGeneration))
     }
 
     private func showSuccess(_ view: SendSuccessView, txidWire: Data?) {
@@ -327,4 +329,84 @@ extension SendSource {
         case .shielded: self = .shielded
         }
     }
+}
+
+/// The outcomes of sends whose screen closed while they ran, kept until the unlocked app can show them: nothing shows on
+/// the lock screen, and nothing waits on a window that is not there. Each one is shown once, over what is on screen
+/// then, and only in the wallet it was sent from: a wallet switch, a network switch or a wipe in between discards it.
+@MainActor
+enum DetachedSendOutcomes {
+    struct Notice {
+        let style: ToastStyle
+        let text: String?
+        /// The merchant's callback, opened with the notice.
+        let callbackURL: URL?
+        /// `SwiftDashSDKWalletRuntime.activeWalletGeneration` when the send's screen closed.
+        let walletGeneration: UInt64
+    }
+
+    /// Whether the unlocked app is on screen; replaced in tests.
+    static var canShow: () -> Bool = {
+        !WalletLifecycleOverlayPresenter.shared.lockScreenVisible && UIApplication.shared.applicationState == .active
+    }
+    /// The controller a notice is shown over; nil when there is none. Replaced in tests.
+    static var presenter: () -> UIViewController? = {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController?.topController()
+    }
+    static var currentWalletGeneration: () -> UInt64 = { SwiftDashSDKWalletRuntime.activeWalletGeneration }
+    static var show: (Notice, UIViewController) -> Void = { notice, presenter in
+        if let url = notice.callbackURL { UIApplication.shared.open(url) }
+        if let text = notice.text { presenter.presentDashUIKitToast(style: notice.style, message: text) }
+    }
+
+    private(set) static var pending: [Notice] = []
+    private static var observers: [NSObjectProtocol] = []
+
+    static func post(_ notice: Notice) {
+        pending.append(notice)
+        deliver()
+    }
+
+    /// Shows what is pending when the unlocked app is on screen, otherwise waits for the next unlock or activation.
+    static func deliver() {
+        guard !pending.isEmpty else { return stopObserving() }
+        guard canShow(), let presenter = presenter() else {
+            DWLogger.log("External send: an outcome waits for the unlocked app")
+            return observe()
+        }
+        let notices = pending
+        pending = []
+        stopObserving()
+        let current = currentWalletGeneration()
+        for notice in notices {
+            guard notice.walletGeneration == current else {
+                DWLogger.log("External send: an outcome was discarded, the wallet changed since its send")
+                continue
+            }
+            show(notice, presenter)
+        }
+    }
+
+    private static func observe() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        for name in [Notification.Name("DWAppDidUnlockNotification"), UIApplication.didBecomeActiveNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { deliver() }
+            })
+        }
+    }
+
+    private static func stopObserving() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+    }
+
+    #if DEBUG
+    static func resetForTests() {
+        pending = []
+        stopObserving()
+    }
+    #endif
 }
