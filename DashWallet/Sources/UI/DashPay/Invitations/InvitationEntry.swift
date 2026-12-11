@@ -79,15 +79,15 @@ final class InvitationEntry: NSObject {
     /// Show an explanation held while locked or onboarding, if any.
     @objc
     static func presentHeldNotice(from presenter: UIViewController) {
-        presentHeldNotice(from: presenter, then: { _ in })
+        presentHeldNotice(from: presenter, then: {})
     }
 
-    /// As `presentHeldNotice(from:)`, then runs `then` once the dialog is on screen (with true), or at once when
-    /// there is none (false): what `then` presents goes over the dialog instead of being dropped while it animates in.
+    /// As `presentHeldNotice(from:)`, then runs `then` once the dialog is on screen, or at once when there is
+    /// none: what `then` presents goes over the dialog instead of being dropped while it animates in.
     @objc
-    static func presentHeldNotice(from presenter: UIViewController, then: @escaping (Bool) -> Void) {
-        guard let outcome = heldNotice.take(), let dialog = dialog(for: outcome) else { return then(false) }
-        topmost(from: presenter).present(dialog, animated: true) { then(true) }
+    static func presentHeldNotice(from presenter: UIViewController, then: @escaping () -> Void) {
+        guard let outcome = heldNotice.take(), let dialog = dialog(for: outcome) else { return then() }
+        topmost(from: presenter).present(dialog, animated: true, completion: then)
     }
 
     /// A wipe: nothing received before it is explained after it.

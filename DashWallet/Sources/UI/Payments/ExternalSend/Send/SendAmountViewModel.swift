@@ -681,21 +681,27 @@ final class SendAmountViewModel: ObservableObject {
     /// is the sender's text as well, so it is labelled unverified too: it shares the slot of a looked-up username on
     /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out.
     static func label(of destination: Destination) -> String? {
-        let name: String?
-        if let request = destination.verifiedRequest {
-            name = request.recipientName
-        } else if sanitized(destination.label) != nil {
-            name = BIP70InteractivePolicy.recipientName(
-                merchantName: destination.label, isSecure: destination.isVerifiedMerchant)
-        } else {
-            name = nil
-        }
-        // The To title has no line limit: a sender-supplied name is cut once spelled out, which can make it longer.
-        return name.map { $0.count > labelMaxLength ? $0.prefix(labelMaxLength) + "..." : $0 }
+        if let request = destination.verifiedRequest { return request.recipientName }
+        guard let label = destination.label?.trimmingCharacters(in: .whitespacesAndNewlines),
+              sanitized(label) != nil else { return nil }
+        return BIP70InteractivePolicy.recipientName(
+            merchantName: cut(label), isSecure: destination.isVerifiedMerchant)
     }
 
-    /// The longest name the To title shows, in characters, before "...".
-    static let labelMaxLength = 64
+    /// The longest link label the To title shows once spelled out, in characters, before "...".
+    static let labelMaxLength = 40
+
+    /// The To title has no line limit: the label alone is cut, by its spelled-out length (a 🙂 spells out as
+    /// `\N{…}`), so the unverified marking around it always stays whole.
+    private static func cut(_ label: String) -> String {
+        var kept = ""
+        for character in label {
+            let next = kept + String(character)
+            if next.spellingOutUnicodeNames.count > labelMaxLength { return kept + "..." }
+            kept = next
+        }
+        return kept
+    }
 
     /// The message, sanitized; a fetched payment request's note as every confirm screen shows it
     /// (`BIP70InteractivePolicy.note`: an unsigned one's labelled, on one line and capped).
@@ -943,11 +949,14 @@ final class SendAmountViewModel: ObservableObject {
             let fundable = await self.maxPlanner.canFund(
                 route: route, amount: amount, fee: estimatedFee, isMax: isMax)
             guard !Task.isCancelled else { return }
-            self.facts.funding = SourceFacts.Funding(fundable)
+            // One mutation: no state in between reads the new verdict with the old fee.
+            var answered = self.facts
+            answered.funding = SourceFacts.Funding(fundable)
             switch result {
-            case .fee(let value, _): self.facts.fee = .known(value)
-            case .unavailable: self.facts.fee = .failed
+            case .fee(let value, _): answered.fee = .known(value)
+            case .unavailable: answered.fee = .failed
             }
+            self.facts = answered
         }
     }
 }

@@ -160,9 +160,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     // MARK: - Finishing
 
     private func handle(_ finish: ExternalSendFlow.Finish) {
-        // The app locked while the send ran, with this host still under the lock window: nothing of the outcome
-        // (a Toast, the transaction screen, the merchant's callback) shows or opens before the unlock.
-        if DetachedSendOutcomes.isLocked(), finish.isSendOutcome {
+        // The app locked, or went to the background (the lock comes up only on the return), while the send ran with
+        // this host still up: nothing of the outcome (a Toast, the transaction screen, the merchant's callback, which
+        // iOS would not open from the background) shows or opens before the unlocked app is back.
+        if DetachedSendOutcomes.mustWait(), finish.isSendOutcome {
             Self.reportAfterLeaving(
                 finish, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
             return dismissAll()
@@ -397,6 +398,9 @@ enum DetachedSendOutcomes {
 
     /// Whether the lock screen is up; replaced in tests.
     static var isLocked: () -> Bool = { WalletLifecycleOverlayPresenter.shared.lockScreenVisible }
+    /// Whether an on-screen outcome must wait: the lock is up, or the app is in the background. A merely inactive
+    /// app (Control Center, a Face ID prompt) shows it in place. Replaced in tests.
+    static var mustWait: () -> Bool = { isLocked() || UIApplication.shared.applicationState == .background }
     /// Whether the unlocked app is on screen; replaced in tests.
     static var canShow: () -> Bool = { !isLocked() && UIApplication.shared.applicationState == .active }
     /// The controller a notice is shown over: the top of the app's main window (not whichever window is key: the

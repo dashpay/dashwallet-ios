@@ -81,6 +81,11 @@ final class PaymentController: NSObject {
 
     @objc
     public func performPayment(with input: DWPaymentInput) {
+        // NFC and paste still pay here: like every new Send entry, none starts while a send runs.
+        if let anchor = presentationAnchor,
+           MainActor.assumeIsolated({ ExternalSendHostController.refusedWhileASendRuns(over: anchor) }) {
+            return
+        }
         paymentProcessor.reset()
         paymentProcessor.processPaymentInput(input)
     }

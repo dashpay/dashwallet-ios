@@ -268,7 +268,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// Confirm's send is running: the money may already be moving, so the flow must not end before its outcome.
-    var isSending: Bool { confirmViewModel?.isDismissLocked == true }
+    var isSending: Bool { !isEnded && confirmViewModel?.isDismissLocked == true }
 
     /// A send is running in some flow, until its executor returned, also after Close on a slow network: paying the
     /// same request again before its outcome is known is refused, at a new scan or link and at every Continue.
