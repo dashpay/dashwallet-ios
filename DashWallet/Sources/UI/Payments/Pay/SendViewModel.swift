@@ -209,17 +209,13 @@ final class SendViewModel: ObservableObject {
     private var isApplyingMax = false
     /// Set while a unit switch re-renders the amount.
     private var isConvertingUnit = false
-    /// Set by the user's Max tap during a hand-off, until Max writes the
-    /// amount (now, or once its quote or estimate comes in) or the hand-off
-    /// ends: that amount is a new entry, unlike Max re-applied on its own.
-    private var isUsersMaxPending = false
     @Published var amountText: String = "0" {
         didSet {
-            // Only the user's edit ends a hand-off, their Max tap included
-            // when it changes the amount: Max re-applied after a quote or a
+            // Only the user's edit ends a hand-off (their Max tap ends it in
+            // `fillMaxFromWallet`): Max re-applied after a quote or a
             // balance publication, or the amount re-rendered in the other
             // unit, is not a new entry.
-            if !isApplyingMax || isUsersMaxPending, !isConvertingUnit, amountText != oldValue { endSendHandOff() }
+            if !isApplyingMax, !isConvertingUnit, amountText != oldValue { endSendHandOff() }
             #if DASHPAY
             // A new amount is a new attempt — including one Max filled in, so
             // this precedes the guard below. The previous failure described an
@@ -1630,7 +1626,6 @@ final class SendViewModel: ObservableObject {
         guard isSendHandedOff else { return }
         DWLogger.log("Send: hand-off ended, the balance check resumes")
         isSendHandedOff = false
-        isUsersMaxPending = false
     }
 
     /// Inline explanation for an amount rejected before Confirm. Keep zero
@@ -1938,7 +1933,9 @@ final class SendViewModel: ObservableObject {
 
     /// Source-aware Max fill — same envelopes as the internal transfer.
     func fillMaxFromWallet() {
-        if isSendHandedOff { isUsersMaxPending = true }
+        // The user's Max is their edit, like typing, even when it writes the
+        // amount already there: it ends the hand-off.
+        endSendHandOff()
         if hasUnavailableSourceBalance {
             clearShieldedMaxSelection()
             shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")
