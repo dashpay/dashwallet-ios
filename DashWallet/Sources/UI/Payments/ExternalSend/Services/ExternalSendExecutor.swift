@@ -1051,16 +1051,48 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             && quote.candidateBalanceDuffs == confirmedCandidate
     }
 
-    /// Whether an asset lock may have been built when a Core top-up threw `error`. Only refusals of the lock's coin
-    /// selection, and the SDK's parameter checks that run before it, prove it was not: any other failure counts as a
-    /// possibly built lock (ADR-0040: doubt is `inFlight`).
+    /// Whether an asset lock may have been built when a Core top-up threw `error`. The wallet's class decides first
+    /// (`PlatformWalletError.delivery`): not sent proves this call left no lock on Core (an earlier payment blocking it
+    /// is the outcome's concern, `SendOutcome`), maybe sent or a held lock means one may have. An unclassified failure
+    /// is read by its case: only refusals of the lock's coin selection, and the SDK's parameter checks that run before
+    /// it, prove it was not; any other counts as a possibly built lock (ADR-0040: doubt is `inFlight`).
+    /// Read through the coordinators' wrappers (`AssetLockInputLimit.innermost`).
     static func lockMayExist(after error: Error) -> Bool {
-        if error is AssetLockInputLimit.TooManyInputsError { return false }
-        switch error as? PlatformWalletError {
-        case .assetLockInsufficientFunds?, .coreInsufficientFunds?, .noSelectableInputs?, .assetLockTooManyInputs?,
-             .invalidParameter?:
+        let inner = AssetLockInputLimit.innermost(error)
+        // Only a refusal before any lock becomes this (`AssetLockInputLimit.mappingRefusal`).
+        if inner is AssetLockInputLimit.TooManyInputsError { return false }
+        guard let walletError = inner as? PlatformWalletError else { return true }
+        switch walletError.delivery {
+        case .notSent?: return false
+        case .maybeSent?, .lockHeld?: return true
+        case nil: break
+        }
+        switch walletError {
+        case .assetLockInsufficientFunds, .coreInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs,
+             .invalidParameter:
             return false
-        default:
+        case .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork, .walletOperation, .identityNotFound,
+             .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
+             .memoryAllocation, .arithmeticOverflow, .assetLockNotTracked, .assetLockAlreadyConsumed,
+             .assetLockFundingMismatch, .assetLockRecipientMismatch, .assetLockNotChainLocked,
+             .invitationKeysAlreadyRegistered, .invitationClaimedByThisWallet, .invitationNotReady,
+             .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired, .protocolVersionNotActive,
+             .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
+             .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
+             .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
+             .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
+             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
+             .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
+             .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
+             .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,
+             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
+             .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired,
+             .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch,
+             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
+             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
+             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
+             .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
+             .consensusRejection, .unknown:
             return true
         }
     }
@@ -1116,9 +1148,10 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
 
     /// What a Core top-up that threw `error` reports. `toIdentity` passes a 32-byte identity id, so the SDK's
-    /// invalid-parameter refusal is its minimum-amount check.
+    /// invalid-parameter refusal is its minimum-amount check, unless the wallet classes it as a payment that may have
+    /// left (`lockMayExist`).
     static func identityTopUpFailure(after error: Error) -> CoreTwoStepResult {
-        if case .invalidParameter? = error as? PlatformWalletError {
+        if case .invalidParameter? = error as? PlatformWalletError, !lockMayExist(after: error) {
             return .failed(coreTopUpMinimumRefusal, assetLockRecorded: false)
         }
         return .failed(error, assetLockRecorded: lockMayExist(after: error))
