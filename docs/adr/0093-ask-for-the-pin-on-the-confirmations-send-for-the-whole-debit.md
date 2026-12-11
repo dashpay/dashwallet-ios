@@ -1,6 +1,6 @@
 # 0093 — Ask for the PIN on the confirmation's Send, for the whole debit
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-09
 - **Deciders:** romchornyi (ADR author and author of the change), on the product owner's decision of 2026-12-09. Becomes Accepted only on a non-author Reviewer's approval of the PR that carries it (ADR-0001 rule 3).
 
