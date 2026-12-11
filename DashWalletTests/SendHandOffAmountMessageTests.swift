@@ -114,6 +114,56 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertNotNil(model.amountValidationMessage)
     }
 
+    func testAKeptFormDoesNotGiveBackAMaxAmount() {
+        let model = InternalTransferViewModel.makeForPreview(
+            source: .platform, target: .core, identitySource: true)
+        model.fillMaxFromWallet()
+        XCTAssertNotEqual(model.amountText, "0", "precondition: Max filled an amount")
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+
+        settlement.send(.sentNothing)
+
+        XCTAssertEqual(model.amountText, "0")
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
+    func testAKeptFormDoesNotGiveTheAmountBackInAnotherUnit() {
+        let model = transferStep()
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+        model.unit = .fiat
+
+        settlement.send(.sentNothing)
+
+        XCTAssertEqual(model.amountText, "0")
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
+    func testAWalletSwitchDropsTheHandOffOfThePreviousWallet() {
+        let model = transferStep()
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+
+        model.activeWalletDidChange()
+        settlement.send(.sentNothing)
+
+        XCTAssertFalse(model.isTransferHandedOff)
+        XCTAssertEqual(model.amountText, "0")
+    }
+
+    func testAMaxThatChangesNothingKeepsTheHandOff() {
+        let model = InternalTransferViewModel.makeForPreview(
+            source: .platform, target: .core, identitySource: true)
+        model.fillMaxFromWallet()
+        let settlement = handOff(model)
+
+        model.fillMaxFromWallet()
+
+        XCTAssertTrue(model.isTransferHandedOff)
+        _ = settlement
+    }
+
     func testATransferThatSentNothingBeforeTheSheetClosedKeepsItsAmount() {
         let model = transferStep()
         let settlement = handOff(model)

@@ -209,12 +209,16 @@ final class SendViewModel: ObservableObject {
     private var isApplyingMax = false
     /// Set while a unit switch re-renders the amount.
     private var isConvertingUnit = false
+    /// Set while the user's Max tap fills the amount: unlike Max re-applied on
+    /// its own, a new entry.
+    private var isApplyingUsersMax = false
     @Published var amountText: String = "0" {
         didSet {
-            // Only the user's edit ends a hand-off: Max re-applied after a
-            // quote or a balance publication, or the amount re-rendered in the
-            // other unit, is not a new entry.
-            if !isApplyingMax, !isConvertingUnit, amountText != oldValue { endSendHandOff() }
+            // Only the user's edit ends a hand-off, their Max tap included
+            // when it changes the amount: Max re-applied after a quote or a
+            // balance publication, or the amount re-rendered in the other
+            // unit, is not a new entry.
+            if !isApplyingMax || isApplyingUsersMax, !isConvertingUnit, amountText != oldValue { endSendHandOff() }
             #if DASHPAY
             // A new amount is a new attempt — including one Max filled in, so
             // this precedes the guard below. The previous failure described an
@@ -1932,8 +1936,8 @@ final class SendViewModel: ObservableObject {
 
     /// Source-aware Max fill — same envelopes as the internal transfer.
     func fillMaxFromWallet() {
-        // The user's Max is a new entry; only Max re-applied on its own is not.
-        endSendHandOff()
+        isApplyingUsersMax = true
+        defer { isApplyingUsersMax = false }
         if hasUnavailableSourceBalance {
             clearShieldedMaxSelection()
             shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")

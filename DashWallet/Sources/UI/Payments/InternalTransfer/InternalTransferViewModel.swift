@@ -423,13 +423,16 @@ final class InternalTransferViewModel: ObservableObject {
     private var isApplyingMax = false
     /// Set while a unit switch re-renders the amount.
     private var isConvertingUnit = false
+    /// Set while the user's Max tap fills the amount: unlike Max re-applied on
+    /// its own, a new entry.
+    private var isApplyingUsersMax = false
     @Published var amountText: String = "0" {
         didSet {
-            // Only the user's edit ends a hand-off: Max re-applied after a
-            // quote or a balance publication, the amount re-rendered in the
-            // other unit, or a kept form cleared at the hand-off is not a new
-            // entry.
-            if !isApplyingMax, !isConvertingUnit, !isClearingKeptForm, amountText != oldValue {
+            // Only the user's edit ends a hand-off, their Max tap included
+            // when it changes the amount: Max re-applied after a quote or a
+            // balance publication, the amount re-rendered in the other unit,
+            // or a kept form cleared at the hand-off is not a new entry.
+            if !isApplyingMax || isApplyingUsersMax, !isConvertingUnit, !isClearingKeptForm, amountText != oldValue {
                 endTransferHandOff()
             }
             guard !isApplyingMax else { return }
@@ -1310,12 +1313,7 @@ final class InternalTransferViewModel: ObservableObject {
 
         NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self, self.isCoreShieldedDrain else { return }
-                self.clearMaxSelection()
-                self.amountText = "0"
-                self.routeMaxNotice = CoreShieldedDrainService.ServiceError.contextChanged.localizedDescription
-            }
+            .sink { [weak self] _ in self?.activeWalletDidChange() }
             .store(in: &cancellables)
 
         isChainSynced = SyncingActivityMonitor.shared.state == .syncDone
@@ -1684,11 +1682,23 @@ final class InternalTransferViewModel: ObservableObject {
     private var handOffMayHaveSent = false
     /// The host keeps this form after the handed-off transfer.
     private var keepsFormAfterHandOff = false
-    /// The amount a kept form cleared at the hand-off, given back if the
-    /// transfer sends nothing.
-    private var amountClearedAtHandOff: String?
+    /// The typed amount a kept form cleared at the hand-off, and its unit,
+    /// given back if the transfer sends nothing. An amount Max filled in is
+    /// not kept: the text alone would not carry what Max selected (exact
+    /// duffs behind fiat, a sweep, a drain), and Max is one tap away.
+    private var amountClearedAtHandOff: (text: String, unit: InternalTransferUnit)?
     /// Set while a kept form clears its amount at the hand-off: not an edit.
     private var isClearingKeptForm = false
+
+    /// Another wallet's form: a handed-off transfer was the previous wallet's,
+    /// and its amount is not given back here; a drain Max was that wallet's.
+    func activeWalletDidChange() {
+        endTransferHandOff()
+        guard isCoreShieldedDrain else { return }
+        clearMaxSelection()
+        amountText = "0"
+        routeMaxNotice = CoreShieldedDrainService.ServiceError.contextChanged.localizedDescription
+    }
 
     /// The confirm sheet handed the transfer to the shared runner.
     func transferWasHandedOff() {
@@ -1715,7 +1725,11 @@ final class InternalTransferViewModel: ObservableObject {
         DWLogger.log("Internal transfer: the handed-off transfer settled: \(settlement)")
         switch settlement {
         case .sentNothing:
-            if let amountClearedAtHandOff { amountText = amountClearedAtHandOff }
+            // Only into the form's own clear: anything written since (a Max
+            // estimate that came in meanwhile) stays.
+            if let cleared = amountClearedAtHandOff, cleared.unit == unit, amountText == "0" {
+                amountText = cleared.text
+            }
             endTransferHandOff()
         case .mayHaveSent:
             handOffMayHaveSent = true
@@ -1725,7 +1739,8 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// A host that keeps the form (the Payments tab): the amount of the
     /// handed-off transfer is cleared now, so it is not offered again while
-    /// the transfer runs, and given back if the transfer sends nothing. A
+    /// the transfer runs, and a typed one is given back if the transfer sends
+    /// nothing. A
     /// refused transfer was never handed off, so its amount stays for a retry.
     func keepFormAfterHandOff() {
         guard isTransferHandedOff, !keepsFormAfterHandOff else { return }
@@ -1735,10 +1750,15 @@ final class InternalTransferViewModel: ObservableObject {
             endTransferHandOff()
             return
         }
-        amountClearedAtHandOff = amountText
+        if !isMaxSelected { amountClearedAtHandOff = (amountText, unit) }
         isClearingKeptForm = true
         amountText = "0"
         isClearingKeptForm = false
+    }
+
+    /// Max filled the amount on screen, on any route.
+    private var isMaxSelected: Bool {
+        maxAmountDuffs != nil || isFullShieldedSweep || isPlatformShieldMaxDerived || isCoreShieldedDrain
     }
 
     /// The entry changed or the transfer settled: the amount is judged against
@@ -2426,8 +2446,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Source-aware Max fill. Keeps the same unit semantics — DASH or fiat —
     /// but draws the upper bound from whichever bucket the user picked.
     func fillMaxFromWallet() {
-        // The user's Max is a new entry; only Max re-applied on its own is not.
-        endTransferHandOff()
+        isApplyingUsersMax = true
+        defer { isApplyingUsersMax = false }
         if route == .coreToShielded, !isIdentitySource, !isIdentityDestination {
             clearMaxSelection()
             coreDrainMax.select()
