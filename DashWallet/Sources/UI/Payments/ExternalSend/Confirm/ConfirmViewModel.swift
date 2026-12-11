@@ -74,7 +74,8 @@ final class ConfirmViewModel: ObservableObject {
     /// The binding fee in DASH (an identity's credits converted); nil until prepared.
     @Published private var feeDuffs: UInt64?
     /// What the recipient receives in DASH once prepared: less than the amount for a Shielded withdrawal, whose Core
-    /// fee comes out of it.
+    /// fee comes out of it. A Platform or Identity withdrawal's Core fee is not taken out here
+    /// (`recipientGetsAnEstimate`).
     @Published private var recipientDuffs: UInt64?
 
     /// Called when the sheet closes onto Send.
@@ -124,7 +125,7 @@ final class ConfirmViewModel: ObservableObject {
 
     /// The send as this sheet shows it, sent at `date`: the success screen of a send with no Core transaction.
     func sentDetails(at date: Date) -> SendSuccessDetails {
-        let isAmountEstimate = request.isMax && Self.paysOutWhatTheFeeLeaves(request.route)
+        let isAmountEstimate = Self.recipientGetsAnEstimate(request.route, isMax: request.isMax)
         let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
         let spoken = String(localized: "\(figure) DASH", comment: "External send: a Dash amount read by VoiceOver")
         let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "External send") : $0 }
@@ -136,16 +137,24 @@ final class ConfirmViewModel: ObservableObject {
             feeAccessibilityText: feeAccessibilityValue, date: date, dateText: SendSuccessDetails.dateText(of: date))
     }
 
-    /// A Max on this route pays out the balance less the fee the network charges at execution, so its amount is the
-    /// estimate Confirm prepared. Every other route sends the prepared amount exactly (or at least it, Core → Identity).
-    static func paysOutWhatTheFeeLeaves(_ route: SendRoute) -> Bool {
+    /// Whether the recipient may get another amount than the one this sheet shows, beyond a credit's rounding to
+    /// whole duffs: the success screen then marks the amount "~" and reads it "about".
+    static func recipientGetsAnEstimate(_ route: SendRoute, isMax: Bool) -> Bool {
         switch route {
-        case .platformToCore:
-            // `withdrawAllToCore` withdraws every input less the fee Platform charges.
+        case .platformToCore, .identityToCore:
+            // A withdrawal's asset unlock pays the amount less its Core fee (rs-dpp asset-unlock info v1, protocol
+            // 14+), and a Platform Max withdraws what the fee charged at execution leaves.
             return true
-        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity, .identityToShielded:
+        case .coreToIdentity:
+            // The identity is credited the whole lock, the amount plus what its fee reserve leaves.
+            return true
+        case .coreToShielded:
+            // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
+            return isMax
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform, .identityToIdentity,
+             .identityToShielded:
+            // The amount shown is the recipient's: the fee is paid apart, or (Shielded → Core) already taken out.
             return false
         }
     }
