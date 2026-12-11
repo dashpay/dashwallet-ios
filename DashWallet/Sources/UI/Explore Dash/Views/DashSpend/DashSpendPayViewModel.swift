@@ -187,9 +187,18 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 input = "0"
             }
             
-            amount = PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? input.decimal(locale: .current) ?? 0
+            amount = typedAmount
             checkAmountForErrors()
         }
+    }
+
+    /// The amount typed in Single, or 0 when the input cannot be read. Every reader of the
+    /// typed amount goes through this, so none of them falls back to a total from Multiple.
+    ///
+    /// Only the strict parser: `Decimal(string:)` reads the numeric prefix of malformed input
+    /// ("12abc34" is 12).
+    var typedAmount: Decimal {
+        PastedAmountParser.parse(input, locale: .current)?.decimalValue ?? 0
     }
 
     func pasteFromClipboard() {
@@ -390,6 +399,27 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
     }
     
+    /// Opens the Confirm sheet for what `mode` buys: the typed amount in Single, the cart in
+    /// Multiple. A cart left from Multiple is kept for a buyer who goes back to it, but Single
+    /// never buys it.
+    ///
+    /// Throws what `beginPurchase(price:quantities:)` throws.
+    func beginPurchase(mode: DashSpendMode, cart: [Decimal: Int]) throws {
+        switch mode {
+        case .single:
+            // An input that cannot be read is 0, which `beginPurchase(price:)` refuses.
+            let price = typedAmount
+            // Keep `amount` in step before the sheet opens, so the screen does not lag behind it.
+            updateTotalAmount(price)
+            try beginPurchase(price: price)
+        case .multiple:
+            let quantities = cart.filter { $0.value > 0 }
+            let total = quantities.reduce(Decimal(0)) { $0 + $1.key * Decimal($1.value) }
+            updateTotalAmount(total, quantities: quantities)
+            try beginPurchase(price: total, quantities: quantities)
+        }
+    }
+
     /// Opens the Confirm sheet for `price`, with the discount on screen and the Dash amount
     /// the price comes to at the wallet's rate.
     ///
@@ -563,8 +593,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 txidWire = try await dependencies.payments.payWithDashUrl(
                     url: url, awaitAcceptance: false,
                     validate: { confirmation in
+                        // A quote that pays nothing toward the card is refused, whatever its fee.
+                        guard confirmation.amount > 0 else { throw GiftCardPaymentGuard.invalidAmountError }
+                        // The buyer pays the network fee on top of the provider's quote.
                         try await self.confirmQuote(
-                            requested: confirmation.amount, approval: approval,
+                            requested: confirmation.estimatedTotal, approval: approval,
                             answerWithin: GiftCardPaymentGuard.priceAnswerLimit(
                                 requestExpires: confirmation.request.details.expires))
                     })
@@ -741,7 +774,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // The screen shows the whole balance, the gate counts confirmed coins
         // only — so right after a receive the shortfall is often just time,
         // and must not read as "Insufficient funds".
-        if let refusal = SendAmountError(refusing: state.sendVerdict(
+        if let refusal = Self.fundsRefusal(state.sendVerdict(
             requestedDuffs: requestedDashDuffs,
             ceilingDuffs: ceilingDuffs,
             reserveDuffs: reserveDuffs)) {
@@ -768,6 +801,13 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         WalletSendService.isBlockedByInitialRestoreSync(
             isResyncingWallet: DWGlobalOptions.sharedInstance().isResyncingCurrentNetworkWallet,
             isChainSynced: SyncingActivityMonitor.shared.state == .syncDone)
+    }
+
+    /// The refusal a wallet verdict gives here. It never says nothing can be
+    /// sent yet: whether a card can be bought also turns on stock, merchant
+    /// limits and the amount, which confirmation does not change.
+    nonisolated static func fundsRefusal(_ verdict: SendFundsVerdict) -> SendAmountError? {
+        SendAmountError(refusing: verdict, ceilingDuffs: nil)
     }
 
     private var requestedDashDuffs: UInt64 {

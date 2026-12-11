@@ -69,6 +69,9 @@ enum BIP70Error: Error, Equatable {
     /// rejection: it carries the app-computed display-order tx hash so callers can record the
     /// spend instead of discarding it. Never retry the same send on this error.
     case broadcastOutcomeUnknown(txHashDisplay: Data, reason: String)
+    /// The built transaction costs more network fee than the user approved. Nothing was posted
+    /// or broadcast and the build was discarded; `builtFee` is the fee to put to the user.
+    case feeAboveConfirmed(builtFee: UInt64)
 }
 
 extension BIP70Error: LocalizedError {
@@ -126,6 +129,9 @@ extension BIP70Error: LocalizedError {
             return String(localized: "The merchant did not confirm receiving the payment.", comment: "BIP70 payment error")
         case .broadcastOutcomeUnknown:
             return String(localized: "Your payment was sent, but the network has not confirmed it yet.",
+                                     comment: "BIP70 payment error")
+        case .feeAboveConfirmed:
+            return String(localized: "The network fee for this payment is higher than shown. Nothing was sent.",
                                      comment: "BIP70 payment error")
         }
     }

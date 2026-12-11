@@ -59,15 +59,18 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
     static let creditsPerDuff: UInt64 = 1000
 
     /// Headroom kept back from a Max withdrawal so the identity can still pay
-    /// the transition fee. A masternode withdrawal is the same
-    /// IdentityCreditWithdrawal an identity Max to Core runs, so it holds back
-    /// the same reserve: the 0.004 DASH Platform minimum plus a small margin.
+    /// the transition fee and the withdrawal can carry the Core fee. A
+    /// masternode withdrawal is the same IdentityCreditWithdrawal an identity
+    /// Max to Core runs, so it holds back the same reserve: the 0.004 DASH
+    /// Platform minimum plus a small margin, plus the Core fee.
     static let feeReserveCredits = IdentityWithdrawViewModel.feeReserveCredits(target: .transparent)
 
-    /// The fee figure shown to the user (the Platform minimum above).
-    static let estimatedFeeCredits = IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)
+    /// The fee figure shown to the user: the Platform minimum and the Core fee.
+    static let estimatedFeeCredits = IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
 
-    /// Platform's minimum withdrawal: 1000 duffs (`system_limits.min_withdrawal_amount`).
+    /// The least the destination may receive: 1000 duffs
+    /// (`system_limits.min_withdrawal_amount`). The protocol's minimum is this
+    /// plus the Core fee, which `submit()` adds on top.
     static let minWithdrawalCredits: UInt64 = 1_000_000
 
     private static let logger = AppLogger(category: "swift-sdk-migration.evonode-withdrawal")
@@ -161,7 +164,7 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
 
     // MARK: Amount
 
-    /// Maximum claimable after the fee reserve (whole duffs).
+    /// Maximum the destination can receive after the fee reserve (whole duffs).
     var maxWithdrawableCredits: UInt64 {
         guard claimableCredits > Self.feeReserveCredits else { return 0 }
         let net = claimableCredits - Self.feeReserveCredits
@@ -202,8 +205,9 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
 
     var amountDuffs: UInt64 { parsedDashAmount.plainDashAmount }
 
-    /// What gets submitted: whole duffs × 1000 — always a multiple of 1000
-    /// credits, as Platform requires for a withdrawal.
+    /// What the destination receives: whole duffs × 1000 — always a multiple
+    /// of 1000 credits, as Platform requires for a withdrawal. `submit()`
+    /// withdraws it plus the Core fee, also a multiple of 1000.
     var amountCredits: UInt64 {
         if let maxAmountCredits { return maxAmountCredits }
         return amountDuffs * Self.creditsPerDuff
@@ -313,7 +317,9 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
 
     // MARK: Submit
 
-    /// Auth gate, then the claim. Never broadcasts without the user passing
+    /// Auth gate, then the claim of `amountCredits` plus the Core fee
+    /// (`WithdrawalCoreFee`), which Platform takes out of what it withdraws,
+    /// so the destination receives `amountCredits`. Never broadcasts without the user passing
     /// the PIN / biometric prompt. On success `phase` carries the remaining
     /// claimable balance Platform proved after the withdrawal. An ambiguous
     /// outcome (broadcast accepted, result unconfirmed) lands in
@@ -353,13 +359,13 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
             let remaining = try await manager.masternodeWithdraw(
                 walletId: walletId,
                 proTxHash: masternode.proTxHash,
-                amountCredits: credits,
+                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: credits),
                 signingKey: signingKey,
                 destinationAddress: destination,
                 ownerKeyIndexHint: ownerKeyIndexHint)
             Self.logger.info("🏛️ EVONODE :: withdrawal accepted, remaining \(remaining, privacy: .private) credits")
             phase = .success(remainingCredits: remaining)
-        } catch PlatformWalletError.masternodeWithdrawalUnconfirmed(let detail) {
+        } catch PlatformWalletError.masternodeWithdrawalUnconfirmed(let detail, _) {
             Self.logger.error("🏛️ EVONODE :: withdrawal outcome unconfirmed: \(detail)")
             phase = .submittedUnconfirmed(detail)
         } catch {
