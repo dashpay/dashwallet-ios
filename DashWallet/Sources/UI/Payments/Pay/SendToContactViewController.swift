@@ -85,13 +85,9 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
         payChoice.onShielded = { [weak self] in
             self?.dismiss(animated: true) { self?.openShieldedPayment(to: contact) }
         }
-        payChoice.onClose = { [weak self] in self?.dismiss(animated: true) }
-        let sheet = ContactPayChoiceSheet(viewModel: payChoice, onClose: payChoice.close)
-        let width = view.bounds.width
-        let host = ContactPayChoiceSheetHost(
-            rootView: AnyView(sheet), initialHeight: ContactPayChoiceSheet.naturalHeight(of: payChoice, width: width))
-        host.view.backgroundColor = UIColor(Color.dash.primaryBackground)
-        present(host, animated: true)
+        ContactPayChoiceSheetHost.present(payChoice, over: self, onClose: { [weak self] in
+            self?.dismiss(animated: true)
+        })
     }
 
     /// #1358's Send flow, opened on Send with the contact as the destination.
@@ -99,6 +95,15 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
         guard let destination = SendToContactEntry.shieldedDestination(for: contact) else { return }
         let flow = ExternalSendFlow()
         let host = ExternalSendHostController(flow: flow)
+        host.onEnd = { [weak self] finish in
+            switch SendToContactEntry.afterSend(finish, contact: contact) {
+            case .nothing:
+                break
+            case .corePayment(let presetDuffs):
+                // `onEnd` comes once the host is gone, so the Core payment is pushed on the list as the payer left it.
+                self?.pushAmountStep(for: contact, presetDuffs: presetDuffs)
+            }
+        }
         present(host, animated: true)
         Task { await flow.start(destination: destination) }
     }
@@ -106,9 +111,9 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
     /// Straight to the amount step: the contact IS the destination, and Core is
     /// the only balance that can fund it, so the address step and the From step
     /// have nothing left to ask. Back from there returns here.
-    private func pushAmountStep(for contact: ContactItem) {
+    private func pushAmountStep(for contact: ContactItem, presetDuffs: UInt64? = nil) {
         let sendViewModel = SendViewModel()
-        sendViewModel.setContactRecipient(contact)
+        sendViewModel.setContactRecipient(contact, presetDuffs: presetDuffs)
         pushExternalSendAmount(
             viewModel: sendViewModel,
             onSendCompleted: { [weak self] in self?.finishSendFlow() })
@@ -130,6 +135,29 @@ final class ContactPayChoiceSheetHost: UIHostingController<AnyView> {
         detent = SelfSizingSheetDetent(controller: self, initialHeight: initialHeight)
     }
 
+    /// Called once the sheet is gone, whatever closed it: its X, a choice, or a swipe.
+    var onDisappear: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed { onDisappear?() }
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// The pay choice over `presenter`, sized to its content: the one way Send to username and a contact's profile
+    /// open it.
+    @discardableResult
+    static func present(_ payChoice: ContactPayChoiceViewModel, over presenter: UIViewController,
+                        onClose: @escaping () -> Void) -> ContactPayChoiceSheetHost {
+        payChoice.onClose = onClose
+        let sheet = ContactPayChoiceSheet(viewModel: payChoice, onClose: payChoice.close)
+        let width = presenter.view.bounds.width
+        let host = ContactPayChoiceSheetHost(
+            rootView: AnyView(sheet), initialHeight: ContactPayChoiceSheet.naturalHeight(of: payChoice, width: width))
+        host.view.backgroundColor = UIColor(Color.dash.primaryBackground)
+        presenter.present(host, animated: true)
+        return host
+    }
 }

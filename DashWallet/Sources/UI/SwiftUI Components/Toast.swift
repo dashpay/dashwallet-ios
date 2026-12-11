@@ -195,7 +195,8 @@ extension UIViewController {
     @discardableResult
     func presentDashUIKitToast(style: ToastStyle,
                                message: String,
-                               duration: TimeInterval = 3.5) -> DashUIKitToastHost {
+                               duration: TimeInterval = 3.5,
+                               onGone: (() -> Void)? = nil) -> DashUIKitToastHost {
         var owner: UIViewController = self
         while let parent = owner.parent { owner = parent }
 
@@ -217,6 +218,7 @@ extension UIViewController {
             host.view.alpha = 0
         } completion: { _ in
             host.removeDashUIKitToast()
+            onGone?()
         }
         return host
     }
