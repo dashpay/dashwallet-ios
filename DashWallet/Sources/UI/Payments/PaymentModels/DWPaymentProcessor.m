@@ -300,8 +300,13 @@ static NSString *DWReversedHexString(NSData *data) {
                          }
 
                          if (error || result == nil) {
+                             // Titled as the plain send titles its outcomes (`performSwiftDashSDKBroadcast:`).
+                             NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
+                             if (error && [DWWalletSendService isBroadcastUnknownError:error]) {
+                                 title = NSLocalizedString(@"Transaction status unknown", nil);
+                             }
                              [self failedWithError:error
-                                             title:NSLocalizedString(@"Couldn't make payment", nil)
+                                             title:title
                                            message:error.localizedDescription];
                              return;
                          }
