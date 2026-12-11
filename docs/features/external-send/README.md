@@ -131,14 +131,17 @@ Code comments name the screens by these ids.
   flow.
 - The payment entry held for the unlock (a link opened while locked, a code scanned on the lock screen) has no unit
   tests: `DWAppRootViewController` has no test host. Its rules are in the code: a later link never replaces a held
-  entry, a lock-screen scan does, a held entry opens after an invitation's notice is on screen (over it), a
-  held link is not opened when an invitation brings Home forward at that unlock, and a held scan older than five
-  minutes is dropped at the unlock with a Toast and does not keep the slot from a later link (its lifetime check is
-  tested). The root marks the lock decision pending when the app resigns active; outcomes shown after a send's
-  screen left wait for it (tested through `WalletLifecycleOverlayPresenter`).
+  entry, except a scan held past its five-minute lifetime; a lock-screen scan replaces either kind; a held entry
+  opens after an invitation's notice is on screen (over it); a held link is not opened when an invitation brings
+  Home forward at that unlock; a held scan past its lifetime is not opened, and the unlock says so (the lifetime
+  check itself is tested).
+- The root marks the lock decision pending when the app resigns active, and only a decision made while the app is
+  active clears it; an outcome shown after a send's screen left waits until then (tested through
+  `WalletLifecycleOverlayPresenter`; the root's own calls have no test host).
 - While a send runs, a new scan or link opens nothing: it says another payment is in progress and this one was not
-  started (the scanner itself: try again once it finishes). A send whose screen closed meanwhile, or that was closed while it waited on the network, shows its
-  outcome as a Toast once the same wallet is unlocked; the outcomes waiting are kept in memory only.
+  started (the scanner itself: try again once it finishes). A send whose screen closed meanwhile, or that was
+  closed while it waited on the network, shows its outcome as a Toast once the same wallet is unlocked; the
+  outcomes waiting are kept in memory only.
 
 ## Not in scope
 

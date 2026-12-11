@@ -242,8 +242,9 @@ final class SendAmountViewModel: ObservableObject {
     private var isFeeFailureStreakReported = false
     /// The note that says why the source was changed, until the holder picks a source.
     @Published private(set) var sourceChangedNotice: String?
-    /// Why a Platform to Core Max tap filled no amount (the SDK's reason, or that it could not be asked), until the
-    /// amount, the source or the next Max changes, or Try again plans a Max again.
+    /// Why a Platform to Core Max tap filled no amount (the SDK's reason, or that it could not be asked). It stays
+    /// through the tap's own check of the amount on screen, and goes with the amount, the source, the next Max, or
+    /// any later reread (Try again, a re-ask after preparation, the end of a restore sync).
     @Published private(set) var maxNotice: String?
     /// How long typing must pause before the SDK is asked about a Platform to Core amount. Tests set it to zero.
     var typingDebounce: Duration = .milliseconds(400)
@@ -657,14 +658,20 @@ final class SendAmountViewModel: ObservableObject {
         isInitialRestoreSyncRunning = initialRestoreSyncNow()
     }
 
-    /// Preparation at Continue failed: Send shows at once that the fee could not be calculated, and Try again
-    /// estimates anew. For a typed Platform to Core amount the SDK is then asked again (its fee quote fails on a
-    /// refusal too): a refusal shows the SDK's reason or range; an acceptance keeps the fee failure with Try again
-    /// (`preparationFailed`), as preparation just failed on it.
+    /// Preparation at Continue failed: Send shows that the fee could not be calculated, and Try again estimates anew.
+    /// A typed Platform to Core amount is asked about again at once instead (its fee quote fails on a refusal too),
+    /// with Continue off meanwhile: a refusal shows the SDK's reason or range; an acceptance shows the fee failure
+    /// with Try again (`preparationFailed`), as preparation just failed on it.
     func confirmReportedFeeFailure() {
-        facts.fee = .failed
-        guard route?.isDecidedBySDKPreflight == true, !isMaxAmount else { return }
+        guard route?.isDecidedBySDKPreflight == true, !isMaxAmount else {
+            facts.fee = .failed
+            return
+        }
         preparationFailed = true
+        var asking = facts
+        asking.fee = .pending
+        asking.funding = .pending
+        facts = asking
         preparationRecheck = Task { await rereadSource() }
     }
 
@@ -678,7 +685,6 @@ final class SendAmountViewModel: ObservableObject {
     func retryFee() async {
         isFeeFailureDialogPresented = false
         preparationFailed = false
-        if facts.max == .unplanned { maxNotice = nil }
         await rereadSource()
     }
 
@@ -938,6 +944,8 @@ final class SendAmountViewModel: ObservableObject {
     /// amount to ask about.
     private var isSDKAnswered: Bool {
         if facts.fee == .noAmount, amountDuffs == 0 { return true }
+        // A Max planned again that found nothing: its lookup's answer is the answer.
+        if facts.max == .unplanned, maxNotice != nil { return true }
         switch facts.funding {
         case .ok: return facts.knownFee != nil
         case .refusedBySDK, .refused: return true
@@ -955,7 +963,10 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Reads the current source's balance again, keeping the amount and its Max intent: a Max, planned or being
     /// re-planned, is planned again on the new balance; a first plan it overtakes ends.
+    /// A Max line goes with it: the answer about the amount that follows replaces it, as on the old Send
+    /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`); a Max planned again sets its own.
     private func rereadSource() async {
+        maxNotice = nil
         let max: SourceFacts.Max? = switch facts.max {
         case .planned, .replanning, .unplanned: .replanning
         case .planning, nil: nil
@@ -1076,8 +1087,7 @@ extension SendAmountViewModel {
     /// reason and range. Nothing is asked for no amount (the SDK refuses zero). While typing (`isTyping`) the last
     /// known fee keeps the state, so Continue is off rather than progress per keystroke, and the SDK is asked once
     /// typing settles (`typingDebounce`). One SDK call runs at a time (`serializedSDKCall`), as the old Send's
-    /// `PlatformWithdrawalAmountChecker` does. A Max line stays until the amount, the source or the next Max changes,
-    /// as on the old Send: the answer about the same amount says nothing about Max.
+    /// `PlatformWithdrawalAmountChecker` does.
     fileprivate func askSDK(route: SendRoute, amount: UInt64, isMax: Bool, isTyping: Bool) async {
         // An earlier Max that could not be planned again is never sent: nothing to ask about it.
         guard facts.max != .unplanned else { return }

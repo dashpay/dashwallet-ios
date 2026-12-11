@@ -2437,20 +2437,32 @@ final class DetachedSendOutcomesTests: XCTestCase {
         let overlay = WalletLifecycleOverlayPresenter.shared
         let wasLocked = overlay.lockScreenVisible
         let wasPending = overlay.lockDecisionPending
+        let savedIsApplicationActive = overlay.isApplicationActive
         defer {
             DetachedSendOutcomes.isAppActive = savedIsAppActive
+            overlay.isApplicationActive = { true }
             overlay.setLockScreenVisible(wasLocked)
             if wasPending { overlay.markLockDecisionPending() }
+            overlay.isApplicationActive = savedIsApplicationActive
         }
         DetachedSendOutcomes.canShow = realCanShow
         DetachedSendOutcomes.isAppActive = { true }
+        overlay.isApplicationActive = { true }
         overlay.setLockScreenVisible(false)
         XCTAssertFalse(DetachedSendOutcomes.mustWait())
 
         overlay.markLockDecisionPending()
         XCTAssertTrue(DetachedSendOutcomes.mustWait(), "the previous activation's answer no longer holds")
+
+        // An unlock animation that ends after the app resigned is not the next activation's decision.
+        overlay.isApplicationActive = { false }
         overlay.setLockScreenVisible(false)
-        XCTAssertFalse(DetachedSendOutcomes.mustWait(), "the root decided: unlocked")
+        XCTAssertTrue(overlay.lockDecisionPending)
+        XCTAssertTrue(DetachedSendOutcomes.mustWait(), "still pending")
+
+        overlay.isApplicationActive = { true }
+        overlay.setLockScreenVisible(false)
+        XCTAssertFalse(DetachedSendOutcomes.mustWait(), "the root decided while active: unlocked")
     }
 
     func testInTheUnlockedAppItShowsAtOnce() {

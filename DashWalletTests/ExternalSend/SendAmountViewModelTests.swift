@@ -1169,7 +1169,8 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM(pinned: .platform)
         await vm.setAmountText("1")
         vm.confirmReportedFeeFailure()
-        XCTAssertEqual(vm.state, .feeFailed, "at once, before the re-ask")
+        XCTAssertEqual(vm.state, .estimating, "asked again at once, no fee-failure dialog before the answer")
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
         XCTAssertFalse(vm.isContinueEnabled)
         await vm.preparationRecheck?.value
         XCTAssertEqual(vm.state, .feeFailed)
@@ -1217,6 +1218,63 @@ final class SendAmountViewModelTests: XCTestCase {
 
         await vm.setAmountText("1.5")
         XCTAssertNil(vm.amountErrorMessage)
+
+        await vm.tapMax()
+        XCTAssertNotNil(vm.amountErrorMessage)
+        withdrawalProbeAcceptsAgain()
+        await vm.retryFee()
+        XCTAssertNil(vm.amountErrorMessage, "a later answer about the amount replaces the Max line")
+        XCTAssertEqual(vm.state, .ready)
+    }
+
+    private func withdrawalProbeAcceptsAgain() {
+        planner.fundingCheck = .fundable
+    }
+
+    /// The fee failure kept after a failed preparation ends with an edit, a source pick and a Max tap, not only Try
+    /// again.
+    func testAFailedPreparationEndsWithAnEditASourcePickOrMax() async {
+        for end in ["edit", "pick", "max"] {
+            planner.fundingCheck = .fundable
+            let vm = await makeVM(pinned: .platform)
+            await vm.setAmountText("1")
+            if end == "max" {
+                // Max is on while the SDK refuses the amount: preparation failed, then the re-ask was refused.
+                planner.fundingCheck = .notFundable
+            }
+            vm.confirmReportedFeeFailure()
+            await vm.preparationRecheck?.value
+            XCTAssertEqual(vm.state, end == "max" ? .withdrawalRefused : .feeFailed, end)
+            planner.fundingCheck = .fundable
+            switch end {
+            case "edit": await vm.setAmountText("1.5")
+            case "pick":
+                await vm.pickSource(.core)
+                await vm.pickSource(.platform)
+            default: await vm.tapMax()
+            }
+            XCTAssertEqual(vm.state, .ready, end)
+        }
+    }
+
+    /// The Max lookup waits for an amount's SDK call still on the network, as amount calls do.
+    func testThePlatformToCoreMaxLookupWaitsForTheCallBeforeIt() async {
+        let vm = await makeVM(pinned: .platform)
+        await vm.setAmountText("1") // a known fee keeps Max on while the next amount is asked
+        planner.holdFunding = true
+        let typing = Task { await vm.setAmountText("1.5") }
+        for _ in 0 ..< 200 where !planner.isHoldingFunding { await Task.yield() }
+        XCTAssertTrue(planner.isHoldingFunding)
+        XCTAssertTrue(vm.isMaxEnabled)
+        let probes = planner.requested.filter { $0 == .platformToCore }.count
+        planner.holdFunding = false
+        let max = Task { await vm.tapMax() }
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(planner.requested.filter { $0 == .platformToCore }.count, probes, "the lookup waits")
+        planner.releaseFunding()
+        await typing.value
+        await max.value
+        XCTAssertEqual(vm.amountDuffs, 199_000_000)
     }
 
     /// An accepted answer that reserves no fee is no answer: preparation would refuse it, so Send does not offer it.
@@ -1263,7 +1321,8 @@ final class SendAmountViewModelTests: XCTestCase {
         vm.typingDebounce = .milliseconds(300)
         let before = planner.fundingAmounts.count
         let first = Task { await vm.setAmountText("1") }
-        await Task.yield()
+        for _ in 0 ..< 200 where vm.amountText != "1" { await Task.yield() }
+        XCTAssertEqual(vm.amountText, "1", "the first amount is typed and waits for typing to settle")
         await vm.setAmountText("12")
         await first.value
         XCTAssertEqual(Array(planner.fundingAmounts.dropFirst(before)), [12 * oneDash], "only the settled amount")

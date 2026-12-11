@@ -86,9 +86,12 @@ final class WalletLifecycleOverlayPresenter {
     /// activation's: the pending mark stays until the root decides again while active.
     func setLockScreenVisible(_ visible: Bool) {
         lockScreenVisible = visible
-        if UIApplication.shared.applicationState == .active { lockDecisionPending = false }
+        if isApplicationActive() { lockDecisionPending = false }
         updateVisibility()
     }
+
+    /// Whether the app is active; replaced in tests.
+    var isApplicationActive: () -> Bool = { UIApplication.shared.applicationState == .active }
 
     /// Called synchronously by the root controller when the app resigns active: the lock state is undecided until
     /// the root's next `setLockScreenVisible`.

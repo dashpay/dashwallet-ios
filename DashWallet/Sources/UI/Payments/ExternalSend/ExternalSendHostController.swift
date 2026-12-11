@@ -374,11 +374,14 @@ final class ExternalSendLauncher: NSObject {
         return age > heldScanLifetime || age < 0
     }
 
-    /// Tells the holder at the unlock that the code they scanned on the lock screen was not opened.
+    /// Tells the holder at the unlock that the code they scanned on the lock screen was not opened. An alert over the
+    /// top controller, as a scan opens over it: an invitation's notice may be on screen at the same unlock, and a
+    /// Toast would sit under it unseen.
     @objc @MainActor
     static func presentHeldScanExpired(from presenter: UIViewController) {
-        ExternalSendHostController.toastPresenter(from: presenter).presentDashUIKitToast(
-            style: .info, message: heldScanExpiredText)
+        let alert = UIAlertController(title: nil, message: heldScanExpiredText, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+        presenter.topController().present(alert, animated: true)
     }
 
     static var heldScanExpiredText: String {
