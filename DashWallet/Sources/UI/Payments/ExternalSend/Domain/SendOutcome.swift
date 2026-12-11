@@ -120,9 +120,10 @@ enum SendOutcome {
     /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
     /// error case can come back in different classes (a resumed tracked lock, or the dispatch wrapper re-classing the
     /// source error), so a case alone never proves nothing left. Maybe sent or a held lock is in progress whatever the
-    /// case (a Retry could fund a second lock); not sent is not sent, the case only picking the reason's words, unless
-    /// the case reads otherwise and the wallet does not allow running it again. An unclassified error (`nil`, not
-    /// proven safe to retry) stays the app's own judgement by case.
+    /// case (a Retry could fund a second lock); not sent is not sent (it never left and can never execute), the case
+    /// only picking the reason's words. Retry returns to Send for a new payment rather than running the failed one
+    /// again, so the wallet's `isRetryable` does not hide it; where an earlier payment blocks this one the words say
+    /// so. An unclassified error (`nil`, not proven safe to retry) stays the app's own judgement by case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
         let byCase = outcomeByCase(for: error)
         switch error.delivery {
@@ -130,12 +131,18 @@ enum SendOutcome {
             return .inFlight
         case .notSent?:
             if case .notSent = byCase { return byCase }
-            // Not sent, but the wallet refuses to run it again (an earlier payment, possibly this same one, still
-            // holds it): no Retry that could pay twice, as before the class was read.
-            return error.isRetryable ? .notSent(.failed) : .inFlight
+            return .notSent(isBlockedByAnEarlierPayment(error) ? .earlierPaymentPending : .failed)
         case nil:
             return byCase
         }
+    }
+
+    /// The wallet's refusals because an earlier payment is unresolved (a shielded tip, an identity-funded shield):
+    /// classed not sent, their words ask to wait for it.
+    private static func isBlockedByAnEarlierPayment(_ error: PlatformWalletError) -> Bool {
+        if case .shieldedTipPending = error { return true }
+        if case .shieldedIdentityDebitPending = error { return true }
+        return false
     }
 
     /// The app's reading of an error case, for an unclassified error and for the words of a not-sent one.

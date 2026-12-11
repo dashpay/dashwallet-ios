@@ -192,13 +192,23 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
-    /// Classed not sent but not to be run again (an earlier payment, possibly this same one, still holds it): no Retry
-    /// that could pay twice. A case the app reads as not sent keeps its reading.
-    func testANotSentTheWalletWillNotRunAgainOffersNoRetry() {
-        let blocked = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
-        assertInFlight(PlatformWalletError.shieldedTipPending(Self.rawSdkText, payment: blocked))
-        assertInFlight(PlatformWalletError.shieldedIdentityDebitPending(Self.rawSdkText, payment: blocked))
-        XCTAssertNotNil(assertNotSent(PlatformWalletError.coreInsufficientFunds(Self.rawSdkText, payment: blocked)))
+    /// Classed not sent, it is not sent whether or not the wallet would run the same call again (Retry returns to Send
+    /// for a new payment): a refusal the same call would meet again is a plain failure, one an earlier payment blocks
+    /// asks to wait for it.
+    func testANotSentTheWalletWillNotRunAgainIsStillNotSent() {
+        let notAgain = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        guard case .failed? = assertNotSent(PlatformWalletError.walletOperation(Self.rawSdkText, payment: notAgain)) else {
+            return XCTFail("expected .failed")
+        }
+        XCTAssertNotNil(assertNotSent(PlatformWalletError.coreInsufficientFunds(Self.rawSdkText, payment: notAgain)))
+        for error in [PlatformWalletError.shieldedTipPending(Self.rawSdkText, payment: notAgain),
+                      .shieldedIdentityDebitPending(Self.rawSdkText, payment: notAgain)] {
+            guard case .earlierPaymentPending? = assertNotSent(error) else {
+                return XCTFail("expected .earlierPaymentPending for \(error)")
+            }
+        }
+        // Unclassified, the app keeps them in progress (not proven safe).
+        assertInFlight(PlatformWalletError.shieldedTipPending(Self.rawSdkText))
     }
 
     /// The class reaches through the coordinator's wrapper too.

@@ -1303,7 +1303,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// A Platform to Shielded capacity refusal, unless the wallet classes it as a payment that may have left: that one
     /// keeps its class for the outcome (`SendOutcome`).
     nonisolated static func isShieldCapacityRefusal(_ error: Error) -> Bool {
-        guard case PlatformWalletError.shieldedInsufficientBalance = error, let refusal = error as? PlatformWalletError
+        let inner = AssetLockInputLimit.innermost(error)
+        guard case PlatformWalletError.shieldedInsufficientBalance = inner, let refusal = inner as? PlatformWalletError
         else { return false }
         return AssetLockInputLimit.isRefusalBeforeAnyLock(refusal)
     }

@@ -1492,8 +1492,6 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check, unless the wallet classes it
-    /// as a payment that may have left.
     /// Through the coordinators' wrappers too: a wrapped not-sent class or input-limit refusal has no lock, a wrapped
     /// unclassified invalid parameter is the minimum refusal.
     func testWrappedFailuresAreReadThroughTheWrapper() {
@@ -1516,8 +1514,17 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
             PlatformWalletError.shieldedInsufficientBalance("x", payment: .maybeSent)))
         XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(PlatformWalletError.walletOperation("x")))
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
+            PlatformWalletError.shieldedInsufficientBalance("x", payment: held)))
+        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(ShieldedTransferCoordinator.CoordinatorError
+            .transferFailed(PlatformWalletError.shieldedInsufficientBalance(
+                "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)))))
     }
 
+    /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check, unless the wallet classes it
+    /// as a payment that may have left.
     func testAnInvalidParameterClassedMaybeSentIsNotTheMinimumRefusal() {
         guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
             after: PlatformWalletError.invalidParameter("x")) else { return XCTFail() }
