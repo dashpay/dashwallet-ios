@@ -732,7 +732,9 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         } catch {
             failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
-            if let check = AssetLockInputLimit.check(for: error) {
+            // Combining coins leads to another top-up: only after a refusal
+            // that proved nothing was sent.
+            if failureSentNothing, let check = AssetLockInputLimit.check(for: error) {
                 inputLimitCheck = check
             } else {
                 errorMessage = error.localizedDescription

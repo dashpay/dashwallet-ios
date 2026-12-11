@@ -600,7 +600,9 @@ final class InternalTransferRunner: ObservableObject {
             notice = request?.coreShieldedDrain != nil || isCoreDrainRecovery ? .drainPending : .submitted
         case .failed(let message):
             phase = .failed(message)
-            if let check = coordinator.inputLimitCheck {
+            // Combining coins leads to another payment: only after a failure
+            // that proved nothing was sent.
+            if coordinator.lastFailureSentNothing, let check = coordinator.inputLimitCheck {
                 notice = .needsCoinConsolidation(check)
             } else {
                 notice = .failed(message)

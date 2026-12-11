@@ -142,9 +142,11 @@ final class SendHandOffAmountMessageTests: XCTestCase {
 
     func testAWalletSwitchDropsTheHandOffOfThePreviousWallet() {
         let model = transferStep()
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .testnet) }
         let settlement = handOff(model)
         model.keepFormAfterHandOff()
 
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([2]), network: .testnet) }
         model.activeWalletDidChange()
         settlement.send(.sentNothing)
 
@@ -339,6 +341,17 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertEqual(spy.failures, 0)
     }
 
+    func testAPaymentNotFromTheSendFormDropsTheFormsLink() {
+        let host = DWBasePayViewController()
+        var states: [Bool] = []
+        host.paymentSendingDidChange = { states.append($0) }
+
+        host.performPay(to: URL(string: "dash:")!)
+
+        XCTAssertNil(host.paymentSendingDidChange)
+        XCTAssertEqual(states, [], "another payment never marks or ends the form's hand-off")
+    }
+
     func testThePayControllerPassesTheProcessorsSendingStateOn() {
         let host = DWBasePayViewController()
         var states: [Bool] = []
@@ -409,12 +422,28 @@ final class SendHandOffAmountMessageTests: XCTestCase {
 
     func testAWalletSwitchJudgesTheAmountAgain() {
         let model = contactStep()
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .testnet) }
         model.sendWasHandedOff()
 
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .testnet) }
         NotificationCenter.default.post(name: SwiftDashSDKWalletState.activeWalletDidChangeNotification, object: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(model.isSendHandedOff, "a rebind of the same wallet keeps the hand-off")
 
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([2]), network: .testnet) }
+        NotificationCenter.default.post(name: SwiftDashSDKWalletState.activeWalletDidChangeNotification, object: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertFalse(model.isSendHandedOff)
+    }
+
+    func testARebindOfTheSameWalletKeepsTheTransferHandOff() {
+        let model = transferStep()
+        model.activeWalletContext = { ActiveWalletContext(walletId: Data([1]), network: .testnet) }
+        _ = handOff(model)
+
+        model.activeWalletDidChange()
+
+        XCTAssertTrue(model.isTransferHandedOff)
     }
 
     func testANewSourceJudgesTheAmountAgain() {

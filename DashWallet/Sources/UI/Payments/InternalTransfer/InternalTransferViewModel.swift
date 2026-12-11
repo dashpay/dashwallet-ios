@@ -1686,11 +1686,17 @@ final class InternalTransferViewModel: ObservableObject {
     private var amountClearedAtHandOff: (text: String, unit: InternalTransferUnit)?
     /// Set while a kept form clears its amount at the hand-off: not an edit.
     private var isClearingKeptForm = false
+    /// The wallet and network the handed-off transfer spends.
+    private var handOffWalletContext: ActiveWalletContext?
+    /// Reads the active wallet and network; a test replaces it.
+    var activeWalletContext: () -> ActiveWalletContext = { .current }
 
     /// Another wallet's form: a handed-off transfer was the previous wallet's,
     /// and its amount is not given back here; a drain Max was that wallet's.
+    /// The notification also comes for a rebind of the same wallet, which
+    /// keeps the hand-off.
     func activeWalletDidChange() {
-        endTransferHandOff()
+        if activeWalletContext() != handOffWalletContext { endTransferHandOff() }
         guard isCoreShieldedDrain else { return }
         clearMaxSelection()
         amountText = "0"
@@ -1708,6 +1714,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard !isTransferHandedOff else { return }
         DWLogger.log("Internal transfer: handed off, the balance check stops until it settles or the entry changes")
         isTransferHandedOff = true
+        handOffWalletContext = activeWalletContext()
         handOffSettlement = settlement
             .compactMap { $0 }
             .first()

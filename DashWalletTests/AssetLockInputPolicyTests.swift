@@ -497,6 +497,8 @@ final class SpendFailureProofTests: XCTestCase {
     func testAPlatformAddressHelperRefusalComesBeforeItsSDKCall() {
         let refusal = Coordinator.CoordinatorError.transferFailed(PlatformAddressSyncCoordinator.SendError.coordinatorNotReady)
         XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
+            refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
     }
 
     // MARK: Sending again

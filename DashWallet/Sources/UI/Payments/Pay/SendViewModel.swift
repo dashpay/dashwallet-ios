@@ -562,8 +562,9 @@ final class SendViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                // The handed-off send spent another wallet's balance.
-                self.endSendHandOff()
+                // Another wallet or network: the handed-off send spent the
+                // previous one's balance. A rebind of the same wallet keeps it.
+                if self.activeWalletContext() != self.handOffWalletContext { self.endSendHandOff() }
                 self.withdrawalAmountChecker.reset()
                 self.preflightTask?.cancel()
                 self.preflightTask = nil
@@ -1613,6 +1614,10 @@ final class SendViewModel: ObservableObject {
     /// amount was checked against, and this step can be on screen meanwhile:
     /// while a sheet over it closes, or before the success screen opens.
     @Published private(set) var isSendHandedOff = false
+    /// The wallet and network the handed-off send spends.
+    private var handOffWalletContext: ActiveWalletContext?
+    /// Reads the active wallet and network; a test replaces it.
+    var activeWalletContext: () -> ActiveWalletContext = { .current }
 
     /// A send of the amount on screen went out: the amount is no longer judged
     /// against the balance it is spending.
@@ -1620,6 +1625,7 @@ final class SendViewModel: ObservableObject {
         guard !isSendHandedOff else { return }
         DWLogger.log("Send: handed off, the balance check stops until it is known unsent or the entry changes")
         isSendHandedOff = true
+        handOffWalletContext = activeWalletContext()
     }
 
     /// The send is known to have sent nothing, the entry changed, or the

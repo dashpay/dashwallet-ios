@@ -781,4 +781,41 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertFalse(caller.canTryAgain, "a drain resumes from its marker, not from this sheet")
     }
 
+    func testAFeeRefusalAfterTheSpendCallSettlesAsSentNothingOnlyWithRustsProof() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        let runner = InternalTransferRunner(coordinator)
+        runner.isCoreDrainRecovery = true
+        coordinator.spendCalled = true
+
+        XCTAssertTrue(coordinator.handleFeeAboveCeiling(NotSentRefusal(feeDuffs: 30_000), lockDuffs: 100_000))
+        XCTAssertTrue(coordinator.lastFailureSentNothing)
+        XCTAssertTrue(coordinator.lastFailureMaySendAgain, "a new confirmation at the raised fee")
+        XCTAssertEqual(coordinator.raisedAssetLockFeeDuffs, 30_000)
+
+        XCTAssertTrue(coordinator.handleFeeAboveCeiling(UnclassifiedFeeRefusal(feeDuffs: 30_000), lockDuffs: 100_000))
+        XCTAssertFalse(coordinator.lastFailureSentNothing, "no class, no proof")
+        XCTAssertEqual(runner.settlements, [true, false])
+    }
+
+    func testTheSendSheetLeavesAsASendAfterAFailureThatMayHaveSent() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        let caller = SendRetryHarness(coordinator)
+        coordinator.phase = .failed("test failure")
+
+        coordinator.lastFailureSentNothing = false
+        caller.closeAction()
+        XCTAssertEqual(caller.completions, 1)
+        XCTAssertFalse(caller.isSwipeDismissible)
+
+        coordinator.lastFailureSentNothing = true
+        caller.closeAction()
+        XCTAssertEqual(caller.cancellations, 1)
+        XCTAssertTrue(caller.isSwipeDismissible)
+
+        coordinator.phase = .proving
+        XCTAssertFalse(caller.isSwipeDismissible, "never while sending")
+    }
+
 }

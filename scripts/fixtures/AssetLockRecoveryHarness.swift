@@ -241,6 +241,7 @@ final class ShieldedTransferCoordinator {
     var destinationRaw43: Data?
     let coordinator: ShieldedTransferCoordinator
     var cancellations = 0
+    var completions = 0
     /// The fee confirmed at Continue, and the fee a refusal raised it to.
     var confirmedLockMinerFeeDuffs: UInt64?
     var raisedLockMinerFeeDuffs: UInt64?
@@ -249,6 +250,7 @@ final class ShieldedTransferCoordinator {
     var confirmations: Int { submittedCeilings.count }
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     func onCancel() { cancellations += 1 }
+    func onCompleted() { completions += 1 }
     func submit(lockMinerFeeDuffs: UInt64?) { submittedCeilings.append(lockMinerFeeDuffs) }
     // SEND_RETRY
 }
@@ -287,8 +289,17 @@ enum DWIdentityAuthorizer {
 
 // Input-limit edge: no recovery test exceeds it, and the coordinator's only
 // envelope is `transferFailed`.
-/// Stands in for an SDK refusal Rust classed `.notSent`.
-struct NotSentRefusal: Error {}
+/// Stands in for an SDK refusal Rust classed `.notSent`; with `feeDuffs`, the
+/// SDK's refusal of a lock over its confirmed fee.
+struct NotSentRefusal: Error { var feeDuffs: UInt64? = nil }
+/// An SDK refusal of a lock over its confirmed fee that Rust did not class.
+struct UnclassifiedFeeRefusal: Error { let feeDuffs: UInt64 }
+enum AssetLockFeeQuote {
+    static func refusedFeeDuffs(_ error: Error) -> UInt64? {
+        (error as? NotSentRefusal)?.feeDuffs ?? (error as? UnclassifiedFeeRefusal)?.feeDuffs
+    }
+    static func recordRefusal(lockDuffs: UInt64, feeDuffs: UInt64) {}
+}
 /// The production proof reads Rust's class; here only `NotSentRefusal` has one.
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {

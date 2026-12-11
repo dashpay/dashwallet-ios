@@ -294,4 +294,41 @@ import XCTest
         XCTAssertFalse(model.failureSentNothing, "the unshield already moved the funds")
     }
 
+    func testTheRunnerSettlesATopUpWithItsExecutorsProof() async {
+        let runner = InternalTransferRunner()
+        let request = InternalTransferRequest(amountDuffsUnsigned: 100)
+        host.wallet!.managedIdentityIds = []
+        await runner.runTopUp(.init(identityId: Data([2]), source: .shielded), request)
+        host.wallet = ManagedPlatformWallet()
+        host.manager!.failure = PlatformWalletError.walletOperation("unclassified")
+        await runner.runTopUp(.init(identityId: Data([2]), source: .shielded), request)
+        XCTAssertEqual(runner.settlements, [true, false])
+    }
+
+    func testTheInputLimitPreCheckProvesNothingWasSent() async {
+        SwiftDashSDKTransactionSender.coins = (0..<101).map { _ in
+            .init(isFinal: true, valueDuffs: 1_000_000, isCombinable: true)
+        }
+        let model = IdentityTopUpViewModel()
+        _ = await model.topUp(identityId: Data([2]), amountDuffs: 99_000_000, source: .transparent)
+        XCTAssertNotNil(model.inputLimitCheck)
+        XCTAssertTrue(model.failureSentNothing)
+    }
+
+    func testAnInputLimitRefusalThatMayHaveSentOffersNoCombine() async {
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.assetLockTooManyInputs, false),
+            (.classified(.init(delivery: .notSent)), true),
+        ]
+        for (refusal, combines) in cases {
+            host.wallet = ManagedPlatformWallet()
+            host.wallet!.fundingFailure = AssetLockInputLimit.TooManyInputsError(
+                check: .drain(inputBudget: 100), delivery: refusal.delivery)
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
+            XCTAssertEqual(model.inputLimitCheck != nil, combines, "\(refusal)")
+            XCTAssertEqual(model.failureSentNothing, combines, "\(refusal)")
+        }
+    }
+
 }

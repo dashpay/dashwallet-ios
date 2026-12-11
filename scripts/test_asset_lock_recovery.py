@@ -61,7 +61,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    nonisolated static func resumePaidOwnBalanceWithoutRecord(",
                    "    nonisolated static func failureProvesNothingSent(",
                    "    nonisolated static func failureAllowsSendingAgain(",
-                   "    nonisolated static func sdkAllowsRunningAgain("):
+                   "    nonisolated static func sdkAllowsRunningAgain(",
+                   "    private func handleFeeAboveCeiling("):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1
@@ -87,7 +88,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
             depth += (text[end] == "{") - (text[end] == "}")
             end += 1
         return text[start:end].replace("private func", "func", 1)
-    harness = harness.replace("// PRODUCTION_METHODS", "\n".join(methods))
+    harness = harness.replace("// PRODUCTION_METHODS", "\n".join(methods).replace(
+        "    private func handleFeeAboveCeiling(", "    func handleFeeAboveCeiling("))
     harness = harness.replace("// COINJOIN_RETRY", caller_method(
         "DashWallet/Sources/UI/Home/Views/CoinJoinMoveFunds/CoinJoinMoveFundsViewModel.swift",
         "    func retryShielded()"))
@@ -108,6 +110,11 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     harness = harness.replace("// SEND_RETRY", "\n".join((
         caller_method(send, "    private func tryAgain()"),
         caller_method(send, "    private var canTryAgain: Bool").replace("private var", "var", 1),
+        caller_method(send, "    private var closeAction: () -> Void").replace("private var", "var", 1),
+        caller_method(send, "    private var isSwipeDismissible: Bool").replace("private var", "var", 1),
+        caller_method(send, "    private var isInFlight: Bool").replace("private var", "var", 1),
+        caller_method(send, "    nonisolated static func leavesAsSent("),
+        caller_method(send, "    nonisolated static func consolidationCheck("),
         caller_method(send, "    private var retriesRecordedLock: Bool").replace("private var", "var", 1),
         caller_method(send, "    private var canResumeUnconfirmedLock: Bool").replace("private var", "var", 1),
         caller_method(send, "    private var coreLockMinerFeeDuffs: UInt64?").replace("private var", "var", 1))))

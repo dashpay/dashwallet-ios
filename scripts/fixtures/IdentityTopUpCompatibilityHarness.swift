@@ -59,8 +59,9 @@ enum PlatformPaymentIdentityFundingPolicy {
         guard managedIdentityIds.contains(identityId) else { throw TestBoundaryError.unusedRoute }
         return identityId
     }
+    var fundingFailure: Error?
     func topUpIdentityWithFunding(identityId: Data, amountDuffs: UInt64, accountIndex: Int) async throws -> UInt64 {
-        throw TestBoundaryError.unusedRoute
+        throw fundingFailure ?? TestBoundaryError.unusedRoute
     }
     func topUpIdentityFromAddresses(
         identityId: Data, inputs: [IdentityAddressInput], addressSigner: KeychainSigner
@@ -151,6 +152,7 @@ struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
 @MainActor final class InternalTransferRunner {
     var phase: Phase = .idle
     var notice: Notice?
-    func settle(sentNothing: Bool) {}
+    var settlements: [Bool] = []
+    func settle(sentNothing: Bool) { settlements.append(sentNothing) }
     // PRODUCTION_RUNNER
 }
