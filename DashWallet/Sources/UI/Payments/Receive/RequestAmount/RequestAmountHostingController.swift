@@ -47,6 +47,9 @@ final class RequestAmountHostingController: UIViewController {
     private let state: State
     /// The caption over the address; nil keeps the screen's Core caption.
     private let addressCaption: String?
+    /// The request is to the permanent shielded address. Fixed with the address
+    /// for the sheet's whole life, whatever the card behind it shows meanwhile.
+    let showsShieldedFallbackWarning: Bool
 
     /// Bridges the ObjC delegate callback into `@Published` values.
     @MainActor
@@ -62,6 +65,10 @@ final class RequestAmountHostingController: UIViewController {
         /// view: rates can land after this sheet is on screen, and the view
         /// redraws on this object alone.
         @Published var fiatAmount: String = ""
+        /// What the tallest detent leaves for the content under the sheet's
+        /// header. Taller content scrolls: `BottomSheet` would clip it, and
+        /// with it the Share button.
+        @Published var maxContentHeight: CGFloat = .infinity
     }
 
     /// The content's natural height, as `BottomSheet(fillsHeight: false)`
@@ -72,7 +79,12 @@ final class RequestAmountHostingController: UIViewController {
     /// Handle for the exchange-rate subscription, released in `deinit`.
     private var exchangerObserver: CurrencyExchangerObserver?
 
-    init(model: DWReceiveModelProtocol, addressCaption: String? = nil) {
+    init(
+        model: DWReceiveModelProtocol,
+        addressCaption: String? = nil,
+        showsShieldedFallbackWarning: Bool = false
+    ) {
+        self.showsShieldedFallbackWarning = showsShieldedFallbackWarning
         self.model = model
         self.addressCaption = addressCaption
         self.state = State()
@@ -103,9 +115,13 @@ final class RequestAmountHostingController: UIViewController {
         from presenter: UIViewController,
         model: DWReceiveModelProtocol,
         addressCaption: String? = nil,
+        showsShieldedFallbackWarning: Bool = false,
         delegate: RequestAmountHostingControllerDelegate?
     ) -> RequestAmountHostingController {
-        let controller = RequestAmountHostingController(model: model, addressCaption: addressCaption)
+        let controller = RequestAmountHostingController(
+            model: model,
+            addressCaption: addressCaption,
+            showsShieldedFallbackWarning: showsShieldedFallbackWarning)
         controller.delegate = delegate
         controller.modalPresentationStyle = .pageSheet
 
@@ -130,6 +146,8 @@ final class RequestAmountHostingController: UIViewController {
                 // `fillsHeight: false` measures without the home-indicator
                 // inset, so the strip has to be added back here.
                 let bottomInset = controller.view.window?.safeAreaInsets.bottom ?? 0
+                // Already without the home-indicator inset, unlike the height below.
+                controller.limitContent(to: context.maximumDetentValue)
                 return min(controller.measuredHeight + bottomInset, context.maximumDetentValue)
             }]
         }
@@ -183,6 +201,7 @@ final class RequestAmountHostingController: UIViewController {
             state: state,
             amountDuffs: model.amount,
             addressCaption: addressCaption,
+            showsShieldedFallbackWarning: showsShieldedFallbackWarning,
             onCopyAddress: { [weak self] in self?.copyAddress() },
             onCopyQRCode: { [weak self] in self?.copyQRCode() },
             onCopyUsername: { [weak self] in self?.copyUsername() },
@@ -221,6 +240,20 @@ final class RequestAmountHostingController: UIViewController {
         guard let sheet = sheetPresentationController else { return }
         sheet.animateChanges { sheet.invalidateDetents() }
     }
+
+    /// Caps the content at what is left of `sheetHeight` under the header. Set
+    /// on the next turn: the detent resolver that calls this runs in layout.
+    private func limitContent(to sheetHeight: CGFloat) {
+        let limit = max(0, sheetHeight - headerHeight)
+        guard abs(limit - state.maxContentHeight) > 0.5 else { return }
+        DispatchQueue.main.async { [weak self] in self?.state.maxContentHeight = limit }
+    }
+
+    /// The height `BottomSheet` takes above its content: grabber and close row.
+    private lazy var headerHeight: CGFloat = UIHostingController(
+        rootView: DashUIKit.BottomSheet(showBackButton: .constant(false), fillsHeight: false) {
+            Color.clear.frame(height: 0)
+        }).sizeThatFits(in: CGSize(width: 375, height: CGFloat.greatestFiniteMagnitude)).height
 
     private func setupContent() {
         let hostingController = sheetHostingController
@@ -318,27 +351,44 @@ private struct RequestAmountScreenContainer: View {
 
     let amountDuffs: UInt64
     let addressCaption: String?
+    let showsShieldedFallbackWarning: Bool
     let onCopyAddress: () -> Void
     let onCopyQRCode: () -> Void
     let onCopyUsername: () -> Void
     let onShare: () -> Void
 
     var body: some View {
-        RequestAmountScreen(
-            amountDuffs: amountDuffs,
-            fiatAmount: state.fiatAmount,
-            qrCodeImage: state.qrCodeImage,
-            paymentAddress: state.paymentAddress,
-            addressCaption: addressCaption ?? RequestAmountScreen.coreAddressCaption,
-            username: state.username,
-            isWatchingForReceipt: state.isWatchingForReceipt,
-            onCopyAddress: onCopyAddress,
-            onCopyQRCode: onCopyQRCode,
-            onCopyUsername: onCopyUsername,
-            onShare: onShare)
-            .transientToast(
-                isPresented: $state.copiedToastVisible,
-                style: .copied,
-                message: String(localized: "Copied", comment: ""))
+        ScrollView {
+            RequestAmountScreen(
+                amountDuffs: amountDuffs,
+                fiatAmount: state.fiatAmount,
+                qrCodeImage: state.qrCodeImage,
+                paymentAddress: state.paymentAddress,
+                addressCaption: addressCaption ?? RequestAmountScreen.coreAddressCaption,
+                username: state.username,
+                showsShieldedFallbackWarning: showsShieldedFallbackWarning,
+                isWatchingForReceipt: state.isWatchingForReceipt,
+                onCopyAddress: onCopyAddress,
+                onCopyQRCode: onCopyQRCode,
+                onCopyUsername: onCopyUsername,
+                onShare: onShare)
+        }
+        .modifier(BounceOnlyWhenScrollable())
+        .frame(maxHeight: state.maxContentHeight)
+        .transientToast(
+            isPresented: $state.copiedToastVisible,
+            style: .copied,
+            message: String(localized: "Copied", comment: ""))
+    }
+}
+
+/// A request that fits does not scroll, so it does not bounce either.
+private struct BounceOnlyWhenScrollable: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content.scrollBounceBehavior(.basedOnSize)
+        } else {
+            content
+        }
     }
 }

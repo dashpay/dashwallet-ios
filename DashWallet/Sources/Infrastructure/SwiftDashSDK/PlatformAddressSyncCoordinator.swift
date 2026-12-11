@@ -110,6 +110,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     @Published public private(set) var isRunning: Bool = false
     @Published public private(set) var isShieldedRunning: Bool = false
+    /// The selected wallet's shielded account is bound. Receive's shielded
+    /// placeholder retries on it, since a failed sync start leaves
+    /// `isShieldedRunning` false on a wallet that can already produce an address.
+    @Published public private(set) var isShieldedBound: Bool = false
     private var lifecycleGeneration: UInt64 = 0
     @Published public private(set) var runningNetwork: Network? = nil
 
@@ -260,6 +264,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .store(in: &balanceObservers)
         shieldedBalances.$state
             .sink { [weak self] in self?.shieldedBalanceState = $0 }
+            .store(in: &balanceObservers)
+        shieldedBalances.$isBound
+            .sink { [weak self] in self?.isShieldedBound = $0 }
             .store(in: &balanceObservers)
         Publishers.CombineLatest(shieldedBalances.$lastError, shieldedBalances.$syncStartError)
             .sink { [weak self] restoreError, startError in

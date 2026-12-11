@@ -381642,6 +381642,9 @@
         }
       }
     },
+    "People who pay to it can be linked to each other." : {
+      "comment" : "Receive: shielded fallback warning subtitle"
+    },
     "Per-Phase Progress" : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -576091,6 +576094,9 @@
           }
         }
       }
+    },
+    "This is your permanent shielded address." : {
+      "comment" : "Receive: shielded fallback warning title"
     },
     "This isn't a DashPay user QR code." : {
       "comment" : "DashPay Contacts: scanned QR is a payment/invitation/foreign code",
