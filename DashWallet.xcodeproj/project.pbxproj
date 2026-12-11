@@ -3858,6 +3858,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		51DC0001300000000000DC01 /* DashConnect */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DashWallet/Sources/UI/DashConnect; sourceTree = SOURCE_ROOT; };
 		51DC0002300000000000DC02 /* DashConnect */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DashWallet/Sources/Models/DashConnect; sourceTree = SOURCE_ROOT; };
 		51DFA7FB2FA8EAF2001EDB3A /* Components */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Components; sourceTree = "<group>"; };
+		5CA4D5E1A0000000000000C1 /* CardsRelay */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "DashWallet/Sources/Models/Explore Dash/Services/DashSpend/CardsRelay"; sourceTree = SOURCE_ROOT; };
+		5CA4D5E1A0000000000000C2 /* CardsRelayTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = DashWalletTests/CardsRelay; sourceTree = SOURCE_ROOT; };
 		5D01A11CE5B0000000000001 /* Notifications */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -6241,6 +6243,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BB0000092DUMMYID001234567 /* DashSpend/DashSpendRepositoryFactory.swift */,
 				GG0000032DUMMYID001234567 /* GeoRestrictionService.swift */,
 				DD0000012DUMMYID001234567 /* DashSpend/PiggyCards */,
+				5CA4D5E1A0000000000000C1 /* CardsRelay */,
 				47AE8BAC28BFAE6700490F5E /* DWLocationManager.swift */,
 				47AE8BA828BFAE5800490F5E /* ExploreDatabaseSyncManager.swift */,
 			);
@@ -7144,6 +7147,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		75D5F3EC191EC270004AB296 /* DashWalletTests */ = {
 			isa = PBXGroup;
 			children = (
+				5CA4D5E1A0000000000000C2 /* CardsRelayTests */,
 				E12F7F1F376A7ED784840839 /* ShieldedWithdrawalHistoryTests.swift */,
 				A11C00001274000000000031 /* AssetLockInputPolicyTests.swift */,
 				47A184E4299CC19A0017E32C /* rates.json */,
@@ -8719,6 +8723,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				51DC0001300000000000DC01 /* DashConnect */,
 				51DC0002300000000000DC02 /* DashConnect */,
 				51DFA7FB2FA8EAF2001EDB3A /* Components */,
+				5CA4D5E1A0000000000000C1 /* CardsRelay */,
 				5D01A11CE5B0000000000001 /* Notifications */,
 			);
 			name = dashwallet;
@@ -8734,6 +8739,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			isa = PBXNativeTarget;
 			buildConfigurationList = 75D5F3F9191EC270004AB296 /* Build configuration list for PBXNativeTarget "DashWalletTests" */;
 			fileSystemSynchronizedGroups = (
+				5CA4D5E1A0000000000000C2 /* CardsRelayTests */,
 				5D01A11CE5B0000000000002 /* NotificationsTests */,
 			);
 			buildPhases = (
@@ -8829,6 +8835,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				51DC0001300000000000DC01 /* DashConnect */,
 				51DC0002300000000000DC02 /* DashConnect */,
 				51DFA7FB2FA8EAF2001EDB3A /* Components */,
+				5CA4D5E1A0000000000000C1 /* CardsRelay */,
 				5D01A11CE5B0000000000001 /* Notifications */,
 			);
 			name = dashpay;
