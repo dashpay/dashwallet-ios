@@ -376,7 +376,8 @@ static NSString *DWReversedHexString(NSData *data) {
                                                    // hidden: the build's error text can carry wallet figures, so a
                                                    // fixed message stands in for it there.
                                                    NSString *message = self.onLockScreen
-                                                                           ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet and try again.", nil)
+                                                                           ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet and try again.",
+                                                                                               @"Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures")
                                                                            : error.localizedDescription;
                                                    [self failedWithError:error
                                                                    title:NSLocalizedString(@"Couldn't make payment", nil)

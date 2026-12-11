@@ -68,7 +68,7 @@ final class PreparedStandardSend: NSObject {
         address: String,
         amount: UInt64,
         coreTransaction: FinalizedCoreTransaction,
-        signer: SwiftDashSDKTransactionSender.CoinJoinWalletBinding
+        signer: SwiftDashSDKTransactionSender.SendSigner
     ) {
         self.txData = txData
         self.txHash = txHash
@@ -775,14 +775,16 @@ final class WalletSendService: NSObject {
     ///
     /// The selected network and the active wallet id move first on a switch,
     /// while the host still publishes the old wallet until its teardown ends —
-    /// so the network, the wallet id and the wallet handle are all compared;
+    /// so the selected and the running network, the wallet id and the wallet handle are all compared;
     /// a wallet id alone can repeat across networks. The identity is read
     /// fresh rather than from the cached snapshot, and one that cannot be
     /// read refuses too: the user prepares again.
     private func refuseIfSenderChanged(_ prepared: PreparedContactPayment) async throws {
         let mismatch: String? = await MainActor.run {
             let network = WalletEnvironment.networkKind
-            guard network == prepared.network else { return "network changed" }
+            guard network == prepared.network,
+                  SwiftDashSDKHost.shared.runningNetwork == WalletEnvironment.network
+            else { return "network changed" }
             guard SwiftDashSDKHost.shared.wallet === prepared.wallet,
                   WalletEnvironment.activeWalletId(for: network) == prepared.wallet.walletId
             else { return "wallet changed" }

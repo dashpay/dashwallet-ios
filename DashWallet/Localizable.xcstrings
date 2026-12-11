@@ -543398,7 +543398,7 @@
       }
     },
     "The payment couldn't be prepared. Unlock the wallet and try again." : {
-
+      "comment" : "Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures"
     },
     "The payment request could not be read." : {
       "comment" : "BIP70 payment error",

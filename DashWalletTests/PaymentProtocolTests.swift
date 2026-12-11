@@ -504,6 +504,38 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    /// The signer check every prepared Core send runs before its prompt and at broadcast: it
+    /// refuses unless the selected and the running network, the host's wallet instance and the
+    /// active wallet id are all still the signer's.
+    func testSignerMismatchRefusesEveryChangeOfWalletOrNetwork() {
+        let signer = NSObject()
+        let id = Data(repeating: 0x5a, count: 32)
+        func mismatch(
+            signerWallet: AnyObject? = signer,
+            selected: SwiftDashSDK.Network? = .mainnet, running: SwiftDashSDK.Network? = .mainnet,
+            host: AnyObject? = signer, active: Data? = id
+        ) -> String? {
+            SwiftDashSDKTransactionSender.signerMismatch(
+                signerWallet: signerWallet, signerWalletId: id, signerNetwork: .mainnet,
+                selectedNetwork: selected, runningNetwork: running,
+                hostWallet: host, activeWalletId: active)
+        }
+
+        XCTAssertNil(mismatch())
+        // A network switch: the selection moves before the host is torn down.
+        XCTAssertEqual(mismatch(selected: .testnet), "network changed")
+        XCTAssertEqual(mismatch(running: .testnet), "network changed")
+        XCTAssertEqual(mismatch(running: nil), "network changed")
+        // A wallet switch: the active id moves before the host rebinds.
+        XCTAssertEqual(mismatch(active: Data(repeating: 0x6b, count: 32)), "wallet changed")
+        XCTAssertEqual(mismatch(active: nil), "wallet changed")
+        // The same wallet reopened by a runtime rebuild is another instance.
+        XCTAssertEqual(mismatch(host: NSObject()), "wallet changed")
+        XCTAssertEqual(mismatch(host: nil), "wallet changed")
+        // The signing wallet was released.
+        XCTAssertEqual(mismatch(signerWallet: nil), "wallet changed")
+    }
+
     func testAcceptedRecordsRecentSendAndBecomesOneShot() throws {
         var calls = 0
         let send = prepared(hashByte: 0xa1) {
