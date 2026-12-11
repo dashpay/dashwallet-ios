@@ -1052,27 +1052,47 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     }
 
     /// Whether an asset lock may have been built when a Core top-up threw `error`. The wallet's class decides first
-    /// (`PlatformWalletError.delivery`): not sent proves no lock left Core, maybe sent or a held lock means one may
-    /// have. An unclassified failure is read by its case: only refusals of the lock's coin selection, and the SDK's
-    /// parameter checks that run before it, prove it was not; any other counts as a possibly built lock (ADR-0040:
-    /// doubt is `inFlight`).
+    /// (`PlatformWalletError.delivery`): not sent proves this call left no lock on Core (an earlier payment blocking it
+    /// is the outcome's concern, `SendOutcome`), maybe sent or a held lock means one may have. An unclassified failure
+    /// is read by its case: only refusals of the lock's coin selection, and the SDK's parameter checks that run before
+    /// it, prove it was not; any other counts as a possibly built lock (ADR-0040: doubt is `inFlight`).
     /// Read through the coordinators' wrappers (`AssetLockInputLimit.innermost`).
     static func lockMayExist(after error: Error) -> Bool {
         let inner = AssetLockInputLimit.innermost(error)
         // Only a refusal before any lock becomes this (`AssetLockInputLimit.mappingRefusal`).
         if inner is AssetLockInputLimit.TooManyInputsError { return false }
-        if let walletError = inner as? PlatformWalletError {
-            switch walletError.delivery {
-            case .notSent?: return false
-            case .maybeSent?, .lockHeld?: return true
-            case nil: break
-            }
+        guard let walletError = inner as? PlatformWalletError else { return true }
+        switch walletError.delivery {
+        case .notSent?: return false
+        case .maybeSent?, .lockHeld?: return true
+        case nil: break
         }
-        switch inner as? PlatformWalletError {
-        case .assetLockInsufficientFunds?, .coreInsufficientFunds?, .noSelectableInputs?, .assetLockTooManyInputs?,
-             .invalidParameter?:
+        switch walletError {
+        case .assetLockInsufficientFunds, .coreInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs,
+             .invalidParameter:
             return false
-        default:
+        case .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork, .walletOperation, .identityNotFound,
+             .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
+             .memoryAllocation, .arithmeticOverflow, .assetLockNotTracked, .assetLockAlreadyConsumed,
+             .assetLockFundingMismatch, .assetLockRecipientMismatch, .assetLockNotChainLocked,
+             .invitationKeysAlreadyRegistered, .invitationClaimedByThisWallet, .invitationNotReady,
+             .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired, .protocolVersionNotActive,
+             .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
+             .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
+             .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
+             .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
+             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
+             .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
+             .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
+             .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,
+             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
+             .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired,
+             .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch,
+             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
+             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
+             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
+             .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
+             .consensusRejection, .unknown:
             return true
         }
     }

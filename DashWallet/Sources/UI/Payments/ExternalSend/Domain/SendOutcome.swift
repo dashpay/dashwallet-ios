@@ -141,8 +141,9 @@ enum SendOutcome {
     /// for the same inputs, contact or identity is still settling, or the shielded recovery that would settle it
     /// cannot run yet (Rust's `is_retryable`). That earlier payment may be this same payment and may still pay the
     /// recipient, so the send is in progress, never Retry (ADR-0040: doubt is `inFlight`). `unknown` is among them:
-    /// the wallet's `InputMidBroadcast` (an input still held by an earlier broadcast) and the token pool's pending
-    /// spend reach Swift with that code (dashpay/platform#4309), and the case cannot tell them apart.
+    /// every wallet error without an FFI code of its own reaches Swift with it, among them `InputMidBroadcast` (an input
+    /// still held by an earlier broadcast), the token pool's pending spend and a persister flush whose record may still
+    /// commit, next to refusals proven not sent (dashpay/platform#4309); the case cannot tell them apart.
     private static func isBlockedByAnEarlierPayment(_ error: PlatformWalletError) -> Bool {
         switch error {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
@@ -199,7 +200,27 @@ enum SendOutcome {
         // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
-        default:
+        // In progress when unclassified: not proven to be before the payment left.
+        case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .walletOperation,
+             .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
+             .memoryAllocation, .arithmeticOverflow, .assetLockNotTracked, .assetLockAlreadyConsumed,
+             .assetLockFundingMismatch, .assetLockRecipientMismatch, .assetLockNotChainLocked,
+             .invitationKeysAlreadyRegistered, .invitationClaimedByThisWallet, .invitationNotReady,
+             .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired, .protocolVersionNotActive,
+             .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
+             .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
+             .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
+             .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
+             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
+             .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
+             .shieldedSpendUnconfirmed, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
+             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
+             .shutdownIncomplete, .spvProcessRestartRequired, .reservationTokenConsumed, .reservationWalletMismatch,
+             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
+             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
+             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
+             .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
+             .consensusRejection, .unknown:
             return .inFlight
         }
     }
