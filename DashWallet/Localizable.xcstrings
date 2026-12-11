@@ -9513,6 +9513,9 @@
         }
       }
     },
+    "%@ Dash" : {
+      "comment" : "External send"
+    },
     "%@ DASH" : {
       "comment" : "DashConnect funding limit keypad: a typed amount\nDashSpend: a Dash amount read by VoiceOver",
       "localizations" : {
@@ -174960,6 +174963,7 @@
       }
     },
     "Date" : {
+      "comment" : "External send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

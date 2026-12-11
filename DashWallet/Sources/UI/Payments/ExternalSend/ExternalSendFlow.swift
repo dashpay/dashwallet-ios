@@ -495,7 +495,9 @@ final class ExternalSendFlow: ObservableObject {
             case .cancelled, .authenticationNotCompleted: break
             }
         }
-        confirm.onOutcome = { [weak self] outcome in self?.route(outcome, request: request) }
+        confirm.onOutcome = { [weak self, weak confirm] outcome in
+            self?.route(outcome, request: request, sentDetails: confirm?.sentDetails(at: Date()))
+        }
         // Captured, not read through the flow: a send closed while waiting can end after the flow is gone.
         confirm.onLateOutcome = { [router, recorder, onLateFinish] outcome in
             Self.reportLate(outcome, request: request, router: router, recorder: recorder, report: onLateFinish)
@@ -526,14 +528,15 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// An outcome that arrives after the flow ended (the host was dismissed while the send ran) moves no step.
-    private func route(_ outcome: SendOutcome, request: SendAmountRequest) {
+    /// `sentDetails`: the send as its Confirm showed it, taken when the outcome arrived.
+    private func route(_ outcome: SendOutcome, request: SendAmountRequest, sentDetails: SendSuccessDetails?) {
         guard !isEnded else { return }
         confirmViewModel = nil
-        switch router.destination(for: outcome, request: request) {
-        case .success(let shown):
-            let txidWire = recorder.lastSent?.txidWire
-            // A Core send without a txid has no transaction screen to open, so the Sent Toast shows instead.
-            let view: SendSuccessView = shown == .transactionDetails && txidWire == nil ? .sentToast : shown
+        let txidWire = recorder.lastSent?.txidWire
+        switch router.destination(
+            for: outcome, request: request, hasTransaction: txidWire != nil, sentDetails: sentDetails) {
+        case .success(let view):
+            Self.logSuccess(view, route: request.route)
             step = .sent(view)
             finish(.success(view, txidWire: txidWire, callbackURL: recorder.lastSent?.callbackURL))
         case let .infoToast(title, message):
@@ -556,7 +559,9 @@ final class ExternalSendFlow: ObservableObject {
                 return
             }
             let viewModel = SendLockHeldViewModel(lock: lock, resumer: lockResumer)
-            viewModel.onFinished = { [weak self] result in self?.finishedLockHeld(result) }
+            viewModel.onFinished = { [weak self] result in
+                self?.finishedLockHeld(result, route: request.route, sentDetails: sentDetails)
+            }
             // Captured by value: the flow and its host may be gone when a Finish the holder left ends.
             let late = onLateFinish
             let generation = sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration
@@ -567,13 +572,17 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// A Finish's result while the sheet is up; one the holder left goes to `onLateResult` instead.
-    private func finishedLockHeld(_ result: SendLockHeldViewModel.Result) {
+    private func finishedLockHeld(
+        _ result: SendLockHeldViewModel.Result, route: SendRoute, sentDetails: SendSuccessDetails?
+    ) {
         guard !isEnded else { return }
         switch result {
         case .completed:
-            // As a Core to Shielded send that finished at once: the Sent Toast (its routed send has no txid to open).
-            step = .sent(.sentToast)
-            finish(.success(.sentToast, txidWire: nil, callbackURL: nil))
+            // The held lock finished the send: it has no Core transaction screen either.
+            let view = sentDetails.map { SendSuccessView.sendDetails($0.sent(at: Date())) } ?? .sentToast
+            Self.logSuccess(view, route: route)
+            step = .sent(view)
+            finish(.success(view, txidWire: nil, callbackURL: nil))
         case .info(let message):
             finish(.toast(title: "", message: message))
         }
@@ -581,12 +590,14 @@ final class ExternalSendFlow: ObservableObject {
 
     /// How a send the holder closed while it waited on the network ended, reported once: the holder was told it is in
     /// progress, so a definite outcome (sent, or nothing sent) is theirs to see. Still in flight says nothing new.
+    /// Its success is shown after leaving as the Sent Toast, so it carries no details to draw.
     private static func reportLate(_ outcome: SendOutcome, request: SendAmountRequest, router: SendOutcomeRouter,
                                    recorder: PreparedSendRecorder, report: ((Finish, UInt64) -> Void)?) {
         let finish: Finish
-        switch router.destination(for: outcome, request: request) {
+        let txidWire = recorder.lastSent?.txidWire
+        switch router.destination(for: outcome, request: request, hasTransaction: txidWire != nil) {
         case .success(let shown):
-            finish = .success(shown, txidWire: recorder.lastSent?.txidWire, callbackURL: recorder.lastSent?.callbackURL)
+            finish = .success(shown, txidWire: txidWire, callbackURL: recorder.lastSent?.callbackURL)
         case .sendFailed(let content):
             finish = .failedAfterLeaving(content)
         case .lockHeld:
@@ -596,6 +607,16 @@ final class ExternalSendFlow: ObservableObject {
             return
         }
         report?(finish, recorder.lastSent?.context?.generation ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
+    }
+
+    private static func logSuccess(_ view: SendSuccessView, route: SendRoute) {
+        let shown: String
+        switch view {
+        case .transactionDetails: shown = "transaction details"
+        case .sendDetails: shown = "send details"
+        case .toast: shown = "toast"
+        }
+        DWLogger.log("External send success screen route=\(route) view=\(shown)")
     }
 
     /// Ends the flow once: releases the opening, cancels the open, the Retry's fetch and a preparation still running,

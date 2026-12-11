@@ -58,18 +58,65 @@ final class SendOutcomeRouterTests: XCTestCase {
 
     // MARK: - sent
 
-    func testSentFromCoreShowsTheTransactionSuccessScreen() {
+    private let details = SendSuccessDetails(
+        amountDuffs: 150_000_000, isAmountEstimate: false, amountAccessibilityText: "1.5 Dash, € 37.50",
+        fiatText: "€ 37.50", fromText: "Shielded balance", toText: "XdestinationAddress",
+        feeText: "~ 0.0001 DASH", feeAccessibilityText: "about 0.0001 Dash",
+        date: Date(timeIntervalSince1970: 1_796_000_000), dateText: "29 November 2026 at 10:13")
+
+    /// Only a send with a Core transaction has the transaction screen to open (a Core → Core send).
+    func testSentWithACoreTransactionShowsTheTransactionSuccessScreen() {
         for route in allRoutes where route.source == .core {
-            XCTAssertEqual(router.destination(for: .sent, request: request(route)), .success(.transactionDetails),
+            XCTAssertEqual(
+                router.destination(for: .sent, request: request(route), hasTransaction: true, sentDetails: details),
+                .success(.transactionDetails), "\(route)")
+        }
+    }
+
+    /// Every send without a Core transaction, whatever its source (Core → Shielded and Core → Identity included),
+    /// shows what Confirm sent.
+    func testSentWithoutACoreTransactionShowsTheSendDetailsFromEverySource() {
+        for route in allRoutes {
+            XCTAssertEqual(
+                router.destination(for: .sent, request: request(route), hasTransaction: false, sentDetails: details),
+                .success(.sendDetails(details)), "\(route)")
+        }
+    }
+
+    /// Without what Confirm showed there is nothing to draw: the sheet closes on a Sent Toast.
+    func testSentWithoutATransactionOrDetailsShowsTheSentToast() {
+        for route in allRoutes {
+            XCTAssertEqual(router.destination(for: .sent, request: request(route)), .success(.toast(message: "Sent")),
                            "\(route)")
         }
     }
 
-    /// Shielded, Platform and Identity sends have no Core transaction to show: the sheet closes on a Sent Toast.
-    func testSentFromEveryOtherSourceShowsTheSentToast() {
-        for route in allRoutes where route.source != .core {
-            XCTAssertEqual(router.destination(for: .sent, request: request(route)), .success(.toast(message: "Sent")),
-                           "\(route)")
+    /// A held lock that finishes later keeps what Confirm showed and takes the later date.
+    func testSentDetailsSentLaterKeepEverythingButTheDate() {
+        let later = details.date.addingTimeInterval(600)
+        let redated = details.sent(at: later)
+        XCTAssertEqual(redated.date, later)
+        XCTAssertEqual(redated.dateText, SendSuccessDetails.dateText(of: later))
+        XCTAssertEqual(redated.sent(at: details.date), details.sent(at: details.date))
+        XCTAssertEqual(redated.amountDuffs, details.amountDuffs)
+        XCTAssertEqual(redated.toText, details.toText)
+        XCTAssertEqual(redated.feeText, details.feeText)
+    }
+
+    /// The success screen states what was sent: no digit of a duff amount is rounded away.
+    func testTheAmountFigureKeepsEveryDuff() {
+        XCTAssertTrue(SendSuccessDetails.amountFigure(of: 9_999_774).hasSuffix("09999774"),
+                      SendSuccessDetails.amountFigure(of: 9_999_774))
+        XCTAssertTrue(SendSuccessDetails.amountFigure(of: 1).hasSuffix("00000001"))
+    }
+
+    func testOnlyASentOutcomeShowsASuccessScreen() {
+        for route in allRoutes {
+            for outcome in [SendOutcome.inFlight, .notSent(.failed)] {
+                let destination = router.destination(
+                    for: outcome, request: request(route), hasTransaction: true, sentDetails: details)
+                if case .success = destination { XCTFail("\(route) \(outcome): \(destination)") }
+            }
         }
     }
 
