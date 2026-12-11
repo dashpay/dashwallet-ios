@@ -1688,8 +1688,9 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(controller.modalPresentationStyle, .fullScreen)
     }
 
-    /// The send details cannot be swiped away either: only their Close, which ends the flow, leaves them.
-    func testTheSendDetailsArePresentedFullScreenWithTheirCloseEndingTheFlow() {
+    /// The send details cannot be swiped away either, and their Close runs the closure the host gives them
+    /// (`dismissAll`, which ends the flow; the Maestro flow checks Close returns to Home).
+    func testTheSendDetailsAreFullScreenAndCloseRunsTheHostsClose() {
         var closes = 0
         let details = SendSuccessDetails(
             amountDuffs: 1, isAmountEstimate: false, amountAccessibilityText: "", fiatText: nil, fromText: "",
