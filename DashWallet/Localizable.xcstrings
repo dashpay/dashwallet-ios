@@ -481579,7 +481579,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "External send\nPay contact\nSettings: advanced mode\nThe private shielded balance",
+      "comment" : "External send\nPay contact\nSettings: advanced mode\nShielded activity: funds moved into the private shielded balance\nThe private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
