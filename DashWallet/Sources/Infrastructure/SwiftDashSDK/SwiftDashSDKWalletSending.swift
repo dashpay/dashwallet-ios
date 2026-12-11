@@ -52,8 +52,10 @@ final class SwiftDashSDKWalletSending: WalletSending {
     }
 
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
-                                signingContext: AnyObject?) async throws -> PreparedSend {
-        guard let context = signingContext as? SigningContext else { throw BIP70Error.walletNotReady }
+                                signingContext: AnyObject) async throws -> PreparedSend {
+        guard let context = signingContext as? SigningContext else {
+            throw SwiftDashSDKTransactionSender.SendError.invalidInput("Confirmation carries no signing context")
+        }
         do {
             try SwiftDashSDKTransactionSender.ensureSignerActive(context.signer)
         } catch SwiftDashSDKTransactionSender.SendError.signerChanged {

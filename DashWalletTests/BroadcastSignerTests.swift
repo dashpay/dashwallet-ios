@@ -118,7 +118,7 @@ final class BroadcastSignerTests: XCTestCase {
     }
 
     /// A switch while the confirmation or the PIN prompt is up: the build is refused before
-    /// anything is built (with no wallet bound in tests, a build would fail as `walletNotReady`).
+    /// anything is built (with no wallet bound in tests, a build would fail with another error).
     func testBIP70BuildRefusesASwitchSinceThePrepare() async {
         let context = ActiveContext()
         let signingContext = SwiftDashSDKWalletSending.SigningContext(signer: context.signer())
@@ -131,14 +131,6 @@ final class BroadcastSignerTests: XCTestCase {
             XCTFail("expected walletChanged")
         } catch {
             XCTAssertEqual(error as? BIP70Error, .walletChanged)
-        }
-
-        // No wallet was bound when the request was prepared.
-        do {
-            _ = try await wallet.buildSignedTransaction(recipients: recipients, signingContext: nil)
-            XCTFail("expected walletNotReady")
-        } catch {
-            XCTAssertEqual(error as? BIP70Error, .walletNotReady)
         }
     }
 
@@ -160,9 +152,9 @@ final class BroadcastSignerTests: XCTestCase {
                 calls.prepares.append(signer)
                 let preview = MasternodeUnbanViewModel.Preview(
                     feeDuffs: 1, sizeBytes: 1, inputCount: 1, outputs: [], payloadFields: [], rawHex: "")
-                return MasternodeUnbanViewModel.ReviewedTransaction(preview: preview) {
-                    .accepted(txid: String(repeating: "cd", count: 32))
-                }
+                return MasternodeUnbanViewModel.ReviewedTransaction(
+                    makePreview: { preview },
+                    send: { .accepted(txid: String(repeating: "cd", count: 32)) })
             })
     }
 

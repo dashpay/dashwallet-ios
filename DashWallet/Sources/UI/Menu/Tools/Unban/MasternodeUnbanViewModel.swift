@@ -79,7 +79,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
 
     /// A built and signed ProUpServTx, held for the review step or sent at once.
     struct ReviewedTransaction {
-        let preview: Preview
+        /// Decodes the signed bytes for the review step; only the review step calls it.
+        let makePreview: () throws -> Preview
         /// Submits it through `broadcast(_:signedBy:)` with the signer captured before the PIN.
         let send: () throws -> CoreTransactionBroadcastOutcome
     }
@@ -109,9 +110,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
                         platformP2PPort: request.platformP2PPort,
                         operatorPayoutAddress: request.operatorPayoutAddress)
                 }
-                return ReviewedTransaction(preview: try makePreview(from: prepared)) {
-                    try SwiftDashSDKTransactionSender.broadcast(prepared, signedBy: signer)
-                }
+                return ReviewedTransaction(
+                    makePreview: { try makePreview(from: prepared) },
+                    send: { try SwiftDashSDKTransactionSender.broadcast(prepared, signedBy: signer) })
             }) }
 
         @MainActor
@@ -385,34 +386,42 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let reviewed: ReviewedTransaction
         do {
             reviewed = try await Self.performUpdate(request, signer: signer, operations: .live)
-        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
-            refuseWalletChanged()
-            return
-        } catch let error as PlatformWalletError {
-            handleSubmitError(error)
-            return
         } catch {
-            errorText = error.localizedDescription
-            phase = .ready
+            // A build that fails because the wallet or network switched while the SDK built is
+            // that switch, not the SDK's error: a retry here would build for the new wallet.
+            if (try? SwiftDashSDKTransactionSender.ensureSignerActive(signer)) == nil {
+                refuseWalletChanged()
+            } else if let error = error as? PlatformWalletError {
+                handleSubmitError(error)
+            } else {
+                errorText = error.localizedDescription
+                phase = .ready
+            }
             return
         }
 
         // With review on, stop at a signed transaction and show it; the
         // broadcast is a second, explicit decision.
         if reviewBeforeBroadcast {
-            preview = reviewed.preview
+            do {
+                preview = try reviewed.makePreview()
+            } catch {
+                errorText = error.localizedDescription
+                phase = .ready
+                return
+            }
             prepared = reviewed
             phase = .previewing
         } else {
-            send(reviewed)
+            send(reviewed, retryable: true)
         }
     }
 
     /// The step after the PIN prompt: builds and signs the ProUpServTx. Throws
     /// `SendError.signerChanged`, before anything is built, when `signer` (the wallet and network
-    /// captured before the prompt) is no longer active. The result is sent with that signer, in
-    /// one main-actor step with the same check (`broadcast(_:signedBy:)`), so a switch while the
-    /// SDK builds is refused too.
+    /// captured before the prompt) is no longer active. The result is sent with that signer
+    /// (`broadcast(_:signedBy:)` checks it in one main-actor step with the submit), so a switch
+    /// while the SDK builds refuses the send.
     static func performUpdate(
         _ request: UpdateRequest,
         signer: SwiftDashSDKTransactionSender.SendSigner,
@@ -490,12 +499,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
         errorText = nil
         phase = .submitting
         prepared = nil
-        send(transaction)
+        send(transaction, retryable: false)
     }
 
     /// Sends a prepared ProUpServTx. Reuses the wallet's own broadcast path, so acceptance is
-    /// classified exactly like an ordinary send.
-    private func send(_ transaction: ReviewedTransaction) {
+    /// classified exactly like an ordinary send. `retryable`: whether a failure other than an
+    /// unknown outcome leaves the sheet ready for another attempt (the one-tap unban) or ends it
+    /// (the reviewed one, as before).
+    private func send(_ transaction: ReviewedTransaction, retryable: Bool) {
         do {
             // Refused, before it is submitted, if another wallet or network is active.
             let outcome = try transaction.send()
@@ -521,7 +532,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
             // may be re-sent from here — prepare again for a fresh attempt.
             preview = nil
             errorText = error.localizedDescription
-            terminal = true
+            terminal = !retryable
             phase = .ready
         }
     }

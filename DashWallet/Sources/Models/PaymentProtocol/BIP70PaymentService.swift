@@ -39,9 +39,9 @@ protocol WalletSending {
     /// Build + sign a multi-recipient tx. Does NOT broadcast — the returned `PreparedSend`
     /// carries the built transaction handle for a later `broadcast(_:)`. Throws
     /// `BIP70Error.walletChanged`, building nothing, unless the wallet and network of
-    /// `signingContext` are still the active ones (nil: `BIP70Error.walletNotReady`).
+    /// `signingContext` are still the active ones.
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
-                                signingContext: AnyObject?) async throws -> PreparedSend
+                                signingContext: AnyObject) async throws -> PreparedSend
     /// Throws `BIP70Error.walletChanged` when the wallet or network that signed `prepared` is
     /// no longer the active one. Run before the signed bytes go to the merchant.
     func ensureSendable(_ prepared: PreparedSend) async throws
@@ -145,8 +145,8 @@ struct Confirmation {
     let request: PaymentRequest
     /// The wallet and network active when the request was prepared (`WalletSending`'s opaque
     /// token). The send builds only while they are still active, so a switch while the
-    /// confirmation or the PIN prompt is up is refused. nil when no wallet was bound.
-    let signingContext: AnyObject?
+    /// confirmation or the PIN prompt is up is refused.
+    let signingContext: AnyObject
     /// Single-use claim so the same prepared confirmation can't be sent twice (see `confirmAndSend`).
     /// Default-initialized: a reference shared by every value copy of this `Confirmation`
     /// and by its fee revisions (`confirmingFee`).
@@ -221,8 +221,12 @@ final class BIP70PaymentService {
                                 callbackScheme: String? = nil,
                                 now: Date = Date()) async throws -> Confirmation {
 
-        // The wallet and network `network` was resolved for; the send is refused once they change.
-        let signingContext = await wallet.captureSigningContext()
+        // The wallet and network `network` was resolved for; the send is refused once they
+        // change. With none bound there is nothing to send from: refused before the fetch,
+        // rather than showing a confirmation that cannot be sent.
+        guard let signingContext = await wallet.captureSigningContext() else {
+            throw BIP70Error.walletNotReady
+        }
 
         // 1. Fetch (L3).
         let request = try await transport.fetchRequest(from: requestURL, scheme: scheme)
@@ -409,7 +413,9 @@ final class BIP70PaymentService {
             // verdict only decides what gets logged here.
             //
             // A switch during the POST would make that broadcast refuse, and its refusal would
-            // reach only the log, so it is caught here and reported as above.
+            // reach only the log, so it is caught here and reported as above. A switch after this
+            // check and before the handed-off broadcast runs is not reported to the caller: the
+            // broadcast refuses and logs it, and the merchant holds the bytes either way.
             do {
                 try await wallet.ensureSendable(prepared)
             } catch BIP70Error.walletChanged {
@@ -420,6 +426,9 @@ final class BIP70PaymentService {
             Task.detached(priority: .userInitiated) {
                 do {
                     _ = try await wallet.broadcast(prepared)
+                } catch BIP70Error.walletChanged {
+                    logger.error(
+                        "BIP70: background broadcast of \(txidHexDisplay, privacy: .public) refused: the active wallet or network changed after the merchant's acknowledgement")
                 } catch {
                     logger.error(
                         "BIP70: background broadcast of \(txidHexDisplay, privacy: .public) ended without acceptance: \(error)")

@@ -715,12 +715,14 @@ private final class FakeWallet: WalletSending {
     var builtFees: [UInt64] = []
     /// The token `captureSigningContext` hands out; the builds record what they were given.
     let signingContext = NSObject()
-    var builtWithContexts: [AnyObject?] = []
+    var builtWithContexts: [AnyObject] = []
     /// When set, a build throws it before building (the context is no longer active).
     var buildContextError: BIP70Error?
-    func captureSigningContext() async -> AnyObject? { signingContext }
+    /// false: no wallet is bound, so there is no context to capture.
+    var hasWallet = true
+    func captureSigningContext() async -> AnyObject? { hasWallet ? signingContext : nil }
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
-                                signingContext: AnyObject?) async throws -> PreparedSend {
+                                signingContext: AnyObject) async throws -> PreparedSend {
         calls.append("build")
         builtWithContexts.append(signingContext)
         if let buildContextError { throw buildContextError }
@@ -921,6 +923,21 @@ final class BIP70PaymentServiceTests: XCTestCase {
 
     /// The send builds with the wallet and network captured when the request was prepared; a
     /// switch while the confirmation or the PIN prompt is up is refused before anything is built.
+    /// With no wallet bound there is nothing to send from: the request is refused before it is
+    /// fetched, so no confirmation that cannot be sent is shown.
+    func testPrepareWithoutAWalletIsRefusedBeforeTheFetch() async {
+        let w = FakeWallet(); w.hasWallet = false
+        let t = FakeTransport(unsigned())
+        var fetched = false
+        t.onFetch = { fetched = true }
+
+        await assertThrowsBIP70(
+            try await service(t, w).prepareForConfirmation(from: url, scheme: "dash", network: .testnet),
+            .walletNotReady)
+        XCTAssertFalse(fetched)
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
     func testSendBuildsWithTheContextCapturedAtPrepare() async throws {
         let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
         let svc = service(t, w)
