@@ -89,7 +89,7 @@ final class ConfirmViewModel: ObservableObject {
     private let converter: SendAmountConverting
     private var prepared: PreparedExternalSend?
     private var hasStarted = false
-    private var isClosed = false
+    private(set) var isClosed = false
     /// Close was tapped while the send went on: its outcome goes to `onLateOutcome`, not to the flow.
     private var isReleasedWhileSending = false
 
@@ -174,11 +174,8 @@ final class ConfirmViewModel: ObservableObject {
             onLateOutcome?(outcome)
             return
         }
-        if case .notSent(.balanceChanged) = outcome {
-            // Nothing was sent: Send plans Max again against the balance as it is now.
-            onBackToSend?(.balanceNotEnough)
-            return
-        }
+        // A Max not confirmed at send (`.balanceChanged`) is an outcome like any other: Send failed says why, and the
+        // flow plans the Max again behind it.
         onOutcome?(outcome)
     }
 

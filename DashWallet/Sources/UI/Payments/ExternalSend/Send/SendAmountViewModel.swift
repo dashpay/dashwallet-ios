@@ -53,9 +53,8 @@ protocol SendMaxPlanning {
     /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `fee` is the estimate, nil when unknown,
     /// and `isMax` exempts a Max the seam sizes itself, as preparation does.
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck
-    /// Platform to Core Max: the SDK's answer about the whole balance the withdrawal spends
-    /// (`PlatformSendFundingChecking.withdrawalMaxProbe`), whose maximum is the Max and whose reason says why there is
-    /// none.
+    /// Platform to Core Max: the SDK's range for a withdrawal (`PlatformSendFundingChecking.withdrawalMaxProbe`), whose
+    /// maximum is the Max and whose reason says why there is none.
     func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe
 }
 
@@ -373,9 +372,11 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// The amount is a Max that a source or balance change plans again: planned, being planned again, or not planned
-    /// on the last read. A Max tap whose plan has not landed is not one yet.
+    /// on the last read. A Max tap whose plan has not landed is not one yet, and neither is an empty field whose Max
+    /// found nothing: Try again and the end of the restore sync plan that one again (`rereadSource`), and a Max tap
+    /// starts a new plan; another source does not plan it.
     private var isMaxAmount: Bool {
-        isMax || facts.max == .replanning || facts.max == .unplanned
+        isMax || facts.max == .replanning || (facts.max == .unplanned && amountDuffs > 0)
     }
 
     var sourceTitle: String { Self.title(of: source) }
@@ -520,7 +521,14 @@ final class SendAmountViewModel: ObservableObject {
     var isContinueEnabled: Bool {
         state == .ready && facts.funding != .pending && !isContinuing && !isBlockedBySync && !isPlanningMax
     }
+    /// Progress on the payment request's Continue button, which has no keypad. The keypad's Continue shows progress
+    /// only while Continue prepares (`isKeypadLocked`): DashUIKit's keypad locks its keys with the same flag, so a
+    /// wait for an estimate leaves that Continue off, without progress.
     var isContinueLoading: Bool { state == .estimating || isContinuing }
+    /// The keypad stops taking keys only while Continue prepares the amount on screen. A check that waits for typing
+    /// to settle (the Platform to Core pause, a first fee) only keeps Continue off: a key tapped meanwhile is the
+    /// next edit, and dropping it would check and send a shorter amount.
+    var isKeypadLocked: Bool { isContinuing }
     /// Off while a Max plan runs, so a second tap cannot start a plan that races the first one, and while Continue
     /// prepares, so Confirm opens for the amount that was on screen when Continue was tapped.
     var isMaxEnabled: Bool {
@@ -641,6 +649,7 @@ final class SendAmountViewModel: ObservableObject {
     /// A typed Platform to Core amount is not marked: preparation's preflight refused it, and the SDK is asked again
     /// at once (`confirmReportedFeeFailure`), so its reason shows.
     func confirmReportedNotEnough() async {
+        guard !isClosed else { return }
         let wasMax = isMaxAmount
         if route?.isDecidedBySDKPreflight == true, !wasMax {
             confirmReportedFeeFailure()
@@ -667,6 +676,7 @@ final class SendAmountViewModel: ObservableObject {
     /// with Continue off meanwhile: a refusal shows the SDK's reason or range; an acceptance shows the fee failure
     /// with Try again (`preparationFailed`), as preparation just failed on it.
     func confirmReportedFeeFailure() {
+        guard !isClosed else { return }
         guard route?.isDecidedBySDKPreflight == true, !isMaxAmount else {
             facts.fee = .failed
             return
@@ -682,6 +692,18 @@ final class SendAmountViewModel: ObservableObject {
     /// The SDK's re-ask after a Platform to Core preparation failure (`confirmReportedFeeFailure`); a newer source
     /// operation overtakes it.
     private(set) var preparationRecheck: Task<Void, Never>?
+
+    /// The flow left this Send (it ended, or went back to Address): `close()` was called.
+    private(set) var isClosed = false
+
+    /// Ends this Send: every running read, plan and check is cancelled, and no source or amount operation starts
+    /// after it, so nothing keeps asking the wallet or the SDK for a screen that is gone.
+    func close() {
+        isClosed = true
+        sourceTask?.cancel()
+        amountTask?.cancel()
+        preparationRecheck?.cancel()
+    }
 
     /// The dialog's Try again: closes it, reads the balance again and estimates anew: the last read may be stale,
     /// not only failed. A Max is planned again on the new balance. A failure of this retry stays in the streak, so
@@ -897,6 +919,7 @@ final class SendAmountViewModel: ObservableObject {
     /// so `work` ends at the first step that reports it was overtaken, and every later step starts nothing.
     private func readSource(_ newSource: SendSource, max: SourceFacts.Max? = nil, confirmRefusedAmount: Bool = false,
                             then work: @escaping @MainActor () async -> Void) async {
+        guard !isClosed else { return }
         sourceTask?.cancel()
         amountTask?.cancel()
         facts = SourceFacts(
@@ -914,14 +937,18 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// An amount operation: cancels the running one (a Max plan it overtook is dropped) and runs `work`, which
-    /// changes nothing once a newer operation cancelled it. Starts nothing when its caller was cancelled. Returns
-    /// false when it or its caller was overtaken, so the caller stops there.
+    /// changes nothing once a newer operation cancelled it. Starts nothing when its caller was cancelled, and `work`
+    /// never starts once a newer operation cancelled it first: a Max plan an edit overtook before it began leaves no
+    /// planning mark behind. Returns false when it or its caller was overtaken, so the caller stops there.
     @discardableResult
     private func runAmountOperation(_ work: @escaping @MainActor () async -> Void) async -> Bool {
-        guard !Task.isCancelled else { return false }
+        guard !Task.isCancelled, !isClosed else { return false }
         amountTask?.cancel()
         if facts.max == .planning { facts.max = nil }
-        let task = Task { await work() }
+        let task = Task {
+            guard !Task.isCancelled else { return }
+            await work()
+        }
         amountTask = task
         await task.value
         return !task.isCancelled && !Task.isCancelled
@@ -998,8 +1025,9 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Fills the Max amount: the route's planner, or the Identity rule. When a first plan finds nothing the typed
-    /// amount stays and the balance check applies to it; when a re-plan finds nothing the amount on screen is an
-    /// earlier Max, which stays `.unplanned` (Try again plans it again) and is never sent as a typed amount. A plan
+    /// amount stays and the balance check applies to it (an empty Platform to Core field becomes `.unplanned`, so the
+    /// SDK's reason shows with Try again); when a re-plan finds nothing the amount on screen is an earlier Max, which
+    /// stays `.unplanned` (Try again plans it again) and is never sent as a typed amount. A plan
     /// that a source change or an amount
     /// edit overtook while it ran is dropped: its amount is not for the route or the amount now on screen. Returns
     /// false when it was overtaken.
@@ -1030,7 +1058,11 @@ final class SendAmountViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self.maxNotice = notice
             guard let plan else {
-                self.facts.max = self.facts.max == .replanning ? .unplanned : nil
+                // A re-plan that found nothing keeps the earlier Max unsent. On an empty Platform to Core field the
+                // SDK's answer says why there is no Max, with Try again (`.unplanned`), as a refused amount does.
+                let offersTryAgain = self.facts.max == .replanning
+                    || (route.isDecidedBySDKPreflight && self.amountDuffs == 0)
+                self.facts.max = offersTryAgain ? .unplanned : nil
                 return
             }
             self.amountDuffs = plan.duffs
@@ -1049,8 +1081,8 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Estimates the fee for the route and amount and asks whether the route's funding step can pay the amount; an
     /// unknown answer fails like the fee, with Try again. An answer that a later operation has overtaken is dropped.
-    /// With `reusingKnownFee`, a route whose fee ignores the amount keeps the fee it already has, without Continue
-    /// turning into progress; a failed or running estimate is never reused. The funding check runs either way.
+    /// With `reusingKnownFee`, a route whose fee ignores the amount keeps the fee it already has, without the state
+    /// turning to estimating; a failed or running estimate is never reused. The funding check runs either way.
     @discardableResult
     private func runEstimate(reusingKnownFee: Bool = false) async -> Bool {
         guard let route else { return true }
@@ -1090,7 +1122,7 @@ final class SendAmountViewModel: ObservableObject {
 extension SendAmountViewModel {
     /// Platform to Core: one SDK preflight of the exact amount gives both the fee and the verdict, kept whole with its
     /// reason and range. Nothing is asked for no amount (the SDK refuses zero). While typing (`isTyping`) the last
-    /// known fee keeps the state, so Continue is off rather than progress per keystroke, and the SDK is asked once
+    /// known fee keeps the state, so it does not turn to estimating per keystroke (Continue is off), and the SDK is asked once
     /// typing settles (`typingDebounce`). One SDK call runs at a time (`serializedSDKCall`), as the old Send's
     /// `PlatformWithdrawalAmountChecker` does.
     fileprivate func askSDK(route: SendRoute, amount: UInt64, isMax: Bool, isTyping: Bool) async {

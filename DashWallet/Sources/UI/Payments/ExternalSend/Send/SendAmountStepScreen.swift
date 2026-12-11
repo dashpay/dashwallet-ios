@@ -185,7 +185,7 @@ struct SendAmountScreen: View {
                 showDecimalSeparator: true,
                 actionButtonText: String(localized: "Continue", comment: "External send"),
                 actionEnabled: viewModel.isContinueEnabled,
-                inProgress: viewModel.isContinueLoading,
+                inProgress: viewModel.isKeypadLocked,
                 actionHandler: { Task { await viewModel.proceed() } })
                 .accessibilityIdentifier("send_amount_keypad")
         } else {

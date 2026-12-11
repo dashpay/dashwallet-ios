@@ -1276,8 +1276,85 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.finishes.all.count, 1)
     }
 
-    /// A Max refused because the balance changed comes back to Send; with the host gone nothing would show it, so it
-    /// ends as not sent.
+    /// A Max not confirmed at send shows Send failed with why, and Send is read again behind it, so Retry opens it
+    /// on the balance as it is now.
+    func testAMaxNotConfirmedAtSendShowsWhyAndReadsSendAgainBehindIt() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let confirm = try await openConfirm(harness)
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+
+        await confirm.confirm()
+
+        guard case .sendFailed(let content)? = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertEqual(content.reason, NotSentReason.balanceChanged.localizedMessage)
+        for _ in 0 ..< 200 where send.state != .notEnough { await Task.yield() }
+        XCTAssertEqual(send.state, .notEnough, "Send read the balance again for the refused amount")
+
+        harness.flow.retryFromSendFailed()
+        guard case .send? = harness.flow.step else {
+            return XCTFail("expected send, got \(String(describing: harness.flow.step))")
+        }
+    }
+
+    /// Closing Send failed while the Max is planned again behind it closes Send too: nothing goes on asking.
+    func testClosingSendFailedClosesSendBehindIt() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .notSent(.balanceChanged)
+        let confirm = try await openConfirm(harness)
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await confirm.confirm()
+
+        harness.flow.closeFromSendFailed()
+        XCTAssertTrue(send.isClosed, "the flow ended, and Send with it")
+    }
+
+    /// Going back from Send to Address closes that Send: its reads and plans stop with it.
+    func testGoingBackFromSendClosesIt() async throws {
+        let harness = makeHarness()
+        let send = try await openSend(harness)
+        harness.flow.backFromSend()
+        XCTAssertTrue(send.isClosed)
+        guard case .address? = harness.flow.step else {
+            return XCTFail("expected address, got \(String(describing: harness.flow.step))")
+        }
+    }
+
+    /// Going back to Address while Confirm shows drops that Confirm: its late return to Send moves no step.
+    func testAConfirmLeftByGoingBackReportsNothing() async throws {
+        let harness = makeHarness()
+        let confirm = try await openConfirm(harness)
+        harness.flow.backFromSend()
+        XCTAssertTrue(confirm.isClosed, "the prepared send is discarded")
+        confirm.onBackToSend?(.feeFailed)
+        guard case .address? = harness.flow.step else {
+            return XCTFail("expected address, got \(String(describing: harness.flow.step))")
+        }
+    }
+
+    /// Back does nothing while a send runs: Send and its Confirm stay, so the send's outcome still shows.
+    func testBackIsRefusedWhileASendRuns() async throws {
+        let harness = makeHarness()
+        let confirm = try await openConfirm(harness)
+        harness.executor.holdsSend = true
+        let sending = Task { await confirm.confirm() }
+        for _ in 0 ..< 200 where !harness.executor.isHoldingSend { await Task.yield() }
+
+        harness.flow.backFromSend()
+        XCTAssertNotNil(harness.flow.sendViewModel)
+        XCTAssertTrue(harness.flow.isSending)
+        if case .confirm? = harness.flow.step {} else {
+            XCTFail("expected confirm, got \(String(describing: harness.flow.step))")
+        }
+
+        harness.executor.releaseSend()
+        await sending.value
+        XCTAssertFalse(harness.finishes.all.isEmpty, "the send's outcome reached the flow")
+    }
+
+    /// A Max not confirmed at send after its host left ends as not sent, with the same text.
     func testAMaxRefusedAfterItsHostLeftEndsAsNotSent() async throws {
         let harness = makeHarness()
         harness.executor.sendOutcome = .notSent(.balanceChanged)
@@ -1377,8 +1454,11 @@ final class ExternalSendFlowTests: XCTestCase {
         let flow = makeHarness().flow
         let host = ExternalSendHostController(flow: flow)
         let content = SendFailedContent(title: "Send failed", reason: "You are offline.", info: "Nothing was sent.")
+        XCTAssertFalse(host.isProgressNoticeSuperseded)
         flow.onLateFinish?(.failedAfterLeaving(content), 7)
         XCTAssertEqual(DetachedSendOutcomes.pending.map(\.walletGeneration), [7])
+        XCTAssertTrue(host.isProgressNoticeSuperseded,
+                      "an in-progress Toast still waiting for the dismissal does not show after the outcome")
         withExtendedLifetime(host) {}
     }
 
@@ -2458,6 +2538,58 @@ final class DetachedSendOutcomesTests: XCTestCase {
         unlocked = true
         DetachedSendOutcomes.post(notice("Send in progress"))
         XCTAssertEqual(shown, ["Send in progress"])
+    }
+
+    /// A send's "in progress" Toast that waits in the queue is not shown once the send's outcome overtook it: the
+    /// outcome shows alone at the unlock. Without the outcome, the waiting Toast shows.
+    func testAQueuedInProgressToastIsDroppedOnceTheOutcomeOvertookIt() {
+        let content = SendFailedContent(title: "Send failed", reason: "You are offline.", info: "Nothing was sent.")
+        let superseded = ExternalSendHostController.ProgressNotice()
+        ExternalSendHostController.reportAfterLeaving(
+            .toast(title: "Send in progress", message: "Wait."), walletGeneration: 7, progressNotice: superseded)
+        superseded.supersede()
+        ExternalSendHostController.reportAfterLeaving(.failedAfterLeaving(content), walletGeneration: 7)
+
+        let waiting = ExternalSendHostController.ProgressNotice()
+        ExternalSendHostController.reportAfterLeaving(
+            .toast(title: "Still sending", message: "Wait."), walletGeneration: 7, progressNotice: waiting)
+
+        unlocked = true
+        center.post(name: Notification.Name("DWAppDidUnlockNotification"), object: nil)
+
+        XCTAssertEqual(shown.count, 2)
+        XCTAssertFalse(shown.contains { $0?.hasPrefix("Send in progress") == true }, "the overtaken in-progress Toast is dropped")
+        XCTAssertTrue(shown.first??.hasPrefix("Send failed") == true)
+        XCTAssertTrue(shown.last??.hasPrefix("Still sending") == true, "an in-progress Toast nothing overtook still shows")
+    }
+
+    /// The app's own `show` puts every notice on screen, whether or not it carries an in-progress mark.
+    func testTheDefaultShowPresentsEveryNotice() throws {
+        let show = try XCTUnwrap(saved?.3)
+        let owner = UIViewController()
+        _ = owner.view
+        show(notice("Sent"), owner)
+        XCTAssertEqual(owner.children.count, 1, "a notice without an in-progress mark shows")
+
+        var progress = notice("Send in progress")
+        progress.progress = ExternalSendHostController.ProgressNotice()
+        show(progress, owner)
+        XCTAssertEqual(owner.children.count, 2)
+        XCTAssertNotNil(progress.progress?.shownToast, "the in-progress Toast is kept to take off later")
+    }
+
+    /// The outcome takes an in-progress Toast that already shows off the screen, so the two never stack.
+    func testTheOutcomeTakesAShownInProgressToastOffTheScreen() {
+        let owner = UIViewController()
+        _ = owner.view
+        let progress = ExternalSendHostController.ProgressNotice()
+        progress.shownToast = owner.presentDashUIKitToast(style: .info, message: "Send in progress")
+        XCTAssertEqual(owner.children.count, 1)
+
+        progress.supersede()
+
+        XCTAssertTrue(owner.children.isEmpty)
+        XCTAssertTrue(owner.view.subviews.isEmpty)
     }
 }
 

@@ -536867,6 +536867,9 @@
         }
       }
     },
+    "The maximum amount could not be confirmed. Check the amount and try again. Your funds were not sent." : {
+      "comment" : "External send"
+    },
     "The merchant did not acknowledge the payment." : {
       "comment" : "BIP70 payment error",
       "localizations" : {
@@ -700293,9 +700296,6 @@
           }
         }
       }
-    },
-    "Your balance changed. Check the amount and try again. Your funds were not sent." : {
-      "comment" : "External send"
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Asset-lock input limit",

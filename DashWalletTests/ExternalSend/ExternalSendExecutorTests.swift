@@ -317,11 +317,15 @@ final class ExternalSendExecutorTests: XCTestCase {
             return identity
         }
 
-        /// Runs while the whole-balance read is in flight, before it answers.
+        /// Runs while the Max probe is in flight, before it answers.
         var whileReadingWithdrawableMax: (() -> Void)?
+
+        /// Replaces the probe's answer when set.
+        var withdrawalProbe: PlatformWithdrawalMaxProbe?
 
         func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
             whileReadingWithdrawableMax?()
+            if let withdrawalProbe { return withdrawalProbe }
             guard let withdrawableMax else { return .failed }
             return .answered(.answer(withdrawableMax * 1000, canWithdraw: true, maxCredits: withdrawableMax * 1000))
         }
@@ -655,6 +659,64 @@ final class ExternalSendExecutorTests: XCTestCase {
         guard case .unconfirmed = result else { return XCTFail("expected unconfirmed, got \(result)") }
     }
 
+    /// A coordinator that failed before its lock call built nothing: the failure is a transfer stopped before its lock
+    /// (not sent), unless a lock is kept. One that reached the call keeps the failure as it is.
+    func testAFailureBeforeTheLockCallIsAStopBeforeTheLock() {
+        let failure = PlatformWalletError.transactionBroadcastUnconfirmed("unconfirmed")
+        let early = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, lockKept: false,
+                                               reachedLocking: false)
+        guard case .failed(let error, false) = early, error is TransferStoppedBeforeLock else {
+            return XCTFail("expected a stop before the lock, got \(early)")
+        }
+        let kept = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, lockKept: true,
+                                              reachedLocking: false)
+        guard case .failed(let keptError, true) = kept, !(keptError is TransferStoppedBeforeLock) else {
+            return XCTFail("a kept lock is reported as is, got \(kept)")
+        }
+        let late = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, lockKept: false,
+                                              reachedLocking: true)
+        guard case .failed(let lateError, false) = late, !(lateError is TransferStoppedBeforeLock) else {
+            return XCTFail("a failure at or after the lock call is reported as is, got \(late)")
+        }
+    }
+
+    /// The Max drain preview read again: a changed wallet, network or manager is the caller's own context error,
+    /// whatever the read returned; a failed read in the same context is a Max not confirmed; a read in the same
+    /// context is the preview.
+    @MainActor
+    func testTheDrainPreviewReadAgainTellsAChangedContextFromAFailedRead() async throws {
+        final class Manager {}
+        struct ReadFailed: Error {}
+        struct Changed: Error {}
+        struct NoManager: Error {}
+        let begun = Manager()
+        func read(_ result: Result<Int, Error>, current: Result<Manager, Error>) async -> Result<Int, Error> {
+            do {
+                return .success(try await CoreShieldedDrainService.previewAgain(
+                    begunWith: begun, read: { try result.get() }, currentManager: { try current.get() },
+                    contextChanged: Changed(), logPrefix: "test"))
+            } catch {
+                return .failure(error)
+            }
+        }
+        let same = await read(.success(7), current: .success(begun))
+        XCTAssertEqual(try? same.get(), 7)
+        let changes: [(Result<Int, Error>, Result<Manager, Error>)] = [
+            (.success(7), .success(Manager())), (.failure(ReadFailed()), .failure(NoManager())),
+            (.failure(CancellationError()), .success(Manager())),
+        ]
+        for (result, current) in changes {
+            guard case .failure(let error) = await read(result, current: current), error is Changed else {
+                return XCTFail("a changed context is the caller's context error")
+            }
+        }
+        for failed in [ReadFailed() as Error, CancellationError()] {
+            guard case .failure(CoordinatorError.drainBalanceChanged) = await read(
+                .failure(failed), current: .success(begun))
+            else { return XCTFail("a failed read in the same context is a Max not confirmed, whatever it threw") }
+        }
+    }
+
     /// A lock the coordinator keeps after the failure holds the money: the send is in flight.
     func testAFailureThatKeptTheBuiltLockReportsTheLock() {
         let failure = PlatformWalletError.transactionBroadcastUnconfirmed("unconfirmed")
@@ -758,16 +820,30 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(credits.runs.isEmpty, "nothing is withdrawn")
     }
 
-    func testPlatformToCoreMaxWithAnUnreadableBalanceSendsNothing() async throws {
-        balances.spendable = Self.amount * 10
-        let executor = makeExecutor()
-        let prepared = try await prepare(executor, .platformToCore, isMax: true)
-        platformFunding.withdrawableMax = nil
+    /// A Max the SDK does not confirm at send sends nothing and is a Max not confirmed, so Send plans it again and
+    /// says why: the probe threw, the SDK answered without a maximum (a timeout it reports as a refusal, a balance gone
+    /// below what can be withdrawn, an acceptance with no range), or the maximum moved.
+    func testPlatformToCoreMaxTheSDKDoesNotConfirmAtSendSendsNothing() async throws {
+        let cases: [(PlatformWithdrawalMaxProbe, String)] = [
+            (.failed, "balanceChanged"),
+            (.answered(.answer(1, canWithdraw: false, reason: "Request timed out")), "balanceChanged"),
+            (.answered(.answer(1, canWithdraw: false, reason: "Insufficient balance")), "balanceChanged"),
+            (.answered(.answer(1, canWithdraw: true)), "balanceChanged"),
+            (.answered(.answer(1, canWithdraw: false, reason: "Below the minimum", maxCredits: (Self.amount + 1) * 1000)),
+             "balanceChanged"),
+        ]
+        for (probe, reason) in cases {
+            balances.spendable = Self.amount * 10
+            let executor = makeExecutor()
+            let prepared = try await prepare(executor, .platformToCore, isMax: true)
+            platformFunding.withdrawalProbe = probe
 
-        let outcome = await executor.send(prepared)
+            let outcome = await executor.send(prepared)
 
-        guard case .notSent(.balanceChanged) = outcome else { return XCTFail("got \(outcome)") }
-        XCTAssertTrue(credits.runs.isEmpty)
+            XCTAssertTrue(isNotSent(outcome, reason), "\(probe): \(outcome)")
+            XCTAssertTrue(credits.runs.isEmpty)
+            platformFunding.withdrawalProbe = nil
+        }
     }
 
     func testPlatformToCoreMaxStillPayingTheConfirmedAmountWithdraws() async throws {
@@ -1389,35 +1465,36 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(asked, [amount * 1000, amount * 1000, amount * 1000])
     }
 
-    /// Max is the SDK's maximum for the whole account balance: the probe names that balance, and a refusal without a
-    /// maximum is no Max at all.
-    func testPlatformToCoreMaxIsTheSDKMaximumForTheAccountBalance() async {
+    /// Max is the SDK's maximum, asked with one credit whatever the cached balance reads (stale, zero or unreadable:
+    /// a deposit can be on chain before the cache records it), and a refusal without a maximum is no Max at all.
+    func testPlatformToCoreMaxIsTheSDKMaximumWhateverTheCacheReads() async {
         var asked: [UInt64] = []
-        var answer: PlatformWithdrawalAmountCheck? = .answer(5_000_000, canWithdraw: true, maxCredits: 4_000_500)
+        var answer: PlatformWithdrawalAmountCheck? = .answer(1, canWithdraw: false, reason: "Below the minimum",
+                                                             maxCredits: 4_000_500)
         var balance: UInt64? = 5_000_000
         let funding = LivePlatformSendFunding(
             fundingCandidates: FakeFundingCandidates(),
             withdrawalPreflight: { asked.append($0); return answer },
             transferAccountCredits: { balance })
 
-        let max = await funding.withdrawableMaxDuffs()
-        XCTAssertEqual(max, 4_000)
-        XCTAssertEqual(asked, [5_000_000])
+        for cached in [UInt64(5_000_000), 0, nil] as [UInt64?] {
+            balance = cached
+            asked = []
+            let max = await funding.withdrawableMaxDuffs()
+            XCTAssertEqual(max, 4_000, "cached balance \(String(describing: cached))")
+            XCTAssertEqual(asked, [1])
+        }
 
-        answer = .answer(5_000_000, canWithdraw: false, reason: "Only dust")
+        answer = .answer(1, canWithdraw: false, reason: "Only dust")
         let none = await funding.withdrawableMaxDuffs()
         XCTAssertEqual(none, 0)
         let probe = await funding.withdrawalMaxProbe()
-        XCTAssertEqual(probe, .answered(.answer(5_000_000, canWithdraw: false, reason: "Only dust")),
+        XCTAssertEqual(probe, .answered(.answer(1, canWithdraw: false, reason: "Only dust")),
                        "the probe keeps the SDK's reason for Send to show")
 
         answer = nil
         let threw = await funding.withdrawalMaxProbe()
         XCTAssertEqual(threw, .failed)
-
-        balance = nil
-        let unread = await funding.withdrawableMaxDuffs()
-        XCTAssertNil(unread)
     }
 
     /// The SDK's refusal of an amount is kept whole, with its reason and range, so Send can say why; only a
@@ -1651,6 +1728,20 @@ final class ExternalSendExecutorTests: XCTestCase {
         let cases: [(Error, String)] = [
             (CoordinatorError.noWallet, "failed"),
             (CoordinatorError.authCancelled, "failed"),
+            // A Max drain whose quote moved before it was prepared is a Max not confirmed at send.
+            (CoordinatorError.drainBalanceChanged, "balanceChanged"),
+            // Whatever stopped a Core to Shielded transfer before its lock call left nothing sent; only reasons true
+            // before anything was built are kept.
+            (TransferStoppedBeforeLock(underlying: CoreShieldedDrainService.ServiceError.requiresSync), "failed"),
+            (TransferStoppedBeforeLock(underlying: NSError(domain: "preview", code: 1)), "failed"),
+            (TransferStoppedBeforeLock(underlying: CoordinatorError.transferFailed(
+                SenderError.transactionRejected(txid: "t", reason: "r"))), "failed"),
+            (TransferStoppedBeforeLock(underlying: CoreShieldedDrainFileStore.StoreError.pendingOperation),
+             "earlierPaymentPending"),
+            (TransferStoppedBeforeLock(underlying: CoordinatorError.drainBalanceChanged), "balanceChanged"),
+            (TransferStoppedBeforeLock(underlying: CoordinatorError.shieldedSweepWaiting(1)), "earlierPaymentPending"),
+            (TransferStoppedBeforeLock(underlying: CoordinatorError.walletReloading), "failed"),
+            (CoordinatorError.walletReloading, "failed"),
             (CoordinatorError.transferFailed(SenderError.transactionRejected(txid: "t", reason: "r")), "rejected"),
             (SenderError.walletNotReady("syncing"), "failed")
         ]
@@ -2162,7 +2253,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// The drain would now pay another amount than the Max (money arrived or left since Send planned it), or
-    /// nothing: Send plans Max again instead of Confirm showing the difference as fee.
+    /// nothing: preparation refuses it, so Send plans Max again instead of Confirm showing the difference as fee.
     func testCoreToShieldedMaxTheDrainNoLongerPaysSendsBackToPlanMaxAgain() async {
         let drainMax: UInt64 = 4_000_000
         let executor = makeExecutor()

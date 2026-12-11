@@ -39,7 +39,8 @@ this section describes the flow as it works once all three are in.
 - **Three outcomes:** sent; not sent (nothing left the source, Retry returns to Send with the same
   destination, source and amount); in progress (any doubt, no Retry, the sheet closes with a
   "Send in progress" Toast telling the holder not to send it again; the existing recovery usually
-  finishes it).
+  finishes it). When a send closed while it waited ends before that Toast shows, only its outcome
+  shows.
   [ADR-0040](../../adr/0040-report-three-send-outcomes-and-retry-only-when-nothing-left-the-source.md).
   Shielded → Identity is one top-up transition, so it has no half-done outcome of its own.
   [ADR-0044](../../adr/0044-top-up-an-identity-from-shielded-in-one-step.md), superseding ADR-0042.

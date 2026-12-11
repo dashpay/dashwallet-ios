@@ -189,13 +189,17 @@ extension UIViewController {
     /// child's view to a hierarchy its parent does not own — the window, say —
     /// trips UIKit's `_associatedViewControllerForwardsAppearanceCallbacks`
     /// check and raises.
+    ///
+    /// Returns the Toast's controller, which `removeDashUIKitToast()` takes off
+    /// the screen before its time is up.
+    @discardableResult
     func presentDashUIKitToast(style: ToastStyle,
                                message: String,
-                               duration: TimeInterval = 3.5) {
+                               duration: TimeInterval = 3.5) -> DashUIKitToastHost {
         var owner: UIViewController = self
         while let parent = owner.parent { owner = parent }
 
-        let host = UIHostingController(rootView: DashUIKit.Toast(style: style, message: message))
+        let host = DashUIKitToastHost(rootView: DashUIKit.Toast(style: style, message: message))
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
         owner.addChild(host)
@@ -212,9 +216,19 @@ extension UIViewController {
         UIView.animate(withDuration: 0.3, delay: duration, options: .curveEaseOut) {
             host.view.alpha = 0
         } completion: { _ in
-            host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
-            host.removeFromParent()
+            host.removeDashUIKitToast()
         }
+        return host
+    }
+}
+
+/// The controller of one Toast `presentDashUIKitToast` put on screen; only it can be taken off early.
+final class DashUIKitToastHost: UIHostingController<DashUIKit.Toast> {
+    /// Takes the Toast off the screen at once. Called on a Toast already gone, it does nothing.
+    func removeDashUIKitToast() {
+        guard parent != nil else { return }
+        willMove(toParent: nil)
+        view.removeFromSuperview()
+        removeFromParent()
     }
 }

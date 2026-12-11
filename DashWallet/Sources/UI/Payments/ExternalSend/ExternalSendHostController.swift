@@ -25,6 +25,10 @@ import UIKit
 /// runs: then the flow is detached and its outcome is shown later (`DetachedSendOutcomes`).
 final class ExternalSendHostController: UIHostingController<ExternalSendFlowScreen> {
     private let flow: ExternalSendFlow
+    /// Set once the send's definite outcome went to `DetachedSendOutcomes`; read by the "in progress" Toast that waits
+    /// for the dismissal, which can end after that outcome showed. A box, so the Toast still reads it after this host
+    /// is gone.
+    private let progressNotice = ProgressNotice()
 
     init(flow: ExternalSendFlow) {
         self.flow = flow
@@ -33,7 +37,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         rootView.onScan = { [weak self] in self?.presentScanner() }
         flow.onFinish = { [weak self] in self?.handle($0) }
         flow.onRequestFailed = { [weak self] in self?.presentRequestFailedAlert($0) }
-        flow.onLateFinish = { Self.reportAfterLeaving($0, walletGeneration: $1) }
+        flow.onLateFinish = { [progressNotice] finish, walletGeneration in
+            progressNotice.supersede()
+            Self.reportAfterLeaving(finish, walletGeneration: walletGeneration)
+        }
     }
 
     /// A send that is running is not ended with the host: a link, a scan or DashConnect dismisses every modal, and
@@ -51,11 +58,12 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         flow.onRequestFailed = nil
         DWLogger.log("External send: the screen was closed while sending; the outcome shows as a Toast")
         let flow = flow
+        let progressNotice = progressNotice
         Self.flowsSendingAfterLeaving.append(flow)
         flow.onFinish = { [weak flow] finish in
             let generation = flow?.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration
             if let flow { Self.flowsSendingAfterLeaving.removeAll { $0 === flow } }
-            Self.reportAfterLeaving(finish, walletGeneration: generation)
+            Self.reportAfterLeaving(finish, walletGeneration: generation, progressNotice: progressNotice)
         }
         flow.detach()
     }
@@ -73,6 +81,22 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         flow.onFinish = nil
         flow.close()
     }
+
+    /// The "in progress" Toast of this host's send, overtaken by the send's definite outcome: not shown once that
+    /// outcome came first, and taken off the screen when it comes while the Toast shows.
+    final class ProgressNotice {
+        private(set) var isSuperseded = false
+        /// The Toast once shown.
+        weak var shownToast: DashUIKitToastHost?
+
+        func supersede() {
+            isSuperseded = true
+            shownToast?.removeDashUIKitToast()
+        }
+    }
+
+    /// Test seam: whether the "in progress" Toast would now be dropped.
+    var isProgressNoticeSuperseded: Bool { progressNotice.isSuperseded }
 
     /// The running send was handed over to `DetachedSendOutcomes` when the host started to leave.
     private var isDetached = false
@@ -175,7 +199,8 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         // or opens before it is; a Core send's transaction screen then becomes the Sent Toast.
         if DetachedSendOutcomes.mustWait(), finish.isSendOutcome {
             Self.reportAfterLeaving(
-                finish, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
+                finish, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration,
+                progressNotice: progressNotice)
             return dismissAll()
         }
         switch finish {
@@ -188,7 +213,14 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             }
         case let .toast(title, message):
             let text = Self.toastText(title: title, message: message)
-            dismissAll { $0.presentDashUIKitToast(style: .info, message: text) }
+            dismissAll { [progressNotice] presenter in
+                // The send ended while the screens animated out, and its outcome already showed: "in progress" would
+                // cover it with stale instructions.
+                guard !progressNotice.isSuperseded else {
+                    return DWLogger.log("External send: the in-progress Toast was dropped, the outcome came first")
+                }
+                progressNotice.shownToast = presenter.presentDashUIKitToast(style: .info, message: text)
+            }
         case let .success(view, txidWire, callbackURL):
             if let callbackURL { UIApplication.shared.open(callbackURL) }
             showSuccess(view, txidWire: txidWire)
@@ -201,8 +233,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     /// The outcome of a send whose host is gone, handed to `DetachedSendOutcomes`, which shows it once the wallet the
     /// send was made in is unlocked and on screen: the merchant's callback still opens. A Core send's transaction
-    /// screen is not opened over another flow; the Sent Toast says it went.
-    static func reportAfterLeaving(_ finish: ExternalSendFlow.Finish, walletGeneration: UInt64) {
+    /// screen is not opened over another flow; the Sent Toast says it went. An "in progress" Toast carries the send's
+    /// `progressNotice`, so it is not shown once the send's definite outcome overtook it in the queue.
+    static func reportAfterLeaving(_ finish: ExternalSendFlow.Finish, walletGeneration: UInt64,
+                                   progressNotice: ProgressNotice? = nil) {
         let toast: (style: ToastStyle, text: String)?
         switch finish {
         case .closed, .backToMenu:
@@ -225,9 +259,11 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         var callbackURL: URL?
         if case .success(_, _, let url) = finish { callbackURL = url }
         guard toast != nil || callbackURL != nil else { return }
+        var progress: ProgressNotice?
+        if case .toast = finish { progress = progressNotice }
         DetachedSendOutcomes.post(.init(
             style: toast?.style ?? .success, text: toast?.text, callbackURL: callbackURL,
-            walletGeneration: walletGeneration))
+            walletGeneration: walletGeneration, progress: progress))
     }
 
     private func showSuccess(_ view: SendSuccessView, txidWire: Data?) {
@@ -405,6 +441,8 @@ enum DetachedSendOutcomes {
         /// `SwiftDashSDKWalletRuntime.activeWalletGeneration` the send was prepared under (the active one when the send
         /// recorded none).
         let walletGeneration: UInt64
+        /// Set on an "in progress" Toast: it is skipped once its send's definite outcome superseded it.
+        var progress: ExternalSendHostController.ProgressNotice?
     }
 
     /// Whether the lock screen is up, or may come up: after the app resigned active, until the root decided the lock
@@ -435,7 +473,8 @@ enum DetachedSendOutcomes {
     static var show: (Notice, UIViewController) -> Void = { notice, presenter in
         if let url = notice.callbackURL { UIApplication.shared.open(url) }
         guard let text = notice.text else { return }
-        presenter.presentDashUIKitToast(style: notice.style, message: text)
+        let toast = presenter.presentDashUIKitToast(style: notice.style, message: text)
+        notice.progress?.shownToast = toast
         // The Toast takes no focus: VoiceOver says it, the only word a failure after the screen closed gets.
         UIAccessibility.post(notification: .announcement, argument: text)
     }
@@ -467,6 +506,10 @@ enum DetachedSendOutcomes {
         for notice in notices {
             guard notice.walletGeneration == current else {
                 DWLogger.log("External send: an outcome was discarded, the wallet changed since its send")
+                continue
+            }
+            if notice.progress?.isSuperseded == true {
+                DWLogger.log("External send: the in-progress Toast was dropped, the outcome came first")
                 continue
             }
             show(notice, presenter)
