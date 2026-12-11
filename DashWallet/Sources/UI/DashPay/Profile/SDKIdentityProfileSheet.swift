@@ -710,8 +710,7 @@ final class IdentityTopUpViewModel: ObservableObject {
                     wallet: wallet,
                     modelContainer: modelContainer)
             }
-        } catch SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-                PlatformWalletError.shieldedSpendUnconfirmed, TopUpError.secondLegCancelled {
+        } catch let error where Self.outcomeIsUnknown(error) {
             submittedUnconfirmed = true
             errorMessage = String(
                 localized: "The transfer may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your balances and history before making another transfer.",
@@ -738,6 +737,18 @@ final class IdentityTopUpViewModel: ObservableObject {
                 errorMessage = error.localizedDescription
             }
             return nil
+        }
+    }
+
+    /// Whether a top-up's failure leaves its outcome unknown: the SDK could not
+    /// confirm it, or Rust classed it as one that may have sent.
+    static func outcomeIsUnknown(_ error: Error) -> Bool {
+        switch error {
+        case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
+             PlatformWalletError.shieldedSpendUnconfirmed, TopUpError.secondLegCancelled:
+            return true
+        default:
+            return SpendFailureProof.rustSaysMayHaveSent(error)
         }
     }
 
@@ -803,6 +814,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             if case SDKError.stateTransitionResultUnconfirmed = error { throw error }
             if case PlatformWalletError.transactionBroadcastUnconfirmed = error { throw error }
             if case PlatformWalletError.shieldedSpendUnconfirmed = error { throw error }
+            if SpendFailureProof.rustSaysMayHaveSent(error) { throw error }
             if error is CancellationError { throw TopUpError.secondLegCancelled }
             throw TopUpError.movedToPlatform(error)
         }

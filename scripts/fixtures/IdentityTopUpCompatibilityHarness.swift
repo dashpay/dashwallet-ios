@@ -19,7 +19,7 @@ enum PlatformWalletError: Error {
         }
     }
 }
-enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent }
+enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
 enum TestBoundaryError: Error { case unusedRoute }

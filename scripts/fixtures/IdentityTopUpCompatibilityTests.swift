@@ -294,4 +294,22 @@ import XCTest
         XCTAssertFalse(model.failureSentNothing, "the unshield already moved the funds")
     }
 
+    func testAnUnshieldRustClassedMaybeSentBlocksAnotherTopUp() async {
+        host.manager!.failure = PlatformWalletError.classified(.init(delivery: .maybeSent))
+        let model = IdentityTopUpViewModel()
+        _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertTrue(model.submittedUnconfirmed)
+        for source in [IdentityTopUpViewModel.FundingSource.shielded, .platform, .transparent] {
+            XCTAssertFalse(model.canTopUp(from: source), "\(source)")
+        }
+    }
+
+    func testASecondLegRustClassedMaybeSentIsAnUnknownOutcome() async {
+        host.wallet!.failure = PlatformWalletError.classified(.init(delivery: .maybeSent))
+        let model = IdentityTopUpViewModel()
+        _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertTrue(model.submittedUnconfirmed)
+        XCTAssertFalse(model.movedToPlatform)
+    }
+
 }

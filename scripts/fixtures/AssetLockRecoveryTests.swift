@@ -729,6 +729,15 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertFalse(coordinator.lastFailureSentNothing, "the lock it resumes already spent the coins")
     }
 
+    func testARefusalRustClassedMaybeSentIsAnUnknownOutcome() async {
+        let manager = TestManager()
+        manager.error = MaybeSentRefusal()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data([9]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        await coordinator.resumeAssetLock(outPointTxidWire: Data(repeating: 7, count: 32), outPointVout: 0)
+        XCTAssertEqual(coordinator.phase, .submittedUnconfirmed, "never a failure answered with a new payment")
+    }
+
     func testAResumeRefusalRustClassedNotSentStillMayHaveSent() async {
         let manager = TestManager()
         manager.error = NotSentRefusal()
@@ -750,7 +759,9 @@ final class AssetLockRecoveryTests: XCTestCase {
         caller.destinationRaw43 = Data(repeating: 2, count: 43)
         XCTAssertFalse(caller.canTryAgain, "no recorded lock to resume, and the send may have gone out")
         coordinator.lastFailureSentNothing = true
-        XCTAssertTrue(caller.canTryAgain, "a proven refusal may be sent afresh")
+        XCTAssertFalse(caller.canTryAgain, "sent nothing, but the SDK does not allow running it again")
+        coordinator.lastFailureMaySendAgain = true
+        XCTAssertTrue(caller.canTryAgain, "a refusal the SDK allows to run again may be sent afresh")
     }
 
     func testARecordedLockIsResumedEvenWhenTheFailureMayHaveSent() {

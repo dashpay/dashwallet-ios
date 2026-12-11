@@ -562,6 +562,8 @@ final class SendViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                // The handed-off send spent another wallet's balance.
+                self.endSendHandOff()
                 self.withdrawalAmountChecker.reset()
                 self.preflightTask?.cancel()
                 self.preflightTask = nil

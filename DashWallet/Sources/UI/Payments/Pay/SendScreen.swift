@@ -1765,10 +1765,10 @@ struct SendConfirmSheet: View {
     }
 
     /// A retry either resumes this send's recorded lock or sends afresh. A
-    /// fresh send is offered only when the failure proved nothing was sent:
-    /// after any other failure it could pay twice.
+    /// fresh send is offered only when the payment may be sent again
+    /// (`lastFailureMaySendAgain`): after any other failure it could pay twice.
     private var canTryAgain: Bool {
-        retriesRecordedLock || coordinator.lastFailureSentNothing
+        retriesRecordedLock || coordinator.lastFailureMaySendAgain
     }
 
     private var retriesRecordedLock: Bool {

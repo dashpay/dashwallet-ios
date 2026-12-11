@@ -31,8 +31,8 @@ protocol PaymentControllerDelegate: AnyObject {
     /// (`Transaction.txHashData` convention) — resolve via `TxDetailModel(txidWire:)`.
     func paymentControllerDidFinishTransaction(_ controller: PaymentController, txidWire: Data)
     func paymentControllerDidCancelTransaction(_ controller: PaymentController)
-    /// The payment failed and nothing went out. A failure whose broadcast
-    /// outcome is unknown is not reported here: the payment may have been sent.
+    /// The payment failed and nothing went out. A failure that may have sent
+    /// the payment (`WalletSendService.mayHaveSent`) is not reported here.
     func paymentControllerDidFailTransaction(_ controller: PaymentController)
     /// The user confirmed the payment: it is being signed and broadcast.
     @objc
@@ -69,7 +69,7 @@ final class PaymentController: NSObject {
     private weak var provideAmountViewController: AmountProviding?
 
     static func shouldReenableSending(after error: NSError) -> Bool {
-        !WalletSendService.isBroadcastUnknownError(error)
+        !WalletSendService.mayHaveSent(error)
     }
 
     override init() {
@@ -173,7 +173,7 @@ extension PaymentController: DWPaymentProcessorDelegate {
             return
         }
 
-        // A broadcast whose outcome is unknown may have sent the payment.
+        // A failure that may have sent the payment is not one that sent nothing.
         if Self.shouldReenableSending(after: error as NSError) {
             delegate?.paymentControllerDidFailTransaction(self)
         }

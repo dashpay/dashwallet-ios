@@ -67,6 +67,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 
 - (void)performScanQRCodeAction {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
     if ([self.presentedViewController isKindOfClass:DWQRScanViewController.class]) {
         return;
     }
@@ -80,6 +84,10 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)performPayToPasteboardAction {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
     DWPaymentInput *paymentInput = self.payModel.pasteboardPaymentInput;
     NSParameterAssert(paymentInput);
     if (!paymentInput) {
@@ -90,6 +98,10 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)performNFCReadingAction {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
     __weak typeof(self) weakSelf = self;
     [self.payModel performNFCReadingWithCompletion:^(DWPaymentInput *_Nonnull paymentInput) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -102,6 +114,10 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)performPayToURL:(NSURL *)url {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
     DWPaymentInput *paymentInput = [self.payModel paymentInputWithURL:url];
 
     [self processPaymentInput:paymentInput];

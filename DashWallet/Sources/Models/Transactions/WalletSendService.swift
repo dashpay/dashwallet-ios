@@ -808,6 +808,15 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.broadcastUnknown.rawValue
     }
 
+    /// Whether a send's failure may have sent the payment: an unknown
+    /// broadcast outcome, or an SDK error Rust did not class `.notSent`
+    /// (`PlatformPaymentDelivery`; unclassified is not proof).
+    static func mayHaveSent(_ error: Error) -> Bool {
+        if isBroadcastUnknownError(error as NSError) { return true }
+        guard let walletError = error as? PlatformWalletError else { return false }
+        return walletError.delivery != .notSent
+    }
+
     /// ObjC facade over `AuthenticationGate` for completion-based callers
     /// (DWPaymentProcessor's broadcast paths). Reads the user's biometric
     /// preference like every other spend gate, and guarantees the completion
@@ -1153,7 +1162,13 @@ extension WalletSendService {
         guard description.contains("DashpayExternalAccount")
             || description.contains("register_external_contact_account")
         else {
-            return error
+            // Any other refusal Rust did not prove unsent may have sent the
+            // payment, so it is the same terminal outcome.
+            guard mayHaveSent(error) else { return error }
+            return makeError(
+                code: .broadcastUnknown,
+                description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(description)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+            )
         }
         return makeError(
             code: .dashPayPaymentUnavailable,

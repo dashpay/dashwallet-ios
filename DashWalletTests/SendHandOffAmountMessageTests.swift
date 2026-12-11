@@ -400,6 +400,16 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertTrue(model.isSendHandedOff)
     }
 
+    func testAWalletSwitchJudgesTheAmountAgain() {
+        let model = contactStep()
+        model.sendWasHandedOff()
+
+        NotificationCenter.default.post(name: SwiftDashSDKWalletState.activeWalletDidChangeNotification, object: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        XCTAssertFalse(model.isSendHandedOff)
+    }
+
     func testANewSourceJudgesTheAmountAgain() {
         let model = contactStep()
         model.sendWasHandedOff()

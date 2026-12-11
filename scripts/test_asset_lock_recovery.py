@@ -6,6 +6,36 @@ import subprocess
 import tempfile
 
 repository = Path(__file__).resolve().parents[1]
+
+
+def check_spend_calls_are_marked():
+    """Every SDK spend call is preceded, in its function, by `spendCalled = true`
+    or a resume's `beginTransfer(consuming:)`: a failure before that marker
+    proves nothing was sent (`SpendFailureProof`), so a call without it would
+    read its own failures as unsent."""
+    import re
+    files = {
+        "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift":
+            r"env\.manager\.shielded(FundFromWalletDrain|FundFromAssetLock|FundFromCoinJoinDrain|ShieldToRecipient|Shield|Withdraw|Unshield|Transfer|ResumeFundFromAssetLock)\("
+            r"|PlatformAddressSyncCoordinator\.shared\.(fundFromCore|resumeFundFromCore|withdrawToCore)\("
+            r"|PlatformSendExecutor\.shared\.transfer\(",
+        "DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift":
+            r"wallet\.(topUpIdentityWithFunding|topUpIdentityFromAddresses)\(|manager\.shieldedUnshield\(",
+        "DashWallet/Sources/UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift":
+            r"wallet\.(withdrawCredits|transferCreditsToAddresses)\(",
+    }
+    for path, pattern in files.items():
+        text = (repository / path).read_text()
+        calls = list(re.finditer(pattern, text))
+        assert calls, f"{path}: no spend call found; update this check"
+        for call in calls:
+            start = max(text.rfind("\n    func ", 0, call.start()), text.rfind("\n    private func ", 0, call.start()))
+            before = text[start:call.start()]
+            assert "spendCalled = true" in before or "beginTransfer(\n" in before, \
+                f"{path}:{text.count(chr(10), 0, call.start()) + 1}: spend call without `spendCalled = true` before it"
+
+
+check_spend_calls_are_marked()
 with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directory:
     package = Path(directory)
     source = package / "Sources/RecoveryHarness"
@@ -29,7 +59,9 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    private static func releaseDrainClaim(", "    static func isRecipientMismatch(",
                    "    var resumePaidOwnBalanceWithoutRecord: Bool", "    var raisedAssetLockFeeDuffs: UInt64?",
                    "    nonisolated static func resumePaidOwnBalanceWithoutRecord(",
-                   "    nonisolated static func failureProvesNothingSent("):
+                   "    nonisolated static func failureProvesNothingSent(",
+                   "    nonisolated static func failureAllowsSendingAgain(",
+                   "    nonisolated static func outcomeIsUnknown("):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1

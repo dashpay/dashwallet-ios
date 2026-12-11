@@ -14,6 +14,7 @@ enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
+    var isRetryable: Bool { false }
 }
 /// Stands in for `PlatformRefusal`'s extractor the copied
 /// `AssetLockFailureStore` calls.
@@ -155,6 +156,7 @@ final class ShieldedTransferCoordinator {
     var lastResumeRecipientSource: ShieldedResumeRecipient.Source?
     var lastFailure: Error?
     var lastFailureSentNothing = false
+    var lastFailureMaySendAgain = false
     var spendCalled = false
     var lockHeld = false
     var lastAssetLockContext: CoreShieldedDrainContext?
@@ -174,6 +176,8 @@ final class ShieldedTransferCoordinator {
     func handleFailure(_ error: Error, sentNothing: Bool? = nil) {
         lastFailure = error
         lastFailureSentNothing = Self.failureProvesNothingSent(
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
+        lastFailureMaySendAgain = Self.failureAllowsSendingAgain(
             error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
         phase = .failed(error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure")
     }
@@ -282,12 +286,16 @@ enum DWIdentityAuthorizer {
 
 // Input-limit edge: no recovery test exceeds it, and the coordinator's only
 // envelope is `transferFailed`.
-/// Stands in for an SDK refusal Rust classed `.notSent`.
+/// Stand in for SDK refusals Rust classed `.notSent` and `.maybeSent`.
 struct NotSentRefusal: Error {}
-/// The production proof reads Rust's class; here only `NotSentRefusal` has one.
+struct MaybeSentRefusal: Error {}
+/// The production proof reads Rust's class; here only these refusals have one.
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
         !afterSpendCall || AssetLockInputLimit.innermost(error) is NotSentRefusal
+    }
+    static func rustSaysMayHaveSent(_ error: Error) -> Bool {
+        AssetLockInputLimit.innermost(error) is MaybeSentRefusal
     }
 }
 enum AssetLockInputLimit {

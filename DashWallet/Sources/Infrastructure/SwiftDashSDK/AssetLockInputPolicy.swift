@@ -451,4 +451,16 @@ enum SpendFailureProof {
             return false
         }
     }
+
+    /// Whether Rust classed the failure as one that may have sent the payment
+    /// (`.maybeSent`) or holds its asset lock (`.lockHeld`): an outcome the
+    /// wallet has to wait for, not a failure to answer with a new payment.
+    static func rustSaysMayHaveSent(_ error: Error) -> Bool {
+        switch (AssetLockInputLimit.innermost(error) as? PlatformWalletError)?.delivery {
+        case .maybeSent?, .lockHeld?:
+            return true
+        case .notSent?, nil:
+            return false
+        }
+    }
 }
