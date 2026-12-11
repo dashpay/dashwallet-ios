@@ -684,6 +684,30 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
         XCTAssertTrue(PaymentController.shouldReenableSending(
             after: NSError(domain: "test.local", code: 3)))
     }
+
+    /// The shape the SDK gives a network rejection (never sent, not retryable as the same
+    /// transaction) leaves the send open for a fresh attempt, as on develop; one it classes as
+    /// possibly sent is an unknown outcome and keeps Send off.
+    func testARealRejectionStaysRetryableAndAPossiblySentOneIsUnknown() throws {
+        let rejected = prepared(hashByte: 0x19) {
+            .rejected(txid: String(repeating: "19", count: 32), reason: "rejected",
+                      payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        }
+        let possiblySent = prepared(hashByte: 0x29) {
+            .rejected(txid: String(repeating: "29", count: 32), reason: "rejected",
+                      payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false))
+        }
+
+        var rejectedError: NSError?
+        XCTAssertThrowsError(try rejected.broadcast()) { rejectedError = $0 as NSError }
+        XCTAssertTrue(WalletSendService.isBroadcastRejectedError(try XCTUnwrap(rejectedError)))
+        XCTAssertTrue(PaymentController.shouldReenableSending(after: try XCTUnwrap(rejectedError)))
+
+        var possiblySentError: NSError?
+        XCTAssertThrowsError(try possiblySent.broadcast()) { possiblySentError = $0 as NSError }
+        XCTAssertTrue(WalletSendService.isBroadcastUnknownError(try XCTUnwrap(possiblySentError)))
+        XCTAssertFalse(PaymentController.shouldReenableSending(after: try XCTUnwrap(possiblySentError)))
+    }
 }
 
 // MARK: - L5 orchestrator (fakes, no network/SDK)

@@ -203,6 +203,8 @@ final class BroadcastSignerTests: XCTestCase {
         typealias SendError = SwiftDashSDKTransactionSender.SendError
 
         XCTAssertEqual(VM.sendFailure(SendError.signerChanged), .walletChanged)
+        // A network rejection may be sent again as a new transaction (decided 2026-12-12), even
+        // though the SDK marks the rejected one not retryable.
         XCTAssertEqual(VM.sendFailure(SendError.transactionRejected(txid: "", reason: "")), .notSent)
         XCTAssertEqual(VM.sendFailure(SendError.walletNotReady("gone")), .notSent)
         XCTAssertEqual(VM.sendFailure(SendError.transactionStatusUnknown(txid: "", reason: "")), .mayHaveBeenSent)
@@ -291,6 +293,8 @@ final class BroadcastSignerTests: XCTestCase {
         let ends: [(String, () throws -> CoreTransactionBroadcastOutcome, Bool)] = [
             ("signer refusal", { throw SendError.signerChanged }, false),
             ("rejected", { .rejected(txid: "t", reason: "r", payment: nil) }, false),
+            ("rejected, as the SDK classes it", { .rejected(txid: "t", reason: "r",
+                                                            payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)) }, false),
             ("not sent, final", { throw PlatformWalletError.unknown(
                 "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)) }, false),
             ("rejected, maybe sent", { .rejected(txid: "t", reason: "r",
