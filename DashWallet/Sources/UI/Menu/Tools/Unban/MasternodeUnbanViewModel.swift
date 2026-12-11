@@ -206,7 +206,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         // show the node as banned: a second one would pay the fee twice.
         if SentMasternodeUnbanStore.shared.isHeld(proTxHash: record.proTxHash) {
             errorText = String(
-                localized: "An unban for this masternode was sent less than an hour ago. Don't send another — check the masternode's status again in a few minutes.",
+                localized: "An unban for this masternode was sent, or may have been sent, less than an hour ago. Don't send another — check the masternode's status again in a few minutes.",
                 comment: "Masternode unban: a previous unban for the node may still be on its way into a block")
             terminal = true
         }
@@ -240,7 +240,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// fee on top (`ShieldedTransferCoordinator.performWithdraw`), so the
     /// offer needs a note-aware ceiling that covers the top-up.
     var canTopUp: Bool {
-        guard isShieldedBalanceAvailable, let ceiling = shieldedTopUpCeilingCredits else { return false }
+        // An ended sheet moves no money: a top-up would only fund an unban it refuses.
+        guard !terminal, isShieldedBalanceAvailable, let ceiling = shieldedTopUpCeilingCredits else { return false }
         return ceiling >= Self.topUpCredits
     }
 
@@ -253,6 +254,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let shieldedState = PlatformAddressSyncCoordinator.shared.shieldedBalanceState
         shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
         isShieldedBalanceAvailable = shieldedState.isAvailable
+        // An ended sheet stays ended: no funding step to offer.
+        guard !terminal else { return }
         switch phase {
         case .ready, .needsFunds:
             phase = spendableDuffs >= Self.feeFloorDuffs ? .ready : .needsFunds
@@ -289,6 +292,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// would leave a phantom "Complete unban" behind if the app dies during
     /// the authentication prompt, with no payout ever coming.
     func topUpFromShielded() async {
+        guard canTopUp else { return }
         errorText = nil
         phase = .toppingUp
 
@@ -523,7 +527,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
             let outcome = try transaction.send()
             let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
-            SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
+            if Self.holdsNode(after: nil) {
+                SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
+            }
             preview = nil
             phase = .submitted(txidHex: txid)
         } catch {
@@ -541,7 +547,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 // Terminal — the DML refresh tells. Cleared in the step whose broadcast
                 // passed the signer check, so the key is still this wallet's.
                 PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
-                SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
+                if Self.holdsNode(after: .mayHaveBeenSent) {
+                    SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
+                }
                 preview = nil
                 errorText = Self.wasSubmitted(error)
                     ? String(
@@ -561,6 +569,15 @@ final class MasternodeUnbanViewModel: ObservableObject {
     private static func wasSubmitted(_ error: Error) -> Bool {
         if case SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown = error { return true }
         return false
+    }
+
+    /// Whether a send's end holds the node in `SentMasternodeUnbanStore`: a success (`nil`) or a
+    /// failure that may have sent. A wallet change or a send known to have sent nothing does not.
+    static func holdsNode(after failure: SendFailure?) -> Bool {
+        switch failure {
+        case nil, .mayHaveBeenSent?: return true
+        case .walletChanged?, .notSent?: return false
+        }
     }
 
     enum SendFailure: Equatable {

@@ -228,6 +228,14 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertFalse(store.isHeld(proTxHash: node))
     }
 
+    /// Only an unban that went out, or may have, holds its node.
+    func testOnlyASentOrPossiblySentUnbanHoldsItsNode() {
+        XCTAssertTrue(MasternodeUnbanViewModel.holdsNode(after: nil))
+        XCTAssertTrue(MasternodeUnbanViewModel.holdsNode(after: .mayHaveBeenSent))
+        XCTAssertFalse(MasternodeUnbanViewModel.holdsNode(after: .notSent))
+        XCTAssertFalse(MasternodeUnbanViewModel.holdsNode(after: .walletChanged))
+    }
+
     /// The transaction is built with the signer captured before the PIN, the one its broadcast
     /// is checked against (`broadcast(_:signedBy:)`), with review on or off.
     func testUnbanBuildsWithTheSignerCapturedBeforeThePIN() async throws {
