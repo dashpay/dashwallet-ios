@@ -534,22 +534,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// nothing leaves the sheet ready for another attempt (the one-tap unban) or ends it (the
     /// reviewed one, as before). A failure that may have sent always ends it.
     private func send(_ transaction: ReviewedTransaction, retryable: Bool) {
-        // Held before the submit, so an app killed while the broadcast waits for the network
-        // still finds the node held on relaunch. Lifted below only when nothing went out.
-        let hold = SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
         do {
             // Refused, before it is submitted, if another wallet or network is active.
-            let outcome = try transaction.send()
-            let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
+            let txid = try Self.sendHoldingNode(record.proTxHash, in: .shared) { try transaction.send() }
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
             preview = nil
             phase = .submitted(txidHex: txid)
         } catch {
-            let failure = Self.sendFailure(error)
-            if !Self.holdsNode(after: failure) {
-                SentMasternodeUnbanStore.shared.release(hold)
-            }
-            switch failure {
+            switch Self.sendFailure(error) {
             case .walletChanged:
                 refuseWalletChanged()
             case .notSent:
@@ -557,6 +549,12 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 preview = nil
                 errorText = error.localizedDescription
                 terminal = !retryable
+                phase = .ready
+            case .refused:
+                // Nothing went out, and the wallet does not allow running it again.
+                preview = nil
+                errorText = error.localizedDescription
+                terminal = true
                 phase = .ready
             case .mayHaveBeenSent:
                 // The transaction may be on the network, so a retry risks paying twice.
@@ -589,15 +587,34 @@ final class MasternodeUnbanViewModel: ObservableObject {
     static func holdsNode(after failure: SendFailure?) -> Bool {
         switch failure {
         case nil, .mayHaveBeenSent?: return true
-        case .walletChanged?, .notSent?: return false
+        case .walletChanged?, .notSent?, .refused?: return false
+        }
+    }
+
+    /// Sends with the node held from before the submit, so an app killed while the broadcast
+    /// waits for the network still finds the hold on relaunch. The hold is lifted, through the
+    /// key it was written under, only when nothing went out. Returns the accepted txid.
+    static func sendHoldingNode(
+        _ proTxHash: Data,
+        in store: SentMasternodeUnbanStore,
+        _ send: () throws -> CoreTransactionBroadcastOutcome
+    ) throws -> String {
+        let hold = store.record(proTxHash: proTxHash)
+        do {
+            return try SwiftDashSDKTransactionSender.requireAccepted(send())
+        } catch {
+            if !holdsNode(after: sendFailure(error)) { store.release(hold) }
+            throw error
         }
     }
 
     enum SendFailure: Equatable {
         /// Refused before the submit: another wallet or network is active.
         case walletChanged
-        /// Nothing went out: a network rejection, or a refusal before the submit.
+        /// Nothing went out: a network rejection, or a refusal before the submit; may be retried.
         case notSent
+        /// Nothing went out, and the wallet does not allow running it again.
+        case refused
         /// The transaction may be on the network.
         case mayHaveBeenSent
     }
@@ -608,7 +625,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
     static func sendFailure(_ error: Error) -> SendFailure {
         if let walletError = error as? PlatformWalletError {
             switch walletError.payment?.delivery {
-            case .notSent?: return .notSent
+            case .notSent?: return walletError.payment?.isRetryable == true ? .notSent : .refused
             case .maybeSent?, .lockHeld?, nil: return .mayHaveBeenSent
             }
         }

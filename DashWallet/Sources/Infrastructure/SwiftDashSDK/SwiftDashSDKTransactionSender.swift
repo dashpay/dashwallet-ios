@@ -1137,13 +1137,26 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// the finalized handle is consumed), while unknown must not be
     /// automatically broadcast again.
     static func requireAccepted(_ outcome: CoreTransactionBroadcastOutcome) throws -> String {
-        switch outcome {
+        switch classified(outcome) {
         case .accepted(let txid):
             return txid
         case .rejected(let txid, let reason, _):
             throw SendError.transactionRejected(txid: txid, reason: reason)
         case .unknown(let txid, let reason, _):
             throw SendError.transactionStatusUnknown(txid: txid, reason: reason)
+        }
+    }
+
+    /// A rejection counts as one only when the wallet says the transaction never left
+    /// (`payment.delivery` nil or `.notSent`); a rejection the wallet classes as possibly sent is
+    /// an unknown outcome, so no caller offers to send it again.
+    static func classified(_ outcome: CoreTransactionBroadcastOutcome) -> CoreTransactionBroadcastOutcome {
+        guard case .rejected(let txid, let reason, let payment) = outcome else { return outcome }
+        switch payment?.delivery {
+        case nil, .notSent?:
+            return outcome
+        case .maybeSent?, .lockHeld?:
+            return .unknown(txid: txid, reason: reason, payment: payment)
         }
     }
 

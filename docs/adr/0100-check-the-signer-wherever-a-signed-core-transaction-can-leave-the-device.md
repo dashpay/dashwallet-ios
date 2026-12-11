@@ -31,7 +31,12 @@ The unban adds one more case: until the ProUpServTx is mined, the masternode lis
 **Chosen:** option 1. A signed Core transaction is checked against the wallet and network it was signed with at every step where it can leave the device.
 
 - **BIP70.** The wallet and network are captured when the request is prepared (`Confirmation.signingContext`). The build refuses unless they are still the active ones. The signer is checked again before the Payment POST and at the broadcast. A refusal after the merchant's acknowledgement is reported as an unknown outcome with the transaction hash, never as "nothing was sent". A request opened with no wallet bound is refused at its build and the user is told to open it again.
-- **Masternode unban.** The wallet and network are captured before the PIN and checked after it, before the SDK builds. Both the one-tap and the reviewed unban build with the SDK's prepare and send through `broadcast(_:signedBy:)`. A send failure counts as "nothing sent" only when the wallet says so (`payment.delivery == .notSent`) or the send refused before the submit. Anything else ends the sheet with "don't retry".
+- **Masternode unban.** The wallet and network are captured before the PIN and checked after it, before the SDK builds. Both the one-tap and the reviewed unban build with the SDK's prepare and send through `broadcast(_:signedBy:)`. A send failure counts as "nothing sent" only in these cases:
+  - the wallet says so (`payment.delivery == .notSent`), and it is retried only when the wallet allows it (`isRetryable`);
+  - a network rejection that the wallet does not class as possibly sent;
+  - the send refused before the submit.
+
+  Anything else ends the sheet with "don't retry". On every Core send, a rejection that the wallet classes as possibly sent counts as an unknown outcome (`classified(_:)`).
 - **Sent-unban hold.** Before an unban is submitted, its node is held for an hour per network (`SentMasternodeUnbanStore`). The hold is lifted only when nothing went out. While it holds, the node's unban sheet opens ended.
 - `broadcast(_:signedBy:)` takes a non-optional signer.
 
@@ -40,7 +45,7 @@ Option 2 leaves the merchant window open. Option 3 does not see the selection th
 ## Consequences
 
 **Positive**
-- No route sends a signed Core transaction from a wallet or network the user has left.
+- Neither BIP70 nor the unban sends a signed Core transaction from a wallet or network the user has left. The standard sends already did not (ADR-0093).
 - An unban that may be on the network cannot be repeated from the app before it is mined, or for an hour.
 
 **Negative**

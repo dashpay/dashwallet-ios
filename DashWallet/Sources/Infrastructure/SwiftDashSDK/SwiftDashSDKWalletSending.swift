@@ -57,8 +57,31 @@ final class SwiftDashSDKWalletSending: WalletSending {
 
     func captureSigningContext(for network: PaymentNetwork) async -> AnyObject {
         await MainActor.run {
-            SigningContext(signer: SwiftDashSDKTransactionSender.activeSigner(),
-                           networkMatches: (try? PaymentNetworkResolver.current()) == network)
+            let signer = SwiftDashSDKTransactionSender.activeSigner()
+            return SigningContext(
+                signer: signer,
+                networkMatches: Self.networkMatches(
+                    selected: try? PaymentNetworkResolver.current(),
+                    signerNetwork: signer?.network,
+                    request: network))
+        }
+    }
+
+    /// Whether the request's outputs were decoded for the network the wallet will sign on: both
+    /// the selected network and the captured wallet's own (which lags the selection during a
+    /// switch). With no wallet captured, the build refuses as `openedWithoutWallet` instead.
+    static func networkMatches(selected: PaymentNetwork?, signerNetwork: Network?, request: PaymentNetwork) -> Bool {
+        guard selected == request else { return false }
+        guard let signerNetwork else { return true }
+        return paymentNetwork(signerNetwork) == request
+    }
+
+    static func paymentNetwork(_ network: Network) -> PaymentNetwork? {
+        switch network {
+        case .mainnet: return .mainnet
+        case .testnet: return .testnet
+        case .devnet: return .devnet
+        case .regtest: return nil
         }
     }
 
@@ -67,14 +90,14 @@ final class SwiftDashSDKWalletSending: WalletSending {
         guard let context = signingContext as? SigningContext else {
             throw SwiftDashSDKTransactionSender.SendError.invalidInput("Confirmation carries no signing context")
         }
-        // No wallet was bound when the request was prepared, so this confirmation has nothing to
-        // send from even once one is (a retry of the same confirmation would fail the same way).
         // The network switched between decoding the request and capturing the wallet: the
         // outputs were decoded for the other network.
         guard context.networkMatches else {
             logger.info("BIP70: send refused — the network changed while the request was prepared")
             throw BIP70Error.walletChanged
         }
+        // No wallet was bound when the request was prepared, so this confirmation has nothing to
+        // send from even once one is (a retry of the same confirmation would fail the same way).
         guard let expected = context.signer else {
             logger.info("BIP70: send refused — no wallet was bound when the request was prepared")
             throw BIP70Error.openedWithoutWallet

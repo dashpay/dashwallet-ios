@@ -213,6 +213,8 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown(
             "refused before the network", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))), .notSent)
         XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown(
+            "refused for good", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))), .refused)
+        XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown(
             "may be out", payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false))), .mayHaveBeenSent)
     }
 
@@ -251,12 +253,76 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertFalse(store.isHeld(proTxHash: node))
     }
 
+    /// A rejection is one only when the wallet says the transaction never left.
+    func testARejectionTheWalletClassesAsPossiblySentIsUnknown() {
+        typealias Sender = SwiftDashSDKTransactionSender
+        let maybe = PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)
+        let never = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+
+        XCTAssertEqual(Sender.classified(.rejected(txid: "t", reason: "r", payment: maybe)),
+                       .unknown(txid: "t", reason: "r", payment: maybe))
+        XCTAssertEqual(Sender.classified(.rejected(txid: "t", reason: "r", payment: never)),
+                       .rejected(txid: "t", reason: "r", payment: never))
+        XCTAssertEqual(Sender.classified(.rejected(txid: "t", reason: "r", payment: nil)),
+                       .rejected(txid: "t", reason: "r", payment: nil))
+        XCTAssertEqual(Sender.classified(.accepted(txid: "t")), .accepted(txid: "t"))
+    }
+
+    /// The node is held from before the submit and the hold is lifted only when nothing went
+    /// out; a rejection the wallet classes as possibly sent keeps it.
+    func testAnUnbanSendHoldsTheNodeUnlessNothingWentOut() throws {
+        typealias VM = MasternodeUnbanViewModel
+        typealias SendError = SwiftDashSDKTransactionSender.SendError
+        let suite = "BroadcastSignerTests.sendHolding"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SentMasternodeUnbanStore(defaults: defaults, network: { .testnet })
+        let node = Data(repeating: 0x33, count: 32)
+        func reset() { if store.isHeld(proTxHash: node) { store.release(store.record(proTxHash: node)) } }
+
+        var heldDuringSend = false
+        XCTAssertEqual(try VM.sendHoldingNode(node, in: store) {
+            heldDuringSend = store.isHeld(proTxHash: node)
+            return .accepted(txid: "ok")
+        }, "ok")
+        XCTAssertTrue(heldDuringSend, "held before the submit")
+        XCTAssertTrue(store.isHeld(proTxHash: node))
+
+        let ends: [(String, () throws -> CoreTransactionBroadcastOutcome, Bool)] = [
+            ("signer refusal", { throw SendError.signerChanged }, false),
+            ("rejected", { .rejected(txid: "t", reason: "r", payment: nil) }, false),
+            ("not sent, final", { throw PlatformWalletError.unknown(
+                "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)) }, false),
+            ("rejected, maybe sent", { .rejected(txid: "t", reason: "r",
+                                                 payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)) }, true),
+            ("unknown", { .unknown(txid: "t", reason: "r", payment: nil) }, true),
+            ("unclassified SDK error", { throw PlatformWalletError.unknown("after the submit") }, true),
+        ]
+        for (name, send, holds) in ends {
+            reset()
+            XCTAssertThrowsError(try VM.sendHoldingNode(node, in: store, send), name)
+            XCTAssertEqual(store.isHeld(proTxHash: node), holds, name)
+        }
+    }
+
+    /// The request's outputs must have been decoded for the network the captured wallet signs on.
+    func testBIP70NetworkMatchesBothTheSelectionAndTheSigner() {
+        typealias Sending = SwiftDashSDKWalletSending
+        XCTAssertTrue(Sending.networkMatches(selected: .testnet, signerNetwork: .testnet, request: .testnet))
+        XCTAssertFalse(Sending.networkMatches(selected: .devnet, signerNetwork: .testnet, request: .devnet),
+                       "the host still runs the old network")
+        XCTAssertFalse(Sending.networkMatches(selected: .mainnet, signerNetwork: .testnet, request: .testnet))
+        XCTAssertTrue(Sending.networkMatches(selected: .testnet, signerNetwork: nil, request: .testnet))
+        XCTAssertFalse(Sending.networkMatches(selected: .testnet, signerNetwork: .regtest, request: .testnet))
+    }
+
     /// Only an unban that went out, or may have, holds its node.
     func testOnlyASentOrPossiblySentUnbanHoldsItsNode() {
         XCTAssertTrue(MasternodeUnbanViewModel.holdsNode(after: nil))
         XCTAssertTrue(MasternodeUnbanViewModel.holdsNode(after: .mayHaveBeenSent))
         XCTAssertFalse(MasternodeUnbanViewModel.holdsNode(after: .notSent))
         XCTAssertFalse(MasternodeUnbanViewModel.holdsNode(after: .walletChanged))
+        XCTAssertFalse(MasternodeUnbanViewModel.holdsNode(after: .refused))
     }
 
     /// An ended unban sheet moves no money: the funding preflight leaves it as it is and no

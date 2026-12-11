@@ -154,7 +154,8 @@ final class PreparedStandardSend: NSObject {
             throw error
         }
 
-        switch outcome {
+        // A rejection the wallet classes as possibly sent is an unknown outcome.
+        switch SwiftDashSDKTransactionSender.classified(outcome) {
         case .accepted:
             claimLock.lock()
             broadcastState = .accepted
