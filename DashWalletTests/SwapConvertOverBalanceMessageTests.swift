@@ -219,24 +219,53 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         XCTAssertEqual(provider.quoteCount, 1)
     }
 
-    /// Review pass 2: funds arriving in two steps within an edit's debounce after Max. The first
-    /// (still too little) takes the debounce over; the second, which covers the amount, is judged
-    /// and quoted rather than left to the swallowed debounce.
-    func testFundsArrivingInTwoStepsAfterMaxQuoteTheAmount() async {
+    /// Funds arriving in two steps within an edit's debounce after Max: the first (still too
+    /// little) takes the debounce over; the second, which covers the amount, is judged and quoted
+    /// once rather than left to the swallowed debounce.
+    func testFundsArrivingInTwoStepsAfterMaxQuoteTheAmount() async throws {
         state.applyBalanceOnMainActor(WalletBalance())
         let provider = ScriptedQuoteProvider()
         let model = makeModel(provider: provider)
         await waitForCoinRate(provider)
         model.selectedCurrency = .dash
+        let start = ContinuousClock.now
         model.setInput("5")
         model.setMax()
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
         await waitUntil { !model.isShowingMaxUnavailable }
         XCTAssertNotNil(model.errorMessage, "5 DASH is above 1 DASH")
+        XCTAssertEqual(provider.quoteCount, 0)
         state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        let secondStep = ContinuousClock.now - start
+        try XCTSkipIf(secondStep > .milliseconds(400), "the second step missed the debounce window")
         await waitUntil { model.canOpenOrderPreview }
+        await sleep(milliseconds: 700)
         XCTAssertNil(model.errorMessage)
         XCTAssertTrue(model.canOpenOrderPreview)
+        XCTAssertEqual(provider.quoteCount, 1)
+    }
+
+    /// After Max filled an amount and funds dropped to zero, Max's reason ends the Max: funds that
+    /// come back quote the amount in the field as typed, not as a Max.
+    func testMaxOnAnEmptyWalletEndsAnEarlierMax() async {
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
+        model.selectedCurrency = .coin(model.coin.code)
+        model.setMax()
+        await waitUntil { model.inputValue == quotedCoinAmount && model.canOpenOrderPreview }
+
+        state.applyBalanceOnMainActor(WalletBalance())
+        await waitUntil { model.errorMessage != nil }
+        model.setMax()
+        XCTAssertTrue(model.isShowingMaxUnavailable)
+        // A Max quote writes its output into the coin field; a typed coin amount keeps the field.
+        provider.quotedOut = "200000000"
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_200_000_000))
+        await waitUntil { model.canOpenOrderPreview }
+        await sleep(milliseconds: 100)
+        XCTAssertEqual(model.inputValue, quotedCoinAmount, "quoted as the typed coin amount, not as a Max")
     }
 
     /// Funds that arrive take Max's reason away: it no longer holds.
@@ -447,7 +476,7 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
     }
 }
 
-/// Quotes 1 coin for any amount; `holdQuotes` keeps a request in flight until it is cleared.
+/// Quotes `quotedOut` (1 coin) for any amount; `holdQuotes` keeps a request in flight until it is cleared.
 private final class ScriptedQuoteProvider: SwapProvider, @unchecked Sendable {
     // The provider's calls run off the main actor while the test sets and polls these.
     private let lock = NSLock()
@@ -457,6 +486,7 @@ private final class ScriptedQuoteProvider: SwapProvider, @unchecked Sendable {
     private var _holdPools = false
     private var _failQuotes = false
     private var _priceUSD = "2"
+    private var _quotedOut = "100000000"
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
 
     var quoteCount: Int { locked { _quoteCount } }
@@ -465,6 +495,7 @@ private final class ScriptedQuoteProvider: SwapProvider, @unchecked Sendable {
     var holdPools: Bool { get { locked { _holdPools } } set { locked { _holdPools = newValue } } }
     var failQuotes: Bool { get { locked { _failQuotes } } set { locked { _failQuotes = newValue } } }
     var priceUSD: String { get { locked { _priceUSD } } set { locked { _priceUSD = newValue } } }
+    var quotedOut: String { get { locked { _quotedOut } } set { locked { _quotedOut = newValue } } }
 
     var displayName: String { "Scripted" }
     var routeAvailabilityChanges: AnyPublisher<SwapDirection, Never> { Empty().eraseToAnyPublisher() }
@@ -487,7 +518,7 @@ private final class ScriptedQuoteProvider: SwapProvider, @unchecked Sendable {
         }
         if failQuotes { throw SwapProviderError.unsupportedBuyOrder }
         return SwapQuoteResult(
-            error: nil, expectedAmountOut: "100000000", fees: nil, inboundAddress: nil, memo: nil, executionNetwork: nil)
+            error: nil, expectedAmountOut: quotedOut, fees: nil, inboundAddress: nil, memo: nil, executionNetwork: nil)
     }
     func validateBuyOrder(sellAsset: String, sellAmount: String, refundAddress: String) async throws {}
     func fetchSwapStatus(txid: String, depositAddress: String?) async throws -> SwapStatusResult {

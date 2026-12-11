@@ -188,8 +188,10 @@ final class SwapConvertViewModel: ObservableObject {
         guard balance > 0 else {
             // As Max on the Send screen: nothing to fill in, so it says why instead of leaving
             // an empty field and a disabled Convert. A quote still in flight for a typed amount
-            // would replace the reason when it answers, and its spinner would hide it.
+            // would replace the reason when it answers, and its spinner would hide it. An amount
+            // an earlier Max filled in is no longer the maximum, so it is not quoted as one.
             clearQuoteState()
+            isMaxFromBalance = false
             errorMessage = maximumTransactionAmountMessage(requested: 0, available: 0, reserve: 0)
             isShowingMaxUnavailable = true
             return
