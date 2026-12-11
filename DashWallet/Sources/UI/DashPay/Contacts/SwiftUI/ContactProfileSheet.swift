@@ -842,8 +842,8 @@ struct PayContactSheet: View {
 
     // MARK: Pay
 
-    /// `sendToContact` broadcasts the payment the review showed (signed, with
-    /// the PIN, before the review opened), projects the new Sent entry to
+    /// `sendToContact` asks for the PIN and broadcasts the payment the review
+    /// showed (signed before the review opened), projects the new Sent entry to
     /// SwiftData, and keeps any failure on the view model, where the amount
     /// step shows it inline.
     private func send() {
