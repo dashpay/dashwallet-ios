@@ -301,9 +301,15 @@ final class ExternalSendExecutorTests: XCTestCase {
         private(set) var identityAmounts: [UInt64] = []
         private(set) var transferRequests: [[UInt64]] = []
 
-        func canWithdrawToCore(amountDuffs: UInt64) async -> SendFundingCheck {
-            withdrawalAmounts.append(amountDuffs)
-            return withdrawal
+        /// `withdrawal` as the SDK's answer: fundable or not, with no reason or range; unknown is no answer.
+        func withdrawalCheck(amountCredits: UInt64) async -> PlatformWithdrawalAmountCheck? {
+            withdrawalAmounts.append(amountCredits / 1000)
+            switch withdrawal {
+            case .withdrawal(let check): return check
+            case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
+            case .notFundable: return .answer(amountCredits, canWithdraw: false)
+            case .unknown: return nil
+            }
         }
 
         func canFundIdentity(amountDuffs: UInt64) async -> SendFundingCheck {
@@ -314,9 +320,10 @@ final class ExternalSendExecutorTests: XCTestCase {
         /// Runs while the whole-balance read is in flight, before it answers.
         var whileReadingWithdrawableMax: (() -> Void)?
 
-        func withdrawableMaxDuffs() async -> UInt64? {
+        func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
             whileReadingWithdrawableMax?()
-            return withdrawableMax
+            guard let withdrawableMax else { return .failed }
+            return .answered(.answer(withdrawableMax * 1000, canWithdraw: true, maxCredits: withdrawableMax * 1000))
         }
 
         func canTransferOnPlatform(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
@@ -1270,7 +1277,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         balances.spendable = amount * 3
         var accountCredits: UInt64? = (amount + fee - 1) * 1000
         let funding = LivePlatformSendFunding(
-            fundingCandidates: FakeFundingCandidates(), withdrawalCapacity: { _ in nil },
+            fundingCandidates: FakeFundingCandidates(), withdrawalPreflight: { _ in nil },
             transferAccountCredits: { accountCredits })
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: twoStep, creditsSend: credits,
@@ -1322,7 +1329,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let amount: UInt64 = 1_000_000
         fees.estimate = .fee(41_500)
         let candidates = FakeFundingCandidates()
-        let funding = LivePlatformSendFunding(fundingCandidates: candidates, withdrawalCapacity: { _ in nil })
+        let funding = LivePlatformSendFunding(fundingCandidates: candidates, withdrawalPreflight: { _ in nil })
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: twoStep, creditsSend: credits,
             identityTopUp: identityTopUp, identityCredits: identityCredits, fees: fees, balances: balances,
@@ -1352,10 +1359,10 @@ final class ExternalSendExecutorTests: XCTestCase {
         let amount: UInt64 = 1_000_000
         fees.estimate = .fee(41_500)
         balances.spendable = 2 * amount
-        var answer: PlatformWithdrawalCapacity? = PlatformWithdrawalCapacity(canWithdraw: false, maxWithdrawableCredits: nil)
+        var answer: PlatformWithdrawalAmountCheck? = .answer(amount * 1000, canWithdraw: false)
         var asked: [UInt64] = []
         let funding = LivePlatformSendFunding(
-            fundingCandidates: FakeFundingCandidates(), withdrawalCapacity: { asked.append($0); return answer })
+            fundingCandidates: FakeFundingCandidates(), withdrawalPreflight: { asked.append($0); return answer })
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: twoStep, creditsSend: credits,
             identityTopUp: identityTopUp, identityCredits: identityCredits, fees: fees, balances: balances,
@@ -1369,7 +1376,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough)
         }
 
-        answer = PlatformWithdrawalCapacity(canWithdraw: true, maxWithdrawableCredits: 2 * amount * 1000)
+        answer = .answer(amount * 1000, canWithdraw: true, maxCredits: 2 * amount * 1000)
         _ = try await prepare(executor, .platformToCore, amount: amount)
 
         answer = nil
@@ -1386,24 +1393,53 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// maximum is no Max at all.
     func testPlatformToCoreMaxIsTheSDKMaximumForTheAccountBalance() async {
         var asked: [UInt64] = []
-        var answer = PlatformWithdrawalCapacity(canWithdraw: true, maxWithdrawableCredits: 4_000_500)
+        var answer: PlatformWithdrawalAmountCheck? = .answer(5_000_000, canWithdraw: true, maxCredits: 4_000_500)
         var balance: UInt64? = 5_000_000
         let funding = LivePlatformSendFunding(
             fundingCandidates: FakeFundingCandidates(),
-            withdrawalCapacity: { asked.append($0); return answer },
+            withdrawalPreflight: { asked.append($0); return answer },
             transferAccountCredits: { balance })
 
         let max = await funding.withdrawableMaxDuffs()
         XCTAssertEqual(max, 4_000)
         XCTAssertEqual(asked, [5_000_000])
 
-        answer = PlatformWithdrawalCapacity(canWithdraw: false, maxWithdrawableCredits: nil)
+        answer = .answer(5_000_000, canWithdraw: false, reason: "Only dust")
         let none = await funding.withdrawableMaxDuffs()
         XCTAssertEqual(none, 0)
+        let probe = await funding.withdrawalMaxProbe()
+        XCTAssertEqual(probe, .answered(.answer(5_000_000, canWithdraw: false, reason: "Only dust")),
+                       "the probe keeps the SDK's reason for Send to show")
 
-        balance = nil
-        let unread = await funding.withdrawableMaxDuffs()
-        XCTAssertNil(unread)
+        answer = nil
+        let threw = await funding.withdrawalMaxProbe()
+        XCTAssertEqual(threw, .failed)
+
+        // A cached balance of zero, or one that cannot be read, does not veto the SDK: a deposit can be on chain
+        // before the cache records it, so the probe still asks, with the smallest amount.
+        answer = .answer(1, canWithdraw: false, reason: "Below minimum", maxCredits: 3_000_000)
+        for cached in [UInt64(0), nil] as [UInt64?] {
+            balance = cached
+            asked = []
+            let fresh = await funding.withdrawableMaxDuffs()
+            XCTAssertEqual(fresh, 3_000, "cached balance \(String(describing: cached))")
+            XCTAssertEqual(asked, [1])
+        }
+    }
+
+    /// The SDK's refusal of an amount is kept whole, with its reason and range, so Send can say why; only a
+    /// preflight that threw is unknown.
+    func testPlatformToCoreFundingKeepsTheSDKsAnswerWhole() async {
+        let refusal = PlatformWithdrawalAmountCheck.answer(
+            7_000, canWithdraw: false, reason: "Could not reach a node", minCredits: 5_000, maxCredits: 9_000)
+        var answer: PlatformWithdrawalAmountCheck? = refusal
+        let funding = LivePlatformSendFunding(
+            fundingCandidates: FakeFundingCandidates(), withdrawalPreflight: { _ in answer })
+        let refused = await funding.canWithdrawToCore(amountDuffs: 7)
+        XCTAssertEqual(refused, .withdrawal(refusal))
+        answer = nil
+        let unknown = await funding.canWithdrawToCore(amountDuffs: 7)
+        XCTAssertEqual(unknown, .unknown)
     }
 
     func testTwoStepFeeUnavailableBlocksConfirm() async {
@@ -2843,5 +2879,15 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
             XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
         }
         XCTAssertTrue(authorized.isEmpty)
+    }
+}
+
+extension PlatformWithdrawalAmountCheck {
+    /// An SDK answer about `amountCredits`, with the fee it reserves when accepted.
+    static func answer(_ amountCredits: UInt64, canWithdraw: Bool, feeCredits: UInt64 = 3_000_000,
+                       reason: String? = nil, minCredits: UInt64? = nil, maxCredits: UInt64? = nil) -> Self {
+        PlatformWithdrawalAmountCheck(
+            amountCredits: amountCredits, canWithdraw: canWithdraw, estimatedFeeCredits: canWithdraw ? feeCredits : 0,
+            reason: canWithdraw ? nil : reason, minWithdrawableCredits: minCredits, maxWithdrawableCredits: maxCredits)
     }
 }
