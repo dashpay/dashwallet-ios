@@ -240,9 +240,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// fee on top (`ShieldedTransferCoordinator.performWithdraw`), so the
     /// offer needs a note-aware ceiling that covers the top-up.
     var canTopUp: Bool {
-        // An ended sheet moves no money: a top-up would only fund an unban it refuses.
-        guard !terminal, isShieldedBalanceAvailable, let ceiling = shieldedTopUpCeilingCredits else { return false }
-        return ceiling >= Self.topUpCredits
+        Self.allowsTopUp(terminal: terminal, shieldedAvailable: isShieldedBalanceAvailable,
+                         ceilingCredits: shieldedTopUpCeilingCredits)
+    }
+
+    /// An ended sheet moves no money: a top-up would only fund an unban it refuses.
+    static func allowsTopUp(terminal: Bool, shieldedAvailable: Bool, ceilingCredits: UInt64?) -> Bool {
+        guard !terminal, shieldedAvailable, let ceilingCredits else { return false }
+        return ceilingCredits >= topUpCredits
     }
 
     /// Refresh the funding preflight: spendable L1 balance vs the fee floor,
@@ -254,16 +259,22 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let shieldedState = PlatformAddressSyncCoordinator.shared.shieldedBalanceState
         shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
         isShieldedBalanceAvailable = shieldedState.isAvailable
-        // An ended sheet stays ended: no funding step to offer.
-        guard !terminal else { return }
+        let next = Self.fundingPhase(
+            from: phase, terminal: terminal, fundsCoverFee: spendableDuffs >= Self.feeFloorDuffs)
+        if phase == .waitingForFunds, next == .ready { balancePollTask?.cancel() }
+        phase = next
+    }
+
+    /// The funding preflight's next phase. An ended sheet stays as it is: no funding step to offer.
+    static func fundingPhase(from phase: Phase, terminal: Bool, fundsCoverFee: Bool) -> Phase {
+        guard !terminal else { return phase }
         switch phase {
         case .ready, .needsFunds:
-            phase = spendableDuffs >= Self.feeFloorDuffs ? .ready : .needsFunds
-        case .waitingForFunds where spendableDuffs >= Self.feeFloorDuffs:
-            phase = .ready
-            balancePollTask?.cancel()
-        default:
-            break
+            return fundsCoverFee ? .ready : .needsFunds
+        case .waitingForFunds:
+            return fundsCoverFee ? .ready : .waitingForFunds
+        case .toppingUp, .submitting, .previewing, .submitted:
+            return phase
         }
     }
 
@@ -292,7 +303,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// would leave a phantom "Complete unban" behind if the app dies during
     /// the authentication prompt, with no payout ever coming.
     func topUpFromShielded() async {
-        guard canTopUp else { return }
+        // Only from the step that offers it: a second tap while one runs starts nothing.
+        guard phase == .needsFunds, canTopUp else { return }
         errorText = nil
         phase = .toppingUp
 

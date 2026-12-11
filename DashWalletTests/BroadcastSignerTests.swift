@@ -236,6 +236,24 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertFalse(MasternodeUnbanViewModel.holdsNode(after: .walletChanged))
     }
 
+    /// An ended unban sheet moves no money: the funding preflight leaves it as it is and no
+    /// top-up is offered, while a live one still moves between ready and needing funds.
+    func testAnEndedUnbanSheetOffersNoFunding() {
+        typealias VM = MasternodeUnbanViewModel
+        let enough = VM.topUpCredits
+
+        XCTAssertEqual(VM.fundingPhase(from: .ready, terminal: true, fundsCoverFee: false), .ready)
+        XCTAssertFalse(VM.allowsTopUp(terminal: true, shieldedAvailable: true, ceilingCredits: enough))
+
+        XCTAssertEqual(VM.fundingPhase(from: .ready, terminal: false, fundsCoverFee: false), .needsFunds)
+        XCTAssertEqual(VM.fundingPhase(from: .needsFunds, terminal: false, fundsCoverFee: true), .ready)
+        XCTAssertEqual(VM.fundingPhase(from: .waitingForFunds, terminal: false, fundsCoverFee: false), .waitingForFunds)
+        XCTAssertEqual(VM.fundingPhase(from: .waitingForFunds, terminal: false, fundsCoverFee: true), .ready)
+        XCTAssertEqual(VM.fundingPhase(from: .toppingUp, terminal: false, fundsCoverFee: true), .toppingUp)
+        XCTAssertTrue(VM.allowsTopUp(terminal: false, shieldedAvailable: true, ceilingCredits: enough))
+        XCTAssertFalse(VM.allowsTopUp(terminal: false, shieldedAvailable: true, ceilingCredits: enough - 1))
+    }
+
     /// The transaction is built with the signer captured before the PIN, the one its broadcast
     /// is checked against (`broadcast(_:signedBy:)`), with review on or off.
     func testUnbanBuildsWithTheSignerCapturedBeforeThePIN() async throws {
