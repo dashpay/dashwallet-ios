@@ -35,13 +35,14 @@ struct POIDetailsView: View {
     var buyGiftCardHandler: ((GiftCardProvider) -> Void)?
     var showAllLocationsActionBlock: (() -> Void)?
 
-    init(merchant: ExplorePointOfUse, isShowAllHidden: Bool = false, searchRadius: Double? = nil, searchCenterCoordinate: CLLocationCoordinate2D? = nil) {
+    init(merchant: ExplorePointOfUse, isShowAllHidden: Bool = false, searchRadius: Double? = nil, searchCenterCoordinate: CLLocationCoordinate2D? = nil,
+         viewModel: POIDetailsViewModel? = nil) {
         self.merchant = merchant
         self.isShowAllHidden = isShowAllHidden
         self.searchRadius = searchRadius
         self.searchCenterCoordinate = searchCenterCoordinate
 
-        self._viewModel = StateObject(wrappedValue: POIDetailsViewModel(merchant: merchant, searchRadius: searchRadius, searchCenterCoordinate: searchCenterCoordinate))
+        self._viewModel = StateObject(wrappedValue: viewModel ?? POIDetailsViewModel(merchant: merchant, searchRadius: searchRadius, searchCenterCoordinate: searchCenterCoordinate))
     }
     
     var body: some View {
@@ -56,10 +57,12 @@ struct POIDetailsView: View {
                     }
 
                     if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard {
-                        if viewModel.showProviderPicker {
-                            providerSectionView
-                        } else {
-                            singleProviderInfoView
+                        if viewModel.showsProviderBlock {
+                            if viewModel.showProviderPicker {
+                                providerSectionView
+                            } else {
+                                singleProviderInfoView
+                            }
                         }
                     }
 
@@ -406,11 +409,12 @@ struct POIDetailsView: View {
     
     @ViewBuilder
     private var loginStatusView: some View {
-        if case .merchant(let m) = merchant.category, 
+        if case .merchant(let m) = merchant.category,
            m.paymentMethod == .giftCard,
-           viewModel.isUserSignedIn {
+           viewModel.showsLoginRow,
+           let loginText = viewModel.loginRowText {
             HStack(spacing: 6) {
-                Text(providerLoginText)
+                Text(loginText)
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .lineLimit(1)
@@ -418,7 +422,7 @@ struct POIDetailsView: View {
                 
                 Button(action: {
                     if let selectedProvider = viewModel.selectedProvider {
-                        viewModel.logout(provider: selectedProvider)
+                        Task { await viewModel.logout(provider: selectedProvider) }
                     }
                 }) {
                     Text(String(localized: "Log Out", comment: "Log out button"))
@@ -426,6 +430,10 @@ struct POIDetailsView: View {
                         .foregroundColor(.dash.secondaryText)
                         .underline()
                 }
+                .disabled(!viewModel.isLogOutEnabled)
+                .opacity(viewModel.isLogOutEnabled ? 1 : 0.4)
+                .fixedSize()
+                .layoutPriority(1)
             }
             .frame(height: 20)
         }
@@ -476,36 +484,10 @@ struct POIDetailsView: View {
             return true
         }
 
-        return viewModel.merchantEnabled &&
+        return viewModel.providerAllowsBuy &&
+               viewModel.selectedProviderIsAvailable &&
                viewModel.networkStatus == .online &&
                viewModel.syncState == .syncDone
-    }
-    
-    private var providerLoginText: String {
-        let providerName = viewModel.selectedProvider?.displayName ?? ""
-        if let email = viewModel.userEmail, !email.isEmpty {
-            let maskedEmail = maskEmail(email)
-            return "\(providerName): " + String(localized: "Logged in as \(maskedEmail)", comment: "")
-        } else {
-            return "\(providerName): " + String(localized: "Logged in", comment: "")
-        }
-    }
-    
-    // MARK: - Helper Methods
-    
-    private func maskEmail(_ email: String) -> String {
-        let components = email.components(separatedBy: "@")
-        guard components.count == 2 else { return email }
-        
-        let username = components[0]
-        let domain = components[1]
-        
-        if username.count <= 1 {
-            return "******@\(domain)"
-        }
-        
-        let firstChar = String(username.prefix(1))
-        return "\(firstChar)******@\(domain)"
     }
     
     // MARK: - Actions
@@ -531,18 +513,17 @@ struct POIDetailsView: View {
     }
     
     private func payAction() {
-        if case .merchant(let m) = merchant.category, let deeplink = m.deeplink, let url = URL(string: deeplink),
-           UIApplication.shared.canOpenURL(url) {
+        switch viewModel.buyAction {
+        case .openDeeplink(let url):
             UIApplication.shared.open(url)
-        } else if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard,
-                  let selectedProvider = viewModel.selectedProvider {
-            if viewModel.isUserSignedIn {
-                buyGiftCardHandler?(selectedProvider)
-            } else {
-                dashSpendAuthHandler?(selectedProvider)
-            }
-        } else {
+        case .buyGiftCard(let provider):
+            buyGiftCardHandler?(provider)
+        case .signIn(let provider):
+            dashSpendAuthHandler?(provider)
+        case .payWithDash:
             payWithDashHandler?()
+        case .none:
+            break
         }
     }
     
@@ -630,6 +611,71 @@ extension ExplorePointOfUse {
             source: "preview"
         )
     }
+}
+
+private extension ExplorePointOfUse {
+    /// A gift card merchant that lists the given provider ids, for previews.
+    static func previewGiftCardMerchant(providerIds: [String]) -> ExplorePointOfUse {
+        ExplorePointOfUse(
+            id: 2, name: "Burger King",
+            category: .merchant(.init(
+                merchantId: "burger-king-123", paymentMethod: .giftCard, type: .online, deeplink: nil,
+                savingsBasisPoints: 150, denominationsType: "Flexible", redeemType: "online",
+                giftCardProviders: providerIds.map { .init(providerId: $0, savingsPercentage: 150, denominationsType: "Flexible") })),
+            active: true, city: nil, territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
+            latitude: nil, longitude: nil, website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: "preview")
+    }
+}
+
+@MainActor
+private func previewDetails(providers: [(provider: GiftCardProvider, isFixed: Bool, discount: Int)],
+                            selected: GiftCardProvider?,
+                            email: String? = nil,
+                            isSignedIn: Bool = false,
+                            isSigningOut: Bool = false,
+                            isRemovalPending: Bool = false) -> some View {
+    let merchant = ExplorePointOfUse.previewGiftCardMerchant(providerIds: ["ctx", "cardsrelay"])
+    let viewModel = POIDetailsViewModel.preview(merchant: merchant, providers: providers, selected: selected, email: email,
+                                                isSignedIn: isSignedIn, isSigningOut: isSigningOut,
+                                                isRemovalPending: isRemovalPending)
+    return POIDetailsView(merchant: merchant, viewModel: viewModel)
+        .background(Color.dash.primaryBackground)
+}
+
+#Preview("Default: CardsRelay signed out, CTX offered") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay)
+}
+
+#Preview("Single provider") {
+    previewDetails(providers: [(.cardsRelay, false, 0)], selected: .cardsRelay)
+}
+
+#Preview("Signed in") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   email: "jane.doe@example.com", isSignedIn: true)
+}
+
+#Preview("Signed in, long email") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   email: "a.very.long.email.address.for.the.test@a-very-long-domain-name.example.com", isSignedIn: true)
+}
+
+#Preview("Signing out") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   email: "jane.doe@example.com", isSignedIn: true, isSigningOut: true)
+}
+
+#Preview("Removal pending") {
+    previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay,
+                   isSignedIn: true, isRemovalPending: true)
+}
+
+#Preview("Mainnet: CTX only") {
+    previewDetails(providers: [(.ctx, false, 100)], selected: .ctx)
+}
+
+#Preview("No provider") {
+    previewDetails(providers: [], selected: nil)
 }
 
 #Preview("Merchant details") {

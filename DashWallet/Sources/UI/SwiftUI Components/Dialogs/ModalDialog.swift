@@ -205,10 +205,11 @@ extension UIViewController {
         positiveButtonText: String,
         negativeButtonText: String? = nil,
         buttonsOrientation: Axis = .vertical,
-        buttonsStyle: ButtonsGroup.Style = .regular
-    ) async -> Bool {
-        await withCheckedContinuation { continuation in
-            let dialog = LegacyModalDialog(
+        buttonsStyle: ButtonsGroup.Style = .regular,
+        onAnswer: @escaping () -> Void = { }
+    ) async -> Bool? {
+        await presentModalDialog(onAnswer: onAnswer) { answer in
+            LegacyModalDialog(
                 style: style,
                 icon: icon,
                 heading: heading,
@@ -218,27 +219,63 @@ extension UIViewController {
                 smallButtonIcon: smallButtonIcon,
                 smallButtonAction: smallButtonAction,
                 positiveButtonText: positiveButtonText,
-                positiveButtonAction: {
-                    self.dismiss(animated: true) {
-                        continuation.resume(returning: true)
-                    }
-                },
+                positiveButtonAction: { answer(true) },
                 negativeButtonText: negativeButtonText,
-                negativeButtonAction: {
-                    self.dismiss(animated: true) {
-                        continuation.resume(returning: false)
-                    }
-                },
+                negativeButtonAction: { answer(false) },
                 buttonsOrientation: buttonsOrientation,
                 buttonsStyle: buttonsStyle
             )
+        }
+    }
 
-            let hostingController = UIHostingController(rootView: dialog)
+    /// Whether UIKit presents a dialog from this controller now: on a window, presenting nothing, not in a transition.
+    var canPresentModalDialog: Bool {
+        viewIfLoaded?.window != nil && presentedViewController == nil && !isBeingPresented && !isBeingDismissed
+            && transitionCoordinator == nil
+    }
+
+    /// Presents the dialog `build` makes and returns the answer it gives through `answer`, which also takes the dialog
+    /// away. `nil`, never a button's answer, when the dialog was not answered: its view disappeared without an answer
+    /// (its presenter going away), or, at once, this controller cannot present now (UIKit would refuse it and its
+    /// buttons would never be shown). A caller that needs the answer treats `nil` as not answered. `onAnswer` runs when
+    /// the answer is given, before the dialog is gone. The first answer counts: a later tap before the dialog is gone
+    /// changes nothing and dismisses nothing.
+    @MainActor
+    func presentModalDialog(onAnswer: @escaping () -> Void = { },
+                            _ build: (_ answer: @escaping (Bool) -> Void) -> some View) async -> Bool? {
+        guard canPresentModalDialog else { return nil }
+        return await withCheckedContinuation { continuation in
+            let answer = ModalDialogAnswer(continuation)
+            let dialog = build { value in
+                guard !answer.isAnswered else { return }
+                answer.isAnswered = true
+                answer.value = value
+                onAnswer()
+                self.dismiss(animated: true) { answer.resume() }
+            }
+            let hostingController = UIHostingController(rootView: dialog.onDisappear { answer.resume() })
             hostingController.modalPresentationStyle = .overFullScreen
             hostingController.modalTransitionStyle = .crossDissolve
             hostingController.view.backgroundColor = UIColor(Color.dash.backgroundOverlay)
-            
             present(hostingController, animated: true, completion: nil)
         }
+    }
+}
+
+/// Resumes a dialog's continuation once, with the answer its button set; `nil` when no button did.
+@MainActor
+private final class ModalDialogAnswer {
+    private var continuation: CheckedContinuation<Bool?, Never>?
+    var value: Bool?
+    /// A button answered; the dialog is going away.
+    var isAnswered = false
+
+    init(_ continuation: CheckedContinuation<Bool?, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume() {
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }

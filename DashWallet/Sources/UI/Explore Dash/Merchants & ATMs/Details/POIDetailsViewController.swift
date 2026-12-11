@@ -17,6 +17,8 @@
 
 import MapKit
 import UIKit
+import Combine
+import DashUIKit
 import SwiftUI
 
 private let logger = AppLogger(category: "poi-details-view-controller")
@@ -38,9 +40,22 @@ class POIDetailsViewController: UIViewController {
     private var mapView: ExploreMapView!
     private weak var detailsSheetViewController: UIViewController?
     private var didPresentDetailsSheet = false
+    /// Set once the provider session checks started; they start when the details are on screen, so their dialogs
+    /// have a presenter.
+    private var didStartSessionChecks = false
+    /// The details' dialogs, shown one at a time once the details can present them.
+    private let dialogQueue = DetailsDialogQueue()
+    /// The sheets these details presented themselves (the details sheet, the sign-in choice).
+    private let presentedByDetails = NSHashTable<UIViewController>.weakObjects()
+    private var isDialogRetryScheduled = false
     private let defaultBottomSheetHeight: CGFloat = 450
     /// DashUIKit's bar, in place of the system one; content sits below it.
     private var navigationBarHost: UIViewController!
+    /// The details screen's view model, held here so the controller presents its dialogs.
+    private lazy var detailsViewModel = POIDetailsViewModel(
+        merchant: pointOfUse, searchRadius: searchRadius ?? kDefaultRadius,
+        searchCenterCoordinate: searchCenterCoordinate)
+    private var cancellableBag = Set<AnyCancellable>()
 
     init(
         pointOfUse: ExplorePointOfUse,
@@ -77,12 +92,146 @@ class POIDetailsViewController: UIViewController {
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },
             onInfo: nil)
         configureHierarchy()
-        refreshTokenAndMerchantInfo()
+        observeDetailsViewModel()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         presentDetailsSheetIfNeeded()
+        // With the details sheet up, the checks and the waiting dialogs start once its presentation finished; while
+        // another pushed screen covers the details, they wait for the details to appear again.
+        if detailsSheetViewController == nil, isTopOfNavigation { detailsAreOnScreen() }
+    }
+
+    private var isTopOfNavigation: Bool {
+        navigationController.map { $0.topViewController === self } ?? true
+    }
+
+    private func detailsAreOnScreen() {
+        startSessionChecksOnce()
+        showNextDialog()
+    }
+
+    /// Refreshes the CTX token and checks the CardsRelay session, once per screen; a dialog either shows is presented
+    /// from the details sheet when it is up.
+    private func startSessionChecksOnce() {
+        guard !didStartSessionChecks else { return }
+        didStartSessionChecks = true
+        refreshTokenAndMerchantInfo()
+        Task { await detailsViewModel.checkCardsRelaySession() }
+    }
+
+    /// The controller a dialog or sheet of this screen is presented from and dismissed through: the top of what the
+    /// details present (the details sheet, or a sheet over it); `nil` while a pushed screen covers the details or a
+    /// presentation is still moving.
+    private var dialogPresenter: UIViewController? {
+        guard isTopOfNavigation, navigationController?.transitionCoordinator == nil else { return nil }
+        return Self.topPresenter(from: detailsSheetViewController ?? self, ownPresentations: presentedByDetails)
+    }
+
+    /// The top of what `root` presents, walking only through `ownPresentations`: a sheet another screen presents over
+    /// the details (Payments from Pay with Dash) covers them, and `nil` is answered. `nil` too when the top cannot
+    /// present now.
+    static func topPresenter(from root: UIViewController,
+                             ownPresentations: NSHashTable<UIViewController>) -> UIViewController? {
+        var top = root
+        while let next = top.presentedViewController, ownPresentations.contains(next) { top = next }
+        return top.canPresentModalDialog ? top : nil
+    }
+
+    /// Dismisses `sheet` from its presenter, so whatever the sheet presents (a dialog) goes with it, instead of
+    /// UIKit dismissing only what the sheet presents and leaving the sheet up.
+    static func dismissSheet(_ sheet: UIViewController, fallback: UIViewController, completion: @escaping () -> Void) {
+        (sheet.presentingViewController ?? fallback).dismiss(animated: false, completion: completion)
+    }
+
+    private func requestDialog(_ dialog: DetailsDialog) {
+        dialogQueue.request(dialog)
+        showNextDialog()
+    }
+
+    /// Shows the next waiting dialog whose reason still holds, when none is up and the details can present it.
+    /// A covering push waits for the details to appear again; a moving presentation is tried again shortly.
+    private func showNextDialog() {
+        guard dialogQueue.hasWaiting, !dialogQueue.isShowing else { return }
+        guard let presenter = dialogPresenter else {
+            if isTopOfNavigation, viewIfLoaded?.window != nil { scheduleDialogRetry() }
+            return
+        }
+        guard let dialog = dialogQueue.next(stillHolds: { [weak self] in
+            self?.detailsViewModel.dialogStillHolds($0) ?? false
+        }) else {
+            return
+        }
+        Task { [weak self, weak presenter, dialogQueue] in
+            let answered = await Self.runTurn(of: dialog, from: presenter, queue: dialogQueue, show: Self.show)
+            guard let self else { return }
+            // Refused, or taken away with its presenter before the user answered: it waits for its next turn.
+            if answered { showNextDialog() } else { scheduleDialogRetry() }
+        }
+    }
+
+    private func scheduleDialogRetry() {
+        guard !isDialogRetryScheduled else { return }
+        isDialogRetryScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.isDialogRetryScheduled = false
+            self?.showNextDialog()
+        }
+    }
+
+    /// Shows the queue's shown dialog and ends it there: marked answered at the user's tap, then done when the user
+    /// answered it, else back to the head of the queue.
+    static func runTurn(of dialog: DetailsDialog, from presenter: UIViewController?, queue: DetailsDialogQueue,
+                        show: (DetailsDialog, UIViewController, @escaping () -> Void) async -> Bool) async -> Bool {
+        let answered = await answer(of: dialog, from: presenter, show: show) { [weak queue] in
+            queue?.shownWasAnswered()
+        }
+        queue.finish(answered: answered)
+        return answered
+    }
+
+    /// One turn of a dialog: `false` without showing it when its presenter went away, else what `show` answers.
+    /// `onAnswer` runs when the user answers, before the dialog is gone.
+    static func answer(of dialog: DetailsDialog, from presenter: UIViewController?,
+                       show: (DetailsDialog, UIViewController, @escaping () -> Void) async -> Bool,
+                       onAnswer: @escaping () -> Void) async -> Bool {
+        guard let presenter else { return false }
+        return await show(dialog, presenter, onAnswer)
+    }
+
+    /// Returns once the dialog's view disappears: `true` when the user dismissed it, `false` when it could not be
+    /// presented or its view disappeared without the user's answer. `onAnswer` runs at the user's Dismiss.
+    static func show(_ dialog: DetailsDialog, from presenter: UIViewController,
+                             onAnswer: @escaping () -> Void) async -> Bool {
+        switch dialog {
+        case .sessionExpired:
+            let text = String(localized: """
+                It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.
+
+                Please sign in again to continue exploring where to spend your Dash.
+                """, comment: "DashSpend")
+            return await presenter.showModalDialog(style: .warning,
+                                                   icon: .system("exclamationmark.triangle.fill"),
+                                                   heading: String(localized: "Your session expired",
+                                                                   comment: "DashSpend"),
+                                                   textBlock1: text,
+                                                   positiveButtonText: String(localized: "Dismiss", comment: ""),
+                                                   onAnswer: onAnswer) != nil
+        case .signOutProblem:
+            return await presenter.presentModalDialog(onAnswer: onAnswer) {
+                cardsRelaySignOutProblemDialog(answer: $0)
+            } != nil
+        case .connectionError:
+            return await presenter.showModalDialog(
+                style: .warning, icon: .system("exclamationmark.triangle.fill"),
+                heading: String(localized: "Connection Error", comment: "DashSpend"),
+                textBlock1: String(
+                    localized: "Unable to verify your session. Please check your internet connection and try again.",
+                    comment: "DashSpend"),
+                positiveButtonText: String(localized: "Dismiss", comment: ""),
+                onAnswer: onAnswer) != nil
+        }
     }
 
 }
@@ -173,7 +322,7 @@ extension POIDetailsViewController {
         // from the merchant list's All tab.
         let effectiveRadius = searchRadius ?? kDefaultRadius
 
-        var detailsView = POIDetailsView(merchant: pointOfUse, isShowAllHidden: isShowAllHidden, searchRadius: effectiveRadius, searchCenterCoordinate: searchCenterCoordinate)
+        var detailsView = POIDetailsView(merchant: pointOfUse, isShowAllHidden: isShowAllHidden, searchRadius: effectiveRadius, searchCenterCoordinate: searchCenterCoordinate, viewModel: detailsViewModel)
         detailsView.payWithDashHandler = { [weak self] in
             self?.performAfterDismissingDetailsSheetIfNeeded {
                 self?.payWithDashHandler?()
@@ -281,7 +430,8 @@ extension POIDetailsViewController {
 
         detailsSheetViewController = sheetViewController
         didPresentDetailsSheet = true
-        present(sheetViewController, animated: true)
+        presentedByDetails.add(sheetViewController)
+        present(sheetViewController, animated: true) { [weak self] in self?.detailsAreOnScreen() }
     }
 
     private func performAfterDismissingDetailsSheetIfNeeded(_ action: @escaping () -> Void) {
@@ -292,7 +442,7 @@ extension POIDetailsViewController {
 
         detailsSheetViewController = nil
         didPresentDetailsSheet = false
-        sheetViewController.dismiss(animated: false, completion: action)
+        Self.dismissSheet(sheetViewController, fallback: self, completion: action)
     }
 
     private func configureHierarchy() {
@@ -316,7 +466,7 @@ extension POIDetailsViewController {
 
 extension POIDetailsViewController {
     private func showDashSpendLoginInfo(provider: GiftCardProvider) {
-        let presenter = detailsSheetViewController ?? self
+        guard let presenter = dialogPresenter else { return }
         let swiftUIView = DashSpendLoginInfoView(
             provider: provider,
             onCreateNewAccount: { [weak self, weak presenter] in
@@ -332,10 +482,12 @@ extension POIDetailsViewController {
             onTermsAndConditions: {
                 guard let termsUrl = provider.termsUrl, let url = URL(string: termsUrl) else { return }
                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
-            }
+            },
+            onClose: { [weak presenter] in presenter?.dismiss(animated: true) }
         )
         let hostingController = UIHostingController(rootView: swiftUIView)
         hostingController.setDetent(450)
+        presentedByDetails.add(hostingController)
         presenter.present(hostingController, animated: true)
     }
     
@@ -344,10 +496,18 @@ extension POIDetailsViewController {
             guard let self = self else { return }
 
             let hostingController = UIHostingController(
-                rootView: DashSpendTermsScreen(provider: provider) {
-                    self.navigationController?.popToViewController(ofType: POIDetailsViewController.self, animated: false)
-                    self.showDashSpendPayScreen(provider: provider, justAuthenticated: true)
-                }
+                rootView: DashSpendTermsScreen(
+                    provider: provider,
+                    onClose: { [weak self] in
+                        self?.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
+                                                                        animated: true)
+                    },
+                    onAuthSuccess: {
+                        self.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
+                                                                        animated: false)
+                        self.continueAfterSignIn(provider: provider)
+                    }
+                )
             )
             hostingController.modalPresentationStyle = .fullScreen
             self.navigationController?.pushViewController(hostingController, animated: true)
@@ -359,16 +519,40 @@ extension POIDetailsViewController {
             guard let self = self else { return }
 
             let hostingController = UIHostingController(
-                rootView: DashSpendUserAuthScreen(authType: authType, provider: provider) {
-                    self.navigationController?.popViewController(animated: false)
-                    self.showDashSpendPayScreen(provider: provider, justAuthenticated: true)
-                }
+                rootView: DashSpendUserAuthScreen(
+                    authType: authType,
+                    provider: provider,
+                    onClose: { [weak self] in
+                        self?.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
+                                                                        animated: true)
+                    },
+                    onAuthSuccess: {
+                        switch self.detailsViewModel.destinationAfterSignIn(provider: provider) {
+                        case .merchantDetails:
+                            self.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
+                                                                            animated: true)
+                        case .payment:
+                            self.navigationController?.popViewController(animated: false)
+                            self.showDashSpendPayScreen(provider: provider, justAuthenticated: true)
+                        }
+                    }
+                )
             )
 
             self.navigationController?.pushViewController(hostingController, animated: true)
         }
     }
     
+    /// After the terms screen's sign-in: the merchant details stay for CardsRelay, the payment screen opens for the others.
+    private func continueAfterSignIn(provider: GiftCardProvider) {
+        switch detailsViewModel.destinationAfterSignIn(provider: provider) {
+        case .merchantDetails:
+            break
+        case .payment:
+            showDashSpendPayScreen(provider: provider, justAuthenticated: true)
+        }
+    }
+
     private func showDashSpendPayScreen(provider: GiftCardProvider, justAuthenticated: Bool = false) {
         performAfterDismissingDetailsSheetIfNeeded { [weak self] in
             guard let self = self else { return }
@@ -384,6 +568,28 @@ extension POIDetailsViewController {
         }
     }
     
+    private func observeDetailsViewModel() {
+        detailsViewModel.$showSessionExpired
+            .filter { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.detailsViewModel.sessionExpiredShown()
+                self.requestDialog(.sessionExpired([.cardsRelay]))
+            }
+            .store(in: &cancellableBag)
+
+        detailsViewModel.$showSignOutProblem
+            .filter { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.detailsViewModel.signOutProblemShown()
+                self.requestDialog(.signOutProblem)
+            }
+            .store(in: &cancellableBag)
+    }
+
     private func refreshTokenAndMerchantInfo() {
         Task {
             if try await tryRefreshCtxToken(), let merchantId = pointOfUse.merchant?.merchantId {
@@ -401,7 +607,7 @@ extension POIDetailsViewController {
             try await CTXSpendRepository.shared.refreshToken()
             return true
         } catch DashSpendError.tokenRefreshFailed {
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Your session expired", comment: "DashSpend"), textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            requestDialog(.sessionExpired([.ctx]))
             return false
         }
     }
@@ -417,19 +623,19 @@ extension POIDetailsViewController {
             await MainActor.run {
                 PiggyCardsRepository.shared.logout()
             }
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Your session expired", comment: "DashSpend"), textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            requestDialog(.sessionExpired([.piggyCards]))
             return false
         } catch DashSpendError.unauthorized {
             // Unauthorized error - log out and show session expired message
             await MainActor.run {
                 PiggyCardsRepository.shared.logout()
             }
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Your session expired", comment: "DashSpend"), textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            requestDialog(.sessionExpired([.piggyCards]))
             return false
         } catch {
             // Network or other transient error - show error but don't log out
             logger.error("PiggyCards: Token refresh failed with error: \(error)")
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Connection Error", comment: "DashSpend"), textBlock1: String(localized: "Unable to verify your session. Please check your internet connection and try again.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            requestDialog(.connectionError)
             return false
         }
     }
@@ -535,3 +741,96 @@ private struct POIDetailsViewControllerRepresentable: UIViewControllerRepresenta
         .ignoresSafeArea()
 }
 #endif
+
+/// A dialog of the merchant details, by the reason it is shown for.
+enum DetailsDialog: Equatable {
+    /// The providers whose session ended; one dialog names none of them.
+    case sessionExpired(Set<GiftCardProvider>)
+    case signOutProblem
+    case connectionError
+}
+
+/// The merchant details' dialogs, one at a time: a reason already shown or waiting is not queued again, and a waiting
+/// dialog whose reason no longer holds is dropped when its turn comes.
+@MainActor
+final class DetailsDialogQueue {
+    private var showing: DetailsDialog?
+    /// The user answered the shown dialog, which is still going away: a request now is for a dialog of its own.
+    private var isShownAnswered = false
+    private var waiting: [DetailsDialog] = []
+
+    var isShowing: Bool { showing != nil }
+    var hasWaiting: Bool { !waiting.isEmpty }
+
+    func request(_ dialog: DetailsDialog) {
+        switch dialog {
+        case .sessionExpired(let providers):
+            // The shown dialog's text names no provider: the user reads it for this one too, and a put-back keeps it.
+            if !isShownAnswered, case .sessionExpired(let shown) = showing {
+                showing = .sessionExpired(shown.union(providers))
+                return
+            }
+            if let index = waiting.firstIndex(where: { if case .sessionExpired = $0 { true } else { false } }),
+               case .sessionExpired(let queued) = waiting[index] {
+                waiting[index] = .sessionExpired(queued.union(providers))
+                return
+            }
+        case .signOutProblem, .connectionError:
+            if (!isShownAnswered && showing == dialog) || waiting.contains(dialog) { return }
+        }
+        waiting.append(dialog)
+    }
+
+    /// Takes the next dialog to show and marks it shown; `nil` while one is shown or when none still holds.
+    func next(stillHolds: (DetailsDialog) -> Bool) -> DetailsDialog? {
+        guard showing == nil else { return nil }
+        while !waiting.isEmpty {
+            let dialog = waiting.removeFirst()
+            if stillHolds(dialog) {
+                showing = dialog
+                isShownAnswered = false
+                return dialog
+            }
+        }
+        return nil
+    }
+
+    /// Ends the shown dialog: done when the user answered it, else back to the head of the queue.
+    func finish(answered: Bool) {
+        if answered { self.answered() } else { putBack() }
+    }
+
+    /// The user answered the shown dialog; it is done once it is gone (`finish`).
+    func shownWasAnswered() {
+        guard showing != nil else { return }
+        isShownAnswered = true
+    }
+
+    func answered() {
+        showing = nil
+        isShownAnswered = false
+    }
+
+    /// Returns the dialog being shown to the head of the queue, when it was refused or went away unanswered.
+    func putBack() {
+        guard let dialog = showing else { return }
+        showing = nil
+        isShownAnswered = false
+        waiting.insert(dialog, at: 0)
+    }
+}
+
+/// SCR-07: CardsRelay could not remove the session from the device.
+func cardsRelaySignOutProblemDialog(answer: @escaping (Bool) -> Void) -> ModalDialog {
+    ModalDialog(
+        icon: .warning,
+        heading: String(localized: "Couldn't log out", comment: "CardsRelay"),
+        paragraphs: [String(
+            localized: "This is a temporary problem. Your CardsRelay session won't be used again. Tap Log Out to try again.",
+            comment: "CardsRelay")],
+        primaryAction: .init(title: String(localized: "Dismiss", comment: "")) { answer(true) })
+}
+
+#Preview("Couldn't log out") {
+    cardsRelaySignOutProblemDialog(answer: { _ in })
+}

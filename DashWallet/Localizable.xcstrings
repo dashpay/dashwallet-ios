@@ -152566,6 +152566,9 @@
         }
       }
     },
+    "Couldn't log out" : {
+      "comment" : "CardsRelay"
+    },
     "Couldn't make payment" : {
       "localizations" : {
         "ar" : {
@@ -295906,6 +295909,9 @@
           }
         }
       }
+    },
+    "Logging out didn't finish" : {
+      "comment" : "DashSpend"
     },
     "Login with Face ID" : {
       "localizations" : {
@@ -573474,6 +573480,9 @@
           }
         }
       }
+    },
+    "This is a temporary problem. Your CardsRelay session won't be used again. Tap Log Out to try again." : {
+      "comment" : "CardsRelay"
     },
     "This is not a valid Dash address for this network" : {
       "comment" : "Send screen",
