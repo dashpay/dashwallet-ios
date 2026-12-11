@@ -17,6 +17,7 @@
 //  limitations under the License.
 //
 
+import Combine
 import XCTest
 @testable import dashpay
 
@@ -67,22 +68,113 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertFalse(model.isTransferHandedOff)
     }
 
-    func testAHostThatKeepsTheFormClearsAHandedOffAmountAndEndsTheHandOff() {
-        let model = transferStep()
-        model.transferWasHandedOff()
+    private typealias Settlement = InternalTransferRunner.Settlement
 
-        model.clearAmountAfterHandOff()
+    /// The runner's `lastSettlement`, driven by the test.
+    private func handOff(_ model: InternalTransferViewModel) -> CurrentValueSubject<Settlement?, Never> {
+        let settlement = CurrentValueSubject<Settlement?, Never>(nil)
+        model.transferWasHandedOff(settlement: settlement.eraseToAnyPublisher())
+        return settlement
+    }
+
+    func testAKeptFormClearsTheAmountOfATransferThatMayHaveSent() {
+        let model = transferStep()
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+        XCTAssertEqual(model.amountText, "5", "the outcome is not known yet")
+        XCTAssertTrue(model.isTransferHandedOff)
+
+        settlement.send(.mayHaveSent)
 
         XCTAssertEqual(model.amountText, "0")
         XCTAssertFalse(model.isTransferHandedOff)
     }
 
-    func testAHostThatKeepsTheFormKeepsTheAmountOfARefusedTransfer() {
+    func testAKeptFormClearsTheAmountOfATransferThatSettledBeforeTheSheetClosed() {
         let model = transferStep()
+        let settlement = handOff(model)
+        settlement.send(.mayHaveSent)
 
-        model.clearAmountAfterHandOff()
+        model.keepFormAfterHandOff()
+
+        XCTAssertEqual(model.amountText, "0")
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
+    func testATransferThatSentNothingKeepsItsAmountAndJudgesItAgain() {
+        let model = transferStep()
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+
+        settlement.send(.sentNothing)
 
         XCTAssertEqual(model.amountText, "5")
+        XCTAssertFalse(model.isTransferHandedOff)
+        XCTAssertNotNil(model.amountValidationMessage)
+    }
+
+    func testALeavingFormStaysQuietAfterATransferThatMayHaveSent() {
+        let model = transferStep()
+        let settlement = handOff(model)
+
+        settlement.send(.mayHaveSent)
+
+        XCTAssertEqual(model.amountText, "5")
+        XCTAssertTrue(model.isTransferHandedOff)
+        XCTAssertNil(model.amountValidationMessage)
+    }
+
+    func testALateOutcomeDoesNotOverwriteANewerEdit() {
+        let model = transferStep()
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+        model.amountText = "6"
+
+        settlement.send(.mayHaveSent)
+
+        XCTAssertEqual(model.amountText, "6")
+        XCTAssertFalse(model.isTransferHandedOff)
+    }
+
+    func testAKeptFormKeepsTheAmountOfARefusedTransfer() {
+        let model = transferStep()
+
+        model.keepFormAfterHandOff()
+
+        XCTAssertEqual(model.amountText, "5")
+    }
+
+    func testTheSameAmountWrittenAgainKeepsTheHandOff() {
+        let model = transferStep()
+        _ = handOff(model)
+
+        model.amountText = "5"
+
+        XCTAssertTrue(model.isTransferHandedOff)
+    }
+
+    func testMaxReappliedDuringTheHandOffKeepsItAndIsClearedWithTheTransfer() {
+        let model = InternalTransferViewModel.makeForPreview(
+            source: .platform, target: .core, identitySource: true, amountText: "0.1")
+        let settlement = handOff(model)
+        model.keepFormAfterHandOff()
+
+        model.fillMaxFromWallet()
+        XCTAssertNotEqual(model.amountText, "0.1", "precondition: Max rewrote the amount")
+        XCTAssertTrue(model.isTransferHandedOff)
+
+        settlement.send(.mayHaveSent)
+        XCTAssertEqual(model.amountText, "0")
+    }
+
+    func testOnlyARefusalBeforeAnySpendIsATransferThatSentNothing() {
+        typealias Runner = InternalTransferRunner
+        XCTAssertNil(Runner.settlement(of: .inFlight, refusedBeforeSpending: false))
+        XCTAssertEqual(Runner.settlement(of: .idle, refusedBeforeSpending: false), .sentNothing)
+        XCTAssertEqual(Runner.settlement(of: .success, refusedBeforeSpending: false), .mayHaveSent)
+        XCTAssertEqual(Runner.settlement(of: .submittedUnconfirmed, refusedBeforeSpending: false), .mayHaveSent)
+        XCTAssertEqual(Runner.settlement(of: .failed("x"), refusedBeforeSpending: false), .mayHaveSent)
+        XCTAssertEqual(Runner.settlement(of: .failed("x"), refusedBeforeSpending: true), .sentNothing)
     }
 
     // MARK: Internal Transfer confirm -> hand-off
@@ -197,6 +289,15 @@ final class SendHandOffAmountMessageTests: XCTestCase {
 
         XCTAssertFalse(model.isSendHandedOff)
         XCTAssertNotNil(model.amountValidationMessage)
+    }
+
+    func testTheSameSendAmountWrittenAgainKeepsTheHandOff() {
+        let model = contactStep()
+        model.sendWasHandedOff()
+
+        model.amountText = "0.5"
+
+        XCTAssertTrue(model.isSendHandedOff)
     }
 
     func testANewSourceJudgesTheAmountAgain() {

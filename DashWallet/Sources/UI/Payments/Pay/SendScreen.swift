@@ -1224,7 +1224,7 @@ struct SendConfirmSheet: View {
         DashUIKit.BottomSheet(
             title: String(localized: "Confirm", comment: ""),
             showBackButton: .constant(false),
-            isDismissalEnabled: .constant(!isInFlight),
+            isDismissalEnabled: .constant(isSwipeDismissible),
             // Supplying `onClose` makes the close button live regardless of
             // `isDismissalEnabled`, so the protected phases have to gate it here.
             isCloseButtonEnabled: !isInFlight,
@@ -1279,6 +1279,20 @@ struct SendConfirmSheet: View {
             return onCompleted
         default:
             return onCancel
+        }
+    }
+
+    /// A swipe closes the sheet without any of its callbacks, which has the
+    /// effect of `onCancel`: back to the amount. Only the phases whose close
+    /// button cancels may close so. A finished send leaves through Done or
+    /// the close button (`onCompleted`, see `closeAction`), which hands it off
+    /// and leaves the flow instead of offering the same amount again.
+    private var isSwipeDismissible: Bool {
+        switch coordinator.phase {
+        case .idle, .failed:
+            return true
+        case .signing, .locking, .proving, .broadcasting, .success, .submittedUnconfirmed:
+            return false
         }
     }
 

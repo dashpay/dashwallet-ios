@@ -421,9 +421,14 @@ enum PlatformShieldAmountPolicy {
 final class InternalTransferViewModel: ObservableObject {
 
     private var isApplyingMax = false
+    /// Set while a unit switch re-renders the amount.
+    private var isConvertingUnit = false
     @Published var amountText: String = "0" {
         didSet {
-            endTransferHandOff()
+            // Only the user's edit ends a hand-off: Max re-applied after a
+            // quote or a balance publication, or the amount re-rendered in the
+            // other unit, is not a new entry.
+            if !isApplyingMax, !isConvertingUnit, amountText != oldValue { endTransferHandOff() }
             guard !isApplyingMax else { return }
             clearMaxSelection()
         }
@@ -524,6 +529,9 @@ final class InternalTransferViewModel: ObservableObject {
                 defer { isApplyingMax = false }
                 applyMaxAmountText(maxAmountDuffs)
             } else {
+                // The same amount in the other unit: not a new entry.
+                isConvertingUnit = true
+                defer { isConvertingUnit = false }
                 convertAmountText(from: oldValue, to: unit)
             }
         }
@@ -1660,34 +1668,76 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     /// Set when the confirm sheet handed the transfer to the runner, until the
-    /// amount or the route changes or the host ends it. The form stays on
-    /// screen while that sheet closes, and the transfer spends the balance the
-    /// amount was checked against meanwhile: the amount is not judged against
-    /// that balance then. A host that keeps the form after the transfer (the
-    /// Payments tab) ends the hand-off when the transfer is done.
+    /// user changes the amount or the route, or the transfer is known to have
+    /// sent nothing. The form stays on screen while that sheet closes, and the
+    /// transfer spends the balance the amount was checked against meanwhile:
+    /// the amount is not judged against that balance then. A host that keeps
+    /// the form after the transfer (the Payments tab) says so with
+    /// `keepFormAfterHandOff()`, and the hand-off then ends with the transfer.
     @Published private(set) var isTransferHandedOff = false
+    /// The runner's settlement of the handed-off transfer, read until it comes.
+    private var handOffSettlement: AnyCancellable?
+    /// The handed-off transfer may have sent funds.
+    private var handOffMayHaveSent = false
+    /// The host keeps this form after the handed-off transfer.
+    private var keepsFormAfterHandOff = false
 
-    /// The confirm sheet handed the transfer off.
+    /// The confirm sheet handed the transfer to the shared runner.
     func transferWasHandedOff() {
+        transferWasHandedOff(settlement: InternalTransferRunner.shared.$lastSettlement.eraseToAnyPublisher())
+    }
+
+    /// `settlement` publishes nil until the outcome of the handed-off transfer
+    /// is known, then that outcome.
+    func transferWasHandedOff(settlement: AnyPublisher<InternalTransferRunner.Settlement?, Never>) {
         guard !isTransferHandedOff else { return }
-        DWLogger.log("Internal transfer: handed off, the balance check stops until the entry changes")
+        DWLogger.log("Internal transfer: handed off, the balance check stops until it settles or the entry changes")
         isTransferHandedOff = true
+        handOffSettlement = settlement
+            .compactMap { $0 }
+            .first()
+            .sink { [weak self] in self?.transferHandOffDidSettle($0) }
     }
 
-    /// A host that keeps the form (the Payments tab) clears the amount of a
-    /// handed-off transfer: the form is ready for a new one, and the edit ends
-    /// the hand-off. A refused transfer sent nothing, so its amount stays for
-    /// a retry.
-    func clearAmountAfterHandOff() {
+    /// A transfer that sent nothing gives the form back with its amount, for a
+    /// retry. One that may have sent clears the amount of a form the host
+    /// keeps; a form that leaves stays quiet until it is gone.
+    private func transferHandOffDidSettle(_ settlement: InternalTransferRunner.Settlement) {
+        DWLogger.log("Internal transfer: the handed-off transfer settled: \(settlement)")
+        switch settlement {
+        case .sentNothing:
+            endTransferHandOff()
+        case .mayHaveSent:
+            handOffMayHaveSent = true
+            clearKeptFormIfSent()
+        }
+    }
+
+    /// A host that keeps the form (the Payments tab): the amount of the
+    /// handed-off transfer is cleared once that transfer may have sent, and
+    /// kept if it sent nothing. A refused transfer was never handed off, so its
+    /// amount stays for a retry.
+    func keepFormAfterHandOff() {
         guard isTransferHandedOff else { return }
-        amountText = "0"
+        keepsFormAfterHandOff = true
+        clearKeptFormIfSent()
     }
 
-    /// The entry changed: the amount is judged against the balance again.
+    private func clearKeptFormIfSent() {
+        guard keepsFormAfterHandOff, handOffMayHaveSent else { return }
+        amountText = "0"
+        endTransferHandOff()
+    }
+
+    /// The entry changed or the transfer settled: the amount is judged against
+    /// the balance again, and a later outcome of that transfer is ignored.
     private func endTransferHandOff() {
         guard isTransferHandedOff else { return }
         DWLogger.log("Internal transfer: hand-off ended, the balance check resumes")
         isTransferHandedOff = false
+        handOffSettlement = nil
+        handOffMayHaveSent = false
+        keepsFormAfterHandOff = false
     }
 
     /// Inline, user-facing explanation for an amount rejected before Confirm.

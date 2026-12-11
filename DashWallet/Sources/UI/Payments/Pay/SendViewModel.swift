@@ -207,9 +207,14 @@ final class SendViewModel: ObservableObject {
     /// `source` isn't mistaken for a user pick.
     private var isDerivingSource = false
     private var isApplyingMax = false
+    /// Set while a unit switch re-renders the amount.
+    private var isConvertingUnit = false
     @Published var amountText: String = "0" {
         didSet {
-            endSendHandOff()
+            // Only the user's edit ends a hand-off: Max re-applied after a
+            // quote or a balance publication, or the amount re-rendered in the
+            // other unit, is not a new entry.
+            if !isApplyingMax, !isConvertingUnit, amountText != oldValue { endSendHandOff() }
             #if DASHPAY
             // A new amount is a new attempt — including one Max filled in, so
             // this precedes the guard below. The previous failure described an
@@ -398,6 +403,9 @@ final class SendViewModel: ObservableObject {
                 defer { isApplyingMax = false }
                 applyMaxAmountText(maxAmountDuffs)
             } else {
+                // The same amount in the other unit: not a new entry.
+                isConvertingUnit = true
+                defer { isConvertingUnit = false }
                 convertAmountText(from: oldValue, to: unit)
             }
         }
