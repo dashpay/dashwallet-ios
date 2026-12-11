@@ -189,7 +189,7 @@ final class SwapConvertViewModel: ObservableObject {
         // What Max fills in is the balance rounded down to the field's precision: a dust balance
         // that rounds to nothing has nothing to fill in either.
         let fill = Self.dashRoundedDown(balance.dashAmount)
-        guard fill > 0 else {
+        guard Self.fieldCanHold(duffs: balance) else {
             // As Max on the Send screen: nothing to fill in, so it says why instead of leaving
             // an empty field and a disabled Convert. A quote still in flight for a typed amount
             // would replace the reason when it answers, and its spinner would hide it.
@@ -198,6 +198,7 @@ final class SwapConvertViewModel: ObservableObject {
                 // The field holds an earlier Max's fill, which is no longer the maximum (a coin
                 // fill is the quote's output, never written to the amount model): Max empties it.
                 isMaxFromBalance = false
+                isOverBalance = false
                 amount.setDash(0)
                 isSwitchingCurrency = true
                 inputValue = ""
@@ -463,7 +464,7 @@ final class SwapConvertViewModel: ObservableObject {
                 if self.isShowingMaxUnavailable {
                     // Max has something to fill in now (the same rounding as `setMax`): its reason
                     // no longer holds. Otherwise the reason can change (funds now confirming).
-                    if Self.dashRoundedDown(self.availableDashDuffs.dashAmount) > 0 {
+                    if Self.fieldCanHold(duffs: self.availableDashDuffs) {
                         self.isShowingMaxUnavailable = false
                     } else {
                         self.errorMessage = self.maxUnavailableMessage()
@@ -879,8 +880,20 @@ extension SwapConvertViewModel {
     ) -> String? {
         if let confirming = confirming() { return confirming }
         // The same rounding as Max: a maximum the field cannot hold is nothing to spend.
-        guard dashRoundedDown(availableDuffs.dashAmount) > 0 else { return zeroReason() }
+        guard fieldCanHold(duffs: availableDuffs) else { return zeroReason() }
         return maximum()
+    }
+
+    /// Whether the DASH field can hold any of `duffs`: Max fills the balance rounded down to its
+    /// 5 decimals, so less than 0.00001 DASH is nothing Max can fill in or the screen can sell.
+    static func fieldCanHold(duffs: UInt64) -> Bool {
+        dashRoundedDown(duffs.dashAmount) > 0
+    }
+
+    /// The ceiling the still-confirming message counts as usable now: one the field cannot hold is
+    /// nothing usable yet.
+    static func usableCeiling(_ duffs: UInt64) -> UInt64 {
+        fieldCanHold(duffs: duffs) ? duffs : 0
     }
 
     /// Whether a written amount has no non-zero digit: a maximum that rounds to "0" or "$0.00",
@@ -923,9 +936,8 @@ private extension SwapConvertViewModel {
                     ceilingDuffs: available,
                     reserveDuffs: reserve)
                 else { return nil }
-                // A ceiling the field cannot hold (under 0.00001 DASH) is nothing usable yet here.
-                let usable = Self.dashRoundedDown(available.dashAmount) > 0 ? available : 0
-                return SendAmountError.stillConfirming(duffs, ceilingDuffs: usable).errorDescription
+                return SendAmountError.stillConfirming(
+                    duffs, ceilingDuffs: Self.usableCeiling(available)).errorDescription
             },
             maximum: { shortMaximumMessage(available: available) })
     }

@@ -72,13 +72,13 @@ final class SwapConvertOverBalanceMessageTests: XCTestCase {
         }
     }
 
-    func testADustCeilingKeepsTheConfirmingVerdictOnce() {
-        let message = SwapConvertViewModel.overBalanceMessage(
-            availableDuffs: 999,
-            zeroReason: { XCTFail("A confirming amount has no zero reason"); return "" },
-            confirming: { "1 DASH is still confirming." },
-            maximum: { XCTFail("Dust has no maximum"); return "" })
-        XCTAssertEqual(message, "1 DASH is still confirming.")
+    /// The field holds 0.00001 DASH and more; below that the still-confirming message counts
+    /// nothing as usable now.
+    func testTheFieldHoldsFromOneThousandDuffs() {
+        for (duffs, holds) in [(UInt64(0), false), (545, false), (546, false), (999, false), (1_000, true)] {
+            XCTAssertEqual(SwapConvertViewModel.fieldCanHold(duffs: duffs), holds, "\(duffs)")
+            XCTAssertEqual(SwapConvertViewModel.usableCeiling(duffs), holds ? duffs : 0, "\(duffs)")
+        }
     }
 
     /// An amount above a non-zero ceiling that fits once incoming funds confirm says so, as the
