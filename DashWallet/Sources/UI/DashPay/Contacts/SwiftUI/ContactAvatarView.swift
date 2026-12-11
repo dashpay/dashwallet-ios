@@ -158,7 +158,7 @@ struct ContactsSearchField: View {
                         .foregroundColor(.dash.tertiaryText)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Clear", comment: "DashPay Contacts"))
+                .accessibilityLabel(String(localized: "Clear search", comment: "Search field of Contacts, Add Contact, Notifications, Send to Contact and Username Marketplace - VoiceOver label of the button that empties it"))
             }
         }
         .padding(.horizontal, 14)

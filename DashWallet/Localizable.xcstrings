@@ -116211,7 +116211,7 @@
       }
     },
     "Clear" : {
-      "comment" : "DashPay Contacts\nSync diagnostics - button that resets the displayed counters only\nSync diagnostics - button that wipes the local Platform sync state",
+      "comment" : "Sync diagnostics - button that resets the displayed counters only\nSync diagnostics - button that wipes the local Platform sync state",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -116998,6 +116998,9 @@
           }
         }
       }
+    },
+    "Clear search" : {
+      "comment" : "Search field of Contacts, Add Contact, Notifications, Send to Contact and Username Marketplace - VoiceOver label of the button that empties it"
     },
     "Clipboard" : {
       "comment" : "Dash DEX",
