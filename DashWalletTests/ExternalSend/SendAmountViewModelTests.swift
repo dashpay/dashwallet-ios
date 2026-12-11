@@ -743,6 +743,23 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(continued.last?.isMax, false)
     }
 
+    /// An edit that lands after a Max tap queued its plan but before the plan started overtakes it whole: the plan
+    /// never starts, so it leaves no Max planning behind to keep Continue and Max off.
+    func testAnEditBeforeTheMaxPlanStartsLeavesNoPlanning() async {
+        let vm = await makeVM()
+        let max = Task { await vm.tapMax() }
+        // The tap marks the plan first; the amount operation clears that mark as it queues the plan.
+        for _ in 0 ..< 200 where !vm.isPlanningMax { await Task.yield() }
+        for _ in 0 ..< 200 where vm.isPlanningMax { await Task.yield() }
+        await vm.setAmountText("1")
+        await max.value
+
+        XCTAssertFalse(vm.isPlanningMax)
+        XCTAssertEqual(vm.amountDuffs, oneDash)
+        XCTAssertTrue(vm.isMaxEnabled)
+        XCTAssertTrue(vm.isContinueEnabled)
+    }
+
     func testAMaxPlanNobodyOvertookFillsTheMax() async {
         let vm = await makeVM()
         planner.holdRoute = .coreToCore
@@ -1205,6 +1222,68 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(vm.amountErrorMessage)
     }
 
+    /// A first Max tap on an empty Platform to Core field whose lookup finds no maximum, or fails, says why with Try
+    /// again (AC-08), and Try again plans it again.
+    func testAFirstMaxOnAnEmptyPlatformToCoreFieldThatFindsNothingOffersTryAgain() async {
+        for probe in [PlatformWithdrawalMaxProbe.failed,
+                      .answered(.answer(1, canWithdraw: false, reason: "Only dust"))] {
+            let vm = await makeVM(pinned: .platform)
+            planner.withdrawalProbe = probe
+            await vm.tapMax()
+            XCTAssertEqual(vm.amountDuffs, 0)
+            XCTAssertEqual(vm.state, .withdrawalRefused, "\(probe)")
+            XCTAssertNotNil(vm.amountErrorMessage)
+            XCTAssertTrue(vm.isFeeRetryOffered, "\(probe)")
+            XCTAssertFalse(vm.isContinueEnabled)
+
+            planner.withdrawalProbe = nil
+            await vm.retryFee()
+            XCTAssertEqual(vm.amountDuffs, 199_000_000, "\(probe)")
+            XCTAssertEqual(vm.state, .ready)
+        }
+    }
+
+    /// A closed Send starts nothing: Try again, a Max and a source pick read no balance and plan nothing, and a read
+    /// that was running ends without landing.
+    func testAClosedSendStartsNothing() async {
+        let vm = await makeVM(pinned: .core)
+        balances.holdSource = .core
+        let running = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !balances.isHolding { await Task.yield() }
+        XCTAssertTrue(balances.isHolding)
+
+        vm.close()
+        balances.release()
+        await running.value
+
+        balances.holdSource = .core
+        await vm.retryFee()
+        await vm.tapMax()
+        await vm.pickSource(.core)
+        XCTAssertFalse(balances.isHolding, "nothing reads a balance after close")
+        XCTAssertFalse(vm.isPlanningMax)
+        let state = vm.state
+        vm.confirmReportedFeeFailure()
+        await vm.confirmReportedNotEnough()
+        XCTAssertEqual(vm.state, state, "Confirm's late reports change nothing on a closed Send")
+        XCTAssertNil(vm.preparationRecheck)
+        XCTAssertFalse(balances.isHolding)
+        balances.release()
+    }
+
+    /// An empty field whose Max found nothing is not a Max another source plans: picking one leaves it empty.
+    func testAnEmptyFieldWhoseMaxFoundNothingIsNoMaxOnAnotherSource() async {
+        let vm = await makeVM(pinned: .platform)
+        planner.withdrawalProbe = .failed
+        await vm.tapMax()
+        XCTAssertTrue(vm.isFeeRetryOffered)
+
+        await vm.pickSource(.core)
+        XCTAssertEqual(vm.source, .core)
+        XCTAssertEqual(vm.amountDuffs, 0, "no Max is planned on Core")
+        XCTAssertEqual(vm.state, .amountEmpty)
+    }
+
     /// A Max tap over a typed amount that finds no maximum keeps the amount and says why, as on the old Send: the
     /// line stays through the tap's own check of the amount, and goes with an edit or with the SDK's answer after a
     /// later reread.
@@ -1437,8 +1516,9 @@ final class SendAmountViewModelTests: XCTestCase {
         planner.withdrawalProbe = .answered(.answer(platformBalance * 1000, canWithdraw: false, reason: "Only dust"))
         await vm.tapMax()
         XCTAssertEqual(vm.amountDuffs, 0)
-        XCTAssertEqual(vm.state, .amountEmpty)
+        XCTAssertEqual(vm.state, .withdrawalRefused)
         XCTAssertEqual(vm.amountErrorMessage, "Only dust")
+        XCTAssertTrue(vm.isFeeRetryOffered, "the reason comes with Try again")
         XCTAssertTrue(vm.isMaxEnabled, "Max stays available to ask again")
 
         planner.withdrawalProbe = .failed

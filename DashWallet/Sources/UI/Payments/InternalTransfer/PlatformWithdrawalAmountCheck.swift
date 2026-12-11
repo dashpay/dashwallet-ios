@@ -64,7 +64,8 @@ enum PlatformWithdrawalAmountCheckState: Equatable {
 }
 
 /// The question Max fills from: the most one withdrawal can carry. Asked by
-/// naming the whole balance to the SDK's amount planner.
+/// naming one credit to the SDK's amount planner (`maxProbeCredits`), which
+/// answers with its range.
 enum PlatformWithdrawalMaxProbe: Equatable {
     case idle
     case asking
@@ -153,12 +154,12 @@ enum PlatformWithdrawalAmountPolicy {
     }
 
     /// The amount to name when asking the SDK for the most one withdrawal can
-    /// carry: the whole balance the app last read. The SDK either accepts it
-    /// or answers with the range, and both answers carry the maximum. Never
-    /// zero, so a balance the app has not read yet still gets asked about.
-    static func maxProbeCredits(balanceCredits: UInt64) -> UInt64 {
-        max(balanceCredits, 1)
-    }
+    /// carry: one credit, below every minimum. The SDK reads the balances on
+    /// chain and answers an amount below its range with the range, whose
+    /// maximum does not depend on the amount named; it never plans that amount,
+    /// so a cached balance (stale, zero or unread) cannot turn the answer into
+    /// a refusal of an amount the holder never typed.
+    static let maxProbeCredits: UInt64 = 1
 
     /// Max for the amount field: the latest maximum the SDK reported. The
     /// check of the amount on screen is asked after the probe wherever it has
