@@ -1040,17 +1040,19 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ///     was up). The check and the submit run in one main-actor operation.
     /// - Returns: The SDK's authoritative network-acceptance outcome.
     @discardableResult
-    static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner? = nil) throws -> CoreTransactionBroadcastOutcome {
+    static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner?) throws -> CoreTransactionBroadcastOutcome {
         // Serialize for logging BEFORE submit — broadcasting consumes the handle.
         let displayHash = computeTxHash(from: try tx.serializedData())
             .map { String(format: "%02x", $0) }.joined()
 
         let submit = { @MainActor () throws -> CoreTransactionBroadcastOutcome in
-            guard let wallet = SwiftDashSDKHost.shared.wallet else {
-                throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
-            }
+            // Before the wallet guard: a torn-down host refuses a signed send as `signerChanged`,
+            // the same answer `ensureSignerActive` gives before the prompt.
             if let signer {
                 try refuseIfSignerChanged(signer)
+            }
+            guard let wallet = SwiftDashSDKHost.shared.wallet else {
+                throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
             }
             let core = try wallet.coreWallet()
             return try core.broadcastTransactionWithOutcome(tx)

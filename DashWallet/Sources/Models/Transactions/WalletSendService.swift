@@ -782,12 +782,18 @@ final class WalletSendService: NSObject {
     private func refuseIfSenderChanged(_ prepared: PreparedContactPayment) async throws {
         let mismatch: String? = await MainActor.run {
             let network = WalletEnvironment.networkKind
-            guard network == prepared.network,
-                  SwiftDashSDKHost.shared.runningNetwork == WalletEnvironment.network
-            else { return "network changed" }
-            guard SwiftDashSDKHost.shared.wallet === prepared.wallet,
-                  WalletEnvironment.activeWalletId(for: network) == prepared.wallet.walletId
-            else { return "wallet changed" }
+            guard network == prepared.network, let sdkNetwork = WalletEnvironment.network else {
+                return "network changed"
+            }
+            // The same predicate as every prepared Core send's signer check.
+            let host = SwiftDashSDKHost.shared
+            if let mismatch = SwiftDashSDKTransactionSender.signerMismatch(
+                signerWallet: prepared.wallet, signerWalletId: prepared.wallet.walletId,
+                signerNetwork: sdkNetwork, selectedNetwork: sdkNetwork,
+                runningNetwork: host.runningNetwork, hostWallet: host.wallet,
+                activeWalletId: WalletEnvironment.activeWalletId(for: network)) {
+                return mismatch
+            }
             guard let identityId = DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId else {
                 return "identity unreadable"
             }
