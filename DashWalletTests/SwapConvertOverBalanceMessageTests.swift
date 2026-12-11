@@ -168,7 +168,8 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
     }
 
     /// UI lane: an edit's debounced request still to come when Max finds nothing does not replace
-    /// the reason ("Exchange rate not available" for a coin amount without a pool rate).
+    /// the reason ("Exchange rate not available" for a coin amount without a pool rate): the quote
+    /// checks keep it.
     func testMaxReasonIsNotReplacedByTheDebounceOfAnEditJustBefore() async {
         state.applyBalanceOnMainActor(WalletBalance())
         let provider = ScriptedQuoteProvider()
@@ -216,6 +217,26 @@ final class SwapConvertViewModelFundsTests: XCTestCase {
         await sleep(milliseconds: 700)
         XCTAssertTrue(model.canOpenOrderPreview)
         XCTAssertEqual(provider.quoteCount, 1)
+    }
+
+    /// Review pass 2: funds arriving in two steps within an edit's debounce after Max. The first
+    /// (still too little) takes the debounce over; the second, which covers the amount, is judged
+    /// and quoted rather than left to the swallowed debounce.
+    func testFundsArrivingInTwoStepsAfterMaxQuoteTheAmount() async {
+        state.applyBalanceOnMainActor(WalletBalance())
+        let provider = ScriptedQuoteProvider()
+        let model = makeModel(provider: provider)
+        await waitForCoinRate(provider)
+        model.selectedCurrency = .dash
+        model.setInput("5")
+        model.setMax()
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 100_000_000))
+        await waitUntil { !model.isShowingMaxUnavailable }
+        XCTAssertNotNil(model.errorMessage, "5 DASH is above 1 DASH")
+        state.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000))
+        await waitUntil { model.canOpenOrderPreview }
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.canOpenOrderPreview)
     }
 
     /// Funds that arrive take Max's reason away: it no longer holds.

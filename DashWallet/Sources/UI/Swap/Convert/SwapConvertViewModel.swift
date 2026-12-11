@@ -79,9 +79,9 @@ final class SwapConvertViewModel: ObservableObject {
     // another. A synced quote input, whose debounce is suppressed, leaves it false.
     private var isInputQuotePending = false
     // Max found nothing to fill in and its reason is on screen, the amount field empty or not. The
-    // user's next input or a Max that fills clears it, and so do funds that arrive; while funds
-    // stay at zero the funds observer rewrites the reason. A programmatic write of the field (a
-    // currency switch, the pool rate landing) and the quote checks leave it.
+    // user's next input, a Max that fills, funds that arrive and an amount found to fit clear it;
+    // while funds stay at zero the funds observer rewrites the reason. A programmatic write of the
+    // field (a currency switch, the pool rate landing) and the other verdicts leave the reason.
     @Published private(set) var isShowingMaxUnavailable = false
     private var exchangerObserver: CurrencyExchangerObserver?
     private var cancellables = Set<AnyCancellable>()
@@ -188,10 +188,8 @@ final class SwapConvertViewModel: ObservableObject {
         guard balance > 0 else {
             // As Max on the Send screen: nothing to fill in, so it says why instead of leaving
             // an empty field and a disabled Convert. A quote still in flight for a typed amount
-            // would replace the reason when it answers, and its spinner would hide it. So would
-            // the debounced request of an edit just before Max: Max takes it over.
+            // would replace the reason when it answers, and its spinner would hide it.
             clearQuoteState()
-            if isInputQuotePending { suppressNextDebouncedQuoteFetch = true }
             errorMessage = maximumTransactionAmountMessage(requested: 0, available: 0, reserve: 0)
             isShowingMaxUnavailable = true
             return
@@ -325,8 +323,12 @@ final class SwapConvertViewModel: ObservableObject {
         case .empty:
             isOverBalance = false
             if !isShowingMaxUnavailable { errorMessage = nil }
-        case .exchangeRateUnavailable, .valid:
+        case .exchangeRateUnavailable:
             isOverBalance = false
+            if !isShowingMaxUnavailable { errorMessage = nil }
+        case .valid:
+            isOverBalance = false
+            isShowingMaxUnavailable = false
             errorMessage = nil
         }
     }
@@ -451,10 +453,13 @@ final class SwapConvertViewModel: ObservableObject {
                         self.errorMessage = self.maximumTransactionAmountMessage(requested: 0, available: 0, reserve: 0)
                         return
                     }
-                    // The reason no longer holds: the amount is judged now. A debounced request
-                    // still to come may be one Max took over, so this request takes it over.
+                    // The reason no longer holds: the amount is judged now, and this request takes
+                    // over a debounced one still to come, so later changes are judged as usual.
                     self.isShowingMaxUnavailable = false
-                    if self.isInputQuotePending { self.suppressNextDebouncedQuoteFetch = true }
+                    if self.isInputQuotePending {
+                        self.suppressNextDebouncedQuoteFetch = true
+                        self.isInputQuotePending = false
+                    }
                     self.scheduleQuoteFetch()
                     return
                 }
@@ -500,7 +505,8 @@ final class SwapConvertViewModel: ObservableObject {
     /// Rates can land after an amount was found above the funds: a fiat maximum written in DASH
     /// while rates were fetching is written again in fiat. The amount is judged again through the
     /// quote path, so one that fits now is quoted; a debounced input request still to come judges
-    /// it itself. The amount is not worked out again from the new rates (#1639).
+    /// it itself.
+    /// TODO(#1639): an amount judged at the fallback rate is not worked out again when rates land.
     private func observeExchangeRates() {
         exchangerObserver = CurrencyExchanger.shared.addObserver { [weak self] _ in
             DispatchQueue.main.async {
@@ -555,6 +561,7 @@ final class SwapConvertViewModel: ObservableObject {
                     requested: UInt64(activeSellSatoshis), available: available, reserve: reserve)
             }
         case .valid(let satoshis):
+            isShowingMaxUnavailable = false
             errorMessage = nil
             isLoading = true
             quoteRequestID += 1
