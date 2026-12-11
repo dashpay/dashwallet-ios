@@ -33,6 +33,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         rootView.onScan = { [weak self] in self?.presentScanner() }
         flow.onFinish = { [weak self] in self?.handle($0) }
         flow.onRequestFailed = { [weak self] in self?.presentRequestFailedAlert($0) }
+        flow.onLateFinish = { Self.reportAfterLeaving($0, walletGeneration: $1) }
     }
 
     /// A send that is running is not ended with the host: a link, a scan or DashConnect dismisses every modal, and
@@ -129,14 +130,14 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         anchor.present(host, animated: true)
     }
 
-    /// True, with the in-progress Toast over `presenter`, while a send runs: a new scan or link would let the holder
+    /// True, with the "not started" Toast over `presenter`, while a send runs: a new scan or link would let the holder
     /// pay the same request again. Asked before an entry point dismisses anything, so the running send keeps its
     /// screen.
     static func refusedWhileASendRuns(over presenter: UIViewController, entry: String = "a scan or link") -> Bool {
         guard ExternalSendFlow.isAnySendRunning else { return false }
         DWLogger.log("External send: \(entry) was refused, a send is still running")
         toastPresenter(from: presenter).presentDashUIKitToast(style: .info, message: toastText(
-            title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage))
+            title: SendOutcomeText.anotherRunningTitle, message: SendOutcomeText.notStartedMessage))
         return true
     }
 
@@ -160,8 +161,8 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     // MARK: - Finishing
 
     private func handle(_ finish: ExternalSendFlow.Finish) {
-        // The unlocked app is not active on screen (locked, in the background, or inactive: on the way back the lock
-        // comes up only at didBecomeActive) while the send ran with this host still up: nothing of the outcome (a
+        // The unlocked app is not active on screen (locked, in the background, or inactive: on the way back the root
+        // decides the lock only once the app is active) while the send ran with this host still up: nothing of the outcome (a
         // Toast, the transaction screen, the merchant's callback, which iOS would not open from the background) shows
         // or opens before it is; a Core send's transaction screen then becomes the Sent Toast.
         if DetachedSendOutcomes.mustWait(), finish.isSendOutcome {
@@ -400,7 +401,7 @@ enum DetachedSendOutcomes {
     /// Whether the lock screen is up; replaced in tests.
     static var isLocked: () -> Bool = { WalletLifecycleOverlayPresenter.shared.lockScreenVisible }
     /// Whether an on-screen outcome must wait: whenever the unlocked app is not active on screen. On the way back from
-    /// the background the app is inactive before the lock comes up (at didBecomeActive), so an inactive app waits
+    /// the background the app is inactive before the root decides whether the lock comes up, so an inactive app waits
     /// too; Control Center then costs a Core send its transaction screen, shown as the Sent Toast. Replaced in tests.
     static var mustWait: () -> Bool = { !canShow() }
     /// Whether the app is active; replaced in tests.
@@ -427,13 +428,18 @@ enum DetachedSendOutcomes {
 
     private(set) static var pending: [Notice] = []
     private static var observers: [NSObjectProtocol] = []
+    /// Where the unlock and the root's lock decision are posted; replaced in tests, so the app's own root does not
+    /// answer a test's activation.
+    static var center: NotificationCenter = .default
 
     static func post(_ notice: Notice) {
         pending.append(notice)
         deliver()
     }
 
-    /// Shows what is pending when the unlocked app is on screen, otherwise waits for the next unlock or activation.
+    /// Shows what is pending when the unlocked app is on screen, otherwise waits for the next unlock, or for the root's
+    /// lock decision on the next activation (`DWAppDidCheckLockOnActivationNotification`). Not for didBecomeActive
+    /// itself: the lock state it would read can still be the previous activation's.
     static func deliver() {
         guard !pending.isEmpty else { return stopObserving() }
         guard canShow(), let presenter = presenter() else {
@@ -455,8 +461,8 @@ enum DetachedSendOutcomes {
 
     private static func observe() {
         guard observers.isEmpty else { return }
-        let center = NotificationCenter.default
-        for name in [Notification.Name("DWAppDidUnlockNotification"), UIApplication.didBecomeActiveNotification] {
+        for name in [Notification.Name("DWAppDidUnlockNotification"),
+                     Notification.Name("DWAppDidCheckLockOnActivationNotification")] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { deliver() }
             })
@@ -464,7 +470,7 @@ enum DetachedSendOutcomes {
     }
 
     private static func stopObserving() {
-        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.forEach(center.removeObserver)
         observers = []
     }
 

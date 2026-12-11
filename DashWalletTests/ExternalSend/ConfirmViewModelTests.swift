@@ -609,11 +609,13 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(outcomes.count, 1)
     }
 
-    func testCloseWhileWaitingForTheNetworkHandsInFlightOnceAndDropsTheLateOutcome() async {
+    func testCloseWhileWaitingForTheNetworkHandsInFlightOnceAndTheLateOutcomeOnce() async {
         executor.holdSend = true
         executor.reportsSlowNetwork = true
-        executor.sendOutcome = .sent
+        executor.sendOutcome = .notSent(.offline)
         let vm = await readyVM(route: .coreToShielded)
+        var late: [SendOutcome] = []
+        vm.onLateOutcome = { late.append($0) }
         let sending = Task { await vm.confirm() }
         await waitUntil { vm.isWaitingForNetwork }
         XCTAssertEqual(vm.state, .sending)
@@ -627,6 +629,8 @@ final class ConfirmViewModelTests: XCTestCase {
         executor.releaseSend()
         await sending.value
         XCTAssertEqual(outcomes.count, 1, "the send's own result no longer reaches the flow")
+        guard case .notSent(.offline)? = late.first else { return XCTFail("expected the late .notSent, got \(late)") }
+        XCTAssertEqual(late.count, 1, "reported once, not dropped")
     }
 
     func testCloseDoesNothingBeforeTheNetworkWaitIsReported() async {

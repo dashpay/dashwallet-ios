@@ -161,6 +161,9 @@ enum SendFundingCheck: Equatable {
     case notChecked
     case fundable
     case notFundable
+    /// Platform to Core: the SDK's answer about withdrawing exactly this amount, accepted or not, with its fee,
+    /// reason and range. A refusal can be temporary: the SDK reports a balance read that failed the same way.
+    case withdrawal(PlatformWithdrawalAmountCheck)
     /// What the funding step draws on could not be read.
     case unknown
 }
@@ -175,10 +178,12 @@ protocol PlatformFundingCandidatesReading {
 /// transfer spends one account, the Platform to Identity top-up needs the amount plus its fee headroom on its input
 /// addresses.
 protocol PlatformSendFundingChecking {
-    /// Platform to Core: the SDK's preflight accepts a withdrawal of exactly `amountDuffs` (its fee comes on top).
-    func canWithdrawToCore(amountDuffs: UInt64) async -> SendFundingCheck
-    /// Platform to Core Max: the most one withdrawal can carry now, in duffs; nil when it cannot be read.
-    func withdrawableMaxDuffs() async -> UInt64?
+    /// Platform to Core: the SDK's preflight of a withdrawal of exactly `amountCredits` (its fee comes on top); nil
+    /// when the preflight threw instead of answering.
+    func withdrawalCheck(amountCredits: UInt64) async -> PlatformWithdrawalAmountCheck?
+    /// Platform to Core Max: the SDK's answer about the whole balance of the account the withdrawal spends, which
+    /// carries the most one withdrawal can carry, or why there is none.
+    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe
     /// Platform to Platform: the account the transfer selects holds `amountDuffs` plus `feeDuffs`.
     func canTransferOnPlatform(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck
     /// Platform to Identity: the top-up's input planning can fund `amountDuffs`.
@@ -188,6 +193,21 @@ protocol PlatformSendFundingChecking {
 }
 
 extension PlatformSendFundingChecking {
+    /// Platform to Core: the SDK's answer for exactly `amountDuffs`, kept whole (`.withdrawal`), or unknown when it
+    /// gave none.
+    func canWithdrawToCore(amountDuffs: UInt64) async -> SendFundingCheck {
+        let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard !overflow else { return .notFundable }
+        guard let check = await withdrawalCheck(amountCredits: credits) else { return .unknown }
+        return .withdrawal(check)
+    }
+
+    /// Platform to Core Max: the most one withdrawal can carry now, in duffs (`PlatformWithdrawalMaxProbe.maxDuffs`).
+    func withdrawableMaxDuffs() async -> UInt64? {
+        await withdrawalMaxProbe().maxDuffs
+    }
+
     /// The funding step of `route` for `amountDuffs`, the one check both Send and preparation ask: these routes
     /// execute on less than the aggregate balance. Platform to Core asks the SDK about exactly that amount, Platform
     /// to Platform transfers out of the account holding the highest-balance row (and needs the fee too: unknown
@@ -746,7 +766,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func requireFundable(route: SendRoute, amount: UInt64, fee: UInt64, isMax: Bool) async throws {
         switch await platformFunding.fundingCheck(route: route, amountDuffs: amount, feeDuffs: fee, isMax: isMax) {
         case .notChecked, .fundable: return
-        case .notFundable: throw ExternalSendError.balanceNotEnough
+        case .withdrawal(let check) where check.canWithdraw: return
+        // Send asks the SDK again for this amount and shows its answer (`confirmReportedNotEnough`).
+        case .notFundable, .withdrawal: throw ExternalSendError.balanceNotEnough
         case .unknown: throw ExternalSendError.balanceUnavailable
         }
     }
@@ -852,43 +874,41 @@ struct LiveIdentityNetworkBalance: IdentityNetworkBalanceReading {
     }
 }
 
-/// The coordinator's preflight of a Platform to Core withdrawal of one amount: whether it can go, and the most one
-/// withdrawal can carry (`nil` when the SDK could not compute it).
-struct PlatformWithdrawalCapacity: Equatable {
-    let canWithdraw: Bool
-    let maxWithdrawableCredits: UInt64?
+extension PlatformWithdrawalMaxProbe {
+    /// The most one withdrawal can carry, in duffs: the maximum the SDK reported, rounded down. A refusal without a
+    /// maximum is 0; an accepted probe without one, or no answer, is unknown (nil).
+    var maxDuffs: UInt64? {
+        guard case .answered(let check) = self else { return nil }
+        guard let maximum = check.maxWithdrawableCredits else { return check.canWithdraw ? nil : 0 }
+        return PlatformWithdrawalAmountPolicy.maximumDuffs(maximum)
+    }
 }
 
 /// The checks `SendAmountViewModel` and the Max planner make, read from the same sources the sends execute on.
 struct LivePlatformSendFunding: PlatformSendFundingChecking {
     private let fundingCandidates: PlatformFundingCandidatesReading
-    /// The preflight of a withdrawal of the given credits.
-    private let withdrawalCapacity: (UInt64) async -> PlatformWithdrawalCapacity?
+    /// The preflight of a withdrawal of the given credits; nil when it threw.
+    private let withdrawalPreflight: (UInt64) async -> PlatformWithdrawalAmountCheck?
     private let readTransferAccountCredits: () async -> UInt64?
 
     init(fundingCandidates: PlatformFundingCandidatesReading = LivePlatformFundingCandidates(),
-         withdrawalCapacity: @escaping (UInt64) async -> PlatformWithdrawalCapacity? = { amountCredits in
+         withdrawalPreflight: @escaping (UInt64) async -> PlatformWithdrawalAmountCheck? = { amountCredits in
              guard let preflight = try? await PlatformAddressSyncCoordinator.shared
                  .preflightWithdrawal(amountCredits: amountCredits) else { return nil }
-             return PlatformWithdrawalCapacity(
-                 canWithdraw: preflight.canWithdraw, maxWithdrawableCredits: preflight.maxWithdrawable)
+             return PlatformWithdrawalAmountCheck(amountCredits: amountCredits, preflight: preflight)
          },
          transferAccountCredits: @escaping () async -> UInt64? = {
              await MainActor.run { try? PlatformAddressSyncCoordinator.shared.transferAccountCredits() }
          }) {
         self.fundingCandidates = fundingCandidates
-        self.withdrawalCapacity = withdrawalCapacity
+        self.withdrawalPreflight = withdrawalPreflight
         self.readTransferAccountCredits = transferAccountCredits
     }
 
     /// The withdrawal pays exactly the amount and the SDK picks the addresses and adds the fee, so only its preflight
     /// of that amount can tell.
-    func canWithdrawToCore(amountDuffs: UInt64) async -> SendFundingCheck {
-        let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
-            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
-        guard !overflow else { return .notFundable }
-        guard let capacity = await withdrawalCapacity(credits) else { return .unknown }
-        return capacity.canWithdraw ? .fundable : .notFundable
+    func withdrawalCheck(amountCredits: UInt64) async -> PlatformWithdrawalAmountCheck? {
+        await withdrawalPreflight(amountCredits)
     }
 
     func canTransferOnPlatform(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
@@ -900,16 +920,14 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
         return .fundable
     }
 
-    /// Asks the SDK about the whole balance of the account the withdrawal spends (as the old Send's Max probe,
-    /// `PlatformWithdrawalAmountPolicy.maxProbeCredits`) and takes the maximum it reports. A refusal without a maximum
-    /// is 0; an accepted probe without one is unknown.
-    func withdrawableMaxDuffs() async -> UInt64? {
+    /// Asks the SDK about the whole balance of the account the withdrawal spends, as the old Send's Max probe does
+    /// (`PlatformWithdrawalAmountPolicy.maxProbeCredits`). A balance that cannot be read, or a preflight that threw,
+    /// is no answer.
+    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
         guard let balance = await readTransferAccountCredits(),
-              let capacity = await withdrawalCapacity(
-                  PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance))
-        else { return nil }
-        guard let maximum = capacity.maxWithdrawableCredits else { return capacity.canWithdraw ? nil : 0 }
-        return maximum / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+              let check = await withdrawalPreflight(PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance))
+        else { return .failed }
+        return .answered(check)
     }
 
     func canFundIdentity(amountDuffs: UInt64) async -> SendFundingCheck {

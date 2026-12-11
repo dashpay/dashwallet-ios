@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-11-18
 - **Deciders:** Roman Chornyi (owner), with Claude, after the round-7 architecture assessment of the external-send PR stack. Becomes Accepted only on a non-author Reviewer's approval of the PR that carries it (ADR-0001 rule 3).
-- **Refines:** [ADR-0066](0066-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) (module shape), [ADR-0062](0062-decide-every-source-and-destination-pair-in-one-policy.md) (the policy's inputs)
+- **Refines:** [ADR-0092](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) (module shape), [ADR-0062](0062-decide-every-source-and-destination-pair-in-one-policy.md) (the policy's inputs)
 
 ## Context
 
@@ -31,7 +31,7 @@ traps: a screen stuck in Checking, a guard that is never released, a wrong "not 
 ## Decision drivers
 
 - The flow never leaves the holder on a screen they cannot act on or leave.
-- ViewModels own screen state, and the domain layer is pure and unit-tested (ADR-0066).
+- ViewModels own screen state, and the domain layer is pure and unit-tested (ADR-0092).
 - One owner for each decision (ADR-0062). The same rule now applies to scan reading, lifecycle and source facts.
 - Review convergence: a seam with one owner can be tested once. A seam with several owners needs one test per path.
 
@@ -88,10 +88,15 @@ main actor ([#1449](https://github.com/dashpay/dashwallet-ios/issues/1449)) stay
 
 **Neutral**
 - The screens, the domain layer and the executor keep their public contracts. #1406 and #1407 do not change.
-- Issue #1450 is closed by this work instead of being picked up after merge.
+- At merge, `ExternalSendFlow` owns the flow's lifetime up to the send: the open, the fetches, Address, Send and
+  Confirm. A send's outcome after its screen left is not the flow's: the host hands it to `DetachedSendOutcomes`,
+  an in-memory queue that shows it in the unlocked app of the same wallet. What stays in
+  [#1450](https://github.com/dashpay/dashwallet-ios/issues/1450): one wallet-session owner of a send from admission
+  to outcome (it would also survive a relaunch), the old payment processor's sends counted as running, and a
+  bound on how long a send that never returns holds the running-send gate.
 
 ## Links
 
 - Feature summary: [external-send](../features/external-send/README.md)
 - Review: [dashpay/dashwallet-ios#1409](https://github.com/dashpay/dashwallet-ios/pull/1409), [dashpay/dashwallet-ios#1450](https://github.com/dashpay/dashwallet-ios/issues/1450)
-- Related ADRs: refines [ADR-0066](0066-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) and [ADR-0062](0062-decide-every-source-and-destination-pair-in-one-policy.md)
+- Related ADRs: refines [ADR-0092](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) and [ADR-0062](0062-decide-every-source-and-destination-pair-in-one-policy.md)

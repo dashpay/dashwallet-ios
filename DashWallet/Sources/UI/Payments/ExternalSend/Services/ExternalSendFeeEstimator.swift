@@ -184,7 +184,8 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
         try await sources.shieldedFeeCredits(kind: kind, numActions: Self.shieldedActionCount)
     }
 
-    private static func duffs(_ credits: UInt64) -> UInt64 {
+    /// Credits as whole duffs, rounded up, so a fee never shows below what is paid.
+    static func duffs(_ credits: UInt64) -> UInt64 {
         CoreToShieldedAmountPolicy.poolFeeDuffs(poolFeeCredits: credits)
     }
 }

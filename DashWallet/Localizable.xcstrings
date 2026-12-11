@@ -70436,6 +70436,9 @@
         }
       }
     },
+    "Another payment is in progress" : {
+      "comment" : "External send"
+    },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
       "localizations" : {
@@ -581705,6 +581708,9 @@
           }
         }
       }
+    },
+    "This payment was not started. Try again once the other one finishes." : {
+      "comment" : "External send"
     },
     "This permanently removes all wallets, private keys, and recovery phrases stored by this app on this device. They can only be restored from backups. This cannot be undone." : {
       "localizations" : {

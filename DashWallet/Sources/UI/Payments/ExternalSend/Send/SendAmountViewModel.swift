@@ -53,6 +53,10 @@ protocol SendMaxPlanning {
     /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `fee` is the estimate, nil when unknown,
     /// and `isMax` exempts a Max the seam sizes itself, as preparation does.
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck
+    /// Platform to Core Max: the SDK's answer about the whole balance the withdrawal spends
+    /// (`PlatformSendFundingChecking.withdrawalMaxProbe`), whose maximum is the Max and whose reason says why there is
+    /// none.
+    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe
 }
 
 /// DASH and local currency, as the Send screen and Select source show them. Every answer is nil without a rate.
@@ -123,6 +127,10 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
         await platformFunding.fundingCheck(route: route, amountDuffs: amount, feeDuffs: fee, isMax: isMax)
+    }
+
+    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
+        await platformFunding.withdrawalMaxProbe()
     }
 
     private func maxDuffs(route: SendRoute) async -> UInt64? {
@@ -209,6 +217,9 @@ final class SendAmountViewModel: ObservableObject {
         case notEnough
         /// A Core top-up of an Identity below the SDK's minimum (`DWIdentityRegistrationCoordinator`).
         case belowMinimum
+        /// Platform to Core: the SDK refused this amount (`SourceFacts.Funding.refusedBySDK`); its reason or range is
+        /// the message, and Try again asks it again, as a refusal can be temporary.
+        case withdrawalRefused
         case ready
     }
 
@@ -231,6 +242,9 @@ final class SendAmountViewModel: ObservableObject {
     private var isFeeFailureStreakReported = false
     /// The note that says why the source was changed, until the holder picks a source.
     @Published private(set) var sourceChangedNotice: String?
+    /// Why a Platform to Core Max tap filled no amount (the SDK's reason, or that it could not be asked), until the
+    /// amount, the source or the next Max changes it.
+    @Published private(set) var maxNotice: String?
     /// Continue's handler is still running (it authenticates and prepares the send).
     @Published private var isContinuing = false
     /// A restored wallet's first sync is still running (`WalletSendService.isBlockedByInitialRestoreSync`).
@@ -389,8 +403,6 @@ final class SendAmountViewModel: ObservableObject {
     /// The To row's name for an Identity ID: "Your identity" or the username; nil falls back to the short ID.
     var recipientName: String? { recipient.flatMap(Self.recipientName(for:)) }
 
-    /// The top-up note when the money goes to the Current identity (AC-12b).
-
     private var identityMaxResult: AmountRules.MaxResult? {
         guard source == .identity, !isAmountLocked, let nativeBalance, let fee else { return nil }
         return AmountRules.identityMax(balanceCredits: nativeBalance, feeCredits: fee)
@@ -430,22 +442,30 @@ final class SendAmountViewModel: ObservableObject {
         case .feeFailed:
             // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it, with Retry.
             return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading
+        case .withdrawalRefused:
+            return withdrawalRefusalMessage ?? maxNotice
         case .amountEmpty, .estimating, .ready:
-            return nil
+            return maxNotice
         }
+    }
+
+    /// The SDK's refusal of the amount on screen, as the old Send words it: its range when the amount is outside it,
+    /// otherwise its reason.
+    private var withdrawalRefusalMessage: String? {
+        guard case .refusedBySDK(let check) = facts.funding else { return nil }
+        return PlatformWithdrawalAmountPolicy.validationMessage(
+            requestedCredits: check.amountCredits, state: .resolved(check), localShortfallMessage: nil,
+            unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
     }
 
     /// From `facts` and the amount alone. A balance, fee or funding check that could not be read offers Try again;
     /// an unknown balance is never taken for too little.
     var state: State {
         if facts.balance == .loading { return .estimating }
+        if route?.isDecidedBySDKPreflight == true { return sdkDecidedState }
         // An empty source is not enough before any fee answer: a pool-sized fee cannot even be estimated without coins.
         if facts.balance == .known(0) { return .notEnough }
         if facts.fee == .pending { return .estimating }
-        // The SDK refused this exact amount: its fee quote fails with it, and that is too little, not a failed read.
-        if route?.isDecidedBySDKPreflight == true, amountDuffs > 0, !isMax, facts.funding == .refused {
-            return .notEnough
-        }
         // An unreadable balance is a failure before any amount is typed, so its error and Try again show at once.
         if facts.fee == .failed || facts.funding == .unknown || facts.balance == .unknown { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
@@ -455,6 +475,23 @@ final class SendAmountViewModel: ObservableObject {
         }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
         return isAffordable && !facts.confirmRefusedAmount ? .ready : .notEnough
+    }
+
+    /// Platform to Core: the SDK's answer for the exact amount on screen alone decides. The balance read when Send
+    /// opened (zero included) is not asked: funds can arrive while Send is open, and the SDK reads them on chain.
+    /// A Max that could not be planned again is not sent; Try again plans it.
+    private var sdkDecidedState: State {
+        if facts.max == .unplanned { return .feeFailed }
+        if amountDuffs == 0, !isMax { return .amountEmpty }
+        switch facts.funding {
+        case .refusedBySDK: return .withdrawalRefused
+        case .unknown: return .feeFailed
+        // The verdict for this amount is being asked: the last fee stays shown and Continue stays off.
+        case .pending: return facts.knownFee == nil ? .estimating : .ready
+        case .ok: return facts.knownFee == nil ? .feeFailed : .ready
+        // An amount too large to count in credits: no balance holds it.
+        case .refused: return .notEnough
+        }
     }
 
     /// The Core source cannot send during a restored wallet's first sync; the other sources can.
@@ -468,8 +505,8 @@ final class SendAmountViewModel: ObservableObject {
         state == .ready && facts.funding != .pending && !isContinuing && !isBlockedBySync && !isPlanningMax
     }
     var isContinueLoading: Bool { state == .estimating || isContinuing }
-    /// Off while a Max plan runs, so a second tap cannot start a plan that races the first one.
-    /// Off while Continue prepares: Confirm opens for the amount that was on screen when Continue was tapped.
+    /// Off while a Max plan runs, so a second tap cannot start a plan that races the first one, and while Continue
+    /// prepares, so Confirm opens for the amount that was on screen when Continue was tapped.
     var isMaxEnabled: Bool {
         !isAmountLocked && !isContinuing && !isPlanningMax && state != .estimating && state != .feeFailed
             && identityMaxResult != .disabledReserveSpent
@@ -530,6 +567,7 @@ final class SendAmountViewModel: ObservableObject {
         // One mutation, before the amount changes: the SDK's verdict (and a fee that failed with its refusal) was
         // for the previous amount and decides nothing for this one until asked again, so no state in between reads
         // the old refusal's failed fee as a fee failure.
+        maxNotice = nil
         var next = facts
         next.max = nil
         next.confirmRefusedAmount = false
@@ -571,6 +609,7 @@ final class SendAmountViewModel: ObservableObject {
             return
         }
         sourceChangedNotice = nil
+        maxNotice = nil
         await readSource(newSource, max: isMaxAmount ? .replanning : nil) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
@@ -579,13 +618,15 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Confirm found the balance no longer covers the binding fee: read the balance again, plan a Max amount
     /// again and estimate once more. A typed amount stays not enough until it or the source changes.
+    /// Platform to Core marks nothing: the SDK is asked again about the amount and its answer says why.
     func confirmReportedNotEnough() async {
         let wasMax = isMaxAmount
-        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: !wasMax) {
+        let marksRefusal = route?.isDecidedBySDKPreflight != true
+        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: !wasMax && marksRefusal) {
             // A typed amount was marked refused when the read began; an amount typed during the read cleared it.
             let isStillMax = self.facts.max == .replanning
             guard await self.replanMaxIfStillMax() else { return }
-            if isStillMax { self.facts.confirmRefusedAmount = !self.isMax }
+            if isStillMax, marksRefusal { self.facts.confirmRefusedAmount = !self.isMax }
             await self.runEstimate()
         }
     }
@@ -597,8 +638,10 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Confirm could not read the binding fee or the balance: Send shows that the fee could not be calculated, and
-    /// Try again estimates anew.
-    func confirmReportedFeeFailure() {
+    /// Try again estimates anew. Platform to Core asks the SDK again instead: its fee quote fails on a refusal too,
+    /// and its answer for the amount says which it was.
+    func confirmReportedFeeFailure() async {
+        guard route?.isDecidedBySDKPreflight != true else { return await rereadSource() }
         facts.fee = .failed
     }
 
@@ -612,7 +655,9 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed: a
     /// failed retry leaves the dialog closed, never the holder without a way to read again (AC-01b).
-    var isFeeRetryOffered: Bool { state == .feeFailed && !isFeeFailureDialogPresented }
+    var isFeeRetryOffered: Bool {
+        state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused
+    }
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
     func dismissFeeFailureDialog() {
@@ -780,10 +825,8 @@ final class SendAmountViewModel: ObservableObject {
         return parts.count < 2 || parts[1].count <= (unit == .dash ? 8 : 2)
     }
 
+    /// Not asked for Platform to Core, which the SDK's answer decides (`sdkDecidedState`).
     private var isAffordable: Bool {
-        // The SDK's preflight of this exact amount decides (its fee included): the balance read when Send opened,
-        // rounded to duffs, is not a second authority. A pending verdict keeps Continue off, not "not enough".
-        if route?.isDecidedBySDKPreflight == true { return facts.funding != .refused }
         guard let fee, let nativeBalance else { return false }
         guard let native = source == .identity ? amountCredits : amountDuffs else { return false }
         return facts.funding != .refused
@@ -849,11 +892,22 @@ final class SendAmountViewModel: ObservableObject {
             isFeeFailureStreakReported = true
             isFeeFailureDialogPresented = true
             DWLogger.log("External send: fee estimate failed, route \(route.map { "\($0)" } ?? "none")")
-        } else if facts.knownBalance != nil,
-                  facts.fee == .noAmount || facts.knownFee != nil && (facts.funding == .ok || facts.funding == .refused)
-                      || route?.isDecidedBySDKPreflight == true && facts.funding == .refused {
+        } else if route?.isDecidedBySDKPreflight == true ? isSDKAnswered
+                    : facts.knownBalance != nil && facts.knownFee != nil
+                        && (facts.funding == .ok || facts.funding == .refused) {
             isFeeFailureStreakReported = false
             isFeeFailureDialogPresented = false
+        }
+    }
+
+    /// Platform to Core: the SDK answered the amount on screen (accepted with its fee, or refused), or there is no
+    /// amount to ask about.
+    private var isSDKAnswered: Bool {
+        if facts.fee == .noAmount, amountDuffs == 0 { return true }
+        switch facts.funding {
+        case .ok: return facts.knownFee != nil
+        case .refusedBySDK: return true
+        case .pending, .refused, .unknown: return false
         }
     }
 
@@ -904,13 +958,25 @@ final class SendAmountViewModel: ObservableObject {
         guard let route else { return true }
         return await runAmountOperation {
             if self.facts.max != .replanning { self.facts.max = .planning }
+            self.maxNotice = nil
             let plan: SendMaxPlan?
+            var notice: String?
             if self.source == .identity {
                 plan = await self.identityMaxDuffs().map { SendMaxPlan(duffs: $0, sweepCredits: nil) }
+            } else if route.isDecidedBySDKPreflight {
+                // One SDK answer gives the Max or says why there is none, as on the old Send.
+                let probe = await self.maxPlanner.withdrawalMaxProbe()
+                plan = probe.maxDuffs.flatMap { $0 > 0 ? SendMaxPlan(duffs: $0, sweepCredits: nil) : nil }
+                if plan == nil {
+                    notice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+                        probe: probe, noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform),
+                        unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+                }
             } else {
                 plan = await self.maxPlanner.maxPlan(route: route)
             }
             guard !Task.isCancelled else { return }
+            self.maxNotice = notice
             guard let plan else {
                 self.facts.max = self.facts.max == .replanning ? .unplanned : nil
                 return
@@ -939,10 +1005,8 @@ final class SendAmountViewModel: ObservableObject {
         return await runAmountOperation {
             let amount = self.amountDuffs
             let isMax = self.isMax
-            if amount == 0, !isMax, route.isDecidedBySDKPreflight {
-                // Nothing to ask the SDK about: a zero amount is refused, which would read as a fee failure.
-                self.facts.fee = .noAmount
-                self.facts.funding = .pending
+            if route.isDecidedBySDKPreflight {
+                await self.askSDK(route: route, amount: amount, isMax: isMax, keepsShownFee: reusingKnownFee)
                 return
             }
             let reused = reusingKnownFee && route.hasAmountIndependentFee ? self.facts.knownFee : nil
@@ -971,6 +1035,35 @@ final class SendAmountViewModel: ObservableObject {
             }
             self.facts = answered
         }
+    }
+}
+
+extension SendAmountViewModel {
+    /// Platform to Core: one SDK preflight of the exact amount gives both the fee and the verdict, kept whole with its
+    /// reason and range. Nothing is asked for no amount (the SDK refuses zero). While it asks, the last fee stays shown
+    /// when `keepsShownFee` (typing), so Continue is off rather than progress per keystroke.
+    fileprivate func askSDK(route: SendRoute, amount: UInt64, isMax: Bool, keepsShownFee: Bool) async {
+        if amount == 0, !isMax {
+            facts.fee = .noAmount
+            facts.funding = .pending
+            return
+        }
+        if !(keepsShownFee && facts.knownFee != nil) { facts.fee = .pending }
+        facts.funding = .pending
+        let answer = await maxPlanner.canFund(route: route, amount: amount, fee: nil, isMax: isMax)
+        guard !Task.isCancelled else { return }
+        // One mutation: no state in between reads the new verdict with the old fee.
+        var answered = facts
+        answered.funding = SourceFacts.Funding(answer)
+        switch answer {
+        case .withdrawal(let check) where check.canWithdraw:
+            answered.fee = .known(ExternalSendFeeEstimator.duffs(check.estimatedFeeCredits))
+        case .withdrawal:
+            answered.fee = .noAmount
+        case .unknown, .notChecked, .fundable, .notFundable:
+            answered.fee = .failed
+        }
+        facts = answered
     }
 }
 

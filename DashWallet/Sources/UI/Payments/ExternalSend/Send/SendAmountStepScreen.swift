@@ -224,6 +224,7 @@ private struct PreviewEstimator: SendFeeEstimating {
 private struct PreviewPlanner: SendMaxPlanning {
     func maxPlan(route: SendRoute) async -> SendMaxPlan? { nil }
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck { .notChecked }
+    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe { .failed }
 }
 
 /// 1 DASH = 50 units of the local currency.

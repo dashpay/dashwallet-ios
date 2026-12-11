@@ -1022,6 +1022,7 @@ final class ExternalSendFlowTests: XCTestCase {
             XCTAssertFalse(steps.contains(.confirm), "\(failure): Confirm never opened: \(steps)")
             XCTAssertEqual(harness.flow.step, .send, "\(failure)")
             XCTAssertNil(harness.flow.confirmViewModel, "\(failure)")
+            await eventually(send.state == .feeFailed, "\(failure): Send reports the fee failure")
             XCTAssertEqual(send.state, .feeFailed, "\(failure)")
             XCTAssertTrue(send.isFeeFailureDialogPresented, "\(failure)")
             XCTAssertFalse(send.isContinueLoading, "\(failure)")
@@ -1306,8 +1307,40 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(ExternalSendFlow.isAnySendRunning, "over once the send reported")
     }
 
-    /// Another flow, opened from the menu or a paste, cannot pay while a send runs: its Continue says the send is
-    /// in progress and opens no Confirm.
+    /// Close while the send waits on the network says it is in progress; how the send then ends still reaches the
+    /// holder once, as a notice for the wallet it was sent from, even after the flow ended.
+    func testASendClosedWhileWaitingReportsHowItEndedOnce() async throws {
+        let harness = makeHarness()
+        var late: [(ExternalSendFlow.Finish, UInt64)] = []
+        harness.flow.onLateFinish = { late.append(($0, $1)) }
+        let confirm = try await openConfirm(harness)
+        harness.executor.reportsSlowNetwork = true
+        harness.executor.holdsSend = true
+        harness.executor.sendOutcome = .notSent(.offline)
+        let sending = Task { await confirm.confirm() }
+        addTeardownBlock { @MainActor in
+            harness.executor.releaseSend()
+            await sending.value
+        }
+        for _ in 0 ..< 200 where !harness.executor.isHoldingSend { await Task.yield() }
+        confirm.closeWhileWaitingForNetwork()
+        guard case .toast? = harness.finishes.all.last else {
+            return XCTFail("expected the in-progress Toast, got \(harness.finishes.all)")
+        }
+        XCTAssertTrue(late.isEmpty)
+
+        harness.executor.releaseSend()
+        await sending.value
+        XCTAssertEqual(late.count, 1)
+        guard case .failedAfterLeaving(let content)? = late.first?.0 else {
+            return XCTFail("expected the failure, got \(late.map(\.0))")
+        }
+        XCTAssertEqual(content.reason, NotSentReason.offline.localizedMessage)
+        XCTAssertEqual(harness.finishes.all.count, 1, "the ended flow moves no step")
+    }
+
+    /// Another flow, opened from the menu or a paste, cannot pay while a send runs: its Continue says this payment
+    /// was not started (not that it is in progress) and opens no Confirm.
     func testContinueInAnotherFlowIsRefusedWhileASendRuns() async throws {
         let first = makeHarness()
         let confirm = try await openConfirm(first)
@@ -1325,7 +1358,9 @@ final class ExternalSendFlowTests: XCTestCase {
         let send = try await openSend(second)
         await send.proceed()
         XCTAssertNil(second.flow.confirmViewModel)
-        XCTAssertEqual(second.finishes.requestFailures.map(\.title), ["Send in progress"])
+        XCTAssertEqual(second.finishes.requestFailures.map(\.title), ["Another payment is in progress"])
+        XCTAssertEqual(second.finishes.requestFailures.map(\.message),
+                       ["This payment was not started. Try again once the other one finishes."])
 
         // A link or the Home scan is refused before it closes the running send's screen.
         let tabBar = UIViewController()
@@ -2064,7 +2099,11 @@ private final class FakeEstimator: SendFeeEstimating {
 
 private struct FakeMaxPlanner: SendMaxPlanning {
     func maxPlan(route: SendRoute) async -> SendMaxPlan? { nil }
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck { .notChecked }
+    /// Every amount fits; Platform to Core answers with the SDK's acceptance, as the live planner does.
+    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
+        route.isDecidedBySDKPreflight ? .withdrawal(.answer(amount * 1000, canWithdraw: true)) : .notChecked
+    }
+    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe { .failed }
 }
 
 private struct FakeConverter: SendAmountConverting {
@@ -2124,8 +2163,12 @@ private final class FakeExecutor: ExternalSendExecuting {
         heldSend = nil
     }
 
+    /// When set, a send reports that it waits on the network before it answers.
+    var reportsSlowNetwork = false
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         onSend?()
+        if reportsSlowNetwork { prepared.onSlowNetwork?() }
         if holdsSend { await withCheckedContinuation { heldSend = $0 } }
         return sendOutcome
     }
@@ -2234,6 +2277,35 @@ final class DetachedSendOutcomesTests: XCTestCase {
 
     private func notice(_ text: String, generation: UInt64 = 7) -> DetachedSendOutcomes.Notice {
         .init(style: .success, text: text, callbackURL: nil, walletGeneration: generation)
+    }
+
+    /// didBecomeActive alone delivers nothing, whatever the lock flag reads then: it can still be the previous
+    /// activation's, before the root decided whether the session expired. The root's decision delivers.
+    func testAnActivationDeliversOnlyOnceTheRootDecidedTheLock() {
+        // A center of its own: the host app's real root answers an activation posted on the default one.
+        let center = NotificationCenter()
+        let savedCenter = DetachedSendOutcomes.center
+        DetachedSendOutcomes.center = center
+        defer { DetachedSendOutcomes.center = savedCenter }
+        DetachedSendOutcomes.post(notice("Sent"))
+        XCTAssertTrue(shown.isEmpty)
+
+        unlocked = true // the flag the previous activation left, read before the root's observer ran
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertTrue(shown.isEmpty, "not on raw activation")
+
+        center.post(name: Notification.Name("DWAppDidCheckLockOnActivationNotification"), object: nil)
+        XCTAssertEqual(shown, ["Sent"])
+    }
+
+    /// The root decided the lock comes up: its decision delivers nothing, the unlock does.
+    func testAnActivationThatLocksWaitsForTheUnlock() {
+        DetachedSendOutcomes.post(notice("Sent"))
+        NotificationCenter.default.post(name: Notification.Name("DWAppDidCheckLockOnActivationNotification"), object: nil)
+        XCTAssertTrue(shown.isEmpty)
+        unlocked = true
+        NotificationCenter.default.post(name: Notification.Name("DWAppDidUnlockNotification"), object: nil)
+        XCTAssertEqual(shown, ["Sent"])
     }
 
     func testNothingShowsWhileLockedAndItShowsOnceAfterTheUnlock() {

@@ -28,6 +28,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 NSNotificationName const DWAppDidUnlockNotification = @"DWAppDidUnlockNotification";
+NSNotificationName const DWAppDidCheckLockOnActivationNotification = @"DWAppDidCheckLockOnActivationNotification";
 
 static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
@@ -579,6 +580,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 - (void)applicationDidBecomeActiveNotification {
     [self showLockControllerIfNeeded];
+    [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidCheckLockOnActivationNotification object:nil];
 }
 
 - (void)applicationDidEnterBackgroundNotification {

@@ -159,11 +159,34 @@ final class SendAmountViewModelTests: XCTestCase {
         var isHoldingFunding: Bool { heldFunding != nil }
 
         private(set) var fundingIsMax: [Bool] = []
+        /// The amounts the funding step was asked about, in duffs.
+        private(set) var fundingAmounts: [UInt64] = []
 
+        /// Platform to Core answers as the live planner does, with the SDK's whole answer (`.withdrawal`): fundable
+        /// is accepted with a 3 000 duff fee, not fundable is refused with no reason or range.
         func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
             fundingIsMax.append(isMax)
+            fundingAmounts.append(amount)
             if holdFunding { await withCheckedContinuation { heldFunding = $0 } }
-            return fundingCheck
+            guard route.isDecidedBySDKPreflight else { return fundingCheck }
+            switch fundingCheck {
+            case .notChecked, .fundable: return .withdrawal(.answer(amount * 1000, canWithdraw: true))
+            case .notFundable: return .withdrawal(.answer(amount * 1000, canWithdraw: false))
+            case .withdrawal, .unknown: return fundingCheck
+            }
+        }
+
+        /// When set, the Platform to Core Max answer; otherwise the route's `table` entry is the SDK's maximum and a
+        /// missing entry is a probe that threw.
+        var withdrawalProbe: PlatformWithdrawalMaxProbe?
+
+        func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
+            requested.append(.platformToCore)
+            let probe = withdrawalProbe ?? table[.platformToCore].map {
+                .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000))
+            } ?? .failed
+            if holdRoute == .platformToCore { await withCheckedContinuation { held = $0 } }
+            return probe
         }
 
         func releaseFunding() {
@@ -227,13 +250,20 @@ final class SendAmountViewModelTests: XCTestCase {
             self.candidates = candidates
         }
 
-        func canWithdrawToCore(amountDuffs: UInt64) async -> SendFundingCheck {
-            withdrawalAmounts.append(amountDuffs)
-            return withdrawal
+        func withdrawalCheck(amountCredits: UInt64) async -> PlatformWithdrawalAmountCheck? {
+            withdrawalAmounts.append(amountCredits / 1000)
+            switch withdrawal {
+            case .withdrawal(let check): return check
+            case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
+            case .notFundable: return .answer(amountCredits, canWithdraw: false)
+            case .unknown: return nil
+            }
         }
         /// The SDK's Platform to Core maximum; nil reads as unreadable.
         var withdrawableMax: UInt64?
-        func withdrawableMaxDuffs() async -> UInt64? { withdrawableMax }
+        func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
+            withdrawableMax.map { .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000)) } ?? .failed
+        }
         func canTransferOnPlatform(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
             transferRequests.append([amountDuffs, feeDuffs])
             return transfer
@@ -803,7 +833,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM()
         await vm.tapMax()
         XCTAssertEqual(vm.amountDuffs, 499_990_000)
-        vm.confirmReportedFeeFailure()
+        await vm.confirmReportedFeeFailure()
         planner.table[.coreToCore] = nil
 
         await vm.retryFee()
@@ -956,12 +986,13 @@ final class SendAmountViewModelTests: XCTestCase {
         let core = await live.canFund(route: .coreToCore, amount: 7, fee: 1, isMax: false)
         let toCoreMax = await live.canFund(route: .platformToCore, amount: 7, fee: 1, isMax: true)
         let toPlatformMax = await live.canFund(route: .platformToPlatform, amount: 7, fee: 2, isMax: true)
-        XCTAssertEqual(toCore, .notFundable)
+        XCTAssertEqual(toCore, .withdrawal(.answer(7_000, canWithdraw: false)), "the SDK's answer, kept whole")
         XCTAssertEqual(toPlatform, .notFundable)
         XCTAssertEqual(toIdentity, .unknown)
         XCTAssertEqual(unknownFee, .unknown, "a transfer cannot be checked without its fee")
         XCTAssertEqual(core, .notChecked)
-        XCTAssertEqual(toCoreMax, .notFundable, "a Platform to Core Max is the SDK's to accept, like a typed amount")
+        XCTAssertEqual(toCoreMax, .withdrawal(.answer(7_000, canWithdraw: false)),
+                       "a Platform to Core Max is the SDK's to accept, like a typed amount")
         XCTAssertEqual(toPlatformMax, .notFundable, "a transfer Max still spends one account")
         XCTAssertEqual(platformFunding.withdrawalAmounts, [7, 7])
         XCTAssertEqual(platformFunding.transferRequests, [[7, 2], [7, 2]])
@@ -999,33 +1030,68 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .ready)
     }
 
-    /// Live, the SDK's refusal fails the fee quote too (`platformWithdrawalFeeCredits` throws when it cannot
-    /// withdraw): that is "Balance not enough", not a fee failure with Try again.
-    func testAPlatformToCoreAmountTheSDKRefusesIsNotEnoughNotAFeeFailure() async {
+    /// The SDK's refusal of a Platform to Core amount says why in its own words, and Try again asks it again: the
+    /// SDK reports a balance read that timed out as a refusal too, so it can pass once the network is back (AC-01b).
+    /// It is never "Balance not enough" and never the fee-failure dialog.
+    func testAPlatformToCoreRefusalShowsTheSDKsReasonAndOffersTryAgain() async {
         let vm = await makeVM(pinned: .platform)
-        estimator.results[.platformToCore] = .unavailable
-        planner.fundingCheck = .notFundable
-        await vm.setAmountText("3")
-        XCTAssertEqual(vm.state, .notEnough)
+        planner.fundingCheck = .withdrawal(.answer(oneDash * 1000, canWithdraw: false, reason: "Could not reach a node"))
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .withdrawalRefused)
+        XCTAssertEqual(vm.amountErrorMessage, "Could not reach a node")
+        XCTAssertTrue(vm.isFeeRetryOffered)
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertFalse(vm.isContinueEnabled)
+
+        planner.fundingCheck = .fundable
+        await vm.retryFee()
+        XCTAssertEqual(planner.fundingAmounts.last, oneDash, "the same amount is asked again")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertNil(vm.amountErrorMessage)
     }
 
-    /// After a refusal, typing or deleting asks again without a fee-failure dialog: the failed fee went with the
+    /// An amount outside the range the SDK reported is told by that range, as on the old Send.
+    func testAPlatformToCoreAmountBelowTheSDKsMinimumNamesTheMinimum() async {
+        let vm = await makeVM(pinned: .platform)
+        let refusal = PlatformWithdrawalAmountCheck.answer(
+            1_000 * 1000, canWithdraw: false, reason: "below minimum", minCredits: 50_000 * 1000)
+        planner.fundingCheck = .withdrawal(refusal)
+        await vm.setAmountText("0.00001")
+        XCTAssertEqual(vm.state, .withdrawalRefused)
+        XCTAssertEqual(vm.amountErrorMessage, PlatformWithdrawalAmountPolicy.validationMessage(
+            requestedCredits: refusal.amountCredits, state: .resolved(refusal), localShortfallMessage: nil,
+            unavailableMessage: ""))
+        XCTAssertNotEqual(vm.amountErrorMessage, "below minimum", "the range, not the raw reason")
+    }
+
+    /// After a refusal, typing or deleting asks again without a fee-failure dialog: the refusal went with the
     /// refused amount.
     func testEditingAfterAPlatformToCoreRefusalShowsNoFeeFailure() async {
         let vm = await makeVM(pinned: .platform)
-        estimator.results[.platformToCore] = .unavailable
         planner.fundingCheck = .notFundable
         await vm.setAmountText("3")
-        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.state, .withdrawalRefused)
 
         await vm.setAmountText("30")
-        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.state, .withdrawalRefused)
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
 
         await vm.setAmountText("")
         XCTAssertEqual(vm.state, .amountEmpty)
+        XCTAssertNil(vm.amountErrorMessage)
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
+    }
+
+    /// One SDK answer per amount gives both the fee and the verdict: the fee estimator is not asked for Platform to
+    /// Core.
+    func testPlatformToCoreAsksTheSDKOncePerAmountForFeeAndVerdict() async {
+        let vm = await makeVM(pinned: .platform)
+        let before = planner.fundingAmounts.count
+        await vm.setAmountText("1")
+        XCTAssertEqual(Array(planner.fundingAmounts.dropFirst(before)), [oneDash])
+        XCTAssertFalse(estimator.calls.contains { $0.route == .platformToCore })
+        XCTAssertEqual(vm.fee, 3_000)
+        XCTAssertEqual(vm.state, .ready)
     }
 
     /// While the SDK is asked about a new amount the last fee stays shown: Continue is off, not progress.
@@ -1056,7 +1122,66 @@ final class SendAmountViewModelTests: XCTestCase {
 
         planner.fundingCheck = .notFundable
         await vm.setAmountText("0.1")
-        XCTAssertEqual(vm.state, .notEnough, "the SDK refuses it")
+        XCTAssertEqual(vm.state, .withdrawalRefused, "the SDK refuses it")
+    }
+
+    /// Send opened while the Platform balance read zero, and a deposit arrived while it stayed open: the zero read
+    /// decides nothing, the SDK's answer for the amount does. Max asks the SDK too.
+    func testPlatformToCoreOpenedAtZeroIsDecidedByTheSDK() async {
+        balances.table[.platform] = 0
+        let vm = await makeVM(pinned: .platform)
+        XCTAssertEqual(vm.route, .platformToCore)
+        XCTAssertEqual(vm.state, .amountEmpty, "a zero read is not \"not enough\" before the SDK is asked")
+        XCTAssertTrue(vm.isMaxEnabled)
+
+        planner.fundingCheck = .fundable
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready, "the SDK reads the deposit on chain")
+        XCTAssertTrue(vm.isContinueEnabled)
+
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 199_000_000)
+        XCTAssertEqual(vm.state, .ready)
+    }
+
+    /// Confirm's refusal of a Platform to Core amount marks nothing on Send: the SDK is asked again about it and its
+    /// answer decides, so a refusal that was temporary does not stay "not enough".
+    func testAPlatformToCoreRefusalFromConfirmAsksTheSDKAgain() async {
+        let vm = await makeVM(pinned: .platform)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        let asked = planner.fundingAmounts.count
+
+        await vm.confirmReportedNotEnough()
+        XCTAssertGreaterThan(planner.fundingAmounts.count, asked, "asked again")
+        XCTAssertEqual(vm.state, .ready, "the fresh answer accepts it")
+
+        planner.fundingCheck = .withdrawal(.answer(oneDash * 1000, canWithdraw: false, reason: "Could not reach a node"))
+        await vm.confirmReportedFeeFailure()
+        XCTAssertEqual(vm.state, .withdrawalRefused, "the SDK's answer, not a generic fee failure")
+        XCTAssertEqual(vm.amountErrorMessage, "Could not reach a node")
+    }
+
+    /// A Max tap whose SDK lookup gives no maximum says why instead of leaving the field silently empty; an
+    /// untouched field stays quiet, and typing clears the line.
+    func testAPlatformToCoreMaxWithNoMaximumSaysWhy() async {
+        let vm = await makeVM(pinned: .platform)
+        XCTAssertNil(vm.amountErrorMessage)
+
+        planner.withdrawalProbe = .answered(.answer(platformBalance * 1000, canWithdraw: false, reason: "Only dust"))
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 0)
+        XCTAssertEqual(vm.state, .amountEmpty)
+        XCTAssertEqual(vm.amountErrorMessage, "Only dust")
+        XCTAssertTrue(vm.isMaxEnabled, "Max stays available to ask again")
+
+        planner.withdrawalProbe = .failed
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountErrorMessage, InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertNil(vm.amountErrorMessage)
     }
 
     /// O10: a Platform transfer pays from one account, so its Max is that account's credits less the fee reserve,
@@ -1081,7 +1206,7 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.table[.platform] = 3 * oneDash
         estimator.results[.platformToPlatform] = .fee(10_000)
         let funding = LivePlatformSendFunding(
-            fundingCandidates: fundingCandidates, withdrawalCapacity: { _ in nil },
+            fundingCandidates: fundingCandidates, withdrawalPreflight: { _ in nil },
             transferAccountCredits: { accountCredits })
         let live = LiveSendMaxPlanner(fees: estimator, balances: balances, fundingCandidates: fundingCandidates,
                                       platformFunding: funding)
@@ -1360,8 +1485,8 @@ final class SendAmountViewModelTests: XCTestCase {
     // MARK: - AC-01b: the fee estimate states
 
     /// A Platform to Core withdrawal is quoted by the SDK for each exact amount (its inputs, and so its fee, depend
-    /// on the amount), and whether it fits is that verdict, not the balance read when Send opened. A failed quote
-    /// fails like any fee, with Try again.
+    /// on the amount), and whether it fits is that verdict, not the balance read when Send opened. No answer fails
+    /// like any fee, with Try again.
     func testTypingOnPlatformToCoreAsksTheSDKForEachAmount() async {
         let vm = await makeVM(pinned: .platform)
         XCTAssertEqual(vm.route, .platformToCore)
@@ -1369,19 +1494,19 @@ final class SendAmountViewModelTests: XCTestCase {
 
         planner.fundingCheck = .fundable
         await vm.setAmountText("1")
-        XCTAssertEqual(estimator.calls.last?.amount, oneDash)
+        XCTAssertEqual(planner.fundingAmounts.last, oneDash)
         XCTAssertEqual(vm.fee, 3_000)
         XCTAssertEqual(vm.state, .ready)
 
         planner.fundingCheck = .notFundable
         await vm.setAmountText("1.5")
-        XCTAssertEqual(estimator.calls.last?.amount, oneDash * 3 / 2, "the fee is asked again for the new amount")
-        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(planner.fundingAmounts.last, oneDash * 3 / 2, "asked again for the new amount")
+        XCTAssertEqual(vm.state, .withdrawalRefused)
 
-        estimator.results[.platformToCore] = .unavailable
-        planner.fundingCheck = .fundable
+        planner.fundingCheck = .unknown
         await vm.setAmountText("1")
         XCTAssertEqual(vm.state, .feeFailed)
+        XCTAssertTrue(vm.isFeeFailureDialogPresented)
     }
 
     func testWhileTheEstimateRunsContinueIsLoadingAndMaxIsDisabled() async {
@@ -1421,6 +1546,8 @@ final class SendAmountViewModelTests: XCTestCase {
             zeroed.forEach { balances.table[$0] = 0 }
             estimator.defaultResult = .unavailable
             estimator.results = [:]
+            // Platform to Core's fee is the SDK's answer for the amount: it failed when the SDK gave none.
+            planner.fundingCheck = expected == .platform ? .unknown : .notChecked
             let vm = await makeVM()
             await vm.setAmountText("1")
             XCTAssertEqual(vm.source, expected)
@@ -1552,7 +1679,7 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.setAmountText("1")
         XCTAssertEqual(vm.state, .ready)
 
-        vm.confirmReportedFeeFailure()
+        await vm.confirmReportedFeeFailure()
 
         XCTAssertEqual(vm.state, .feeFailed)
         XCTAssertTrue(vm.isFeeFailureDialogPresented)
@@ -1667,7 +1794,7 @@ final class SendAmountViewModelTests: XCTestCase {
         planner.fundingCheck = .notFundable
         balances.release()
         await pick.value
-        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.state, .withdrawalRefused)
     }
 
     /// A Max re-plan waits for the new source's balance; an amount typed meanwhile is newer and stays.
@@ -1782,7 +1909,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testTryAgainReadsAKnownBalanceAgain() async {
         let vm = await makeVM()
         await vm.setAmountText("1")
-        vm.confirmReportedFeeFailure()
+        await vm.confirmReportedFeeFailure()
         balances.table[.core] = 7 * oneDash
 
         await vm.retryFee()
@@ -1812,7 +1939,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM()
         await vm.tapMax()
         XCTAssertEqual(vm.amountDuffs, 499_990_000)
-        vm.confirmReportedFeeFailure()
+        await vm.confirmReportedFeeFailure()
         planner.table[.coreToCore] = 299_990_000
 
         await vm.retryFee()

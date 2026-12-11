@@ -80,6 +80,9 @@ final class ExternalSendFlow: ObservableObject {
 
     var onFinish: ((Finish) -> Void)?
     var onRequestFailed: ((RequestFailure) -> Void)?
+    /// The outcome of a send closed while it waited on the network, with the wallet generation it was sent under:
+    /// shown once the unlocked app of that wallet is on screen. Set by the host; it may outlive the flow.
+    var onLateFinish: ((Finish, UInt64) -> Void)?
 
     private let network: WalletEnvironment.NetworkKind
     private let identityLookup: IdentityLooking
@@ -348,7 +351,6 @@ final class ExternalSendFlow: ObservableObject {
             verifiedRequest: details.confirmation)
     }
 
-    /// Opens Send for the payment request fetched again, from the source the failed attempt used.
     /// Opens Send for the payment request fetched again, from the source the failed attempt used. A fetch the flow
     /// cancelled opens nothing and reports nothing.
     private func refetchRequest(url: URL, callbackScheme: String?, isCallbackRequired: Bool) async {
@@ -415,7 +417,7 @@ final class ExternalSendFlow: ObservableObject {
         guard !Self.isAnySendRunning else {
             DWLogger.log("External send: Continue refused, a send is still running")
             onRequestFailed?(RequestFailure(
-                title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage))
+                title: SendOutcomeText.anotherRunningTitle, message: SendOutcomeText.notStartedMessage))
             return
         }
         let confirm = ConfirmViewModel(
@@ -428,12 +430,16 @@ final class ExternalSendFlow: ObservableObject {
             step = .send
             switch reason {
             case .balanceNotEnough: Task { await sendViewModel.confirmReportedNotEnough() }
-            case .feeFailed: sendViewModel.confirmReportedFeeFailure()
+            case .feeFailed: Task { await sendViewModel.confirmReportedFeeFailure() }
             case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
             case .cancelled, .authenticationNotCompleted: break
             }
         }
         confirm.onOutcome = { [weak self] outcome in self?.route(outcome, request: request) }
+        // Captured, not read through the flow: a send closed while waiting can end after the flow is gone.
+        confirm.onLateOutcome = { [router, recorder, onLateFinish] outcome in
+            Self.reportLate(outcome, request: request, router: router, recorder: recorder, report: onLateFinish)
+        }
         abandonPreparation()
         preparing = confirm
         await confirm.start()
@@ -476,6 +482,23 @@ final class ExternalSendFlow: ObservableObject {
             if isDetached { return finish(.failedAfterLeaving(content)) }
             step = .sendFailed(content)
         }
+    }
+
+    /// How a send the holder closed while it waited on the network ended, reported once: the holder was told it is in
+    /// progress, so a definite outcome (sent, or nothing sent) is theirs to see. Still in flight says nothing new.
+    private static func reportLate(_ outcome: SendOutcome, request: SendAmountRequest, router: SendOutcomeRouter,
+                                   recorder: PreparedSendRecorder, report: ((Finish, UInt64) -> Void)?) {
+        let finish: Finish
+        switch router.destination(for: outcome, request: request) {
+        case .success(let shown):
+            finish = .success(shown, txidWire: recorder.lastSent?.txidWire, callbackURL: recorder.lastSent?.callbackURL)
+        case .sendFailed(let content):
+            finish = .failedAfterLeaving(content)
+        case .infoToast:
+            DWLogger.log("External send: a send closed while waiting is still in flight")
+            return
+        }
+        report?(finish, recorder.lastSent?.context?.generation ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
     }
 
     /// Ends the flow once: releases the opening, cancels the open, the Retry's fetch and a preparation still running,

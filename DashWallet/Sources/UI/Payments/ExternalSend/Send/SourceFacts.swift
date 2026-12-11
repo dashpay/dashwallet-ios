@@ -33,8 +33,8 @@ struct SourceFacts: Equatable {
         case pending
         case known(UInt64)
         case failed
-        /// Not asked: the route's fee is the SDK preflight's answer for an exact amount
-        /// (`SendRoute.isDecidedBySDKPreflight`), and no amount is entered yet.
+        /// No fee for the amount: the route's fee is the SDK preflight's answer for an exact amount
+        /// (`SendRoute.isDecidedBySDKPreflight`), and no amount is entered yet or the SDK refused it.
         case noAmount
     }
 
@@ -43,6 +43,9 @@ struct SourceFacts: Equatable {
         case pending
         case ok
         case refused
+        /// Platform to Core: the SDK refused this amount; its reason and range say why, and the refusal may be
+        /// temporary (a balance read that failed is reported the same way).
+        case refusedBySDK(PlatformWithdrawalAmountCheck)
         /// What the funding step draws on could not be read.
         case unknown
 
@@ -50,6 +53,7 @@ struct SourceFacts: Equatable {
             switch check {
             case .notChecked, .fundable: self = .ok
             case .notFundable: self = .refused
+            case .withdrawal(let answer): self = answer.canWithdraw ? .ok : .refusedBySDK(answer)
             case .unknown: self = .unknown
             }
         }

@@ -75,7 +75,9 @@ this section describes the flow as it works once all three are in.
 - **AC-06** An unavailable pair shows in Select source with its reason and cannot be picked.
 - **AC-07** Without a Current identity with a username, Identity is not offered.
 - **AC-08** Max is the balance minus the fee; a larger amount cannot continue and says the balance
-  is not enough.
+  is not enough. From Platform to Core the SDK's answer for the amount decides and says why, in its
+  own range or reason (as on the old Send), with Try again: it reports a balance read that failed the
+  same way as a refusal.
 - **AC-09** Max on Identity keeps the DashPay reserve and explains it; a typed amount below the
   reserve is allowed with a warning on Send and Confirm; with nothing above the reserve Max is
   disabled with a note.

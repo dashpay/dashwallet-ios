@@ -78,6 +78,9 @@ final class ConfirmViewModel: ObservableObject {
     var onBackToSend: ((BackToSend) -> Void)?
     /// Called once with the outcome of the send; routing it is the flow's.
     var onOutcome: ((SendOutcome) -> Void)?
+    /// Called once with the outcome of a send the holder closed while it waited on the network: they were told it
+    /// is in progress, and how it ended is still theirs to see.
+    var onLateOutcome: ((SendOutcome) -> Void)?
 
     private let request: SendAmountRequest
     private let recipient: IdentityRecipient?
@@ -87,7 +90,7 @@ final class ConfirmViewModel: ObservableObject {
     private var prepared: PreparedExternalSend?
     private var hasStarted = false
     private var isClosed = false
-    /// Close was tapped while the send went on: its outcome no longer reaches the flow.
+    /// Close was tapped while the send went on: its outcome goes to `onLateOutcome`, not to the flow.
     private var isReleasedWhileSending = false
 
     init(request: SendAmountRequest, recipient: IdentityRecipient?, executor: ExternalSendExecuting,
@@ -167,7 +170,10 @@ final class ConfirmViewModel: ObservableObject {
         self.prepared = nil
         prepared.onSlowNetwork = { [weak self] in self?.isWaitingForNetwork = true }
         let outcome = await executor.send(prepared)
-        guard !isReleasedWhileSending else { return }
+        guard !isReleasedWhileSending else {
+            onLateOutcome?(outcome)
+            return
+        }
         if case .notSent(.balanceChanged) = outcome {
             // Nothing was sent: Send plans Max again against the balance as it is now.
             onBackToSend?(.balanceNotEnough)
@@ -177,7 +183,7 @@ final class ConfirmViewModel: ObservableObject {
     }
 
     /// Leaves a send that waits for the network: the flow shows it as in progress (it finishes on its own, ADR-0040)
-    /// and the send's own result, when it comes, is only logged.
+    /// and the send's own result, when it comes, goes to `onLateOutcome`.
     func closeWhileWaitingForNetwork() {
         guard state == .sending, isWaitingForNetwork, !isReleasedWhileSending else { return }
         isReleasedWhileSending = true
