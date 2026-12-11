@@ -814,9 +814,10 @@ final class SwiftDashSDKWalletWiper: NSObject {
         finished.wait()
     }
 
-    /// Signs the wallets out of CardsRelay on every network before they are deleted, through the shared client so its
-    /// in-memory state drops them too. Awaited, so a process killed during the wipe leaves no session of a deleted
-    /// wallet behind; a failed removal is retired by the store and retried by the launch sweep.
+    /// Signs the wallets out of CardsRelay on every network, through the shared client so its in-memory state drops
+    /// them too. Awaited: a session that existed when it ran is gone once it returns, and a failed removal is retired
+    /// by the store and retried by the launch sweep. A sign-in saved after it returns is not covered, which is why
+    /// the deletion paths call it again after their deletions.
     private static func signOutOfCardsRelay(walletIds: Set<Data>) async {
         guard !walletIds.isEmpty else { return }
         let cleanup = await DashSpendRepositoryFactory.shared.cardsRelaySessionCleanup
