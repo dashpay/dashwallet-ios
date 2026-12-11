@@ -533,8 +533,11 @@ final class InternalTransferRunner: ObservableObject {
         lastSettlement = settlement
     }
 
-    /// A failure is taken as a possible send unless it is one of the
-    /// refusals made before any spend call.
+    /// A failure is taken as a possible send unless the runner can tell it
+    /// came before any spend call: the Platform shield capacity change and the
+    /// asset-lock input limit. Other early refusals are not told apart from a
+    /// failure after a spend, so they count as a possible send and the kept
+    /// form is cleared rather than offering the amount again.
     nonisolated static func settlement(of phase: Phase, refusedBeforeSpending: Bool) -> Settlement? {
         switch phase {
         case .inFlight:

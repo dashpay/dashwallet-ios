@@ -1932,6 +1932,8 @@ final class SendViewModel: ObservableObject {
 
     /// Source-aware Max fill — same envelopes as the internal transfer.
     func fillMaxFromWallet() {
+        // The user's Max is a new entry; only Max re-applied on its own is not.
+        endSendHandOff()
         if hasUnavailableSourceBalance {
             clearShieldedMaxSelection()
             shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")

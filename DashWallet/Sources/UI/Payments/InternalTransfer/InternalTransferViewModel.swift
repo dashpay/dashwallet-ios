@@ -426,9 +426,12 @@ final class InternalTransferViewModel: ObservableObject {
     @Published var amountText: String = "0" {
         didSet {
             // Only the user's edit ends a hand-off: Max re-applied after a
-            // quote or a balance publication, or the amount re-rendered in the
-            // other unit, is not a new entry.
-            if !isApplyingMax, !isConvertingUnit, amountText != oldValue { endTransferHandOff() }
+            // quote or a balance publication, the amount re-rendered in the
+            // other unit, or a kept form cleared at the hand-off is not a new
+            // entry.
+            if !isApplyingMax, !isConvertingUnit, !isClearingKeptForm, amountText != oldValue {
+                endTransferHandOff()
+            }
             guard !isApplyingMax else { return }
             clearMaxSelection()
         }
@@ -1681,6 +1684,11 @@ final class InternalTransferViewModel: ObservableObject {
     private var handOffMayHaveSent = false
     /// The host keeps this form after the handed-off transfer.
     private var keepsFormAfterHandOff = false
+    /// The amount a kept form cleared at the hand-off, given back if the
+    /// transfer sends nothing.
+    private var amountClearedAtHandOff: String?
+    /// Set while a kept form clears its amount at the hand-off: not an edit.
+    private var isClearingKeptForm = false
 
     /// The confirm sheet handed the transfer to the shared runner.
     func transferWasHandedOff() {
@@ -1699,34 +1707,38 @@ final class InternalTransferViewModel: ObservableObject {
             .sink { [weak self] in self?.transferHandOffDidSettle($0) }
     }
 
-    /// A transfer that sent nothing gives the form back with its amount, for a
-    /// retry. One that may have sent clears the amount of a form the host
-    /// keeps; a form that leaves stays quiet until it is gone.
+    /// A transfer that sent nothing gives a kept form its amount back, for a
+    /// retry, and the amount is judged again. One that may have sent ends the
+    /// hand-off of a kept form, already cleared; a form that leaves stays
+    /// quiet until it is gone.
     private func transferHandOffDidSettle(_ settlement: InternalTransferRunner.Settlement) {
         DWLogger.log("Internal transfer: the handed-off transfer settled: \(settlement)")
         switch settlement {
         case .sentNothing:
+            if let amountClearedAtHandOff { amountText = amountClearedAtHandOff }
             endTransferHandOff()
         case .mayHaveSent:
             handOffMayHaveSent = true
-            clearKeptFormIfSent()
+            if keepsFormAfterHandOff { endTransferHandOff() }
         }
     }
 
     /// A host that keeps the form (the Payments tab): the amount of the
-    /// handed-off transfer is cleared once that transfer may have sent, and
-    /// kept if it sent nothing. A refused transfer was never handed off, so its
-    /// amount stays for a retry.
+    /// handed-off transfer is cleared now, so it is not offered again while
+    /// the transfer runs, and given back if the transfer sends nothing. A
+    /// refused transfer was never handed off, so its amount stays for a retry.
     func keepFormAfterHandOff() {
-        guard isTransferHandedOff else { return }
+        guard isTransferHandedOff, !keepsFormAfterHandOff else { return }
         keepsFormAfterHandOff = true
-        clearKeptFormIfSent()
-    }
-
-    private func clearKeptFormIfSent() {
-        guard keepsFormAfterHandOff, handOffMayHaveSent else { return }
+        if handOffMayHaveSent {
+            amountText = "0"
+            endTransferHandOff()
+            return
+        }
+        amountClearedAtHandOff = amountText
+        isClearingKeptForm = true
         amountText = "0"
-        endTransferHandOff()
+        isClearingKeptForm = false
     }
 
     /// The entry changed or the transfer settled: the amount is judged against
@@ -1738,6 +1750,7 @@ final class InternalTransferViewModel: ObservableObject {
         handOffSettlement = nil
         handOffMayHaveSent = false
         keepsFormAfterHandOff = false
+        amountClearedAtHandOff = nil
     }
 
     /// Inline, user-facing explanation for an amount rejected before Confirm.
@@ -2413,6 +2426,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Source-aware Max fill. Keeps the same unit semantics — DASH or fiat —
     /// but draws the upper bound from whichever bucket the user picked.
     func fillMaxFromWallet() {
+        // The user's Max is a new entry; only Max re-applied on its own is not.
+        endTransferHandOff()
         if route == .coreToShielded, !isIdentitySource, !isIdentityDestination {
             clearMaxSelection()
             coreDrainMax.select()
