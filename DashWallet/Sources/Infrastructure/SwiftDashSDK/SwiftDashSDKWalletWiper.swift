@@ -294,6 +294,15 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // SDK-owned Keychain material together. The current network is handled
         // last so a failure preparing the inactive network leaves the live
         // wallet untouched.
+        //
+        // Every exit from here on, success and failure alike, signs the wallets the registry named out of CardsRelay
+        // last: a code verification is sent only for the active wallet, so one that read the sign-out count after
+        // the deletions' sign-out is ended here. On success the registry names no wallet after its reset below, so
+        // none starts after this.
+        var registryWalletIdsBeforeReset: Set<Data> = []
+        defer {
+            signOutOfCardsRelayFromWipeQueue(walletIds: registryWalletIdsBeforeReset.union(registryWalletIds()))
+        }
         guard deleteWalletsFromSDK(walletIdsByNetwork) else {
             let elapsed = startedAt.duration(to: .now)
             logger.error(
@@ -339,14 +348,10 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // the network stores and the global SDK Keychain inventory are empty.
         // Devnet included: its ids are network-scoped, so a surviving
         // DW_ACTIVE_WALLET_ID_2 would point at deleted material.
-        let lastActiveWalletIds = Set(WalletEnvironment.NetworkKind.allCases.compactMap {
-            WalletEnvironment.activeWalletId(for: $0)
-        })
+        registryWalletIdsBeforeReset = registryWalletIds()
         WalletEnvironment.setActiveWalletId(nil, for: .mainnet)
         WalletEnvironment.setActiveWalletId(nil, for: .testnet)
         WalletEnvironment.setActiveWalletId(nil, for: .devnet)
-        // A code verification for a wallet the registry still named could start after the deletions' sign-out.
-        signOutOfCardsRelayFromWipeQueue(walletIds: lastActiveWalletIds)
         // The wallet devnet was last entered from is gone too.
         WalletEnvironment.devnetProvisioningSourceWalletId = nil
 #if DASHPAY
@@ -785,9 +790,12 @@ final class SwiftDashSDKWalletWiper: NSObject {
         try await deleteThenSignOut(signOut: { await signOutOfCardsRelay(walletIds: $0) }, delete: delete)
     }
 
-    /// The full wipe's last CardsRelay step, from its queue: signs out the wallets the registry named until it was
-    /// cleared. A verification is sent only for the active wallet, so one that read the sign-out count after the
-    /// deletions' sign-out is ended here, and none starts once the registry names no wallet.
+    /// The wallets the active-wallet registry names, on every network.
+    private static func registryWalletIds() -> Set<Data> {
+        Set(WalletEnvironment.NetworkKind.allCases.compactMap { WalletEnvironment.activeWalletId(for: $0) })
+    }
+
+    /// `signOutOfCardsRelay` from the wipe's queue, waiting until it is done.
     private static func signOutOfCardsRelayFromWipeQueue(walletIds: Set<Data>) {
         guard !walletIds.isEmpty else { return }
         guard !Thread.isMainThread else {
