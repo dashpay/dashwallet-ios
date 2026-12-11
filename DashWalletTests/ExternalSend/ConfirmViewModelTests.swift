@@ -572,7 +572,7 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertTrue(details.isAmountEstimate)
         XCTAssertTrue(details.amountAccessibilityText.hasPrefix("about "), details.amountAccessibilityText)
         XCTAssertTrue(details.amountAccessibilityText.contains(
-            SendSuccessDetails.amountFigure(of: estimated.amountDuffs) + " Dash"), details.amountAccessibilityText)
+            SendSuccessDetails.amountFigure(of: estimated.amountDuffs) + " DASH"), details.amountAccessibilityText)
         if let fiat = details.fiatText { XCTAssertTrue(fiat.hasPrefix("~ "), fiat) }
         XCTAssertEqual(details.amountAccessibilityText.components(separatedBy: "about ").count - 1,
                        details.fiatText == nil ? 1 : 2, "the fiat value is read as an estimate too")

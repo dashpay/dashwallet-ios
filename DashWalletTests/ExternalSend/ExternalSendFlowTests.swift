@@ -1688,6 +1688,20 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(controller.modalPresentationStyle, .fullScreen)
     }
 
+    /// The send details cannot be swiped away either: only their Close, which ends the flow, leaves them.
+    func testTheSendDetailsArePresentedFullScreenWithTheirCloseEndingTheFlow() {
+        var closes = 0
+        let details = SendSuccessDetails(
+            amountDuffs: 1, isAmountEstimate: false, amountAccessibilityText: "", fiatText: nil, fromText: "",
+            toText: "", feeText: nil, feeAccessibilityText: "", date: Date(timeIntervalSince1970: 0), dateText: "")
+        let controller = ExternalSendHostController.sendDetailsController(details) { closes += 1 }
+
+        XCTAssertEqual(controller.modalPresentationStyle, .fullScreen)
+        XCTAssertEqual(controller.rootView.details, details)
+        controller.rootView.onClose()
+        XCTAssertEqual(closes, 1)
+    }
+
     func testClosingTheFlowFromAddressFinishesWithClosed() {
         let harness = makeHarness()
         harness.flow.start()

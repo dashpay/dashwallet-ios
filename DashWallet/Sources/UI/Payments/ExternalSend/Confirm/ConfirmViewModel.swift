@@ -126,7 +126,7 @@ final class ConfirmViewModel: ObservableObject {
     func sentDetails(at date: Date) -> SendSuccessDetails {
         let isAmountEstimate = request.isMax && Self.paysOutWhatTheFeeLeaves(request.route)
         let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
-        let spoken = String(localized: "\(figure) Dash", comment: "External send")
+        let spoken = String(localized: "\(figure) DASH", comment: "External send: a Dash amount read by VoiceOver")
         let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "External send") : $0 }
         return SendSuccessDetails(
             amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,

@@ -41,6 +41,7 @@ struct SendSuccessDetails: Equatable {
     let isAmountEstimate: Bool
     /// What VoiceOver reads for the amount and its fiat value: the figure shown, "about" before an estimate.
     let amountAccessibilityText: String
+    /// The amount in fiat at the rate when the send's outcome arrived (Confirm draws it at the live rate too).
     let fiatText: String?
     let fromText: String
     /// The whole recipient, after its name where it has one.

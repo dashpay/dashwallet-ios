@@ -150,10 +150,16 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     /// The success screen of a send with no Core transaction; its Close ends the flow as the Core screen's does.
     private func presentSendDetails(_ details: SendSuccessDetails) {
-        presentSuccess {
-            let view = SendSuccessDetailsView(details: details) { [weak self] in self?.dismissAll() }
-            return UIHostingController(rootView: view)
-        }
+        presentSuccess { Self.sendDetailsController(details) { [weak self] in self?.dismissAll() } }
+    }
+
+    /// The success screen of `details`, full screen as the transaction details are, with `onClose` behind its Close.
+    static func sendDetailsController(
+        _ details: SendSuccessDetails, onClose: @escaping () -> Void
+    ) -> UIHostingController<SendSuccessDetailsView> {
+        let controller = UIHostingController(rootView: SendSuccessDetailsView(details: details, onClose: onClose))
+        presentsTransactionDetails(controller)
+        return controller
     }
 
     /// Presents a success screen full screen over the host, once the flow's own sheet is dismissed.
