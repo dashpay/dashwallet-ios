@@ -1229,6 +1229,29 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountErrorMessage, "Only dust")
     }
 
+    /// Try again over a typed amount: the SDK's answer about the amount replaces the Max line.
+    func testTryAgainOverATypedAmountReplacesTheMaxLineWithTheAnswer() async {
+        let vm = await makeVM(pinned: .platform)
+        await vm.setAmountText("1")
+        planner.withdrawalProbe = .failed
+        await vm.tapMax()
+        XCTAssertNotNil(vm.maxNotice)
+        await vm.retryFee()
+        XCTAssertNil(vm.maxNotice)
+        XCTAssertEqual(vm.state, .ready)
+    }
+
+    /// A reread that got no answer does not leave a later Max line to be cleared by that line's own check.
+    func testAMaxLineAfterAnUnansweredRereadStaysThroughItsOwnCheck() async {
+        let vm = await makeVM(pinned: .platform)
+        planner.withdrawalProbe = .failed
+        await vm.tapMax()
+        await vm.retryFee() // no amount: nothing is asked, so nothing answers
+        await vm.setAmountText("1")
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountErrorMessage, InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+    }
+
     /// A reread with no amount to ask about leaves the Max line: no answer replaced it.
     func testAMaxLineOnAnEmptyFieldStaysWhenNothingIsAskedAfterIt() async {
         let vm = await makeVM(pinned: .platform)

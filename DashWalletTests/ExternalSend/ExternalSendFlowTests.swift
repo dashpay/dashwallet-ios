@@ -1382,17 +1382,6 @@ final class ExternalSendFlowTests: XCTestCase {
         withExtendedLifetime(host) {}
     }
 
-    /// A code scanned on the lock screen opens at the unlock only within its lifetime.
-    func testAHeldScanExpiresAfterItsLifetime() {
-        let heldAt = Date(timeIntervalSince1970: 1_000_000)
-        let lifetime = ExternalSendLauncher.heldScanLifetime
-        XCTAssertEqual(lifetime, 300)
-        XCTAssertFalse(ExternalSendLauncher.isHeldScanExpired(heldAt, now: heldAt.addingTimeInterval(lifetime)))
-        XCTAssertTrue(ExternalSendLauncher.isHeldScanExpired(heldAt, now: heldAt.addingTimeInterval(lifetime + 1)))
-        XCTAssertTrue(ExternalSendLauncher.isHeldScanExpired(heldAt, now: heldAt.addingTimeInterval(-60)),
-                      "a clock set back does not make an old scan young")
-    }
-
     /// A refused scanner has read no payment yet, so it does not speak of "this payment".
     func testTheRefusalWordsThePaymentOnlyWhenThereIsOne() {
         XCTAssertEqual(ExternalSendHostController.refusalText(startsAPayment: true),
@@ -2463,15 +2452,6 @@ final class DetachedSendOutcomesTests: XCTestCase {
         overlay.isApplicationActive = { true }
         overlay.setLockScreenVisible(false)
         XCTAssertFalse(DetachedSendOutcomes.mustWait(), "the root decided while active: unlocked")
-    }
-
-    /// A lock-screen scan that expired before the unlock is told through the same queue as a send's outcome.
-    func testAnExpiredHeldScanIsToldThroughTheQueue() {
-        ExternalSendLauncher.reportHeldScanExpired()
-        XCTAssertTrue(shown.isEmpty, "not on the lock screen")
-        unlocked = true
-        center.post(name: Notification.Name("DWAppDidUnlockNotification"), object: nil)
-        XCTAssertEqual(shown, [ExternalSendLauncher.heldScanExpiredText])
     }
 
     func testInTheUnlockedAppItShowsAtOnce() {

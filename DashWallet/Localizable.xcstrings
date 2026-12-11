@@ -524495,9 +524495,6 @@
         }
       }
     },
-    "The code you scanned on the lock screen was not opened: it is too old. Scan it again." : {
-      "comment" : "External send: a code scanned on the lock screen expired before the unlock"
-    },
     "The connection's expiry passed before the approval was signed." : {
       "comment" : "DashConnect approve sheet: the chosen expiry passed before signing",
       "localizations" : {

@@ -357,37 +357,6 @@ final class ExternalSendLauncher: NSObject {
     static func presentLink(_ url: URL, from presenter: UIViewController) {
         ExternalSendHostController.present(ScanInput(link: url), from: presenter)
     }
-
-    /// How long a code scanned on the lock screen waits for the unlock. A scan is a deliberate act in the moment;
-    /// opening it at an unlock much later (and contacting its request's host then) would surprise the holder.
-    static let heldScanLifetime: TimeInterval = 5 * 60
-
-    /// Whether a code scanned on the lock screen at `heldAt` is too old to open at the unlock.
-    @objc static func isHeldScanExpired(_ heldAt: Date) -> Bool {
-        isHeldScanExpired(heldAt, now: Date())
-    }
-
-    /// Wall-clock time, so a device asleep while locked still ages the scan; a clock set back before the scan counts
-    /// as expired rather than as young.
-    static func isHeldScanExpired(_ heldAt: Date, now: Date) -> Bool {
-        let age = now.timeIntervalSince(heldAt)
-        return age > heldScanLifetime || age < 0
-    }
-
-    /// Tells the holder at the unlock that the code they scanned on the lock screen was not opened: a notice in the
-    /// same queue as a send's outcome (`DetachedSendOutcomes`), shown in the unlocked app over what is on screen, and
-    /// never a second presentation racing the unlock's own.
-    @objc @MainActor
-    static func reportHeldScanExpired() {
-        DetachedSendOutcomes.post(.init(
-            style: .info, text: heldScanExpiredText, callbackURL: nil,
-            walletGeneration: DetachedSendOutcomes.currentWalletGeneration()))
-    }
-
-    static var heldScanExpiredText: String {
-        String(localized: "The code you scanned on the lock screen was not opened: it is too old. Scan it again.",
-               comment: "External send: a code scanned on the lock screen expired before the unlock")
-    }
 }
 
 extension ScanInput {
