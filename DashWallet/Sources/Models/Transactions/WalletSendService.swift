@@ -1152,7 +1152,8 @@ final class WalletSendService: NSObject {
         return .unrecorded
     }
 
-    /// Refused before the payment is built: see `contactPaymentOutcomeIsUnknown`.
+    /// Refused before the payment is built, and again before it is broadcast:
+    /// see `contactPaymentOutcomeIsUnknown`.
     private func rejectIfContactPaymentOutcomeUnknown(
         _ contactIdentityId: Data,
         recipient: ContactPaymentRecipient
