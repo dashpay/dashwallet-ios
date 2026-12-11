@@ -250,7 +250,7 @@ private func previewScreen(
     text: String = "", duffs: UInt64 = 0, fee: UInt64? = 1_000, isMax: Bool = false,
     estimating: Bool = false, failed: Bool = false, recipient: IdentityRecipient? = nil,
     changedNotice: String? = nil, restoreSyncRunning: Bool = false, ownIdentityID: String? = nil,
-    closesFeeDialog: Bool = false
+    closesFeeDialog: Bool = false, withdrawalRefusal: PlatformWithdrawalAmountCheck? = nil, maxNotice: String? = nil
 ) -> some View {
     let vm = SendAmountViewModel(destination: destination, pinnedSource: nil, recipient: recipient,
                                  balances: PreviewBalances(),
@@ -260,7 +260,7 @@ private func previewScreen(
     vm.setPreview(source: source, balanceDuffs: balance, unit: unit, amountText: text, amountDuffs: duffs,
                   fee: fee, isMax: isMax, isEstimating: estimating, estimateFailed: failed,
                   sourceChangedNotice: changedNotice, initialRestoreSyncRunning: restoreSyncRunning,
-                  ownIdentityID: ownIdentityID)
+                  ownIdentityID: ownIdentityID, withdrawalRefusal: withdrawalRefusal, maxNotice: maxNotice)
     if closesFeeDialog { vm.dismissFeeFailureDialog() }
     return PreviewHost(viewModel: vm)
 }
@@ -278,6 +278,23 @@ private func previewScreen(
 }
 
 #Preview("Not enough") { previewScreen(text: "5", duffs: 500_000_000) }
+
+#Preview("Platform withdrawal refused, reason") {
+    previewScreen(source: .platform, text: "1.5", duffs: 150_000_000, withdrawalRefusal: PlatformWithdrawalAmountCheck(
+        amountCredits: 150_000_000_000, canWithdraw: false, estimatedFeeCredits: 0,
+        reason: "Could not confirm the Platform balance right now. Try again.",
+        minWithdrawableCredits: nil, maxWithdrawableCredits: nil))
+}
+
+#Preview("Platform withdrawal refused, below the minimum") {
+    previewScreen(source: .platform, text: "0.00001", duffs: 1_000, withdrawalRefusal: PlatformWithdrawalAmountCheck(
+        amountCredits: 1_000_000, canWithdraw: false, estimatedFeeCredits: 0, reason: "Below the minimum",
+        minWithdrawableCredits: 50_000_000, maxWithdrawableCredits: 2_000_000_000))
+}
+
+#Preview("Platform Max found nothing") {
+    previewScreen(source: .platform, maxNotice: "Your Platform balance is too low to cover the transfer fee.")
+}
 
 #Preview("Initial restore sync") { previewScreen(text: "1.5", duffs: 150_000_000, restoreSyncRunning: true) }
 

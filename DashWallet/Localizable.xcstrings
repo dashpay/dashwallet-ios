@@ -617486,6 +617486,9 @@
         }
       }
     },
+    "Try again once it finishes." : {
+      "comment" : "External send: the scanner refused while a payment runs"
+    },
     "Try again or copy the support address and write to us from your mail app." : {
       "comment" : "Wallet preparation support",
       "localizations" : {

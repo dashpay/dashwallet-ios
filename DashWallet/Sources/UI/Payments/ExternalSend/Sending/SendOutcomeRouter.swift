@@ -40,6 +40,10 @@ enum SendOutcomeText {
     static var notStartedMessage: String {
         String(localized: "This payment was not started. Try again once the other one finishes.", comment: "External send")
     }
+    /// The scanner refused before any payment was read: there is no "this payment" to speak of.
+    static var tryOnceFinishedMessage: String {
+        String(localized: "Try again once it finishes.", comment: "External send: the scanner refused while a payment runs")
+    }
 
     static func joined(title: String, message: String) -> String {
         guard !title.isEmpty else { return message }

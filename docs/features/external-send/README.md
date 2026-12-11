@@ -131,10 +131,12 @@ Code comments name the screens by these ids.
   flow.
 - The payment entry held for the unlock (a link opened while locked, a code scanned on the lock screen) has no unit
   tests: `DWAppRootViewController` has no test host. Its rules are in the code: a later link never replaces a held
-  entry, a lock-screen scan does, a held entry opens after an invitation's notice is on screen (over it), and a
-  held link is not opened when an invitation brings Home forward at that unlock.
-- While a send runs, a new scan or link opens nothing: it says the send is in progress. A send whose screen closed
-  meanwhile shows its outcome as a Toast once the same wallet is unlocked.
+  entry, a lock-screen scan does, a held entry opens after an invitation's notice is on screen (over it), a
+  held link is not opened when an invitation brings Home forward at that unlock, and a held scan older than five
+  minutes is dropped at the unlock (its lifetime check is tested).
+- While a send runs, a new scan or link opens nothing: it says another payment is in progress and this one was not
+  started. A send whose screen closed meanwhile, or that was closed while it waited on the network, shows its
+  outcome as a Toast once the same wallet is unlocked; the outcomes waiting are kept in memory only.
 
 ## Not in scope
 

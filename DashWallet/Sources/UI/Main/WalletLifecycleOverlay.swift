@@ -38,6 +38,9 @@ final class WalletLifecycleOverlayPresenter {
     private var cancellables = Set<AnyCancellable>()
     private var openingDelay: Task<Void, Never>?
     private(set) var lockScreenVisible = false
+    /// The app resigned active and the root has not yet decided whether the lock comes up for the next activation
+    /// (`setLockScreenVisible` decides). Until it has, `lockScreenVisible` is the previous activation's answer.
+    private(set) var lockDecisionPending = false
     private var applicationActive = false
     /// Set around every PIN gate a card runs (the migration card's Export
     /// Logs, the wallet-open card's Backup recovery phrase and Reset). The
@@ -81,7 +84,14 @@ final class WalletLifecycleOverlayPresenter {
     /// PIN and after its dismissal, including roots installed after onboarding.
     func setLockScreenVisible(_ visible: Bool) {
         lockScreenVisible = visible
+        lockDecisionPending = false
         updateVisibility()
+    }
+
+    /// Called synchronously by the root controller when the app resigns active: the lock state is undecided until
+    /// the root's next `setLockScreenVisible`.
+    func markLockDecisionPending() {
+        lockDecisionPending = true
     }
 
     func setAuthenticationPromptVisible(_ visible: Bool) {
@@ -168,6 +178,10 @@ final class WalletLifecycleOverlayPresenter {
 final class WalletLifecycleOverlayBridge: NSObject {
     @objc static func setLockScreenVisible(_ visible: Bool) {
         WalletLifecycleOverlayPresenter.shared.setLockScreenVisible(visible)
+    }
+
+    @objc static func markLockDecisionPending() {
+        WalletLifecycleOverlayPresenter.shared.markLockDecisionPending()
     }
 
     /// Begin the wipe phase and show its blocking card; nil `title` falls

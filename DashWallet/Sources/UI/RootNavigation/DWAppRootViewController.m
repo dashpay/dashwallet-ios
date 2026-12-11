@@ -49,6 +49,9 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 /// screen (`DWPaymentInput`). One slot: a later link never replaces what is held; a scan on the lock screen, a
 /// deliberate act in the wallet itself, replaces either kind.
 @property (nullable, nonatomic, strong) id heldPaymentEntry;
+/// When the held code was scanned; a scan older than `DWExternalSendLauncher.heldScanLifetime` is dropped at the
+/// unlock instead of opening.
+@property (nullable, nonatomic, strong) NSDate *heldScanDate;
 /// An invitation arrived while locked: it is already stored; after unlock
 /// only Home is brought forward. The link itself (a voucher key) is never
 /// kept for replay.
@@ -368,6 +371,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     // Nothing received before the wipe may be acted on after it.
     self.showsInvitationAfterUnlock = NO;
     self.heldPaymentEntry = nil;
+    self.heldScanDate = nil;
 #if DASHPAY
     [DWInvitationEntry discardHeldNotice];
 #endif
@@ -517,9 +521,16 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                     return;
                 }
                 id heldEntry = self.heldPaymentEntry;
+                NSDate *heldScanDate = self.heldScanDate;
                 self.heldPaymentEntry = nil;
+                self.heldScanDate = nil;
                 if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
-                    [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];
+                    if (heldScanDate == nil || [DWExternalSendLauncher isHeldScanExpired:heldScanDate]) {
+                        DWLog(@"Held scan not opened: it was scanned too long before this unlock");
+                    }
+                    else {
+                        [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];
+                    }
                 }
                 else if ([heldEntry isKindOfClass:[NSURL class]]) {
                     if (showsInvitation) {
@@ -559,6 +570,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
         DWLog(@"Scan on the lock screen replaces the entry waiting for unlock");
     }
     self.heldPaymentEntry = paymentInput;
+    self.heldScanDate = [NSDate date];
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {
@@ -590,6 +602,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 }
 
 - (void)applicationWillResignActiveNotification {
+    // Until the next activation's lock decision, the lock state of this one no longer holds.
+    [DWWalletLifecycleOverlayBridge markLockDecisionPending];
     [self.model applicationWillResignActiveNotification];
 }
 

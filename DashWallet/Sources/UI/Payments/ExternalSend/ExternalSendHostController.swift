@@ -133,12 +133,20 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     /// True, with the "not started" Toast over `presenter`, while a send runs: a new scan or link would let the holder
     /// pay the same request again. Asked before an entry point dismisses anything, so the running send keeps its
     /// screen.
-    static func refusedWhileASendRuns(over presenter: UIViewController, entry: String = "a scan or link") -> Bool {
+    /// `startsAPayment` is false for the scanner itself, which has read no payment yet.
+    static func refusedWhileASendRuns(over presenter: UIViewController, entry: String = "a scan or link",
+                                      startsAPayment: Bool = true) -> Bool {
         guard ExternalSendFlow.isAnySendRunning else { return false }
         DWLogger.log("External send: \(entry) was refused, a send is still running")
-        toastPresenter(from: presenter).presentDashUIKitToast(style: .info, message: toastText(
-            title: SendOutcomeText.anotherRunningTitle, message: SendOutcomeText.notStartedMessage))
+        toastPresenter(from: presenter).presentDashUIKitToast(
+            style: .info, message: refusalText(startsAPayment: startsAPayment))
         return true
+    }
+
+    /// The refusal of an entry while another send runs: a payment that was not started, or a scanner opened then.
+    static func refusalText(startsAPayment: Bool) -> String {
+        toastText(title: SendOutcomeText.anotherRunningTitle,
+                  message: startsAPayment ? SendOutcomeText.notStartedMessage : SendOutcomeText.tryOnceFinishedMessage)
     }
 
     /// The controller a Toast goes over: the top of `root`, below an alert or a screen being dismissed, which would
@@ -349,6 +357,19 @@ final class ExternalSendLauncher: NSObject {
     static func presentLink(_ url: URL, from presenter: UIViewController) {
         ExternalSendHostController.present(ScanInput(link: url), from: presenter)
     }
+
+    /// How long a code scanned on the lock screen waits for the unlock. A scan is a deliberate act in the moment;
+    /// opening it at an unlock much later (and contacting its request's host then) would surprise the holder.
+    static let heldScanLifetime: TimeInterval = 5 * 60
+
+    /// Whether a code scanned on the lock screen at `heldAt` is too old to open at the unlock.
+    @objc static func isHeldScanExpired(_ heldAt: Date) -> Bool {
+        isHeldScanExpired(heldAt, now: Date())
+    }
+
+    static func isHeldScanExpired(_ heldAt: Date, now: Date) -> Bool {
+        now.timeIntervalSince(heldAt) > heldScanLifetime
+    }
 }
 
 extension ScanInput {
@@ -394,12 +415,17 @@ enum DetachedSendOutcomes {
         let text: String?
         /// The merchant's callback, opened with the notice.
         let callbackURL: URL?
-        /// `SwiftDashSDKWalletRuntime.activeWalletGeneration` when the send's screen closed.
+        /// `SwiftDashSDKWalletRuntime.activeWalletGeneration` the send was prepared under.
         let walletGeneration: UInt64
     }
 
-    /// Whether the lock screen is up; replaced in tests.
-    static var isLocked: () -> Bool = { WalletLifecycleOverlayPresenter.shared.lockScreenVisible }
+    /// Whether the lock screen is up, or may come up: after the app resigned active, until the root decided the lock
+    /// for the next activation (so no main-actor job that runs as the app turns active reads the previous answer).
+    /// Replaced in tests.
+    static var isLocked: () -> Bool = {
+        WalletLifecycleOverlayPresenter.shared.lockScreenVisible
+            || WalletLifecycleOverlayPresenter.shared.lockDecisionPending
+    }
     /// Whether an on-screen outcome must wait: whenever the unlocked app is not active on screen. On the way back from
     /// the background the app is inactive before the root decides whether the lock comes up, so an inactive app waits
     /// too; Control Center then costs a Core send its transaction screen, shown as the Sent Toast. Replaced in tests.

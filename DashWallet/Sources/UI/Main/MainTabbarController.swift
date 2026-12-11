@@ -631,7 +631,8 @@ extension MainTabbarController {
     @objc
     public func performScanQRCodeAction() {
         // A running send keeps its screen: a new scan would only be refused after closing it.
-        guard !ExternalSendHostController.refusedWhileASendRuns(over: self) else { return }
+        guard !ExternalSendHostController.refusedWhileASendRuns(
+            over: self, entry: "the scanner", startsAPayment: false) else { return }
         dismiss(animated: false, completion: nil)
         selectedIndex = MainTabbarTabs.home.rawValue
         homeController?.performScanQRCodeAction()
