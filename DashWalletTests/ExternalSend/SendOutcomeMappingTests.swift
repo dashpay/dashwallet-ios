@@ -234,6 +234,7 @@ final class SendOutcomeMappingTests: XCTestCase {
             .shieldedTipPending(Self.rawSdkText, payment: notAgain),
             .shieldedIdentityDebitPending(Self.rawSdkText, payment: notAgain),
             .privateContactRequestPending(Self.rawSdkText, payment: notAgain),
+            .publicContactRequestUnconfirmed(Self.rawSdkText, payment: notAgain),
             .shieldedRecoveryCorrupted(Self.rawSdkText, payment: notAgain),
             .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: notAgain),
         ]

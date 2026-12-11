@@ -143,12 +143,13 @@ enum SendOutcome {
     /// their own. Others, `InputMidBroadcast` (an input still held by an earlier broadcast) and the token pool's
     /// pending spend among them, reach Swift under the codes the FFI folds unnamed failures into (`walletOperation`,
     /// `unknown`; dashpay/platform#4309), next to refusals proven not sent that the case cannot tell apart: a fold code
-    /// is read as blocked unless the wallet allows running it again. No other code carries a refusal another payment
-    /// causes (some are shared by several refusals of their own).
+    /// is read as blocked unless the wallet allows running it again. dashpay/platform#6010 tracks the signal from the
+    /// wallet that would replace this inference. No other code carries a refusal another payment causes (some are
+    /// shared by several refusals of their own).
     private static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
         switch error {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
-             .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
+             .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
             return true
         case .walletOperation, .unknown:
             return !error.isRetryable
@@ -160,7 +161,7 @@ enum SendOutcome {
              .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
              .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
-             .publicContactRequestUnconfirmed, .shieldedPlanChanged, .shieldedSpendTooManyNotes,
+             .shieldedPlanChanged, .shieldedSpendTooManyNotes,
              .shieldedWithdrawalAmountOutOfRange, .networkProtocolVersionUnsupported, .identityLookupFailed,
              .balanceHistoryInconsistentHeights, .shieldedOperationInProgress, .shieldedTipRecipientMismatch,
              .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
