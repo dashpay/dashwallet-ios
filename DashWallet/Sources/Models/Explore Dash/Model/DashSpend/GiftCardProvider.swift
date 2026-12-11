@@ -22,6 +22,7 @@ enum GiftCardProvider: CaseIterable {
     #if PIGGYCARDS_ENABLED
     case piggyCards
     #endif
+    case cardsRelay
 
     var displayName: String {
         switch self {
@@ -31,6 +32,8 @@ enum GiftCardProvider: CaseIterable {
         case .piggyCards:
             return "PiggyCards"
         #endif
+        case .cardsRelay:
+            return "CardsRelay"
         }
     }
 
@@ -42,10 +45,13 @@ enum GiftCardProvider: CaseIterable {
         case .piggyCards:
             return "piggycards.logo"
         #endif
+        case .cardsRelay:
+            // TODO(cardsrelay-logo): placeholder until CardsRelay sends a logo
+            return "dashspend.logo"
         }
     }
 
-    var termsUrl: String {
+    var termsUrl: String? {
         switch self {
         case .ctx:
             return CTXConstants.termsAndConditionsUrl
@@ -53,10 +59,12 @@ enum GiftCardProvider: CaseIterable {
         case .piggyCards:
             return "https://piggy.cards/index.php?route=information/information&information_id=5"
         #endif
+        case .cardsRelay:
+            return nil
         }
     }
 
-    var supportEmail: String {
+    var supportEmail: String? {
         switch self {
         case .ctx:
             return CTXConstants.supportEmail
@@ -64,6 +72,8 @@ enum GiftCardProvider: CaseIterable {
         case .piggyCards:
             return PiggyCardsConstants.supportEmail
         #endif
+        case .cardsRelay:
+            return nil
         }
     }
 }
