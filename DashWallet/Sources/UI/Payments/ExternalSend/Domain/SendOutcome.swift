@@ -143,7 +143,8 @@ enum SendOutcome {
     /// their own. Others, `InputMidBroadcast` (an input still held by an earlier broadcast) and the token pool's
     /// pending spend among them, reach Swift under the codes the FFI folds unnamed failures into (`walletOperation`,
     /// `unknown`; dashpay/platform#4309), next to refusals proven not sent that the case cannot tell apart: a fold code
-    /// is read as blocked unless the wallet allows running it again. Every other code names its own refusal.
+    /// is read as blocked unless the wallet allows running it again. No other code carries a refusal another payment
+    /// causes (some are shared by several refusals of their own).
     private static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
         switch error {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
