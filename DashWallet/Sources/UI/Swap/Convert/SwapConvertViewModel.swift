@@ -468,7 +468,10 @@ final class SwapConvertViewModel: ObservableObject {
                     } else {
                         self.errorMessage = self.maxUnavailableMessage()
                         // An empty field has nothing to judge, and each judgement scans the coins.
-                        if self.parseInput(self.inputValue) == nil { return }
+                        if self.parseInput(self.inputValue) == nil {
+                            self.isOverBalance = false
+                            return
+                        }
                     }
                     // Either way the amount in the field is judged now: one that fits clears the
                     // reason and is quoted, whatever the timing. This request takes over a
@@ -863,17 +866,17 @@ private extension CurrencyOption {
 }
 
 extension SwapConvertViewModel {
-    /// The message for an amount above what the wallet can spend: when nothing can be spent, the
-    /// reason, where "Max 0 DASH" would read as a limit on the swap rather than as why Convert is
-    /// disabled; when the amount fits once incoming funds confirm, that; when the ceiling is dust
-    /// Max cannot fill, the reason again; else the short "Max …" form.
+    /// The message for an amount above what the wallet can spend: when the amount fits once
+    /// incoming funds confirm, that, at any ceiling, as the Send screen's typed-amount gate says it
+    /// (Max asks for 0, which always fits, so it never gets it); else when the ceiling rounds to
+    /// nothing Max could fill in, the reason, where "Max 0 DASH" would read as a limit on the swap
+    /// rather than as why Convert is disabled; else the short "Max …" form.
     static func overBalanceMessage(
         availableDuffs: UInt64,
         zeroReason: () -> String,
         confirming: () -> String?,
         maximum: () -> String?
     ) -> String? {
-        guard availableDuffs > 0 else { return zeroReason() }
         if let confirming = confirming() { return confirming }
         // The same rounding as Max: a maximum the field cannot hold is nothing to spend.
         guard dashRoundedDown(availableDuffs.dashAmount) > 0 else { return zeroReason() }
@@ -920,7 +923,9 @@ private extension SwapConvertViewModel {
                     ceilingDuffs: available,
                     reserveDuffs: reserve)
                 else { return nil }
-                return SendAmountError.stillConfirming(duffs, ceilingDuffs: available).errorDescription
+                // A ceiling the field cannot hold (under 0.00001 DASH) is nothing usable yet here.
+                let usable = Self.dashRoundedDown(available.dashAmount) > 0 ? available : 0
+                return SendAmountError.stillConfirming(duffs, ceilingDuffs: usable).errorDescription
             },
             maximum: { shortMaximumMessage(available: available) })
     }
