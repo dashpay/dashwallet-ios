@@ -179,8 +179,8 @@ final class SendOutcomeMappingTests: XCTestCase {
         assertInFlight(PlatformWalletError.signingKeyUnavailable(Self.rawSdkText, payment: Self.heldLock))
     }
 
-    /// Classed not sent, it is not sent: a case the app would keep in progress included; the case only picks the
-    /// reason's words.
+    /// Classed not sent and retryable, it is not sent, also on a case the app reads as in progress when unclassified;
+    /// the case only picks the reason's words.
     func testAFailureClassedNotSentIsNotSentWithTheCasesWords() {
         guard case .rejected? = assertNotSent(
             PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText, payment: Self.notSentClass)) else {
@@ -192,9 +192,9 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
-    /// Classed not sent, a case the app reads as before the send is not sent with its own words, whether or not the
+    /// Classed not sent, a code that names its own refusal is not sent, with the case's words, whether or not the
     /// wallet would run the same call again (Retry starts a new attempt from Send).
-    func testANotSentClassOnASpecificCaseIsNotSentWithItsWords() {
+    func testANotSentClassOnACodeOfItsOwnIsNotSent() {
         for isRetryable in [false, true] {
             let payment = PlatformPaymentClass(delivery: .notSent, isRetryable: isRetryable)
             let cases: [(PlatformWalletError, String)] = [
@@ -202,6 +202,11 @@ final class SendOutcomeMappingTests: XCTestCase {
                 (.transactionBroadcastRejected(Self.rawSdkText, payment: payment), "rejected"),
                 (.signingKeyUnavailable(Self.rawSdkText, payment: payment), "signingKeyUnavailable"),
                 (.assetLockTooManyInputs(Self.rawSdkText, payment: payment), "failed"),
+                (.invalidParameter(Self.rawSdkText, payment: payment), "failed"),
+                (.shieldedWithdrawalAmountOutOfRange(Self.rawSdkText, payment: payment), "failed"),
+                (.withdrawalAmountOutOfRange(Self.rawSdkText, payment: payment), "failed"),
+                (.shieldedPlanChanged(Self.rawSdkText, payment: payment), "failed"),
+                (.networkProtocolVersionUnsupported(Self.rawSdkText, payment: payment), "failed"),
             ]
             for (error, words) in cases {
                 XCTAssertEqual(assertNotSent(error)?.category, words, "\(error)")
@@ -209,23 +214,22 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
-    /// Classed not sent on any other case, it is not sent with Retry only when the wallet allows running it again.
-    /// Otherwise it is in progress: another payment may block it (an input still held by an earlier broadcast reaches
-    /// Swift as `walletOperation` or `unknown`, depending on the FFI's mapper), and that payment may be this same one.
-    func testANotSentClassOnAnyOtherCaseIsNotSentOnlyWhenTheWalletRunsItAgain() {
+    /// Classed not sent, a refusal another payment may cause is in progress: that payment may be this same one. The
+    /// codes of that group always; the codes the FFI folds unnamed failures into (`walletOperation`, `unknown`; an
+    /// input still held by an earlier broadcast reaches Swift under either, depending on the mapper) unless the wallet
+    /// allows running it again.
+    func testANotSentRefusalAnotherPaymentMayCauseIsInFlight() {
         let again = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
         let notAgain = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
         let folded: [(PlatformPaymentClass) -> PlatformWalletError] = [
             { .walletOperation(Self.rawSdkText, payment: $0) },
             { .unknown(Self.rawSdkText, payment: $0) },
-            { .invalidParameter(Self.rawSdkText, payment: $0) },
         ]
         for make in folded {
             XCTAssertEqual(assertNotSent(make(again))?.category, "failed", "\(make(again))")
             assertInFlight(make(notAgain))
             assertInFlight(CoordinatorError.transferFailed(make(notAgain)))
         }
-        // Another payment blocks these; Rust never allows running them again.
         let blocked: [PlatformWalletError] = [
             .shieldedTipPending(Self.rawSdkText, payment: notAgain),
             .shieldedIdentityDebitPending(Self.rawSdkText, payment: notAgain),
