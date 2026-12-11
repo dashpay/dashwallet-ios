@@ -134,13 +134,13 @@ final class BroadcastSignerTests: XCTestCase {
         }
 
         // No wallet was bound when the request was prepared: nothing to send from, now or after a
-        // wallet binds, so the user is told to start the payment again.
+        // wallet binds, so the user is told to open the payment again.
         do {
             _ = try await wallet.buildSignedTransaction(
                 recipients: recipients, signingContext: SwiftDashSDKWalletSending.SigningContext(signer: nil))
-            XCTFail("expected walletChanged")
+            XCTFail("expected openedWithoutWallet")
         } catch {
-            XCTAssertEqual(error as? BIP70Error, .walletChanged)
+            XCTAssertEqual(error as? BIP70Error, .openedWithoutWallet)
         }
     }
 

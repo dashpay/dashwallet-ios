@@ -560292,6 +560292,9 @@
         }
       }
     },
+    "The wallet wasn't ready when this payment was opened. Nothing was sent; open the payment again." : {
+      "comment" : "BIP70 payment error: the payment request was opened before the wallet was loaded"
+    },
     "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it." : {
       "comment" : "SPV diagnostics",
       "localizations" : {

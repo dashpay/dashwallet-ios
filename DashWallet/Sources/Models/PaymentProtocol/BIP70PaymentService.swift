@@ -34,7 +34,7 @@ private let logger = AppLogger(category: "bip70-payment-service")
 /// Build/sign/broadcast over the funded SwiftDashSDK wallet.
 protocol WalletSending {
     /// The active wallet and network now, as an opaque token for `buildSignedTransaction`. With
-    /// no wallet bound, the token's build refuses with `BIP70Error.walletChanged`.
+    /// no wallet bound, the token's build refuses with `BIP70Error.openedWithoutWallet`.
     func captureSigningContext() async -> AnyObject
     /// Build + sign a multi-recipient tx. Does NOT broadcast — the returned `PreparedSend`
     /// carries the built transaction handle for a later `broadcast(_:)`. Throws
