@@ -17,6 +17,8 @@
 import Foundation
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "bip70-wallet-sending")
+
 final class SwiftDashSDKWalletSending: WalletSending {
 
     /// What `PreparedSend.sdkTransaction` carries: the built transaction and its signer.
@@ -60,7 +62,10 @@ final class SwiftDashSDKWalletSending: WalletSending {
         // No wallet was bound when the request was prepared, so this confirmation has nothing to
         // send from even once one is: refused like a switch, which tells the user to start the
         // payment again (a retry of the same confirmation would fail the same way).
-        guard let expected = context.signer else { throw BIP70Error.walletChanged }
+        guard let expected = context.signer else {
+            logger.info("BIP70: send refused — no wallet was bound when the request was prepared")
+            throw BIP70Error.walletChanged
+        }
         do {
             try SwiftDashSDKTransactionSender.ensureSignerActive(expected)
         } catch SwiftDashSDKTransactionSender.SendError.signerChanged {

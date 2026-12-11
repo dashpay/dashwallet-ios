@@ -546,15 +546,11 @@ final class MasternodeUnbanViewModel: ObservableObject {
         }
     }
 
-    /// Whether the network got the transaction and only its verdict is missing.
+    /// Whether the broadcast went out and only the network's verdict is missing (the send's own
+    /// unknown outcome, worded as on develop).
     private static func wasSubmitted(_ error: Error) -> Bool {
-        switch error {
-        case SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown,
-             PlatformWalletError.transactionBroadcastUnconfirmed:
-            return true
-        default:
-            return false
-        }
+        if case SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown = error { return true }
+        return false
     }
 
     enum SendFailure: Equatable {
