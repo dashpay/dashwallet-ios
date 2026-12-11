@@ -98,7 +98,9 @@ final class InvitationEntry: NSObject {
         topmost(from: presenter).present(dialog, animated: true, completion: runOnce)
         DispatchQueue.main.async {
             guard dialog.presentingViewController == nil else { return }
-            DWLogger.log("Invitation: the held notice could not be presented")
+            // Kept for the next unlock rather than lost.
+            DWLogger.log("Invitation: the held notice could not be presented, kept for later")
+            heldNotice.hold(outcome)
             runOnce()
         }
     }

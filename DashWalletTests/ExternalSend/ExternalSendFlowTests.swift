@@ -580,16 +580,19 @@ final class ExternalSendFlowTests: XCTestCase {
         let exact = String(repeating: "a", count: SendAmountViewModel.labelMaxLength)
         XCTAssertEqual(SendAmountViewModel.label(of: Destination(type: .coreAddress, text: coreAddress, label: exact)),
                        "Unverified recipient: " + exact, "a label of exactly the limit is kept whole")
+        let a38 = String(repeating: "a", count: 38), a39 = String(repeating: "a", count: 39)
         for label in [exact + "a", String(repeating: "a", count: 100), String(repeating: "🙂", count: 40),
-                      "👨‍👩‍👧 Shop"] {
+                      "👨‍👩‍👧 Shop", a38 + "🙂🙂", a39 + "🙂🙂", "Ü" + String(repeating: "a", count: 50),
+                      "\\N{" + String(repeating: "a", count: 300) + "}", "\u{FBF9}\u{FBF9}"] {
             let destination = Destination(type: .coreAddress, text: coreAddress, label: label)
             let shown = try XCTUnwrap(SendAmountViewModel.label(of: destination))
             XCTAssertTrue(shown.hasPrefix("Unverified recipient: "), shown)
-            XCTAssertLessThanOrEqual(shown.count, "Unverified recipient: ".count + SendAmountViewModel.labelMaxLength + 3)
+            XCTAssertLessThanOrEqual(shown.count, "Unverified recipient: ".count + SendAmountViewModel.labelMaxLength + 3,
+                                     shown)
             XCTAssertTrue(shown.hasSuffix("..."), shown)
             XCTAssertGreaterThan(shown.count, "Unverified recipient: ...".count, "something of the label shows")
-            XCTAssertEqual(shown.components(separatedBy: "\\N{").count, shown.components(separatedBy: "}").count,
-                           "never ends inside a spelled-out name: \(shown)")
+            let body = shown.dropLast(3)
+            XCTAssertFalse(body.hasSuffix("\\") || body.hasSuffix("\\N"), "never ends inside an opener: \(shown)")
         }
     }
 
@@ -1342,6 +1345,7 @@ final class ExternalSendFlowTests: XCTestCase {
         // With an anchor, as on the Pay screens: the check would trap off the main actor if the input were asked.
         let provider = AnchorProvider()
         controller.presentationContextProvider = provider
+        defer { withExtendedLifetime(provider) {} }
         let empty = DWPaymentInputBuilder().emptyPaymentInput(with: .NFC)
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             DispatchQueue.global().async {
@@ -1349,6 +1353,35 @@ final class ExternalSendFlowTests: XCTestCase {
                 done.resume()
             }
         }
+    }
+
+    /// A payment-carrying input that reaches the old processor off the main thread is asked on the main thread:
+    /// while a send runs it is refused with the Toast over the screen that asked.
+    func testAPaymentOffTheMainThreadIsAskedOnTheMainThread() async throws {
+        let first = makeHarness()
+        let confirm = try await openConfirm(first)
+        first.executor.holdsSend = true
+        let sending = Task { await confirm.confirm() }
+        addTeardownBlock { @MainActor in
+            first.executor.releaseSend()
+            await sending.value
+        }
+        for _ in 0 ..< 200 where !first.executor.isHoldingSend { await Task.yield() }
+        let controller = PaymentController()
+        let provider = AnchorProvider()
+        controller.presentationContextProvider = provider
+        let input = DWPaymentInputBuilder().paymentInput(with: try XCTUnwrap(URL(string: "dash:\(coreAddress)?amount=1")))
+        try XCTSkipIf(input.parsedURI == nil && input.bip70Confirmation == nil, "the builder read no payment")
+
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                controller.performPayment(with: input)
+                done.resume()
+            }
+        }
+        for _ in 0 ..< 200 where provider.anchor.children.isEmpty { await Task.yield() }
+        XCTAssertFalse(provider.anchor.children.isEmpty, "the refusal Toast went over the anchor")
+        withExtendedLifetime((controller, provider)) {}
     }
 
     /// The app locked while the send ran with the host still up: its outcome waits for the unlock too, instead of
@@ -2242,10 +2275,22 @@ final class DetachedSendOutcomesTests: XCTestCase {
     }
 
     /// An inactive app (on the way back the lock comes up only at didBecomeActive) holds an on-screen outcome too.
-    func testAnInactiveAppHoldsAnOnScreenOutcome() {
-        XCTAssertTrue(DetachedSendOutcomes.mustWait(), "locked or inactive: canShow is false")
-        unlocked = true
+    func testAnInactiveAppHoldsAnOnScreenOutcome() throws {
+        let realCanShow = try XCTUnwrap(saved).0
+        let savedIsLocked = DetachedSendOutcomes.isLocked
+        let savedIsAppActive = DetachedSendOutcomes.isAppActive
+        defer {
+            DetachedSendOutcomes.isLocked = savedIsLocked
+            DetachedSendOutcomes.isAppActive = savedIsAppActive
+        }
+        DetachedSendOutcomes.canShow = realCanShow
+        DetachedSendOutcomes.isLocked = { false }
+        DetachedSendOutcomes.isAppActive = { false }
+        XCTAssertTrue(DetachedSendOutcomes.mustWait(), "unlocked but inactive waits")
+        DetachedSendOutcomes.isAppActive = { true }
         XCTAssertFalse(DetachedSendOutcomes.mustWait())
+        DetachedSendOutcomes.isLocked = { true }
+        XCTAssertTrue(DetachedSendOutcomes.mustWait(), "locked waits")
     }
 
     func testInTheUnlockedAppItShowsAtOnce() {

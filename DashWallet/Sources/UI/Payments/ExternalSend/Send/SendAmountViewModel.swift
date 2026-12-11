@@ -696,23 +696,23 @@ final class SendAmountViewModel: ObservableObject {
     /// The longest link label the To title shows once spelled out, in characters, before "...".
     static let labelMaxLength = 40
 
-    /// The To title has no line limit: the sender's text alone is cut, by its spelled-out length (a 🙂 spells out as
-    /// `\N{…}`), so the unverified marking around it always stays whole and something of the text always shows. The
-    /// cut text is already spelled out, plain ASCII, which spelling out again leaves as it is.
+    /// The To title has no line limit: the sender's text alone is cut, so the unverified marking around it stays
+    /// whole. Whole characters are kept while their spelled-out form (a 🙂 spells out as `\N{…}`) fits
+    /// `labelMaxLength`, so a cut never ends inside a spelled-out name and is spelled out whole again. A first
+    /// character whose name alone is longer is cut as its spelled-out text, back to its last whole name when there
+    /// is one. Either way at most `labelMaxLength` characters show before "...".
     private static func cut(_ text: String) -> String {
-        let spelled = text.trimmingCharacters(in: .whitespacesAndNewlines).spellingOutUnicodeNames
-        guard spelled.count > labelMaxLength else { return text }
-        var head = String(spelled.prefix(labelMaxLength))
-        // Never end inside a spelled-out name (`\N{SLIGHTLY SMI`): back off to before it, or keep the whole first
-        // one when nothing comes before it.
-        if let open = head.range(of: "\\N{", options: .backwards), !head[open.upperBound...].contains("}") {
-            let before = String(head[..<open.lowerBound])
-            if !before.isEmpty {
-                head = before
-            } else if let close = spelled.firstIndex(of: "}") {
-                head = String(spelled[...close])
-            }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.spellingOutUnicodeNames.count > labelMaxLength else { return text }
+        var kept = ""
+        for character in trimmed {
+            let next = kept + String(character)
+            guard next.spellingOutUnicodeNames.count <= labelMaxLength else { break }
+            kept = next
         }
+        guard kept.isEmpty, let first = trimmed.first else { return kept + "..." }
+        var head = String(String(first).spellingOutUnicodeNames.prefix(labelMaxLength))
+        if let close = head.lastIndex(of: "}") { head = String(head[...close]) }
         return head + "..."
     }
 

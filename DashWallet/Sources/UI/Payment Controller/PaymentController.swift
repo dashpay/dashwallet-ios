@@ -87,13 +87,18 @@ final class PaymentController: NSObject {
         // thread, where the check runs.
         let carriesPayment = input.parsedURI != nil || input.bip70Confirmation != nil
         if carriesPayment, !Thread.isMainThread {
-            DispatchQueue.main.async { self.performPayment(with: input) }
+            DispatchQueue.main.async { [weak self] in self?.performPayment(with: input) }
             return
         }
-        if carriesPayment, let anchor = presentationAnchor,
-           MainActor.assumeIsolated({
-               ExternalSendHostController.refusedWhileASendRuns(over: anchor, entry: "an old-processor payment")
-           }) {
+        if carriesPayment, MainActor.assumeIsolated({ ExternalSendFlow.isAnySendRunning }) {
+            // Refused with the Toast over the screen that asked; with that screen gone, only logged.
+            if let anchor = presentationAnchor {
+                _ = MainActor.assumeIsolated {
+                    ExternalSendHostController.refusedWhileASendRuns(over: anchor, entry: "an old-processor payment")
+                }
+            } else {
+                DWLogger.log("External send: an old-processor payment was refused, a send is still running")
+            }
             return
         }
         paymentProcessor.reset()

@@ -403,8 +403,10 @@ enum DetachedSendOutcomes {
     /// the background the app is inactive before the lock comes up (at didBecomeActive), so an inactive app waits
     /// too; Control Center then costs a Core send its transaction screen, shown as the Sent Toast. Replaced in tests.
     static var mustWait: () -> Bool = { !canShow() }
+    /// Whether the app is active; replaced in tests.
+    static var isAppActive: () -> Bool = { UIApplication.shared.applicationState == .active }
     /// Whether the unlocked app is on screen; replaced in tests.
-    static var canShow: () -> Bool = { !isLocked() && UIApplication.shared.applicationState == .active }
+    static var canShow: () -> Bool = { !isLocked() && isAppActive() }
     /// The controller a notice is shown over: the top of the app's main window (not whichever window is key: the
     /// lock window just stopped being it at the unlock), below an alert or a screen being dismissed, which would take
     /// the Toast with them. nil when there is none. Replaced in tests.
