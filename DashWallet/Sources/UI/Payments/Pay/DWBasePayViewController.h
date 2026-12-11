@@ -22,6 +22,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class DWPaymentInput;
+@class DWPaymentIntent;
+@class PaymentController;
 @protocol DWPayModelProtocol;
 
 @interface DWBasePayViewController : UIViewController
@@ -33,6 +35,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, assign) BOOL locksBalance;
 
+/// The payment request this flow was opened for — a scanned or linked request
+/// whose amount the payer settles here. A Core payment to its address pays it
+/// (`performPayToAddress:amount:`), so its label, message and callback scheme
+/// are kept. nil for a flow started without one.
+@property (nullable, nonatomic, strong) DWPaymentIntent *originatingPaymentIntent;
+
+/// The classic payment processor's controller for this flow, built on first
+/// use. Exposed for the Swift subclasses' amount step, which reads its
+/// `attempt` to stop a second payment while one is open.
+@property (readonly, nonatomic, strong) PaymentController *paymentController;
+
 - (void)performScanQRCodeAction;
 /// Assume pasteboard contains needed data and pay
 - (void)performPayToPasteboardAction;
@@ -43,9 +56,11 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// Deliberately not `performPayToURL:` with a `dash:…?amount=` string: that
 /// classifies a URI carrying a valid address as a DEEP LINK, and the processor
-/// answers a deep link by pushing the legacy amount screen — prefilled with the
-/// number the caller already collected. This routes straight to the
+/// answers a deep link by asking for an amount — opening the Send flow again
+/// for the number the caller already collected. This routes straight to the
 /// confirmation with the real fee instead.
+///
+/// A payment to the address of `originatingPaymentIntent` pays that request.
 - (void)performPayToAddress:(NSString *)address amount:(uint64_t)amount;
 
 /// Hand an already-built input to the classic payment processor.
@@ -78,6 +93,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// it) an address send gets; the delegate wiring lives in the base class,
 /// which is where the conformance is.
 - (void)presentSendSuccessWithTxidWire:(NSData *)txidWire;
+
+/// Open the Send flow prefilled with an address that came from outside it
+/// (a scan, paste, NFC or `dash:` link), on the From picker. `paymentIntent`
+/// is the request the address came with, if any.
+- (void)routeAddressIntoSendScreen:(NSString *)address
+                            amount:(uint64_t)amount
+                     paymentIntent:(nullable DWPaymentIntent *)paymentIntent;
 
 @end
 
