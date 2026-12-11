@@ -419,7 +419,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     private func isNotSent(_ outcome: SendOutcome, _ reason: String) -> Bool {
-        if case .notSent(let actual, _) = outcome { return actual.category == reason }
+        if case .notSent(let actual) = outcome { return actual.category == reason }
         return false
     }
 
@@ -666,7 +666,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             lockKept: false)
         guard case .failed(let error, let recorded) = result else { return XCTFail("expected failed, got \(result)") }
         XCTAssertFalse(recorded)
-        guard case .notSent(.rejected, _) = SendOutcome(error: error) else {
+        guard case .notSent(.rejected) = SendOutcome(error: error) else {
             return XCTFail("expected notSent(rejected), got \(SendOutcome(error: error))")
         }
     }
@@ -731,7 +731,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         let outcome = await executor.send(prepared)
 
-        guard case .notSent(.balanceChanged, _) = outcome else { return XCTFail("got \(outcome)") }
+        guard case .notSent(.balanceChanged) = outcome else { return XCTFail("got \(outcome)") }
         XCTAssertTrue(credits.runs.isEmpty, "nothing is withdrawn")
     }
 
@@ -759,7 +759,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         let outcome = await executor.send(prepared)
 
-        guard case .notSent(.balanceChanged, _) = outcome else { return XCTFail("got \(outcome)") }
+        guard case .notSent(.balanceChanged) = outcome else { return XCTFail("got \(outcome)") }
         XCTAssertTrue(credits.runs.isEmpty)
     }
 
@@ -1492,8 +1492,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// Through the coordinators' wrappers too: a wrapped not-sent class or input-limit refusal has no lock, a wrapped
-    /// unclassified invalid parameter is the minimum refusal.
+    /// Through the coordinators' wrappers too: a wrapped not-sent class or input-limit refusal has no lock. Only the
+    /// top-up call's own bare invalid parameter is the minimum refusal; a wrapped one comes from another call.
     func testWrappedFailuresAreReadThroughTheWrapper() {
         typealias Wrap = ShieldedTransferCoordinator.CoordinatorError
         let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
@@ -1503,7 +1503,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             check: AssetLockInputLimit.Check(amountDuffs: 1, inputBudget: 100)))))
         guard case .failed(let refusal, _) = LiveCoreTwoStepSend.identityTopUpFailure(
             after: Wrap.transferFailed(PlatformWalletError.invalidParameter("x"))) else { return XCTFail() }
-        XCTAssertTrue(refusal is MinimumAmountRefusal)
+        XCTAssertFalse(refusal is MinimumAmountRefusal)
     }
 
     /// The SDK's Platform to Shielded capacity refusal is the capacity change only when the wallet does not class it
@@ -1557,6 +1557,19 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(
             after: PlatformWalletError.walletOperation("x", payment: PlatformPaymentClass(delivery: .notSent,
                                                                                           isRetryable: true))))
+    }
+
+    /// A held lock goes on only by resuming it: a lock exists whatever the case, and an invalid parameter under it is
+    /// not the minimum refusal.
+    func testAHeldLockMayExistAndIsNotTheMinimumRefusal() {
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: PlatformWalletError.assetLockTooManyInputs("x", payment: held)))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: PlatformWalletError.noSelectableInputs("x", payment: held)))
+        guard case .failed(let error, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x", payment: held)) else { return XCTFail() }
+        XCTAssertFalse(error is MinimumAmountRefusal)
+        XCTAssertTrue(mayExist)
     }
 
     /// The SDK applies its minimum to the lock, the amount plus the Platform fee it carries: with the live fee policy
@@ -2384,7 +2397,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 let prepared = try await prepare(executor, route, amount: max, isMax: true)
                 identityNetwork.credits = lowered
                 let outcome = await executor.send(prepared)
-                guard case .notSent(.balanceChanged, _) = outcome else {
+                guard case .notSent(.balanceChanged) = outcome else {
                     return XCTFail("\(route) \(String(describing: lowered)): got \(outcome)")
                 }
             }

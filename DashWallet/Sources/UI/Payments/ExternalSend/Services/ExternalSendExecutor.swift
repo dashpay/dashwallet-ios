@@ -1131,8 +1131,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// invalid-parameter refusal is its minimum-amount check, unless the wallet classes it as a payment that may have
     /// left (`lockMayExist`).
     static func identityTopUpFailure(after error: Error) -> CoreTwoStepResult {
-        if case .invalidParameter? = AssetLockInputLimit.innermost(error) as? PlatformWalletError,
-           !lockMayExist(after: error) {
+        if case .invalidParameter? = error as? PlatformWalletError, !lockMayExist(after: error) {
             return .failed(coreTopUpMinimumRefusal, assetLockRecorded: false)
         }
         return .failed(error, assetLockRecorded: lockMayExist(after: error))
