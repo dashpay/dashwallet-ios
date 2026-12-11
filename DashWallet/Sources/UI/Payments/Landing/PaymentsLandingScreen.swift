@@ -130,6 +130,13 @@ struct PaymentsLandingScreen: View {
         showsHeader || isPickerMode
     }
 
+    /// A selector with a single segment has nothing to choose between — the
+    /// Quick Receive sheet opened from the lock screen shows only Receive —
+    /// so it is left out and the content moves up under the close bar.
+    private var showsTabSelector: Bool {
+        viewModel.visibleTabs.count > 1
+    }
+
     var body: some View {
         VStack(alignment: .center, spacing: 10) {
             if showsHeader {
@@ -139,16 +146,18 @@ struct PaymentsLandingScreen: View {
             }
 
             VStack(alignment: .center, spacing: 20) {
-                PaymentsTabSelector(
-                    tabs: viewModel.visibleTabs,
-                    selection: tabSelection
-                )
-                .frame(height: 70)
-                // Only where the selector is the top of the screen. With chrome
-                // above it this is a second top margin stacked on the VStack's
-                // own spacing, and the two read as one oversized gap.
-                .padding(.top, hasTopChrome ? 0 : Layout.selectorTopPadding)
-                .padding(.horizontal, 16)
+                if showsTabSelector {
+                    PaymentsTabSelector(
+                        tabs: viewModel.visibleTabs,
+                        selection: tabSelection
+                    )
+                    .frame(height: 70)
+                    // Only where the selector is the top of the screen. With chrome
+                    // above it this is a second top margin stacked on the VStack's
+                    // own spacing, and the two read as one oversized gap.
+                    .padding(.top, hasTopChrome ? 0 : Layout.selectorTopPadding)
+                    .padding(.horizontal, 16)
+                }
 
                 // ZStack, not a plain sibling: during the slide both the
                 // outgoing and incoming tab exist, and they have to share one
