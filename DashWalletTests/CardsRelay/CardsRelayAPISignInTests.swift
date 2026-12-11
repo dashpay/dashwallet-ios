@@ -17,6 +17,7 @@
 //  limitations under the License.
 
 @testable import dashpay
+import Security
 import XCTest
 
 private struct FixedCallContext: CardsRelayCallContextSource {
@@ -25,6 +26,28 @@ private struct FixedCallContext: CardsRelayCallContextSource {
 
     func current() -> CardsRelayCallContext {
         CardsRelayCallContext(walletId: walletId, network: network)
+    }
+}
+
+/// Answers `before` for the first `switchAfter` reads, `after` for every later one: a switch between two reads.
+private final class SwitchingCallContext: CardsRelayCallContextSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private let before: CardsRelayCallContext
+    private let after: CardsRelayCallContext
+    private let switchAfter: Int
+    private var reads = 0
+
+    init(before: CardsRelayCallContext, after: CardsRelayCallContext, switchAfter: Int = 1) {
+        self.before = before
+        self.after = after
+        self.switchAfter = switchAfter
+    }
+
+    func current() -> CardsRelayCallContext {
+        lock.lock()
+        defer { lock.unlock() }
+        reads += 1
+        return reads <= switchAfter ? before : after
     }
 }
 
@@ -151,6 +174,33 @@ final class CardsRelayAPISignInTests: XCTestCase {
         XCTAssertNil(stored)
     }
 
+    /// A code asked for one wallet and network is never sent for another (review C4).
+    func testSendLoginCodePinnedToAnotherContextSendsNothing() async {
+        let api = makeAPI()
+        let other = CardsRelaySessionKey(walletId: Data(repeating: 0xB2, count: 32), network: .testnet)
+        await assertThrows(.noSession) { _ = try await api.sendLoginCode(email: self.email, expecting: other) }
+        let mainnet = key(.mainnet)
+        await assertThrows(.noSession) { _ = try await api.sendLoginCode(email: self.email, expecting: mainnet) }
+        assertNoRequest()
+    }
+
+    /// The caller saw a switch (and back) before the code was asked for: nothing is sent (review C6).
+    func testSendLoginCodeWhoseCallerSawASwitchSendsNothing() async {
+        CardsRelayStubURLProtocol.stub(path: "/login", status: 202, body: "{\"expiresIn\": 600}")
+        await assertThrows(.noSession) {
+            _ = try await self.makeAPI().sendLoginCode(email: self.email, expecting: self.key(),
+                                                       isStillCurrent: { false })
+        }
+        assertNoRequest()
+    }
+
+    func testSendLoginCodePinnedToTheCurrentContextIsSent() async throws {
+        CardsRelayStubURLProtocol.stub(path: "/login", status: 202, body: "{\"expiresIn\": 600}")
+        let sent = try await makeAPI().sendLoginCode(email: email, expecting: key())
+        XCTAssertEqual(sent.validFor, 600)
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests(forPath: "/login").count, 1)
+    }
+
     func testSendLoginCodeWritesOneSuccessLine() async throws {
         CardsRelayStubURLProtocol.stub(path: "/login", status: 202, body: "{\"expiresIn\": 600}")
         _ = try await makeAPI().sendLoginCode(email: email)
@@ -180,7 +230,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
     func testVerifyLoginCodeRateLimitedCarriesWaitAndSendsOnce() async throws {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 429, body: Fixtures.errorRateLimited)
         let api = makeAPI()
-        await assertThrows(.rateLimited(retryAfter: 30)) { try await api.verifyLoginCode(code, email: email) }
+        await assertThrows(.rateLimited(retryAfter: 30)) {
+            try await api.verifyLoginCode(code, email: email, expecting: key())
+        }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests(forPath: "/verify-email").count, 1)
         let stored = try await store.load(key())
         XCTAssertNil(stored)
@@ -205,7 +257,7 @@ final class CardsRelayAPISignInTests: XCTestCase {
     func testVerifyLoginCodeServiceUnavailableIsNotRepeated() async {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 503, body: Fixtures.errorServiceUnavailable)
         let api = makeAPI()
-        await assertThrows(.serviceUnavailable) { try await api.verifyLoginCode(code, email: email) }
+        await assertThrows(.serviceUnavailable) { try await api.verifyLoginCode(code, email: email, expecting: key()) }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests(forPath: "/verify-email").count, 1)
     }
 
@@ -213,7 +265,7 @@ final class CardsRelayAPISignInTests: XCTestCase {
 
     func testVerifyLoginCodeStoresPairForWalletAndNetwork() async throws {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
-        try await makeAPI().verifyLoginCode(code, email: email)
+        try await makeAPI().verifyLoginCode(code, email: email, expecting: key())
         let stored = try await store.load(key())
         XCTAssertEqual(stored, CardsRelayStoredSession(
             pair: CardsRelaySessionPair(accessToken: "test-access-1", refreshToken: "test-refresh-1"),
@@ -225,7 +277,7 @@ final class CardsRelayAPISignInTests: XCTestCase {
 
     func testVerifyLoginCodePostsEmailAndCodeToStaging() async throws {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
-        try await makeAPI().verifyLoginCode(code, email: email)
+        try await makeAPI().verifyLoginCode(code, email: email, expecting: key())
         guard let request = CardsRelayStubURLProtocol.requests.first else { return XCTFail("no request") }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 1)
         XCTAssertEqual(request.method, "POST")
@@ -234,7 +286,8 @@ final class CardsRelayAPISignInTests: XCTestCase {
         XCTAssertEqual(body, ["email": email, "code": code])
     }
 
-    func testVerifyLoginCodeKeepsPairInMemoryWhenSaveFails() async throws {
+    /// A verified code whose pair could not be saved is a temporary problem, and nothing is held (review R8).
+    func testVerifyLoginCodeWhoseSaveFailsThrowsSessionStoreFailedAndHoldsNothing() async throws {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
         await store.setFailing(.save, true)
         let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
@@ -243,12 +296,15 @@ final class CardsRelayAPISignInTests: XCTestCase {
         let api = CardsRelayAPI(callContext: FixedCallContext(walletId: wallet, network: .testnet),
                                 coordinators: coordinators, transport: transport, log: { recorder.append($0) })
 
-        try await api.verifyLoginCode(code, email: email)
+        await assertThrows(.sessionStoreFailed) {
+            try await api.verifyLoginCode(self.code, email: self.email, expecting: self.key())
+        }
 
         let stored = try await store.load(key())
         XCTAssertNil(stored)
-        let held = try await coordinators.coordinator(for: .testnet).credential(for: wallet)
-        XCTAssertEqual(held.accessToken, "test-access-1")
+        await store.setFailing(.save, false)
+        let held = try? await coordinators.coordinator(for: .testnet).credential(for: wallet)
+        XCTAssertNil(held, "the unsaved pair is still held")
         XCTAssertEqual(recorder.lines.filter { $0.contains("call=verifyLoginCode") }.count, 1)
     }
 
@@ -258,7 +314,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
         await store.setFailing(.save, true)
 
-        try await makeAPI().verifyLoginCode(code, email: email)
+        await assertThrows(.sessionStoreFailed) {
+            try await self.makeAPI().verifyLoginCode(self.code, email: self.email, expecting: self.key())
+        }
 
         let stored = try await store.load(key())
         XCTAssertNil(stored, "the previous account's record is still in the store: \(String(describing: stored))")
@@ -269,7 +327,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
     func testVerifyLoginCodeWrongCodeCarriesAttemptsLeftAndStoresNothing() async throws {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 400, body: Fixtures.errorCodeInvalid)
         let api = makeAPI()
-        await assertThrows(.codeInvalid(attemptsLeft: 2)) { try await api.verifyLoginCode(code, email: email) }
+        await assertThrows(.codeInvalid(attemptsLeft: 2)) {
+            try await api.verifyLoginCode(code, email: email, expecting: key())
+        }
         let stored = try await store.load(key())
         XCTAssertNil(stored)
         assertOneLine(["call=verifyLoginCode", "outcome=codeInvalid", "kind=refusal"])
@@ -278,7 +338,7 @@ final class CardsRelayAPISignInTests: XCTestCase {
     func testVerifyLoginCodeExpiredCode() async throws {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 400, body: Fixtures.errorCodeExpired)
         let api = makeAPI()
-        await assertThrows(.codeExpired) { try await api.verifyLoginCode(code, email: email) }
+        await assertThrows(.codeExpired) { try await api.verifyLoginCode(code, email: email, expecting: key()) }
         let stored = try await store.load(key())
         XCTAssertNil(stored)
     }
@@ -286,7 +346,7 @@ final class CardsRelayAPISignInTests: XCTestCase {
     func testVerifyLoginCodeTooManyAttempts() async throws {
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 400, body: Fixtures.errorTooManyAttempts)
         let api = makeAPI()
-        await assertThrows(.tooManyAttempts) { try await api.verifyLoginCode(code, email: email) }
+        await assertThrows(.tooManyAttempts) { try await api.verifyLoginCode(code, email: email, expecting: key()) }
         let stored = try await store.load(key())
         XCTAssertNil(stored)
     }
@@ -294,7 +354,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
     func testVerifyLoginCodeRefusesMalformedCodesWithoutContactingCardsRelay() async throws {
         let api = makeAPI()
         for bad in ["12345", "12a456", "１２３４５６", "1234567", "", " 65432", "65432\n"] {
-            await assertThrows(.invalidInput(inputs: ["code"])) { try await api.verifyLoginCode(bad, email: email) }
+            await assertThrows(.invalidInput(inputs: ["code"])) {
+                try await api.verifyLoginCode(bad, email: email, expecting: key())
+            }
         }
         assertNoRequest()
         let stored = try await store.load(key())
@@ -304,7 +366,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
 
     func testVerifyLoginCodeMalformedCodeLogsInputNameOnly() async {
         let api = makeAPI()
-        await assertThrows(.invalidInput(inputs: ["code"])) { try await api.verifyLoginCode("12a456", email: email) }
+        await assertThrows(.invalidInput(inputs: ["code"])) {
+            try await api.verifyLoginCode("12a456", email: email, expecting: key())
+        }
         assertOneLine(["call=verifyLoginCode", "network=testnet", "outcome=invalidInput", "inputs=code"])
     }
 
@@ -312,14 +376,16 @@ final class CardsRelayAPISignInTests: XCTestCase {
 
     func testVerifyLoginCodeWithoutActiveWalletIsNoSessionAndSendsNothing() async {
         let api = makeAPI(walletId: nil)
-        await assertThrows(.noSession) { try await api.verifyLoginCode(code, email: email) }
+        await assertThrows(.noSession) { try await api.verifyLoginCode(code, email: email, expecting: key()) }
         assertNoRequest()
         assertOneLine(["call=verifyLoginCode", "outcome=noSession", "kind=signInAgain"])
     }
 
     func testInputIsCheckedBeforeSession() async {
         let api = makeAPI(walletId: nil)
-        await assertThrows(.invalidInput(inputs: ["code"])) { try await api.verifyLoginCode("12345", email: email) }
+        await assertThrows(.invalidInput(inputs: ["code"])) {
+            try await api.verifyLoginCode("12345", email: email, expecting: key())
+        }
         assertNoRequest()
     }
 
@@ -327,6 +393,84 @@ final class CardsRelayAPISignInTests: XCTestCase {
         CardsRelayStubURLProtocol.stub(path: "/login", status: 202, body: "{\"expiresIn\": 600}")
         let sent = try await makeAPI(walletId: nil).sendLoginCode(email: email)
         XCTAssertEqual(sent.validFor, 600)
+    }
+
+    // MARK: - AC-17 expected context
+
+    private func seedPair(_ walletId: Data, _ network: WalletEnvironment.NetworkKind, _ n: Int) async throws {
+        try await store.save(CardsRelaySessionPair(accessToken: "test-access-\(n)", refreshToken: "test-refresh-\(n)"),
+                             for: CardsRelaySessionKey(walletId: walletId, network: network))
+    }
+
+    func testVerifyLoginCodeForAnotherWalletThanPinnedIsNoSessionAndTouchesNothing() async throws {
+        let other = Data(repeating: 0xB2, count: 32)
+        try await seedPair(wallet, .testnet, 1)
+        try await seedPair(other, .testnet, 2)
+        let api = makeAPI()
+        let expectingOther = CardsRelaySessionKey(walletId: other, network: .testnet)
+        await assertThrows(.noSession) { try await api.verifyLoginCode(code, email: email, expecting: expectingOther) }
+        assertNoRequest()
+        let pinned = try await store.load(key())
+        let otherStored = try await store.load(expectingOther)
+        XCTAssertEqual(pinned?.pair.accessToken, "test-access-1")
+        XCTAssertEqual(otherStored?.pair.accessToken, "test-access-2")
+        assertOneLine(["call=verifyLoginCode", "outcome=noSession", "kind=signInAgain"])
+    }
+
+    func testVerifyLoginCodeForAnotherNetworkThanPinnedIsNoSessionAndTouchesNothing() async throws {
+        try await seedPair(wallet, .testnet, 1)
+        try await seedPair(wallet, .mainnet, 3)
+        let api = makeAPI()
+        await assertThrows(.noSession) { try await api.verifyLoginCode(code, email: email, expecting: key(.mainnet)) }
+        assertNoRequest()
+        let pinned = try await store.load(key())
+        let mainnet = try await store.load(key(.mainnet))
+        XCTAssertEqual(pinned?.pair.accessToken, "test-access-1")
+        XCTAssertEqual(mainnet?.pair.accessToken, "test-access-3")
+        assertOneLine(["call=verifyLoginCode", "outcome=noSession"])
+    }
+
+    func testVerifyLoginCodeForAnotherContextKeepsTheStagedEmail() async throws {
+        let id = UUID().uuidString
+        let service = "org.dash.cardsrelay.session.test-\(id)"
+        let defaults = UserDefaults(suiteName: service) ?? .standard
+        defaults.set(true, forKey: "cardsRelaySession.v1.installSwept")
+        defer {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                           kSecAttrService as String: service] as CFDictionary)
+            defaults.removePersistentDomain(forName: service)
+        }
+        let keychainStore = KeychainCardsRelaySessionStore(service: service, defaults: defaults)
+        await keychainStore.stageEmail(email, for: key())
+        let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
+        let api = CardsRelayAPI(callContext: FixedCallContext(walletId: wallet, network: .testnet),
+                                coordinators: CardsRelaySessionCoordinators(store: keychainStore, transport: transport),
+                                transport: transport, log: { _ in })
+        let other = CardsRelaySessionKey(walletId: Data(repeating: 0xB2, count: 32), network: .testnet)
+
+        await assertThrows(.noSession) { try await api.verifyLoginCode(code, email: email, expecting: other) }
+
+        assertNoRequest()
+        // The staged email is still there: the next pair saved for the pinned key is stored with it.
+        let pair = CardsRelaySessionPair(accessToken: "test-access-1", refreshToken: "test-refresh-1")
+        try await keychainStore.save(pair, for: key())
+        let signIn = try await keychainStore.signInState(for: key())
+        XCTAssertEqual(signIn, .signedIn(email: email))
+    }
+
+    func testMalformedCodeIsInvalidInputEvenWhenExpectingDiffersFromThePinnedContext() async {
+        let api = makeAPI()
+        let other = CardsRelaySessionKey(walletId: Data(repeating: 0xB2, count: 32), network: .testnet)
+        await assertThrows(.invalidInput(inputs: ["code"])) {
+            try await api.verifyLoginCode("12345", email: email, expecting: other)
+        }
+        assertNoRequest()
+    }
+
+    func testVerifyLoginCodeWithoutActiveWalletIsNoSessionForAnyExpectation() async {
+        let api = makeAPI(walletId: nil)
+        await assertThrows(.noSession) { try await api.verifyLoginCode(code, email: email, expecting: key()) }
+        assertNoRequest()
     }
 
     // MARK: - AC-24 network first
@@ -338,7 +482,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
                                  for: key(network))
             let api = makeAPI(network: network)
             await assertThrows(.notAvailableOnNetwork) { _ = try await api.sendLoginCode(email: email) }
-            await assertThrows(.notAvailableOnNetwork) { try await api.verifyLoginCode(code, email: email) }
+            await assertThrows(.notAvailableOnNetwork) {
+                try await api.verifyLoginCode(code, email: email, expecting: key())
+            }
             await assertThrows(.notAvailableOnNetwork) { _ = try await api.merchant(id: "demo-product-fixed") }
             assertNoRequest()
             XCTAssertEqual(recorder.lines.count, 3, "one log line per call")
@@ -350,7 +496,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
 
     func testNetworkIsCheckedBeforeInputAndSession() async {
         let api = makeAPI(network: .mainnet, walletId: nil)
-        await assertThrows(.notAvailableOnNetwork) { try await api.verifyLoginCode("12a", email: email) }
+        await assertThrows(.notAvailableOnNetwork) {
+            try await api.verifyLoginCode("12a", email: email, expecting: key())
+        }
         assertNoRequest()
         assertOneLine(["call=verifyLoginCode", "network=mainnet", "outcome=notAvailableOnNetwork", "kind=refusal"])
     }
@@ -521,7 +669,7 @@ final class CardsRelayAPISignInTests: XCTestCase {
         let (api, coordinators) = makeAPIAndCoordinators()
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
         CardsRelayStubURLProtocol.hold(path: "/verify-email", requestNumber: 1)
-        let verifying = Task { try await api.verifyLoginCode(self.code, email: self.email) }
+        let verifying = Task { try await api.verifyLoginCode(self.code, email: self.email, expecting: self.key()) }
         let deadline = Date().addingTimeInterval(5)
         while CardsRelayStubURLProtocol.requests(forPath: "/verify-email").isEmpty, Date() < deadline {
             try await Task.sleep(nanoseconds: 1_000_000)
@@ -546,13 +694,96 @@ final class CardsRelayAPISignInTests: XCTestCase {
         }
     }
 
+    /// A switch while the sign-out count is read: the code is not sent for the wallet that is no longer active
+    /// (review N2).
+    func testVerifyLoginCodeWhoseContextChangesDuringTheSignOutReadSendsNothing() async throws {
+        let api = makeSwitchingAPI(switchAfter: 1)
+        CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
+
+        await assertThrows(.noSession) {
+            try await api.verifyLoginCode(self.code, email: self.email, expecting: self.key())
+        }
+
+        assertNoRequest()
+        let stored = try await store.load(key())
+        XCTAssertNil(stored, "a pair was stored for the wallet that is no longer active")
+    }
+
+    /// A switch while the code is verified: the pair CardsRelay answers is not kept for the wallet that is no longer
+    /// active (review N2, AC-17).
+    func testVerifyLoginCodeWhoseContextChangesWhileTheCodeIsVerifiedKeepsNothing() async throws {
+        let api = makeSwitchingAPI(switchAfter: 2)
+        CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
+
+        await assertThrows(.noSession) {
+            try await api.verifyLoginCode(self.code, email: self.email, expecting: self.key())
+        }
+
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests(forPath: "/verify-email").count, 1)
+        let stored = try await store.load(key())
+        XCTAssertNil(stored, "a pair was stored for the wallet that is no longer active")
+    }
+
+    /// The caller saw a switch (and back) while the code was verified: the pair is not kept, although the context is
+    /// the same again (review C6, AC-17).
+    func testVerifyLoginCodeWhoseCallerSawASwitchWhileTheCodeIsVerifiedKeepsNothing() async throws {
+        let api = makeAPI(walletId: wallet)
+        CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
+        let checks = CallCounter()
+
+        await assertThrows(.noSession) {
+            try await api.verifyLoginCode(self.code, email: self.email, expecting: self.key(),
+                                          isStillCurrent: { checks.next() < 1 })
+        }
+
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests(forPath: "/verify-email").count, 1)
+        let stored = try await store.load(key())
+        XCTAssertNil(stored, "a pair was stored for a sign-in its caller closed")
+    }
+
+    /// The caller saw a switch (and back) during the sign-out count read: the code is not sent (review C6).
+    func testVerifyLoginCodeWhoseCallerSawASwitchDuringTheSignOutReadSendsNothing() async throws {
+        let api = makeAPI(walletId: wallet)
+        CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
+
+        await assertThrows(.noSession) {
+            try await api.verifyLoginCode(self.code, email: self.email, expecting: self.key(),
+                                          isStillCurrent: { false })
+        }
+
+        assertNoRequest()
+    }
+
+    private final class CallCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        /// Returns the number of earlier calls.
+        func next() -> Int {
+            lock.lock(); defer { lock.unlock() }
+            defer { count += 1 }
+            return count
+        }
+    }
+
+    private func makeSwitchingAPI(switchAfter: Int) -> CardsRelayAPI {
+        let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
+        let coordinators = CardsRelaySessionCoordinators(store: store, transport: transport)
+        let recorder = self.recorder
+        let context = SwitchingCallContext(
+            before: CardsRelayCallContext(walletId: wallet, network: .testnet),
+            after: CardsRelayCallContext(walletId: Data(repeating: 0xB2, count: 32), network: .testnet),
+            switchAfter: switchAfter)
+        return CardsRelayAPI(callContext: context, coordinators: coordinators, transport: transport,
+                             log: { recorder.append($0) })
+    }
+
     func testVerifyLoginCodeAfterASignOutSignsIn() async throws {
         let (api, coordinators) = makeAPIAndCoordinators()
         try await seedSession(wallet, 0, network: .testnet)
         try await api.signOut(walletId: wallet, network: .testnet)
         CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: issuedPair)
 
-        try await api.verifyLoginCode(code, email: email)
+        try await api.verifyLoginCode(code, email: email, expecting: key())
 
         let stored = try await store.load(key())
         XCTAssertEqual(stored?.pair.accessToken, "test-access-1")

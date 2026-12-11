@@ -16,6 +16,7 @@
 //
 
 import Foundation
+import os
 import SwiftDashSDK
 
 /// DashSync-free network identity + wallet presence for the app.
@@ -274,15 +275,32 @@ public final class WalletEnvironment: NSObject {
         UserDefaults.standard.data(forKey: activeWalletIdKey(for: network))
     }
 
+    private static let activeWalletRevisions = OSAllocatedUnfairLock<[NetworkKind: Int]>(initialState: [:])
+
+    /// Counts the writes that changed `network`'s active-wallet registry. A
+    /// caller that read it before an await sees a change of that network's
+    /// wallet by its having moved, also when no
+    /// `activeWalletDidChangeNotification` follows the write (a switch that
+    /// fails after writing, a fallback bind) and when a later write restores
+    /// the same wallet. A write on another network does not move it.
+    public static func activeWalletRevision(for network: NetworkKind) -> Int {
+        activeWalletRevisions.withLock { $0[network, default: 0] }
+    }
+
     /// Persist (or clear, when `id` is `nil`) the active walletId for
-    /// `network`. Sole writer of the per-network active-wallet key.
+    /// `network`. Sole writer of the per-network active-wallet key; a write
+    /// that changes the stored value moves `activeWalletRevision(for: network)`.
     public static func setActiveWalletId(_ id: Data?, for network: NetworkKind) {
         let defaults = UserDefaults.standard
         let key = activeWalletIdKey(for: network)
-        if let id {
-            defaults.set(id, forKey: key)
-        } else {
-            defaults.removeObject(forKey: key)
+        activeWalletRevisions.withLock { revisions in
+            guard defaults.data(forKey: key) != id else { return }
+            if let id {
+                defaults.set(id, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+            revisions[network, default: 0] += 1
         }
     }
 

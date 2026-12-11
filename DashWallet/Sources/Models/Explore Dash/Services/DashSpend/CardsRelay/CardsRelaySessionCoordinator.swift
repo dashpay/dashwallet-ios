@@ -188,6 +188,22 @@ actor CardsRelaySessionCoordinator {
                                     signIn: state.signIn)
     }
 
+    /// Loads the wallet's session and renews it, through the same renewal as a refused call, unless `isValid` says
+    /// its access credential is still valid (the caller reads the credential's expiry against the wall clock; this
+    /// actor's clock is monotonic). Returns false when there is no session. The renewal is the one a refused call
+    /// runs, with its one retry within 60 s.
+    func renewIfExpired(for walletId: Data, isValid: @Sendable (String) -> Bool) async throws -> Bool {
+        let credential: CardsRelayCredential
+        do {
+            credential = try await self.credential(for: walletId)
+        } catch CardsRelayError.noSession {
+            return false
+        }
+        if isValid(credential.accessToken) { return true }
+        _ = try await sessionRefused(credential, for: walletId)
+        return true
+    }
+
     /// How many sign-outs the wallet has had this run.
     func signOutCount(for walletId: Data) -> Int { wallets[walletId]?.signOuts ?? 0 }
 
@@ -209,26 +225,29 @@ actor CardsRelaySessionCoordinator {
 
     /// Adopts the pair of a code verification that read `signOutsBefore` before it sent. Throws `noSession` when a
     /// sign-out happened since: before the adopt (nothing is held or saved), or while its save was awaited (the
-    /// sign-out has ended the session and queued the end of its record).
+    /// sign-out has ended the session and queued the end of its record). Throws `sessionStoreFailed`, holding nothing,
+    /// when the pair could not be saved: a sign-in the device did not keep is no sign-in.
     func adopt(_ pair: CardsRelaySessionPair, for walletId: Data,
                signOutsBefore: Int) async throws -> CardsRelayCredential {
         guard signOutCount(for: walletId) == signOutsBefore else { throw CardsRelayError.noSession }
-        let credential = await install(pair, for: walletId)
+        let installed = await install(pair, for: walletId)
         guard signOutCount(for: walletId) == signOutsBefore else { throw CardsRelayError.noSession }
-        return credential
+        guard installed.saved else { throw CardsRelayError.sessionStoreFailed }
+        return installed.credential
     }
 
     #if DEBUG
     /// Adopts without a sign-out check; compiled in Debug builds only, for tests. Production callers use the
     /// overload with `signOutsBefore`.
     func adopt(_ pair: CardsRelaySessionPair, for walletId: Data) async -> CardsRelayCredential {
-        await install(pair, for: walletId)
+        await install(pair, for: walletId).credential
     }
     #endif
 
     /// Holds the new pair in memory before the save is awaited, so every writer of the replaced session fails its
-    /// generation check while the save is suspended.
-    private func install(_ pair: CardsRelaySessionPair, for walletId: Data) async -> CardsRelayCredential {
+    /// generation check while the save is suspended. A failed save drops the held pair again.
+    private func install(_ pair: CardsRelaySessionPair,
+                         for walletId: Data) async -> (credential: CardsRelayCredential, saved: Bool) {
         var state = wallets[walletId, default: WalletState()]
         state.pair = pair
         state.storeHoldsPair = false
@@ -237,22 +256,26 @@ actor CardsRelaySessionCoordinator {
         state.signIn += 1
         state.ended = false
         wallets[walletId] = state
+        let credential = CardsRelayCredential(accessToken: pair.accessToken, generation: state.generation,
+                                              signIn: state.signIn)
         do {
             try await write(walletId, savingGeneration: state.generation) { [key = key(walletId)] in
                 try await $0.save(pair, for: key)
             }
         } catch {
-            log("saving the new session failed, it is kept in memory for this run")
+            log("saving the new session failed, it is not used")
             await endReplacedRecord(walletId, signIn: state.signIn)
+            if isCurrent(walletId, state.generation) { wallets[walletId]?.pair = nil }
+            return (credential, false)
         }
-        return CardsRelayCredential(accessToken: pair.accessToken, generation: state.generation, signIn: state.signIn)
+        return (credential, true)
     }
 
     /// A sign-in whose save failed must not leave the previous account's record restorable. Ends the record on the
     /// wallet's write chain, unless another sign-in or an end replaced the adopted session meanwhile, or a later save
     /// put its pair in the store: the record then belongs to that one. When the end fails, the record is marked as
     /// renewing, so a relaunch ends it instead of restoring it; only a store that takes neither write keeps it. The
-    /// adopted pair stays held either way.
+    /// caller drops the unsaved pair afterwards.
     private func endReplacedRecord(_ walletId: Data, signIn: Int) async {
         guard ownsReplacedRecord(walletId, signIn: signIn) else { return }
         do {
@@ -379,6 +402,11 @@ actor CardsRelaySessionCoordinator {
                 return try await accept(renewedPair, for: walletId, from: generation, signIn: signIn)
             case .failed(let refused):
                 try await settleFailedRenewal(refused, walletId: walletId, sentAt: sentAt)
+            case .notSent:
+                // Counted as no presentation: the error says the request did not leave the device (see
+                // `CardsRelayTransport.neverSent` for the accepted exception).
+                await clearMark(walletId, after: Self.unsent)
+                throw CardsRelayError.connectionFailed
             }
         }
     }
@@ -489,13 +517,19 @@ actor CardsRelaySessionCoordinator {
     private enum RenewalAttempt {
         case renewed(CardsRelaySessionPair)
         case failed(CardsRelayAPI.Refused)
+        /// The transport counted the request as never sent.
+        case notSent
     }
+
+    private static let unsent = CardsRelayAPI.Refused(error: .connectionFailed, code: nil, messageLength: nil)
 
     private func sendRenewal(_ pair: CardsRelaySessionPair, baseURL: URL) async -> RenewalAttempt {
         let result = await transport.send(.refreshToken(baseURL: baseURL, refreshToken: pair.refreshToken))
         switch result {
         case .connectionFailure:
             return .failed(CardsRelayAPI.Refused(error: .connectionFailed, code: nil, messageLength: nil))
+        case .notSent:
+            return .notSent
         case let .response(httpStatus, body):
             if (200..<300).contains(httpStatus) {
                 guard let renewed = try? JSONDecoder().decode(RenewalResponse.self, from: body) else {
@@ -603,6 +637,7 @@ actor CardsRelaySessionCoordinator {
         switch attempt {
         case .renewed: record(.completed)
         case .failed(let refused): record(refused)
+        case .notSent: record(Self.unsent)
         }
     }
 
