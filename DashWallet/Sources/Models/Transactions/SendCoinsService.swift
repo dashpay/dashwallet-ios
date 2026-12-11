@@ -146,6 +146,9 @@ public final class SendCoinsService: NSObject {
             // purchase is recorded rather than dropped; the caller decides how to present it.
             throw DashSpendError.paymentStatusUnknown(
                 txIdWire: Data(txHashDisplay.reversed()), reason: reason)
+        } catch let error as BIP70Error where error == .walletChanged || error == .openedWithoutWallet {
+            // Nothing left the device; shown as the purchase failure it is.
+            throw DashSpendError.paymentProcessingError(error.errorDescription ?? "")
         }
 
         let txidWire = Data(result.txHashDisplay.reversed())

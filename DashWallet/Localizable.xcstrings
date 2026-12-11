@@ -69639,6 +69639,9 @@
         }
       }
     },
+    "An unban for this masternode was sent, or may have been sent, less than an hour ago. Don't send another — check the masternode's status again in a few minutes." : {
+      "comment" : "Masternode unban: a previous unban for the node may still be on its way into a block"
+    },
     "An unknown error occurred. Please try again later." : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -152561,6 +152564,7 @@
       }
     },
     "Couldn't make payment" : {
+      "comment" : "Send failed",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -519946,7 +519950,10 @@
       }
     },
     "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again." : {
-      "comment" : "Send refused: another wallet or network became active between the confirmation and the broadcast"
+      "comment" : "BIP70 payment error: another wallet or network became active between signing and sending\nSend refused: another wallet or network became active between the confirmation and the broadcast"
+    },
+    "The active wallet or network changed during the unban. Nothing was sent. To unban this masternode, switch back to its wallet and network and try again." : {
+      "comment" : "Masternode unban: another wallet or network became active between starting the unban and sending it"
     },
     "The amount is more than what you're sending." : {
       "comment" : "Dash DEX / dex_error_insufficient_balance",
@@ -552117,6 +552124,9 @@
         }
       }
     },
+    "The unban may have been sent, and its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes." : {
+      "comment" : "Masternode unban: an error after which the broadcast may have reached the network"
+    },
     "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes." : {
       "comment" : "Masternode unban",
       "localizations" : {
@@ -560281,6 +560291,9 @@
           }
         }
       }
+    },
+    "The wallet wasn't ready when this payment was opened. Nothing was sent; open the payment again." : {
+      "comment" : "BIP70 payment error: the payment request was opened before the wallet was loaded"
     },
     "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it." : {
       "comment" : "SPV diagnostics",
@@ -607144,6 +607157,7 @@
       }
     },
     "Transaction not sent" : {
+      "comment" : "Send failed: the network rejected the transaction",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -608195,6 +608209,7 @@
       }
     },
     "Transaction status unknown" : {
+      "comment" : "Send failed: the network gave no verdict",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

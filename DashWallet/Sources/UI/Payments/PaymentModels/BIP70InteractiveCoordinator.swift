@@ -235,6 +235,15 @@ final class BIP70InteractiveCoordinator: NSObject {
     }
 
     static func nsError(_ error: Error) -> NSError {
+        if let bip = error as? BIP70Error, case .broadcastOutcomeUnknown(_, let reason) = bip {
+            // The send's own unknown-outcome error, so the payment screen treats it as every
+            // other send does: "Transaction status unknown", and Send stays off — the merchant
+            // may already hold the bytes, and a retry would pay twice.
+            return WalletSendService.broadcastUnknownError(
+                description: bip.errorDescription
+                    ?? String(localized: "Payment failed", comment: "BIP70 payment error"),
+                diagnostic: reason)
+        }
         if let bip = error as? BIP70Error {
             return NSError(domain: errorDomain,
                            code: bip == .insecureTransport ? refusalErrorCode : 1,

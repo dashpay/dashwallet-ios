@@ -72,6 +72,13 @@ enum BIP70Error: Error, Equatable {
     /// The built transaction costs more network fee than the user approved. Nothing was posted
     /// or broadcast and the build was discarded; `builtFee` is the fee to put to the user.
     case feeAboveConfirmed(builtFee: UInt64)
+    /// The active wallet or network changed after the transaction was signed. Raised before the
+    /// signed bytes leave the device (the Payment POST, or the broadcast of a request with no
+    /// payment URL), so nothing was sent and the build was discarded.
+    case walletChanged
+    /// No wallet was bound when the request was opened, so its confirmation has nothing to send
+    /// from even once one is. Raised at the build; nothing was sent.
+    case openedWithoutWallet
 }
 
 extension BIP70Error: LocalizedError {
@@ -133,6 +140,12 @@ extension BIP70Error: LocalizedError {
         case .feeAboveConfirmed:
             return String(localized: "The network fee for this payment is higher than shown. Nothing was sent.",
                                      comment: "BIP70 payment error")
+        case .walletChanged:
+            return String(localized: "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again.",
+                          comment: "BIP70 payment error: another wallet or network became active between signing and sending")
+        case .openedWithoutWallet:
+            return String(localized: "The wallet wasn't ready when this payment was opened. Nothing was sent; open the payment again.",
+                          comment: "BIP70 payment error: the payment request was opened before the wallet was loaded")
         }
     }
 

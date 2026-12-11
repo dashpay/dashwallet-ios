@@ -154,7 +154,8 @@ final class PreparedStandardSend: NSObject {
             throw error
         }
 
-        switch outcome {
+        // A rejection the wallet classes as possibly sent is an unknown outcome.
+        switch SwiftDashSDKTransactionSender.classified(outcome) {
         case .accepted:
             claimLock.lock()
             broadcastState = .accepted
@@ -869,6 +870,25 @@ final class WalletSendService: NSObject {
     @objc(isBroadcastUnknownError:)
     static func isBroadcastUnknownError(_ error: NSError) -> Bool {
         error.domain == errorDomain && error.code == ErrorCode.broadcastUnknown.rawValue
+    }
+
+    /// The payment screen's alert title for a failed send: the broadcast's own outcome when the
+    /// error carries one, else the generic failure.
+    @objc(paymentFailureTitleForError:)
+    static func paymentFailureTitle(for error: NSError?) -> String {
+        if let error, isBroadcastUnknownError(error) {
+            return String(localized: "Transaction status unknown", comment: "Send failed: the network gave no verdict")
+        }
+        if let error, isBroadcastRejectedError(error) {
+            return String(localized: "Transaction not sent", comment: "Send failed: the network rejected the transaction")
+        }
+        return String(localized: "Couldn't make payment", comment: "Send failed")
+    }
+
+    /// The error `isBroadcastUnknownError` recognizes, for a send made outside this service
+    /// (BIP70), so the payment screen treats its unknown outcome like every other send's.
+    static func broadcastUnknownError(description: String, diagnostic: String?) -> NSError {
+        makeError(code: .broadcastUnknown, description: description, diagnostic: diagnostic)
     }
 
     /// The send gate for completion-based callers (DWPaymentProcessor's broadcast paths): the
