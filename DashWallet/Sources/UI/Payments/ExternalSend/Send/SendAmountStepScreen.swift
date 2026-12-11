@@ -123,6 +123,16 @@ struct SendAmountScreen: View {
                 .accessibilityIdentifier("send_fee_retry")
                 .padding(.top, 8)
         }
+        if viewModel.isPayViaCoreVisible {
+            DashUIKit.DashButton(
+                text: String(localized: "Pay via Core", comment: "External send"),
+                size: .small,
+                style: .tintedBlue,
+                action: { viewModel.payViaCore() })
+                .fixedSize()
+                .accessibilityIdentifier("send_pay_via_core")
+                .padding(.top, 8)
+        }
     }
 
     private var showsUnitPicker: Bool {
@@ -252,13 +262,16 @@ private func previewScreen(
     text: String = "", duffs: UInt64 = 0, fee: UInt64? = 1_000, isMax: Bool = false,
     estimating: Bool = false, failed: Bool = false, recipient: IdentityRecipient? = nil,
     changedNotice: String? = nil, restoreSyncRunning: Bool = false, ownIdentityID: String? = nil,
-    closesFeeDialog: Bool = false, contactRefusal: ContactPrepareRefusal? = nil
+    closesFeeDialog: Bool = false, contactRefusal: ContactPrepareRefusal? = nil,
+    contactChannelBroken: Bool = false
 ) -> some View {
     let vm = SendAmountViewModel(destination: destination, pinnedSource: nil, recipient: recipient,
                                  balances: PreviewBalances(),
                                  feeEstimator: PreviewEstimator(), maxPlanner: PreviewPlanner(),
                                  converter: PreviewConverter(), currentIdentity: PreviewIdentity(),
-                                 initialRestoreSync: Just(false).eraseToAnyPublisher())
+                                 initialRestoreSync: Just(false).eraseToAnyPublisher(),
+                                 contacts: PreviewContacts(channelBroken: contactChannelBroken),
+                                 contactsChanged: Empty().eraseToAnyPublisher(), log: { _ in })
     vm.setPreview(source: source, balanceDuffs: balance, unit: unit, amountText: text, amountDuffs: duffs,
                   fee: fee, isMax: isMax, isEstimating: estimating, estimateFailed: failed,
                   sourceChangedNotice: changedNotice, initialRestoreSyncRunning: restoreSyncRunning,
@@ -271,14 +284,29 @@ private func previewScreen(
 #Preview("Amount empty") { previewScreen() }
 
 /// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
-private func previewContact(name: String = "Alice", username: String = "alice") -> Destination {
-    let contact = ContactItem(
+private func previewContact(name: String? = "Alice", username: String = "alice") -> Destination {
+    guard let target = ContactTarget(contact: previewContactItem(name: name, username: username)) else {
+        return Destination(type: .coreAddress, text: "")
+    }
+    return Destination(contact: target)
+}
+
+private func previewContactItem(name: String? = "Alice", username: String = "alice",
+                                channelBroken: Bool = false) -> ContactItem {
+    ContactItem(
         contactIdentityId: Data(repeating: 0xC1, count: 32), relationship: .established, username: username,
-        profileDisplayName: name, alias: nil, note: nil, isHidden: false, paymentChannelBroken: false,
+        profileDisplayName: name, alias: nil, note: nil, isHidden: false, paymentChannelBroken: channelBroken,
         avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 1_780_000_000),
         incomingCreatedAt: nil, outgoingCreatedAt: nil)
-    guard let target = ContactTarget(contact: contact) else { return Destination(type: .coreAddress, text: "") }
-    return Destination(contact: target)
+}
+
+/// The preview contacts hold every contact's id as an established contact.
+private struct PreviewContacts: EstablishedContactChecking {
+    let channelBroken: Bool
+
+    func contact(contactIdentityId: Data) -> ContactItem? {
+        previewContactItem(channelBroken: channelBroken)
+    }
 }
 
 #Preview("Contact, Identity Shielded") {
@@ -292,6 +320,25 @@ private func previewContact(name: String = "Alice", username: String = "alice") 
 
 #Preview("Contact, refused, can continue") {
     previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished)
+}
+
+#Preview("Refused — Pay via Core") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished)
+}
+
+#Preview("Refused — Core broken") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished,
+                  contactChannelBroken: true)
+}
+
+#Preview("Refused — Could not be checked") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000,
+                  contactRefusal: .couldNotBeChecked)
+}
+
+#Preview("Pay via Core — largest text size") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished)
+        .environment(\.dynamicTypeSize, .accessibility5)
 }
 
 #Preview("Contact, refused, cannot continue") {

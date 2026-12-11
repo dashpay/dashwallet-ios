@@ -373842,6 +373842,9 @@
         }
       }
     },
+    "Pay via Core" : {
+      "comment" : "External send"
+    },
     "Pay with" : {
       "comment" : "Coinbase/Buy Dash",
       "localizations" : {

@@ -42,4 +42,24 @@ enum SendToContactEntry {
     static func shieldedDestination(for contact: ContactItem) -> Destination? {
         ContactTarget(contact: contact).map(Destination.init(contact:))
     }
+
+    /// What the entry does once the Send flow it opened for `contact` has ended (pay-contact-from-profile ADR-0003).
+    enum AfterSend: Equatable {
+        /// The Send flow's own end already took the payer where they belong.
+        case nothing
+        /// The payer's «Pay via Core»: the entry opens its own Core payment to the contact with this DASH amount
+        /// (nil after Max, so Core works out its own).
+        case corePayment(presetDuffs: UInt64?)
+    }
+
+    /// Only the payer's «Pay via Core» for this same contact opens anything: no other end, and no disappearance
+    /// without one (nil), switches the payment to Core.
+    static func afterSend(_ finish: ExternalSendFlow.Finish?, contact: ContactItem) -> AfterSend {
+        switch finish {
+        case let .payViaCore(target, duffs):
+            return target.identityId == contact.contactIdentityId ? .corePayment(presetDuffs: duffs) : .nothing
+        case .closed, .backToMenu, .toast, .success, nil:
+            return .nothing
+        }
+    }
 }
