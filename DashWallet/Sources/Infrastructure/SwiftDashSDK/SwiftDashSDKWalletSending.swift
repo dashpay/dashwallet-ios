@@ -38,8 +38,33 @@ final class SwiftDashSDKWalletSending: WalletSending {
         }
     }
 
-    func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
+    /// What `Confirmation.signingContext` carries: the wallet and network active at prepare.
+    final class SigningContext {
+        let signer: SwiftDashSDKTransactionSender.SendSigner
+
+        init(signer: SwiftDashSDKTransactionSender.SendSigner) {
+            self.signer = signer
+        }
+    }
+
+    func captureSigningContext() async -> AnyObject? {
+        await MainActor.run { SwiftDashSDKTransactionSender.activeSigner().map(SigningContext.init) }
+    }
+
+    func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
+                                signingContext: AnyObject?) async throws -> PreparedSend {
+        guard let context = signingContext as? SigningContext else { throw BIP70Error.walletNotReady }
+        do {
+            try SwiftDashSDKTransactionSender.ensureSignerActive(context.signer)
+        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
+            throw BIP70Error.walletChanged
+        }
         let (tx, txHash, signer) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
+        // The build reads the active wallet again; one that is not the prepared request's is
+        // refused. Dropping `tx` abandons the build and releases its inputs.
+        guard signer.walletId == context.signer.walletId, signer.network == context.signer.network else {
+            throw BIP70Error.walletChanged
+        }
         return PreparedSend(
             txData: try tx.serializedData(), fee: tx.fee, txHashDisplay: txHash,
             sdkTransaction: SignedTransaction(tx: tx, signer: signer))

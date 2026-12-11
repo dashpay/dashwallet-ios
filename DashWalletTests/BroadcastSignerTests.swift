@@ -54,7 +54,9 @@ final class BroadcastSignerTests: XCTestCase {
 
     // MARK: BIP70 adapter
 
-    /// The adapter's transaction submitted the way production does: the check, then the submit.
+    /// A prepared send whose submit runs the check and the submit as `broadcast(_:signedBy:)`
+    /// does. `SignedTransaction.init(tx:signer:)` itself needs a `FinalizedCoreTransaction`,
+    /// which tests cannot build; the non-optional `signedBy:` is what binds it to its signer.
     private func preparedSend(
         _ context: ActiveContext, onSubmit: @escaping () -> Void
     ) -> PreparedSend {
@@ -115,6 +117,31 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertEqual(submitted, 1)
     }
 
+    /// A switch while the confirmation or the PIN prompt is up: the build is refused before
+    /// anything is built (with no wallet bound in tests, a build would fail as `walletNotReady`).
+    func testBIP70BuildRefusesASwitchSinceThePrepare() async {
+        let context = ActiveContext()
+        let signingContext = SwiftDashSDKWalletSending.SigningContext(signer: context.signer())
+        let wallet = SwiftDashSDKWalletSending()
+        let recipients = [(address: "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr", amountDuffs: UInt64(100_000))]
+
+        context.mismatch = "wallet changed"
+        do {
+            _ = try await wallet.buildSignedTransaction(recipients: recipients, signingContext: signingContext)
+            XCTFail("expected walletChanged")
+        } catch {
+            XCTAssertEqual(error as? BIP70Error, .walletChanged)
+        }
+
+        // No wallet was bound when the request was prepared.
+        do {
+            _ = try await wallet.buildSignedTransaction(recipients: recipients, signingContext: nil)
+            XCTFail("expected walletNotReady")
+        } catch {
+            XCTAssertEqual(error as? BIP70Error, .walletNotReady)
+        }
+    }
+
     // MARK: Masternode unban
 
     private func request(walletId: Data) -> MasternodeUnbanViewModel.UpdateRequest {
@@ -124,16 +151,11 @@ final class BroadcastSignerTests: XCTestCase {
     }
 
     private final class Calls {
-        var updates = 0
         var prepares: [SwiftDashSDKTransactionSender.SendSigner] = []
     }
 
     private func operations(_ calls: Calls) -> MasternodeUnbanViewModel.Operations {
         MasternodeUnbanViewModel.Operations(
-            updateService: { _ in
-                calls.updates += 1
-                return Data(repeating: 0xcd, count: 32)
-            },
             prepareUpdateService: { _, signer in
                 calls.prepares.append(signer)
                 let preview = MasternodeUnbanViewModel.Preview(
@@ -144,55 +166,38 @@ final class BroadcastSignerTests: XCTestCase {
             })
     }
 
-    /// A wallet or network switch while the PIN prompt is up: nothing is built, on either path.
+    /// A wallet or network switch while the PIN prompt is up: nothing is built.
     func testUnbanRefusesASwitchDuringThePINBeforeBuilding() async {
-        for review in [false, true] {
-            let context = ActiveContext()
-            let signer = context.signer()
-            let calls = Calls()
-            context.mismatch = "wallet changed"
+        let context = ActiveContext()
+        let signer = context.signer()
+        let calls = Calls()
+        context.mismatch = "wallet changed"
 
-            do {
-                _ = try await MasternodeUnbanViewModel.performUpdate(
-                    request(walletId: signer.walletId), signer: signer, review: review,
-                    operations: operations(calls))
-                XCTFail("expected signerChanged (review: \(review))")
-            } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
-            } catch {
-                XCTFail("unexpected error \(error) (review: \(review))")
-            }
-            XCTAssertEqual(calls.updates, 0)
-            XCTAssertTrue(calls.prepares.isEmpty)
+        do {
+            _ = try await MasternodeUnbanViewModel.performUpdate(
+                request(walletId: signer.walletId), signer: signer, operations: operations(calls))
+            XCTFail("expected signerChanged")
+        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {
+        } catch {
+            XCTFail("unexpected error \(error)")
         }
+        XCTAssertTrue(calls.prepares.isEmpty)
     }
 
-    /// The reviewed transaction is built with the signer captured before the PIN, the one its
-    /// broadcast is checked against.
+    /// The transaction is built with the signer captured before the PIN, the one its broadcast
+    /// is checked against (`broadcast(_:signedBy:)`), with review on or off.
     func testUnbanBuildsWithTheSignerCapturedBeforeThePIN() async throws {
         let context = ActiveContext()
         let signer = context.signer()
         let calls = Calls()
 
-        let outcome = try await MasternodeUnbanViewModel.performUpdate(
-            request(walletId: signer.walletId), signer: signer, review: true, operations: operations(calls))
-        guard case .reviewing = outcome else { return XCTFail("expected the review step") }
+        _ = try await MasternodeUnbanViewModel.performUpdate(
+            request(walletId: signer.walletId), signer: signer, operations: operations(calls))
         XCTAssertEqual(calls.prepares.map(\.walletId), [signer.walletId])
-        XCTAssertEqual(calls.updates, 0)
 
-        // The captured signer still answers the live check after the build.
+        // The captured signer still answers the live check after the build, so a switch while
+        // the SDK builds or the review is up refuses the broadcast.
         context.mismatch = "network changed"
         XCTAssertEqual(calls.prepares.first?.currentMismatch(), "network changed")
-    }
-
-    func testUnbanSendsWhileTheSignerIsActive() async throws {
-        let context = ActiveContext()
-        let signer = context.signer()
-        let calls = Calls()
-
-        let outcome = try await MasternodeUnbanViewModel.performUpdate(
-            request(walletId: signer.walletId), signer: signer, review: false, operations: operations(calls))
-        guard case .submitted(let txid) = outcome else { return XCTFail("expected a submit") }
-        XCTAssertEqual(txid, Data(repeating: 0xcd, count: 32))
-        XCTAssertEqual(calls.updates, 1)
     }
 }

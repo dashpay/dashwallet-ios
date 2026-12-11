@@ -95,7 +95,7 @@ private final class StubPayments: GiftCardPaying {
             merchantName: nil, isSecure: true, recipients: [(address: "yTestRecipient", amount: amount)],
             amount: amount, estimatedFee: feeByURL, network: .testnet, paymentURL: nil, scheme: "dash",
             merchantData: nil, memo: nil, callbackScheme: nil,
-            request: PaymentRequest(serializedDetails: Data())))
+            request: PaymentRequest(serializedDetails: Data()), signingContext: nil))
         if let failure { throw failure }
         urlPayments.append((paymentUrlString, amount, awaitAcceptance))
         return Self.txidWire

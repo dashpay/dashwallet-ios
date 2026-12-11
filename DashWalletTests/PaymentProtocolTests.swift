@@ -713,8 +713,17 @@ private final class FakeWallet: WalletSending {
     var broadcastError: BIP70Error?
     /// Fees of the next builds, in order; `prepared.fee` once they run out.
     var builtFees: [UInt64] = []
-    func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
+    /// The token `captureSigningContext` hands out; the builds record what they were given.
+    let signingContext = NSObject()
+    var builtWithContexts: [AnyObject?] = []
+    /// When set, a build throws it before building (the context is no longer active).
+    var buildContextError: BIP70Error?
+    func captureSigningContext() async -> AnyObject? { signingContext }
+    func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
+                                signingContext: AnyObject?) async throws -> PreparedSend {
         calls.append("build")
+        builtWithContexts.append(signingContext)
+        if let buildContextError { throw buildContextError }
         if buildErrorsRemaining > 0 { buildErrorsRemaining -= 1; throw BIP70Error.walletNotReady }
         lastRecipients = recipients
         guard !builtFees.isEmpty else { return prepared }
@@ -878,7 +887,8 @@ final class BIP70PaymentServiceTests: XCTestCase {
         await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .alreadySent)
     }
 
-    /// With no payment URL nobody else holds the bytes: a switch is "nothing was sent".
+    /// With no payment URL nobody else holds the bytes: a switch is "nothing was sent", and the
+    /// same confirmation may be sent again.
     func testWalletChangedWithoutAPaymentURLSendsNothing() async throws {
         let w = FakeWallet()
         w.broadcastError = .walletChanged
@@ -886,6 +896,45 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
 
         await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .walletChanged)
+
+        w.broadcastError = nil
+        _ = try await svc.confirmAndSend(confirmation)
+        XCTAssertEqual(w.calls, ["build", "broadcast", "build", "broadcast"])
+    }
+
+    /// The gift-card path hands its broadcast off after the ACK. A switch during the POST is
+    /// reported there too, as of unknown outcome, and nothing is handed off.
+    func testWalletChangedAfterTheACKWithoutAwaitingIsReportedAsUnknownOutcome() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        let svc = service(t, w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        t.onPost = { w.calls.append("post"); w.ensureSendableError = .walletChanged }
+
+        do {
+            _ = try await svc.confirmAndSend(confirmation, awaitAcceptance: false)
+            XCTFail("expected broadcastOutcomeUnknown")
+        } catch BIP70Error.broadcastOutcomeUnknown(let txHashDisplay, _) {
+            XCTAssertEqual(txHashDisplay, w.prepared.txHashDisplay)
+        }
+        XCTAssertEqual(w.calls, ["build", "post"])
+    }
+
+    /// The send builds with the wallet and network captured when the request was prepared; a
+    /// switch while the confirmation or the PIN prompt is up is refused before anything is built.
+    func testSendBuildsWithTheContextCapturedAtPrepare() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        let svc = service(t, w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        XCTAssertTrue(confirmation.signingContext === w.signingContext)
+
+        w.buildContextError = .walletChanged
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .walletChanged)
+        XCTAssertNil(t.postedPayment)
+
+        w.buildContextError = nil
+        _ = try await svc.confirmAndSend(confirmation)
+        XCTAssertEqual(w.builtWithContexts.count, 2)
+        XCTAssertTrue(w.builtWithContexts.allSatisfy { $0 === w.signingContext })
     }
 
     func testRetryAfterPreSpendFailureSucceeds() async throws {
@@ -1176,7 +1225,8 @@ final class BIP70PaymentServiceTests: XCTestCase {
             merchantName: "Merchant", isSecure: true, recipients: prepared.recipients, amount: prepared.amount,
             estimatedFee: prepared.estimatedFee, network: prepared.network, paymentURL: nil,
             scheme: prepared.scheme, merchantData: prepared.merchantData, memo: prepared.memo,
-            callbackScheme: prepared.callbackScheme, request: prepared.request)
+            callbackScheme: prepared.callbackScheme, request: prepared.request,
+            signingContext: prepared.signingContext)
         var validateCalled = false
 
         await assertThrowsBIP70(
