@@ -1056,7 +1056,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// have. An unclassified failure is read by its case: only refusals of the lock's coin selection, and the SDK's
     /// parameter checks that run before it, prove it was not; any other counts as a possibly built lock (ADR-0040:
     /// doubt is `inFlight`).
-    /// Read through the coordinators' wrappers (`AssetLockInputLimit.innermost`), as `SendOutcome` reads them.
+    /// Read through the coordinators' wrappers (`AssetLockInputLimit.innermost`).
     static func lockMayExist(after error: Error) -> Bool {
         let inner = AssetLockInputLimit.innermost(error)
         // Only a refusal before any lock becomes this (`AssetLockInputLimit.mappingRefusal`).

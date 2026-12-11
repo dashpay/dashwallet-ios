@@ -686,7 +686,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             if let error = result.error {
                 // More final coins than one lock may spend: the preview warns
                 // of it, and the shared sheet offers to combine them.
-                if case PlatformWalletError.assetLockTooManyInputs = error {
+                if AssetLockInputLimit.isTooManyInputs(error) {
                     handleFailure(AssetLockInputLimit.TooManyInputsError(
                         check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget)))
                 } else {
@@ -1300,6 +1300,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
+    /// A Platform to Shielded capacity refusal, unless the wallet classes it as a payment that may have left: that one
+    /// keeps its class for the outcome (`SendOutcome`).
+    nonisolated static func isShieldCapacityRefusal(_ error: Error) -> Bool {
+        guard case PlatformWalletError.shieldedInsufficientBalance = error, let refusal = error as? PlatformWalletError
+        else { return false }
+        return AssetLockInputLimit.isRefusalBeforeAnyLock(refusal)
+    }
+
     /// Whether a fresh build's lock is still there after `failure`: every
     /// failure except a definite broadcast rejection, which removes it again.
     static func keepsLockForRetry(after failure: Error) -> Bool {
@@ -1380,10 +1388,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     addressSigner: signer)
             }
         } catch {
-            // A capacity refusal, unless the wallet classes it as a payment that may have left: that one keeps its
-            // class for the outcome (`SendOutcome`).
-            if case PlatformWalletError.shieldedInsufficientBalance(_, let payment) = error,
-               payment.map({ $0.delivery == .notSent }) ?? true {
+            if Self.isShieldCapacityRefusal(error) {
                 handleFailure(CoordinatorError.platformShieldCapacityChanged(
                     maxShieldableCredits: nil))
                 // The rejection came from live Platform state while the

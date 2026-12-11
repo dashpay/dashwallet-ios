@@ -120,8 +120,9 @@ enum SendOutcome {
     /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
     /// error case can come back in different classes (a resumed tracked lock, or the dispatch wrapper re-classing the
     /// source error), so a case alone never proves nothing left. Maybe sent or a held lock is in progress whatever the
-    /// case (a Retry could fund a second lock); not sent is not sent, the case only picking the reason's words. An
-    /// unclassified error (`nil`, not proven safe to retry) stays the app's own judgement by case.
+    /// case (a Retry could fund a second lock); not sent is not sent, the case only picking the reason's words, unless
+    /// the case reads otherwise and the wallet does not allow running it again. An unclassified error (`nil`, not
+    /// proven safe to retry) stays the app's own judgement by case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
         let byCase = outcomeByCase(for: error)
         switch error.delivery {
@@ -129,18 +130,12 @@ enum SendOutcome {
             return .inFlight
         case .notSent?:
             if case .notSent = byCase { return byCase }
-            return .notSent(waitsForAnEarlierPayment(error) ? .earlierPaymentPending : .failed)
+            // Not sent, but the wallet refuses to run it again (an earlier payment, possibly this same one, still
+            // holds it): no Retry that could pay twice, as before the class was read.
+            return error.isRetryable ? .notSent(.failed) : .inFlight
         case nil:
             return byCase
         }
-    }
-
-    /// An earlier payment holds what this one needs (the shielded tip, an identity debit still settling): classed not
-    /// sent, it says so rather than a plain failure.
-    private static func waitsForAnEarlierPayment(_ error: PlatformWalletError) -> Bool {
-        if case .shieldedTipPending = error { return true }
-        if case .shieldedIdentityDebitPending = error { return true }
-        return false
     }
 
     /// The app's reading of an error case, for an unclassified error and for the words of a not-sent one.

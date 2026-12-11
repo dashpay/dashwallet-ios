@@ -202,9 +202,11 @@ enum AssetLockInputLimit {
         return isRefusalBeforeAnyLock(refusal)
     }
 
-    /// The wallet classes the failure not sent, or not at all (a refusal before
-    /// any lock, read by its case): never one that may have left.
-    private static func isRefusalBeforeAnyLock(_ error: PlatformWalletError) -> Bool {
+    /// The wallet classes the failure not sent, or not at all: never one that
+    /// may have left. Rust classes every input-limit refusal it returns (a
+    /// resumed lock's as maybe sent), so an unclassified one is a Swift-side
+    /// refusal before any call, read by its case as before the class existed.
+    static func isRefusalBeforeAnyLock(_ error: PlatformWalletError) -> Bool {
         switch error.delivery {
         case .notSent?, nil: return true
         case .maybeSent?, .lockHeld?: return false

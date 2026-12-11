@@ -1494,6 +1494,30 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check, unless the wallet classes it
     /// as a payment that may have left.
+    /// Through the coordinators' wrappers too: a wrapped not-sent class or input-limit refusal has no lock, a wrapped
+    /// unclassified invalid parameter is the minimum refusal.
+    func testWrappedFailuresAreReadThroughTheWrapper() {
+        typealias Wrap = ShieldedTransferCoordinator.CoordinatorError
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(
+            after: Wrap.transferFailed(PlatformWalletError.walletOperation("x", payment: notSent))))
+        XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(after: Wrap.transferFailed(AssetLockInputLimit.TooManyInputsError(
+            check: AssetLockInputLimit.Check(amountDuffs: 1, inputBudget: 100)))))
+        guard case .failed(let refusal, _) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: Wrap.transferFailed(PlatformWalletError.invalidParameter("x"))) else { return XCTFail() }
+        XCTAssertTrue(refusal is MinimumAmountRefusal)
+    }
+
+    /// The SDK's Platform to Shielded capacity refusal is the capacity change only when the wallet does not class it
+    /// as a payment that may have left.
+    func testAShieldCapacityRefusalClassedMaybeSentKeepsItsClass() {
+        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(
+            PlatformWalletError.shieldedInsufficientBalance("x")))
+        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
+            PlatformWalletError.shieldedInsufficientBalance("x", payment: .maybeSent)))
+        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(PlatformWalletError.walletOperation("x")))
+    }
+
     func testAnInvalidParameterClassedMaybeSentIsNotTheMinimumRefusal() {
         guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
             after: PlatformWalletError.invalidParameter("x")) else { return XCTFail() }
@@ -1516,6 +1540,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             _ = try await AssetLockInputLimit.mappingRefusal(.drain(inputBudget: 100)) { () async throws -> Int in
                 throw resumed
             }
+            XCTFail("expected the refusal")
         } catch {
             guard case .failed(_, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(after: error) else {
                 return XCTFail()
