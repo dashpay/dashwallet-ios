@@ -45905,6 +45905,9 @@
         }
       }
     },
+    "A temporary problem occurred. Please try again." : {
+      "comment" : "DashSpend sign-in"
+    },
     "A top-up hasn't finished" : {
       "comment" : "Usernames: unfinished identity top-up",
       "localizations" : {
@@ -102777,6 +102780,9 @@
           }
         }
       }
+    },
+    "Buying gift cards from CardsRelay is not available yet." : {
+      "comment" : "DashSpend"
     },
     "by default all transactions to or from your linked accounts (exchanges, staking, etc) will be marked as a transfer." : {
       "comment" : "Reclassify transactions info screen",
@@ -198612,6 +198618,9 @@
           }
         }
       }
+    },
+    "Enter a valid email address." : {
+      "comment" : "DashSpend sign-in"
     },
     "Enter address" : {
       "comment" : "Dash DEX",
@@ -467079,6 +467088,9 @@
         }
       }
     },
+    "Send a new code" : {
+      "comment" : "DashSpend sign-in"
+    },
     "Send Contact Request" : {
       "comment" : "DashPay Contacts",
       "localizations" : {
@@ -486021,6 +486033,9 @@
           }
         }
       }
+    },
+    "Signing in didn't finish on this device. Send a new code." : {
+      "comment" : "DashSpend sign-in"
     },
     "Signing with the owner key — the withdrawal goes to the registered payout address." : {
       "comment" : "Tracked masternodes",
@@ -569775,6 +569790,9 @@
         }
       }
     },
+    "This code no longer works. Send a new code." : {
+      "comment" : "DashSpend sign-in"
+    },
     "This connection already exists." : {
       "comment" : "DashConnect re-login",
       "localizations" : {
@@ -600826,6 +600844,9 @@
           }
         }
       }
+    },
+    "Too many requests. Try again in %@." : {
+      "comment" : "DashSpend sign-in, m:ss or h:mm:ss"
     },
     "Tools" : {
       "localizations" : {
@@ -668889,6 +668910,9 @@
         }
       }
     },
+    "We sent a new code to your email." : {
+      "comment" : "DashSpend sign-in"
+    },
     "We Upgraded" : {
       "localizations" : {
         "ar" : {
@@ -679672,6 +679696,32 @@
           }
         }
       }
+    },
+    "Wrong code. %lld attempts left." : {
+      "comment" : "DashSpend sign-in",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Wrong code. %lld attempt left."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Wrong code. %lld attempts left."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Wrong code. Please try again." : {
+      "comment" : "DashSpend sign-in"
     },
     "Yes" : {
       "localizations" : {
