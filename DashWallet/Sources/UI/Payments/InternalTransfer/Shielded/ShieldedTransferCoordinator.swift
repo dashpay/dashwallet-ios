@@ -1380,7 +1380,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     addressSigner: signer)
             }
         } catch {
-            if case PlatformWalletError.shieldedInsufficientBalance = error {
+            // A capacity refusal, unless the wallet classes it as a payment that may have left: that one keeps its
+            // class for the outcome (`SendOutcome`).
+            if case PlatformWalletError.shieldedInsufficientBalance(_, let payment) = error,
+               payment.map({ $0.delivery == .notSent }) ?? true {
                 handleFailure(CoordinatorError.platformShieldCapacityChanged(
                     maxShieldableCredits: nil))
                 // The rejection came from live Platform state while the

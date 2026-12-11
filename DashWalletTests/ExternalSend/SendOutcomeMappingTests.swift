@@ -192,6 +192,17 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
+    /// Classed not sent because an earlier payment holds what this one needs: it says so, not a plain failure.
+    func testANotSentBlockedByAnEarlierPaymentSaysSo() {
+        let blocked = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        for error in [PlatformWalletError.shieldedTipPending(Self.rawSdkText, payment: blocked),
+                      .shieldedIdentityDebitPending(Self.rawSdkText, payment: blocked)] {
+            guard case .earlierPaymentPending? = assertNotSent(error) else {
+                return XCTFail("expected .earlierPaymentPending for \(error)")
+            }
+        }
+    }
+
     /// The class reaches through the coordinator's wrapper too.
     func testTheClassDecidesThroughTheCoordinatorsWrapper() {
         assertInFlight(CoordinatorError.transferFailed(

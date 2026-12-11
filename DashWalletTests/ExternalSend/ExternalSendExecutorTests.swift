@@ -1492,8 +1492,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// The wallet's class decides first: a coin-selection refusal classed maybe sent (a resumed tracked lock) may have
-    /// a lock; any failure classed not sent has none.
+    /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check, unless the wallet classes it
+    /// as a payment that may have left.
     func testAnInvalidParameterClassedMaybeSentIsNotTheMinimumRefusal() {
         guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
             after: PlatformWalletError.invalidParameter("x")) else { return XCTFail() }
@@ -1505,9 +1505,24 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(mayExist)
     }
 
-    func testAWalletClassDecidesWhetherALockMayExist() {
-        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(
-            after: PlatformWalletError.assetLockTooManyInputs("x", payment: .maybeSent)))
+    /// The wallet's class decides first, through the coordinators' wrappers too: a coin-selection refusal classed
+    /// maybe sent (a resumed tracked lock) may have a lock, also after `mappingRefusal`; any failure classed not sent
+    /// has none.
+    func testAWalletClassDecidesWhetherALockMayExist() async {
+        let resumed = PlatformWalletError.assetLockTooManyInputs("x", payment: .maybeSent)
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: resumed))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: ShieldedTransferCoordinator.CoordinatorError.transferFailed(resumed)))
+        do {
+            _ = try await AssetLockInputLimit.mappingRefusal(.drain(inputBudget: 100)) { () async throws -> Int in
+                throw resumed
+            }
+        } catch {
+            guard case .failed(_, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(after: error) else {
+                return XCTFail()
+            }
+            XCTAssertTrue(mayExist, "the route's input-limit mapping keeps the class")
+            guard case .inFlight = SendOutcome(error: error) else { return XCTFail("a Retry could fund a second lock") }
+        }
         XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(
             after: PlatformWalletError.walletOperation("x", payment: PlatformPaymentClass(delivery: .notSent,
                                                                                           isRetryable: true))))

@@ -1056,16 +1056,19 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// have. An unclassified failure is read by its case: only refusals of the lock's coin selection, and the SDK's
     /// parameter checks that run before it, prove it was not; any other counts as a possibly built lock (ADR-0040:
     /// doubt is `inFlight`).
+    /// Read through the coordinators' wrappers (`AssetLockInputLimit.innermost`), as `SendOutcome` reads them.
     static func lockMayExist(after error: Error) -> Bool {
-        if error is AssetLockInputLimit.TooManyInputsError { return false }
-        if let walletError = error as? PlatformWalletError {
+        let inner = AssetLockInputLimit.innermost(error)
+        // Only a refusal before any lock becomes this (`AssetLockInputLimit.mappingRefusal`).
+        if inner is AssetLockInputLimit.TooManyInputsError { return false }
+        if let walletError = inner as? PlatformWalletError {
             switch walletError.delivery {
             case .notSent?: return false
             case .maybeSent?, .lockHeld?: return true
             case nil: break
             }
         }
-        switch error as? PlatformWalletError {
+        switch inner as? PlatformWalletError {
         case .assetLockInsufficientFunds?, .coreInsufficientFunds?, .noSelectableInputs?, .assetLockTooManyInputs?,
              .invalidParameter?:
             return false
@@ -1128,7 +1131,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// invalid-parameter refusal is its minimum-amount check, unless the wallet classes it as a payment that may have
     /// left (`lockMayExist`).
     static func identityTopUpFailure(after error: Error) -> CoreTwoStepResult {
-        if case .invalidParameter? = error as? PlatformWalletError, !lockMayExist(after: error) {
+        if case .invalidParameter? = AssetLockInputLimit.innermost(error) as? PlatformWalletError,
+           !lockMayExist(after: error) {
             return .failed(coreTopUpMinimumRefusal, assetLockRecorded: false)
         }
         return .failed(error, assetLockRecorded: lockMayExist(after: error))

@@ -291,4 +291,25 @@ final class AssetLockInputPolicyTests: XCTestCase {
             XCTAssertFalse(error is Limit.TooManyInputsError)
         }
     }
+
+    /// A refusal the wallet classes as a payment that may have left (a resumed tracked lock) is not the input limit:
+    /// it keeps its class through `mappingRefusal`, and no surface offers to combine coins and fund another lock.
+    func testARefusalClassedMaybeSentIsNotTheInputLimit() async {
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        for payment in [PlatformPaymentClass.maybeSent, held] {
+            let refusal = PlatformWalletError.assetLockTooManyInputs("x", payment: payment)
+            XCTAssertFalse(Limit.isTooManyInputs(refusal))
+            XCTAssertFalse(Limit.isTooManyInputs(ShieldedTransferCoordinator.CoordinatorError.transferFailed(refusal)))
+            do {
+                _ = try await Limit.mappingRefusal(check) { () async throws -> Int in throw refusal }
+                XCTFail("expected the refusal")
+            } catch {
+                XCTAssertEqual((error as? PlatformWalletError)?.delivery, payment.delivery, "thrown as it came")
+            }
+        }
+        let classedNotSent = PlatformWalletError.assetLockTooManyInputs(
+            "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
+        XCTAssertTrue(Limit.isTooManyInputs(classedNotSent))
+    }
 }

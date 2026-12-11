@@ -129,10 +129,18 @@ enum SendOutcome {
             return .inFlight
         case .notSent?:
             if case .notSent = byCase { return byCase }
-            return .notSent(.failed)
+            return .notSent(waitsForAnEarlierPayment(error) ? .earlierPaymentPending : .failed)
         case nil:
             return byCase
         }
+    }
+
+    /// An earlier payment holds what this one needs (the shielded tip, an identity debit still settling): classed not
+    /// sent, it says so rather than a plain failure.
+    private static func waitsForAnEarlierPayment(_ error: PlatformWalletError) -> Bool {
+        if case .shieldedTipPending = error { return true }
+        if case .shieldedIdentityDebitPending = error { return true }
+        return false
     }
 
     /// The app's reading of an error case, for an unclassified error and for the words of a not-sent one.
