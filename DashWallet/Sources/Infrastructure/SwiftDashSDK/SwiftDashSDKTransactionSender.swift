@@ -11,11 +11,10 @@
 //  UTXOs in one native operation (no funding/signing race with a concurrent
 //  build), so discarding a built-but-unconfirmed transaction is still safe:
 //  releasing the handle abandons it Rust-side and returns the reserved inputs
-//  to spendable. The user has already authenticated by the time the build path
-//  runs (PIN auth fires in
-//  `WalletSendService.prepareStandardSendForConfirmation`), and the
-//  payment-output broadcast path stamps `alreadyAuthorized` so it doesn't
-//  re-prompt.
+//  to spendable. The build runs without a PIN prompt: `WalletSendService`
+//  asks for the PIN after the build, for the whole debit, before the
+//  broadcast (the confirmation's Send, or right after the build for
+//  programmatic sends).
 //
 //  The CoinJoin-sweep path below broadcasts inline — a post-auth
 //  programmatic flow with no confirmation UI.
@@ -41,8 +40,15 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// this cap is a proactive split, and a drifted value still fails safe (an
     /// error) rather than mis-signing.
     static let maxInputsPerSweep = 500
-    /// Relay-minimum fee rate: 1 duff/byte == 1000 duffs per kB.
-    private static let feeRateSatPerKb: UInt64 = 1000
+    /// The Core fee rate, in duffs per kB, that the SDK's builders start at.
+    /// Every fee the app estimates, reserves or sets is priced at it.
+    static var feeRateSatPerKb: UInt64 { CoreTransactionBuilder.defaultFeeRateSatPerKb }
+
+    /// The fee of a transaction of `bytes` bytes at `feeRateSatPerKb`, priced
+    /// by the SDK as its builder prices it.
+    static func fee(forBytes bytes: UInt64) -> UInt64 {
+        CoreTransactionBuilder.defaultFee(forSizeBytes: bytes)
+    }
     /// `AccountBalance.typeTag` discriminant for CoinJoin (matches
     /// `SwiftDashSDKCoinJoinBalanceReader`).
     private static let coinJoinTypeTag: UInt8 = 1
@@ -80,18 +86,19 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ///   - amount: Amount to send in duffs (1 DASH = 100_000_000 duffs).
     /// - Returns: Tuple of (the finalized transaction handle — exposes the
     ///   serialized bytes via `serializedData()` and the exact FFI fee in
-    ///   `.fee`, 32-byte display-order txHash).
-    static func buildAndSign(address: String, amount: UInt64) throws -> (tx: FinalizedCoreTransaction, txHash: Data) {
+    ///   `.fee`, 32-byte display-order txHash, the wallet and network it was
+    ///   signed with, for `broadcast(_:signedBy:)`).
+    static func buildAndSign(address: String, amount: UInt64) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: SendSigner) {
         try buildAndSign(recipients: [(address: address, amountDuffs: amount)])
     }
 
     /// Multi-recipient variant — used by the app-side BIP70 send, where a merchant request may
     /// carry several outputs. Build + sign via the same `CoreTransactionBuilder`
     /// path as the single-recipient variant; broadcast is deferred to `broadcast(_:)`.
-    static func buildAndSign(recipients: [(address: String, amountDuffs: UInt64)]) throws -> (tx: FinalizedCoreTransaction, txHash: Data) {
+    static func buildAndSign(recipients: [(address: String, amountDuffs: UInt64)]) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: SendSigner) {
         logger.info("💸 TXSEND :: building+signing \(recipients.count, privacy: .public) recipient(s) via PlatformWalletManager.coreWallet")
 
-        let build = { @MainActor () throws -> FinalizedCoreTransaction in
+        let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, signer: SendSigner) in
             guard let wallet = SwiftDashSDKHost.shared.wallet,
                   let network = SwiftDashSDKHost.shared.runningNetwork else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
@@ -112,24 +119,27 @@ final class SwiftDashSDKTransactionSender: NSObject {
             // outputs beside transparent ones would undo the mixing), as are
             // a contact's watch-only external coins. Change returns to BIP44,
             // the first pooled source.
-            return try builder.finalizeAtomic(wallet: wallet, accountType: .allSpendable)
+            let tx = try builder.finalizeAtomic(wallet: wallet, accountType: .allSpendable)
+            return (tx, SendSigner(wallet: wallet, network: network))
         }
 
-        let tx: FinalizedCoreTransaction
+        let built: (tx: FinalizedCoreTransaction, signer: SendSigner)
         if Thread.isMainThread {
-            tx = try MainActor.assumeIsolated { try build() }
+            built = try MainActor.assumeIsolated { try build() }
         } else {
-            var captured: Result<FinalizedCoreTransaction, Error> = .failure(SendError.walletNotReady("uninitialized result"))
+            var captured: Result<(tx: FinalizedCoreTransaction, signer: SendSigner), Error> =
+                .failure(SendError.walletNotReady("uninitialized result"))
             DispatchQueue.main.sync {
                 captured = Result { try MainActor.assumeIsolated { try build() } }
             }
-            tx = try captured.get()
+            built = try captured.get()
         }
+        let tx = built.tx
 
         let txData = try tx.serializedData()
         let txHash = computeTxHash(from: txData)
         logger.info("💸 TXSEND :: built+signed — txHash=\(txHash.map { String(format: "%02x", $0) }.joined(), privacy: .public) fee=\(tx.fee, privacy: .public) duffs size=\(txData.count, privacy: .public) bytes")
-        return (tx, txHash)
+        return (tx, txHash, built.signer)
     }
 
     /// Build + sign a MAYACHAIN-style swap deposit: vault payment at VOUT0, a zero-value
@@ -139,7 +149,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
         vaultAddress: String,
         amountDuffs: UInt64,
         memo: String
-    ) throws -> (tx: FinalizedCoreTransaction, txHash: Data) {
+    ) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: SendSigner) {
         let memoData = Data(memo.utf8)
         guard memoData.count <= Self.maxSwapMemoBytes else {
             throw SendError.invalidSwapMemo("Swap memo is too long. Please refresh and try again.")
@@ -147,7 +157,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
         logger.info("💸 TXSEND :: building+signing MAYA swap deposit via PlatformWalletManager.coreWallet")
 
-        let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, network: Network) in
+        let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, network: Network, signer: SendSigner) in
             guard let wallet = SwiftDashSDKHost.shared.wallet,
                   let network = SwiftDashSDKHost.shared.runningNetwork else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
@@ -164,14 +174,14 @@ final class SwiftDashSDKTransactionSender: NSObject {
             // from, and the builder sizes the change output for the largest
             // eligible routing script.
             let tx = try builder.finalizeAtomic(wallet: wallet, accountType: .allSpendable)
-            return (tx, network)
+            return (tx, network, SendSigner(wallet: wallet, network: network))
         }
 
-        let built: (tx: FinalizedCoreTransaction, network: Network)
+        let built: (tx: FinalizedCoreTransaction, network: Network, signer: SendSigner)
         if Thread.isMainThread {
             built = try MainActor.assumeIsolated { try build() }
         } else {
-            var captured: Result<(tx: FinalizedCoreTransaction, network: Network), Error> =
+            var captured: Result<(tx: FinalizedCoreTransaction, network: Network, signer: SendSigner), Error> =
                 .failure(SendError.walletNotReady("uninitialized result"))
             DispatchQueue.main.sync {
                 captured = Result { try MainActor.assumeIsolated { try build() } }
@@ -191,7 +201,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
         let txHash = computeTxHash(from: txData)
         logger.info("💸 TXSEND :: built+signed MAYA swap deposit — txHash=\(txHash.map { String(format: "%02x", $0) }.joined(), privacy: .public) fee=\(built.tx.fee, privacy: .public) duffs size=\(txData.count, privacy: .public) bytes")
-        return (built.tx, txHash)
+        return (built.tx, txHash, built.signer)
     }
 
     // MARK: - CoinJoin Sweep
@@ -277,6 +287,20 @@ final class SwiftDashSDKTransactionSender: NSObject {
         to address: String, expecting binding: CoinJoinWalletBinding? = nil,
         outpoints: Set<CoinJoinOutpoint>? = nil
     ) throws -> CoinJoinSweepOutcome {
+        try sweepCoinJoin(to: address, expecting: binding, outpoints: outpoints, exactly: false)
+    }
+
+    /// Moves exactly the coins `quote` priced to `address`. Throws
+    /// `coinJoinMoveQuoteStale`, before anything is built, when any of them is
+    /// no longer spendable: the user saw figures for a different set.
+    static func sweepCoinJoin(to address: String, quote: CoinJoinMoveQuote) throws -> CoinJoinSweepOutcome {
+        try sweepCoinJoin(to: address, expecting: quote.binding, outpoints: quote.outpoints, exactly: true)
+    }
+
+    private static func sweepCoinJoin(
+        to address: String, expecting binding: CoinJoinWalletBinding?,
+        outpoints: Set<CoinJoinOutpoint>?, exactly: Bool
+    ) throws -> CoinJoinSweepOutcome {
         logger.info("💸 TXSEND :: sweeping CoinJoin account → spendable balance")
 
         let sweep = { @MainActor () throws -> CoinJoinSweepOutcome in
@@ -289,7 +313,11 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 throw SendError.walletNotReady("the active wallet changed")
             }
             let core = try wallet.coreWallet()
-            let utxos = Self.sweepUtxos(manager: manager, walletId: wallet.walletId, restrictedTo: outpoints)
+            let utxos = Self.sweepUtxos(
+                manager: manager, walletId: wallet.walletId, restrictedTo: outpoints, exactly: exactly)
+            if exactly, utxos.count != outpoints?.count {
+                throw SendError.coinJoinMoveQuoteStale
+            }
             guard !utxos.isEmpty else {
                 return SweepOutcome(txids: [], failedChunkCount: 0, firstFailure: nil, unknownTxids: [])
             }
@@ -415,7 +443,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// cover its amount with fewer inputs (`AssetLockInputPolicy`).
     ///
     /// Same chunk loop as `sweepCoinJoin`: ≤500 inputs per transaction,
-    /// `useOnlyAddedInputs`, `.all`, 1000 sat/kB. The txids are not CoinJoin
+    /// `useOnlyAddedInputs`, `.all`, `feeRateSatPerKb`. The txids are not CoinJoin
     /// withdrawals and must never be recorded as such
     /// (`CoinJoinWithdrawalStore`): they are the wallet paying itself.
     ///
@@ -547,7 +575,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// no CoinJoin account, or fewer than two of the planned rows left.
     @MainActor
     private static func sweepUtxos(
-        manager: PlatformWalletManager, walletId: Data, restrictedTo outpoints: Set<CoinJoinOutpoint>?
+        manager: PlatformWalletManager, walletId: Data, restrictedTo outpoints: Set<CoinJoinOutpoint>?,
+        exactly: Bool = false
     ) -> [PlatformWalletManager.AccountUtxo] {
         // CoinJoin account-0 balance descriptor (mirrors
         // SwiftDashSDKCoinJoinBalanceReader: typeTag 1, index 0). Used only to
@@ -561,7 +590,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
             manager.accountUtxos(for: walletId, balance: cjBalance).filter { !$0.isLocked },
             restrictedTo: outpoints
         ) { CoinJoinOutpoint(txid: $0.outpointTxid, vout: $0.outpointVout) }
-        if let outpoints, utxos.count < 2 {
+        if let outpoints, !exactly, utxos.count < 2 {
             logger.info(
                 "💸 TXSEND :: coinjoin sweep — \(utxos.count, privacy: .public) of \(outpoints.count, privacy: .public) planned UTXO(s) still spendable, not sweeping")
             return []
@@ -762,12 +791,16 @@ final class SwiftDashSDKTransactionSender: NSObject {
         }
     }
 
-    /// Size-based fee estimate for a P2PKH send at the relay-minimum
-    /// 1 duff/byte: base 10 + 148/input + 34 × 2 outputs (dest + change).
-    /// Mirrors the legacy `chain.fee(forTxSize: tx.size + TX_OUTPUT_SIZE)`.
-    /// Also the base of `AssetLockInputPolicy.estimatedFeeDuffs`.
-    static func estimatedFee(inputCount: Int) -> UInt64 {
+    /// Size estimate of a P2PKH send: base 10 + 148/input + 34 × 2 outputs
+    /// (dest + change). Also the base of `AssetLockInputPolicy.estimatedFeeDuffs`.
+    static func estimatedSizeBytes(inputCount: Int) -> UInt64 {
         UInt64(10 + inputCount * 148 + 2 * 34)
+    }
+
+    /// Fee estimate of a P2PKH send spending `inputCount` inputs, at
+    /// `feeRateSatPerKb`.
+    static func estimatedFee(inputCount: Int) -> UInt64 {
+        fee(forBytes: estimatedSizeBytes(inputCount: inputCount))
     }
 
     /// `estimatedFee` for `inputCount` inputs plus a +50 % margin, so the
@@ -777,25 +810,24 @@ final class SwiftDashSDKTransactionSender: NSObject {
         return base + base / 2
     }
 
-    /// Fee reserve for a "Max" / all-funds core send, sized from the BIP44
-    /// pooled accounts' actual spendable-UTXO count instead of a flat constant.
+    /// Fee reserve for a "Max" / all-funds core send: what spending the whole
+    /// send pool costs, so Max offers exactly what the build can pay out.
     ///
-    /// The flat `WalletBalance.sendFeeReserveDuffs` (100_000 duffs) is a large
-    /// worst-case over-estimate — a typical send costs ~1–2k duffs, so Max used
-    /// to leave ~0.001 DASH behind as change. Here the reserve is the same
-    /// size model as `estimatedFee` (1 duff/byte over the enumerated
-    /// inputs) plus a **+50 % safety margin** so it can never *under*-reserve —
-    /// an under-estimate would make the Max send fail to build.
-    ///
-    /// The enumerated set must stay in step with the `.allSpendable` funding
-    /// `finalizeAtomic` uses: BIP44 + BIP32 at the funding index plus every
-    /// DashPay receiving account, and never CoinJoin or a contact's watch-only
-    /// external coins.
-    ///
-    /// Fail-safe: any inability to enumerate the accounts (no wallet/manager,
-    /// no UTXOs) falls back to the flat reserve, i.e. the previous behaviour —
-    /// the change never makes Max worse than before, only tighter when it can.
+    /// The SDK prices it (`pooledMaxSendable`, at the rate builds use, off the
+    /// inputs a send-all spends): a reserve above the real fee leaves a
+    /// remainder too small to return as change, which the build gives to the
+    /// miner. When the SDK cannot answer, the reserve falls back to the size
+    /// model plus a margin (`maxSendFeeReserve(forInputCount:)`), then to the
+    /// flat `WalletBalance.sendFeeReserveDuffs`.
     static func maxSendFeeReserveDuffs() -> UInt64 {
+        let exact = readSendPool { _, _, _ -> UInt64? in
+            guard let core = try? SwiftDashSDKHost.shared.wallet?.coreWallet(),
+                  let spendable = try? core.pooledSpendableBalance(),
+                  let maxSendable = try? core.pooledMaxSendable()
+            else { return nil }
+            return sendAllFee(spendable: spendable, maxSendable: maxSendable)
+        }
+        if let exact { return exact }
         let dynamic = readSendPool { manager, walletId, pooled -> UInt64? in
             let count = pooled.reduce(0) { total, balance in
                 total + manager.accountUtxos(for: walletId, balance: balance).count
@@ -804,6 +836,13 @@ final class SwiftDashSDKTransactionSender: NSObject {
             return maxSendFeeReserve(forInputCount: count)
         }
         return dynamic ?? WalletBalance.sendFeeReserveDuffs
+    }
+
+    /// The fee a send-all pays: the pool's spendable sum less what it can pay
+    /// out. Nil for an empty pool, which has nothing to price.
+    static func sendAllFee(spendable: UInt64, maxSendable: UInt64) -> UInt64? {
+        guard spendable > 0 else { return nil }
+        return spendable - min(maxSendable, spendable)
     }
 
     /// The send pool's `confirmed` and `unconfirmed` sums over the same
@@ -926,6 +965,63 @@ final class SwiftDashSDKTransactionSender: NSObject {
 
     // MARK: - Broadcast
 
+    /// The wallet instance and network a transaction was built and signed with, as
+    /// `buildAndSign` and `buildAndSignSwapDeposit` return it. `broadcast(_:signedBy:)` and
+    /// `ensureSignerActive` refuse the transaction once it is no longer the active one.
+    struct SendSigner {
+        /// Weak: a prepared send does not keep a torn-down wallet alive; once it is gone the
+        /// signer no longer matches.
+        weak var wallet: ManagedPlatformWallet?
+        let walletId: Data
+        let network: Network
+
+        init(wallet: ManagedPlatformWallet, network: Network) {
+            self.wallet = wallet
+            self.walletId = wallet.walletId
+            self.network = network
+        }
+    }
+
+    /// Refuses with `SendError.signerChanged` when `signer` is no longer the active wallet and
+    /// network: the check `broadcast(_:signedBy:)` makes, for a caller to run before the PIN prompt.
+    static func ensureSignerActive(_ signer: SendSigner) throws {
+        try onMain { try refuseIfSignerChanged(signer) }
+    }
+
+    @MainActor
+    private static func refuseIfSignerChanged(_ signer: SendSigner) throws {
+        let host = SwiftDashSDKHost.shared
+        let mismatch = signerMismatch(
+            signerWallet: signer.wallet, signerWalletId: signer.walletId, signerNetwork: signer.network,
+            selectedNetwork: WalletEnvironment.network,
+            runningNetwork: host.runningNetwork,
+            hostWallet: host.wallet,
+            activeWalletId: WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind))
+        if let mismatch {
+            logger.info("💸 TXSEND :: send refused — signer check failed: \(mismatch, privacy: .public)")
+            throw SendError.signerChanged
+        }
+    }
+
+    /// Why a transaction signed by `signerWallet` on `signerNetwork` may no longer be sent, or
+    /// nil when it may. On a switch the app's selection (network, active wallet id) moves first
+    /// and the host rebinds after its teardown, so both sides are compared. The wallet is
+    /// compared as an instance: a runtime rebuild reopens the same wallet id as a new instance,
+    /// and the SDK refuses a transaction signed by the old one.
+    static func signerMismatch(
+        signerWallet: AnyObject?, signerWalletId: Data, signerNetwork: Network,
+        selectedNetwork: Network?, runningNetwork: Network?,
+        hostWallet: AnyObject?, activeWalletId: Data?
+    ) -> String? {
+        guard selectedNetwork == signerNetwork, runningNetwork == signerNetwork else {
+            return "network changed"
+        }
+        guard let signerWallet, hostWallet === signerWallet, activeWalletId == signerWalletId else {
+            return "wallet changed"
+        }
+        return nil
+    }
+
     /// Broadcast a transaction previously built by `buildAndSign`. Resolves the
     /// core wallet fresh at call time (never cached in the prepared object) and
     /// submits the held `FinalizedCoreTransaction` to the network.
@@ -935,15 +1031,26 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// throw, rebuild via `buildAndSign` rather than retrying the same object;
     /// the reservation is reconciled Rust-side.
     ///
-    /// - Parameter tx: The finalized transaction returned by `buildAndSign`.
+    /// - Parameters:
+    ///   - tx: The finalized transaction returned by `buildAndSign`.
+    ///   - signer: The wallet and network `buildAndSign` returned with it. When given, the
+    ///     transaction is refused with `SendError.signerChanged`, before it is submitted, if the
+    ///     host's wallet instance, the running or selected network or the app's active wallet is
+    ///     no longer the one it was signed with (a wallet or network switch while the confirmation or the PIN prompt
+    ///     was up). The check and the submit run in one main-actor operation.
     /// - Returns: The SDK's authoritative network-acceptance outcome.
     @discardableResult
-    static func broadcast(_ tx: FinalizedCoreTransaction) throws -> CoreTransactionBroadcastOutcome {
+    static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner?) throws -> CoreTransactionBroadcastOutcome {
         // Serialize for logging BEFORE submit — broadcasting consumes the handle.
         let displayHash = computeTxHash(from: try tx.serializedData())
             .map { String(format: "%02x", $0) }.joined()
 
         let submit = { @MainActor () throws -> CoreTransactionBroadcastOutcome in
+            // Before the wallet guard: a torn-down host refuses a signed send as `signerChanged`,
+            // the same answer `ensureSignerActive` gives before the prompt.
+            if let signer {
+                try refuseIfSignerChanged(signer)
+            }
             guard let wallet = SwiftDashSDKHost.shared.wallet else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
             }
@@ -977,9 +1084,9 @@ final class SwiftDashSDKTransactionSender: NSObject {
         switch outcome {
         case .accepted(let txid):
             "💸 TXSEND :: broadcast accepted — sdkTxid=\(txid, privacy: .public) txHash=\(displayHash, privacy: .public)"
-        case .rejected(let txid, let reason):
+        case .rejected(let txid, let reason, _):
             "💸 TXSEND :: broadcast rejected — sdkTxid=\(txid, privacy: .public) txHash=\(displayHash, privacy: .public) reason=\(reason, privacy: .public)"
-        case .unknown(let txid, let reason):
+        case .unknown(let txid, let reason, _):
             "💸 TXSEND :: broadcast unknown — sdkTxid=\(txid, privacy: .public) txHash=\(displayHash, privacy: .public) reason=\(reason, privacy: .public)"
         }
     }
@@ -1007,14 +1114,74 @@ final class SwiftDashSDKTransactionSender: NSObject {
         switch outcome {
         case .accepted(let txid):
             return txid
-        case .rejected(let txid, let reason):
+        case .rejected(let txid, let reason, _):
             throw SendError.transactionRejected(txid: txid, reason: reason)
-        case .unknown(let txid, let reason):
+        case .unknown(let txid, let reason, _):
             throw SendError.transactionStatusUnknown(txid: txid, reason: reason)
         }
     }
 
     // MARK: - Helpers
+
+    /// What moving the CoinJoin coins to the spendable balance spends and
+    /// delivers, from one read of the account. The move spends exactly
+    /// `outpoints` (`sweepCoinJoin(to:quote:)`).
+    struct CoinJoinMoveQuote: Equatable {
+        let binding: CoinJoinWalletBinding
+        let outpoints: Set<CoinJoinOutpoint>
+        let feeDuffs: UInt64
+        let receivedDuffs: UInt64
+        /// Coins the move leaves in the CoinJoin account: their transaction
+        /// could not pay its own fee and a non-dust output.
+        let leftBehindDuffs: UInt64
+
+        var canMove: Bool { !outpoints.isEmpty }
+    }
+
+    /// The coins a move to the spendable balance spends, as indexes into
+    /// `values` in sweep order, and its fee and payout. The sweep builds
+    /// balanced chunks and each one pays its own fee, so a chunk worth less
+    /// than its fee plus a dust-free output is left out, and the rest is
+    /// chunked again as the sweep will chunk it. The payout must be above
+    /// the dust threshold, as key-wallet's drain selection requires
+    /// (`deliverable > 546`).
+    static func planCoinJoinMove(values: [UInt64]) -> (spent: [Int], feeDuffs: UInt64, receivedDuffs: UInt64) {
+        var kept = Array(values.indices)
+        while true {
+            var dropped = Set<Int>()
+            var fee: UInt64 = 0
+            var received: UInt64 = 0
+            for chunk in balancedChunks(kept, maxPerChunk: maxInputsPerSweep) {
+                let value = chunk.reduce(UInt64(0)) { $0 + values[$1] }
+                let chunkFee = Self.fee(forBytes: UInt64(10 + chunk.count * 148 + 34))
+                if value > chunkFee + CoreTxConstants.minOutputAmount {
+                    fee += chunkFee
+                    received += value - chunkFee
+                } else {
+                    dropped.formUnion(chunk)
+                }
+            }
+            if dropped.isEmpty { return (kept, fee, received) }
+            kept.removeAll { dropped.contains($0) }
+        }
+    }
+
+    /// The move's quote for `binding`'s CoinJoin coins, or nil when they
+    /// cannot be read or `binding` is no longer the active wallet.
+    @MainActor
+    static func coinJoinMoveQuote(expecting binding: CoinJoinWalletBinding) -> CoinJoinMoveQuote? {
+        guard let manager = SwiftDashSDKHost.shared.manager, CoinJoinWalletBinding.current() == binding,
+              let rows = coinJoinUtxoRows(manager: manager, walletId: binding.walletId)
+        else { return nil }
+        let utxos = rows.utxos.filter { !$0.isLocked }
+        let plan = planCoinJoinMove(values: utxos.map(\.valueDuffs))
+        let total = utxos.reduce(UInt64(0)) { $0 + $1.valueDuffs }
+        let spentValue = plan.spent.reduce(UInt64(0)) { $0 + utxos[$1].valueDuffs }
+        return CoinJoinMoveQuote(
+            binding: binding,
+            outpoints: Set(plan.spent.map { CoinJoinOutpoint(txid: utxos[$0].outpointTxid, vout: utxos[$0].outpointVout) }),
+            feeDuffs: plan.feeDuffs, receivedDuffs: plan.receivedDuffs, leftBehindDuffs: total - spentValue)
+    }
 
     /// Partition `utxos` into balanced chunks each ≤ `maxPerChunk`
     /// (`maxInputsPerSweep` in production), preserving order — app-side
@@ -1114,6 +1281,10 @@ final class SwiftDashSDKTransactionSender: NSObject {
         case walletNotReady(String)
         case transactionRejected(txid: String, reason: String)
         case transactionStatusUnknown(txid: String, reason: String)
+        /// The coins a CoinJoin move was priced for changed before it was built.
+        case coinJoinMoveQuoteStale
+        /// The wallet or network the transaction was signed with is no longer the active one.
+        case signerChanged
 
         var errorDescription: String? {
             switch self {
@@ -1127,6 +1298,12 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 return String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
             case .transactionStatusUnknown(_, let reason):
                 return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+            case .coinJoinMoveQuoteStale:
+                return String(localized: "Your mixed coins changed. Review the move again.", comment: "CoinJoin move: the coins changed after the fee was shown")
+            case .signerChanged:
+                return String(
+                    localized: "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again.",
+                    comment: "Send refused: another wallet or network became active between the confirmation and the broadcast")
             }
         }
     }

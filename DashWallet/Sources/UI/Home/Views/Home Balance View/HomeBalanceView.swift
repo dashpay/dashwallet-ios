@@ -278,10 +278,13 @@ struct HomeBalanceView: View {
     ) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
+                // Decorative: the title names the row. Unhidden, VoiceOver reads the symbol's own
+                // name ("Mostly Cloudy" for `cloud`).
                 Image(systemName: icon)
                     .font(.system(size: 15))
                     .foregroundColor(Color.dash.whiteText)
                     .frame(width: 20)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         Text(title)

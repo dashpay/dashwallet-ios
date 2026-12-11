@@ -59,7 +59,7 @@ For Figma Dev Mode MCP setup and cleaning Figma-exported SVG assets for iOS, fol
 - `DashWallet/Sources/Infrastructure/SwiftDashSDK/` — the SwiftDashSDK adapter layer (host, wallet runtime/state, SPV coordinator, transaction sender, identity coordinators) — the app-side boundary to the Rust SDK
 
 ### Notable services & files
-- `WalletSendService.swift` — the send boundary: auth → build+sign (`SwiftDashSDKTransactionSender`) → user confirm → broadcast. `SendCoinsService.swift` is a thin programmatic wrapper over it.
+- `WalletSendService.swift` — the send boundary: build+sign (`SwiftDashSDKTransactionSender`) → user confirm → PIN/biometric for the whole debit → broadcast. `SendCoinsService.swift` is a thin programmatic wrapper over it.
 - `SwiftDashSDKHost.swift` / `SwiftDashSDKWalletRuntime.swift` / `SwiftDashSDKWalletState.swift` / `SwiftDashSDKSPVCoordinator.swift` — SDK lifecycle ownership, published wallet state (balance), and chain sync
 - `CurrencyExchanger.swift` — fiat currency conversion
 - `DatabaseConnection.swift` + `Migrations.bundle/` — SQLite (schema changes require a new timestamped migration)
@@ -186,7 +186,7 @@ The main app's texts live in one String Catalog, `DashWallet/Localizable.xcstrin
 
 - **Swift** localizes with `String(localized:)` (SwiftUI literals extract on their own). **Objective-C keeps `NSLocalizedString`.** CI fails if Swift code uses `NSLocalizedString` (`scripts/ci/check_no_old_swift_lookup.py`).
 - **The regular build keeps the Catalog in step** with the code through the dashpay "Sync String Catalog" build phase (`scripts/localization/sync_catalog.py`), in Xcode and with `xcodebuild` alike. Only Debug builds sync; Release, TestFlight and TestNet builds compile the Catalog as committed. Commit the changed Catalog together with the code. CI fails if a build changes the checkout.
-- **Translation sync pause:** the main-app texts are not pushed to or pulled from the translation service until the owner decides how the Catalog travels. `.tx/config` lists only the Watch (`watch-interface-strings`) and App Store (`appstore-*`) resources, so `tx push` / `tx pull` leave the app texts alone. Do not add the app resources back, and do not run `tx` against the service for testing.
+- **Translation sync:** the main-app texts travel to and from the translation service only through `python3 scripts/localization/translation_sync.py pull`, then, once its pull request is merged and a second pull changes nothing, `push`, run by hand before a release; how and when: [`scripts/localization/TRANSLATION_SYNC.md`](scripts/localization/TRANSLATION_SYNC.md). Commit the Catalog, `scripts/localization/LAST_TRANSLATION_PULL.md` and `DashWalletTests/Localization/BaselinePluralForms.json` from a pull together. `.tx/config` lists only the Watch (`watch-interface-strings`) and App Store (`appstore-*`) resources, so a bare `tx push` / `tx pull` leaves the app texts alone: do not add the app resources back, and do not run `tx` or the routine against the service for testing (its tests use a fake `tx`).
 - **Encoding:** the Catalog is UTF-8 JSON, no BOM; plain `grep` works. Do not convert it.
 - **`WatchApp/*.lproj/Interface.strings` — UTF-16LE with BOM** for 40 of 43 locales (`en`, `zh-Hans`, `zh-Hant-TW` are UTF-8). These are the files where `grep` reports "Binary file matches". They are storyboard-derived, so the keys are ObjectIDs rather than English text:
   ```bash

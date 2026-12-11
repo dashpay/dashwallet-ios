@@ -21,6 +21,9 @@ private struct InternalTransferConfirmation: Identifiable {
     let networkFeeCredits: UInt64?
     let totalDuffs: Int64?
     let coreToPlatformLockDuffs: UInt64?
+    /// Core-funded routes: the asset lock's miner fee the sheet shows, which
+    /// the SDK takes as the lock's fee ceiling.
+    let coreAssetLockFeeDuffs: UInt64?
     let isFullShieldedSweep: Bool
     let platformShieldAmountWasMax: Bool
     let coreShieldedDrain: CoreShieldedDrainConfirmation?
@@ -189,6 +192,7 @@ struct InternalTransferScreen: View {
                 networkFeeCredits: submission.networkFeeCredits,
                 totalDuffs: submission.totalDuffs,
                 coreToPlatformLockDuffs: submission.coreToPlatformLockDuffs,
+                coreAssetLockFeeDuffs: submission.coreAssetLockFeeDuffs,
                 isFullShieldedSweep: submission.isFullShieldedSweep,
                 platformShieldAmountWasMax: submission.platformShieldAmountWasMax,
                 coreShieldedDrain: submission.coreShieldedDrain,
@@ -269,20 +273,24 @@ struct InternalTransferScreen: View {
         let identityTopUp = viewModel.identityTopUpTransfer
         let identityWithdrawal = viewModel.identityWithdrawalTransfer
         let isIdentityTransfer = identityTopUp != nil || identityWithdrawal != nil
-        confirmation = InternalTransferConfirmation(
-            route: isIdentityTransfer ? nil : viewModel.route,
-            dashDuffs: viewModel.dashDuffs,
-            amountDuffsUnsigned: viewModel.dashDuffsUnsigned,
-            creditsAmount: viewModel.creditsPreview,
-            fiatText: viewModel.fiatAmountString,
-            networkFeeCredits: viewModel.confirmNetworkFeeCredits,
-            totalDuffs: viewModel.confirmTotalDuffs,
-            coreToPlatformLockDuffs: viewModel.coreToPlatformLockValueDuffs,
-            isFullShieldedSweep: viewModel.isFullShieldedSweep,
-            platformShieldAmountWasMax: viewModel.platformShieldAmountWasMax,
-            coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,
-            identityTopUp: identityTopUp,
-            identityWithdrawal: identityWithdrawal)
+        // One coin read for the fee rows and the fee ceiling.
+        confirmation = viewModel.withOneCoinSnapshot {
+            InternalTransferConfirmation(
+                route: isIdentityTransfer ? nil : viewModel.route,
+                dashDuffs: viewModel.dashDuffs,
+                amountDuffsUnsigned: viewModel.dashDuffsUnsigned,
+                creditsAmount: viewModel.creditsPreview,
+                fiatText: viewModel.fiatAmountString,
+                networkFeeCredits: viewModel.confirmNetworkFeeCredits,
+                totalDuffs: viewModel.confirmTotalDuffs,
+                coreToPlatformLockDuffs: viewModel.coreToPlatformLockValueDuffs,
+                coreAssetLockFeeDuffs: viewModel.coreAssetLockFeeDuffs,
+                isFullShieldedSweep: viewModel.isFullShieldedSweep,
+                platformShieldAmountWasMax: viewModel.platformShieldAmountWasMax,
+                coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,
+                identityTopUp: identityTopUp,
+                identityWithdrawal: identityWithdrawal)
+        }
     }
 
     // MARK: - From / To cards

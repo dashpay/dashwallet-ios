@@ -2,32 +2,14 @@ import XCTest
 @testable import dashpay
 
 final class DashConnectDataSourceTests: XCTestCase {
-    private let appPrivateKey = Data(repeating: 0x01, count: 32)
-    private let contractId = Data(repeating: 0xcd, count: 32)
-    private let label = "Login to Yappr"
-
-    func testParseQRRefusesAVersion1DashKeyUri() async throws {
-        let dataSource = MockDashConnectDataSource()
-        let uri = try validKeyUri()
-
-        await XCTAssertThrowsErrorAsync({
-            try await dataSource.parseQR(uri)
-        }) { error in
-            XCTAssertEqual(error as? AppConnect.Refusal, AppConnect.v1Refusal)
+    func testParseQRRefusesEveryLegacyUri() async {
+        for uri in DashConnectUriTests.legacyUris {
+            await XCTAssertThrowsErrorAsync({
+                try await MockDashConnectDataSource().parseQR(" \(uri)\n")
+            }) { error in
+                XCTAssertEqual(error as? AppConnect.Refusal, AppConnect.legacyCodeRefusal, uri)
+            }
         }
-    }
-
-    func testParseQRRoutesValidDashStUriToStateTransition() async throws {
-        let dataSource = MockDashConnectDataSource()
-
-        let result = try await dataSource.parseQR(validStUri())
-
-        guard case let .stateTransition(request) = result else {
-            return XCTFail("Expected a state transition request")
-        }
-
-        XCTAssertEqual(request.transitionBytes, Data([0x01, 0x02, 0x03, 0x04]))
-        XCTAssertEqual(request.network, .testnet)
     }
 
     func testParseQRRejectsJunkPayloads() async {
@@ -44,45 +26,6 @@ final class DashConnectDataSourceTests: XCTestCase {
             }) { error in
                 XCTAssertEqual(error as? DashConnectMockError, .notDashConnectQrCode)
             }
-        }
-    }
-
-    func testParseQRRejectsWrongNetwork() async throws {
-        let dataSource = MockDashConnectDataSource(supportedNetwork: .testnet)
-        // Built outside the asserted closure: a fixture failure must not be
-        // mistaken for the rejection this test is asserting.
-        let uri = try validKeyUri(network: .mainnet)
-
-        await XCTAssertThrowsErrorAsync({
-            try await dataSource.parseQR(uri)
-        }) { error in
-            XCTAssertEqual(
-                error as? DashConnectMockError,
-                .unsupportedNetwork(expected: .testnet, actual: .mainnet)
-            )
-        }
-    }
-
-    func testParseQRToleratesLeadingAndTrailingWhitespace() async throws {
-        let dataSource = MockDashConnectDataSource()
-
-        let result = try await dataSource.parseQR("  \n\(validStUri())\n\t ")
-
-        guard case .stateTransition = result else {
-            return XCTFail("Expected a state transition request")
-        }
-    }
-
-    func testHandleStateTransitionThrowsOnMock() async throws {
-        let dataSource = MockDashConnectDataSource()
-
-        await XCTAssertThrowsErrorAsync({
-            try await dataSource.handleStateTransition(.init(
-                transitionBytes: Data([0x01, 0x02, 0x03, 0x04]),
-                network: .testnet
-            ), refusesTokenPurchase: false)
-        }) { error in
-            XCTAssertEqual(error as? DashConnectMockError, .stateTransitionNotSupported)
         }
     }
 
@@ -123,68 +66,6 @@ final class DashConnectDataSourceTests: XCTestCase {
         XCTAssertEqual(dataSource.connectionsSnapshot.count, 1)
         XCTAssertEqual(dataSource.connectionsSnapshot.first?.id, existing.id)
         XCTAssertTrue((dataSource.connectionsSnapshot.first?.updatedAt ?? .distantPast) > initialDate)
-    }
-
-    private func validKeyUri(network: DashConnectNetwork = .testnet) throws -> String {
-        let labelData = Data(label.utf8)
-        let payload = data([
-            Data([0x01]),
-            try validEphemeralPublicKey(),
-            contractId,
-            Data([UInt8(labelData.count)]),
-            labelData,
-        ])
-        return "dash-key:\(base58Encode(payload))?n=\(network.rawValue)&v=1"
-    }
-
-    private func validStUri(network: DashConnectNetwork = .testnet) -> String {
-        "dash-st:\(base58Encode(Data([0x01, 0x02, 0x03, 0x04])))?n=\(network.rawValue)&v=1"
-    }
-
-    private func validEphemeralPublicKey() throws -> Data {
-        try Secp256k1.compressedPublicKey(privateKey: appPrivateKey)
-    }
-
-    private func base58Encode(_ data: Data) -> String {
-        let alphabet = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".utf8)
-        let bytes = [UInt8](data)
-        var leadingZeros = 0
-        while leadingZeros < bytes.count, bytes[leadingZeros] == 0 {
-            leadingZeros += 1
-        }
-
-        let size = (bytes.count - leadingZeros) * 138 / 100 + 1
-        var buffer = [UInt8](repeating: 0, count: size)
-
-        for i in leadingZeros ..< bytes.count {
-            var carry = Int(bytes[i])
-            for j in stride(from: size - 1, through: 0, by: -1) {
-                carry += 256 * Int(buffer[j])
-                buffer[j] = UInt8(carry % 58)
-                carry /= 58
-            }
-        }
-
-        var start = 0
-        while start < size, buffer[start] == 0 {
-            start += 1
-        }
-
-        var result = [UInt8]()
-        result.reserveCapacity(leadingZeros + size - start)
-        result.append(contentsOf: repeatElement(alphabet[0], count: leadingZeros))
-        for i in start ..< size {
-            result.append(alphabet[Int(buffer[i])])
-        }
-        return String(decoding: result, as: UTF8.self)
-    }
-
-    private func data(_ chunks: [Data]) -> Data {
-        var result = Data()
-        for chunk in chunks {
-            result.append(chunk)
-        }
-        return result
     }
 
     private func XCTAssertThrowsErrorAsync<T>(

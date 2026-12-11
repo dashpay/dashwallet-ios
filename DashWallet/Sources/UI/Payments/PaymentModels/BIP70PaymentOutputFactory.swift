@@ -21,6 +21,7 @@ final class BIP70PaymentOutputFactory: NSObject {
                         fee: box.estimatedFee,
                         address: box.primaryAddress ?? "",
                         memo: box.memo,
+                        notice: box.notice,
                         bip70Confirmation: box)
     }
 }
