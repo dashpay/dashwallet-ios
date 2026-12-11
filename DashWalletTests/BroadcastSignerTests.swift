@@ -133,6 +133,16 @@ final class BroadcastSignerTests: XCTestCase {
             XCTAssertEqual(error as? BIP70Error, .walletChanged)
         }
 
+        // The network switched between decoding the request and capturing the wallet.
+        do {
+            _ = try await wallet.buildSignedTransaction(
+                recipients: recipients,
+                signingContext: SwiftDashSDKWalletSending.SigningContext(signer: context.signer(), networkMatches: false))
+            XCTFail("expected walletChanged")
+        } catch {
+            XCTAssertEqual(error as? BIP70Error, .walletChanged)
+        }
+
         // No wallet was bound when the request was prepared: nothing to send from, now or after a
         // wallet binds, so the user is told to open the payment again.
         do {
@@ -199,17 +209,22 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertEqual(VM.sendFailure(SendError.invalidInput("")), .mayHaveBeenSent)
         XCTAssertEqual(VM.sendFailure(PlatformWalletError.transactionBroadcastUnconfirmed("no relay")), .mayHaveBeenSent)
         XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown("after the submit")), .mayHaveBeenSent)
+        // The wallet's own answer decides an SDK error.
+        XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown(
+            "refused before the network", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))), .notSent)
+        XCTAssertEqual(VM.sendFailure(PlatformWalletError.unknown(
+            "may be out", payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false))), .mayHaveBeenSent)
     }
 
-    /// A sent or possibly-sent unban holds its node for an hour, per wallet, so a reopened sheet
+    /// A sent or possibly-sent unban holds its node for an hour, per network, so a reopened sheet
     /// cannot send a second ProUpServTx before the first is mined; after that a retry is open.
     func testASentUnbanHoldsItsNodeForAnHour() throws {
         let suite = "BroadcastSignerTests.sentUnban"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var now = Date(timeIntervalSince1970: 1_800_000_000)
-        var wallet = "aa"
-        let store = SentMasternodeUnbanStore(defaults: defaults, now: { now }, activeWalletIdHex: { wallet })
+        var network = WalletEnvironment.NetworkKind.testnet
+        let store = SentMasternodeUnbanStore(defaults: defaults, now: { now }, network: { network })
         let node = Data(repeating: 0x11, count: 32)
         let other = Data(repeating: 0x22, count: 32)
 
@@ -218,9 +233,17 @@ final class BroadcastSignerTests: XCTestCase {
         XCTAssertTrue(store.isHeld(proTxHash: node))
         XCTAssertFalse(store.isHeld(proTxHash: other))
 
-        wallet = "bb"
-        XCTAssertFalse(store.isHeld(proTxHash: node), "another wallet's unban holds nothing")
-        wallet = "aa"
+        network = .mainnet
+        XCTAssertFalse(store.isHeld(proTxHash: node), "another network's unban holds nothing")
+        network = .testnet
+
+        // Lifted through the key it was written under, even after a network switch.
+        let hold = store.record(proTxHash: other)
+        network = .mainnet
+        store.release(hold)
+        network = .testnet
+        XCTAssertFalse(store.isHeld(proTxHash: other))
+        XCTAssertTrue(store.isHeld(proTxHash: node))
 
         now = now.addingTimeInterval(SentMasternodeUnbanStore.holdInterval - 1)
         XCTAssertTrue(store.isHeld(proTxHash: node))

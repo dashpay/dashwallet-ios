@@ -32,26 +32,34 @@ final class SwiftDashSDKWalletSending: WalletSending {
             self.submit = { try SwiftDashSDKTransactionSender.broadcast(tx, signedBy: signer) }
         }
 
-        /// Test seam: a `FinalizedCoreTransaction` cannot be built outside the SDK.
+        #if DEBUG
+        /// Test seam: a `FinalizedCoreTransaction` cannot be built outside the SDK. Debug-only.
         init(signer: SwiftDashSDKTransactionSender.SendSigner,
              submit: @escaping () throws -> CoreTransactionBroadcastOutcome) {
             self.signer = signer
             self.submit = submit
         }
+        #endif
     }
 
     /// What `Confirmation.signingContext` carries: the wallet and network active at prepare,
-    /// nil when no wallet was bound (its build refuses).
+    /// nil when no wallet was bound (its build refuses). `networkMatches` is false when the
+    /// active network was no longer the one the request was decoded for.
     final class SigningContext {
         let signer: SwiftDashSDKTransactionSender.SendSigner?
+        let networkMatches: Bool
 
-        init(signer: SwiftDashSDKTransactionSender.SendSigner?) {
+        init(signer: SwiftDashSDKTransactionSender.SendSigner?, networkMatches: Bool = true) {
             self.signer = signer
+            self.networkMatches = networkMatches
         }
     }
 
-    func captureSigningContext() async -> AnyObject {
-        await MainActor.run { SigningContext(signer: SwiftDashSDKTransactionSender.activeSigner()) }
+    func captureSigningContext(for network: PaymentNetwork) async -> AnyObject {
+        await MainActor.run {
+            SigningContext(signer: SwiftDashSDKTransactionSender.activeSigner(),
+                           networkMatches: (try? PaymentNetworkResolver.current()) == network)
+        }
     }
 
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
@@ -61,6 +69,12 @@ final class SwiftDashSDKWalletSending: WalletSending {
         }
         // No wallet was bound when the request was prepared, so this confirmation has nothing to
         // send from even once one is (a retry of the same confirmation would fail the same way).
+        // The network switched between decoding the request and capturing the wallet: the
+        // outputs were decoded for the other network.
+        guard context.networkMatches else {
+            logger.info("BIP70: send refused — the network changed while the request was prepared")
+            throw BIP70Error.walletChanged
+        }
         guard let expected = context.signer else {
             logger.info("BIP70: send refused — no wallet was bound when the request was prepared")
             throw BIP70Error.openedWithoutWallet

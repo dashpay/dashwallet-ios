@@ -980,7 +980,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
             // the signer no longer matches.
             weak var signerWallet = wallet
             let walletId = wallet.walletId
-            self.init(walletId: walletId, network: network) {
+            self.init(uncheckedWalletId: walletId, network: network) {
                 let host = SwiftDashSDKHost.shared
                 return SwiftDashSDKTransactionSender.signerMismatch(
                     signerWallet: signerWallet, signerWalletId: walletId, signerNetwork: network,
@@ -991,9 +991,16 @@ final class SwiftDashSDKTransactionSender: NSObject {
             }
         }
 
+        #if DEBUG
         /// Test seam: a `ManagedPlatformWallet` cannot be built outside the SDK, so tests give
-        /// the answer of the live check directly.
+        /// the answer of the live check directly. Debug-only, so no shipped code can build a
+        /// signer whose check never refuses.
         init(walletId: Data, network: Network, mismatch: @escaping @MainActor () -> String?) {
+            self.init(uncheckedWalletId: walletId, network: network, mismatch: mismatch)
+        }
+        #endif
+
+        private init(uncheckedWalletId walletId: Data, network: Network, mismatch: @escaping @MainActor () -> String?) {
             self.walletId = walletId
             self.network = network
             self.mismatch = mismatch

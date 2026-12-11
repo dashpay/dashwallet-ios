@@ -718,7 +718,7 @@ private final class FakeWallet: WalletSending {
     var builtWithContexts: [AnyObject] = []
     /// When set, a build throws it before building (the context is no longer active).
     var buildContextError: BIP70Error?
-    func captureSigningContext() async -> AnyObject { signingContext }
+    func captureSigningContext(for network: PaymentNetwork) async -> AnyObject { signingContext }
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)],
                                 signingContext: AnyObject) async throws -> PreparedSend {
         calls.append("build")

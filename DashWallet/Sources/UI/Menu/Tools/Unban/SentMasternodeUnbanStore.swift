@@ -19,7 +19,8 @@ import Foundation
 /// ProUpServTx and pay its fee twice. An entry expires after `holdInterval`: a transaction not
 /// mined by then was most likely dropped, and the user may unban again.
 ///
-/// UserDefaults-backed, keyed per wallet like `PendingMasternodeUnbanStore`.
+/// UserDefaults-backed, keyed per network: the fact belongs to the node, and any wallet on the
+/// network can sign an unban for a tracked masternode.
 final class SentMasternodeUnbanStore {
 
     static let shared = SentMasternodeUnbanStore()
@@ -29,38 +30,44 @@ final class SentMasternodeUnbanStore {
 
     private let defaults: UserDefaults
     private let now: () -> Date
-    private let activeWalletIdHex: () -> String?
+    private let network: () -> WalletEnvironment.NetworkKind
     private let lock = NSLock()
     private let keyPrefix = "masternodeUnban.v1.sent"
+
+    /// A recorded hold, released through the key it was written under even if the active
+    /// network has changed since.
+    struct Hold {
+        fileprivate let key: String
+        fileprivate let proTxHashHex: String
+    }
 
     /// Internal for tests; production code uses `shared`.
     init(defaults: UserDefaults = .standard,
          now: @escaping () -> Date = Date.init,
-         activeWalletIdHex: @escaping () -> String? = { WalletEnvironment.activeWalletIdHex as String? }) {
+         network: @escaping () -> WalletEnvironment.NetworkKind = { WalletEnvironment.networkKind }) {
         self.defaults = defaults
         self.now = now
-        self.activeWalletIdHex = activeWalletIdHex
+        self.network = network
     }
 
     private func resolvedKey() -> String {
-        guard let walletIdHex = activeWalletIdHex(), !walletIdHex.isEmpty else { return keyPrefix }
-        return "\(keyPrefix)_\(walletIdHex)"
+        "\(keyPrefix)_\(network().rawValue)"
     }
 
     /// proTxHash hex → when the unban was sent.
-    private func loaded() -> [String: Date] {
-        guard let data = defaults.data(forKey: resolvedKey()),
+    private func loaded(_ key: String) -> [String: Date] {
+        guard let data = defaults.data(forKey: key),
               let entries = try? JSONDecoder().decode([String: Date].self, from: data) else {
             return [:]
         }
         return entries
     }
 
-    private func store(_ entries: [String: Date]) {
+    private func store(_ entries: [String: Date], _ key: String) {
         if entries.isEmpty {
-            defaults.removeObject(forKey: resolvedKey())
+            defaults.removeObject(forKey: key)
         } else if let data = try? JSONEncoder().encode(entries) {
-            defaults.set(data, forKey: resolvedKey())
+            defaults.set(data, forKey: key)
         }
     }
 
@@ -68,20 +75,33 @@ final class SentMasternodeUnbanStore {
         proTxHash.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Records that an unban for `proTxHash` was sent or may have been sent, now.
-    func record(proTxHash: Data) {
+    /// Holds the node from now: called before the unban is submitted, so an app killed while the
+    /// broadcast waits still finds the hold.
+    @discardableResult
+    func record(proTxHash: Data) -> Hold {
+        let hold = Hold(key: resolvedKey(), proTxHashHex: Self.hex(proTxHash))
         lock.lock()
         defer { lock.unlock() }
-        var entries = loaded().filter { now().timeIntervalSince($0.value) < Self.holdInterval }
-        entries[Self.hex(proTxHash)] = now()
-        store(entries)
+        var entries = loaded(hold.key).filter { now().timeIntervalSince($0.value) < Self.holdInterval }
+        entries[hold.proTxHashHex] = now()
+        store(entries, hold.key)
+        return hold
+    }
+
+    /// Lifts a hold whose unban is known to have sent nothing.
+    func release(_ hold: Hold) {
+        lock.lock()
+        defer { lock.unlock() }
+        var entries = loaded(hold.key)
+        entries.removeValue(forKey: hold.proTxHashHex)
+        store(entries, hold.key)
     }
 
     /// Whether an unban for `proTxHash` was sent less than `holdInterval` ago.
     func isHeld(proTxHash: Data) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let sentAt = loaded()[Self.hex(proTxHash)] else { return false }
+        guard let sentAt = loaded(resolvedKey())[Self.hex(proTxHash)] else { return false }
         return now().timeIntervalSince(sentAt) < Self.holdInterval
     }
 }

@@ -534,18 +534,22 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// nothing leaves the sheet ready for another attempt (the one-tap unban) or ends it (the
     /// reviewed one, as before). A failure that may have sent always ends it.
     private func send(_ transaction: ReviewedTransaction, retryable: Bool) {
+        // Held before the submit, so an app killed while the broadcast waits for the network
+        // still finds the node held on relaunch. Lifted below only when nothing went out.
+        let hold = SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
         do {
             // Refused, before it is submitted, if another wallet or network is active.
             let outcome = try transaction.send()
             let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
-            if Self.holdsNode(after: nil) {
-                SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
-            }
             preview = nil
             phase = .submitted(txidHex: txid)
         } catch {
-            switch Self.sendFailure(error) {
+            let failure = Self.sendFailure(error)
+            if !Self.holdsNode(after: failure) {
+                SentMasternodeUnbanStore.shared.release(hold)
+            }
+            switch failure {
             case .walletChanged:
                 refuseWalletChanged()
             case .notSent:
@@ -559,9 +563,6 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 // Terminal — the DML refresh tells. Cleared in the step whose broadcast
                 // passed the signer check, so the key is still this wallet's.
                 PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
-                if Self.holdsNode(after: .mayHaveBeenSent) {
-                    SentMasternodeUnbanStore.shared.record(proTxHash: record.proTxHash)
-                }
                 preview = nil
                 errorText = Self.wasSubmitted(error)
                     ? String(
@@ -601,9 +602,16 @@ final class MasternodeUnbanViewModel: ObservableObject {
         case mayHaveBeenSent
     }
 
-    /// How a send failure ends, by what is known to have gone out: only the errors named as
-    /// "nothing sent" are; every other error, the SDK's included, may come after the submit.
+    /// How a send failure ends, by what is known to have gone out. An SDK error carries the
+    /// wallet's own answer (`payment.delivery`); only `.notSent` proves nothing left. The send's
+    /// own errors are named; anything else may come after the submit.
     static func sendFailure(_ error: Error) -> SendFailure {
+        if let walletError = error as? PlatformWalletError {
+            switch walletError.payment?.delivery {
+            case .notSent?: return .notSent
+            case .maybeSent?, .lockHeld?, nil: return .mayHaveBeenSent
+            }
+        }
         guard let error = error as? SwiftDashSDKTransactionSender.SendError else { return .mayHaveBeenSent }
         switch error {
         case .signerChanged:

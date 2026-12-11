@@ -35,7 +35,7 @@ private let logger = AppLogger(category: "bip70-payment-service")
 protocol WalletSending {
     /// The active wallet and network now, as an opaque token for `buildSignedTransaction`. With
     /// no wallet bound, the token's build refuses with `BIP70Error.openedWithoutWallet`.
-    func captureSigningContext() async -> AnyObject
+    func captureSigningContext(for network: PaymentNetwork) async -> AnyObject
     /// Build + sign a multi-recipient tx. Does NOT broadcast — the returned `PreparedSend`
     /// carries the built transaction handle for a later `broadcast(_:)`. Throws
     /// `BIP70Error.walletChanged`, building nothing, unless the wallet and network of
@@ -222,7 +222,7 @@ final class BIP70PaymentService {
                                 now: Date = Date()) async throws -> Confirmation {
 
         // The wallet and network `network` was resolved for; the send is refused once they change.
-        let signingContext = await wallet.captureSigningContext()
+        let signingContext = await wallet.captureSigningContext(for: network)
 
         // 1. Fetch (L3).
         let request = try await transport.fetchRequest(from: requestURL, scheme: scheme)
