@@ -35,7 +35,8 @@ enum SendOutcomeText {
     static var inProgressMessage: String {
         String(localized: "Don't send it again. It can take a few minutes to finish.", comment: "External send")
     }
-    /// A payment refused at its entry because another one is running: it never started, so it is not "in progress".
+    /// An entry refused because another payment is running: a payment that never started (so not "in progress"),
+    /// or the scanner opened then.
     static var anotherRunningTitle: String { String(localized: "Another payment is in progress", comment: "External send") }
     static var notStartedMessage: String {
         String(localized: "This payment was not started. Try again once the other one finishes.", comment: "External send")

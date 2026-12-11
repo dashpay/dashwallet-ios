@@ -130,7 +130,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         anchor.present(host, animated: true)
     }
 
-    /// True, with the "not started" Toast over `presenter`, while a send runs: a new scan or link would let the holder
+    /// True, with the refusal Toast over `presenter` (`refusalText`), while a send runs: a new scan or link would let the holder
     /// pay the same request again. Asked before an entry point dismisses anything, so the running send keeps its
     /// screen.
     /// `startsAPayment` is false for the scanner itself, which has read no payment yet.
@@ -367,8 +367,23 @@ final class ExternalSendLauncher: NSObject {
         isHeldScanExpired(heldAt, now: Date())
     }
 
+    /// Wall-clock time, so a device asleep while locked still ages the scan; a clock set back before the scan counts
+    /// as expired rather than as young.
     static func isHeldScanExpired(_ heldAt: Date, now: Date) -> Bool {
-        now.timeIntervalSince(heldAt) > heldScanLifetime
+        let age = now.timeIntervalSince(heldAt)
+        return age > heldScanLifetime || age < 0
+    }
+
+    /// Tells the holder at the unlock that the code they scanned on the lock screen was not opened.
+    @objc @MainActor
+    static func presentHeldScanExpired(from presenter: UIViewController) {
+        ExternalSendHostController.toastPresenter(from: presenter).presentDashUIKitToast(
+            style: .info, message: heldScanExpiredText)
+    }
+
+    static var heldScanExpiredText: String {
+        String(localized: "The code you scanned on the lock screen was not opened: it is too old. Scan it again.",
+               comment: "External send: a code scanned on the lock screen expired before the unlock")
     }
 }
 
@@ -415,7 +430,8 @@ enum DetachedSendOutcomes {
         let text: String?
         /// The merchant's callback, opened with the notice.
         let callbackURL: URL?
-        /// `SwiftDashSDKWalletRuntime.activeWalletGeneration` the send was prepared under.
+        /// `SwiftDashSDKWalletRuntime.activeWalletGeneration` the send was prepared under (the active one when the send
+        /// recorded none).
         let walletGeneration: UInt64
     }
 

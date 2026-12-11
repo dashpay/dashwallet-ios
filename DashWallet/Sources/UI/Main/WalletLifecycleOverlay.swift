@@ -82,9 +82,11 @@ final class WalletLifecycleOverlayPresenter {
 
     /// Called synchronously by the existing root controller before showing
     /// PIN and after its dismissal, including roots installed after onboarding.
+    /// A decision made while the app is not active (an unlock animation that ends after it resigned) is not the next
+    /// activation's: the pending mark stays until the root decides again while active.
     func setLockScreenVisible(_ visible: Bool) {
         lockScreenVisible = visible
-        lockDecisionPending = false
+        if UIApplication.shared.applicationState == .active { lockDecisionPending = false }
         updateVisibility()
     }
 

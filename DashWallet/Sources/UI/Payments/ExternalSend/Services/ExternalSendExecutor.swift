@@ -767,7 +767,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         switch await platformFunding.fundingCheck(route: route, amountDuffs: amount, feeDuffs: fee, isMax: isMax) {
         case .notChecked, .fundable: return
         case .withdrawal(let check) where check.canWithdraw: return
-        // Send asks the SDK again for this amount and shows its answer (`confirmReportedNotEnough`).
+        // Send shows the fee failure and asks the SDK again for this amount (`confirmReportedNotEnough`).
         case .notFundable, .withdrawal: throw ExternalSendError.balanceNotEnough
         case .unknown: throw ExternalSendError.balanceUnavailable
         }

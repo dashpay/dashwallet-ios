@@ -127,7 +127,16 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     // This also prevents an issue with too fast unlocking via Face ID.
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
     if (isLocked) {
-        if (self.heldPaymentEntry == nil) {
+        // A scan held past its lifetime would be dropped at the unlock anyway: it does not keep the slot.
+        BOOL holdsExpiredScan = [self.heldPaymentEntry isKindOfClass:[DWPaymentInput class]] &&
+                                (self.heldScanDate == nil || [DWExternalSendLauncher isHeldScanExpired:self.heldScanDate]);
+        if (holdsExpiredScan) {
+            DWLog(@"URL: replaces a scan held too long for the unlock");
+            self.heldScanDate = nil;
+            self.heldPaymentEntry = url;
+            DWLog(@"URL: deferred until unlock (scheme %@)", url.scheme);
+        }
+        else if (self.heldPaymentEntry == nil) {
             self.heldPaymentEntry = url;
             DWLog(@"URL: deferred until unlock (scheme %@)", url.scheme);
         }
@@ -527,6 +536,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                 if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
                     if (heldScanDate == nil || [DWExternalSendLauncher isHeldScanExpired:heldScanDate]) {
                         DWLog(@"Held scan not opened: it was scanned too long before this unlock");
+                        [DWExternalSendLauncher presentHeldScanExpiredFrom:self.mainController];
                     }
                     else {
                         [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];

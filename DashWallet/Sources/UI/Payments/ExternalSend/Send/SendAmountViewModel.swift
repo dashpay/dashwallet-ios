@@ -243,12 +243,17 @@ final class SendAmountViewModel: ObservableObject {
     /// The note that says why the source was changed, until the holder picks a source.
     @Published private(set) var sourceChangedNotice: String?
     /// Why a Platform to Core Max tap filled no amount (the SDK's reason, or that it could not be asked), until the
-    /// amount, the source, the next Max or an SDK answer about the amount on screen replaces it.
+    /// amount, the source or the next Max changes, or Try again plans a Max again.
     @Published private(set) var maxNotice: String?
     /// How long typing must pause before the SDK is asked about a Platform to Core amount. Tests set it to zero.
     var typingDebounce: Duration = .milliseconds(400)
-    /// The Platform to Core preflight running now, which outlives a cancelled amount operation.
-    private var sdkCall: Task<SendFundingCheck, Never>?
+    /// The last Platform to Core SDK call (an amount preflight or the Max lookup), finished or not: it outlives a
+    /// cancelled operation, and the next call waits for it to end.
+    private var sdkCall: Task<Void, Never>?
+    /// Preparation at Continue failed for this typed Platform to Core amount: Send keeps the fee failure with Try
+    /// again even when the SDK accepts the amount on its own re-ask, so the holder is not sent back to a ready screen
+    /// with no word. Ends with Try again, an edit, a source pick or a Max tap.
+    private var preparationFailed = false
     /// Continue's handler is still running (it authenticates and prepares the send).
     @Published private var isContinuing = false
     /// A restored wallet's first sync is still running (`WalletSendService.isBlockedByInitialRestoreSync`).
@@ -574,6 +579,7 @@ final class SendAmountViewModel: ObservableObject {
         // for the previous amount and decides nothing for this one until asked again, so no state in between reads
         // the old refusal's failed fee as a fee failure.
         maxNotice = nil
+        preparationFailed = false
         var next = facts
         next.max = nil
         next.confirmRefusedAmount = false
@@ -604,6 +610,7 @@ final class SendAmountViewModel: ObservableObject {
     func tapMax() async {
         guard isMaxEnabled else { return }
         maxNotice = nil
+        preparationFailed = false
         let intent: SourceFacts.Max = isMaxAmount ? .replanning : .planning
         await readSource(source, max: intent) {
             if self.facts.max == intent { guard await self.replanMax() else { return } }
@@ -617,6 +624,7 @@ final class SendAmountViewModel: ObservableObject {
         }
         sourceChangedNotice = nil
         maxNotice = nil
+        preparationFailed = false
         await readSource(newSource, max: isMaxAmount ? .replanning : nil) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
@@ -625,11 +633,15 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Confirm found the balance no longer covers the binding fee: read the balance again, plan a Max amount
     /// again and estimate once more. A typed amount stays not enough until it or the source changes.
-    /// A typed Platform to Core amount is not marked: preparation's preflight refused it, so Send says it could not be
-    /// worked out, and Try again asks the SDK, whose answer says why (`confirmReportedFeeFailure`).
+    /// A typed Platform to Core amount is not marked: preparation's preflight refused it, and the SDK is asked again
+    /// at once (`confirmReportedFeeFailure`), so its reason shows.
     func confirmReportedNotEnough() async {
         let wasMax = isMaxAmount
-        if route?.isDecidedBySDKPreflight == true, !wasMax { return confirmReportedFeeFailure() }
+        if route?.isDecidedBySDKPreflight == true, !wasMax {
+            confirmReportedFeeFailure()
+            await preparationRecheck?.value
+            return
+        }
         await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: !wasMax) {
             // A typed amount was marked refused when the read began; an amount typed during the read cleared it.
             let isStillMax = self.facts.max == .replanning
@@ -645,17 +657,28 @@ final class SendAmountViewModel: ObservableObject {
         isInitialRestoreSyncRunning = initialRestoreSyncNow()
     }
 
-    /// Confirm could not read the binding fee or the balance: Send shows that the fee could not be calculated, and
-    /// Try again estimates anew (for Platform to Core, asks the SDK, whose answer says why).
+    /// Preparation at Continue failed: Send shows at once that the fee could not be calculated, and Try again
+    /// estimates anew. For a typed Platform to Core amount the SDK is then asked again (its fee quote fails on a
+    /// refusal too): a refusal shows the SDK's reason or range; an acceptance keeps the fee failure with Try again
+    /// (`preparationFailed`), as preparation just failed on it.
     func confirmReportedFeeFailure() {
         facts.fee = .failed
+        guard route?.isDecidedBySDKPreflight == true, !isMaxAmount else { return }
+        preparationFailed = true
+        preparationRecheck = Task { await rereadSource() }
     }
+
+    /// The SDK's re-ask after a Platform to Core preparation failure (`confirmReportedFeeFailure`); a newer source
+    /// operation overtakes it.
+    private(set) var preparationRecheck: Task<Void, Never>?
 
     /// The dialog's Try again: closes it, reads the balance again and estimates anew: the last read may be stale,
     /// not only failed. A Max is planned again on the new balance. A failure of this retry stays in the streak, so
     /// the dialog does not reopen for it.
     func retryFee() async {
         isFeeFailureDialogPresented = false
+        preparationFailed = false
+        if facts.max == .unplanned { maxNotice = nil }
         await rereadSource()
     }
 
@@ -976,7 +999,9 @@ final class SendAmountViewModel: ObservableObject {
                 plan = await self.identityMaxDuffs().map { SendMaxPlan(duffs: $0, sweepCredits: nil) }
             } else if route.isDecidedBySDKPreflight {
                 // One SDK answer gives the Max or says why there is none, as on the old Send.
-                let probe = await self.maxPlanner.withdrawalMaxProbe()
+                guard let probe = await self.serializedSDKCall({ await self.maxPlanner.withdrawalMaxProbe() }) else {
+                    return
+                }
                 plan = probe.maxDuffs.flatMap { $0 > 0 ? SendMaxPlan(duffs: $0, sweepCredits: nil) : nil }
                 if plan == nil {
                     notice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
@@ -1050,10 +1075,12 @@ extension SendAmountViewModel {
     /// Platform to Core: one SDK preflight of the exact amount gives both the fee and the verdict, kept whole with its
     /// reason and range. Nothing is asked for no amount (the SDK refuses zero). While typing (`isTyping`) the last
     /// known fee keeps the state, so Continue is off rather than progress per keystroke, and the SDK is asked once
-    /// typing settles (`typingDebounce`). The preflight is a network query that cannot be cancelled once started, so
-    /// one runs at a time: a newer amount waits for the earlier call to end, as the old Send's
-    /// `PlatformWithdrawalAmountChecker` does. An answer for the amount replaces a Max line (an empty field keeps it).
+    /// typing settles (`typingDebounce`). One SDK call runs at a time (`serializedSDKCall`), as the old Send's
+    /// `PlatformWithdrawalAmountChecker` does. A Max line stays until the amount, the source or the next Max changes,
+    /// as on the old Send: the answer about the same amount says nothing about Max.
     fileprivate func askSDK(route: SendRoute, amount: UInt64, isMax: Bool, isTyping: Bool) async {
+        // An earlier Max that could not be planned again is never sent: nothing to ask about it.
+        guard facts.max != .unplanned else { return }
         if amount == 0, !isMax {
             facts.fee = .noAmount
             facts.funding = .pending
@@ -1065,20 +1092,17 @@ extension SendAmountViewModel {
             try? await Task.sleep(for: typingDebounce)
             guard !Task.isCancelled else { return }
         }
-        _ = await sdkCall?.value
-        guard !Task.isCancelled else { return }
         let planner = maxPlanner
-        let call = Task { await planner.canFund(route: route, amount: amount, fee: nil, isMax: isMax) }
-        sdkCall = call
-        let answer = await call.value
-        guard !Task.isCancelled else { return }
+        guard let answer = await serializedSDKCall({
+            await planner.canFund(route: route, amount: amount, fee: nil, isMax: isMax)
+        }) else { return }
         // One mutation: no state in between reads the new verdict with the old fee.
         var answered = facts
         answered.funding = SourceFacts.Funding(answer)
         switch answer {
         // A withdrawal always pays a transition fee: an accepted answer without one is no answer, as at preparation.
         case .withdrawal(let check) where check.canWithdraw && check.estimatedFeeCredits > 0:
-            answered.fee = .known(ExternalSendFeeEstimator.duffs(check.estimatedFeeCredits))
+            answered.fee = preparationFailed ? .failed : .known(ExternalSendFeeEstimator.duffs(check.estimatedFeeCredits))
         case .withdrawal(let check) where check.canWithdraw:
             answered.funding = .unknown
             answered.fee = .failed
@@ -1087,8 +1111,18 @@ extension SendAmountViewModel {
         case .unknown, .notChecked, .fundable, .notFundable:
             answered.fee = .failed
         }
-        if facts.max != .unplanned { maxNotice = nil }
         facts = answered
+    }
+
+    /// Runs one Platform to Core SDK call after the previous one has ended: the preflight is a network query that
+    /// cannot be cancelled once started. nil when the caller was cancelled before or during it (its answer is dropped).
+    fileprivate func serializedSDKCall<T: Sendable>(_ work: @escaping @MainActor () async -> T) async -> T? {
+        _ = await sdkCall?.value
+        guard !Task.isCancelled else { return nil }
+        let call = Task { await work() }
+        sdkCall = Task { _ = await call.value }
+        let answer = await call.value
+        return Task.isCancelled ? nil : answer
     }
 }
 

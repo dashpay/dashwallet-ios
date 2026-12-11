@@ -1389,6 +1389,8 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(lifetime, 300)
         XCTAssertFalse(ExternalSendLauncher.isHeldScanExpired(heldAt, now: heldAt.addingTimeInterval(lifetime)))
         XCTAssertTrue(ExternalSendLauncher.isHeldScanExpired(heldAt, now: heldAt.addingTimeInterval(lifetime + 1)))
+        XCTAssertTrue(ExternalSendLauncher.isHeldScanExpired(heldAt, now: heldAt.addingTimeInterval(-60)),
+                      "a clock set back does not make an old scan young")
     }
 
     /// A refused scanner has read no payment yet, so it does not speak of "this payment".
@@ -2434,9 +2436,11 @@ final class DetachedSendOutcomesTests: XCTestCase {
         let savedIsAppActive = DetachedSendOutcomes.isAppActive
         let overlay = WalletLifecycleOverlayPresenter.shared
         let wasLocked = overlay.lockScreenVisible
+        let wasPending = overlay.lockDecisionPending
         defer {
             DetachedSendOutcomes.isAppActive = savedIsAppActive
             overlay.setLockScreenVisible(wasLocked)
+            if wasPending { overlay.markLockDecisionPending() }
         }
         DetachedSendOutcomes.canShow = realCanShow
         DetachedSendOutcomes.isAppActive = { true }
