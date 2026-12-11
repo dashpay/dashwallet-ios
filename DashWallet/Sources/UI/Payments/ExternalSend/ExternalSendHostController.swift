@@ -132,9 +132,9 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     /// True, with the in-progress Toast over `presenter`, while a send runs: a new scan or link would let the holder
     /// pay the same request again. Asked before an entry point dismisses anything, so the running send keeps its
     /// screen.
-    static func refusedWhileASendRuns(over presenter: UIViewController) -> Bool {
+    static func refusedWhileASendRuns(over presenter: UIViewController, entry: String = "a scan or link") -> Bool {
         guard ExternalSendFlow.isAnySendRunning else { return false }
-        DWLogger.log("External send: a scan or link was refused, a send is still running")
+        DWLogger.log("External send: \(entry) was refused, a send is still running")
         toastPresenter(from: presenter).presentDashUIKitToast(style: .info, message: toastText(
             title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage))
         return true
@@ -398,9 +398,10 @@ enum DetachedSendOutcomes {
 
     /// Whether the lock screen is up; replaced in tests.
     static var isLocked: () -> Bool = { WalletLifecycleOverlayPresenter.shared.lockScreenVisible }
-    /// Whether an on-screen outcome must wait: the lock is up, or the app is in the background. A merely inactive
-    /// app (Control Center, a Face ID prompt) shows it in place. Replaced in tests.
-    static var mustWait: () -> Bool = { isLocked() || UIApplication.shared.applicationState == .background }
+    /// Whether an on-screen outcome must wait: whenever the unlocked app is not active on screen. On the way back from
+    /// the background the app is inactive before the lock comes up (at didBecomeActive), so an inactive app waits
+    /// too; Control Center then costs a Core send its transaction screen, shown as the Sent Toast. Replaced in tests.
+    static var mustWait: () -> Bool = { !canShow() }
     /// Whether the unlocked app is on screen; replaced in tests.
     static var canShow: () -> Bool = { !isLocked() && UIApplication.shared.applicationState == .active }
     /// The controller a notice is shown over: the top of the app's main window (not whichever window is key: the

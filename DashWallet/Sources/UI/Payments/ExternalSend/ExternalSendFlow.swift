@@ -281,7 +281,7 @@ final class ExternalSendFlow: ObservableObject {
     /// its outcome is still reported, a failure included, which would otherwise wait on a Send failed sheet that is
     /// gone. Nothing else opens: the open and a Retry's fetch are cancelled.
     func detach() {
-        guard isSending, !isEnded else { return }
+        guard isSending else { return }
         isDetached = true
         isOpening = false
         openTask?.cancel()

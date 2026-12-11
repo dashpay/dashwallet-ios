@@ -681,7 +681,11 @@ final class SendAmountViewModel: ObservableObject {
     /// is the sender's text as well, so it is labelled unverified too: it shares the slot of a looked-up username on
     /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out.
     static func label(of destination: Destination) -> String? {
-        if let request = destination.verifiedRequest { return request.recipientName }
+        if let request = destination.verifiedRequest {
+            // A signed request's verified name stays whole; an unsigned one's is the issuer's text, cut like a label.
+            guard !request.isSecure else { return request.recipientName }
+            return BIP70InteractivePolicy.recipientName(merchantName: request.merchantName.map(cut), isSecure: false)
+        }
         guard let label = destination.label?.trimmingCharacters(in: .whitespacesAndNewlines),
               sanitized(label) != nil else { return nil }
         return BIP70InteractivePolicy.recipientName(
@@ -691,16 +695,12 @@ final class SendAmountViewModel: ObservableObject {
     /// The longest link label the To title shows once spelled out, in characters, before "...".
     static let labelMaxLength = 40
 
-    /// The To title has no line limit: the label alone is cut, by its spelled-out length (a 🙂 spells out as
-    /// `\N{…}`), so the unverified marking around it always stays whole.
-    private static func cut(_ label: String) -> String {
-        var kept = ""
-        for character in label {
-            let next = kept + String(character)
-            if next.spellingOutUnicodeNames.count > labelMaxLength { return kept + "..." }
-            kept = next
-        }
-        return kept
+    /// The To title has no line limit: the sender's text alone is cut, by its spelled-out length (a 🙂 spells out as
+    /// `\N{…}`), so the unverified marking around it always stays whole and something of the text always shows. The
+    /// cut text is already spelled out, plain ASCII, which spelling out again leaves as it is.
+    private static func cut(_ text: String) -> String {
+        let spelled = text.trimmingCharacters(in: .whitespacesAndNewlines).spellingOutUnicodeNames
+        return spelled.count > labelMaxLength ? spelled.prefix(labelMaxLength) + "..." : text
     }
 
     /// The message, sanitized; a fetched payment request's note as every confirm screen shows it

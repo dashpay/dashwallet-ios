@@ -88,6 +88,8 @@ final class InvitationEntry: NSObject {
     static func presentHeldNotice(from presenter: UIViewController, then: @escaping () -> Void) {
         guard let outcome = heldNotice.take(), let dialog = dialog(for: outcome) else { return then() }
         topmost(from: presenter).present(dialog, animated: true, completion: then)
+        // A presentation UIKit refused (the presenter busy) never calls its completion: `then` runs anyway.
+        if dialog.presentingViewController == nil { then() }
     }
 
     /// A wipe: nothing received before it is explained after it.

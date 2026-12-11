@@ -577,12 +577,17 @@ final class ExternalSendFlowTests: XCTestCase {
     /// the old Send does, so a leading 🔒 shows as its name and only a verified request gets the lock.
     /// The To title has no line limit: a long label is cut after it is spelled out, marked unverified still.
     func testALongLinkLabelIsCutToATitlesLength() throws {
-        for label in [String(repeating: "a", count: 100), String(repeating: "🙂", count: 40)] {
+        let exact = String(repeating: "a", count: SendAmountViewModel.labelMaxLength)
+        XCTAssertEqual(SendAmountViewModel.label(of: Destination(type: .coreAddress, text: coreAddress, label: exact)),
+                       "Unverified recipient: " + exact, "a label of exactly the limit is kept whole")
+        for label in [exact + "a", String(repeating: "a", count: 100), String(repeating: "🙂", count: 40),
+                      "👨‍👩‍👧 Shop"] {
             let destination = Destination(type: .coreAddress, text: coreAddress, label: label)
             let shown = try XCTUnwrap(SendAmountViewModel.label(of: destination))
             XCTAssertTrue(shown.hasPrefix("Unverified recipient: "), shown)
             XCTAssertLessThanOrEqual(shown.count, "Unverified recipient: ".count + SendAmountViewModel.labelMaxLength + 3)
             XCTAssertTrue(shown.hasSuffix("..."), shown)
+            XCTAssertGreaterThan(shown.count, "Unverified recipient: ...".count, "something of the label shows")
         }
     }
 
@@ -1290,8 +1295,11 @@ final class ExternalSendFlowTests: XCTestCase {
         let confirm = try await openConfirm(first)
         first.executor.holdsSend = true
         let sending = Task { await confirm.confirm() }
-        // Released on every path: a send left running would refuse every later test's Continue.
-        defer { first.executor.releaseSend() }
+        // Released and awaited on every path: a send left running would refuse every later test's Continue.
+        addTeardownBlock { @MainActor in
+            first.executor.releaseSend()
+            await sending.value
+        }
         for _ in 0 ..< 200 where !first.executor.isHoldingSend { await Task.yield() }
         XCTAssertTrue(first.executor.isHoldingSend)
 
@@ -1310,6 +1318,19 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(ExternalSendFlow.isAnySendRunning)
         XCTAssertFalse(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
         withExtendedLifetime(second) {}
+    }
+
+    /// A cancelled NFC read hands an empty input to the old processor off the main thread: it is not asked about a
+    /// running send (which would trap off the main actor), as it carries no payment.
+    func testAnEmptyNFCInputOffTheMainThreadIsNotChecked() async {
+        let controller = PaymentController()
+        let empty = DWPaymentInputBuilder().emptyPaymentInput(with: .NFC)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                controller.performPayment(with: empty)
+                done.resume()
+            }
+        }
     }
 
     /// The app locked while the send ran with the host still up: its outcome waits for the unlock too, instead of
