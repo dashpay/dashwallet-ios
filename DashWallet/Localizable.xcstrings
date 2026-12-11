@@ -116999,6 +116999,9 @@
         }
       }
     },
+    "Clear search" : {
+      "comment" : "Search field of Contacts, Add Contact, Notifications, Send to Contact and Username Marketplace - VoiceOver label of the button that empties it"
+    },
     "Clipboard" : {
       "comment" : "Dash DEX",
       "localizations" : {
