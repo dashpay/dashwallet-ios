@@ -16,15 +16,68 @@
 //
 import Foundation
 
-/// The existing success view a `sent` outcome shows.
+/// The success view a `sent` outcome shows.
 enum SendSuccessView: Equatable {
-    /// A send with a Core transaction: the transaction success screen of the old Send.
+    /// A send with a Core transaction (Core → Core): the transaction success screen of the old Send.
     case transactionDetails
-    /// A send with no Core transaction to show: the sheet closes and a success Toast shows over Home.
+    /// Every other send: what it sent, as Confirm showed it, full screen with Close.
+    case sendDetails(SendSuccessDetails)
+    /// A send with neither a Core transaction nor Confirm's details to show: the sheet closes and a success Toast
+    /// shows over Home.
     case toast(message: String)
 
     static var sentToast: SendSuccessView {
         .toast(message: String(localized: "Sent", comment: "External send"))
+    }
+}
+
+/// What the success screen of a send with no Core transaction shows: the send as Confirm showed it, all of it
+/// already formatted text, so the screen only lays it out. It is that screen's whole model: the screen has no state
+/// and no action but Close.
+struct SendSuccessDetails: Equatable {
+    let amountDuffs: Int64
+    /// The amount is the estimate of a Max whose payout is what the charged fee leaves: it shows with "~", and its
+    /// fiat value too.
+    let isAmountEstimate: Bool
+    /// What VoiceOver reads for the amount and its fiat value: the figure shown, "about" before an estimate.
+    let amountAccessibilityText: String
+    let fiatText: String?
+    let fromText: String
+    /// The whole recipient, after its name where it has one.
+    let toText: String
+    /// The fee as Confirm showed it, "~ " before an estimate; nil when Confirm had none.
+    let feeText: String?
+    /// What VoiceOver reads for the fee, as on Confirm ("about" for an estimate).
+    let feeAccessibilityText: String
+    let date: Date
+    let dateText: String
+
+    /// The same send, sent at `date` (a held lock finished later than Confirm sent).
+    func sent(at date: Date) -> SendSuccessDetails {
+        SendSuccessDetails(
+            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountAccessibilityText: amountAccessibilityText, fiatText: fiatText, fromText: fromText, toText: toText,
+            feeText: feeText, feeAccessibilityText: feeAccessibilityText, date: date,
+            dateText: Self.dateText(of: date))
+    }
+
+    static func dateText(of date: Date) -> String { DWDateFormatter.sharedInstance.longString(from: date) }
+
+    /// Every digit of a duff amount: the screen states what was sent, so it rounds nothing away (DashUIKit's default
+    /// five would show 0.09999774 as 0.1).
+    static let amountFractionDigits = 8
+
+    /// The figure `DashUIKit.DashAmount` draws for `duffs` at `amountFractionDigits`, for VoiceOver: DashUIKit keeps
+    /// its formatter internal, and the pinned `DashAmount` reads its Dash symbol by the image name.
+    static func amountFigure(of duffs: Int64) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = .current
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = amountFractionDigits
+        formatter.usesGroupingSeparator = true
+        let value = Decimal(duffs) / 100_000_000
+        return formatter.string(from: value as NSNumber) ?? "\(value)"
     }
 }
 
@@ -49,10 +102,17 @@ enum SendOutcomeDestination: Equatable {
 
 /// Maps the outcome of a send to its destination (ADR-0040). Pure: the flow shows the destination.
 struct SendOutcomeRouter {
-    func destination(for outcome: SendOutcome, request: SendAmountRequest) -> SendOutcomeDestination {
+    /// `hasTransaction`: the send has a Core transaction the transaction screen can open (only a Core → Core send).
+    /// `sentDetails`: the send as Confirm showed it, for every other send.
+    func destination(
+        for outcome: SendOutcome, request: SendAmountRequest, hasTransaction: Bool = false,
+        sentDetails: SendSuccessDetails? = nil
+    ) -> SendOutcomeDestination {
         switch outcome {
         case .sent:
-            return .success(request.route.source == .core ? .transactionDetails : .sentToast)
+            if hasTransaction { return .success(.transactionDetails) }
+            // Without what Confirm showed there is nothing to draw, so the Sent Toast shows.
+            return .success(sentDetails.map(SendSuccessView.sendDetails) ?? .sentToast)
         case .inFlight:
             return .infoToast(
                 title: String(localized: "Send in progress", comment: "External send"),

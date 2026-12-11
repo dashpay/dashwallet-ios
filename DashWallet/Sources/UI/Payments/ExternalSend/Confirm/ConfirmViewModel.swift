@@ -122,6 +122,34 @@ final class ConfirmViewModel: ObservableObject {
             : SendAmountViewModel.shortAddress(of: request.destination))
     }
 
+    /// The send as this sheet shows it, sent at `date`: the success screen of a send with no Core transaction.
+    func sentDetails(at date: Date) -> SendSuccessDetails {
+        let isAmountEstimate = request.isMax && Self.paysOutWhatTheFeeLeaves(request.route)
+        let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
+        let spoken = String(localized: "\(figure) Dash", comment: "External send")
+        let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "External send") : $0 }
+        return SendSuccessDetails(
+            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountAccessibilityText: [about(spoken), amountFiatText.map(about)].compactMap { $0 }.joined(separator: ", "),
+            fiatText: amountFiatText.map { isAmountEstimate ? "~ " + $0 : $0 }, fromText: fromText,
+            toText: named(SendAmountViewModel.fullAddress(of: request.destination)), feeText: feeText,
+            feeAccessibilityText: feeAccessibilityValue, date: date, dateText: SendSuccessDetails.dateText(of: date))
+    }
+
+    /// A Max on this route pays out the balance less the fee the network charges at execution, so its amount is the
+    /// estimate Confirm prepared. Every other route sends the prepared amount exactly (or at least it, Core → Identity).
+    static func paysOutWhatTheFeeLeaves(_ route: SendRoute) -> Bool {
+        switch route {
+        case .platformToCore:
+            // `withdrawAllToCore` withdraws every input less the fee Platform charges.
+            return true
+        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
+             .identityToPlatform, .identityToIdentity, .identityToShielded:
+            return false
+        }
+    }
+
     /// What VoiceOver reads for the To row: the whole recipient, expanded or not.
     var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
 

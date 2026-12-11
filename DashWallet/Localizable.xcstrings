@@ -526,15 +526,6 @@
         }
       }
     },
-    "Identity can't pay a Shielded address until Shielded is set up" : {
-      "comment" : "External send"
-    },
-    "Identity can't pay this wallet's own Shielded address" : {
-      "comment" : "External send"
-    },
-    "The amount is outside the limits for a withdrawal to Core. Your funds were not sent." : {
-      "comment" : "External send"
-    },
     "—" : {
 
     },
@@ -9513,6 +9504,9 @@
           }
         }
       }
+    },
+    "%@ Dash" : {
+      "comment" : "External send"
     },
     "%@ DASH" : {
       "comment" : "DashConnect funding limit keypad: a typed amount\nDashSpend: a Dash amount read by VoiceOver",
@@ -174874,6 +174868,7 @@
       }
     },
     "Date" : {
+      "comment" : "External send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -248267,6 +248262,12 @@
           }
         }
       }
+    },
+    "Identity can't pay a Shielded address until Shielded is set up" : {
+      "comment" : "External send"
+    },
+    "Identity can't pay this wallet's own Shielded address" : {
+      "comment" : "External send"
     },
     "Identity can't top up itself" : {
       "comment" : "External send"
@@ -519893,6 +519894,9 @@
           }
         }
       }
+    },
+    "The amount is outside the limits for a withdrawal to Core. Your funds were not sent." : {
+      "comment" : "External send"
     },
     "The amount is set by the payment request." : {
       "comment" : "External send"

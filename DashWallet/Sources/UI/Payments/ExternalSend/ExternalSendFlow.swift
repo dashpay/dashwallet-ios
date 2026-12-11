@@ -397,7 +397,9 @@ final class ExternalSendFlow: ObservableObject {
             case .cancelled, .authenticationNotCompleted: break
             }
         }
-        confirm.onOutcome = { [weak self] outcome in self?.route(outcome, request: request) }
+        confirm.onOutcome = { [weak self, weak confirm] outcome in
+            self?.route(outcome, request: request, sentDetails: confirm?.sentDetails(at: Date()))
+        }
         abandonPreparation()
         preparing = confirm
         await confirm.start()
@@ -424,14 +426,15 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// An outcome that arrives after the flow ended (the host was dismissed while the send ran) moves no step.
-    private func route(_ outcome: SendOutcome, request: SendAmountRequest) {
+    /// `sentDetails`: the send as its Confirm showed it, taken when the outcome arrived.
+    private func route(_ outcome: SendOutcome, request: SendAmountRequest, sentDetails: SendSuccessDetails?) {
         guard !isEnded else { return }
         confirmViewModel = nil
-        switch router.destination(for: outcome, request: request) {
-        case .success(let shown):
-            let txidWire = recorder.lastSent?.txidWire
-            // A Core send without a txid has no transaction screen to open, so the Sent Toast shows instead.
-            let view: SendSuccessView = shown == .transactionDetails && txidWire == nil ? .sentToast : shown
+        let txidWire = recorder.lastSent?.txidWire
+        switch router.destination(
+            for: outcome, request: request, hasTransaction: txidWire != nil, sentDetails: sentDetails) {
+        case .success(let view):
+            Self.logSuccess(view, route: request.route)
             step = .sent(view)
             finish(.success(view, txidWire: txidWire, callbackURL: recorder.lastSent?.callbackURL))
         case let .infoToast(title, message):
@@ -440,21 +443,38 @@ final class ExternalSendFlow: ObservableObject {
             step = .sendFailed(content)
         case .lockHeld(let lock):
             let viewModel = SendLockHeldViewModel(lock: lock, resumer: lockResumer)
-            viewModel.onFinished = { [weak self] result in self?.finishedLockHeld(result) }
+            viewModel.onFinished = { [weak self] result in
+                self?.finishedLockHeld(result, route: request.route, sentDetails: sentDetails)
+            }
             lockHeldViewModel = viewModel
             step = .lockHeld
         }
     }
 
-    private func finishedLockHeld(_ result: SendLockHeldViewModel.Result) {
+    private func finishedLockHeld(
+        _ result: SendLockHeldViewModel.Result, route: SendRoute, sentDetails: SendSuccessDetails?
+    ) {
         guard !isEnded else { return }
         switch result {
         case .completed:
-            step = .sent(.sentToast)
-            finish(.success(.sentToast, txidWire: nil, callbackURL: nil))
+            // The held lock finished the send: it has no Core transaction screen either.
+            let view = sentDetails.map { SendSuccessView.sendDetails($0.sent(at: Date())) } ?? .sentToast
+            Self.logSuccess(view, route: route)
+            step = .sent(view)
+            finish(.success(view, txidWire: nil, callbackURL: nil))
         case .info(let message):
             finish(.toast(title: "", message: message))
         }
+    }
+
+    private static func logSuccess(_ view: SendSuccessView, route: SendRoute) {
+        let shown: String
+        switch view {
+        case .transactionDetails: shown = "transaction details"
+        case .sendDetails: shown = "send details"
+        case .toast: shown = "toast"
+        }
+        DWLogger.log("External send success screen route=\(route) view=\(shown)")
     }
 
     /// Ends the flow once: releases the opening, cancels the open, the Retry's fetch and a preparation still running,

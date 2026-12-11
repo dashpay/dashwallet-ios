@@ -532,6 +532,66 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(vm.toAccessibilityValue, "bob · " + id)
     }
 
+    /// The success screen of a non-Core send shows the send as this sheet does: the whole recipient after its name,
+    /// collapsed or not, and the fee with its estimate mark.
+    func testSentDetailsAreWhatTheSheetShowsWithTheWholeRecipient() async {
+        let id = "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn"
+        let recipient = IdentityRecipient(id: id, username: "bob", isOwnCurrentIdentity: false)
+        let vm = await readyVM(route: .platformToIdentity, recipient: recipient)
+        let date = Date(timeIntervalSince1970: 1_796_000_000)
+
+        let details = vm.sentDetails(at: date)
+
+        XCTAssertEqual(details.amountDuffs, vm.amountDuffs)
+        XCTAssertFalse(details.isAmountEstimate, "a typed amount is what was sent")
+        XCTAssertEqual(details.fiatText, vm.amountFiatText)
+        XCTAssertEqual(details.fromText, vm.fromText)
+        XCTAssertEqual(details.toText, "bob · " + id)
+        XCTAssertEqual(details.feeText, vm.feeText)
+        XCTAssertEqual(details.feeAccessibilityText, vm.feeAccessibilityValue)
+        XCTAssertEqual(details.date, date)
+        XCTAssertEqual(details.dateText, DWDateFormatter.sharedInstance.longString(from: date))
+        XCTAssertFalse(vm.isFeeExact)
+        XCTAssertEqual(details.feeText?.hasPrefix("~"), true, details.feeText ?? "nil")
+    }
+
+    /// Only a Platform → Core Max pays out what the charged fee leaves; every other route sends its amount exactly.
+    func testOnlyAPlatformToCoreMaxPaysOutAnEstimate() {
+        for route in [SendRoute.coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
+                      .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
+                      .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform,
+                      .identityToIdentity, .identityToShielded] {
+            XCTAssertEqual(ConfirmViewModel.paysOutWhatTheFeeLeaves(route), route == .platformToCore, "\(route)")
+        }
+    }
+
+    /// A Max amount is the balance less the fee: with an estimated fee it is an estimate too, marked and read so.
+    func testSentDetailsOfAMaxWithAnEstimatedFeeMarkTheAmountAsAnEstimate() async {
+        let estimated = await readyVM(route: .platformToCore, amount: 1_000_000, isMax: true)
+        let details = estimated.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000))
+        XCTAssertTrue(details.isAmountEstimate)
+        XCTAssertTrue(details.amountAccessibilityText.hasPrefix("about "), details.amountAccessibilityText)
+        XCTAssertTrue(details.amountAccessibilityText.contains(
+            SendSuccessDetails.amountFigure(of: estimated.amountDuffs) + " Dash"), details.amountAccessibilityText)
+        if let fiat = details.fiatText { XCTAssertTrue(fiat.hasPrefix("~ "), fiat) }
+        XCTAssertEqual(details.amountAccessibilityText.components(separatedBy: "about ").count - 1,
+                       details.fiatText == nil ? 1 : 2, "the fiat value is read as an estimate too")
+
+        executor = FakeExecutor()
+        let platformMax = await readyVM(route: .platformToPlatform, amount: 1_000_000, isMax: true)
+        XCTAssertFalse(platformMax.sentDetails(at: Date()).isAmountEstimate, "a Platform transfer sends the amount")
+        executor = FakeExecutor()
+        let exact = await readyVM(route: .shieldedToCore, amount: 1_000_000, isMax: true)
+        XCTAssertFalse(exact.sentDetails(at: Date()).isAmountEstimate, "a Shielded fee is exact")
+        executor = FakeExecutor()
+        let typed = await readyVM(route: .platformToCore, amount: 1_000_000)
+        XCTAssertFalse(typed.sentDetails(at: Date()).isAmountEstimate, "a typed amount is exact")
+        executor = FakeExecutor()
+        let identity = await readyVM(route: .identityToCore, amount: 1_000_000, isMax: true)
+        XCTAssertFalse(identity.sentDetails(at: Date()).isAmountEstimate,
+                       "an identity sends its typed amount and pays the fee apart")
+    }
+
     func testAPaymentRequestExpandsToTheMerchantTheWholeAddressAndTheRequestURL() async {
         let url = "https://merchant.example/r/1"
         let request = Destination(type: .coreAddress, text: coreDestination.text, label: "Merchant",

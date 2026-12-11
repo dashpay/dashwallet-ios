@@ -2114,6 +2114,8 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		E5E0D0D10000000000000003 /* SendOutcomeRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0D10000000000000001 /* SendOutcomeRouter.swift */; };
 		E5E0D0D20000000000000002 /* SendFailedSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0D20000000000000001 /* SendFailedSheet.swift */; };
 		E5E0D0D20000000000000003 /* SendFailedSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0D20000000000000001 /* SendFailedSheet.swift */; };
+		5C5D0E7A0000000000000002 /* SendSuccessDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5D0E7A0000000000000001 /* SendSuccessDetailsView.swift */; };
+		5C5D0E7A0000000000000003 /* SendSuccessDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5D0E7A0000000000000001 /* SendSuccessDetailsView.swift */; };
 		E5E0D1A10000000000000002 /* SendLockHeldSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D1A10000000000000001 /* SendLockHeldSheet.swift */; };
 		E5E0D1A10000000000000003 /* SendLockHeldSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D1A10000000000000001 /* SendLockHeldSheet.swift */; };
 		E5E0D1A20000000000000002 /* SendLockHeldViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D1A20000000000000001 /* SendLockHeldViewModel.swift */; };
@@ -3926,6 +3928,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		E5E0D0F20000000000000001 /* ExternalSendFlowScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendFlowScreen.swift; sourceTree = "<group>"; };
 		E5E0D0F10000000000000001 /* ExternalSendFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendFlow.swift; sourceTree = "<group>"; };
 		E5E0D0D20000000000000001 /* SendFailedSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendFailedSheet.swift; sourceTree = "<group>"; };
+		5C5D0E7A0000000000000001 /* SendSuccessDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendSuccessDetailsView.swift; sourceTree = "<group>"; };
 		E5E0D1A10000000000000001 /* SendLockHeldSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendLockHeldSheet.swift; sourceTree = "<group>"; };
 		E5E0D1A20000000000000001 /* SendLockHeldViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendLockHeldViewModel.swift; sourceTree = "<group>"; };
 		E5E0D1A30000000000000001 /* SendLockHeldViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendLockHeldViewModelTests.swift; sourceTree = "<group>"; };
@@ -4065,6 +4068,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 			children = (
 				E5E0D0D10000000000000001 /* SendOutcomeRouter.swift */,
 				E5E0D0D20000000000000001 /* SendFailedSheet.swift */,
+				5C5D0E7A0000000000000001 /* SendSuccessDetailsView.swift */,
 				E5E0D1A10000000000000001 /* SendLockHeldSheet.swift */,
 				E5E0D1A20000000000000001 /* SendLockHeldViewModel.swift */,
 			);
@@ -10342,6 +10346,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E5E0D0F20000000000000002 /* ExternalSendFlowScreen.swift in Sources */,
 				E5E0D0F10000000000000002 /* ExternalSendFlow.swift in Sources */,
 				E5E0D0D20000000000000002 /* SendFailedSheet.swift in Sources */,
+				5C5D0E7A0000000000000002 /* SendSuccessDetailsView.swift in Sources */,
 				E5E0D1A10000000000000002 /* SendLockHeldSheet.swift in Sources */,
 				E5E0D1A20000000000000002 /* SendLockHeldViewModel.swift in Sources */,
 				E5E0D0C10000000000000002 /* SendAmountViewModel.swift in Sources */,
@@ -11477,6 +11482,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E5E0D0F20000000000000003 /* ExternalSendFlowScreen.swift in Sources */,
 				E5E0D0F10000000000000003 /* ExternalSendFlow.swift in Sources */,
 				E5E0D0D20000000000000003 /* SendFailedSheet.swift in Sources */,
+				5C5D0E7A0000000000000003 /* SendSuccessDetailsView.swift in Sources */,
 				E5E0D1A10000000000000003 /* SendLockHeldSheet.swift in Sources */,
 				E5E0D1A20000000000000003 /* SendLockHeldViewModel.swift in Sources */,
 				E5E0D0C10000000000000003 /* SendAmountViewModel.swift in Sources */,
