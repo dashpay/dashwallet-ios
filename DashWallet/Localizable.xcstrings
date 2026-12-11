@@ -47243,6 +47243,9 @@
         }
       }
     },
+    "about %@" : {
+      "comment" : "External send"
+    },
     "About DashPay" : {
       "comment" : "DashPay FAQ title",
       "localizations" : {
@@ -71462,6 +71465,9 @@
           }
         }
       }
+    },
+    "Any unused part of the Platform fee goes to the identity." : {
+      "comment" : "External send"
     },
     "Any username that has a number 2–9 or 20 or more characters will be automatically approved" : {
       "comment" : "Usernames",
@@ -103290,6 +103296,9 @@
         }
       }
     },
+    "Calculating…" : {
+      "comment" : "External send"
+    },
     "Camera is required to scan QR codes." : {
       "localizations" : {
         "ar" : {
@@ -105130,7 +105139,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Coinbase\nDashSpend\nPayment confirmation\nPayments\nUsernames",
+      "comment" : "Coinbase\nDashSpend\nExternal send\nPayment confirmation\nPayments\nUsernames",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -117243,7 +117252,7 @@
       }
     },
     "Close" : {
-      "comment" : "Accessibility\nAction Button\nDash DEX\nZenLedger",
+      "comment" : "Accessibility\nAction Button\nDash DEX\nExternal send\nZenLedger",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -124869,7 +124878,7 @@
       }
     },
     "Confirm" : {
-      "comment" : "Coinbase\nCoinbase/Buy Dash/Confirm Order\nDash DEX\nDashSpend\nPayment confirmation\nPayments",
+      "comment" : "Coinbase\nCoinbase/Buy Dash/Confirm Order\nDash DEX\nDashSpend\nExternal send\nPayment confirmation\nPayments",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -127759,6 +127768,9 @@
           }
         }
       }
+    },
+    "Confirming this send can take a few minutes. You can close this screen. Don't send it again." : {
+      "comment" : "External send"
     },
     "Connect an app" : {
       "comment" : "DashConnect",
@@ -226219,7 +226231,7 @@
       }
     },
     "From" : {
-      "comment" : "Dash DEX\nDashSpend",
+      "comment" : "Dash DEX\nDashSpend\nExternal send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -288812,6 +288824,9 @@
         }
       }
     },
+    "Loading" : {
+      "comment" : "External send"
+    },
     "Loading activity…" : {
       "comment" : "Username marketplace: browse feed loading",
       "localizations" : {
@@ -321426,7 +321441,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Masternode unban\nPayment confirmation",
+      "comment" : "External send\nMasternode unban\nPayment confirmation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -347987,7 +348002,7 @@
       }
     },
     "Not available" : {
-      "comment" : "Dash DEX\nFiat amount",
+      "comment" : "Dash DEX\nExternal send\nFiat amount",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -464460,6 +464475,9 @@
         }
       }
     },
+    "Select source" : {
+      "comment" : "External send"
+    },
     "Select the coin" : {
       "comment" : "Coinbase",
       "localizations" : {
@@ -466302,7 +466320,7 @@
       }
     },
     "Send" : {
-      "comment" : "Send Dash\nSend Screen\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "External send\nSend Dash\nSend Screen\nTranslate it as short as possible! (24 symbols max)",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -471034,6 +471052,9 @@
         }
       }
     },
+    "Sending from Shielded to an address that is not Shielded makes the amount and the destination public." : {
+      "comment" : "External send"
+    },
     "Sending to:" : {
       "comment" : "Buy Dash",
       "localizations" : {
@@ -472087,7 +472108,7 @@
       }
     },
     "Sending…" : {
-      "comment" : "Voting",
+      "comment" : "External send\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -479986,7 +480007,7 @@
       }
     },
     "Shielded balance" : {
-      "comment" : "CoinJoin\nUsernames",
+      "comment" : "CoinJoin\nExternal send\nUsernames",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -597709,7 +597730,7 @@
       }
     },
     "To" : {
-      "comment" : "Dash DEX\nDashSpend\nPayment confirmation",
+      "comment" : "Dash DEX\nDashSpend\nExternal send\nPayment confirmation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -602708,7 +602729,7 @@
       }
     },
     "Total" : {
-      "comment" : "Coinbase/Buy Dash\nDash DEX\nWallet accounts",
+      "comment" : "Coinbase/Buy Dash\nDash DEX\nExternal send\nWallet accounts",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -659204,6 +659225,9 @@
         }
       }
     },
+    "Waiting for the network" : {
+      "comment" : "External send"
+    },
     "Waiting for the provider" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -672870,6 +672894,12 @@
           }
         }
       }
+    },
+    "When sending from Shielded balance to Core the amount and destination becomes public" : {
+      "comment" : "External send"
+    },
+    "When sending from Shielded balance, the transaction is not instant and takes some time" : {
+      "comment" : "External send"
     },
     "When will contact requests become private?" : {
       "comment" : "DashPay FAQ",
