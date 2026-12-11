@@ -65,18 +65,11 @@ struct SendSuccessDetailsView: View {
                 .accessibilityAddTraits(.isHeader)
 
             VStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    if details.isAmountEstimate {
-                        Text(verbatim: "~")
-                            .dashFont(.largeTitle)
-                            .foregroundStyle(Color.dash.primaryText)
-                    }
-                    DashUIKit.DashAmount(
-                        amount: details.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
-                        maximumFractionDigits: SendSuccessDetails.amountFractionDigits)
+                // Every digit stays on screen: the largest size whose whole row fits ("~", figure and symbol
+                // together), rather than a figure that ends in "…".
+                ViewThatFits(in: .horizontal) {
+                    ForEach(Self.amountFontSizes, id: \.self) { amountRow(fontSize: $0) }
                 }
-                // Every digit stays on screen: a figure wider than the row scales down rather than end in "…".
-                .minimumScaleFactor(0.4)
                 if let fiatText = details.fiatText {
                     Text(fiatText)
                         .dashFont(.subhead)
@@ -86,6 +79,24 @@ struct SendSuccessDetailsView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(details.amountAccessibilityText)
         }
+    }
+
+    /// From the size Confirm draws the amount at down to one that fits the largest supply on the narrowest phone.
+    private static let amountFontSizes: [CGFloat] = [34, 28, 22, 17]
+
+    private func amountRow(fontSize: CGFloat) -> some View {
+        HStack(spacing: 4) {
+            if details.isAmountEstimate {
+                // The font `DashAmount` draws its figure in, so the mark matches it at every size.
+                Text(verbatim: "~")
+                    .font(.system(size: fontSize, weight: .bold))
+                    .foregroundStyle(Color.dash.primaryText)
+            }
+            DashUIKit.DashAmount(
+                amount: details.amountDuffs, fontSize: fontSize, weight: .bold, sign: .none,
+                maximumFractionDigits: SendSuccessDetails.amountFractionDigits)
+        }
+        .fixedSize()
     }
 
     private var card: some View {
