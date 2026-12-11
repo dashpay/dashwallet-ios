@@ -25,6 +25,10 @@ import UIKit
 /// runs: then the flow is detached and its outcome is shown later (`DetachedSendOutcomes`).
 final class ExternalSendHostController: UIHostingController<ExternalSendFlowScreen> {
     private let flow: ExternalSendFlow
+    /// Set once the send's definite outcome went to `DetachedSendOutcomes`; read by the "in progress" Toast that waits
+    /// for the dismissal, which can end after that outcome showed. A box, so the Toast still reads it after this host
+    /// is gone.
+    private let progressNotice = ProgressNotice()
 
     init(flow: ExternalSendFlow) {
         self.flow = flow
@@ -33,7 +37,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         rootView.onScan = { [weak self] in self?.presentScanner() }
         flow.onFinish = { [weak self] in self?.handle($0) }
         flow.onRequestFailed = { [weak self] in self?.presentRequestFailedAlert($0) }
-        flow.onLateFinish = { Self.reportAfterLeaving($0, walletGeneration: $1) }
+        flow.onLateFinish = { [progressNotice] finish, walletGeneration in
+            progressNotice.isSuperseded = true
+            Self.reportAfterLeaving(finish, walletGeneration: walletGeneration)
+        }
     }
 
     /// A send that is running is not ended with the host: a link, a scan or DashConnect dismisses every modal, and
@@ -73,6 +80,14 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         flow.onFinish = nil
         flow.close()
     }
+
+    /// Whether the "in progress" Toast of this host's send was overtaken by the send's definite outcome.
+    final class ProgressNotice {
+        var isSuperseded = false
+    }
+
+    /// Test seam: whether the "in progress" Toast would now be dropped.
+    var isProgressNoticeSuperseded: Bool { progressNotice.isSuperseded }
 
     /// The running send was handed over to `DetachedSendOutcomes` when the host started to leave.
     private var isDetached = false
@@ -188,7 +203,14 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             }
         case let .toast(title, message):
             let text = Self.toastText(title: title, message: message)
-            dismissAll { $0.presentDashUIKitToast(style: .info, message: text) }
+            dismissAll { [progressNotice] presenter in
+                // The send ended while the screens animated out, and its outcome already showed: "in progress" would
+                // cover it with stale instructions.
+                guard !progressNotice.isSuperseded else {
+                    return DWLogger.log("External send: the in-progress Toast was dropped, the outcome came first")
+                }
+                presenter.presentDashUIKitToast(style: .info, message: text)
+            }
         case let .success(view, txidWire, callbackURL):
             if let callbackURL { UIApplication.shared.open(callbackURL) }
             showSuccess(view, txidWire: txidWire)

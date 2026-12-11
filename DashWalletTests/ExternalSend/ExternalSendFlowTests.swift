@@ -1377,8 +1377,11 @@ final class ExternalSendFlowTests: XCTestCase {
         let flow = makeHarness().flow
         let host = ExternalSendHostController(flow: flow)
         let content = SendFailedContent(title: "Send failed", reason: "You are offline.", info: "Nothing was sent.")
+        XCTAssertFalse(host.isProgressNoticeSuperseded)
         flow.onLateFinish?(.failedAfterLeaving(content), 7)
         XCTAssertEqual(DetachedSendOutcomes.pending.map(\.walletGeneration), [7])
+        XCTAssertTrue(host.isProgressNoticeSuperseded,
+                      "an in-progress Toast still waiting for the dismissal does not show after the outcome")
         withExtendedLifetime(host) {}
     }
 
