@@ -85,7 +85,7 @@ struct AddMasternodeScreen: View {
                     .font(.system(.footnote, design: .monospaced))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .onSubmit { Task { await viewModel.search() } }
+                    .submitsOnReturn($viewModel.query) { Task { await viewModel.search() } }
 
                 Button {
                     if let pasted = UIPasteboard.general.string {
@@ -333,7 +333,8 @@ struct TrackedKeyFieldsSection: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .keyboardType(.asciiCapable)
-                .onSubmit { viewModel.revalidateKeys() }
+                // The binding's setter already revalidates the keys.
+                .submitsOnReturn(binding(for: role))
         }
         .padding(.vertical, 2)
     }

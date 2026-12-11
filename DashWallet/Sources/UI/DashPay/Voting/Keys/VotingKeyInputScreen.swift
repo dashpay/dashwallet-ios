@@ -125,7 +125,7 @@ struct VotingKeyInputContent: View {
                             onPaste: onPaste,
                             isFocused: $isFieldFocused)
                             .submitLabel(.done)
-                            .onSubmit(onVerify)
+                            .submitsOnReturn($keyText, perform: onVerify)
                             .padding(20)
                             .modifier(DashUIKit.MenuViewModifier(shadowRadius: 20))
 
