@@ -24,3 +24,15 @@ enum SendSource: CaseIterable {
     case platform
     case identity
 }
+
+extension SendSource {
+    /// The source's name on Select source and Send.
+    var title: String {
+        switch self {
+        case .core: return String(localized: "Core", comment: "External send")
+        case .shielded: return String(localized: "Shielded", comment: "External send")
+        case .platform: return String(localized: "Platform", comment: "External send")
+        case .identity: return String(localized: "Identity", comment: "External send")
+        }
+    }
+}

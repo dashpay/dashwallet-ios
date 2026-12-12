@@ -56,6 +56,9 @@ final class AddressViewModelTests: XCTestCase {
         var hasContent: Bool { content != nil }
     }
 
+    /// Main-actor isolated, like the test: a call checks its gate and registers its continuation in one step, so the
+    /// test never sees a gap between the two.
+    @MainActor
     private final class FakeLookup: IdentityLooking {
         var results: [IdentityLookupResult] = []
         /// When true, `lookup` suspends until `resume(_:)`, so the `checking` state can be observed.
@@ -63,8 +66,11 @@ final class AddressViewModelTests: XCTestCase {
         private(set) var lookedUp: [(id: String, network: Network)] = []
         private var pending: CheckedContinuation<IdentityLookupResult, Never>?
 
-        /// The test gave up waiting: a lookup that starts late answers at once instead of suspending for good.
-        var isAbandoned = false
+        /// The test gave up waiting: a lookup that starts late answers at once instead of suspending for good, and one
+        /// already suspended is answered.
+        var isAbandoned = false {
+            didSet { if isAbandoned { resume(.couldNotCheck) } }
+        }
 
         func lookup(id: String, network: Network) async -> IdentityLookupResult {
             lookedUp.append((id, network))

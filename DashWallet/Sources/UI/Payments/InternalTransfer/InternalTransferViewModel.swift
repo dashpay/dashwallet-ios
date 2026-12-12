@@ -615,13 +615,13 @@ final class InternalTransferViewModel: ObservableObject {
     /// keystroke.
     @Published private(set) var platformIdentityFundableDuffs: UInt64?
 
-    /// The SDK's answer about withdrawing the whole Platform balance
-    /// (Platform → Core), asked for the maximum it carries: Max fills from
-    /// it. Whether the amount on screen can be withdrawn is
-    /// `withdrawalAmountState`'s call, not this one's.
+    /// The SDK's range for a Platform → Core withdrawal, asked with one
+    /// credit (`PlatformWithdrawalAmountPolicy.maxProbeCredits`) for the
+    /// maximum it carries: Max fills from it. Whether the amount on screen
+    /// can be withdrawn is `withdrawalAmountState`'s call, not this one's.
     @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalMaxProbe = .idle
     private var withdrawalPreflightTask: Task<Void, Never>?
-    /// The balance the probe was asked about; a changed balance asks again.
+    /// The cached balance when the probe was asked; a changed balance asks again.
     private var withdrawalMaxProbeBalance: UInt64?
 
     /// The SDK's answer about withdrawing the amount on screen (Platform →
@@ -1859,8 +1859,10 @@ final class InternalTransferViewModel: ObservableObject {
         localized: "You need a DashPay identity before you can move credits out of it.",
         comment: "Identity transfer source without a registered identity")
 
-    /// The consensus floor, not a product choice: below it the withdrawal's
-    /// Core output would be dust and the network rejects the transition.
+    /// The consensus floor, not a product choice: `min_withdrawal_amount` plus
+    /// the asset unlock's Core fee, which the network carves out of the amount
+    /// (`IdentityWithdrawViewModel.minimumWithdrawalCredits`); below it the
+    /// network rejects the transition.
     private static let identityWithdrawalMinimumMessage = String.localizedStringWithFormat(
         String(
             localized: "Enter at least %@ DASH",
@@ -2498,7 +2500,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard route == .platformToCore, withdrawalPreflightTask == nil else { return }
         let balance = platformCredits
         withdrawalMaxProbeBalance = balance
-        let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
+        let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits
         withdrawalMaxProbe = .asking
         withdrawalPreflightTask = Task { [weak self] in
             let result = try? await PlatformAddressSyncCoordinator.shared

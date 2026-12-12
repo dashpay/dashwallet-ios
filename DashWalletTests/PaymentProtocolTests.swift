@@ -1479,6 +1479,20 @@ final class BIP70PaymentServiceTests: XCTestCase {
             .prepare(requestURL: url, scheme: "pay", callbackScheme: nil, network: .testnet)
     }
 
+    /// The new Send's and Confirm's statement of a request's addresses (`BIP70InteractivePolicy.recipientsNotice`):
+    /// none for one address; how many for a signed request; how many and each address with its amount for an unsigned
+    /// one, which no signer answers for.
+    func testTheRecipientsNoticeNamesEveryAddressOnlyOfAnUnsignedRequest() async throws {
+        let single = try await prepare(unsignedNamed(nil))
+        XCTAssertNil(BIP70InteractivePolicy.recipientsNotice(of: single, isSecure: false))
+        let two = try await prepare(unsignedNamed(nil, outputs: twoAddresses))
+        let lines = BIP70ConfirmationBox(two).recipientLines
+        XCTAssertEqual(BIP70InteractivePolicy.recipientsNotice(of: two, isSecure: true),
+                       "This payment goes to 2 addresses.")
+        XCTAssertEqual(BIP70InteractivePolicy.recipientsNotice(of: two, isSecure: false),
+                       (["This payment goes to 2 addresses."] + lines).joined(separator: "\n"))
+    }
+
     func testUnsignedRequestPayingTwoAddressesIsAllowedAndSaysSo() async throws {
         let confirmation = try await prepare(unsignedNamed(nil, outputs: twoAddresses))
         XCTAssertEqual(BIP70ConfirmationBox(confirmation).recipientCount, 2)

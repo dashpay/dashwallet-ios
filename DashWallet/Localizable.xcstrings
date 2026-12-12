@@ -140943,7 +140943,7 @@
       }
     },
     "Core" : {
-      "comment" : "Dash Core chain",
+      "comment" : "Dash Core chain\nExternal send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -247500,7 +247500,7 @@
       }
     },
     "Identity" : {
-      "comment" : "DashConnect\nDashConnect connection sheet\nPayments\nSettings: advanced mode\nUsernames\nVoting",
+      "comment" : "DashConnect\nDashConnect connection sheet\nExternal send\nPayments\nSettings: advanced mode\nUsernames\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -384511,7 +384511,7 @@
       }
     },
     "Platform" : {
-      "comment" : "Dash Platform chain\nIdentity top-up sheet — the DIP-17 Platform address balance\nSettings: advanced mode",
+      "comment" : "Dash Platform chain\nExternal send\nIdentity top-up sheet — the DIP-17 Platform address balance\nSettings: advanced mode",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478631,7 +478631,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "Settings: advanced mode\nThe private shielded balance",
+      "comment" : "External send\nSettings: advanced mode\nThe private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -536775,6 +536775,9 @@
           }
         }
       }
+    },
+    "The maximum amount could not be confirmed. Check the amount and try again. Your funds were not sent." : {
+      "comment" : "External send"
     },
     "The merchant did not acknowledge the payment." : {
       "comment" : "BIP70 payment error",
@@ -630275,7 +630278,7 @@
       "comment" : "Payment confirmation: unsigned payment request without a name"
     },
     "Unverified recipient: %@" : {
-      "comment" : "Payment confirmation: name supplied by an unsigned payment request"
+      "comment" : "Payment confirmation: a name the sender supplied, by an unsigned payment request or a payment link's label\nPayment confirmation: name supplied by an unsigned payment request"
     },
     "Up to 10 minutes to spend" : {
       "localizations" : {
@@ -700181,9 +700184,6 @@
           }
         }
       }
-    },
-    "Your balance changed. Check the amount and try again. Your funds were not sent." : {
-      "comment" : "External send"
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Asset-lock input limit",

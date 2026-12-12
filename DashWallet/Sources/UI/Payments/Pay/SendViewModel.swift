@@ -400,12 +400,13 @@ final class SendViewModel: ObservableObject {
     /// falls back to the balance envelope alone.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
-    /// The SDK's answer about withdrawing the whole Platform balance
-    /// (Platform → Core), asked for the maximum it carries — same semantics
-    /// as the internal transfer's: Max fills from it.
+    /// The SDK's range for a Platform → Core withdrawal, asked with one
+    /// credit (`PlatformWithdrawalAmountPolicy.maxProbeCredits`) for the
+    /// maximum it carries — same semantics as the internal transfer's: Max
+    /// fills from it.
     @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalMaxProbe = .idle
     private var preflightTask: Task<Void, Never>?
-    /// The balance the probe was asked about; a changed balance asks again.
+    /// The cached balance when the probe was asked; a changed balance asks again.
     private var withdrawalMaxProbeBalance: UInt64?
 
     /// The SDK's answer about withdrawing the amount on screen (Platform →
@@ -1158,7 +1159,7 @@ final class SendViewModel: ObservableObject {
         guard preflightTask == nil else { return }
         let balance = platformCredits
         withdrawalMaxProbeBalance = balance
-        let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
+        let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits
         withdrawalMaxProbe = .asking
         preflightTask = Task { [weak self] in
             let result = try? await PlatformAddressSyncCoordinator.shared
@@ -1979,12 +1980,12 @@ final class SendViewModel: ObservableObject {
         shieldedMaxNotice = nil
     }
 
-    private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
+    static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
         return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
-    private static func shieldedCeilingMessage(_ credits: UInt64) -> String {
+    static func shieldedCeilingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
         return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction. Send the rest afterwards.", comment: "Shielded amount above the single-transaction ceiling")
     }
