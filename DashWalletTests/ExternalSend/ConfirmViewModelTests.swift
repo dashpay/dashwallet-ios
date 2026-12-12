@@ -130,6 +130,13 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountFiatText, "$50")
     }
 
+    /// The big amount is drawn with the app's DASH precision, never DashUIKit's five digits: 0.4877172 is not shown
+    /// as 0.48772 (QA Q2), on every route.
+    func testTheAmountIsDrawnWithTheAppsDashPrecision() {
+        XCTAssertEqual(ConfirmViewModel.amountFractionDigits, NumberFormatter.dashFormatter.maximumFractionDigits)
+        XCTAssertEqual(ConfirmViewModel.amountFractionDigits, 8)
+    }
+
     func testAmountFiatIsNilWithoutARate() async {
         executor.prepareResults = [.success(fee)]
         let vm = makeVM(route: .coreToCore, converter: FakeConverter(rate: nil))

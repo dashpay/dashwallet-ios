@@ -125,6 +125,9 @@ final class ConfirmViewModel: ObservableObject {
 
     var amountText: String { shownAmount.formattedDashAmount }
     var amountDuffs: Int64 { Int64(clamping: shownAmount) }
+    /// How many DASH fraction digits the big amount is drawn with: the app's precision, never DashUIKit's default of
+    /// five, which would round the amount the send takes (QA Q2).
+    static let amountFractionDigits = NumberFormatter.dashFormatter.maximumFractionDigits
     var amountFiatText: String? { converter.fiatText(forDuffs: shownAmount) }
     /// A contact payment names its source as Send does (SCR-07); #1358's shielded routes say «Shielded balance».
     var fromText: String {

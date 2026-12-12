@@ -49,7 +49,8 @@ struct ConfirmSheet: View {
 
     private var amount: some View {
         VStack(spacing: 4) {
-            DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none)
+            DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
+                                 maximumFractionDigits: ConfirmViewModel.amountFractionDigits)
             if let fiat = viewModel.amountFiatText {
                 Text(fiat)
                     .dashFont(.subhead)
@@ -453,6 +454,8 @@ private let contactPrivacyLine = previewWarning(0, .info, "This contact won't se
 }
 
 /// "~" before fee and total, "about" for VoiceOver, no note under the fee.
+#Preview("Ready, amount with eight digits") { previewSheet(amount: 48_771_721) }
+
 #Preview("Ready, estimated fee") { previewSheet(route: .platformToCore) }
 
 #Preview("Ready, stacked warnings") {
