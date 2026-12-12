@@ -418,7 +418,8 @@ final class SendAmountViewModelTests: XCTestCase {
                        "no label can pass for the verified lock")
 
         XCTAssertEqual(SendAmountViewModel.note(of: link(message: " Order\n42 ")), "Unverified note: Order 42")
-        XCTAssertEqual(SendAmountViewModel.note(of: link(message: "Order 42", verified: true)), "Order 42")
+        XCTAssertEqual(SendAmountViewModel.note(of: link(message: "Order 42", verified: true)),
+                       "Unverified note: Order 42", "a link's message is never signed")
         XCTAssertNil(SendAmountViewModel.note(of: link(message: " \n ")))
         let capped = SendAmountViewModel.note(of: link(message: String(repeating: "b", count: 300)))
         XCTAssertEqual(capped, "Unverified note: " + String(repeating: "b", count: 139) + "…")

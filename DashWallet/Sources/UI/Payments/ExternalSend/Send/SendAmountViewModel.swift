@@ -920,13 +920,13 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// A fetched payment request's note, and a link's `message=`, as every confirm screen shows a note
-    /// (`BIP70InteractivePolicy.note`): the sender's text, so unless it is a verified merchant's it is labelled
-    /// unverified, on one line and capped, as the link's `label=` is labelled.
+    /// (`BIP70InteractivePolicy.note`). A link's message is never signed (a verified merchant signs only its request's
+    /// name), so it is always labelled unverified, on one line and capped.
     static func note(of destination: Destination) -> String? {
         if let request = destination.verifiedRequest { return request.note }
         guard let message = destination.message?.trimmingCharacters(in: .whitespacesAndNewlines),
               !message.isEmpty else { return nil }
-        return BIP70InteractivePolicy.note(memo: message, isSecure: destination.isVerifiedMerchant)
+        return BIP70InteractivePolicy.note(memo: message, isSecure: false)
     }
 
     /// The text the sender wrote, with every non-ASCII character spelled out by its Unicode name (a 🔒 reads
