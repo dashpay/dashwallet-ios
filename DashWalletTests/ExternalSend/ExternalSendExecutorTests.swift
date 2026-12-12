@@ -2470,6 +2470,27 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// The old Identity screen checks the withdrawal range before the wallet and the PIN: a transparent withdrawal
+    /// below the minimum or above the maximum is refused with the Send dispatch's texts; a Platform target is not.
+    func testTheOldIdentityScreenRefusesAWithdrawalOutsideTheRangeBeforeTheWallet() async {
+        let screen = IdentityWithdrawViewModel()
+        let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
+        let refusals: [(UInt64, String)] = [
+            (IdentityWithdrawViewModel.minimumWithdrawalCredits - 1, NotSentReason.belowMinimum.localizedMessage),
+            (maximum + 1, IdentityWithdrawViewModel.maximumWithdrawalMessage),
+        ]
+        for (amount, text) in refusals {
+            let sent = await screen.withdraw(identityId: Self.identityA, amountCredits: amount, target: .transparent)
+            XCTAssertFalse(sent, "\(amount)")
+            XCTAssertEqual(screen.errorMessage, text, "\(amount)")
+            XCTAssertFalse(screen.isProcessing, "refused before the PIN")
+        }
+        // With no wallet in tests a Platform target stops at the wallet read instead.
+        _ = await screen.withdraw(identityId: Self.identityA, amountCredits: maximum + 1, target: .platform)
+        XCTAssertNotNil(screen.errorMessage)
+        XCTAssertNotEqual(screen.errorMessage, IdentityWithdrawViewModel.maximumWithdrawalMessage)
+    }
+
     /// A typed Shielded to Core amount is measured against a ceiling never above Platform's maximum withdrawal, also
     /// while the notes cannot price one, on Send and at preparation (the one funding step); the coordinator refuses
     /// above it at send with the limit's own words. The other fee kinds have no maximum.

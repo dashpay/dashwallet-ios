@@ -174,7 +174,8 @@ enum SendFundingCheck: Equatable {
 /// What a route's funding step measures an amount against, read once per source: Platform to Shielded's SDK shield
 /// capacity, a Shielded source's one-transition ceiling, Identity to Core's maximum withdrawal (as a ceiling).
 enum SendFundingLimit: Equatable {
-    /// The route has no such limit, or no Shielded ceiling now (the coordinator then refuses only above the maximum).
+    /// The route has no such limit, or a Shielded kind with no maximum whose notes cannot price a ceiling now (the
+    /// coordinator then refuses nothing on a ceiling either).
     case none
     /// The shield preflight threw.
     case unread
