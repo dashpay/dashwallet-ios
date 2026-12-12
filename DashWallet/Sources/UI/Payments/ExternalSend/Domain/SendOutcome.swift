@@ -24,8 +24,9 @@ struct MinimumAmountRefusal: Error {
 }
 
 /// A Max the route's own check at send could not confirm (the amount it can pay moved, or the check could not be
-/// read), raised by the executor only for a Max, before anything was authorized or sent: a Max not confirmed
-/// (`NotSentReason.balanceChanged`). The same error class from a typed amount is that error's own outcome.
+/// read), raised by the executor only for a Max and only from checks that run before anything is proved or broadcast,
+/// so nothing was sent: a Max not confirmed (`NotSentReason.balanceChanged`). The same error class from a typed
+/// amount is that error's own outcome.
 struct MaxNotConfirmedAtSend: Error {
     let underlying: Error
 }
@@ -126,9 +127,12 @@ enum SendOutcome {
         case .noManager, .noNetwork, .noModelContainer, .shieldedPoolFeeUnavailable, .addressFundingFeeUnavailable,
              .walletReloading:
             return .notSent(.failed)
-        // Both throw sites are the SDK's Platform-to-shielded capacity preflight, which runs before proof or broadcast.
-        // A typed amount throws them too, so only the executor, which knows a Max, reads them as a Max not confirmed
-        // (`MaxNotConfirmedAtSend`).
+        // Not sent at either site. `performShield`'s capacity preflight runs before `authorize()`. The second
+        // `platformShieldCapacityChanged` comes after `authorize()` and `phase = .proving`, from inside the SDK's shield
+        // call: the SDK's capacity refusal (`shieldedInsufficientBalance`, read by its case), whose three producers in
+        // the wallet all run during input selection and the input fetch, before the proof is built or anything is
+        // broadcast, and which Rust classes not sent. A typed amount throws them too, so only the executor, which
+        // knows a Max, reads them as a Max not confirmed (`MaxNotConfirmedAtSend`).
         case .platformShieldCapacityChanged, .platformShieldPreflightFailed:
             return .notSent(.failed)
         case .shieldedSweepWaiting:

@@ -820,9 +820,6 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return MinimumAmountRefusal(minimumCredits: minimum)
     }
 
-    /// A Max send on these routes spends the whole balance (the sweep), so the seam works out the amount itself. A
-    /// check here would refuse it: in duffs the balance rounds down and the fee rounds up.
-    /// The Core wallet drain is handled in `prepareRouted`, which also sets the fee it takes.
     /// The Shielded fee kind of each Shielded-source route, as its coordinator call prices it; nil for the others.
     nonisolated static func shieldedFeeKind(_ route: SendRoute) -> PlatformWalletManager.ShieldedFeeKind? {
         switch route {
@@ -836,6 +833,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
+    /// A Max send on these routes spends the whole balance (the sweep), so the seam works out the amount itself. A
+    /// check here would refuse it: in duffs the balance rounds down and the fee rounds up.
+    /// The Core wallet drain is handled in `prepareRouted`, which also sets the fee it takes.
     nonisolated static func seamSpendsWholeBalance(_ route: SendRoute) -> Bool {
         switch route {
         case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
@@ -1168,8 +1168,9 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
 
     /// The Max drain's confirmation, read from a fresh preview. The drain sweeps whatever is eligible when it builds,
     /// so the preview must still pay the recipient exactly the confirmed Max out of exactly the confirmed balance
-    /// (Max plus fee). Any change, up or down, and a preview that cannot be read again, is a Max not confirmed
-    /// (`drainBalanceChanged`, before any lock): Send failed says so and the flow plans the Max again behind it. A
+    /// (Max plus fee). Any change, up or down (`drainBalanceChanged`), and a preview that cannot be read again
+    /// (`drainPreviewUnreadable`), is a Max not confirmed before any lock: Send failed says so and the flow plans the
+    /// Max again behind it. A
     /// wallet or network that is changing (no context, a removal reloading the runtime, or another manager once the
     /// read returns, whatever it returned) is not a Max to plan again: the send fails before any lock
     /// (`walletReloading`). The read runs as a funding call, as the drain's own does, so no removal reloads under it.
@@ -1371,9 +1372,9 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         }
     }
 
-    /// A Platform to Shielded Max is the SDK's capacity, which `performShield` checks again before anything is
-    /// authorized: a capacity that moved, or a check that threw, is a Max not confirmed at send. A typed amount keeps
-    /// its own error.
+    /// A Platform to Shielded Max is the SDK's capacity, which `performShield` checks again at send: a capacity that
+    /// moved, or a check that threw, is a Max not confirmed at send (nothing sent: see `platformShieldCapacityChanged`
+    /// in `SendOutcome`). A typed amount keeps its own error.
     static func maxRead(_ failure: Error, route: SendRoute, isMax: Bool) -> Error {
         guard isMax, route == .platformToShielded,
               let error = failure as? CoordinatorError else { return failure }
