@@ -29,6 +29,11 @@ struct GiftCardDetailsCardItem: Identifiable {
     let redeemUrlChallenge: String?
     let barcodeImage: UIImage?
     let isClaimLink: Bool
+
+    /// The card has a number to show at the till and no barcode to scan.
+    var needsNumberAtCashier: Bool {
+        !isClaimLink && barcodeImage == nil && !(cardNumber ?? "").isEmpty
+    }
 }
 
 struct GiftCardDetailsUIState {
@@ -369,15 +374,17 @@ class GiftCardDetailsViewModel: ObservableObject {
                         pin: response.cardPin
                     )
 
-                    if !cardNumber.isEmpty {
-                        let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
-                            .replacingOccurrences(of: "-", with: "")
-                        await giftCardsDAO.updateBarcode(
-                            txId: txId,
-                            value: cleanNumber,
-                            format: "CODE128"
-                        )
-                    }
+                    let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
+                        .replacingOccurrences(of: "-", with: "")
+                    let barcodeValue = response.barcodeContent.flatMap { $0.isEmpty ? nil : $0 } ?? cleanNumber
+                    let barcodeFormat = BarcodeFormat.normalized(response.barcodeType).rawValue
+                    await giftCardsDAO.updateBarcode(
+                        txId: txId,
+                        value: barcodeValue,
+                        format: barcodeFormat
+                    )
+                    DWLogger.log("DashSpend: CTX barcode format: \(barcodeFormat), "
+                        + "content: \(response.barcodeContent?.isEmpty == false)")
                     stopTicker()
                     DWLogger.log("DashSpend: Gift card details fetched successfully")
                 } else if let redeemUrl = response.redeemUrl, !redeemUrl.isEmpty {
@@ -526,16 +533,19 @@ class GiftCardDetailsViewModel: ObservableObject {
                     .replacingOccurrences(of: "-", with: "")
 
                 var barcodeValue = cleanCode
-                var barcodeFormat = "CODE_128"
+                var barcodeFormat = BarcodeFormat.code128.rawValue
+                var barcodeSource = "card number"
 
                 if let barcodeLink = card.barcodeLink, !barcodeLink.isEmpty {
-                    if let parsed = parseBarcodePayload(from: barcodeLink) {
+                    if let parsed = Self.parseBarcodePayload(from: barcodeLink) {
                         barcodeValue = parsed.value
                         barcodeFormat = parsed.format
+                        barcodeSource = "link"
                     } else if let result = await BarcodeScanner.downloadAndScan(from: barcodeLink) {
                         barcodeValue = result.value.replacingOccurrences(of: " ", with: "")
                             .replacingOccurrences(of: "-", with: "")
                         barcodeFormat = result.format.rawValue
+                        barcodeSource = "image"
                     }
                 }
 
@@ -550,6 +560,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                         isClaimLink: false
                     )
                 )
+                DWLogger.log("DashSpend: PiggyCards barcode source: \(barcodeSource), format: \(barcodeFormat)")
             } else if let claimLink = card.claimLink, !claimLink.isEmpty {
                 entries.append(
                     GiftCardPayloadEntry(
@@ -623,7 +634,7 @@ class GiftCardDetailsViewModel: ObservableObject {
         return currencyFormatter.string(from: amount as NSDecimalNumber) ?? fallbackFormattedPrice
     }
 
-    private func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
+    nonisolated static func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
         guard let components = URLComponents(string: link),
               let queryItems = components.queryItems,
               !queryItems.isEmpty else { return nil }
@@ -638,28 +649,12 @@ class GiftCardDetailsViewModel: ObservableObject {
             return nil
         }
 
-        let formatCandidate = loweredItems["format"] ?? loweredItems["type"] ?? loweredItems["symbology"]
         let normalizedValue = rawValue
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "-", with: "")
-        return (normalizedValue, normalizeBarcodeFormat(formatCandidate))
+        return (normalizedValue, BarcodeFormat.named(inLinkParameters: loweredItems).rawValue)
     }
 
-    private func normalizeBarcodeFormat(_ rawFormat: String?) -> String {
-        let normalized = (rawFormat ?? "CODE_128")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-            .replacingOccurrences(of: "-", with: "_")
-
-        switch normalized {
-        case "CODE128", "CODE_128": return "CODE_128"
-        case "QRCODE", "QR_CODE", "QR": return "QR_CODE"
-        case "PDF417", "PDF_417": return "PDF_417"
-        case "AZTEC", "AZTEC_CODE": return "AZTEC"
-        case "DATAMATRIX", "DATA_MATRIX": return "DATA_MATRIX"
-        default: return "CODE_128"
-        }
-    }
 
     private func loadExistingMetadata() {
         Task {
@@ -683,31 +678,22 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     private func imageFromBarcode(value: String?, format: String?) -> UIImage? {
         guard let value, !value.isEmpty else { return nil }
-        let normalizedFormat = normalizeBarcodeFormat(format)
+        let barcodeFormat = BarcodeFormat.normalized(format)
+        let filterName = barcodeFormat.ciFilterName
 
-        let filterName: String
         let transform: CGAffineTransform
-        switch normalizedFormat {
-        case "QR_CODE":
-            filterName = "CIQRCodeGenerator"
+        switch barcodeFormat {
+        case .qrCode, .aztec:
             transform = CGAffineTransform(scaleX: 6.0, y: 6.0)
-        case "PDF_417":
-            filterName = "CIPDF417BarcodeGenerator"
+        case .pdf417:
             transform = CGAffineTransform(scaleX: 3.0, y: 3.0)
-        case "AZTEC":
-            filterName = "CIAztecCodeGenerator"
-            transform = CGAffineTransform(scaleX: 6.0, y: 6.0)
-        case "DATA_MATRIX":
-            filterName = "CIDataMatrixCodeGenerator"
-            transform = CGAffineTransform(scaleX: 8.0, y: 8.0)
         default:
-            filterName = "CICode128BarcodeGenerator"
             transform = CGAffineTransform(scaleX: 3.0, y: 5.0)
         }
 
-        guard let filter = CIFilter(name: filterName) else { return nil }
+        guard let filterName, let filter = CIFilter(name: filterName) else { return nil }
         filter.setValue(value.data(using: .utf8), forKey: "inputMessage")
-        if normalizedFormat == "QR_CODE" {
+        if barcodeFormat == .qrCode {
             filter.setValue("M", forKey: "inputCorrectionLevel")
         }
 
