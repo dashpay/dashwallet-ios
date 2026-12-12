@@ -815,12 +815,26 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             guard amountDuffs < minimum else { return nil }
             return MinimumAmountRefusal(minimumCredits: minimum * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         }
-        guard route == .platformToCore || route == .shieldedToCore else { return nil }
-        let minimum = IdentityWithdrawViewModel.minimumWithdrawalCredits
+        // An Identity source's amount is credits, checked against the same minimum where it is spent
+        // (`LiveIdentityCreditsSend`).
+        guard route.source != .identity, let minimum = minimumWithdrawalCredits(route) else { return nil }
         let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
             by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         guard !overflow, credits < minimum else { return nil }
         return MinimumAmountRefusal(minimumCredits: minimum)
+    }
+
+    /// Platform's `min_withdrawal_amount`, in credits, on the routes that withdraw to Core: below it the transition is
+    /// rejected. The one minimum the send path and Send check; nil on the other routes.
+    static func minimumWithdrawalCredits(_ route: SendRoute) -> UInt64? {
+        switch route {
+        case .platformToCore, .shieldedToCore, .identityToCore:
+            return IdentityWithdrawViewModel.minimumWithdrawalCredits
+        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform,
+             .identityToIdentity:
+            return nil
+        }
     }
 
     /// The Shielded fee kind of each Shielded-source route, as its coordinator call prices it; nil for the others.
@@ -1514,7 +1528,7 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
         do {
             switch route {
             case .identityToCore:
-                let minimum = IdentityWithdrawViewModel.minimumWithdrawalCredits
+                let minimum = ExternalSendExecutor.minimumWithdrawalCredits(route) ?? 0
                 guard amountCredits >= minimum else {
                     return .failed(MinimumAmountRefusal(minimumCredits: minimum), handedOver: false)
                 }

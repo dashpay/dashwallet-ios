@@ -695,6 +695,25 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isContinueEnabled)
     }
 
+    /// A typed Shielded to Core or Identity to Core amount below Platform's minimum withdrawal is refused on Send with
+    /// the minimum, the one the send path refuses it by, instead of only at send.
+    func testAWithdrawalToCoreBelowPlatformsMinimumIsBelowMinimumOnSend() async {
+        let minimumCredits = try? XCTUnwrap(ExternalSendExecutor.minimumWithdrawalCredits(.shieldedToCore))
+        XCTAssertEqual(minimumCredits, IdentityWithdrawViewModel.minimumWithdrawalCredits)
+        let minimumDuffs = PlatformWithdrawalAmountPolicy.minimumDuffs(IdentityWithdrawViewModel.minimumWithdrawalCredits)
+        for (source, route) in [(SendSource.shielded, SendRoute.shieldedToCore), (.identity, .identityToCore)] {
+            let vm = await makeVM(pinned: source)
+            XCTAssertEqual(vm.route, route)
+            await vm.setAmountText((Decimal(minimumDuffs - 1) / 100_000_000).description)
+            XCTAssertEqual(vm.state, .belowMinimum, "\(route)")
+            XCTAssertEqual(vm.amountErrorMessage,
+                           "The minimum amount you can send is \(minimumDuffs.formattedDashAmount)", "\(route)")
+            XCTAssertFalse(vm.isContinueEnabled)
+            await vm.setAmountText((Decimal(minimumDuffs) / 100_000_000).description)
+            XCTAssertEqual(vm.state, .ready, "\(route): the minimum itself")
+        }
+    }
+
     func testTheTopUpMinimumAppliesOnlyToCoreToIdentity() async {
         let core = await makeVM()
         await core.setAmountText(typed(topUpMinimum - 1))

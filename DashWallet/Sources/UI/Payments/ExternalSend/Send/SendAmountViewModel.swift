@@ -548,7 +548,7 @@ final class SendAmountViewModel: ObservableObject {
             }
             return Self.balanceNotEnoughText
         case .belowMinimum:
-            return String(localized: "The minimum amount you can send is \(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs().formattedDashAmount)", comment: "External send")
+            return String(localized: "The minimum amount you can send is \((route.flatMap(Self.minimumDuffs) ?? 0).formattedDashAmount)", comment: "External send")
         case .feeFailed:
             // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it, with Retry.
             return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading
@@ -584,9 +584,7 @@ final class SendAmountViewModel: ObservableObject {
         // A Max that found nothing, on an empty field too: why, or the fee failure when nothing could be read.
         if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .maxUnavailable }
         if amountDuffs == 0 { return .amountEmpty }
-        if route == .coreToIdentity, amountDuffs < ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() {
-            return .belowMinimum
-        }
+        if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
         return isAffordable && !facts.confirmRefusedAmount ? .ready : .notEnough
     }
@@ -1022,6 +1020,13 @@ final class SendAmountViewModel: ObservableObject {
     private func fitsPrecision(_ text: String) -> Bool {
         let parts = text.components(separatedBy: decimalSeparator)
         return parts.count < 2 || parts[1].count <= (unit == .dash ? 8 : 2)
+    }
+
+    /// The smallest amount the send path takes on `route`, in duffs: a Core top-up's floor, Platform's minimum
+    /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
+    private static func minimumDuffs(_ route: SendRoute) -> UInt64? {
+        if route == .coreToIdentity { return ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() }
+        return ExternalSendExecutor.minimumWithdrawalCredits(route).map(PlatformWithdrawalAmountPolicy.minimumDuffs)
     }
 
     /// Not asked for Platform to Core, which the SDK's answer decides (`sdkDecidedState`).
