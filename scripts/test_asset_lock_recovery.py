@@ -6,6 +6,68 @@ import subprocess
 import tempfile
 
 repository = Path(__file__).resolve().parents[1]
+
+
+def check_spend_calls_are_marked():
+    """Every SDK spend call is preceded, in its function, by `spendCalled = true`
+    or a resume's `beginTransfer(consuming:)`: a failure before that marker
+    proves nothing was sent (`SpendFailureProof`), so a call without it would
+    read its own failures as unsent."""
+    import re
+    files = {
+        "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift":
+            r"env\.manager\.shielded(FundFromWalletDrain|FundFromAssetLock|FundFromCoinJoinDrain|ShieldToRecipient|Shield|Withdraw|Unshield|Transfer|ResumeFundFromAssetLock)\("
+            r"|PlatformAddressSyncCoordinator\.shared\.(fundFromCore|resumeFundFromCore|withdrawToCore)\("
+            r"|PlatformSendExecutor\.shared\.transfer\(",
+        "DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift":
+            r"wallet\.(topUpIdentityWithFunding|topUpIdentityFromAddresses)\(|manager\.shieldedUnshield\(",
+        "DashWallet/Sources/UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift":
+            r"wallet\.(withdrawCredits|transferCreditsToAddresses)\(",
+    }
+    for path, pattern in files.items():
+        text = (repository / path).read_text()
+        calls = list(re.finditer(pattern, text))
+        assert calls, f"{path}: no spend call found; update this check"
+        for call in calls:
+            # The innermost function whose body holds the call, declared at
+            # any indent and with any modifiers or attributes.
+            def body_end(declaration):
+                index = text.index("{", declaration.end())
+                depth = 1
+                while depth:
+                    index += 1
+                    depth += (text[index] == "{") - (text[index] == "}")
+                return index
+            declarations = [d for d in re.finditer(r"\n[ \t]*(?:@\w+(?:\([^)]*\))?\s+)*(?:\w+\s+)*func \w+",
+                                                   text[:call.start()])
+                            if body_end(d) > call.start()]
+            assert declarations, f"{path}: spend call outside a function"
+            start = declarations[-1].start()
+            before = text[start:call.start()]
+            assert "spendCalled = true" in before or re.search(r"beginTransfer\(\s*consuming:", before), \
+                f"{path}:{text.count(chr(10), 0, call.start()) + 1}: spend call without `spendCalled = true` before it"
+
+
+
+def check_non_form_payments_drop_the_forms_link():
+    """A payment that is not the Send form's (a QR scan, the pasteboard, NFC,
+    a link) drops the form's `paymentSendingDidChange` link before anything
+    else: otherwise its outcome would mark or end the form's hand-off. The
+    camera, pasteboard and NFC entry points cannot run in a unit test, so the
+    rule is checked here at each of them."""
+    text = (repository / "DashWallet/Sources/UI/Payments/Pay/DWBasePayViewController.m").read_text()
+    for entry in ("performScanQRCodeAction", "performPayToPasteboardAction",
+                  "performNFCReadingAction", "performPayToURL:(NSURL *)url"):
+        start = text.index("- (void)" + entry)
+        body = text[text.index("{", start) + 1:]
+        first_statement = next(line.strip() for line in body.splitlines()
+                               if line.strip() and not line.strip().startswith("//"))
+        assert first_statement == "self.paymentSendingDidChange = nil;", \
+            f"{entry}: must drop the Send form's link first, found `{first_statement}`"
+
+
+check_spend_calls_are_marked()
+check_non_form_payments_drop_the_forms_link()
 with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directory:
     package = Path(directory)
     source = package / "Sources/RecoveryHarness"
@@ -28,7 +90,14 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    private func markInFlightLockConsumed(", "    func finishResumedAssetLock(",
                    "    private static func releaseDrainClaim(", "    static func isRecipientMismatch(",
                    "    var resumePaidOwnBalanceWithoutRecord: Bool", "    var raisedAssetLockFeeDuffs: UInt64?",
-                   "    nonisolated static func resumePaidOwnBalanceWithoutRecord("):
+                   "    nonisolated static func resumePaidOwnBalanceWithoutRecord(",
+                   "    nonisolated static func failureProvesNothingSent(",
+                   "    nonisolated static func failureAllowsSendingAgain(",
+                   "    nonisolated static func sdkAllowsRunningAgain(",
+                   "    private func handleFeeAboveCeiling(",
+                   "    private func handleFailure(",
+                   "    func finishNewAssetLock(", "    static func keepsLockForRetry(",
+                   "    var inputLimitCheck: AssetLockInputLimit.Check?"):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1
@@ -54,7 +123,9 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
             depth += (text[end] == "{") - (text[end] == "}")
             end += 1
         return text[start:end].replace("private func", "func", 1)
-    harness = harness.replace("// PRODUCTION_METHODS", "\n".join(methods))
+    harness = harness.replace("// PRODUCTION_METHODS", "\n".join(methods).replace(
+        "    private func handleFeeAboveCeiling(", "    func handleFeeAboveCeiling(").replace(
+        "    private func handleFailure(", "    func handleFailure("))
     harness = harness.replace("// COINJOIN_RETRY", caller_method(
         "DashWallet/Sources/UI/Home/Views/CoinJoinMoveFunds/CoinJoinMoveFundsViewModel.swift",
         "    func retryShielded()"))
@@ -74,14 +145,29 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     send = "DashWallet/Sources/UI/Payments/Pay/SendScreen.swift"
     harness = harness.replace("// SEND_RETRY", "\n".join((
         caller_method(send, "    private func tryAgain()"),
+        caller_method(send, "    private var canTryAgain: Bool").replace("private var", "var", 1),
+        caller_method(send, "    private var closeAction: () -> Void").replace("private var", "var", 1),
+        caller_method(send, "    private var isSwipeDismissible: Bool").replace("private var", "var", 1),
+        caller_method(send, "    private var isInFlight: Bool").replace("private var", "var", 1),
+        caller_method(send, "    nonisolated static func leavesAsSent("),
+        caller_method(send, "    nonisolated static func consolidationCheck("),
+        caller_method(send, "    private var retriesRecordedLock: Bool").replace("private var", "var", 1),
         caller_method(send, "    private var canResumeUnconfirmedLock: Bool").replace("private var", "var", 1),
         caller_method(send, "    private var coreLockMinerFeeDuffs: UInt64?").replace("private var", "var", 1))))
     runner = "DashWallet/Sources/UI/Payments/InternalTransfer/Confirm/InternalTransferRunner.swift"
     harness = harness.replace("    // RUNNER_RESUME", "\n".join(
         caller_method(runner, marker) for marker in (
             "    enum Phase: Equatable {", "    enum Notice: Equatable {",
-            "    func resumeCoreDrain(", "    private func apply(")))
-    (source / "Coordinator.swift").write_text(harness)
+            "    struct PlatformShieldCapacityChange: Equatable {",
+            "    func resumeCoreDrain(", "    private func apply(", "    private func notePlatformShieldCapacityChange(")))
+    policy = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift").read_text()
+    start = policy.index("enum PossibleSendText {")
+    end, depth = policy.index("{", start) + 1, 1
+    while depth:
+        depth += (policy[end] == "{") - (policy[end] == "}")
+        end += 1
+    possible_send = policy[start:end]
+    (source / "Coordinator.swift").write_text(harness + "\n" + possible_send)
     (tests / "RecoveryTests.swift").symlink_to(repository / "scripts/fixtures/AssetLockRecoveryTests.swift")
     (package / "Package.swift").write_text('''// swift-tools-version: 5.9
 import PackageDescription

@@ -236,6 +236,19 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// read the error itself here rather than matching localized strings.
     /// Cleared when a transfer starts and on `reset()`.
     private(set) var lastFailure: Error?
+    /// Whether `lastFailure` proves this payment sent nothing
+    /// (`failureProvesNothingSent`). False while there is no failure.
+    private(set) var lastFailureSentNothing = false
+    /// Whether the payment may be sent again after `lastFailure`
+    /// (`failureAllowsSendingAgain`). False while there is no failure.
+    private(set) var lastFailureMaySendAgain = false
+    /// Set just before this attempt's SDK spend call; cleared when an
+    /// attempt begins.
+    private var spendCalled = false
+    /// Set while an asset lock built for this payment holds its coins: from
+    /// the start of a resume, and once a fresh build reported its lock.
+    /// Cleared when an attempt begins.
+    private var lockHeld = false
 
     /// The lock to re-check after combining coins when the current failure is
     /// the asset-lock input limit (`CoreCoinConsolidationSheet`); nil otherwise.
@@ -666,6 +679,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         defer { Self.releaseDrainClaim(operation.id, completed: completed) }
 
         phase = .locking
+        spendCalled = true
         let result = await env.manager.shieldedFundFromWalletDrain(
             walletId: env.walletId, operationId: operation.id,
             recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient),
@@ -691,17 +705,19 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         switch result.drainVerdict {
         case .notSent:
+            // The drain's own verdict proves it: nothing was sent.
             if let error = result.error {
                 // More final coins than one lock may spend: the preview warns
                 // of it, and the shared sheet offers to combine them.
                 if case PlatformWalletError.assetLockTooManyInputs = error {
                     handleFailure(AssetLockInputLimit.TooManyInputsError(
-                        check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget)))
+                        check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget)),
+                        sentNothing: true, maySendAgain: Self.sdkAllowsRunningAgain(error))
                 } else {
-                    handleFailure(error)
+                    handleFailure(error, sentNothing: true, maySendAgain: Self.sdkAllowsRunningAgain(error))
                 }
             } else {
-                handleFailure(CoreShieldedDrainService.ServiceError.unavailable)
+                handleFailure(CoreShieldedDrainService.ServiceError.unavailable, sentNothing: true)
             }
             return
         case .pending:
@@ -868,6 +884,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         lastAssetLockContext = CoreShieldedDrainContext(walletId: env.walletId, networkScope: env.network.persistenceScope)
         phase = .locking
+        spendCalled = true
         let (newLock, onAssetLockBuilt) = beginNewAssetLock(modelContainer: env.modelContainer)
 
         do {
@@ -1289,6 +1306,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     func finishNewAssetLock(_ capture: NewAssetLockCapture, armingRetryAfter failure: Error? = nil) {
         stopAssetLockPolling()
         guard let key = capture.withLock({ $0 }) else { return }
+        // A built lock holds the payment's coins unless its broadcast was
+        // definitely rejected, which removes it again.
+        if failure.map(Self.keepsLockForRetry) ?? true { lockHeld = true }
         // A fresh build starts from `beginTransfer()`, which claims nothing,
         // and the terminal phase clears `inFlightOutPoint`, so another claim
         // here means the coordinator was reused while a funding call ran.
@@ -1361,6 +1381,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         let signer = KeychainSigner(
             modelContainer: env.modelContainer,
@@ -1385,8 +1406,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } catch {
             if case PlatformWalletError.shieldedInsufficientBalance = error {
-                handleFailure(CoordinatorError.platformShieldCapacityChanged(
-                    maxShieldableCredits: nil))
+                handleFailure(
+                    CoordinatorError.platformShieldCapacityChanged(maxShieldableCredits: nil),
+                    sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled),
+                    maySendAgain: Self.sdkAllowsRunningAgain(error))
                 // The rejection came from live Platform state while the
                 // preflight reads cache, so another immediate preflight would
                 // only repeat the stale maximum. Refresh the address cache and
@@ -1485,6 +1508,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         do {
             try await env.manager.shieldedWithdraw(
@@ -1590,6 +1614,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         do {
             try await env.manager.shieldedUnshield(
@@ -1686,6 +1711,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .locking
+        spendCalled = true
         let (newLock, onAssetLockBuilt) = beginNewAssetLock(modelContainer: env.modelContainer)
 
         do {
@@ -1698,6 +1724,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } catch {
             finishNewAssetLock(newLock)
+            // No outpoint is recorded for a fresh Core → Platform lock, but a
+            // definitely rejected broadcast removed it: nothing holds the coins.
+            if !Self.keepsLockForRetry(after: error) { lockHeld = false }
             if handleFeeAboveCeiling(error, lockDuffs: lockValueDuffs) { return }
             handlePlatformSpendError(error)
             return
@@ -1852,6 +1881,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .broadcasting
+        spendCalled = true
 
         do {
             try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
@@ -1917,6 +1947,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         do {
             try await env.manager.shieldedTransfer(
@@ -1953,6 +1984,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .broadcasting
+        spendCalled = true
 
         do {
             try await PlatformSendExecutor.shared.transfer(
@@ -2032,6 +2064,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastAssetLockOutPoint = nil
         lastAssetLockContext = nil
         lastFailure = nil
+        lastFailureSentNothing = false
+        lastFailureMaySendAgain = false
+        spendCalled = false
+        lockHeld = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .idle
@@ -2119,6 +2155,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return false
         }
         lastFailure = nil
+        lastFailureSentNothing = false
+        lastFailureMaySendAgain = false
+        spendCalled = false
+        lockHeld = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .signing
@@ -2144,6 +2184,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // A running or finished attempt keeps its claim; the phase gate
         // refuses (and logs) this tap.
         guard phase == .idle else { return beginTransfer() }
+        // The lock was built by an earlier attempt and holds this payment's
+        // coins, so no failure of the resume proves that nothing was sent.
+        spendCalled = true
+        lockHeld = true
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
         switch ShieldedAssetLocksInFlight.shared.admitResume(outPoint, drainOperation: drainOperation) {
         case .walletReloading:
@@ -2166,6 +2210,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         // Idle was checked above with no suspension since, so this admits.
         _ = beginTransfer()
+        spendCalled = true
+        lockHeld = true
         inFlightOutPoint = outPoint
         return true
     }
@@ -2239,10 +2285,61 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    private func handleFailure(_ error: Error) {
+    /// `sentNothing` and `maySendAgain` override the proof only where the
+    /// failure replaced the SDK's own error, which carried its class.
+    private func handleFailure(_ error: Error, sentNothing: Bool? = nil, maySendAgain: Bool? = nil) {
         Self.logger.error("🛡️ SHIELD-TX :: failure \(error)")
         lastFailure = error
-        phase = .failed(Self.failureMessage(for: error))
+        lastFailureSentNothing = Self.failureProvesNothingSent(
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
+        lastFailureMaySendAgain = Self.failureAllowsSendingAgain(
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing, retryable: maySendAgain)
+        DWLogger.log("Shielded transfer: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
+            + "spend called: \(spendCalled), lock held: \(lockHeld), "
+            + "sent nothing: \(lastFailureSentNothing), may send again: \(lastFailureMaySendAgain)")
+        phase = .failed(Self.failureMessage(for: error, sentNothing: lastFailureSentNothing))
+    }
+
+    /// Whether a failure proves this payment sent nothing. Never while an
+    /// asset lock built for it holds its coins: Rust's `.notSent` is about
+    /// one call, and the lock may still pay. Otherwise `proven`, the route's
+    /// own proof where its failure replaced the SDK's error, or
+    /// `SpendFailureProof`. The Platform-address helpers' own refusals
+    /// (`PlatformAddressSyncCoordinator.SendError`) are all thrown before
+    /// their SDK call.
+    nonisolated static func failureProvesNothingSent(
+        _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?
+    ) -> Bool {
+        guard !lockHeld else { return false }
+        if let proven { return proven }
+        if AssetLockInputLimit.innermost(error) is PlatformAddressSyncCoordinator.SendError { return true }
+        return SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+    }
+
+    /// Whether the payment may be sent again: only after a failure that
+    /// proves nothing was sent, and after the spend call only where Rust
+    /// allows running it again (`sdkAllowsRunningAgain`). `retryable` is the
+    /// route's answer where its failure replaced the SDK's error.
+    nonisolated static func failureAllowsSendingAgain(
+        _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?, retryable: Bool?
+    ) -> Bool {
+        guard failureProvesNothingSent(error, spendCalled: spendCalled, lockHeld: lockHeld, proven: proven)
+        else { return false }
+        if let retryable { return retryable }
+        return !spendCalled || sdkAllowsRunningAgain(error)
+    }
+
+    /// Whether Rust allows running the failed call again (`isRetryable`).
+    /// The Platform-address helpers' own refusals come before their SDK call.
+    nonisolated static func sdkAllowsRunningAgain(_ error: Error) -> Bool {
+        switch AssetLockInputLimit.innermost(error) {
+        case let refusal as PlatformWalletError:
+            return refusal.isRetryable
+        case is PlatformAddressSyncCoordinator.SendError:
+            return true
+        default:
+            return false
+        }
     }
 
     /// Whether `error` refused a resume's recipient: the app's own check or
@@ -2258,10 +2355,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// The text a `.failed` phase shows for `error`. The SDK's own text for a
     /// recipient mismatch names both Orchard addresses, so the app's message
-    /// replaces it wherever it surfaces.
-    static func failureMessage(for error: Error) -> String {
+    /// replaces it wherever it surfaces. The input limit's advice to combine
+    /// coins and try again needs `sentNothing`: a resumed lock over the cap
+    /// may have paid, and every screen reads this text.
+    static func failureMessage(for error: Error, sentNothing: Bool) -> String {
         if AssetLockInputLimit.isTooManyInputs(error) {
-            return AssetLockInputLimit.message
+            return sentNothing ? AssetLockInputLimit.message : PossibleSendText.message
         }
         if isRecipientMismatch(error) {
             return CoordinatorError.resumeRecipientMismatch.localizedDescription
@@ -2295,7 +2394,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         guard let feeDuffs = AssetLockFeeQuote.refusedFeeDuffs(error) else { return false }
         Self.logger.error("🛡️ SHIELD-TX :: asset lock refused — its fee is above the confirmed one")
         AssetLockFeeQuote.recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs)
-        handleFailure(CoordinatorError.assetLockFeeRose(feeDuffs: feeDuffs))
+        // Running the same call again would be refused the same way; sending
+        // again is a new confirmation at the reported fee.
+        let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+        handleFailure(
+            CoordinatorError.assetLockFeeRose(feeDuffs: feeDuffs),
+            sentNothing: sentNothing, maySendAgain: sentNothing)
         return true
     }
 

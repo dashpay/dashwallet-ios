@@ -40,6 +40,11 @@ final class IdentityWithdrawViewModel: ObservableObject {
 
     @Published var isProcessing = false
     @Published var errorMessage: String?
+    /// Whether the last withdrawal's failure proves nothing was sent
+    /// (`SpendFailureProof`). False after a success.
+    private(set) var failureSentNothing = false
+    /// Set just before the withdrawal's SDK spend call.
+    private var spendCalled = false
 
     private let authorizer = DWIdentityAuthorizer()
 
@@ -145,9 +150,12 @@ final class IdentityWithdrawViewModel: ObservableObject {
         target: IdentityWithdrawalTarget
     ) async -> Bool {
         guard !isProcessing else { return false }
+        failureSentNothing = false
+        spendCalled = false
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            failureSentNothing = true
             return false
         }
         isProcessing = true
@@ -168,6 +176,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
                       !address.isEmpty else {
                     throw WithdrawError.noCoreReceiveAddress
                 }
+                spendCalled = true
                 try await wallet.withdrawCredits(
                     identityId: identityId,
                     amount: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
@@ -183,7 +192,10 @@ final class IdentityWithdrawViewModel: ObservableObject {
             }
             return true
         } catch {
-            errorMessage = Self.userFacingMessage(for: error)
+            failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+            DWLogger.log("Identity withdrawal: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
+                + "spend called: \(spendCalled), sent nothing: \(failureSentNothing)")
+            errorMessage = PossibleSendText.failure(Self.userFacingMessage(for: error), sentNothing: failureSentNothing)
             return false
         }
     }
@@ -229,6 +241,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
             addressType: storageBytes[storageBytes.startIndex],
             hash: Data(storageBytes.dropFirst()),
             credits: amountCredits)
+        spendCalled = true
         try await wallet.transferCreditsToAddresses(
             fromIdentityId: identityId,
             recipients: [recipient],

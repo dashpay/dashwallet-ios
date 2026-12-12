@@ -566,6 +566,7 @@ struct ExternalSendAmountScreen: View {
                     confirmedLockMinerFeeDuffs: viewModel.frozenCoreLockMinerFeeDuffs,
                     onCancel: { showConfirm = false },
                     onCompleted: {
+                        viewModel.sendWasHandedOff()
                         didCompleteSend = true
                         showConfirm = false
                     })
@@ -1223,7 +1224,7 @@ struct SendConfirmSheet: View {
         DashUIKit.BottomSheet(
             title: String(localized: "Confirm", comment: ""),
             showBackButton: .constant(false),
-            isDismissalEnabled: .constant(!isInFlight),
+            isDismissalEnabled: .constant(isSwipeDismissible),
             // Supplying `onClose` makes the close button live regardless of
             // `isDismissalEnabled`, so the protected phases have to gate it here.
             isCloseButtonEnabled: !isInFlight,
@@ -1241,8 +1242,8 @@ struct SendConfirmSheet: View {
                 detailsBody
             }
         }
-        // Nothing was sent: once the sheet closes, Confirm is offered again
-        // for the user to retry.
+        // Offered only after a failure that proved nothing was sent: once the
+        // sheet closes, Confirm is offered again for the user to retry.
         .coreCoinConsolidationSheet(check: $coinConsolidationCheck) { coordinator.reset() }
     }
 
@@ -1268,16 +1269,41 @@ struct SendConfirmSheet: View {
     }
 
     /// The close button has to do what the visible button of the current phase
-    /// does. In the terminal phases that is `onCompleted`, which also unwinds
-    /// the send flow — `onCancel` only closes the sheet, so routing every phase
+    /// does: `onCompleted` once the send may have gone out, which also unwinds
+    /// the send flow. `onCancel` only closes the sheet, so routing those phases
     /// there would drop the user back on the amount screen with the amount
     /// still entered, one tap away from sending it twice.
     private var closeAction: () -> Void {
-        switch coordinator.phase {
+        Self.leavesAsSent(coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+            ? onCompleted : onCancel
+    }
+
+    /// A swipe closes the sheet without any of its callbacks, which has the
+    /// effect of `onCancel`: back to the amount. So only a sheet whose close
+    /// button cancels, and that is not sending, may close so.
+    private var isSwipeDismissible: Bool {
+        !isInFlight && !Self.leavesAsSent(coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+    }
+
+    /// The input limit to offer combining coins for: only after a failure that
+    /// proved nothing was sent, since the combine reopens Confirm.
+    nonisolated static func consolidationCheck(
+        _ check: AssetLockInputLimit.Check?, failureSentNothing: Bool
+    ) -> AssetLockInputLimit.Check? {
+        failureSentNothing ? check : nil
+    }
+
+    /// Whether the sheet in `phase` closes as a finished send (`onCompleted`):
+    /// after a success, an unknown result, and a failure that does not prove
+    /// nothing was sent (`ShieldedTransferCoordinator.lastFailureSentNothing`).
+    nonisolated static func leavesAsSent(_ phase: ShieldedTransferCoordinator.Phase, failureSentNothing: Bool) -> Bool {
+        switch phase {
         case .success, .submittedUnconfirmed:
-            return onCompleted
-        default:
-            return onCancel
+            return true
+        case .failed:
+            return !failureSentNothing
+        case .idle, .signing, .locking, .proving, .broadcasting:
+            return false
         }
     }
 
@@ -1318,7 +1344,7 @@ struct SendConfirmSheet: View {
                 .padding(.top, 20)
 
             if case let .failed(message) = coordinator.phase {
-                Text(message)
+                Text(Self.failureText(message, sentNothing: coordinator.lastFailureSentNothing))
                     .font(.system(size: 13))
                     .foregroundColor(.red)
                     .multilineTextAlignment(.center)
@@ -1345,24 +1371,33 @@ struct SendConfirmSheet: View {
                     .padding(.bottom, 16)
 
             case .failed:
-                if let check = coordinator.inputLimitCheck {
+                if let check = Self.consolidationCheck(
+                    coordinator.inputLimitCheck, failureSentNothing: coordinator.lastFailureSentNothing) {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,
                         positiveButtonText: CoreCoinConsolidationViewModel.combineButtonTitle,
                         positiveButtonAction: { coinConsolidationCheck = check },
                         negativeButtonText: String(localized: "Close", comment: ""),
-                        negativeButtonAction: onCancel)
+                        negativeButtonAction: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
-                } else {
+                } else if canTryAgain {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,
                         positiveButtonText: String(localized: "Try again", comment: ""),
                         positiveButtonAction: tryAgain,
                         negativeButtonText: String(localized: "Close", comment: ""),
-                        negativeButtonAction: onCancel)
+                        negativeButtonAction: closeAction)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                } else {
+                    DashButton(
+                        text: String(localized: "Close", comment: ""),
+                        style: .filled,
+                        stretch: true,
+                        action: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
                 }
@@ -1738,6 +1773,25 @@ struct SendConfirmSheet: View {
         }
     }
 
+    /// After a failure that may have sent, the sheet says so instead of the
+    /// failure's own text, also next to a Try again that resumes the
+    /// payment's own lock.
+    nonisolated static func failureText(_ message: String, sentNothing: Bool) -> String {
+        PossibleSendText.failure(message, sentNothing: sentNothing)
+    }
+
+    /// A retry either resumes this send's recorded lock or sends afresh. A
+    /// fresh send is offered only when the payment may be sent again
+    /// (`lastFailureMaySendAgain`): after any other failure it could pay twice.
+    private var canTryAgain: Bool {
+        retriesRecordedLock || coordinator.lastFailureMaySendAgain
+    }
+
+    private var retriesRecordedLock: Bool {
+        route == .coreToShielded && !isCoreDrain
+            && coordinator.lastAssetLockOutPoint != nil && destinationRaw43 != nil
+    }
+
     private func tryAgain() {
         // If the just-failed Core → Shielded attempt already committed its
         // asset lock, RESUME that exact outpoint with the same recipient
@@ -1745,9 +1799,7 @@ struct SendConfirmSheet: View {
         // mirrors the internal transfer's retry. A drain that reached a lock
         // ends in `.submittedUnconfirmed`, never here; a failed one left no
         // marker, so it confirms afresh under a new operation.
-        if route == .coreToShielded, !isCoreDrain,
-           coordinator.lastAssetLockOutPoint != nil,
-           let destinationRaw43 {
+        if retriesRecordedLock, let destinationRaw43 {
             Task {
                 await coordinator.retryLastAssetLock(recipientRaw43: destinationRaw43)
             }
