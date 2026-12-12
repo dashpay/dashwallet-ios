@@ -79,7 +79,7 @@ enum DestinationParser {
         // `uphold` is its integration's, not a payment.
         let tail = text.dropFirst(walletPayPrefix.count)
         let pastHost = ":/?#@".unicodeScalars
-        guard text.hasPrefix(walletPayPrefix), !text.lowercased().contains("uphold"),
+        guard text.hasPrefix(walletPayPrefix), !text.contains("uphold"),
               tail.unicodeScalars.allSatisfy({ (0x21 ... 0x7E).contains($0.value) && !pastHost.contains($0) }),
               hasOnlyEscapes(tail), let url = NSURL(string: text), url.scheme == "dashwallet", let host = url.host,
               URL(string: text)?.host(percentEncoded: false)?.unicodeScalars.elementsEqual(host.unicodeScalars) == true
