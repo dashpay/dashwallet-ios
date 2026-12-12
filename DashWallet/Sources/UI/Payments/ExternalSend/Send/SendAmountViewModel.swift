@@ -98,7 +98,11 @@ final class SendAmountViewModel: ObservableObject {
 
     /// What Send knows about the source; `state` and Continue derive from it.
     @Published private(set) var facts = SourceFacts(source: .core, route: nil) {
-        didSet { syncFeeFailureDialog() }
+        didSet {
+            // The flag describes the drain Max on screen and ends with it.
+            if facts.max == nil || facts.route != .coreToShielded { drainMaxAwaitsSync = false }
+            syncFeeFailureDialog()
+        }
     }
     @Published private(set) var unit: InternalTransferUnit = .dash
     @Published private(set) var amountText = ""
@@ -109,8 +113,12 @@ final class SendAmountViewModel: ObservableObject {
         didSet { syncFeeFailureDialog() }
     }
     /// The fee-failure dialog is open. It opens once per failure streak: the first `.feeFailed` after an answered
-    /// estimate opens it, and no later failure reopens it until an estimate is answered again.
-    @Published private(set) var isFeeFailureDialogPresented = false
+    /// estimate opens it, and no later failure reopens it until an estimate is answered again. Only Close, Try again
+    /// and an answered estimate close it.
+    @Published private var isFeeFailureDialogOpen = false
+    /// The open dialog shows, except while a drain Max is held for the sync, which says that instead; it shows again
+    /// when the hold ends.
+    var isFeeFailureDialogPresented: Bool { isFeeFailureDialogOpen && !isDrainWaitingForSync }
     /// The dialog already opened for the current failure streak.
     private var isFeeFailureStreakReported = false
     /// The note that says why the source was changed, until the holder picks a source.
@@ -159,22 +167,19 @@ final class SendAmountViewModel: ObservableObject {
     /// marked re-planning at once so Continue is off until that plan lands; one planned while synced is only held.
     @Published private var isChainSynced = false {
         didSet {
-            if !oldValue, isChainSynced, drainMaxAwaitsSync, !isClosed, route == .coreToShielded, facts.max != nil {
-                drainMaxAwaitsSync = false
-                if !isContinuing {
-                    // One mutation: no state in between offers the pre-sync plan or its failure.
-                    var replanning = facts
-                    replanning.max = .replanning
-                    replanning.balance = .loading
-                    facts = replanning
-                }
-                rereadWhenSyncEnds()
-            }
-            syncFeeFailureDialog()
+            guard !oldValue, isChainSynced, drainMaxAwaitsSync, !isClosed else { return }
+            drainMaxAwaitsSync = false
+            // One mutation: no state in between offers the pre-sync plan or its failure. Continue is off while the
+            // flag is set (the chain is not synced), so it never prepares here.
+            var replanning = facts
+            replanning.max = .replanning
+            replanning.balance = .loading
+            facts = replanning
+            rereadWhenSyncEnds()
         }
     }
     private var chainSyncCancellable: AnyCancellable?
-    /// The drain Max was last planned or attempted while the chain was not synced.
+    /// The drain Max on screen was last planned or attempted while the chain was not synced; cleared with that Max.
     private var drainMaxAwaitsSync = false
     /// A reread for an ended sync is started and has not begun yet: a second gate ending with it starts none.
     private var isSyncRereadPending = false
@@ -687,7 +692,7 @@ final class SendAmountViewModel: ObservableObject {
     /// not only failed. A Max is planned again on the new balance. A failure of this retry stays in the streak, so
     /// the dialog does not reopen for it.
     func retryFee() async {
-        isFeeFailureDialogPresented = false
+        isFeeFailureDialogOpen = false
         preparationFailed = false
         await rereadSource()
     }
@@ -703,7 +708,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
     func dismissFeeFailureDialog() {
-        isFeeFailureDialogPresented = false
+        isFeeFailureDialogOpen = false
     }
 
     func proceed() async {
@@ -954,19 +959,16 @@ final class SendAmountViewModel: ObservableObject {
     /// funding all read; for Platform to Core, the SDK's answer about the amount, or no amount) ends the streak and
     /// closes it. An empty source never reaches `.feeFailed`.
     private func syncFeeFailureDialog() {
-        // A drain Max held for the sync says that instead.
-        if isDrainWaitingForSync {
-            isFeeFailureDialogPresented = false
-        } else if state == .feeFailed {
+        if state == .feeFailed {
             guard !isFeeFailureStreakReported else { return }
             isFeeFailureStreakReported = true
-            isFeeFailureDialogPresented = true
+            isFeeFailureDialogOpen = true
             DWLogger.log("External send: fee estimate failed, route \(route.map { "\($0)" } ?? "none")")
         } else if route?.isDecidedBySDKPreflight == true ? isSDKAnswered
                     : facts.knownBalance != nil && facts.knownFee != nil
                         && (facts.funding == .ok || facts.funding == .refused) {
             isFeeFailureStreakReported = false
-            isFeeFailureDialogPresented = false
+            isFeeFailureDialogOpen = false
         }
     }
 
@@ -993,9 +995,10 @@ final class SendAmountViewModel: ObservableObject {
 
     /// A sync Send waited for ended: reads the source again, a Max on it planned again. Before the starting source is
     /// applied there is no source to read again: `load` reads it once it is. While Continue prepares the amount on
-    /// screen, nothing re-plans it: `proceed` reads it once it returns. Gates that end together start one reread.
+    /// screen, nothing re-plans it: `proceed` reads it once it returns. Gates that end together start one reread; a
+    /// closed Send reads nothing (`readSource`).
     private func rereadWhenSyncEnds() {
-        guard didLoad, !isClosed, !isSyncRereadPending else { return }
+        guard didLoad else { return }
         guard isStartingSourceSettled else {
             rereadsWhenStartingSourceSettles = true
             return
@@ -1004,6 +1007,7 @@ final class SendAmountViewModel: ObservableObject {
             rereadsWhenContinueEnds = true
             return
         }
+        guard !isSyncRereadPending else { return }
         isSyncRereadPending = true
         Task {
             self.isSyncRereadPending = false
