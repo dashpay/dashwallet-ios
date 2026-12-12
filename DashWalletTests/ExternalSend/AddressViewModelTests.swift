@@ -112,20 +112,31 @@ final class AddressViewModelTests: XCTestCase {
 
     // MARK: - clipboard
 
+    private func found(_ vm: AddressViewModel, file: StaticString = #filePath,
+                       line: UInt = #line) -> (destination: Destination, shown: String)? {
+        guard case .found(let destination, let shown) = vm.clipboard else {
+            XCTFail("expected a destination on the clipboard row, got \(vm.clipboard)", file: file, line: line)
+            return nil
+        }
+        return (destination, shown)
+    }
+
     func testShowClipboardReadsOnceAndShowsTheDestinationFound() {
         let address = core(network)
         pasteboard.content = "pay me at \(address) thanks"
         let vm = makeVM()
         vm.showClipboard()
         XCTAssertEqual(pasteboard.readCount, 1, "exactly one read, inside the tap")
-        guard case .clipboard(let found) = vm.state else { return XCTFail("expected .clipboard, got \(vm.state)") }
-        XCTAssertEqual(found.type, .coreAddress)
-        XCTAssertEqual(found.text, address)
+        guard let row = found(vm) else { return }
+        XCTAssertEqual(row.destination.type, .coreAddress)
+        XCTAssertEqual(row.destination.text, address)
+        XCTAssertEqual(row.shown, address)
         XCTAssertEqual(vm.text, "", "showing is not filling")
+        XCTAssertEqual(vm.state, .initial)
     }
 
-    /// A request fetched for an empty field (a scanned or clipboard link) leaves the screen as it was: Continue
-    /// never goes on for an empty field, and a clipboard suggestion stays.
+    /// A request fetched for an empty field (a scanned link) leaves the screen as it was: Continue never goes on for
+    /// an empty field, and a clipboard suggestion stays.
     func testCheckingARequestFromAnEmptyFieldEndsInTheStateItStartedFrom() {
         let vm = makeVM()
         vm.beginChecking()
@@ -136,17 +147,40 @@ final class AddressViewModelTests: XCTestCase {
 
         pasteboard.content = "dash:?r=https://merchant.example/pay/1"
         vm.showClipboard()
-        let suggestion = vm.state
-        guard case .clipboard = suggestion else { return XCTFail("no clipboard suggestion: \(suggestion)") }
+        let suggestion = vm.clipboard
+        guard case .found = suggestion else { return XCTFail("no clipboard suggestion: \(suggestion)") }
         vm.beginChecking()
         vm.endChecking()
-        XCTAssertEqual(vm.state, suggestion)
+        XCTAssertEqual(vm.state, .initial)
+        XCTAssertEqual(vm.clipboard, suggestion)
         XCTAssertFalse(vm.canContinue)
 
         vm.setText(core(network))
         vm.beginChecking()
         vm.endChecking()
         XCTAssertEqual(vm.state, .entered, "a filled field can continue again")
+    }
+
+    /// Request fetches may overlap: the field stays checking until the last one ends.
+    func testOverlappingRequestChecksEndWithTheLastOne() {
+        let vm = makeVM()
+        vm.setText(core(network))
+        vm.beginChecking()
+        vm.beginChecking()
+        vm.endChecking()
+        XCTAssertEqual(vm.state, .checking, "one fetch is still running")
+        XCTAssertFalse(vm.canContinue)
+        vm.endChecking()
+        XCTAssertEqual(vm.state, .entered)
+        vm.endChecking()
+        XCTAssertEqual(vm.state, .entered, "an end without a begin changes nothing")
+
+        let empty = makeVM()
+        empty.beginChecking()
+        empty.beginChecking()
+        empty.endChecking()
+        empty.endChecking()
+        XCTAssertEqual(empty.state, .initial, "an empty field returns to where it started, never stuck checking")
     }
 
     func testTappingTheClipboardDestinationFillsTheField() {
@@ -157,78 +191,55 @@ final class AddressViewModelTests: XCTestCase {
         vm.fillFromClipboard()
         XCTAssertEqual(vm.text, address)
         XCTAssertEqual(vm.state, .entered)
+        XCTAssertEqual(vm.clipboard, .button, "the row goes back to its button once the field is filled")
         XCTAssertTrue(vm.canContinue)
+        XCTAssertTrue(handed.isEmpty, "a tap fills; Continue goes on")
     }
 
-    func testClipboardPaymentLinkIsShownAndTappingItHandsItOnAtOnce() {
-        pasteboard.content = "dash:?r=https%3A%2F%2Fmerchant.example%2Fpr"
+    /// SCR-02, AC-03: the row shows the whole link, a tap fills the field with it, and Continue goes on with it whole.
+    func testAClipboardPaymentRequestLinkIsShownWholeAndFillsTheField() async {
+        let link = "dash:?r=https%3A%2F%2Fmerchant.example%2Fpr"
+        pasteboard.content = link
         let vm = makeVM()
         vm.showClipboard()
-        guard case .clipboard(let found) = vm.state else { return XCTFail("expected .clipboard, got \(vm.state)") }
-        XCTAssertEqual(found.type, .paymentRequest)
+        guard let row = found(vm) else { return }
+        XCTAssertEqual(row.destination.type, .paymentRequest)
+        XCTAssertEqual(row.shown, link)
         vm.fillFromClipboard()
-        XCTAssertEqual(vm.text, "", "no empty address is put in the field")
-        XCTAssertEqual(handed.count, 1)
-        XCTAssertEqual(handed.first?.0, found)
-        XCTAssertNil(handed.first?.1)
-    }
-
-    func testClipboardDashLinkWithAnAmountIsHandedOnWithItsAmount() {
-        pasteboard.content = "dash:\(core(network))?amount=1.5"
-        let vm = makeVM()
-        vm.showClipboard()
-        guard case .clipboard(let found) = vm.state else { return XCTFail("expected .clipboard, got \(vm.state)") }
-        vm.fillFromClipboard()
-        XCTAssertEqual(handed.count, 1, "a link keeps its fields, so it is handed on, not reduced to its address")
-        XCTAssertEqual(handed.first?.0, found)
-        XCTAssertEqual(handed.first?.0.amountDuffs, 150_000_000)
-        XCTAssertNil(handed.first?.1)
-    }
-
-    func testClipboardWithNoDestinationFillsNothing() {
-        pasteboard.content = "just some words"
-        let vm = makeVM()
-        vm.showClipboard()
-        XCTAssertEqual(vm.state, .clipboardNone)
-        XCTAssertEqual(vm.text, "")
-        XCTAssertFalse(vm.canContinue)
-    }
-
-    /// O38: showing the clipboard does not change whether the field can continue.
-    func testShowingTheClipboardKeepsATypedAddressAbleToContinue() async {
-        let address = core(network)
-        for content in [nil, "just some words", core(network)] as [String?] {
-            pasteboard.content = content
-            let vm = makeVM()
-            vm.setText(address)
-            vm.showClipboard()
-            XCTAssertTrue(vm.canContinue, "clipboard \(content ?? "empty")")
-            await vm.continueTapped()
-            XCTAssertEqual(handed.last?.0.text, address, "clipboard \(content ?? "empty")")
-        }
-    }
-
-    func testShowingTheClipboardDoesNotEnableAnInvalidField() async {
-        pasteboard.content = nil
-        let vm = makeVM()
-        vm.setText("not an address")
+        XCTAssertEqual(vm.text, link)
+        XCTAssertTrue(handed.isEmpty)
+        XCTAssertTrue(vm.canContinue)
         await vm.continueTapped()
-        guard case .invalid = vm.state else { return XCTFail("expected .invalid, got \(vm.state)") }
-        vm.showClipboard()
-        XCTAssertFalse(vm.canContinue)
+        XCTAssertEqual(handed.count, 1)
+        XCTAssertEqual(handed.first?.0, row.destination)
+        XCTAssertNil(handed.first?.1)
     }
 
-    /// O42: a clipboard link handed on whole stays in the field, so Continue after Back reopens it whole.
+    func testAClipboardDashLinkIsShownWholeAndContinueKeepsItsTerms() async {
+        let address = core(network)
+        let link = "dash:\(address)?amount=1.5&label=Shop"
+        pasteboard.content = "  \(link)\n"
+        let vm = makeVM()
+        vm.showClipboard()
+        guard let row = found(vm) else { return }
+        XCTAssertEqual(row.shown, link, "the whole link, not its bare address")
+        vm.fillFromClipboard()
+        XCTAssertEqual(vm.text, link)
+        XCTAssertTrue(handed.isEmpty)
+        await vm.continueTapped()
+        XCTAssertEqual(handed.first?.0, row.destination)
+        XCTAssertEqual(handed.first?.0.amountDuffs, 150_000_000)
+        XCTAssertEqual(handed.first?.0.label, "Shop")
+    }
+
+    /// A link put in the field from the clipboard stays there, so Continue after Back goes on with it whole again.
     func testAClipboardLinkStaysInTheFieldAndContinueHandsItOnWhole() async {
         let address = core(network)
         pasteboard.content = "dash:\(address)?amount=2&label=Shop"
         let vm = makeVM()
         vm.showClipboard()
         vm.fillFromClipboard()
-        XCTAssertEqual(handed.count, 1)
-        XCTAssertEqual(vm.text, address)
-        XCTAssertTrue(vm.canContinue)
-
+        await vm.continueTapped()
         await vm.continueTapped()
         XCTAssertEqual(handed.count, 2)
         XCTAssertEqual(handed.last?.0.amountDuffs, 200_000_000)
@@ -239,11 +250,71 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertNil(handed.last?.0.amountDuffs, "an edit drops the link")
     }
 
-    func testEmptyClipboardIsClipboardNone() {
+    func testClipboardWithNoDestinationFillsNothingAndOffersTheButtonAgain() {
+        pasteboard.content = "just some words"
+        let vm = makeVM()
+        vm.showClipboard()
+        XCTAssertEqual(vm.clipboard, .nothing)
+        XCTAssertEqual(vm.text, "")
+        XCTAssertFalse(vm.canContinue)
+
+        let address = core(network)
+        pasteboard.content = address
+        vm.showClipboard()
+        XCTAssertEqual(pasteboard.readCount, 2, "Show clipboard reads again after nothing was found")
+        XCTAssertEqual(found(vm)?.shown, address)
+    }
+
+    /// Showing the clipboard does not change whether the field can continue.
+    func testShowingTheClipboardKeepsATypedAddressAbleToContinue() async {
+        let address = core(network)
+        for content in [nil, "just some words", core(network)] as [String?] {
+            pasteboard.content = content
+            let vm = makeVM()
+            vm.setText(address)
+            vm.showClipboard()
+            XCTAssertEqual(vm.state, .entered, "clipboard \(content ?? "empty")")
+            XCTAssertTrue(vm.canContinue, "clipboard \(content ?? "empty")")
+            await vm.continueTapped()
+            XCTAssertEqual(handed.last?.0.text, address, "clipboard \(content ?? "empty")")
+        }
+    }
+
+    /// AC-13b: showing the clipboard over a field in error keeps the error and its Try again.
+    func testShowingTheClipboardKeepsTheFieldsErrorAndTryAgain() async {
+        pasteboard.content = core(network)
+
+        let invalid = makeVM()
+        invalid.setText("not an address")
+        await invalid.continueTapped()
+        invalid.showClipboard()
+        XCTAssertEqual(invalid.state, .invalid(.invalid))
+        XCTAssertFalse(invalid.canContinue)
+
+        lookup.results = [.notFound]
+        let notFound = makeVM()
+        notFound.setText(identityID())
+        await notFound.continueTapped()
+        notFound.showClipboard()
+        XCTAssertEqual(notFound.state, .notFound)
+
+        let recipient = IdentityRecipient(id: identityID(), username: "alice", isOwnCurrentIdentity: false)
+        lookup.results = [.couldNotCheck, .found(recipient)]
+        let failed = makeVM()
+        failed.setText(identityID())
+        await failed.continueTapped()
+        failed.showClipboard()
+        XCTAssertEqual(failed.state, .checkFailed)
+        guard case .found = failed.clipboard else { return XCTFail("expected the clipboard row, got \(failed.clipboard)") }
+        await failed.retry()
+        XCTAssertEqual(handed.last?.1, recipient, "Try again still works with the clipboard row shown")
+    }
+
+    func testEmptyClipboardIsNothing() {
         pasteboard.content = nil
         let vm = makeVM()
         vm.showClipboard()
-        XCTAssertEqual(vm.state, .clipboardNone)
+        XCTAssertEqual(vm.clipboard, .nothing)
         XCTAssertEqual(vm.text, "")
     }
 
@@ -251,7 +322,27 @@ final class AddressViewModelTests: XCTestCase {
         pasteboard.content = core(.mainnet)
         let vm = makeVM(network: .testnet)
         vm.showClipboard()
-        XCTAssertEqual(vm.state, .clipboardNone)
+        XCTAssertEqual(vm.clipboard, .nothing)
+    }
+
+    /// The field is read-only while it is checked: the clipboard can be neither read nor put in it.
+    func testTheClipboardRowDoesNothingWhileTheFieldIsChecked() async {
+        let id = identityID()
+        lookup.suspends = true
+        pasteboard.content = core(network)
+        let vm = makeVM()
+        vm.setText(id)
+        vm.showClipboard()
+        let task = Task { await vm.continueTapped() }
+        await waitUntilLookupSuspended()
+        vm.fillFromClipboard()
+        XCTAssertEqual(vm.text, id)
+        let reads = pasteboard.readCount
+        vm.showClipboard()
+        XCTAssertEqual(pasteboard.readCount, reads)
+        lookup.resume(.notFound)
+        await task.value
+        XCTAssertEqual(vm.state, .notFound)
     }
 
     // MARK: - entered / invalid (AC-02)
@@ -364,9 +455,9 @@ final class AddressViewModelTests: XCTestCase {
         pasteboard.content = "dash:\(core(network))?label=Coffee Shop&amount=1"
         let vm = makeVM()
         vm.showClipboard()
-        guard case .clipboard(let found) = vm.state else { return XCTFail("expected the link, got \(vm.state)") }
-        XCTAssertEqual(found.label, "Coffee Shop")
-        XCTAssertEqual(found.amountDuffs, 100_000_000)
+        guard let row = found(vm) else { return }
+        XCTAssertEqual(row.destination.label, "Coffee Shop")
+        XCTAssertEqual(row.destination.amountDuffs, 100_000_000)
     }
 
     func testGarbageIsInvalidAndCannotContinue() async {
@@ -471,6 +562,65 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertTrue(handed.isEmpty)
     }
 
+    /// Nothing is handed on once Address closed, whatever the destination.
+    func testContinueAfterAddressClosedHandsNothingOn() async throws {
+        let vm = makeVM()
+        vm.setText(core(network))
+        vm.close()
+        await vm.continueTapped()
+        await vm.handleScanned(try XCTUnwrap(scanned(core(network))))
+        XCTAssertTrue(handed.isEmpty)
+    }
+
+    /// A lookup reports only for what the field still holds: a destination a scan or a link put in the field while
+    /// it ran decides the field, not the older answer.
+    func testALookupForContentsTheFieldNoLongerHoldsReportsNothing() async throws {
+        let id = identityID()
+        lookup.suspends = true
+        let vm = makeVM()
+        vm.setText(id)
+        let task = Task { await vm.continueTapped() }
+        await waitUntilLookupSuspended()
+        let address = core(network)
+        vm.show(try XCTUnwrap(scanned(address)))
+        lookup.resume(.found(IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)))
+        await task.value
+        XCTAssertTrue(handed.isEmpty, "the old Identity is not handed on")
+        XCTAssertEqual(vm.text, address)
+        XCTAssertEqual(vm.state, .entered)
+    }
+
+    /// A cancelled lookup is not a failed check: it changes nothing.
+    func testACancelledLookupReportsNothing() async {
+        let id = identityID()
+        lookup.suspends = true
+        let vm = makeVM()
+        vm.setText(id)
+        let task = Task { await vm.continueTapped() }
+        await waitUntilLookupSuspended()
+        task.cancel()
+        lookup.resume(.couldNotCheck)
+        await task.value
+        XCTAssertEqual(vm.state, .entered, "not a failed check, and the field can continue again")
+        XCTAssertTrue(handed.isEmpty)
+    }
+
+    /// A second Continue while the Identity is checked does nothing: one lookup, one hand-on.
+    func testASecondContinueWhileCheckingStartsNoSecondLookup() async {
+        let id = identityID()
+        let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
+        lookup.suspends = true
+        let vm = makeVM()
+        vm.setText(id)
+        let first = Task { await vm.continueTapped() }
+        await waitUntilLookupSuspended()
+        await vm.continueTapped()
+        lookup.resume(.found(recipient))
+        await first.value
+        XCTAssertEqual(lookup.lookedUp.count, 1)
+        XCTAssertEqual(handed.count, 1)
+    }
+
     func testFoundIdentityWithoutUsernameStillContinues() async {
         let id = identityID()
         let recipient = IdentityRecipient(id: id, username: nil, isOwnCurrentIdentity: false)
@@ -534,49 +684,39 @@ final class AddressViewModelTests: XCTestCase {
 
     // MARK: - scan
 
-    func testScannedAddressIsHandedOn() async {
+    /// The destination a scan builds (`ScanInput`, whose refusals `ExternalSendFlowTests` covers).
+    private func scanned(_ text: String) -> Destination? {
+        guard case .success(let destination) = DestinationParser.parse(
+            ParsedPaymentURI.paymentString(for: text), network: network) else { return nil }
+        return destination
+    }
+
+    func testScannedAddressIsHandedOn() async throws {
         let address = core(network)
         let vm = makeVM()
-        let accepted = await vm.handleScanned(address)
-        XCTAssertTrue(accepted)
+        await vm.handleScanned(try XCTUnwrap(scanned(address)))
         XCTAssertEqual(handed.first?.0.text, address)
     }
 
-    func testBadScanIsRejectedAndNothingIsFilledOrHandedOn() async {
-        let vm = makeVM()
-        let accepted = await vm.handleScanned("garbage")
-        XCTAssertFalse(accepted, "the scanner stays open to scan again")
-        XCTAssertTrue(handed.isEmpty)
-        XCTAssertEqual(vm.text, "")
-        XCTAssertEqual(vm.state, .initial)
-    }
-
-    func testScanOfAnotherNetworkAddressIsRejected() async {
-        let vm = makeVM(network: .testnet)
-        let accepted = await vm.handleScanned(core(.mainnet))
-        XCTAssertFalse(accepted)
-        XCTAssertTrue(handed.isEmpty)
-    }
-
-    func testScannedIdentityIDFillsTheFieldAndGoesThroughChecking() async {
+    func testScannedIdentityIDFillsTheFieldAndGoesThroughChecking() async throws {
         let id = identityID()
         lookup.suspends = true
         let vm = makeVM()
-        let task = Task { await vm.handleScanned(id) }
+        let destination = try XCTUnwrap(scanned(id))
+        let task = Task { await vm.handleScanned(destination) }
         await waitUntilLookupSuspended()
         XCTAssertEqual(vm.text, id)
         XCTAssertEqual(vm.state, .checking)
         lookup.resume(.notFound)
-        let accepted = await task.value
-        XCTAssertTrue(accepted, "an Identity ID stays on this screen, not on the scanner")
+        await task.value
         XCTAssertEqual(vm.state, .notFound)
         XCTAssertTrue(handed.isEmpty)
     }
 
-    func testScannedIdentityIDThatCannotBeCheckedOffersRetry() async {
+    func testScannedIdentityIDThatCannotBeCheckedOffersRetry() async throws {
         lookup.results = [.couldNotCheck]
         let vm = makeVM()
-        _ = await vm.handleScanned(identityID())
+        await vm.handleScanned(try XCTUnwrap(scanned(identityID())))
         XCTAssertEqual(vm.state, .checkFailed)
     }
 
@@ -604,20 +744,19 @@ final class AddressViewModelTests: XCTestCase {
         vm.showClipboard()
         vm.fillFromClipboard()
         XCTAssertTrue(handed.isEmpty, "an Identity is never handed on before it is checked")
-        XCTAssertEqual(vm.text, id)
+        XCTAssertEqual(vm.text, "dash:\(id)?amount=0.1")
         await vm.continueTapped()
         XCTAssertEqual(lookup.lookedUp.map(\.id), [id])
         XCTAssertEqual(handed.first?.0.amountDuffs, 10_000_000)
         XCTAssertEqual(handed.first?.1, recipient)
     }
 
-    func testAScannedIdentityLinkKeepsItsAmountThroughARetry() async {
+    func testAScannedIdentityLinkKeepsItsAmountThroughARetry() async throws {
         let id = identityID()
         let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
         lookup.results = [.couldNotCheck, .found(recipient)]
         let vm = makeVM()
-        let accepted = await vm.handleScanned("dash:\(id)?amount=0.1")
-        XCTAssertTrue(accepted)
+        await vm.handleScanned(try XCTUnwrap(scanned("dash:\(id)?amount=0.1")))
         XCTAssertEqual(vm.text, id)
         XCTAssertEqual(vm.state, .checkFailed)
         await vm.retry()
