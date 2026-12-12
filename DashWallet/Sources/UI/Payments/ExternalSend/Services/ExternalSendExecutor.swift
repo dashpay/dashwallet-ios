@@ -802,8 +802,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Shared
 
-    /// Platform's `min_withdrawal_amount` applies to the address and the shielded withdrawals to Core as to the
-    /// identity withdrawal: below it the transition is rejected, so nothing is built. A Core top-up of an identity
+    /// A Shielded or Identity withdrawal to Core below Platform's minimum withdrawal (`min_withdrawal_amount` plus the
+    /// asset unlock's Core fee, `minimumWithdrawalCredits`) is rejected, so nothing is built. A Core top-up of an identity
     /// whose lock (the amount plus the Platform fee it carries) is below the SDK's minimum is refused before the asset
     /// lock is built.
     private static func minimumAmountRefusal(_ prepared: PreparedExternalSend) -> MinimumAmountRefusal? {
@@ -824,15 +824,18 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return MinimumAmountRefusal(minimumCredits: minimum)
     }
 
-    /// Platform's `min_withdrawal_amount`, in credits, on the routes that withdraw to Core: below it the transition is
-    /// rejected. The one minimum the send path and Send check; nil on the other routes.
+    /// The app's floor for a withdrawal to Core, in credits: Platform's minimum withdrawal from protocol 14
+    /// (`min_withdrawal_amount` plus the asset unlock's Core fee, `IdentityWithdrawViewModel.minimumWithdrawalCredits`)
+    /// on the Shielded and Identity withdrawals. The one minimum the send path and Send check; nil on the other routes.
+    /// Platform to Core has none of its own: its minimum is the SDK's, which follows the network's protocol, and the
+    /// SDK's preflight decides it on Send and at send (a refusal there is not sent).
     static func minimumWithdrawalCredits(_ route: SendRoute) -> UInt64? {
         switch route {
-        case .platformToCore, .shieldedToCore, .identityToCore:
+        case .shieldedToCore, .identityToCore:
             return IdentityWithdrawViewModel.minimumWithdrawalCredits
         case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform,
-             .identityToIdentity:
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToPlatform, .identityToIdentity:
             return nil
         }
     }

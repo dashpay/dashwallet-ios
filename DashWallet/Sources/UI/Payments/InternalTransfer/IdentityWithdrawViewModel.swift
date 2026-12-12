@@ -59,8 +59,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// The smallest withdrawal to Core Platform accepts, in credits: from protocol 14 an identity, a shielded or an
-    /// address withdrawal must reserve `min_withdrawal_amount` (1000 duffs) plus the Core fee of its asset unlock
+    /// The smallest withdrawal to Core Platform accepts, in credits: from protocol 14 an identity or a shielded
+    /// withdrawal must reserve `min_withdrawal_amount` (1000 duffs) plus the Core fee of its asset unlock
     /// transaction, which is carved out of the amount (rs-dpp `withdrawal::min_withdrawal_amount_with_core_fee`:
     /// `ASSET_UNLOCK_TX_SIZE` 190 bytes × `core_fee_per_byte` × 1000 credits per duff). The wallet sends a Core fee
     /// of 1 per byte on every withdrawal (the SDK's identity withdrawal default, `shieldedWithdraw`'s

@@ -2151,19 +2151,26 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testWithdrawalToCoreBelowTheNetworkMinimumIsNotSentBelowMinimum() async throws {
         let minimumDuffs = IdentityWithdrawViewModel.minimumWithdrawalCredits / 1000
         let executor = makeExecutor()
-        for route in [SendRoute.platformToCore, .shieldedToCore] {
-            for isMax in [false, true] {
-                let prepared = try await prepare(executor, route, amount: minimumDuffs - 1, isMax: isMax)
-                let outcome = await executor.send(prepared)
-                XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(route) isMax \(isMax): \(outcome)")
-            }
+        for isMax in [false, true] {
+            let prepared = try await prepare(executor, .shieldedToCore, amount: minimumDuffs - 1, isMax: isMax)
+            let outcome = await executor.send(prepared)
+            XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "isMax \(isMax): \(outcome)")
         }
         XCTAssertTrue(credits.runs.isEmpty, "nothing reaches the seam")
 
-        for route in [SendRoute.platformToCore, .shieldedToCore] {
-            _ = await executor.send(try await prepare(executor, route, amount: minimumDuffs))
+        _ = await executor.send(try await prepare(executor, .shieldedToCore, amount: minimumDuffs))
+        XCTAssertEqual(credits.runs.map(\.route), [.shieldedToCore], "the minimum itself is sent")
+    }
+
+    /// Platform to Core has no app floor: its minimum is the SDK's, which follows the network's protocol (1000 duffs
+    /// before protocol 14), so the executor sends what the SDK's preflight accepted, 1000 to 1189 duffs included.
+    func testPlatformToCoreHasNoAppFloorBelowTheSDKsMinimum() async throws {
+        XCTAssertNil(ExternalSendExecutor.minimumWithdrawalCredits(.platformToCore))
+        let executor = makeExecutor()
+        for amount: UInt64 in [1_000, 1_189] {
+            _ = await executor.send(try await prepare(executor, .platformToCore, amount: amount))
         }
-        XCTAssertEqual(credits.runs.map(\.route), [.platformToCore, .shieldedToCore], "the minimum itself is sent")
+        XCTAssertEqual(credits.runs.map(\.route), [.platformToCore, .platformToCore])
     }
 
     func testOtherCreditRoutesHaveNoWithdrawalMinimum() async throws {

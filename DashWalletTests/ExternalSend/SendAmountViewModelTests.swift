@@ -705,7 +705,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testAWithdrawalToCoreBelowPlatformsMinimumIsBelowMinimumOnSend() async {
         // Platform's floor from protocol 14: `min_withdrawal_amount` plus the Core fee of the asset unlock at 1 per byte.
         let minimumDuffs: UInt64 = 1_000 + 190
-        for route in [SendRoute.platformToCore, .shieldedToCore, .identityToCore] {
+        for route in [SendRoute.shieldedToCore, .identityToCore] {
             XCTAssertEqual(ExternalSendExecutor.minimumWithdrawalCredits(route), minimumDuffs * 1000, "\(route)")
         }
         for (source, route) in [(SendSource.shielded, SendRoute.shieldedToCore), (.identity, .identityToCore)] {
