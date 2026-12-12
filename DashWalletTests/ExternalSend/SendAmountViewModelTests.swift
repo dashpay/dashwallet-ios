@@ -1250,6 +1250,13 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(noFee, .unavailable(reason: nil))
         XCTAssertEqual(feeAboveBalance,
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core)))
+        // No Core balance: the balance itself is why, in the words Core to Core uses.
+        balances.table = [.core: 0]
+        let empty = await live.maxPlan(route: .coreToIdentity)
+        let state = SwiftDashSDKWalletState.shared
+        XCTAssertEqual(empty, .unavailable(reason: InternalTransferViewModel.coreZeroMaxMessage(
+            totalDuffs: state.balance?.total ?? 0, confirmedSpendableDuffs: state.balance?.spendable ?? 0,
+            excludedFromPoolDuffs: state.excludedFromSendPoolDuffs)))
     }
 
     // MARK: - LiveSendMaxPlanner: Platform to Identity, sized by the top-up's own input planning

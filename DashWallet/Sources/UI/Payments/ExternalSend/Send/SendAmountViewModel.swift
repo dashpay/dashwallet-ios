@@ -138,9 +138,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             }
             return Self.plan(duffs, zeroReason: zeroReason)
         case .coreToIdentity:
-            // The balance less the fee is 0 only when the fee takes the balance read.
-            return Self.plan(await balanceLessFee(route),
-                             zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+            return await balanceLessFee(route)
         case .platformToPlatform:
             let duffs = await platformFunding.transferAccountCredits().map {
                 TransferSpendAmountPolicy.spendableCredits(
@@ -198,11 +196,16 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
     }
 
-    /// `nil` when the balance or the fee cannot be read; 0 when the fee takes the whole balance.
-    private func balanceLessFee(_ route: SendRoute) async -> UInt64? {
-        guard let balance = await balances.spendableBalance(of: route.source),
-              case .fee(let fee, _) = await fees.estimate(route: route, amount: balance) else { return nil }
-        return balance > fee ? balance - fee : 0
+    /// The Core balance less the fee; unread when the balance or the fee cannot be read. With no Core balance the
+    /// balance itself is why, in Core to Core's words (`coreZeroMaxReason`); with one the fee takes, the fee is.
+    private func balanceLessFee(_ route: SendRoute) async -> SendMaxPlanResult {
+        guard let balance = await balances.spendableBalance(of: route.source) else { return .unavailable(reason: nil) }
+        guard balance > 0 else { return .unavailable(reason: await MainActor.run { Self.coreZeroMaxReason() }) }
+        guard case .fee(let fee, _) = await fees.estimate(route: route, amount: balance) else {
+            return .unavailable(reason: nil)
+        }
+        return Self.plan(balance > fee ? balance - fee : 0,
+                         zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
     }
 
     /// The same one-shot quote the controller's `refresh` takes, without its recovery states: a Max transfer still
