@@ -135,8 +135,8 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .initial)
     }
 
-    /// A request fetched for an empty field (a scanned link) leaves the screen as it was: Continue never goes on for
-    /// an empty field, and a clipboard suggestion stays.
+    /// A request fetched for an empty field (a scanned link) leaves the field as it was: Continue never goes on for an
+    /// empty field. The flow goes on with what it fetched, so the clipboard row is not offered again.
     func testCheckingARequestFromAnEmptyFieldEndsInTheStateItStartedFrom() {
         let vm = makeVM()
         vm.beginChecking()
@@ -147,12 +147,11 @@ final class AddressViewModelTests: XCTestCase {
 
         pasteboard.content = "dash:?r=https://merchant.example/pay/1"
         vm.showClipboard()
-        let suggestion = vm.clipboard
-        guard case .found = suggestion else { return XCTFail("no clipboard suggestion: \(suggestion)") }
+        guard case .found = vm.clipboard else { return XCTFail("no clipboard suggestion: \(vm.clipboard)") }
         vm.beginChecking()
         vm.endChecking()
         XCTAssertEqual(vm.state, .initial)
-        XCTAssertEqual(vm.clipboard, suggestion)
+        XCTAssertEqual(vm.clipboard, .button)
         XCTAssertFalse(vm.canContinue)
 
         vm.setText(core(network))
@@ -220,8 +219,8 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .entered)
     }
 
-    /// A lookup that ends while a fetch runs leaves the field checking until the fetch ends.
-    func testALookupEndingDuringAFetchKeepsTheFieldCheckingUntilTheFetchEnds() async {
+    /// The latest lookup's answer stands even while a fetch the flow cancelled for it still ends.
+    func testALookupsAnswerStandsWhenAnOlderFetchEndsAfterIt() async {
         let id = identityID()
         lookup.suspends = true
         let vm = makeVM()
@@ -231,12 +230,27 @@ final class AddressViewModelTests: XCTestCase {
         vm.beginChecking()
         lookup.resume(.notFound)
         await task.value
-        XCTAssertEqual(vm.state, .checking)
+        XCTAssertEqual(vm.state, .notFound)
         vm.endChecking()
-        XCTAssertEqual(vm.state, .entered, "the field can be checked again")
+        XCTAssertEqual(vm.state, .notFound, "the fetch's end decides nothing")
     }
 
     /// What the clipboard held is not offered again after Address handed a destination on: Back shows the button.
+    /// Return closes the keyboard and is no edit: the link the field holds keeps its terms.
+    func testReturnKeepsTheLinkTheFieldHolds() async {
+        let address = core(network)
+        pasteboard.content = "dash:\(address)?amount=2&label=Shop"
+        let vm = makeVM()
+        vm.showClipboard()
+        vm.fillFromClipboard()
+        vm.isFieldFocused = true
+        vm.setText(vm.text + "\n")
+        XCTAssertFalse(vm.isFieldFocused)
+        await vm.continueTapped()
+        XCTAssertEqual(handed.last?.0.amountDuffs, 200_000_000)
+        XCTAssertEqual(handed.last?.0.label, "Shop")
+    }
+
     func testHandingOnPutsTheClipboardRowBackToItsButton() async {
         pasteboard.content = core(network)
         let vm = makeVM()

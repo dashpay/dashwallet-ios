@@ -115,24 +115,29 @@ final class AddressViewModel: ObservableObject {
             isFieldFocused = false
         }
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-        text = DestinationParser.startsWithPaymentScheme(trimmed)
+        let edited = DestinationParser.startsWithPaymentScheme(trimmed)
             ? newText.trimmingCharacters(in: .newlines) : lines.joined()
+        // Only an edit is an edit: Return, or a write of the same text (focus, an input method's commit), keeps the
+        // link the field holds, its state and the clipboard row.
+        guard edited != text else { return }
+        replaceText(with: edited)
+    }
+
+    /// Puts `newText` in the field as new contents: any link, lookup answer or clipboard row of the old ones is gone.
+    private func replaceText(with newText: String) {
+        text = newText
         fieldLink = nil
         fieldGeneration += 1
         lookupGeneration = nil
         clipboard = .button
-        settle()
+        state = isChecking ? .checking : contentsState
     }
 
-    /// The one place the field leaves checking: it stays checking while a request fetch or an Identity lookup for its
-    /// contents runs; then its contents decide, and an empty field can never continue.
-    private func settle() {
-        if checkingDepth > 0 || lookupGeneration != nil {
-            state = .checking
-        } else {
-            state = text.isEmpty ? .initial : .entered
-        }
-    }
+    /// A request fetch or an Identity lookup for the field's contents is running.
+    private var isChecking: Bool { checkingDepth > 0 || lookupGeneration != nil }
+
+    /// The field's state from its contents alone: an empty field can never continue.
+    private var contentsState: State { text.isEmpty ? .initial : .entered }
 
     func clear() {
         setText("")
@@ -150,7 +155,7 @@ final class AddressViewModel: ObservableObject {
     /// link in the field, and Continue goes on with it whole: its amount, label, message and request are kept.
     func fillFromClipboard() {
         guard !isFieldReadOnly, case .found(let found, let shown) = clipboard else { return }
-        setText(shown)
+        replaceText(with: shown)
         fieldLink = found
     }
 
@@ -166,19 +171,21 @@ final class AddressViewModel: ObservableObject {
         await resolveField()
     }
 
-    /// The flow is fetching a payment request for what was entered or scanned. Fetches may overlap, with each other
-    /// and with an Identity lookup: the field stays checking until the last of them ends.
+    /// The flow is fetching a payment request for what was entered or scanned: the field is read-only until the last
+    /// fetch and lookup end. The flow goes on from here with what it fetches, so the clipboard row is not offered again
+    /// when Back returns to Address.
     func beginChecking() {
         checkingDepth += 1
-        settle()
+        clipboard = .button
+        state = .checking
     }
 
     /// The fetch is over: once nothing else is checked, a filled field can continue again and an empty one (a scanned
-    /// link) cannot.
+    /// link) cannot. A fetch the flow cancelled for a newer destination ends here too, and decides nothing.
     func endChecking() {
         guard checkingDepth > 0 else { return }
         checkingDepth -= 1
-        settle()
+        if !isChecking, state == .checking { state = contentsState }
     }
 
     /// For a destination a scan or a link already parsed. An Identity ID is put in the field and checked here, with
@@ -191,7 +198,7 @@ final class AddressViewModel: ObservableObject {
     /// Puts a destination that a scan, a link or the clipboard opened in the field, so Back shows it and Continue
     /// goes on with it whole. A payment request without an address leaves the field empty: no earlier entry stays.
     func show(_ destination: Destination) {
-        setText(destination.text)
+        replaceText(with: destination.text)
         fieldLink = destination
     }
 
@@ -235,18 +242,22 @@ final class AddressViewModel: ObservableObject {
         }
         let generation = fieldGeneration
         lookupGeneration = generation
-        settle()
+        state = .checking
         let result = await identityLookup.lookup(id: destination.text, network: network)
         // A lookup started for contents the field no longer holds reports nothing: the field's current contents
         // decide its state.
         guard !isClosed, lookupGeneration == generation else { return }
         lookupGeneration = nil
-        settle()
-        // A cancelled lookup is no answer, and a request fetch still running keeps the field checking: the field can
-        // continue again once it ends.
-        guard !Task.isCancelled, checkingDepth == 0 else { return }
+        // A cancelled lookup is no answer: the field can be checked again.
+        guard !Task.isCancelled else {
+            state = isChecking ? .checking : contentsState
+            return
+        }
+        // The latest lookup's answer stands, as a destination handed on does: a fetch still running is one the flow
+        // cancelled for this destination.
         switch result {
         case .found(let recipient):
+            state = isChecking ? .checking : contentsState
             handOn(destination, recipient)
         case .notFound:
             state = .notFound

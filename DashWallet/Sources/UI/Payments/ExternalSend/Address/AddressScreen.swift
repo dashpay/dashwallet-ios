@@ -84,9 +84,7 @@ struct AddressScreen: View {
     private var addressCard: some View {
         VStack(alignment: .leading, spacing: 20) {
             DashUIKit.AddressFieldView(
-                // Only an edit is an edit: a write of the same text (focus, an input method's commit) keeps the link the
-                // field holds and the clipboard row.
-                text: Binding(get: { viewModel.text }, set: { if $0 != viewModel.text { viewModel.setText($0) } }),
+                text: Binding(get: { viewModel.text }, set: { viewModel.setText($0) }),
                 label: String(localized: "DASH address", comment: "External send"),
                 placeholder: String(localized: "Enter address", comment: "External send"),
                 hasError: fieldError != nil,
@@ -240,6 +238,10 @@ private extension AddressViewModel {
 #Preview("Wrong network") { previewScreen(.invalid(.wrongNetwork), text: previewAddress) }
 
 #Preview("Checking") { previewScreen(.checking, text: previewIdentityID) }
+
+#Preview("Checking, clipboard shown") {
+    previewScreen(.checking, text: previewIdentityID, clipboard: previewFound(previewAddress))
+}
 
 #Preview("Not found") { previewScreen(.notFound, text: previewIdentityID) }
 
