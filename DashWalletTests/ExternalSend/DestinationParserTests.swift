@@ -458,6 +458,16 @@ final class DestinationParserTests: XCTestCase {
                        "a label ending in a colon is not a payment scheme")
     }
 
+    /// The text `find` accepted, as the clipboard row shows it: a whole link without its surrounding whitespace, or
+    /// the word in prose.
+    func testFindMatchGivesTheTextItAccepted() {
+        let address = core(.testnet)
+        let link = "dash:\(address)?label=Coffee Shop&amount=1"
+        XCTAssertEqual(DestinationParser.findMatch(in: "  \(link)\n", network: .testnet)?.text, link)
+        XCTAssertEqual(DestinationParser.findMatch(in: "send to \(address) please", network: .testnet)?.text, address)
+        XCTAssertNil(DestinationParser.findMatch(in: "just some words", network: .testnet))
+    }
+
     /// The clipboard's words are scanned once: a long text of colon-bearing words is not checked against every word
     /// after each of them.
     func testFindScansALongTextOfColonWordsInLinearTime() {

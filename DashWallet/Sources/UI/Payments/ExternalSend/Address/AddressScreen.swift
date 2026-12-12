@@ -69,6 +69,10 @@ struct AddressScreen: View {
                 size: .large,
                 style: .filledBlue,
                 action: { Task { await viewModel.continueTapped() } })
+                // While checking, the button draws a spinner instead of its text; VoiceOver still says what it does.
+                .accessibilityLabel(viewModel.isFieldReadOnly
+                    ? String(localized: "Checking…", comment: "External send")
+                    : String(localized: "Continue", comment: "External send"))
                 .accessibilityIdentifier("send_address_continue")
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
@@ -88,7 +92,7 @@ struct AddressScreen: View {
                 isDisabled: viewModel.isFieldReadOnly,
                 onScanQR: onScan,
                 isFocused: $viewModel.isFieldFocused)
-                .accessibilityIdentifier("send_address_field")
+                .fieldIdentifier("send_address_field")
 
             clipboardArea
         }
@@ -107,51 +111,57 @@ struct AddressScreen: View {
             return String(localized: "Not a valid address for this network", comment: "External send")
         case .notFound:
             return String(localized: "Identity not found", comment: "External send")
-        case .initial, .clipboard, .clipboardNone, .entered, .checking, .checkFailed:
+        case .initial, .entered, .checking, .checkFailed:
             return nil
         }
     }
 
     /// The Show clipboard button, or what the tap found, in the same place.
     @ViewBuilder private var clipboardArea: some View {
-        switch viewModel.state {
-        case .clipboard(let found):
+        switch viewModel.clipboard {
+        case .found(_, let shown):
             // Figma `7062:48931`: caption-1 caption, then the whole destination highlighted line by line.
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(localized: "Tap the address from the clipboard to paste it", comment: "External send"))
                     .dashFont(.caption1)
                     .foregroundStyle(Color.dash.primaryText)
                 Button(action: viewModel.fillFromClipboard) {
-                    Text(highlighted(clipboardText(found)))
+                    Text(highlighted(shown))
                         .dashFont(.subhead)
-                        .foregroundStyle(Color.dash.blueText)
+                        // A plain button with its own colour does not dim when disabled: read-only while checking.
+                        .foregroundStyle(viewModel.isFieldReadOnly ? Color.dash.secondaryText : Color.dash.blueText)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Paste \(clipboardText(found))", comment: "External send"))
+                .disabled(viewModel.isFieldReadOnly)
+                .accessibilityLabel(String(localized: "Paste \(shown)", comment: "External send"))
                 .accessibilityIdentifier("send_address_clipboard_value")
             }
-        case .clipboardNone:
-            Text(String(localized: "No address, Identity ID or dash: link on the clipboard", comment: "External send"))
-                .dashFont(.footnote)
-                .foregroundStyle(Color.dash.secondaryText)
-        case .initial, .entered, .invalid, .checking, .notFound, .checkFailed:
-            DashUIKit.DashButton(
-                text: String(localized: "Show clipboard", comment: "External send"),
-                isEnabled: !viewModel.isFieldReadOnly,
-                size: .medium,
-                style: .tintedBlue,
-                action: viewModel.showClipboard)
-                .accessibilityIdentifier("send_address_show_clipboard")
-                .frame(maxWidth: .infinity)
+        case .nothing:
+            VStack(spacing: 12) {
+                Text(String(localized: "No address, Identity ID or dash: link on the clipboard",
+                            comment: "External send"))
+                    .dashFont(.footnote)
+                    .foregroundStyle(Color.dash.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                showClipboardButton
+            }
+        case .button:
+            showClipboardButton
         }
     }
 
-    /// A payment-request link has no address; the link itself is what the clipboard held.
-    private func clipboardText(_ found: Destination) -> String {
-        found.type == .paymentRequest ? (found.paymentRequestURL?.absoluteString ?? "") : found.text
+    private var showClipboardButton: some View {
+        DashUIKit.DashButton(
+            text: String(localized: "Show clipboard", comment: "External send"),
+            isEnabled: !viewModel.isFieldReadOnly,
+            size: .medium,
+            style: .tintedBlue,
+            action: viewModel.showClipboard)
+            .accessibilityIdentifier("send_address_show_clipboard")
+            .frame(maxWidth: .infinity)
     }
 
     /// The `blue alpha-5` highlight sits behind each wrapped line, as in the frame, not behind one box.
@@ -168,10 +178,16 @@ private let previewAddress = "XyZ8kFqW3nR5tHmB2vJcL7pQaS4dEuG9wN"
 private let previewIdentityID = "4EfA9Jrvv7vTuTWfQsoCgQ9nQJi1JkZDzrmAu5AY4DpZ"
 private let previewLongAddress = "dash1kxqyzzjn8cl0sgr5vmw4pe3tq7h2fuaxd9yc6gs0lnrzv5w8j4ek3m2pt7qhxy9"
 
+/// A clipboard row showing `shown`, which fills the field with `destination`.
+private func previewFound(_ destination: Destination, shown: String? = nil) -> AddressViewModel.Clipboard {
+    .found(destination, text: shown ?? destination.text)
+}
+
 private struct PreviewClipboard: ClipboardReading {
     var content: String?
 
     func readString() -> String? { content }
+    var hasContent: Bool { content != nil }
 }
 
 private struct PreviewLookup: IdentityLooking {
@@ -182,19 +198,21 @@ private struct PreviewLookup: IdentityLooking {
 
 @MainActor
 private func previewScreen(_ state: AddressViewModel.State = .initial, text: String = "",
-                           focused: Bool = false) -> some View {
-    let viewModel = AddressViewModel.preview(state, text: text)
+                           focused: Bool = false,
+                           clipboard: AddressViewModel.Clipboard = .button) -> some View {
+    let viewModel = AddressViewModel.preview(state, text: text, clipboard: clipboard)
     viewModel.isFieldFocused = focused
     return AddressScreen(viewModel: viewModel, onBack: {}, onScan: {})
 }
 
 @MainActor
 private extension AddressViewModel {
-    static func preview(_ state: State, text: String) -> AddressViewModel {
+    static func preview(_ state: State, text: String, clipboard: Clipboard) -> AddressViewModel {
         let vm = AddressViewModel(network: .mainnet, identityLookup: PreviewLookup(result: .couldNotCheck),
                                   pasteboard: PreviewClipboard(content: nil))
         vm.setText(text)
         vm.setPreviewState(state)
+        vm.setPreviewClipboard(clipboard)
         return vm
     }
 }
@@ -202,10 +220,21 @@ private extension AddressViewModel {
 #Preview("Default") { previewScreen() }
 
 #Preview("Clipboard") {
-    previewScreen(.clipboard(Destination(type: .platformAddress, text: previewLongAddress)))
+    previewScreen(clipboard: previewFound(Destination(type: .platformAddress, text: previewLongAddress)))
 }
 
-#Preview("Clipboard none") { previewScreen(.clipboardNone) }
+#Preview("Clipboard link") {
+    previewScreen(clipboard: previewFound(
+        Destination(type: .coreAddress, text: previewAddress, amountDuffs: 150_000_000, label: "Coffee Shop"),
+        shown: "dash:\(previewAddress)?amount=1.5&label=Coffee%20Shop"))
+}
+
+#Preview("Clipboard none") { previewScreen(clipboard: .nothing) }
+
+#Preview("Clipboard over an error") {
+    previewScreen(.checkFailed, text: previewIdentityID,
+                  clipboard: previewFound(Destination(type: .coreAddress, text: previewAddress)))
+}
 
 #Preview("Entered") { previewScreen(.entered, text: previewAddress) }
 
@@ -217,12 +246,17 @@ private extension AddressViewModel {
 
 #Preview("Checking") { previewScreen(.checking, text: previewIdentityID) }
 
+#Preview("Checking, clipboard shown") {
+    previewScreen(.checking, text: previewIdentityID,
+                  clipboard: previewFound(Destination(type: .coreAddress, text: previewAddress)))
+}
+
 #Preview("Not found") { previewScreen(.notFound, text: previewIdentityID) }
 
 #Preview("Could not check") { previewScreen(.checkFailed, text: previewIdentityID) }
 
 #Preview("Long text, large Dynamic Type") {
-    previewScreen(.clipboard(Destination(type: .platformAddress, text: previewLongAddress)))
+    previewScreen(clipboard: previewFound(Destination(type: .platformAddress, text: previewLongAddress)))
         .dynamicTypeSize(.accessibility3)
 }
 

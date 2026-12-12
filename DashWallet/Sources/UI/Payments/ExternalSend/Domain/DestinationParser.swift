@@ -42,11 +42,19 @@ enum DestinationParser {
     /// destination, and only when no word of the text holds a part of a payment link. A link's terms may be spread
     /// over words or lines around it, so a link is never cut out of surrounding text, and neither is its address.
     static func find(in text: String, network: WalletEnvironment.NetworkKind) -> Destination? {
-        if case .success(let destination) = parse(text, network: network) { return destination }
+        findMatch(in: text, network: network)?.destination
+    }
+
+    /// `find(in:network:)` with the text it accepted: the whole text without its surrounding whitespace, or the word.
+    static func findMatch(in text: String, network: WalletEnvironment.NetworkKind)
+        -> (destination: Destination, text: String)? {
+        if case .success(let destination) = parse(text, network: network) {
+            return (destination, text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
         let words = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).map(String.init)
         guard !words.contains(where: holdsPartOfALink) else { return nil }
         for word in words {
-            if case .success(let destination) = parse(word, network: network) { return destination }
+            if case .success(let destination) = parse(word, network: network) { return (destination, word) }
         }
         return nil
     }
