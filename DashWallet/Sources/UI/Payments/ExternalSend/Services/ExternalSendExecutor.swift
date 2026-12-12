@@ -174,10 +174,10 @@ enum SendFundingCheck: Equatable {
 /// What a route's funding step measures an amount against, read once per source: Platform to Shielded's SDK shield
 /// capacity, a Shielded source's one-transition ceiling, Identity to Core's maximum withdrawal (as a ceiling).
 enum SendFundingLimit: Equatable {
-    /// The route has no such limit, or a Shielded kind with no maximum whose notes cannot price a ceiling now (the
-    /// coordinator then refuses nothing on a ceiling either).
+    /// The route has no such limit.
     case none
-    /// The shield preflight threw.
+    /// What the limit is cannot be established now: the shield preflight threw, or a Shielded source's notes cannot
+    /// price a ceiling (an earlier spend still confirming, the pool reconciling or unread). A typed amount is unknown.
     case unread
     case shieldCapacity(PlatformShieldCapacity)
     /// In credits.
@@ -210,9 +210,8 @@ protocol PlatformSendFundingChecking {
     /// the preflight threw.
     func shieldCapacity() async -> PlatformShieldCapacity?
     /// Shielded sources: the most one transition can carry for `feeKind`, in credits
-    /// (`ShieldedTransferCoordinator.spendCeilingCredits`); while the note set cannot price one, the most Platform takes
-    /// in one transition of that kind (`maximumSpendCredits`), nil for a kind with none. The coordinator refuses
-    /// above either at send.
+    /// (`ShieldedTransferCoordinator.spendCeilingCredits`); nil while the note set cannot price one, when what is
+    /// spendable now is not known (`SendFundingLimit.unread`).
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64?
 }
 
@@ -232,14 +231,14 @@ extension PlatformSendFundingChecking {
     func fundingLimit(route: SendRoute) async -> SendFundingLimit {
         if route == .platformToShielded { return await shieldCapacity().map { .shieldCapacity($0) } ?? .unread }
         if route == .identityToCore { return .shieldedCeiling(IdentityWithdrawViewModel.maximumWithdrawalCredits) }
-        guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route),
-              let ceiling = await shieldedSpendCeiling(feeKind: feeKind) else { return .none }
+        guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .none }
+        guard let ceiling = await shieldedSpendCeiling(feeKind: feeKind) else { return .unread }
         return .shieldedCeiling(ceiling)
     }
 
     /// `amountDuffs` against `limit`: within the SDK's shield capacity (`PlatformShieldAmountPolicy.canSubmit`), within
     /// the ceiling checked again at send (`rejectIfAboveSpendCeiling`, `LiveIdentityCreditsSend`'s range); unknown
-    /// when the shield preflight threw, unchecked without a limit.
+    /// when the limit cannot be established now (`.unread`), unchecked without a limit.
     static func check(amountDuffs: UInt64, against limit: SendFundingLimit) -> SendFundingCheck {
         let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
             by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
@@ -1117,10 +1116,7 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
     }
 
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
-        await MainActor.run {
-            ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind)
-                ?? ShieldedTransferCoordinator.maximumSpendCredits(feeKind: feeKind)
-        }
+        await MainActor.run { ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind) }
     }
 }
 

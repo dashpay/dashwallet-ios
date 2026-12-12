@@ -342,7 +342,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             feeReserveCredits: 0, maxShieldableCredits: 1_000_000_000_000)
         func shieldCapacity() async -> PlatformShieldCapacity? { capacity }
         /// The most one Shielded transition can carry, in credits; nil while the notes cannot price one.
-        var shieldedCeiling: UInt64?
+        var shieldedCeiling: UInt64? = .max
         func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? { shieldedCeiling }
     }
 
@@ -1369,7 +1369,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// Preparation refuses a typed Shielded amount above the one-transition ceiling on every Shielded-source route, as
-    /// Send does; a Max is the sweep plan and is not checked.
+    /// Send does, and one whose ceiling cannot be established now (notes pending or unread) is unknown, not fundable;
+    /// a Max is the sweep plan and is not checked.
     func testPreparationRefusesATypedShieldedAmountAboveTheOneTransitionCeiling() async throws {
         balances.spendable = Self.amount * 10
         for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
@@ -1378,6 +1379,9 @@ final class ExternalSendExecutorTests: XCTestCase {
             _ = try await prepare(makeExecutor(), route, isMax: true)
             platformFunding.shieldedCeiling = Self.amount * 1000
             _ = try await prepare(makeExecutor(), route)
+            platformFunding.shieldedCeiling = nil
+            await assertPrepareThrows(route, .balanceUnavailable)
+            _ = try await prepare(makeExecutor(), route, isMax: true)
         }
     }
 
@@ -2497,11 +2501,11 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testShieldedToCoreNeverAsksForMoreThanTheMaximumWithdrawal() async {
         let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
         let live = LivePlatformSendFunding()
+        // With no note set to price (no wallet in tests) the ceiling is unknown: a typed amount is not fundable.
         let ceiling = await live.shieldedSpendCeiling(feeKind: .withdrawal)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(ceiling), maximum)
         let above = await live.fundingCheck(route: .shieldedToCore, amountDuffs: maximum / 1000 + 1, feeDuffs: 1,
                                             isMax: false)
-        XCTAssertEqual(above, .aboveShieldedCeiling(try XCTUnwrap(ceiling)))
+        XCTAssertEqual(above, ceiling.map { .aboveShieldedCeiling(min($0, maximum)) } ?? .unknown)
         XCTAssertEqual(ShieldedTransferCoordinator.maximumSpendCredits(feeKind: .withdrawal), maximum)
         for kind in [PlatformWalletManager.ShieldedFeeKind.transfer, .unshield, .shieldFromIdentity,
                      .identityTopUpFromPool, .tokenPurchaseFromPool] {
