@@ -2739,6 +2739,26 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.route, .identityToCore)
     }
 
+    /// AC-07, SCR-05: Select source never lists Identity without a Current identity that has a username, for every kind
+    /// of destination, a payment request and a link that requires its callback included.
+    func testSelectSourceListsNoIdentityWithoutAUsernameForEveryDestination() async throws {
+        let request = try XCTUnwrap(URL(string: "https://merchant.example/pr"))
+        let destinations = [
+            destination(), destination(.shieldedAddress, text: "shielded-" + coreText), destination(.platformAddress),
+            destination(.identityID, text: otherID), destination(.paymentRequest, requestURL: request),
+            Destination(type: .coreAddress, text: coreText, isCallbackRequired: true),
+        ]
+        for current in [nil, SelectSourceIdentity(id: ownID, username: nil)] {
+            identity.current = current
+            for destination in destinations {
+                let select = SelectSourceViewModel(destination: destination, selected: .core, currentIdentity: identity)
+                await select.load()
+                XCTAssertFalse(select.rows.contains { $0.source == .identity }, "\(destination.type) \(String(describing: current))")
+                XCTAssertEqual(select.rows.count, 3)
+            }
+        }
+    }
+
     /// Send and Select source read one rule for an Identity source: without a username it is not listed in Select
     /// source, and Send replaces an Identity pin with the same reason and refuses an Identity pick.
     func testAnIdentityWithoutAUsernameIsNoSourceOnEitherScreen() async {
