@@ -2273,8 +2273,6 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(continued.last?.amount, oneDash)
     }
 
-    /// Confirm refused a typed amount and the balance could not be read again; Try again reads it, and the amount
-    /// stays not enough until it or the source changes.
     /// Preparation refused a typed amount on a route it checks as Send does (the Platform to Shielded capacity, the
     /// Shielded ceiling, the balance less the estimate): Send's re-check decides, so an amount it now accepts is ready.
     func testARefusalAtPreparationThatSendsReCheckAcceptsIsReady() async {
@@ -2310,6 +2308,8 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .ready, "a real source change ends it")
     }
 
+    /// Confirm refused a typed amount and the balance could not be read again; Try again reads it, and the amount
+    /// stays not enough until it or the source changes.
     func testTryAgainAfterConfirmRefusedATypedAmountKeepsItNotEnough() async {
         let vm = await makeVM()
         await vm.setAmountText("4.99999")
