@@ -135,8 +135,13 @@ final class SendAmountViewModelTests: XCTestCase {
     /// test never sees a gap between the two.
     @MainActor
     private final class FakeMaxPlanner: SendMaxPlanning {
-        /// A route missing from the table cannot be planned (nil). Duffs, whatever the source's own unit.
+        /// A route missing from the table has no Max: with its `reasons` entry, or unread (no reason). Duffs, whatever
+        /// the source's own unit.
         var table: [SendRoute: UInt64] = [:]
+        /// Why a route missing from the table has no Max.
+        var reasons: [SendRoute: String] = [:]
+        /// The notice a planned Max carries.
+        var notices: [SendRoute: String] = [:]
         /// A Shielded sweep plan's exact credits, by route.
         var sweepCredits: [SendRoute: UInt64] = [:]
         /// What the funding step answers for any amount.
@@ -148,11 +153,22 @@ final class SendAmountViewModelTests: XCTestCase {
 
         var isHolding: Bool { held != nil }
 
-        func maxPlan(route: SendRoute) async -> SendMaxPlan? {
+        /// Platform to Core answers as the live planner does, from the SDK's Max lookup (`withdrawalProbe`).
+        func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
             requested.append(route)
-            let plan = table[route].map { SendMaxPlan(duffs: $0, sweepCredits: sweepCredits[route]) }
+            let result: SendMaxPlanResult
+            if route == .platformToCore {
+                result = LiveSendMaxPlanner.withdrawalPlan(withdrawalProbe ?? table[.platformToCore].map {
+                    .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000))
+                } ?? .failed)
+            } else {
+                result = table[route].map {
+                    .planned(SendMaxPlan(duffs: $0, sweepCredits: sweepCredits[route], notice: notices[route]))
+                }
+                    ?? .unavailable(reason: reasons[route])
+            }
             if route == holdRoute { await withCheckedContinuation { held = $0 } }
-            return plan
+            return result
         }
 
         func release() {
@@ -188,15 +204,6 @@ final class SendAmountViewModelTests: XCTestCase {
         /// When set, the Platform to Core Max answer; otherwise the route's `table` entry is the SDK's maximum and a
         /// missing entry is a probe that threw.
         var withdrawalProbe: PlatformWithdrawalMaxProbe?
-
-        func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
-            requested.append(.platformToCore)
-            let probe = withdrawalProbe ?? table[.platformToCore].map {
-                .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000))
-            } ?? .failed
-            if holdRoute == .platformToCore { await withCheckedContinuation { held = $0 } }
-            return probe
-        }
 
         func releaseFunding() {
             holdFunding = false
@@ -806,17 +813,105 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .amountEmpty)
     }
 
-    /// A first Max tap that cannot be planned (a pending drain, a failed estimate) leaves the typed amount as it is,
-    /// checked against the balance.
-    func testAFirstMaxThatCannotBePlannedLeavesTheTypedAmount() async {
+    /// A first Max tap over a typed amount whose route has no Max now (an earlier payment pending) says why and leaves
+    /// the typed amount as it is, checked against the balance, until the amount changes.
+    func testAFirstMaxWithAReasonOverATypedAmountSaysWhyAndLeavesTheTypedAmount() async {
         planner.table[.coreToCore] = nil
+        planner.reasons[.coreToCore] = "pending"
         let vm = await makeVM()
         await vm.setAmountText("1")
         await vm.tapMax()
         XCTAssertEqual(vm.amountDuffs, oneDash)
         XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, "pending")
         await vm.proceed()
         XCTAssertEqual(continued.last?.isMax, false)
+        await vm.setAmountText("2")
+        XCTAssertNil(vm.amountErrorMessage)
+    }
+
+    /// AC-01b, AC-08: a first Max that finds nothing never ends silently, on any route and source. With a reason
+    /// (an earlier payment still pending, a balance too low for the fee) it says why with Try again; when nothing
+    /// could be read it is the fee failure with Try again; either way the field is not sent until a plan lands.
+    func testAFirstMaxOnAnEmptyFieldThatFindsNothingSaysWhyOrIsTheFeeFailure() async {
+        let shieldedDestination = destination(.shieldedAddress, text: "shielded-" + coreText)
+        let cases: [(SendSource, Destination, SendRoute)] = [
+            (.core, destination(), .coreToCore), (.core, shieldedDestination, .coreToShielded),
+            (.shielded, destination(), .shieldedToCore), (.shielded, shieldedDestination, .shieldedToShielded),
+            (.platform, shieldedDestination, .platformToShielded),
+            (.platform, destination(.platformAddress), .platformToPlatform),
+            (.platform, destination(.identityID, text: ownID), .platformToIdentity),
+            (.core, destination(.identityID, text: ownID), .coreToIdentity),
+            (.shielded, destination(.identityID, text: ownID), .shieldedToIdentity),
+        ]
+        for (source, destination, route) in cases {
+            planner.table[route] = nil
+            planner.reasons[route] = "why \(route)"
+            let vm = await makeVM(destination, pinned: source)
+            XCTAssertEqual(vm.route, route)
+            await vm.tapMax()
+            XCTAssertEqual(vm.state, .maxUnavailable, "\(route)")
+            XCTAssertEqual(vm.amountErrorMessage, "why \(route)")
+            XCTAssertTrue(vm.isFeeRetryOffered, "\(route)")
+            XCTAssertFalse(vm.isContinueEnabled)
+            XCTAssertFalse(vm.isFeeFailureDialogPresented)
+
+            planner.reasons[route] = nil
+            await vm.retryFee()
+            XCTAssertEqual(vm.state, .feeFailed, "\(route): nothing could be read")
+            XCTAssertNil(vm.amountErrorMessage, "the dialog says it")
+            XCTAssertTrue(vm.isFeeFailureDialogPresented, "\(route)")
+            vm.dismissFeeFailureDialog()
+            XCTAssertTrue(vm.isFeeRetryOffered, "\(route)")
+
+            planner.table[route] = 10_000_000
+            await vm.retryFee()
+            XCTAssertEqual(vm.amountDuffs, 10_000_000, "\(route): Try again plans the Max")
+            XCTAssertEqual(vm.state, .ready, "\(route)")
+            XCTAssertNil(vm.amountErrorMessage)
+        }
+    }
+
+    /// A first Max over a typed amount that could not read anything is the fee failure with Try again, and the typed
+    /// amount is not sent as typed: Try again plans the Max it asked for.
+    func testAFirstMaxThatCouldNotReadAnythingOverATypedAmountIsTheFeeFailure() async {
+        planner.table[.coreToCore] = nil
+        let vm = await makeVM()
+        await vm.setAmountText("1")
+        await vm.tapMax()
+        XCTAssertEqual(vm.state, .feeFailed)
+        XCTAssertFalse(vm.isContinueEnabled)
+        planner.table[.coreToCore] = 2 * oneDash
+        await vm.retryFee()
+        XCTAssertEqual(vm.amountDuffs, 2 * oneDash)
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.isMax, true)
+    }
+
+    /// A Max Confirm refused whose re-plan finds nothing says why (here an earlier payment still pending), with Try
+    /// again, instead of repeating "Couldn't calculate the network fee".
+    func testAConfirmRefusedMaxWhoseReplanFindsNothingSaysWhy() async {
+        let vm = await makeVM()
+        await vm.tapMax()
+        planner.table[.coreToCore] = nil
+        planner.reasons[.coreToCore] = "pending"
+        await vm.confirmReportedNotEnough()
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertEqual(vm.amountErrorMessage, "pending")
+        XCTAssertTrue(vm.isFeeRetryOffered)
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.proceed()
+        XCTAssertTrue(continued.isEmpty)
+    }
+
+    /// A Max that carries the old Send's notice (a drain of too many separate payments) shows it next to the amount.
+    func testAMaxWithANoticeShowsIt() async {
+        let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .core)
+        planner.notices[.coreToShielded] = "too many"
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 499_996_000)
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, "too many")
     }
 
     /// A Max tap on an amount that already is a Max and cannot be planned again keeps it a Max that is not sent: it is
@@ -917,7 +1012,7 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.table = [.core: 5_000_000, .shielded: 3_000_000, .platform: 2_000_000]
         estimator.results = [.coreToIdentity: .fee(2_250, assetLockMinerFee: 2_250)]
         let live = livePlanner()
-        let coreToIdentity = await live.maxPlan(route: .coreToIdentity)?.duffs
+        let coreToIdentity = await live.maxPlan(route: .coreToIdentity).plan?.duffs
         XCTAssertEqual(coreToIdentity, 5_000_000 - 2_250)
     }
 
@@ -936,7 +1031,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), balances: balances,
                                       fundingCandidates: fundingCandidates, platformFunding: platformFunding)
         let plan = await live.maxPlan(route: .coreToIdentity)
-        let max = try XCTUnwrap(plan?.duffs)
+        let max = try XCTUnwrap(plan.plan?.duffs)
         let platformFee = ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs
         XCTAssertEqual(max, 5_000_000 - platformFee - 2_250)
         let lock = LiveCoreTwoStepSend.identityTopUpLockDuffs(amountDuffs: max, platformFeeDuffs: platformFee)
@@ -950,19 +1045,21 @@ final class SendAmountViewModelTests: XCTestCase {
         estimator.results = [.shieldedToIdentity: .fee(13_001)]
         let live = livePlanner()
         let plan = await live.maxPlan(route: .shieldedToIdentity)
-        XCTAssertNotEqual(plan?.duffs, 3_000_000 - 13_001)
+        XCTAssertNotEqual(plan.plan?.duffs, 3_000_000 - 13_001)
         XCTAssertTrue(estimator.calls.isEmpty, "\(estimator.calls)")
     }
 
-    func testTheLivePlannerHasNoMaxWithoutABalanceOrAFeeAndZeroWhenTheFeeEatsTheBalance() async {
+    /// No fee read is the fee failure (no reason); a fee that eats the balance says so, as the old screens do.
+    func testTheLivePlannerHasNoMaxWithoutABalanceOrAFeeAndSaysWhyWhenTheFeeEatsTheBalance() async {
         balances.table = [.core: 1_000]
         estimator.results = [.coreToIdentity: .unavailable]
         let live = livePlanner()
-        let noFee = await live.maxPlan(route: .coreToIdentity)?.duffs
+        let noFee = await live.maxPlan(route: .coreToIdentity)
         estimator.results = [.coreToIdentity: .fee(2_250, assetLockMinerFee: 2_250)]
-        let feeAboveBalance = await live.maxPlan(route: .coreToIdentity)?.duffs
-        XCTAssertNil(noFee)
-        XCTAssertEqual(feeAboveBalance, 0)
+        let feeAboveBalance = await live.maxPlan(route: .coreToIdentity)
+        XCTAssertEqual(noFee, .unavailable(reason: nil))
+        XCTAssertEqual(feeAboveBalance,
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core)))
     }
 
     // MARK: - LiveSendMaxPlanner: Platform to Identity, sized by the top-up's own input planning
@@ -984,19 +1081,20 @@ final class SendAmountViewModelTests: XCTestCase {
         let max = await live.maxPlan(route: .platformToIdentity)
 
         let fundable = PlatformPaymentIdentityFundingPolicy.maxFundableDuffs(candidates: candidates)
-        XCTAssertEqual(max, SendMaxPlan(duffs: fundable, sweepCredits: nil))
+        XCTAssertEqual(max, .planned(SendMaxPlan(duffs: fundable, sweepCredits: nil)))
         XCTAssertLessThan(fundable, oneDash - 41_500)
     }
 
-    func testThePlatformToIdentityMaxIsZeroWhenNoAddressCanPayAndNilWhenTheyCannotBeRead() async {
+    func testThePlatformToIdentityMaxSaysWhyWhenNoAddressCanPayAndIsUnreadWhenTheyCannotBeRead() async {
         balances.table = [.platform: oneDash]
         let live = livePlanner()
         fundingCandidates.candidates = [address(1, credits: PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits)]
-        let nothingFundable = await live.maxPlan(route: .platformToIdentity)?.duffs
+        let nothingFundable = await live.maxPlan(route: .platformToIdentity)
         fundingCandidates.candidates = nil
-        let unreadable = await live.maxPlan(route: .platformToIdentity)?.duffs
-        XCTAssertEqual(nothingFundable, 0)
-        XCTAssertNil(unreadable)
+        let unreadable = await live.maxPlan(route: .platformToIdentity)
+        XCTAssertEqual(nothingFundable,
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform)))
+        XCTAssertEqual(unreadable, .unavailable(reason: nil))
     }
 
     /// Send tells the funding check whether the amount is a Max, as preparation does.
@@ -1042,11 +1140,12 @@ final class SendAmountViewModelTests: XCTestCase {
         let live = livePlanner()
         platformFunding.withdrawableMax = 123_456_789
         let readable = await live.maxPlan(route: .platformToCore)
-        XCTAssertEqual(readable?.duffs, 123_456_789)
-        XCTAssertNil(readable?.sweepCredits)
+        XCTAssertEqual(readable, .planned(SendMaxPlan(duffs: 123_456_789, sweepCredits: nil)))
         platformFunding.withdrawableMax = nil
         let unreadable = await live.maxPlan(route: .platformToCore)
-        XCTAssertNil(unreadable)
+        XCTAssertEqual(unreadable,
+                       .unavailable(reason: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage),
+                       "a lookup that threw says so, never a Max of 0")
     }
 
     /// A Platform to Core withdrawal is quoted by the SDK for an exact amount, which refuses zero: with no amount
@@ -1557,10 +1656,10 @@ final class SendAmountViewModelTests: XCTestCase {
         let max = await live.maxPlan(route: .platformToPlatform)
         let expected = TransferSpendAmountPolicy.spendableCredits(
             balanceCredits: accountCredits, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
-        XCTAssertEqual(max, SendMaxPlan(duffs: expected, sweepCredits: nil))
+        XCTAssertEqual(max, .planned(SendMaxPlan(duffs: expected, sweepCredits: nil)))
         platformFunding.transferCredits = nil
         let unreadable = await live.maxPlan(route: .platformToPlatform)
-        XCTAssertNil(unreadable)
+        XCTAssertEqual(unreadable, .unavailable(reason: nil))
     }
 
     /// O10: in a wallet whose Platform credits sit in two accounts, Send sizes Max and checks a typed amount against
@@ -2839,5 +2938,12 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM(pinned: .shielded)
         await vm.pickSource(.platform)
         XCTAssertEqual(vm.source, .platform)
+    }
+}
+
+private extension SendMaxPlanResult {
+    var plan: SendMaxPlan? {
+        if case .planned(let plan) = self { return plan }
+        return nil
     }
 }

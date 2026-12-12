@@ -41,21 +41,29 @@ struct SendAmountRequest: Equatable {
 }
 
 /// A route's Max: in duffs whatever the source's own unit, and for a Shielded source the sweep plan's exact
-/// credits, which need not be whole duffs.
+/// credits, which need not be whole duffs. `notice` is what the old Send says next to such a Max (a drain of too many
+/// separate payments), nil for none.
 struct SendMaxPlan: Equatable {
     let duffs: UInt64
     let sweepCredits: UInt64?
+    var notice: String? = nil
 }
 
-/// The Max for one route; nil when it cannot be planned.
+/// A route's Max, or why there is none now.
+enum SendMaxPlanResult: Equatable {
+    case planned(SendMaxPlan)
+    /// No Max now. `reason` is what the old Send and Internal Transfer say for it (an earlier payment still pending, a
+    /// balance too low for the fee, the SDK's own reason); nil when what the Max is planned from could not be read or
+    /// estimated, which Send shows as the fee failure with Try again (AC-01b).
+    case unavailable(reason: String?)
+}
+
+/// The Max for one route, or why there is none.
 protocol SendMaxPlanning {
-    func maxPlan(route: SendRoute) async -> SendMaxPlan?
+    func maxPlan(route: SendRoute) async -> SendMaxPlanResult
     /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `fee` is the estimate, nil when unknown,
     /// and `isMax` exempts a Max the seam sizes itself, as preparation does.
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck
-    /// Platform to Core Max: the SDK's range for a withdrawal (`PlatformSendFundingChecking.withdrawalMaxProbe`), whose
-    /// maximum is the Max and whose reason says why there is none.
-    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe
 }
 
 /// DASH and local currency, as the Send screen and Select source show them. Every answer is nil without a rate.
@@ -91,7 +99,8 @@ struct LiveSendAmountConverter: SendAmountConverting {
 /// most the top-up's input planning can fund (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`); Shielded to
 /// an Identity is the sweep plan of the pool top-up. The other route the old Send has no Max for (Core to an Identity) sends
 /// exactly the amount, so their Max is the source balance less the Send screen's fee estimate.
-/// The Identity source's Max is the ViewModel's (`AmountRules.identityMax`).
+/// The Identity source's Max is the ViewModel's (`AmountRules.identityMax`). A route with no Max now says why, in the
+/// old screens' words, or that what it plans from could not be read (`SendMaxPlanResult.unavailable`).
 struct LiveSendMaxPlanner: SendMaxPlanning {
     private let fees: SendFeeEstimating
     private let balances: ExternalSendBalanceReading
@@ -108,7 +117,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         self.platformFunding = platformFunding
     }
 
-    func maxPlan(route: SendRoute) async -> SendMaxPlan? {
+    func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
         switch route {
         case .shieldedToCore:
             return await sweepPlan(.withdrawal)
@@ -118,9 +127,34 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             return await sweepPlan(.transfer)
         case .shieldedToIdentity:
             return await sweepPlan(.identityTopUpFromPool)
-        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
-             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
-            return await maxDuffs(route: route).map { SendMaxPlan(duffs: $0, sweepCredits: nil) }
+        case .coreToShielded:
+            return await coreDrainMax()
+        // One SDK answer gives the Max or says why there is none, as on the old Send.
+        case .platformToCore:
+            return Self.withdrawalPlan(await platformFunding.withdrawalMaxProbe())
+        case .coreToCore:
+            let duffs = await MainActor.run { SwiftDashSDKWalletState.shared.feeAwareMaxSendable() }
+            return Self.plan(duffs, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        case .coreToIdentity:
+            return Self.plan(await balanceLessFee(route),
+                             zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        case .platformToPlatform:
+            let duffs = await platformFunding.transferAccountCredits().map {
+                TransferSpendAmountPolicy.spendableCredits(
+                    balanceCredits: $0, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
+            }
+            return Self.plan(duffs, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform))
+        case .platformToShielded:
+            let duffs = await platformFunding.shieldCapacity().map(PlatformShieldAmountPolicy.maximumDuffs(capacity:))
+            return Self.plan(duffs, zeroReason: InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
+        case .platformToIdentity:
+            let duffs = await fundingCandidates.fundingCandidates().map {
+                PlatformPaymentIdentityFundingPolicy.maxFundableDuffs(candidates: $0)
+            }
+            return Self.plan(duffs, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform))
+        // The Identity source's Max is the ViewModel's (`AmountRules.identityMax`); no planner reads it.
+        case .identityToCore, .identityToPlatform, .identityToIdentity:
+            return .unavailable(reason: nil)
         }
     }
 
@@ -128,28 +162,21 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         await platformFunding.fundingCheck(route: route, amountDuffs: amount, feeDuffs: fee, isMax: isMax)
     }
 
-    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
-        await platformFunding.withdrawalMaxProbe()
+    /// A Max of `duffs`; nil was not read (no reason: the fee failure), 0 leaves nothing to send, with `zeroReason`.
+    private static func plan(_ duffs: UInt64?, zeroReason: String) -> SendMaxPlanResult {
+        guard let duffs else { return .unavailable(reason: nil) }
+        guard duffs > 0 else { return .unavailable(reason: zeroReason) }
+        return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil))
     }
 
-    private func maxDuffs(route: SendRoute) async -> UInt64? {
-        switch route {
-        case .coreToCore:
-            return await MainActor.run { SwiftDashSDKWalletState.shared.feeAwareMaxSendable() }
-        case .coreToShielded:
-            return await coreDrainMax()
-        case .platformToPlatform, .platformToShielded, .platformToCore:
-            return await platformMax(route)
-        case .platformToIdentity:
-            return await fundingCandidates.fundingCandidates().map {
-                PlatformPaymentIdentityFundingPolicy.maxFundableDuffs(candidates: $0)
-            }
-        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity:
-            return nil
-        case .coreToIdentity:
-            return await balanceLessFee(route)
-        }
+    /// Platform to Core: the SDK's maximum, or the SDK's reason why there is none (the old Send's words when it gives
+    /// none, or when the lookup threw). The executor sends a Max only while this is still the SDK's maximum
+    /// (`platformMaxRefusal`).
+    static func withdrawalPlan(_ probe: PlatformWithdrawalMaxProbe) -> SendMaxPlanResult {
+        if let duffs = probe.maxDuffs, duffs > 0 { return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil)) }
+        return .unavailable(reason: PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+            probe: probe, noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform),
+            unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
     }
 
     /// `nil` when the balance or the fee cannot be read; 0 when the fee takes the whole balance.
@@ -159,47 +186,50 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         return balance > fee ? balance - fee : 0
     }
 
-    private func platformMax(_ route: SendRoute) async -> UInt64? {
-        switch route {
-        case .platformToPlatform:
-            return await platformFunding.transferAccountCredits().map {
-                TransferSpendAmountPolicy.spendableCredits(
-                    balanceCredits: $0, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
-            }
-        case .platformToShielded:
-            guard let capacity = await platformFunding.shieldCapacity() else { return nil }
-            return PlatformShieldAmountPolicy.maximumDuffs(capacity: capacity)
-        case .platformToCore:
-            // The executor sends a Max only while this is still the SDK's maximum (`platformMaxRefusal`).
-            return await platformFunding.withdrawableMaxDuffs()
-        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToIdentity, .shieldedToCore, .shieldedToPlatform,
-             .shieldedToShielded, .shieldedToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
-            return nil
-        }
-    }
-
-    /// The same one-shot quote the controller's `refresh` takes, without its recovery states: a Max transfer
-    /// still pending is for the old Send's Resume to finish, so there is no amount to plan.
+    /// The same one-shot quote the controller's `refresh` takes, without its recovery states: a Max transfer still
+    /// pending is for the old Send's Resume to finish, so there is no amount to plan; Send says an earlier payment is
+    /// still being processed. A quote that cannot pay a Max says why, as the old Send does (insufficient funds), and a
+    /// Max of too many separate payments carries the old Send's notice.
     @MainActor
-    private func coreDrainMax() async -> UInt64? {
+    private func coreDrainMax() async -> SendMaxPlanResult {
         do {
             let context = try CoreShieldedDrainService.currentContext()
             let service = CoreShieldedDrainService()
-            guard try service.store.load(context) == nil else { return nil }
+            guard try service.store.load(context) == nil else {
+                return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
+            }
             let quote = try await service.manager(for: context).shieldedWalletDrainPreview(walletId: context.walletId)
-            let estimate = CoreShieldedDrainMaxController.estimate(from: quote, insufficientFundsMessage: { "" })
-            return estimate.isConfirmable ? (estimate.amountDuffs ?? 0) : 0
+            let state = SwiftDashSDKWalletState.shared
+            let insufficientFunds = InternalTransferViewModel.coreDrainInsufficientFundsMessage(
+                coreSpendableDuffs: state.feeAwareMaxSendable(), coreBalanceDuffs: state.balance?.total ?? 0)
+            let estimate = CoreShieldedDrainMaxController.estimate(from: quote, insufficientFundsMessage: {
+                insufficientFunds
+            })
+            guard estimate.isConfirmable, let duffs = estimate.amountDuffs else {
+                return .unavailable(reason: insufficientFunds)
+            }
+            let notice = quote.status == .inputLimitMayBeExceeded ? estimate.notice : nil
+            return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil, notice: notice))
         } catch {
-            return nil
+            return .unavailable(reason: nil)
         }
     }
 
+    /// The Shielded sweep plan; a sweep waiting for an earlier spend to confirm says so, as the old Send does. A pool
+    /// the planner cannot read or price is the fee failure.
     @MainActor
-    private func sweepPlan(_ kind: PlatformWalletManager.ShieldedFeeKind) -> SendMaxPlan? {
-        guard case .ready(let plan) = ShieldedTransferCoordinator.sweepAvailability(feeKind: kind) else {
-            return nil
+    private func sweepPlan(_ kind: PlatformWalletManager.ShieldedFeeKind) -> SendMaxPlanResult {
+        switch ShieldedTransferCoordinator.sweepAvailability(feeKind: kind) {
+        case .ready(let plan):
+            guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
+                return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
+            }
+            return .planned(SendMaxPlan(duffs: plan.amountCredits / 1000, sweepCredits: plan.amountCredits))
+        case .waitingForConfirmation(let credits):
+            return .unavailable(reason: SendViewModel.shieldedConfirmingMessage(credits))
+        case .unavailable:
+            return .unavailable(reason: nil)
         }
-        return SendMaxPlan(duffs: plan.amountCredits / 1000, sweepCredits: plan.amountCredits)
     }
 }
 
@@ -219,6 +249,9 @@ final class SendAmountViewModel: ObservableObject {
         /// Platform to Core: the SDK refused this amount (`SourceFacts.Funding.refusedBySDK`); its reason or range is
         /// the message, and Try again asks it again, as a refusal can be temporary.
         case withdrawalRefused
+        /// Max found no amount on the other routes: `maxNotice` says why (an earlier payment still pending, a balance
+        /// too low for the fee), and Try again plans it again. Not sent until a plan lands or the amount is edited.
+        case maxUnavailable
         case ready
     }
 
@@ -374,7 +407,8 @@ final class SendAmountViewModel: ObservableObject {
     /// The amount is a Max that a source or balance change plans again: planned, being planned again, or not planned
     /// on the last read. A Max tap whose plan has not landed is not one yet, and neither is an empty field whose Max
     /// found nothing: Try again and the end of the restore sync plan that one again (`rereadSource`), and a Max tap
-    /// starts a new plan; another source does not plan it.
+    /// starts a new plan; another source does not plan it. A typed amount whose Max tap could not read anything is
+    /// one (its Max was asked for and is not sent as typed).
     private var isMaxAmount: Bool {
         isMax || facts.max == .replanning || (facts.max == .unplanned && amountDuffs > 0)
     }
@@ -460,7 +494,7 @@ final class SendAmountViewModel: ObservableObject {
         case .withdrawalRefused:
             // A Max planned again that found no maximum says why it is not sent; otherwise the amount's refusal.
             return facts.max == .unplanned ? maxNotice : withdrawalRefusalMessage
-        case .amountEmpty, .estimating, .ready:
+        case .amountEmpty, .estimating, .ready, .maxUnavailable:
             return maxNotice
         }
     }
@@ -484,8 +518,9 @@ final class SendAmountViewModel: ObservableObject {
         if facts.fee == .pending { return .estimating }
         // An unreadable balance is a failure before any amount is typed, so its error and Try again show at once.
         if facts.fee == .failed || facts.funding == .unknown || facts.balance == .unknown { return .feeFailed }
+        // A Max that found nothing, on an empty field too: why, or the fee failure when nothing could be read.
+        if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .maxUnavailable }
         if amountDuffs == 0 { return .amountEmpty }
-        if facts.max == .unplanned { return .feeFailed }
         if route == .coreToIdentity, amountDuffs < ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() {
             return .belowMinimum
         }
@@ -718,7 +753,7 @@ final class SendAmountViewModel: ObservableObject {
     /// failed retry leaves the dialog closed, never the holder without a way to read again (AC-01b). Also while the
     /// SDK refuses a Platform to Core amount: a refusal can be a balance read that failed.
     var isFeeRetryOffered: Bool {
-        state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused
+        state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused || state == .maxUnavailable
     }
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
@@ -1024,50 +1059,44 @@ final class SendAmountViewModel: ObservableObject {
         return await planMax()
     }
 
-    /// Fills the Max amount: the route's planner, or the Identity rule. When a first plan finds nothing the typed
-    /// amount stays and the balance check applies to it (an empty Platform to Core field becomes `.unplanned`, so the
-    /// SDK's reason shows with Try again); when a re-plan finds nothing the amount on screen is an earlier Max, which
-    /// stays `.unplanned` (Try again plans it again) and is never sent as a typed amount. A plan
-    /// that a source change or an amount
-    /// edit overtook while it ran is dropped: its amount is not for the route or the amount now on screen. Returns
-    /// false when it was overtaken.
+    /// Fills the Max amount: the route's planner, or the Identity rule. A Max that finds nothing never ends silently
+    /// (AC-01b, AC-08): its reason shows (`maxNotice`), or, when nothing could be read, the fee failure. Over a typed
+    /// amount a reason only says why, and the typed amount stays and is checked as typed; on an empty field, over an
+    /// earlier Max planned again, or with nothing read, it is `.unplanned`: not sent, with Try again planning it again,
+    /// until a plan lands or the amount is edited. A plan that a source change or an amount edit overtook while it
+    /// ran is dropped: its amount is not for the route or the amount now on screen. Returns false when it was
+    /// overtaken.
     @discardableResult
     private func planMax() async -> Bool {
         guard let route else { return true }
         return await runAmountOperation {
             if self.facts.max != .replanning { self.facts.max = .planning }
             self.maxNotice = nil
-            let plan: SendMaxPlan?
-            var notice: String?
+            let result: SendMaxPlanResult
             if self.source == .identity {
-                plan = await self.identityMaxDuffs().map { SendMaxPlan(duffs: $0, sweepCredits: nil) }
+                result = await self.identityMaxDuffs().map { .planned(SendMaxPlan(duffs: $0, sweepCredits: nil)) }
+                    ?? .unavailable(reason: nil)
             } else if route.isDecidedBySDKPreflight {
-                // One SDK answer gives the Max or says why there is none, as on the old Send.
-                guard let probe = await self.serializedSDKCall({ await self.maxPlanner.withdrawalMaxProbe() }) else {
-                    return
-                }
-                plan = probe.maxDuffs.flatMap { $0 > 0 ? SendMaxPlan(duffs: $0, sweepCredits: nil) : nil }
-                if plan == nil {
-                    notice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
-                        probe: probe, noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform),
-                        unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
-                }
+                // The SDK's Max lookup, one SDK call at a time.
+                let planner = self.maxPlanner
+                guard let answer = await self.serializedSDKCall({ await planner.maxPlan(route: route) }) else { return }
+                result = answer
             } else {
-                plan = await self.maxPlanner.maxPlan(route: route)
+                result = await self.maxPlanner.maxPlan(route: route)
             }
             guard !Task.isCancelled else { return }
-            self.maxNotice = notice
-            guard let plan else {
-                // A re-plan that found nothing keeps the earlier Max unsent. On an empty Platform to Core field the
-                // SDK's answer says why there is no Max, with Try again (`.unplanned`), as a refused amount does.
-                let offersTryAgain = self.facts.max == .replanning
-                    || (route.isDecidedBySDKPreflight && self.amountDuffs == 0)
-                self.facts.max = offersTryAgain ? .unplanned : nil
-                return
+            switch result {
+            case .planned(let plan):
+                self.maxNotice = plan.notice
+                self.amountDuffs = plan.duffs
+                self.amountText = plan.duffs > 0 ? self.shownText(forDuffs: plan.duffs) : ""
+                self.facts.max = plan.duffs > 0 ? .planned(sweepCredits: plan.sweepCredits) : nil
+            case .unavailable(let reason):
+                self.maxNotice = reason
+                let keepsTypedAmount = reason != nil && self.facts.max == .planning && self.amountDuffs > 0
+                self.facts.max = keepsTypedAmount ? nil : .unplanned
+                DWLogger.log("External send: no Max for route \(route), \(reason == nil ? "unread" : "with a reason")")
             }
-            self.amountDuffs = plan.duffs
-            self.amountText = plan.duffs > 0 ? self.shownText(forDuffs: plan.duffs) : ""
-            self.facts.max = plan.duffs > 0 ? .planned(sweepCredits: plan.sweepCredits) : nil
         }
     }
 

@@ -1980,7 +1980,7 @@ final class SendViewModel: ObservableObject {
         shieldedMaxNotice = nil
     }
 
-    private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
+    static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
         return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }

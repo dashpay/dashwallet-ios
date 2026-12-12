@@ -217,11 +217,6 @@ extension PlatformSendFundingChecking {
             ? .fundable : .notFundable
     }
 
-    /// Platform to Core Max: the most one withdrawal can carry now, in duffs (`PlatformWithdrawalMaxProbe.maxDuffs`).
-    func withdrawableMaxDuffs() async -> UInt64? {
-        await withdrawalMaxProbe().maxDuffs
-    }
-
     /// The funding step of `route` for `amountDuffs`, the one check both Send and preparation ask: these routes
     /// execute on less than the aggregate balance. Platform to Core asks the SDK about exactly that amount, Platform
     /// to Platform transfers out of the account holding the highest-balance row (and needs the fee too: unknown

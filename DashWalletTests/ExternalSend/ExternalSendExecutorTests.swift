@@ -1544,13 +1544,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         for cached in [UInt64(5_000_000), 0, nil] as [UInt64?] {
             balance = cached
             asked = []
-            let max = await funding.withdrawableMaxDuffs()
+            let max = await funding.withdrawalMaxProbe().maxDuffs
             XCTAssertEqual(max, 4_000, "cached balance \(String(describing: cached))")
             XCTAssertEqual(asked, [1])
         }
 
         answer = .answer(1, canWithdraw: false, reason: "Only dust")
-        let none = await funding.withdrawableMaxDuffs()
+        let none = await funding.withdrawalMaxProbe().maxDuffs
         XCTAssertEqual(none, 0)
         let probe = await funding.withdrawalMaxProbe()
         XCTAssertEqual(probe, .answered(.answer(1, canWithdraw: false, reason: "Only dust")),
