@@ -320,17 +320,32 @@ extension HomeViewController {
     }
 
     private func showCoinbaseAuthenticated() {
+        // Full screen in its own navigation stack, like the Buy & Sell shortcut,
+        // with a close button on the right.
+        let controller: UIViewController
         if Coinbase.shared.isAuthorized {
-            let controller = IntegrationViewController.controller(model: CoinbaseEntryPointModel())
-            controller.hidesBottomBarWhenPushed = true
-            let navigationController = BaseNavigationController(rootViewController: controller)
-            present(navigationController, animated: true, completion: nil)
+            let integration = IntegrationViewController.controller(model: CoinbaseEntryPointModel())
+            integration.userSignedOutBlock = { [weak integration] isNeedToShowSignOutError in
+                guard let presenter = integration?.navigationController?.presentingViewController else { return }
+                presenter.dismiss(animated: true) {
+                    guard isNeedToShowSignOutError else { return }
+                    presenter.showAlert(with: String(localized: "Error", comment: ""),
+                                        message: Coinbase.Error.userSessionRevoked.localizedDescription,
+                                        presentingViewController: presenter)
+                }
+            }
+            controller = integration
         } else {
-            let controller = ServiceOverviewViewController.controller()
-            controller.hidesBottomBarWhenPushed = true
-            let navigationController = BaseNavigationController(rootViewController: controller)
-            present(navigationController, animated: true, completion: nil)
+            controller = ServiceOverviewViewController.controller()
         }
+
+        controller.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak controller] _ in
+            controller?.navigationController?.dismiss(animated: true)
+        })
+
+        let navigationController = BaseNavigationController(rootViewController: controller)
+        navigationController.modalPresentationStyle = .fullScreen
+        present(navigationController, animated: true, completion: nil)
     }
 
     private func showUphold() {
