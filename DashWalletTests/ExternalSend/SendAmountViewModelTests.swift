@@ -51,6 +51,9 @@ final class SendAmountViewModelTests: XCTestCase {
 
     // MARK: - Fakes
 
+    /// Main-actor isolated, like the test: a call checks its gate and registers its continuation in one step, so the
+    /// test never sees a gap between the two.
+    @MainActor
     private final class FakeBalances: ExternalSendBalanceReading {
         var table: [SendSource: UInt64] = [:]
         /// When set, a read of this source suspends until `release`.
@@ -79,6 +82,9 @@ final class SendAmountViewModelTests: XCTestCase {
         }
     }
 
+    /// Main-actor isolated, like the test: a call checks its gate and registers its continuation in one step, so the
+    /// test never sees a gap between the two.
+    @MainActor
     private final class FakeEstimator: SendFeeEstimating {
         var defaultResult: SendFeeEstimate = .fee(1_000)
         var results: [SendRoute: SendFeeEstimate] = [:]
@@ -125,6 +131,9 @@ final class SendAmountViewModelTests: XCTestCase {
         }
     }
 
+    /// Main-actor isolated, like the test: a call checks its gate and registers its continuation in one step, so the
+    /// test never sees a gap between the two.
+    @MainActor
     private final class FakeMaxPlanner: SendMaxPlanning {
         /// A route missing from the table cannot be planned (nil). Duffs, whatever the source's own unit.
         var table: [SendRoute: UInt64] = [:]
