@@ -739,11 +739,13 @@ final class SendAmountViewModel: ObservableObject {
     /// stays.
     func pickSource(_ newSource: SendSource, facts: SendPairFacts) async {
         guard !isClosed else { return }
-        pairFacts = facts
-        guard case .route = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts) else {
+        // A refused pick changes nothing, its read included; a taken one adopts the read before its source read
+        // cancels a running load, so no older read lands after it.
+        guard case .route = SendPairPolicy.decide(source: newSource, destination: destination, facts: facts) else {
             DWLogger.log("External send: a picked source cannot pay this destination")
             return
         }
+        pairFacts = facts
         let isSameSource = newSource == source
         sourceChangedNotice = nil
         maxNotice = nil

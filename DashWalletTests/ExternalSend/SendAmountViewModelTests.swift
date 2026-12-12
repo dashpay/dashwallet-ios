@@ -3027,6 +3027,15 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(select.toastMessage)
     }
 
+    /// A refused pick changes nothing, the identity read it carried included.
+    func testARefusedPickKeepsSendsIdentityRead() async {
+        let vm = await makeVM(destination(.identityID, text: ownID), pinned: .core, recipient: recipient(ownID, own: false))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        await vm.pickSource(.identity, facts: SendPairFacts(identity: nil))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertEqual(vm.recipientName, "Your identity", "the refused pick's read did not land")
+    }
+
     func testPickingAnUnavailableSourceChangesNothing() async {
         let vm = await makeVM(destination(.identityID, text: otherID))
         XCTAssertEqual(vm.source, .shielded)
