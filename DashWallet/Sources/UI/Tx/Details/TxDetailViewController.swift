@@ -808,6 +808,8 @@ class SuccessTxDetailViewController: TXDetailViewController, NavigationBarDispla
     internal var closeButton: ActionButton!
 
     override func closeAction() {
+        // Close and VoiceOver's escape both land here: the send flow finishes once.
+        guard !isBeingDismissed else { return }
         dismiss(animated: true) { [weak self] in
             if let wSelf = self {
                 wSelf.delegate?.txDetailViewControllerDidFinish(controller: wSelf)

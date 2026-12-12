@@ -300,8 +300,8 @@ final class SendHandOffAmountMessageTests: XCTestCase {
     /// also next to a Try again that resumes the payment's own lock.
     func testAFailureThatMayHaveSentSaysSo() {
         let own = "Nothing was sent. Review the transfer and confirm it again."
-        XCTAssertEqual(PossibleSendText.failure(own, sentNothing: true), own)
-        XCTAssertEqual(PossibleSendText.failure(own, sentNothing: false), PossibleSendText.message)
+        XCTAssertEqual(SendConfirmSheet.failureText(own, sentNothing: true), own)
+        XCTAssertEqual(SendConfirmSheet.failureText(own, sentNothing: false), PossibleSendText.message)
     }
 
     /// A host that keeps its Send form: a send that left as sent must not

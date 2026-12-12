@@ -527,8 +527,9 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// Every route's send ends here once it left as sent (it went out, or
     /// may have). This landing keeps its Send form, so the form must not
     /// stay ready to submit the same payment again.
-    /// A payment that is not the form's (a scanned QR, NFC, the pasteboard,
-    /// a link) never handed it off, and leaves its draft alone.
+    /// A payment the form did not hand off (one the payment processor took
+    /// straight from a scan, NFC, the pasteboard or a link) leaves its draft
+    /// alone.
     override func finishSendFlow() {
         if embeddedSendViewModel.isSendHandedOff { embeddedSendViewModel.clearAfterSend() }
         super.finishSendFlow()
