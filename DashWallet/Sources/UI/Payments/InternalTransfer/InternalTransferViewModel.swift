@@ -1859,8 +1859,10 @@ final class InternalTransferViewModel: ObservableObject {
         localized: "You need a DashPay identity before you can move credits out of it.",
         comment: "Identity transfer source without a registered identity")
 
-    /// The consensus floor, not a product choice: below it the withdrawal's
-    /// Core output would be dust and the network rejects the transition.
+    /// The consensus floor, not a product choice: `min_withdrawal_amount` plus
+    /// the asset unlock's Core fee, which the network carves out of the amount
+    /// (`IdentityWithdrawViewModel.minimumWithdrawalCredits`); below it the
+    /// network rejects the transition.
     private static let identityWithdrawalMinimumMessage = String.localizedStringWithFormat(
         String(
             localized: "Enter at least %@ DASH",
