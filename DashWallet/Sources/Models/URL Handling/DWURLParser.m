@@ -82,7 +82,7 @@ NS_ASSUME_NONNULL_BEGIN
                 return nil;
             }
 
-            NSURL *paymentURL = [self paymentURLWithParams:params];
+            NSURL *paymentURL = [self paymentURLWithParams:params namingSender:YES];
             if (!paymentURL) {
                 return nil;
             }
@@ -101,6 +101,16 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     return nil;
+}
+
++ (nullable NSURL *)paymentURLForScannedLink:(NSURL *)url {
+    // Same routing as a deep link, so a scan pays exactly the links a deep link pays.
+    if (![url.scheme isEqual:@"dashwallet"] ||
+        ![[self actionForURL:url] isKindOfClass:DWURLPayAction.class]) {
+        return nil;
+    }
+
+    return [self paymentURLWithParams:[self parseParamsFromURL:url] namingSender:NO];
 }
 
 #pragma mark - Private
@@ -140,14 +150,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The `dash:` URI a `dashwallet://pay=` link stands for. A `sender` that names an app replaces
 /// the link's own label with one naming that app, and stays in the URI as the callback scheme.
-/// Otherwise (`sender` is not a scheme an app can own) `sender` is
+/// Otherwise (`namingSender` is NO, or `sender` is not a scheme an app can own) `sender` is
 /// dropped and the link keeps its own label. `BIP70URI` reads `req-sender` and `req-label` as
 /// `sender` and `label`, so neither is passed on: the URI carries one sender and one label, the
 /// ones decided here.
-+ (nullable NSURL *)paymentURLWithParams:(NSDictionary<NSString *, NSString *> *)params {
++ (nullable NSURL *)paymentURLWithParams:(NSDictionary<NSString *, NSString *> *)params
+                            namingSender:(BOOL)namingSender {
     NSMutableDictionary<NSString *, NSString *> *mutableParams = [params mutableCopy];
 
-    NSString *sender = [DWCallbackScheme validated:mutableParams[@"sender"]];
+    NSString *sender = namingSender ? [DWCallbackScheme validated:mutableParams[@"sender"]] : nil;
     NSString *ownLabel = mutableParams[@"label"] ?: mutableParams[@"req-label"];
     [mutableParams removeObjectsForKeys:@[ @"sender", @"req-sender", @"label", @"req-label" ]];
 

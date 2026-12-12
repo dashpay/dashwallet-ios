@@ -489,31 +489,29 @@ final class DestinationParserTests: XCTestCase {
         XCTAssertNil(spaced.callbackScheme)
     }
 
-    /// The terms the rewrite drops are judged by it: a link that hides terms in them, or names two recipients or
-    /// two senders, is no payment.
-    /// Callbacks that differ only in case are one callback, as for the `dash:` form.
-    func testADashwalletPayLinksSendersAreOneCallbackWhateverTheirCase() throws {
-        let link = "dashwallet://pay=\(core(.testnet))&sender=MyApp&req-sender=myapp"
-        XCTAssertNotNil(DestinationParser.walletPayLink(link))
-        XCTAssertNoThrow(try DestinationParser.parse(link, network: .testnet).get())
-    }
-
-    func testADashwalletPayLinkThatHidesTermsIsNoPayment() {
+    /// A `dashwallet://pay=` link pays exactly what its `dash:` form pays, its sender terms judged too; beyond that, a
+    /// link with no sender, a second `pay`, an address that is not letters and digits or another spelling of the
+    /// scheme is no payment.
+    func testADashwalletPayLinkPaysExactlyWhatItsDashFormPays() {
         let address = core(.testnet)
         let request = "req-r=https%3A%2F%2Fm.example%2Fpr"
-        for link in [
-            "dashwallet://pay=\(address)?x&sender=s&\(request)",
-            "dashwallet://pay=\(address)&amount=1&sender=s\n\(request)",
-            "dashwallet://pay=\(address)&sender=a&sender=b",
-            "dashwallet://pay=\(address)&pay=\(core(.testnet))&sender=s",
-            "dashwallet://pay=\(address)&sender",
-            "Dashwallet://pay=\(address)&sender=s",
-            "dashwallet://pay=\(address)&amount=1 &sender=s",
-            "dashwallet://pay=\(address)&amount=1\n&sender=s",
-            "dashwallet://pay=\(address)&sender=a&sen%64er=b",
-            "dashwallet://pay=\(address)&pa%79=\(address)&sender=s",
+        for terms in [
+            "amount=1&sender=s", "amount=1 &sender=s", "amount=1\n&sender=s", "sender=a&sender=b",
+            "sender=a&sen%64er=b", "sender=app&req-sender=app", "sender=MyApp&req-sender=myapp", "sender=s&\(request)",
+            "amount=1&amount=100&sender=s", "label=Coffee Shop&sender=s", "Sender=a&sender=b",
         ] {
-            XCTAssertNil(DestinationParser.walletPayLink(link), link)
+            let wallet = DestinationParser.parse("dashwallet://pay=\(address)&\(terms)", network: .testnet)
+            let dash = DestinationParser.parse("dash:\(address)?\(terms)", network: .testnet)
+            XCTAssertEqual(try? wallet.get(), try? dash.get(), terms)
+        }
+        for link in [
+            "dashwallet://pay=\(address)&amount=1",
+            "dashwallet://pay=\(address)&sender",
+            "dashwallet://pay=\(address)?x&sender=s&\(request)",
+            "dashwallet://pay=\(address)&pay=\(core(.testnet))&sender=s",
+            "dashwallet://pay=\(address)&pa%79=\(address)&sender=s",
+            "Dashwallet://pay=\(address)&sender=s",
+        ] {
             XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet).get(), link)
         }
     }
