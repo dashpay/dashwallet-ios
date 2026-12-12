@@ -378,6 +378,11 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var logged: [SendOutcome] = []
     private var restoreSyncBlocks = false
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
+    /// The sweep plan preparation reads again for a Shielded Max; nil is a plan that pays exactly the Max asked for
+    /// (`askedSweepCredits`), at `twoStepFee`. `sweepKinds` are the fee kinds it was read for.
+    private var sweep: ShieldedSweepAvailability?
+    private var askedSweepCredits: UInt64?
+    private var sweepKinds: [PlatformWalletManager.ShieldedFeeKind] = []
     private static let identityA = Data(repeating: 0xA1, count: 32)
     private var currentIdentityId: Data? = identityA
 
@@ -396,6 +401,13 @@ final class ExternalSendExecutorTests: XCTestCase {
             identityNetworkBalance: identityNetwork,
             drainPreview: drainPreview,
             platformFunding: platformFunding,
+            shieldedSweep: { [unowned self] kind in
+                sweepKinds.append(kind)
+                return sweep ?? .ready(ShieldedSweepPlan(
+                    amountCredits: askedSweepCredits ?? 0, feeCredits: Self.twoStepFee * 1000,
+                    inputCredits: (askedSweepCredits ?? 0) + Self.twoStepFee * 1000, remainingCredits: 0,
+                    followUpCredits: 0))
+            },
             prompt: prompt,
             isBlockedByInitialRestoreSync: { [unowned self] in restoreSyncBlocks },
             currentContext: { [unowned self] in context },
@@ -422,8 +434,12 @@ final class ExternalSendExecutorTests: XCTestCase {
         _ executor: ExternalSendExecutor, _ route: SendRoute, amount: UInt64 = amount, isMax: Bool = false,
         sweepCredits: UInt64? = nil
     ) async throws -> PreparedExternalSend {
-        try await executor.prepare(
-            route: route, destination: destination(for: route), amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+        // A Shielded Max carries its plan's credits, as Send hands them on.
+        let isSweep = isMax && ExternalSendExecutor.shieldedFeeKind(route) != nil
+        let credits = sweepCredits ?? (isSweep ? amount * 1000 : nil)
+        askedSweepCredits = credits
+        return try await executor.prepare(
+            route: route, destination: destination(for: route), amount: amount, isMax: isMax, sweepCredits: credits)
     }
 
     private func assertPrepareThrows(
@@ -2342,6 +2358,47 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
 
         XCTAssertEqual(credits.runs.map(\.sweepCredits), shieldedCoordinatorRoutes.flatMap { _ in [planCredits, nil] })
+    }
+
+    /// A Shielded Max of four notes pays the fee of four actions, which the two-action estimate understates: Confirm
+    /// shows the plan's fee, read again at preparation for the route's fee kind, in duffs rounded up. A typed amount
+    /// keeps the estimate.
+    func testShieldedMaxPreparesTheSweepPlansFeeForTheNotesItSpends() async throws {
+        let planCredits: UInt64 = 6_082_800
+        let fourActions: UInt64 = 7_000_001
+        sweep = .ready(ShieldedSweepPlan(amountCredits: planCredits, feeCredits: fourActions,
+                                         inputCredits: planCredits + fourActions, remainingCredits: 0, followUpCredits: 0))
+        let executor = makeExecutor()
+        for route in shieldedCoordinatorRoutes {
+            let max = try await prepare(executor, route, amount: planCredits / 1000, isMax: true, sweepCredits: planCredits)
+            XCTAssertEqual(max.fee, 7_001, "\(route)")
+            let typed = try await prepare(executor, route)
+            XCTAssertEqual(typed.fee, Self.twoStepFee, "\(route)")
+        }
+        XCTAssertEqual(sweepKinds, [.withdrawal, .transfer, .unshield, .identityTopUpFromPool])
+    }
+
+    /// A sweep plan that no longer pays the Max Send planned (the notes changed, or an earlier spend still confirms)
+    /// sends the holder back to plan Max again; one that cannot be read blocks Confirm, as the drain's re-check does.
+    func testShieldedMaxWhosePlanNoLongerPaysTheMaxSendsBackToPlanMaxAgain() async {
+        let planCredits: UInt64 = 6_082_800
+        let moved = ShieldedSweepPlan(amountCredits: planCredits + 1, feeCredits: 1, inputCredits: planCredits + 2,
+                                      remainingCredits: 0, followUpCredits: 0)
+        let answers: [(ShieldedSweepAvailability, ExternalSendError)] = [
+            (.ready(moved), .balanceNotEnough), (.waitingForConfirmation(5_000), .balanceNotEnough),
+            (.unavailable, .balanceUnavailable),
+        ]
+        let executor = makeExecutor()
+        for (answer, expected) in answers {
+            sweep = answer
+            do {
+                _ = try await prepare(executor, .shieldedToCore, amount: planCredits / 1000, isMax: true,
+                                      sweepCredits: planCredits)
+                XCTFail("\(answer)")
+            } catch {
+                XCTAssertEqual(error as? ExternalSendError, expected, "\(answer)")
+            }
+        }
     }
 
     func testCoreToShieldedReceivesIsMaxForTheWholeWalletDrain() async throws {

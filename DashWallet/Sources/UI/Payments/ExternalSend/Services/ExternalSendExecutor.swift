@@ -398,6 +398,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let identityNetworkBalance: IdentityNetworkBalanceReading
     private let drainPreview: CoreDrainPreviewing
     private let platformFunding: PlatformSendFundingChecking
+    private let shieldedSweep: @MainActor (PlatformWalletManager.ShieldedFeeKind) -> ShieldedSweepAvailability
     private let prompt: any SendAuthenticationPrompting
     private let isBlockedByInitialRestoreSync: () -> Bool
     private let currentContext: @MainActor () -> ExternalSendContext
@@ -418,6 +419,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         identityNetworkBalance: IdentityNetworkBalanceReading = LiveIdentityNetworkBalance(),
         drainPreview: CoreDrainPreviewing = LiveCoreDrainPreview(),
         platformFunding: PlatformSendFundingChecking = LivePlatformSendFunding(),
+        shieldedSweep: @escaping @MainActor (PlatformWalletManager.ShieldedFeeKind) -> ShieldedSweepAvailability = {
+            ShieldedTransferCoordinator.sweepAvailability(feeKind: $0)
+        },
         prompt: any SendAuthenticationPrompting = AuthenticationService.shared,
         isBlockedByInitialRestoreSync: @escaping () -> Bool = {
             WalletSendService.isCoreSpendBlockedByInitialRestoreSync
@@ -441,6 +445,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         self.identityNetworkBalance = identityNetworkBalance
         self.drainPreview = drainPreview
         self.platformFunding = platformFunding
+        self.shieldedSweep = shieldedSweep
         self.prompt = prompt
         self.isBlockedByInitialRestoreSync = isBlockedByInitialRestoreSync
         self.currentContext = currentContext
@@ -627,7 +632,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .failed, .timedOut: throw ExternalSendError.authenticationFailed
         }
 
-        guard case .fee(var fee, var minerFee) = await fees.estimate(route: route, amount: amount) else {
+        let estimate: SendFeeEstimate
+        if isMax, let feeKind = Self.shieldedFeeKind(route) {
+            estimate = .fee(try sweepFee(feeKind, sweepCredits: sweepCredits))
+        } else {
+            estimate = await fees.estimate(route: route, amount: amount)
+        }
+        guard case .fee(var fee, var minerFee) = estimate else {
             throw ExternalSendError.feeUnavailable
         }
         if isMax && route == .coreToShielded {
@@ -653,6 +664,21 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return PreparedExternalSend(
             route: route, amount: amount, fee: fee, assetLockMinerFee: minerFee, isMax: isMax,
             sweepCredits: sweepCredits, plan: .routed(destination: destination))
+    }
+
+    /// A Shielded Max's fee: the sweep plan read again, which must still pay exactly the Max Send planned
+    /// (`sweepCredits`); its fee for the notes it spends, in duffs rounded up (`ExternalSendFeeEstimator.duffs`). As in
+    /// the drain's re-check, a plan that no longer pays that Max (or waits for an earlier spend) sends the holder back to
+    /// Send to plan it again, and a plan that cannot be read blocks Confirm.
+    private func sweepFee(_ kind: PlatformWalletManager.ShieldedFeeKind, sweepCredits: UInt64?) throws -> UInt64 {
+        switch shieldedSweep(kind) {
+        case .ready(let plan) where plan.amountCredits == sweepCredits:
+            return ExternalSendFeeEstimator.duffs(plan.feeCredits)
+        case .ready, .waitingForConfirmation:
+            throw ExternalSendError.balanceNotEnough
+        case .unavailable:
+            throw ExternalSendError.balanceUnavailable
+        }
     }
 
     /// The wallet, network and (for an Identity source) Current identity are still the ones the send was prepared for.

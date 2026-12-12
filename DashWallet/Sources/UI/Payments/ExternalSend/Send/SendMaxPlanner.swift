@@ -20,11 +20,13 @@ import Foundation
 import SwiftDashSDK
 
 /// A route's Max: in duffs whatever the source's own unit, and for a Shielded source the sweep plan's exact
-/// credits, which need not be whole duffs. `notice` is what the old Send says next to such a Max (a drain of too many
-/// separate payments), nil for none.
+/// credits, which need not be whole duffs, and the plan's fee for the notes it spends (`sweepFeeCredits`), which Send
+/// shows for that Max. `notice` is what the old Send says next to such a Max (a drain of too many separate payments),
+/// nil for none.
 struct SendMaxPlan: Equatable {
     let duffs: UInt64
     let sweepCredits: UInt64?
+    var sweepFeeCredits: UInt64? = nil
     var notice: String? = nil
 }
 
@@ -215,7 +217,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
                 return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
             }
-            return .planned(SendMaxPlan(duffs: plan.amountCredits / 1000, sweepCredits: plan.amountCredits))
+            return .planned(SendMaxPlan(duffs: plan.amountCredits / 1000, sweepCredits: plan.amountCredits,
+                                        sweepFeeCredits: plan.feeCredits))
         case .waitingForConfirmation(let credits):
             return .unavailable(reason: SendViewModel.shieldedConfirmingMessage(credits))
         case .unavailable:

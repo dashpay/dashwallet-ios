@@ -188,8 +188,9 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999)),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable), .unavailable(reason: nil))
+        // The plan's fee for the notes it spends goes with the Max, for Send to show.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500)),
-                       .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500)))
+                       .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))
 
         func quote(_ status: WalletDrainPreview.Status, credits: UInt64?) -> WalletDrainPreview {
             WalletDrainPreview(candidateInputCount: 3, candidateBalanceDuffs: 1_000_000, poolFeeCredits: 9_000_000,
