@@ -145,24 +145,23 @@ final class SendAmountViewModel: ObservableObject {
     /// The source balance is read again when it ends: funds the sync restored count without a new pick.
     @Published private var isInitialRestoreSyncRunning = false {
         didSet {
-            guard oldValue, !isInitialRestoreSyncRunning, didLoad else { return }
-            // Before the starting source is applied there is no source to read again: `load` reads it once it is.
-            guard isStartingSourceSettled else {
-                rereadsWhenStartingSourceSettles = true
-                return
-            }
-            // While Continue prepares the amount on screen, nothing re-plans it: `proceed` reads it once it returns.
-            guard !isContinuing else {
-                rereadsWhenContinueEnds = true
-                return
-            }
-            Task { await self.rereadSource() }
+            guard oldValue, !isInitialRestoreSyncRunning else { return }
+            rereadWhenSyncEnds()
         }
     }
-    /// The restore sync ended while Continue prepared.
+    /// A sync ended while Continue prepared.
     private var rereadsWhenContinueEnds = false
     private var initialRestoreSyncCancellable: AnyCancellable?
     private let initialRestoreSyncNow: () -> Bool
+    /// The chain is synced (`SyncingActivityMonitor` `.syncDone`), which the Core to Shielded drain needs
+    /// (`ShieldedTransferCoordinator.performWalletDrain`). A drain Max on screen is planned again once it is.
+    @Published private var isChainSynced = false {
+        didSet {
+            guard !oldValue, isChainSynced, route == .coreToShielded, isMaxAmount else { return }
+            rereadWhenSyncEnds()
+        }
+    }
+    private var chainSyncCancellable: AnyCancellable?
 
     /// Called with what Continue hands on; only when `isContinueEnabled`. Continue shows busy until it returns.
     var onContinue: ((SendAmountRequest) async -> Void)?
@@ -181,7 +180,7 @@ final class SendAmountViewModel: ObservableObject {
     private var didLoad = false
     /// `load` has applied the starting source, or a pick overtook it.
     private var isStartingSourceSettled = false
-    /// The restore sync ended before the starting source was settled.
+    /// A sync ended before the starting source was settled.
     private var rereadsWhenStartingSourceSettles = false
     /// The source operation running: the read of a source's balance and what follows it. A newer source operation
     /// cancels it, and a cancelled one changes nothing.
@@ -201,6 +200,7 @@ final class SendAmountViewModel: ObservableObject {
          currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader(),
          initialRestoreSync: AnyPublisher<Bool, Never> = WalletSendService.coreSpendBlockedByInitialRestoreSync,
          initialRestoreSyncNow: @escaping () -> Bool = { WalletSendService.isCoreSpendBlockedByInitialRestoreSync },
+         chainSynced: AnyPublisher<Bool, Never> = SendAmountViewModel.chainSynced,
          decimalSeparator: String = Locale.current.decimalSeparator ?? ".") {
         self.destination = destination
         self.decimalSeparator = decimalSeparator
@@ -214,6 +214,17 @@ final class SendAmountViewModel: ObservableObject {
         self.initialRestoreSyncNow = initialRestoreSyncNow
         initialRestoreSyncCancellable = initialRestoreSync
             .sink { [weak self] in self?.isInitialRestoreSyncRunning = $0 }
+        chainSyncCancellable = chainSynced.sink { [weak self] in self?.isChainSynced = $0 }
+    }
+
+    /// Whether the chain is synced (`SyncingActivityMonitor` `.syncDone`) now, then after every sync state change.
+    nonisolated static var chainSynced: AnyPublisher<Bool, Never> {
+        NotificationCenter.default.publisher(for: SyncingActivityMonitor.syncStateChangedNotificationName)
+            .receive(on: DispatchQueue.main)
+            .map { _ in () }
+            .prepend(())
+            .map { _ in SyncingActivityMonitor.shared.state == .syncDone }
+            .eraseToAnyPublisher()
     }
 
     // MARK: - What the screen shows
@@ -352,10 +363,12 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Under the amount: why it cannot continue. The fee failure wins (AC-01b): under its open dialog there is no
-    /// line, after Close its heading. Otherwise a Max tap that found nothing says why first, in every state and on
+    /// line, after Close its heading. A Core to Shielded Max before the chain syncs says so, in the old Send's words.
+    /// Otherwise a Max tap that found nothing says why first, in every state and on
     /// every route, so the tap never looks ignored; the line goes with the next change (`maxNotice`).
     var amountErrorMessage: String? {
         if state == .feeFailed { return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading }
+        if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
@@ -429,12 +442,18 @@ final class SendAmountViewModel: ObservableObject {
     /// The Core source cannot send during a restored wallet's first sync; the other sources can.
     var isBlockedBySync: Bool { source == .core && isInitialRestoreSyncRunning }
 
+    /// A Core to Shielded Max (the drain) waits for the chain to sync: the drain refuses before it
+    /// (`CoreShieldedDrainService.ServiceError.requiresSync`). A typed amount on the route does not wait.
+    private var isDrainWaitingForSync: Bool { route == .coreToShielded && isMaxAmount && !isChainSynced }
+
     /// A Max plan is running: its amount is not in yet.
     var isPlanningMax: Bool { facts.max == .planning || facts.max == .replanning }
 
-    /// Off while the funding check of the amount is pending, even with a known fee.
+    /// Off while the funding check of the amount is pending, even with a known fee, and while a drain Max waits for
+    /// the chain to sync.
     var isContinueEnabled: Bool {
         state == .ready && facts.funding != .pending && !isContinuing && !isBlockedBySync && !isPlanningMax
+            && !isDrainWaitingForSync
     }
     /// Progress on the payment request's Continue button, which has no keypad. The keypad's Continue shows progress
     /// only while Continue prepares (`isKeypadLocked`): DashUIKit's keypad locks its keys with the same flag, so a
@@ -948,6 +967,22 @@ final class SendAmountViewModel: ObservableObject {
         case .dash: return typed(duffs.dashAmount, digits: 8)
         case .fiat: return converter.fiat(forDuffs: duffs).map { typed($0, digits: 2) } ?? ""
         }
+    }
+
+    /// A sync Send waited for ended: reads the source again, a Max on it planned again. Before the starting source is
+    /// applied there is no source to read again: `load` reads it once it is. While Continue prepares the amount on
+    /// screen, nothing re-plans it: `proceed` reads it once it returns.
+    private func rereadWhenSyncEnds() {
+        guard didLoad else { return }
+        guard isStartingSourceSettled else {
+            rereadsWhenStartingSourceSettles = true
+            return
+        }
+        guard !isContinuing else {
+            rereadsWhenContinueEnds = true
+            return
+        }
+        Task { await self.rereadSource() }
     }
 
     /// Reads the current source's balance again, keeping the amount and its Max intent: a Max, planned or being

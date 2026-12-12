@@ -384,12 +384,16 @@ final class SendAmountViewModelTests: XCTestCase {
                                      balances: balances, feeEstimator: estimator, maxPlanner: planner,
                                      converter: converter, currentIdentity: identity,
                                      initialRestoreSync: restoreSync(startingAt: restoreSyncBlocks),
+                                     chainSynced: chainSyncGate.eraseToAnyPublisher(),
                                      decimalSeparator: decimalSeparator)
         vm.typingDebounce = .zero
         vm.onContinue = { [unowned self] request in continued.append(request) }
         if load { await vm.load() }
         return vm
     }
+
+    /// Whether the chain is synced, for every view model `makeVM` makes; `send` moves it.
+    private let chainSyncGate = CurrentValueSubject<Bool, Never>(true)
 
     /// The restore-sync gate of the last view model made; `send` moves it.
     private var restoreSyncGate = CurrentValueSubject<Bool, Never>(false)
@@ -2652,6 +2656,30 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.setAmountText("1")
         XCTAssertEqual(vm.state, .notEnough)
         XCTAssertFalse(vm.isFeeFailureDialogPresented, "an empty source is not a fee failure")
+    }
+
+    /// A Core to Shielded Max (the drain) does not continue before the chain syncs: Send says why in the old Send's
+    /// words, without the restore note, and plans the Max again once the sync completes. A typed amount does not wait.
+    func testACoreToShieldedMaxWaitsForTheChainToSync() async {
+        chainSyncGate.send(false)
+        balances.table = [.core: coreBalance, .shielded: 0, .platform: 0]
+        let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText))
+        await vm.tapMax()
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertFalse(vm.isContinueEnabled)
+        XCTAssertFalse(vm.isBlockedBySync)
+        XCTAssertEqual(vm.amountErrorMessage, CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription)
+
+        planner.table[.coreToShielded] = 499_990_000
+        chainSyncGate.send(true)
+        for _ in 0 ..< 200 where vm.amountDuffs != 499_990_000 || !vm.isContinueEnabled { await Task.yield() }
+        XCTAssertEqual(vm.amountDuffs, 499_990_000, "the Max is planned again once the chain is synced")
+        XCTAssertTrue(vm.isContinueEnabled)
+        XCTAssertNil(vm.amountErrorMessage)
+
+        chainSyncGate.send(false)
+        await vm.setAmountText("1")
+        XCTAssertTrue(vm.isContinueEnabled, "a typed amount does not wait for the sync")
     }
 
     /// Funds restored while Send is open count once the restore sync ends, without picking the source again.
