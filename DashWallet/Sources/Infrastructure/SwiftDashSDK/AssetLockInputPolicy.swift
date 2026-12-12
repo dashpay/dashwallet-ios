@@ -190,13 +190,26 @@ enum AssetLockInputLimit {
 
     /// Whether `error` is the asset-lock input limit — the SDK's typed refusal
     /// (FFI code 60) or `TooManyInputsError` — directly or wrapped by one of
-    /// the coordinators that report it.
+    /// the coordinators that report it. An SDK refusal the wallet classes as a
+    /// payment that may have left (a resumed tracked lock) is not: combining
+    /// coins and trying again could fund a second lock.
     static func isTooManyInputs(_ error: Error) -> Bool {
-        switch innermost(error) {
-        case is TooManyInputsError, PlatformWalletError.assetLockTooManyInputs:
-            return true
-        default:
+        let inner = innermost(error)
+        if inner is TooManyInputsError { return true }
+        guard case PlatformWalletError.assetLockTooManyInputs = inner, let refusal = inner as? PlatformWalletError else {
             return false
+        }
+        return isReadByItsCase(refusal)
+    }
+
+    /// True when the wallet classes the failure not sent, or does not class it
+    /// (`nil`: a failure no wallet error classified), so the caller reads it by
+    /// its case as before the class existed; false for one that may have left
+    /// (maybe sent, a held lock), whatever its case.
+    static func isReadByItsCase(_ error: PlatformWalletError) -> Bool {
+        switch error.delivery {
+        case .notSent?, nil: return true
+        case .maybeSent?, .lockHeld?: return false
         }
     }
 
@@ -231,10 +244,13 @@ enum AssetLockInputLimit {
     /// Runs `work`, the SDK call that builds the lock `check` describes, and
     /// reports the SDK's input-limit refusal as `TooManyInputsError`, so the
     /// surface can re-check that lock after combining coins.
+    /// A refusal the wallet classes as a payment that may have left is thrown
+    /// as it came, so its class reaches the caller.
     static func mappingRefusal<T>(_ check: Check, _ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
-        } catch PlatformWalletError.assetLockTooManyInputs {
+        } catch let refusal as PlatformWalletError {
+            guard case .assetLockTooManyInputs = refusal, isReadByItsCase(refusal) else { throw refusal }
             throw TooManyInputsError(check: check)
         }
     }
