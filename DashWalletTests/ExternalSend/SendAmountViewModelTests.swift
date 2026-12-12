@@ -169,9 +169,24 @@ final class SendAmountViewModelTests: XCTestCase {
         /// The funding limit of each route; none by default.
         var limits: [SendRoute: SendFundingLimit] = [:]
         private(set) var limitReads: [SendRoute] = []
+        /// When set, the next limit read suspends until `releaseLimit`; whether it was cancelled is recorded.
+        var holdLimit = false
+        private var heldLimit: CheckedContinuation<Void, Never>?
+        private(set) var cancelledLimitReads = 0
+        var isHoldingLimit: Bool { heldLimit != nil }
         func fundingLimit(route: SendRoute) async -> SendFundingLimit {
             limitReads.append(route)
+            if holdLimit {
+                holdLimit = false
+                await withCheckedContinuation { heldLimit = $0 }
+                if Task.isCancelled { cancelledLimitReads += 1 }
+            }
             return limits[route] ?? .none
+        }
+        func releaseLimit() {
+            holdLimit = false
+            heldLimit?.resume()
+            heldLimit = nil
         }
 
         /// Platform to Core answers as the live planner does, from the SDK's Max lookup (`withdrawalProbe`).
@@ -1957,6 +1972,29 @@ final class SendAmountViewModelTests: XCTestCase {
             await vm.retryFee()
             XCTAssertEqual(vm.state, .ready, "\(route): no ceiling, no refusal")
         }
+    }
+
+    /// A source read's funding-limit read ends with the source read: a newer source read and `close()` cancel it.
+    func testTheFundingLimitReadIsCancelledByANewerSourceReadAndByClose() async {
+        let vm = await makeVM()
+        planner.holdLimit = true
+        let first = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !planner.isHoldingLimit { await Task.yield() }
+        XCTAssertTrue(planner.isHoldingLimit)
+        let second = Task { await vm.pickSource(.shielded, facts: currentFacts) }
+        for _ in 0 ..< 200 where planner.limitReads.count < 3 { await Task.yield() }
+        planner.releaseLimit()
+        await first.value
+        await second.value
+        XCTAssertEqual(planner.cancelledLimitReads, 1, "the newer source read cancelled the older limit read")
+
+        planner.holdLimit = true
+        let third = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !planner.isHoldingLimit { await Task.yield() }
+        vm.close()
+        planner.releaseLimit()
+        await third.value
+        XCTAssertEqual(planner.cancelledLimitReads, 2, "close() cancelled the running limit read")
     }
 
     /// The shield capacity and the Shielded ceiling are facts of the source, read with it: typing reads neither again,

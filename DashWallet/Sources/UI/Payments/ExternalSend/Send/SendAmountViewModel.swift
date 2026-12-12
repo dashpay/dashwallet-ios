@@ -813,6 +813,7 @@ final class SendAmountViewModel: ObservableObject {
         isClosed = true
         sourceTask?.cancel()
         amountTask?.cancel()
+        fundingLimitRead?.cancel()
         preparationRecheck?.cancel()
     }
 
@@ -1049,6 +1050,7 @@ final class SendAmountViewModel: ObservableObject {
         let newRoute = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts).route
         facts = SourceFacts(source: newSource, route: newRoute, max: max, confirmRefusedAmount: confirmRefusedAmount)
         let planner = maxPlanner
+        fundingLimitRead?.cancel()
         fundingLimitRead = newRoute.map { route in Task { await planner.fundingLimit(route: route) } }
         let reading = Task {
             let balance = await balances.spendableBalance(of: newSource)
