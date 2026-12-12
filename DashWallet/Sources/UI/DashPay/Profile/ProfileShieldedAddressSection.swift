@@ -106,9 +106,10 @@ private enum PreviewStates {
 
     static func make(_ read: ProfileShieldedAddressReadResult?, store: ProfileShieldedAddressScopeState = .idle,
                      confirmation: ProfileShieldedAddressConfirmation? = nil,
-                     outcome: ProfileShieldedAddressOutcome? = nil) -> ProfileShieldedAddressDisplayState {
+                     outcome: ProfileShieldedAddressOutcome? = nil,
+                     savingProfile: Bool = false) -> ProfileShieldedAddressDisplayState {
         ProfileShieldedAddressDisplay.make(store: store, read: read, confirmation: confirmation, outcome: outcome,
-                                           network: .testnet)
+                                           network: .testnet, savingProfile: savingProfile)
     }
 
     static func reading(_ address: ShieldedAddressReading.Address, profile: Bool = true,
@@ -140,6 +141,15 @@ private struct PreviewSection: View {
 
 #Preview("Checking") {
     PreviewSection(state: PreviewStates.make(nil))
+}
+
+#Preview("Updating the profile") {
+    PreviewSection(state: PreviewStates.make(nil, savingProfile: true))
+}
+
+#Preview("Updating the profile, largest text") {
+    PreviewSection(state: PreviewStates.make(nil, savingProfile: true))
+        .environment(\.dynamicTypeSize, .accessibility5)
 }
 
 #Preview("Not known") {
