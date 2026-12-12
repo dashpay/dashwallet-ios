@@ -521,6 +521,42 @@ final class SendAmountViewModelContactTests: XCTestCase {
         }
     }
 
+    /// A fee or balance read that fails under any of Send's own refusals (the contact minimum, feature 1's plan
+    /// refusal, a Max that cannot be planned) keeps the refusal's message, with no fee Try again under it (SCR-04,
+    /// re-review P5). The state is the fee's failure, so only the refusal keeps Try again away.
+    func testNoFeeRetryUnderSendsOwnRefusals() async throws {
+        let minimum = ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001)
+        let belowMinimum = try makeVM()
+        await belowMinimum.load()
+        await belowMinimum.setAmountText("0.0011414")
+        planChecks.outcome = .refusedMissing(5_000_000_000)
+        let planRefused = try makeVM()
+        await planRefused.load()
+        await planRefused.setAmountText("0.5")
+        maxPlanner.plan = nil
+        planChecks.outcome = .failed
+        planChecks.maxRefusal = .notActiveOnNetwork
+        let maxRefused = try makeVM()
+        await maxRefused.load()
+        await maxRefused.pickSource(.shielded)
+        await maxRefused.tapMax()
+        let texts: [String: String?] = [
+            "minimum": minimum,
+            "plan": IdentityShieldedPlanOutcome.refusedMissing(5_000_000_000).refusalMessage,
+            "max": ContactPrepareRefusal.notActiveOnNetwork.message,
+        ]
+        let screens: [String: SendAmountViewModel] = ["minimum": belowMinimum, "plan": planRefused, "max": maxRefused]
+        for (name, vm) in screens {
+            let text: String? = texts[name].flatMap { $0 }
+            XCTAssertEqual(vm.amountErrorMessage, text, name)
+            vm.confirmReportedFeeFailure()
+            vm.dismissFeeFailureDialog()
+            XCTAssertEqual(vm.state, .feeFailed, name)
+            XCTAssertEqual(vm.amountErrorMessage, text, name)
+            XCTAssertFalse(vm.isFeeRetryOffered, name)
+        }
+    }
+
     /// A Max the SDK cannot plan because private payments to contacts are not active on this network gives that
     /// reason, with no retry, from either source: never the fee failure's Try again loop (AC-17, OD-18).
     func testAMaxOnANetworkWherePaymentsAreNotActiveSaysSo() async throws {
