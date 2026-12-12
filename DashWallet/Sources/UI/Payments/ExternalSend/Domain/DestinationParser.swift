@@ -78,11 +78,14 @@ enum DestinationParser {
         let rest = terms.dropFirst()
         /// A term's key as `BIP70URI` reads it: percent-decoded, case kept.
         func key(_ term: Substring) -> String? { String(term.prefix { $0 != "=" }).removingPercentEncoding }
-        // The router's own reading of a sender: a term `sender=<value>` with one `=`, its key as written.
-        let namesSender = rest.contains { $0.split(separator: "=", omittingEmptySubsequences: false).first == "sender"
-            && $0.filter { $0 == "=" }.count == 1 }
+        // The router's own reading of a sender: the term percent-decoded (it reads the URL's decoded host) is
+        // `sender=<value>` with one `=`.
+        let namesSender = rest.contains { term in
+            let decoded = String(term).removingPercentEncoding ?? String(term)
+            return decoded.hasPrefix("sender=") && decoded.filter { $0 == "=" }.count == 1
+        }
         guard namesSender, !rest.contains(where: { key($0) == "pay" }) else { return nil }
-        return rest.isEmpty ? "dash:\(address)" : "dash:\(address)?\(rest.joined(separator: "&"))"
+        return "dash:\(address)?\(rest.joined(separator: "&"))"
     }
 
     /// Text that starts with a payment scheme (`dash:`, `pay:`, `dashwallet:`, `bitcoin:`), alone or with the rest
