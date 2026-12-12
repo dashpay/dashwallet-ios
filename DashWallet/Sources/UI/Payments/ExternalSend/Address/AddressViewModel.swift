@@ -22,14 +22,18 @@ import UIKit
 /// The one place the Address screen reads the clipboard. Faked in tests.
 protocol ClipboardReading {
     func readString() -> String?
+    /// Whether the clipboard holds text, without reading it (no paste prompt).
+    var hasStrings: Bool { get }
 }
 
 /// Reads `UIPasteboard.general`. Only `AddressViewModel.showClipboard()` calls it, inside the tap, so the
-/// system paste notice never appears before the user asks. A paste the user declines reads as nothing.
+/// system paste notice never appears before the user asks. A paste the user declines reads as nil.
 struct LiveClipboard: ClipboardReading {
     func readString() -> String? {
         UIPasteboard.general.string
     }
+
+    var hasStrings: Bool { UIPasteboard.general.hasStrings }
 }
 
 /// SCR-02 Address: enter, paste on tap or scan a destination. Everything invalid or unknown stops here;
@@ -117,9 +121,9 @@ final class AddressViewModel: ObservableObject {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
         let edited = DestinationParser.startsWithPaymentScheme(trimmed)
             ? newText.trimmingCharacters(in: .newlines) : lines.joined()
-        // Only an edit is an edit: Return, or a write of the same text (focus, an input method's commit), keeps the
-        // link the field holds, its state and the clipboard row.
-        guard edited != text else { return }
+        // Only an edit is an edit: Return (a line break wherever the cursor is), or a write of the same text (focus, an
+        // input method's commit), keeps the link the field holds, its state and the clipboard row.
+        guard edited != text, lines.joined() != text.components(separatedBy: .newlines).joined() else { return }
         replaceText(with: edited)
     }
 
@@ -130,7 +134,9 @@ final class AddressViewModel: ObservableObject {
         fieldGeneration += 1
         lookupGeneration = nil
         clipboard = .button
-        state = isChecking ? .checking : contentsState
+        // New contents are not checked yet: a fetch begun for the old ones does not hold them (`beginChecking` after
+        // them does).
+        state = contentsState
     }
 
     /// A request fetch or an Identity lookup for the field's contents is running.
@@ -147,7 +153,13 @@ final class AddressViewModel: ObservableObject {
 
     func showClipboard() {
         guard !isFieldReadOnly else { return }
-        let found = pasteboard.readString().flatMap { DestinationParser.findMatch(in: $0, network: network) }
+        guard let content = pasteboard.readString() else {
+            // Text the clipboard holds but the read did not return is a paste the user declined: nothing is said
+            // about what the clipboard holds.
+            clipboard = pasteboard.hasStrings ? .button : .nothing
+            return
+        }
+        let found = DestinationParser.findMatch(in: content, network: network)
         clipboard = found.map { .found($0.destination, text: $0.text) } ?? .nothing
     }
 
@@ -171,8 +183,8 @@ final class AddressViewModel: ObservableObject {
         await resolveField()
     }
 
-    /// The flow is fetching a payment request for what was entered or scanned: the field is read-only until the last
-    /// fetch and lookup end. The flow goes on from here with what it fetches, so the clipboard row is not offered again
+    /// The caller is fetching a payment request for the field's contents: the field is read-only until the last fetch
+    /// and lookup end. The caller goes on from here with what it fetches, so the clipboard row is not offered again
     /// when Back returns to Address.
     func beginChecking() {
         checkingDepth += 1
@@ -181,7 +193,7 @@ final class AddressViewModel: ObservableObject {
     }
 
     /// The fetch is over: once nothing else is checked, a filled field can continue again and an empty one (a scanned
-    /// link) cannot. A fetch the flow cancelled for a newer destination ends here too, and decides nothing.
+    /// link) cannot. A fetch for contents the field no longer holds decides nothing.
     func endChecking() {
         guard checkingDepth > 0 else { return }
         checkingDepth -= 1
@@ -250,14 +262,14 @@ final class AddressViewModel: ObservableObject {
         lookupGeneration = nil
         // A cancelled lookup is no answer: the field can be checked again.
         guard !Task.isCancelled else {
-            state = isChecking ? .checking : contentsState
+            state = contentsState
             return
         }
-        // The latest lookup's answer stands, as a destination handed on does: a fetch still running is one the flow
-        // cancelled for this destination.
+        // The latest lookup's answer stands, as a destination handed on does: a fetch still running was begun for
+        // older contents.
         switch result {
         case .found(let recipient):
-            state = isChecking ? .checking : contentsState
+            state = contentsState
             handOn(destination, recipient)
         case .notFound:
             state = .notFound

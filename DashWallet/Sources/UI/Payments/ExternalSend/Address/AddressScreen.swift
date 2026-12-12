@@ -178,14 +178,16 @@ private let previewAddress = "XyZ8kFqW3nR5tHmB2vJcL7pQaS4dEuG9wN"
 private let previewIdentityID = "4EfA9Jrvv7vTuTWfQsoCgQ9nQJi1JkZDzrmAu5AY4DpZ"
 private let previewLongAddress = "dash1kxqyzzjn8cl0sgr5vmw4pe3tq7h2fuaxd9yc6gs0lnrzv5w8j4ek3m2pt7qhxy9"
 
-private func previewFound(_ shown: String) -> AddressViewModel.Clipboard {
-    .found(Destination(type: .platformAddress, text: previewLongAddress), text: shown)
+/// A clipboard row showing `shown`, which fills the field with `destination`.
+private func previewFound(_ destination: Destination, shown: String? = nil) -> AddressViewModel.Clipboard {
+    .found(destination, text: shown ?? destination.text)
 }
 
 private struct PreviewClipboard: ClipboardReading {
     var content: String?
 
     func readString() -> String? { content }
+    var hasStrings: Bool { content != nil }
 }
 
 private struct PreviewLookup: IdentityLooking {
@@ -217,16 +219,21 @@ private extension AddressViewModel {
 
 #Preview("Default") { previewScreen() }
 
-#Preview("Clipboard") { previewScreen(clipboard: previewFound(previewLongAddress)) }
+#Preview("Clipboard") {
+    previewScreen(clipboard: previewFound(Destination(type: .platformAddress, text: previewLongAddress)))
+}
 
 #Preview("Clipboard link") {
-    previewScreen(clipboard: previewFound("dash:\(previewAddress)?amount=1.5&label=Coffee%20Shop"))
+    previewScreen(clipboard: previewFound(
+        Destination(type: .coreAddress, text: previewAddress, amountDuffs: 150_000_000, label: "Coffee Shop"),
+        shown: "dash:\(previewAddress)?amount=1.5&label=Coffee%20Shop"))
 }
 
 #Preview("Clipboard none") { previewScreen(clipboard: .nothing) }
 
 #Preview("Clipboard over an error") {
-    previewScreen(.checkFailed, text: previewIdentityID, clipboard: previewFound(previewAddress))
+    previewScreen(.checkFailed, text: previewIdentityID,
+                  clipboard: previewFound(Destination(type: .coreAddress, text: previewAddress)))
 }
 
 #Preview("Entered") { previewScreen(.entered, text: previewAddress) }
@@ -240,7 +247,8 @@ private extension AddressViewModel {
 #Preview("Checking") { previewScreen(.checking, text: previewIdentityID) }
 
 #Preview("Checking, clipboard shown") {
-    previewScreen(.checking, text: previewIdentityID, clipboard: previewFound(previewAddress))
+    previewScreen(.checking, text: previewIdentityID,
+                  clipboard: previewFound(Destination(type: .coreAddress, text: previewAddress)))
 }
 
 #Preview("Not found") { previewScreen(.notFound, text: previewIdentityID) }
@@ -248,7 +256,7 @@ private extension AddressViewModel {
 #Preview("Could not check") { previewScreen(.checkFailed, text: previewIdentityID) }
 
 #Preview("Long text, large Dynamic Type") {
-    previewScreen(clipboard: previewFound(previewLongAddress))
+    previewScreen(clipboard: previewFound(Destination(type: .platformAddress, text: previewLongAddress)))
         .dynamicTypeSize(.accessibility3)
 }
 

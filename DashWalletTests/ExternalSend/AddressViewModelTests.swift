@@ -44,12 +44,16 @@ final class AddressViewModelTests: XCTestCase {
 
     private final class FakePasteboard: ClipboardReading {
         var content: String?
+        /// The user declines the paste prompt: the read returns nothing although the clipboard holds text.
+        var declines = false
         private(set) var readCount = 0
 
         func readString() -> String? {
             readCount += 1
-            return content
+            return declines ? nil : content
         }
+
+        var hasStrings: Bool { content != nil }
     }
 
     private final class FakeLookup: IdentityLooking {
@@ -189,8 +193,8 @@ final class AddressViewModelTests: XCTestCase {
         vm.setText("dash:?r=https://merchant.example/pay/1")
         vm.beginChecking()
         vm.show(try XCTUnwrap(scanned("dash:?r=https://merchant.example/pay/2")))
-        XCTAssertEqual(vm.state, .checking, "a fetch still runs")
         vm.beginChecking()
+        XCTAssertEqual(vm.state, .checking)
         vm.endChecking()
         vm.endChecking()
         XCTAssertEqual(vm.text, "")
@@ -249,6 +253,33 @@ final class AddressViewModelTests: XCTestCase {
         await vm.continueTapped()
         XCTAssertEqual(handed.last?.0.amountDuffs, 200_000_000)
         XCTAssertEqual(handed.last?.0.label, "Shop")
+    }
+
+    /// Return in the middle of a link is no edit either.
+    func testReturnInsideALinkKeepsIt() async {
+        let address = core(network)
+        pasteboard.content = "dash:\(address)?amount=2&label=Shop"
+        let vm = makeVM()
+        vm.showClipboard()
+        vm.fillFromClipboard()
+        let link = vm.text
+        vm.setText(link.replacingOccurrences(of: "&label", with: "\n&label"))
+        XCTAssertEqual(vm.text, link)
+        await vm.continueTapped()
+        XCTAssertEqual(handed.last?.0.amountDuffs, 200_000_000)
+        XCTAssertEqual(handed.last?.0.label, "Shop")
+    }
+
+    /// New contents are not held by a fetch begun for the old ones: an edit can always continue.
+    func testNewContentsAreNotHeldByAFetchForTheOldOnes() throws {
+        let vm = makeVM()
+        vm.setText("dash:?r=https://merchant.example/pay/1")
+        vm.beginChecking()
+        vm.show(try XCTUnwrap(scanned(core(network))))
+        XCTAssertEqual(vm.state, .entered)
+        XCTAssertTrue(vm.canContinue)
+        vm.endChecking()
+        XCTAssertEqual(vm.state, .entered)
     }
 
     func testHandingOnPutsTheClipboardRowBackToItsButton() async {
@@ -386,6 +417,15 @@ final class AddressViewModelTests: XCTestCase {
         guard case .found = failed.clipboard else { return XCTFail("expected the clipboard row, got \(failed.clipboard)") }
         await failed.retry()
         XCTAssertEqual(handed.last?.1, recipient, "Try again still works with the clipboard row shown")
+    }
+
+    /// A declined paste says nothing about the clipboard: the button stays, with no "nothing found".
+    func testADeclinedPasteKeepsTheButton() {
+        pasteboard.content = core(network)
+        pasteboard.declines = true
+        let vm = makeVM()
+        vm.showClipboard()
+        XCTAssertEqual(vm.clipboard, .button)
     }
 
     func testEmptyClipboardIsNothing() {
