@@ -341,6 +341,46 @@ struct CoreShieldedDrainService {
         if outcome.state != .pending { try store.remove(operation) }
     }
 
+    /// Reads a Max drain's preview again with the manager it began with. Whatever the read returned, the wallet,
+    /// network and manager must still be those (`currentManager` returns the same instance): a change is that change,
+    /// thrown as `contextChanged` (each caller names it in its own words), not a Max to plan again. A read that failed
+    /// in the same context is a Max not confirmed (`drainBalanceChanged`), whatever it threw. The SDK runs the read
+    /// detached, so a cancelled caller neither ends it early nor gets a cancellation from it. The executor's
+    /// confirmation and the coordinator's own re-read both go through it.
+    @MainActor
+    static func previewAgain<Manager: AnyObject, Preview>(
+        begunWith manager: Manager,
+        read: () async throws -> Preview,
+        currentManager: () throws -> Manager,
+        contextChanged: Error,
+        logPrefix: String
+    ) async throws -> Preview {
+        let result: Result<Preview, Error>
+        do {
+            result = .success(try await read())
+        } catch {
+            result = .failure(error)
+        }
+        let current: Manager
+        do {
+            current = try currentManager()
+        } catch {
+            DWLogger.log("\(logPrefix): the wallet or network changed during the drain preview (\(type(of: error)))")
+            throw contextChanged
+        }
+        guard current === manager else {
+            DWLogger.log("\(logPrefix): the drain manager was replaced during the preview")
+            throw contextChanged
+        }
+        switch result {
+        case .success(let preview):
+            return preview
+        case .failure(let error):
+            DWLogger.log("\(logPrefix): the drain preview could not be read again (\(type(of: error)))")
+            throw ShieldedTransferCoordinator.CoordinatorError.drainBalanceChanged
+        }
+    }
+
     enum ServiceError: LocalizedError {
         case unavailable, contextChanged, requiresSync
         var errorDescription: String? {

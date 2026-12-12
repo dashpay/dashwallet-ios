@@ -153,13 +153,11 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         XCTAssertFalse(policy.shouldRecheckOnMax(state: .idle))
     }
 
-    /// Max asks the amount planner about the whole balance. Whether it says
-    /// yes or names the range, the answer carries the maximum.
+    /// Max asks the amount planner about one credit, below every minimum: the
+    /// SDK answers with the range, whose maximum does not depend on the amount.
     func testMaxComesFromTheMaximumTheSDKReported() {
         let policy = PlatformWithdrawalAmountPolicy.self
-        XCTAssertEqual(policy.maxProbeCredits(balanceCredits: 800_000_000_000), 800_000_000_000)
-        // A balance the app has not read yet still gets asked about.
-        XCTAssertEqual(policy.maxProbeCredits(balanceCredits: 0), 1)
+        XCTAssertEqual(policy.maxProbeCredits, 1)
         XCTAssertEqual(
             policy.latestMaximumDuffs(probe: .answered(accepted(800_000_000_000)), amountState: .idle),
             799_998_760)

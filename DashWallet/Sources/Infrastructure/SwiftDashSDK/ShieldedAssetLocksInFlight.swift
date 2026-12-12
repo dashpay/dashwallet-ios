@@ -217,9 +217,12 @@ final class ShieldedAssetLocksInFlight: ObservableObject, @unchecked Sendable {
         return admission
     }
 
-    /// Counts a fresh transfer, or a bulk recovery pass, as activity until
-    /// `endFundingCall`. False, with nothing counted, while a removal holds
-    /// the runtime reload.
+    /// Counts a call that funds or reads for funding (the coordinator's
+    /// transfers, a bulk recovery pass, Internal Transfer's Core to Shielded and
+    /// Core to Platform runs and its Core drain recovery, the external send's
+    /// Core to Identity top-up and its Max drain confirmation read) as activity
+    /// until `endFundingCall`. False, with nothing counted, while a
+    /// removal holds the runtime reload.
     @MainActor
     func beginFundingCall() -> Bool {
         let admitted = lock.withLock { () -> (admitted: Bool, isFirst: Bool) in
@@ -253,10 +256,10 @@ final class ShieldedAssetLocksInFlight: ObservableObject, @unchecked Sendable {
     /// Admits a removal that deletes transaction rows and reloads the wallet
     /// runtime, which would stop a running transfer's SDK call. Refused while
     /// any transfer is active or another removal holds it. Until
-    /// `endRemoval`, `beginFundingCall` and `admitResume` refuse, so no
-    /// transfer of a `ShieldedTransferCoordinator` and no bulk recovery pass
-    /// starts during the reload. Identity registrations and top-ups do not use
-    /// this registry yet.
+    /// `endRemoval`, `beginFundingCall` and `admitResume` refuse, so none of
+    /// the funding calls `beginFundingCall` names starts during the reload.
+    /// Identity registrations, and top-ups other than the external send's Core
+    /// to Identity one, do not use this registry yet.
     @MainActor
     func beginRemoval() -> RemovalAdmission {
         let admission = lock.withLock { () -> RemovalAdmission in

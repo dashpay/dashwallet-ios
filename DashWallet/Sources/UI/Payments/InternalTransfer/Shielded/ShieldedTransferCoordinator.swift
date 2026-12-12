@@ -330,6 +330,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `reset()` and at the start of a fresh attempt. A fresh Core → Platform
     /// attempt never sets it.
     private(set) var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
+    /// Whether the transfer begun last reached its SDK lock call (`phase = .locking`): before it, nothing was built
+    /// or sent.
+    private(set) var reachedLocking = false
 
     /// The lock this coordinator has registered in `ShieldedAssetLocksInFlight`.
     private var inFlightOutPoint: ShieldedAssetLocksInFlight.OutPoint?
@@ -635,12 +638,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 // TODO(drain-balance-cap): pass the confirmed candidate balance
                 // as a limit the SDK enforces on the inputs it selects, once
                 // the drain accepts one (dashpay/platform#5607).
-                let preview = try await manager.shieldedWalletDrainPreview(walletId: confirmation.context.walletId)
-                _ = try service.manager(for: confirmation.context)
+                // The shared re-read (`CoreShieldedDrainService.previewAgain`): a changed wallet, network or manager
+                // is `contextChanged` here ("Select Max again"), a failed read a Max not confirmed.
+                let preview = try await CoreShieldedDrainService.previewAgain(
+                    begunWith: manager,
+                    read: { try await manager.shieldedWalletDrainPreview(walletId: confirmation.context.walletId) },
+                    currentManager: { try service.manager(for: confirmation.context) },
+                    contextChanged: CoreShieldedDrainService.ServiceError.contextChanged,
+                    logPrefix: "Shielded drain")
                 guard Self.drainStillMatches(preview, confirmation) else {
                     throw CoordinatorError.drainBalanceChanged
                 }
             }
+            // No cancellation check, unlike `performAssetLock`'s `executionRefusal`: every caller starts a drain in a
+            // task it never stores or cancels (Confirm, the old Send, Internal Transfer).
+            // TODO(drain-cancel): once a caller can cancel a drain, refuse a cancelled task before the executor's
+            // confirmation read (`LiveCoreTwoStepSend.drainConfirmation`) and here, and decide how
+            // `CoreShieldedDrainService.previewAgain` reads a cancellation (today a Max not confirmed).
             env = try resolveEnvironment()
             operation = try service.prepare(confirmation.context, recipient: recipient)
         } catch {
@@ -658,6 +672,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         ShieldedAssetLocksInFlight.shared.claimDrain(operation.id)
         defer { Self.releaseDrainClaim(operation.id, completed: completed) }
 
+        reachedLocking = true
         phase = .locking
         let result = await env.manager.shieldedFundFromWalletDrain(
             walletId: env.walletId, operationId: operation.id,
@@ -840,6 +855,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         lastAssetLockContext = CoreShieldedDrainContext(walletId: env.walletId, networkScope: env.network.persistenceScope)
+        reachedLocking = true
         phase = .locking
         let (newLock, onAssetLockBuilt) = beginNewAssetLock(modelContainer: env.modelContainer)
 
@@ -1721,6 +1737,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
+        reachedLocking = true
         phase = .locking
         let (newLock, onAssetLockBuilt) = beginNewAssetLock(modelContainer: env.modelContainer)
 
@@ -2138,6 +2155,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return false
         }
         lastFailure = nil
+        reachedLocking = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .signing
@@ -2163,6 +2181,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // A running or finished attempt keeps its claim; the phase gate
         // refuses (and logs) this tap.
         guard phase == .idle else { return beginTransfer() }
+        reachedLocking = false
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
         switch ShieldedAssetLocksInFlight.shared.admitResume(outPoint, drainOperation: drainOperation) {
         case .walletReloading:

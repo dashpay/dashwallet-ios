@@ -23,6 +23,12 @@ struct MinimumAmountRefusal: Error {
     let minimumCredits: UInt64
 }
 
+/// A Core to Shielded transfer that stopped before its SDK lock call (`ShieldedTransferCoordinator.reachedLocking`):
+/// nothing was built or sent, whatever `underlying` is.
+struct TransferStoppedBeforeLock: Error {
+    let underlying: Error
+}
+
 /// What happened to a send. Only `notSent` offers Retry; any error not proven to be before the broadcast is
 /// `inFlight` (ADR-0040).
 enum SendOutcome {
@@ -47,6 +53,8 @@ enum SendOutcome {
             self = .notSent(.expired)
         } else if error is MinimumAmountRefusal {
             self = .notSent(.belowMinimum)
+        } else if let stopped = error as? TransferStoppedBeforeLock {
+            self = Self.outcome(beforeLock: stopped.underlying)
         } else if error is AssetLockInputLimit.TooManyInputsError {
             // `AssetLockInputLimit.requireFits` refuses before authorizing and before any lock exists.
             self = .notSent(.failed)
@@ -66,17 +74,39 @@ enum SendOutcome {
         }
     }
 
+    /// Not sent. Only reasons true before anything was built are kept: a Max not confirmed, another Max drain still
+    /// pending (an earlier payment); anything else (a rejection, a signing key, an identity) would speak of steps that
+    /// never ran, so it is a plain failure.
+    private static func outcome(beforeLock error: Error) -> SendOutcome {
+        if case CoreShieldedDrainFileStore.StoreError.pendingOperation = error { return .notSent(.earlierPaymentPending) }
+        guard let error = error as? ShieldedTransferCoordinator.CoordinatorError else { return .notSent(.failed) }
+        switch error {
+        case .drainBalanceChanged:
+            return .notSent(.balanceChanged)
+        case .shieldedSweepWaiting:
+            return .notSent(.earlierPaymentPending)
+        case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
+             .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
+             .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .shieldedSweepChanged,
+             .shieldedAmountExceedsBundle, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading,
+             .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch, .transferFailed:
+            return .notSent(.failed)
+        }
+    }
+
     private static func outcome(for error: ShieldedTransferCoordinator.CoordinatorError) -> SendOutcome {
         switch error {
         case .authCancelled, .authFailed, .noWallet, .noShieldedAddress, .shieldedBalanceUnavailable,
              .coinJoinDrainRequiresSync:
             return .notSent(.failed)
         // Thrown by the Shielded- and Platform-source `perform*` calls before `authorize()` and before the phase
-        // reaches proving or broadcasting; `drainBalanceChanged` is thrown by the Max drain before its operation is
-        // prepared.
-        case .noReceiveAddress, .noPlatformAddress, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
-             .drainBalanceChanged:
+        // reaches proving or broadcasting.
+        case .noReceiveAddress, .noPlatformAddress, .shieldedSweepChanged, .shieldedAmountExceedsBundle:
             return .notSent(.failed)
+        // The Max drain found its quote moved before its operation was prepared: a Max not confirmed at send, like
+        // the Platform and Identity ones.
+        case .drainBalanceChanged:
+            return .notSent(.balanceChanged)
         // Thrown while the coordinator resolves its manager, network, storage or fee estimate, or when a removal
         // refuses its funding call, before any asset lock.
         case .noManager, .noNetwork, .noModelContainer, .shieldedPoolFeeUnavailable, .addressFundingFeeUnavailable,
@@ -89,7 +119,8 @@ enum SendOutcome {
             return .notSent(.earlierPaymentPending)
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
-        default:
+        // A lock may exist or a drain may already be paying: recovery finishes it.
+        case .assetLockInFlight, .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch:
             return .inFlight
         }
     }
@@ -256,7 +287,8 @@ enum NotSentReason {
     case identityNotFound
     case belowMinimum
     case expired
-    /// The balance a whole-balance send pays changed after Confirm showed it; nothing was sent, Send plans Max again.
+    /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it, or could not be read
+    /// again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
     case balanceChanged
     case failed
 
@@ -306,7 +338,7 @@ enum NotSentReason {
                 comment: "External send")
         case .balanceChanged:
             return String(
-                localized: "Your balance changed. Check the amount and try again. Your funds were not sent.",
+                localized: "The maximum amount could not be confirmed. Check the amount and try again. Your funds were not sent.",
                 comment: "External send")
         case .failed:
             return String(
