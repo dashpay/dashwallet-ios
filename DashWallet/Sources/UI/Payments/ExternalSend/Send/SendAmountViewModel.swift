@@ -75,6 +75,25 @@ protocol SendMaxPlanning {
     func fundingLimit(route: SendRoute) async -> SendFundingLimit
 }
 
+/// One read of the Core wallet state for a Core Max: the fee-aware maximum Core to Core sends, the pooled spendable
+/// balance Core to Identity spends (nil before the wallet state is read), and why a Core Max is 0 in the old screens'
+/// words (`coreZeroMaxMessage`: an empty balance, one still confirming, mixed coins, a balance too low for the fee).
+struct CoreMaxRead {
+    let feeAwareMax: UInt64
+    let spendable: UInt64?
+    let zeroReason: String
+
+    @MainActor
+    static func live() -> CoreMaxRead {
+        let state = SwiftDashSDKWalletState.shared
+        return CoreMaxRead(
+            feeAwareMax: state.feeAwareMaxSendable(), spendable: state.balance == nil ? nil : state.sendableDuffs,
+            zeroReason: InternalTransferViewModel.coreZeroMaxMessage(
+                totalDuffs: state.balance?.total ?? 0, confirmedSpendableDuffs: state.balance?.spendable ?? 0,
+                excludedFromPoolDuffs: state.excludedFromSendPoolDuffs))
+    }
+}
+
 /// DASH and local currency, as the Send screen and Select source show them. Every answer is nil without a rate.
 protocol SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal?
@@ -112,16 +131,16 @@ struct LiveSendAmountConverter: SendAmountConverting {
 /// old screens' words, or that what it plans from could not be read (`SendMaxPlanResult.unavailable`).
 struct LiveSendMaxPlanner: SendMaxPlanning {
     private let fees: SendFeeEstimating
-    private let balances: ExternalSendBalanceReading
+    private let coreRead: @MainActor () -> CoreMaxRead
     private let fundingCandidates: PlatformFundingCandidatesReading
     private let platformFunding: PlatformSendFundingChecking
 
     nonisolated init(fees: SendFeeEstimating = ExternalSendFeeEstimator(),
-                     balances: ExternalSendBalanceReading = LiveExternalSendBalances(),
+                     coreRead: @escaping @MainActor () -> CoreMaxRead = { CoreMaxRead.live() },
                      fundingCandidates: PlatformFundingCandidatesReading = LivePlatformFundingCandidates(),
                      platformFunding: PlatformSendFundingChecking = LivePlatformSendFunding()) {
         self.fees = fees
-        self.balances = balances
+        self.coreRead = coreRead
         self.fundingCandidates = fundingCandidates
         self.platformFunding = platformFunding
     }
@@ -138,10 +157,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             return Self.withdrawalPlan(await platformFunding.withdrawalMaxProbe())
         case .coreToCore:
             // One read of the wallet state gives the Max and why it is 0.
-            let (duffs, zeroReason) = await MainActor.run {
-                (SwiftDashSDKWalletState.shared.feeAwareMaxSendable(), Self.coreZeroMaxReason())
-            }
-            return Self.plan(duffs, zeroReason: zeroReason)
+            let core = await MainActor.run { coreRead() }
+            return Self.plan(core.feeAwareMax, zeroReason: core.zeroReason)
         case .coreToIdentity:
             return await balanceLessFee(route)
         case .platformToPlatform:
@@ -174,16 +191,6 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         await platformFunding.fundingLimit(route: route)
     }
 
-    /// Why a Core Max is 0, in the old screens' words (`coreZeroMaxMessage`): an empty balance, one still
-    /// confirming, mixed coins a send cannot use, or a balance too low for the fee.
-    @MainActor
-    private static func coreZeroMaxReason() -> String {
-        let state = SwiftDashSDKWalletState.shared
-        return InternalTransferViewModel.coreZeroMaxMessage(
-            totalDuffs: state.balance?.total ?? 0, confirmedSpendableDuffs: state.balance?.spendable ?? 0,
-            excludedFromPoolDuffs: state.excludedFromSendPoolDuffs)
-    }
-
     /// A Max of `duffs`; nil was not read (no reason: the fee failure), 0 leaves nothing to send, with `zeroReason`.
     static func plan(_ duffs: UInt64?, zeroReason: String) -> SendMaxPlanResult {
         guard let duffs else { return .unavailable(reason: nil) }
@@ -201,11 +208,13 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
     }
 
-    /// The Core balance less the fee; unread when the balance or the fee cannot be read. With no Core balance the
-    /// balance itself is why, in Core to Core's words (`coreZeroMaxReason`); with one the fee takes, the fee is.
+    /// The Core balance less the fee; unread when the balance or the fee cannot be read. The balance and why it is 0
+    /// come from one read (`CoreMaxRead`): with no Core balance the balance itself is why, in Core to Core's words;
+    /// with one the fee takes, the fee is.
     private func balanceLessFee(_ route: SendRoute) async -> SendMaxPlanResult {
-        guard let balance = await balances.spendableBalance(of: route.source) else { return .unavailable(reason: nil) }
-        guard balance > 0 else { return .unavailable(reason: await MainActor.run { Self.coreZeroMaxReason() }) }
+        let core = await MainActor.run { coreRead() }
+        guard let balance = core.spendable else { return .unavailable(reason: nil) }
+        guard balance > 0 else { return .unavailable(reason: core.zeroReason) }
         guard case .fee(let fee, _) = await fees.estimate(route: route, amount: balance) else {
             return .unavailable(reason: nil)
         }

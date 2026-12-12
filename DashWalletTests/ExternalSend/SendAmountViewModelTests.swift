@@ -347,8 +347,13 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     private func livePlanner() -> LiveSendMaxPlanner {
-        LiveSendMaxPlanner(fees: estimator, balances: balances, fundingCandidates: fundingCandidates,
+        LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
                            platformFunding: platformFunding)
+    }
+
+    /// The Core read the live planner gets: the fake balances' Core figure, and a fixed zero reason.
+    private var coreRead: @MainActor () -> CoreMaxRead {
+        { [balances] in CoreMaxRead(feeAwareMax: 0, spendable: balances.table[.core], zeroReason: "core zero") }
     }
 
     /// The Current identity as Select source reads it now, handed on with a pick.
@@ -1198,7 +1203,7 @@ final class SendAmountViewModelTests: XCTestCase {
             }
         }
         balances.table = [.core: 5_000_000]
-        let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), balances: balances,
+        let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), coreRead: coreRead,
                                       fundingCandidates: fundingCandidates, platformFunding: platformFunding)
         let plan = await live.maxPlan(route: .coreToIdentity)
         let max = try XCTUnwrap(plan.plan?.duffs)
@@ -1271,13 +1276,12 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(noFee, .unavailable(reason: nil))
         XCTAssertEqual(feeAboveBalance,
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core)))
-        // No Core balance: the balance itself is why, in the words Core to Core uses.
+        // No Core balance: the balance itself is why, from the same read as the balance, in Core to Core's words.
         balances.table = [.core: 0]
         let empty = await live.maxPlan(route: .coreToIdentity)
-        let state = SwiftDashSDKWalletState.shared
-        XCTAssertEqual(empty, .unavailable(reason: InternalTransferViewModel.coreZeroMaxMessage(
-            totalDuffs: state.balance?.total ?? 0, confirmedSpendableDuffs: state.balance?.spendable ?? 0,
-            excludedFromPoolDuffs: state.excludedFromSendPoolDuffs)))
+        XCTAssertEqual(empty, .unavailable(reason: "core zero"))
+        let coreToCore = await live.maxPlan(route: .coreToCore)
+        XCTAssertEqual(coreToCore, .unavailable(reason: "core zero"), "one rule for both Core routes")
     }
 
     // MARK: - LiveSendMaxPlanner: Platform to Identity, sized by the top-up's own input planning
@@ -1955,7 +1959,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let funding = LivePlatformSendFunding(
             fundingCandidates: fundingCandidates, withdrawalPreflight: { _ in nil },
             transferAccountCredits: { accountCredits })
-        let live = LiveSendMaxPlanner(fees: estimator, balances: balances, fundingCandidates: fundingCandidates,
+        let live = LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
                                       platformFunding: funding)
         let vm = SendAmountViewModel(destination: destination(.platformAddress), pinnedSource: .platform,
                                      balances: balances, feeEstimator: estimator, maxPlanner: live,
