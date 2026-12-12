@@ -27,10 +27,12 @@ enum DestinationParser {
     private static let maxBase58Length = 44
 
     /// A dash: link's `sender` is kept only when `openedByApp`: a link the wallet read itself (a scan, a paste, the
-    /// Address field) names no app, so none is called back after the payment (docs/adr/0007).
+    /// Address field) names no app, so none is called back after the payment (docs/adr/0007). Such a link may also be
+    /// a `dashwallet://pay=` link (`walletPayLink`), read as the `dash:` link it stands for.
     static func parse(_ text: String, network: WalletEnvironment.NetworkKind,
                       openedByApp: Bool = false) -> Result<Destination, DestinationParseError> {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let given = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = openedByApp ? given : (walletPayLink(given) ?? given)
         guard !trimmed.isEmpty else { return .failure(.invalid) }
 
         guard trimmed.contains(":") else { return address(trimmed, network: network) }
@@ -42,16 +44,73 @@ enum DestinationParser {
     /// destination, and only when no word of the text holds a part of a payment link. A link's terms may be spread
     /// over words or lines around it, so a link is never cut out of surrounding text, and neither is its address.
     static func find(in text: String, network: WalletEnvironment.NetworkKind) -> Destination? {
-        if case .success(let destination) = parse(text, network: network) { return destination }
+        findMatch(in: text, network: network)?.destination
+    }
+
+    /// `find(in:network:)` with the text it accepted: the whole text without its surrounding whitespace, or the word.
+    static func findMatch(in text: String, network: WalletEnvironment.NetworkKind)
+        -> (destination: Destination, text: String)? {
+        if case .success(let destination) = parse(text, network: network) {
+            return (destination, text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
         let words = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).map(String.init)
         guard !words.contains(where: holdsPartOfALink) else { return nil }
         for word in words {
-            if case .success(let destination) = parse(word, network: network) { return destination }
+            if case .success(let destination) = parse(word, network: network) { return (destination, word) }
         }
         return nil
     }
 
     private static let paymentSchemes = ["dash:", "pay:", "dashwallet:", "bitcoin:"]
+
+    private static let walletPayPrefix = "dashwallet://pay="
+
+    /// The `dash:` link a `dashwallet://pay=<address>&…` link stands for. Its terms are read as the deep-link router
+    /// reads them (`DWURLParser`: the URL's percent-decoded host, split on `&` and `=`), but strictly: a term that is
+    /// not one `key=value`, a key given twice, or anything past the host (a path, a query, a fragment, a user) makes
+    /// the link no payment where the router would drop or overwrite a term. As for the router, the link names `pay`
+    /// and `sender`; stricter than the router, `pay` is an address of letters and digits. Every term, `sender`
+    /// included, goes into the `dash:` link, whose own rules then judge it, so the link pays exactly what that link
+    /// pays. nil for any other text.
+    static func walletPayLink(_ text: String) -> String? {
+        // Only text the link's readers read alike: printable ASCII with no space, `%` only as an escape, nothing past
+        // the host (`:`, `/`, `?`, `#`, `@`), and a host `URL` and `NSURL` (the router's) decode to the same scalars;
+        // it is split as `NSString` splits it (by code unit), as the router does. As for the router, a link naming
+        // `uphold` is its integration's, not a payment.
+        let tail = text.dropFirst(walletPayPrefix.count)
+        let pastHost = ":/?#@".unicodeScalars
+        guard text.hasPrefix(walletPayPrefix), !text.contains("uphold"),
+              tail.unicodeScalars.allSatisfy({ (0x21 ... 0x7E).contains($0.value) && !pastHost.contains($0) }),
+              hasOnlyEscapes(tail), let url = NSURL(string: text), url.scheme == "dashwallet", let host = url.host,
+              URL(string: text)?.host(percentEncoded: false)?.unicodeScalars.elementsEqual(host.unicodeScalars) == true
+        else { return nil }
+        var terms: [(key: String, value: String)] = []
+        var keys: Set<String> = []
+        for term in (host as NSString).components(separatedBy: "&") {
+            let parts = (term as NSString).components(separatedBy: "=")
+            guard parts.count == 2, keys.insert(parts[0]).inserted else { return nil }
+            terms.append((parts[0], parts[1]))
+        }
+        guard let address = terms.first(where: { $0.key == "pay" })?.value, !address.isEmpty,
+              address.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              terms.contains(where: { $0.key == "sender" }) else { return nil }
+        let unreserved = CharacterSet.alphanumerics.intersection(CharacterSet(charactersIn: "\u{21}"..."\u{7E}"))
+            .union(CharacterSet(charactersIn: "-._~"))
+        func encoded(_ part: String) -> String { part.addingPercentEncoding(withAllowedCharacters: unreserved) ?? part }
+        let query = terms.filter { $0.key != "pay" }.map { "\(encoded($0.key))=\(encoded($0.value))" }
+        return "dash:\(address)?\(query.joined(separator: "&"))"
+    }
+
+    /// Every `%` in `text` starts an escape of two hex digits.
+    private static func hasOnlyEscapes(_ text: Substring) -> Bool {
+        var rest = text[...]
+        while let percent = rest.firstIndex(of: "%") {
+            let escape = rest[percent...].dropFirst().prefix(2)
+            guard escape.count == 2, escape.allSatisfy(\.isHexDigit) else { return false }
+            rest = rest[escape.endIndex...]
+        }
+        return true
+    }
 
     /// Text that starts with a payment scheme (`dash:`, `pay:`, `dashwallet:`, `bitcoin:`), alone or with the rest
     /// of a link after it. Prose such as `Address:` does not.

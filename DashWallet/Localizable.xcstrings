@@ -58036,7 +58036,7 @@
       }
     },
     "Address" : {
-      "comment" : "Explore Dash\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "Explore Dash\nExternal send\nTranslate it as short as possible! (24 symbols max)",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -114333,7 +114333,7 @@
       }
     },
     "Checking…" : {
-      "comment" : "Usernames\nVoting",
+      "comment" : "External send\nUsernames\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -135636,7 +135636,7 @@
       }
     },
     "Continue" : {
-      "comment" : "Buy Dash\nContinue\nDashPay registration recovery\nDashSpend",
+      "comment" : "Buy Dash\nContinue\nDashPay registration recovery\nDashSpend\nExternal send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -149899,6 +149899,9 @@
           }
         }
       }
+    },
+    "Couldn't check the identity. Check your connection and try again." : {
+      "comment" : "External send"
     },
     "Couldn't check which keys of this evonode are in the wallet." : {
       "comment" : "Evonode withdrawal",
@@ -164621,6 +164624,9 @@
           }
         }
       }
+    },
+    "DASH address" : {
+      "comment" : "External send"
     },
     "Dash balance" : {
       "comment" : "Usernames",
@@ -198580,7 +198586,7 @@
       }
     },
     "Enter address" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX\nExternal send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -250128,6 +250134,9 @@
           }
         }
       }
+    },
+    "Identity not found" : {
+      "comment" : "External send"
     },
     "Identity registration" : {
       "comment" : "Asset lock funding a DashPay identity registration",
@@ -326121,6 +326130,9 @@
         }
       }
     },
+    "No address, Identity ID or dash: link on the clipboard" : {
+      "comment" : "External send"
+    },
     "No addresses derived yet" : {
       "comment" : "Sync diagnostics",
       "localizations" : {
@@ -346631,6 +346643,9 @@
           }
         }
       }
+    },
+    "Not a valid address for this network" : {
+      "comment" : "External send"
     },
     "Not a valid Dash address" : {
       "localizations" : {
@@ -370294,6 +370309,9 @@
           }
         }
       }
+    },
+    "Paste %@" : {
+      "comment" : "External send"
     },
     "Paste address from" : {
       "comment" : "Dash DEX",
@@ -483619,6 +483637,9 @@
         }
       }
     },
+    "Show clipboard" : {
+      "comment" : "External send"
+    },
     "Show content in the clipboard" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -514127,7 +514148,7 @@
       }
     },
     "Tap the address from the clipboard to paste it" : {
-      "extractionState" : "stale",
+      "comment" : "External send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -616578,7 +616599,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Retry drain preview\nUsernames\nVoting",
+      "comment" : "External send\nRetry drain preview\nUsernames\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
