@@ -73,13 +73,18 @@ enum DestinationParser {
     /// `dash:` link, whose own rules then judge it, so the link pays exactly what that link pays. nil for any other
     /// text.
     static func walletPayLink(_ text: String) -> String? {
-        // The router's own reading: `NSURL`'s host, split as `NSString` splits it (by code unit, not by character).
-        // A `:` past the prefix is a port `NSURL` drops from the host. As for the router, a link naming `uphold` is
-        // its integration's, not a payment.
-        guard text.hasPrefix(walletPayPrefix), !text.contains("uphold"),
-              !text.dropFirst(walletPayPrefix.count).contains(":"), let url = NSURL(string: text),
-              url.scheme == "dashwallet", url.user == nil, url.port == nil, (url.path ?? "").isEmpty, url.query == nil,
-              url.fragment == nil, let host = url.host else { return nil }
+        // Only text every reader of the link reads alike: printable ASCII with no space, `%` only as an escape, nothing
+        // past the host (`:`, `/`, `?`, `#`, `@`). On such text `URL`, `NSURL` and the router's reading of a link
+        // the wallet read itself (`ParsedPaymentURI.deepLinkPaymentString`) give one host; it is split as `NSString`
+        // splits it (by code unit), as the router does. As for the router, a link naming `uphold` is its integration's,
+        // not a payment.
+        let tail = text.dropFirst(walletPayPrefix.count)
+        let pastHost = ":/?#@".unicodeScalars
+        guard text.hasPrefix(walletPayPrefix), !text.lowercased().contains("uphold"),
+              tail.unicodeScalars.allSatisfy({ (0x21 ... 0x7E).contains($0.value) && !pastHost.contains($0) }),
+              hasOnlyEscapes(tail), let url = NSURL(string: text), url.scheme == "dashwallet", let host = url.host,
+              URL(string: text)?.host(percentEncoded: false) == host,
+              !host.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
         var terms: [(key: String, value: String)] = []
         var keys: Set<String> = []
         for term in (host as NSString).components(separatedBy: "&") {
@@ -90,10 +95,22 @@ enum DestinationParser {
         guard let address = terms.first(where: { $0.key == "pay" })?.value, !address.isEmpty,
               address.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
               terms.contains(where: { $0.key == "sender" }) else { return nil }
-        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let unreserved = CharacterSet.alphanumerics.intersection(CharacterSet(charactersIn: "\u{21}"..."\u{7E}"))
+            .union(CharacterSet(charactersIn: "-._~"))
         func encoded(_ part: String) -> String { part.addingPercentEncoding(withAllowedCharacters: unreserved) ?? part }
         let query = terms.filter { $0.key != "pay" }.map { "\(encoded($0.key))=\(encoded($0.value))" }
         return "dash:\(address)?\(query.joined(separator: "&"))"
+    }
+
+    /// Every `%` in `text` starts an escape of two hex digits.
+    private static func hasOnlyEscapes(_ text: Substring) -> Bool {
+        var rest = text[...]
+        while let percent = rest.firstIndex(of: "%") {
+            let escape = rest[percent...].dropFirst().prefix(2)
+            guard escape.count == 2, escape.allSatisfy(\.isHexDigit) else { return false }
+            rest = rest[escape.endIndex...]
+        }
+        return true
     }
 
     /// Text that starts with a payment scheme (`dash:`, `pay:`, `dashwallet:`, `bitcoin:`), alone or with the rest
