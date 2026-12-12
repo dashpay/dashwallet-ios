@@ -2931,6 +2931,19 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.source, .core)
     }
 
+    /// The previews can show a Max that found nothing and the Shielded ceiling refusal.
+    func testThePreviewShowsAMaxThatFoundNothingAndTheCeilingRefusal() async {
+        let vm = await makeVM(load: false)
+        vm.setPreview(source: .core, balanceDuffs: coreBalance, amountText: "", amountDuffs: 0, fee: fee,
+                      maxNotice: "why", maxUnavailable: true)
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertEqual(vm.amountErrorMessage, "why")
+        vm.setPreview(source: .shielded, balanceDuffs: shieldedBalance, amountText: "2", amountDuffs: 2 * oneDash,
+                      fee: fee, aboveShieldedCeiling: oneDash * 1000)
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.amountErrorMessage, SendViewModel.shieldedCeilingMessage(oneDash * 1000))
+    }
+
     /// Select source closes its Toast when an available row is tapped after an unavailable one.
     func testAnAvailableTapAfterAnUnavailableOneClearsTheToast() async {
         let select = SelectSourceViewModel(destination: destination(.identityID, text: otherID), selected: .shielded,
