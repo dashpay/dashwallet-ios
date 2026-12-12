@@ -471,6 +471,25 @@ final class DestinationParserTests: XCTestCase {
         XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet, openedByApp: true).get())
     }
 
+    /// A `dashwallet://pay=` link is judged by its `dash:` form's rules: what that form refuses, it refuses; a request
+    /// URL with a query of its own is kept whole.
+    func testADashwalletPayLinkIsJudgedAsItsDashForm() throws {
+        let address = core(.testnet)
+        let pay = "dashwallet://pay=\(address)"
+        XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1&amount=100&sender=x", network: .testnet).get(),
+                             "a term given twice")
+        XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1", network: .testnet).get(),
+                             "no sender: not a payment link, as for the deep-link router")
+        let request = "https%3A%2F%2Fmerchant.example%2Fpr%3Fid%3D7"
+        let required = try DestinationParser.parse("\(pay)&amount=1&req-r=\(request)&sender=x", network: .testnet).get()
+        XCTAssertEqual(required.paymentRequestURL?.absoluteString, "https://merchant.example/pr?id=7")
+        XCTAssertTrue(required.isPaymentRequestRequired)
+        let spaced = try DestinationParser.parse("Dashwallet://pay=\(address)&label=Coffee Shop&sender=x",
+                                                 network: .testnet).get()
+        XCTAssertEqual(spaced.label, "Coffee Shop")
+        XCTAssertNil(spaced.callbackScheme)
+    }
+
     /// The text `find` accepted, as the clipboard row shows it: a whole link without its surrounding whitespace, or
     /// the word in prose.
     func testFindMatchGivesTheTextItAccepted() {

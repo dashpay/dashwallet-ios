@@ -28,11 +28,11 @@ enum DestinationParser {
 
     /// A dash: link's `sender` is kept only when `openedByApp`: a link the wallet read itself (a scan, a paste, the
     /// Address field) names no app, so none is called back after the payment (docs/adr/0007). Such a link may also be
-    /// a `dashwallet://pay=` link, read as the deep-link router reads it, whichever way it came in.
+    /// a `dashwallet://pay=` link (`walletPayLink`), read as the `dash:` link it stands for.
     static func parse(_ text: String, network: WalletEnvironment.NetworkKind,
                       openedByApp: Bool = false) -> Result<Destination, DestinationParseError> {
-        let read = openedByApp ? text : ParsedPaymentURI.paymentString(for: text)
-        let trimmed = read.trimmingCharacters(in: .whitespacesAndNewlines)
+        let given = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = openedByApp ? given : (walletPayLink(given) ?? given)
         guard !trimmed.isEmpty else { return .failure(.invalid) }
 
         guard trimmed.contains(":") else { return address(trimmed, network: network) }
@@ -62,6 +62,25 @@ enum DestinationParser {
     }
 
     private static let paymentSchemes = ["dash:", "pay:", "dashwallet:", "bitcoin:"]
+
+    private static let walletPayPrefix = "dashwallet://pay="
+
+    /// The `dash:` link a `dashwallet://pay=<address>&…` link the wallet read itself stands for: the address, then
+    /// every other term as written, `sender` and `req-sender` dropped (no app asked). As the deep-link router, only a
+    /// link with a `sender` is a payment. The terms are not read here: the `dash:` link's own rules judge them (a term
+    /// given twice, a required request), so a `dashwallet://` link pays nothing its `dash:` form would refuse. nil
+    /// for any other text.
+    static func walletPayLink(_ text: String) -> String? {
+        guard text.lowercased().hasPrefix(walletPayPrefix) else { return nil }
+        let terms = text.dropFirst(walletPayPrefix.count).split(separator: "&", omittingEmptySubsequences: false)
+        guard let address = terms.first, !address.isEmpty, !address.contains("=") else { return nil }
+        let rest = terms.dropFirst()
+        let senderKeys: Set<String> = ["sender", "req-sender"]
+        func key(_ term: Substring) -> String { String(term.prefix { $0 != "=" }).lowercased() }
+        guard rest.contains(where: { key($0) == "sender" }) else { return nil }
+        let kept = rest.filter { !senderKeys.contains(key($0)) }
+        return kept.isEmpty ? "dash:\(address)" : "dash:\(address)?\(kept.joined(separator: "&"))"
+    }
 
     /// Text that starts with a payment scheme (`dash:`, `pay:`, `dashwallet:`, `bitcoin:`), alone or with the rest
     /// of a link after it. Prose such as `Address:` does not.
