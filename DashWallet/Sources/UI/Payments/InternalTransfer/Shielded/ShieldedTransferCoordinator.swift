@@ -330,9 +330,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `reset()` and at the start of a fresh attempt. A fresh Core → Platform
     /// attempt never sets it.
     private(set) var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
-    /// Whether the transfer begun last reached its SDK lock call (`phase = .locking`): before it, nothing was built
-    /// or sent.
+    /// Whether the transfer begun last reached its SDK lock call (`beginLockCall`): before it, nothing was built or
+    /// sent.
     private(set) var reachedLocking = false
+
+    /// The one step every asset-lock call takes right before its SDK lock call (the Max drain, the Core to Shielded
+    /// and the Core to Platform lock): from here on a failure may have built a lock.
+    func beginLockCall() {
+        reachedLocking = true
+        phase = .locking
+    }
 
     /// The lock this coordinator has registered in `ShieldedAssetLocksInFlight`.
     private var inFlightOutPoint: ShieldedAssetLocksInFlight.OutPoint?
@@ -680,8 +687,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         ShieldedAssetLocksInFlight.shared.claimDrain(operation.id)
         defer { Self.releaseDrainClaim(operation.id, completed: completed) }
 
-        reachedLocking = true
-        phase = .locking
+        beginLockCall()
         let result = await env.manager.shieldedFundFromWalletDrain(
             walletId: env.walletId, operationId: operation.id,
             recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient))
@@ -863,8 +869,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         lastAssetLockContext = CoreShieldedDrainContext(walletId: env.walletId, networkScope: env.network.persistenceScope)
-        reachedLocking = true
-        phase = .locking
+        beginLockCall()
         let (newLock, onAssetLockBuilt) = beginNewAssetLock(modelContainer: env.modelContainer)
 
         do {
@@ -1745,8 +1750,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        reachedLocking = true
-        phase = .locking
+        beginLockCall()
         let (newLock, onAssetLockBuilt) = beginNewAssetLock(modelContainer: env.modelContainer)
 
         do {

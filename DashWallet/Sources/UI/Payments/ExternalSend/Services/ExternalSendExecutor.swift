@@ -1035,7 +1035,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     }
 
     @MainActor
-    private static func result(of coordinator: ShieldedTransferCoordinator) -> CoreTwoStepResult {
+    static func result(of coordinator: ShieldedTransferCoordinator) -> CoreTwoStepResult {
         result(
             phase: coordinator.phase, lastFailure: coordinator.lastFailure,
             lockKept: coordinator.lastAssetLockOutPoint != nil, reachedLocking: coordinator.reachedLocking)
@@ -1053,7 +1053,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return .completed
         case .submittedUnconfirmed:
             return .unconfirmed
-        default:
+        // Every phase that is not an outcome: the call returned without one, or failed.
+        case .idle, .signing, .locking, .proving, .broadcasting, .failed:
             let failure = lastFailure ?? UnfinishedTransfer()
             guard reachedLocking || lockKept else {
                 return .failed(TransferStoppedBeforeLock(underlying: failure), assetLockRecorded: false)

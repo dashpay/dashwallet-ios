@@ -680,6 +680,42 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// The executor reads a real coordinator: one that never reached its lock call stopped before the lock (not sent);
+    /// once it took the step before the SDK lock call (`beginLockCall`, which the Max drain and the Core asset locks
+    /// take), a failure stays as it is, so a lock it may have built is never read as "not sent" (ADR-0006).
+    @MainActor
+    func testTheExecutorReadsWhetherARealCoordinatorReachedItsLockCall() {
+        let fresh = ShieldedTransferCoordinator()
+        XCTAssertFalse(fresh.reachedLocking)
+        guard case .failed(let early, false) = LiveCoreTwoStepSend.result(of: fresh),
+              early is TransferStoppedBeforeLock else { return XCTFail("a coordinator before its lock call sent nothing") }
+
+        let locking = ShieldedTransferCoordinator()
+        locking.beginLockCall()
+        XCTAssertTrue(locking.reachedLocking)
+        XCTAssertEqual(locking.phase, .locking)
+        guard case .failed(let late, false) = LiveCoreTwoStepSend.result(of: locking),
+              !(late is TransferStoppedBeforeLock) else {
+            return XCTFail("a coordinator at its lock call is not read as stopped before the lock")
+        }
+    }
+
+    /// Every phase that is not an outcome is read the same way: stopped before the lock call is not sent, at or after
+    /// it the failure stays as it is. The phases are named, so a new one must be decided.
+    func testEveryUnfinishedPhaseIsReadByWhetherTheLockCallWasReached() {
+        let phases: [ShieldedTransferCoordinator.Phase] = [.idle, .signing, .locking, .proving, .broadcasting, .failed("x")]
+        for phase in phases {
+            let early = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, lockKept: false, reachedLocking: false)
+            guard case .failed(let error, false) = early, error is TransferStoppedBeforeLock else {
+                return XCTFail("\(phase) before the lock call: expected a stop before the lock, got \(early)")
+            }
+            let late = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, lockKept: false, reachedLocking: true)
+            guard case .failed(let lateError, false) = late, !(lateError is TransferStoppedBeforeLock) else {
+                return XCTFail("\(phase) at the lock call: expected the failure as it is, got \(late)")
+            }
+        }
+    }
+
     /// The Max drain preview read again: a changed wallet, network or manager is the caller's own context error,
     /// whatever the read returned; a failed read in the same context is a Max not confirmed; a read in the same
     /// context is the preview.
