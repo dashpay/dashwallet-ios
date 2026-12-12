@@ -67,14 +67,11 @@ final class AddressViewModel: ObservableObject {
     @Published private(set) var text = ""
     /// The field's keyboard focus, two-way with the field.
     @Published var isFieldFocused = false
-    /// Request fetches begun (`beginChecking`) for the field's current contents and not ended.
-    private var currentFetches = 0
-    /// Fetches begun for contents the field no longer holds and not ended: their ends decide nothing.
-    private var staleFetches = 0
-    /// Counts the field's contents: a lookup reports only for the contents it was started for.
-    private var fieldGeneration = 0
-    /// The field contents (`fieldGeneration`) an Identity lookup is running for; nil when none is.
-    private var lookupGeneration: Int?
+    /// The check that holds the field read-only: the newest one begun for its current contents; nil when none.
+    private var check: Int?
+    private var lastCheck = 0
+    /// The contents were handed on and the field was not given back since (a check's end, `reopen()`, new contents).
+    private var isHandedOn = false
     /// The destination a scan, a link or the clipboard put in the field, whole: Continue and Retry go on with it,
     /// its amount, label, message and request kept (an Identity is checked first). Any edit of the field drops it.
     private var fieldLink: Destination?
@@ -124,30 +121,43 @@ final class AddressViewModel: ObservableObject {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
         let edited = DestinationParser.startsWithPaymentScheme(trimmed)
             ? newText.trimmingCharacters(in: .newlines) : lines.joined()
-        // Only an edit is an edit: Return (a line break wherever the cursor is), or a write of the same text (focus, an
-        // input method's commit), keeps the link the field holds, its state and the clipboard row.
+        // Only an edit is an edit: Return (one line break wherever the cursor is), or a write of the same text (focus,
+        // an input method's commit), keeps the link the field holds, its state and the clipboard row.
         let current = text.components(separatedBy: .newlines)
-        let isReturn = lines.count > current.count && lines.joined() == current.joined()
+        let isReturn = lines.count == current.count + 1 && lines.joined() == current.joined()
         guard edited != text, !isReturn else { return }
         replaceText(with: edited)
     }
 
-    /// Puts `newText` in the field as new contents: any link, lookup answer or clipboard row of the old ones is gone.
+    /// Puts `newText` in the field as new contents: any link, check or clipboard row of the old ones is gone.
     private func replaceText(with newText: String) {
         text = newText
         fieldLink = nil
-        fieldGeneration += 1
-        lookupGeneration = nil
         clipboard = .button
-        // New contents are not checked yet: a fetch begun for the old ones does not hold them (`beginChecking` after
-        // them does).
-        staleFetches += currentFetches
-        currentFetches = 0
+        release()
+    }
+
+    /// Makes the field read-only for a new check of its current contents; a check holding it is taken over.
+    private func takeField() -> Int {
+        lastCheck += 1
+        check = lastCheck
+        state = .checking
+        return lastCheck
+    }
+
+    /// Gives the field back: its contents decide its state, and they can be handed on again.
+    private func release() {
+        check = nil
+        isHandedOn = false
         state = contentsState
     }
 
-    /// A request fetch or an Identity lookup for the field's contents is running.
-    private var isChecking: Bool { currentFetches > 0 || lookupGeneration != nil }
+    /// False when `token` no longer holds the field (new contents or a newer check): its end changes nothing.
+    private func giveBack(_ token: Int) -> Bool {
+        guard check == token else { return false }
+        release()
+        return true
+    }
 
     /// The field's state from its contents alone: an empty field can never continue.
     private var contentsState: State { text.isEmpty ? .initial : .entered }
@@ -180,38 +190,33 @@ final class AddressViewModel: ObservableObject {
 
     // MARK: - Continue
 
+    /// Contents already handed on go on once: a second tap waits for `reopen()`, a check's end or an edit.
     func continueTapped() async {
-        guard canContinue else { return }
+        guard canContinue, !isHandedOn, !isClosed else { return }
         await resolveField()
     }
 
     func retry() async {
-        guard state == .checkFailed else { return }
+        guard state == .checkFailed, !isClosed else { return }
         await resolveField()
     }
 
-    /// The caller is fetching a payment request for the field's contents: the field is read-only until the last fetch
-    /// and lookup end. The caller goes on from here with what it fetches, so the clipboard row is not offered again
-    /// when Back returns to Address.
-    func beginChecking() {
-        currentFetches += 1
+    /// Makes the field read-only for a check of its current contents and returns the check. The clipboard row goes
+    /// back to its button. A check begun while another holds the field takes it over.
+    func beginChecking() -> Int {
         clipboard = .button
-        state = .checking
+        return takeField()
     }
 
-    /// The fetch is over: once nothing else is checked, a filled field can continue again and an empty one (a scanned
-    /// link) cannot. A fetch for contents the field no longer holds decides nothing.
-    func endChecking() {
-        // Which fetch ended is not known: a stale one is taken first, so the field may stay checking a little longer,
-        // never shorter.
-        if staleFetches > 0 {
-            staleFetches -= 1
-        } else if currentFetches > 0 {
-            currentFetches -= 1
-        } else {
-            return
-        }
-        if !isChecking, state == .checking { state = contentsState }
+    /// Ends `check`. If it still holds the field, the field's contents decide its state again; otherwise nothing
+    /// changes.
+    func endChecking(_ check: Int) {
+        _ = giveBack(check)
+    }
+
+    /// Address is shown again after a hand-on: its contents can be handed on again.
+    func reopen() {
+        isHandedOn = false
     }
 
     /// For a destination a scan or a link already parsed. An Identity ID is put in the field and checked here, with
@@ -248,7 +253,8 @@ final class AddressViewModel: ObservableObject {
     /// The keyboard goes down before the flow moves on: a SwiftUI page pushed over while the keyboard is up keeps a
     /// stale keyboard inset, and the next keyboard on Address then covers Continue.
     private func handOn(_ destination: Destination, _ recipient: IdentityRecipient?) {
-        guard !isClosed else { return }
+        guard !isClosed, !isHandedOn else { return }
+        isHandedOn = true
         isFieldFocused = false
         // What the clipboard held is not offered again when Back returns to Address: the tap reads it afresh.
         clipboard = .button
@@ -266,23 +272,12 @@ final class AddressViewModel: ObservableObject {
             handOn(destination, nil)
             return
         }
-        let generation = fieldGeneration
-        lookupGeneration = generation
-        state = .checking
+        let lookup = takeField()
         let result = await identityLookup.lookup(id: destination.text, network: network)
-        // A lookup started for contents the field no longer holds reports nothing: the field's current contents
-        // decide its state.
-        guard !isClosed, lookupGeneration == generation else { return }
-        lookupGeneration = nil
-        // A cancelled lookup is no answer, and a fetch for these contents still running keeps the field read-only:
-        // the field can be checked again once nothing runs. A fetch for older contents decides nothing.
-        guard !Task.isCancelled, currentFetches == 0 else {
-            state = isChecking ? .checking : contentsState
-            return
-        }
+        // A lookup whose hold was taken (new contents, a newer check) reports nothing; a cancelled one is no answer.
+        guard !isClosed, giveBack(lookup), !Task.isCancelled else { return }
         switch result {
         case .found(let recipient):
-            state = contentsState
             handOn(destination, recipient)
         case .notFound:
             state = .notFound

@@ -139,80 +139,131 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .initial)
     }
 
-    /// A request fetched for an empty field (a scanned link) leaves the field as it was: Continue never goes on for an
-    /// empty field. The flow goes on with what it fetched, so the clipboard row is not offered again.
-    func testCheckingARequestFromAnEmptyFieldEndsInTheStateItStartedFrom() {
+    // MARK: - checks (one holder at a time)
+
+    /// A check's end leaves the field to its contents: an empty field can never continue; a filled one can. The
+    /// caller goes on from a check with what it fetched, so the clipboard row is not offered again.
+    func testACheckEndsInTheStateTheContentsGive() {
         let vm = makeVM()
-        vm.beginChecking()
+        let empty = vm.beginChecking()
         XCTAssertEqual(vm.state, .checking)
-        vm.endChecking()
+        XCTAssertTrue(vm.isFieldReadOnly)
+        vm.endChecking(empty)
         XCTAssertEqual(vm.state, .initial)
         XCTAssertFalse(vm.canContinue)
 
         pasteboard.content = "dash:?r=https://merchant.example/pay/1"
         vm.showClipboard()
         guard case .found = vm.clipboard else { return XCTFail("no clipboard suggestion: \(vm.clipboard)") }
-        vm.beginChecking()
-        vm.endChecking()
+        vm.endChecking(vm.beginChecking())
         XCTAssertEqual(vm.state, .initial)
         XCTAssertEqual(vm.clipboard, .button)
-        XCTAssertFalse(vm.canContinue)
 
         vm.setText(core(network))
-        vm.beginChecking()
-        vm.endChecking()
+        vm.endChecking(vm.beginChecking())
         XCTAssertEqual(vm.state, .entered, "a filled field can continue again")
     }
 
-    /// Request fetches may overlap: the field stays checking until the last one ends.
-    func testOverlappingRequestChecksEndWithTheLastOne() {
+    /// An end that no longer holds the field (ended already, or begun for older contents) changes nothing.
+    func testAStaleCheckEndChangesNothing() async {
         let vm = makeVM()
         vm.setText(core(network))
-        vm.beginChecking()
-        vm.beginChecking()
-        vm.endChecking()
-        XCTAssertEqual(vm.state, .checking, "one fetch is still running")
-        XCTAssertFalse(vm.canContinue)
-        vm.endChecking()
-        XCTAssertEqual(vm.state, .entered)
-        vm.endChecking()
-        XCTAssertEqual(vm.state, .entered, "an end without a begin changes nothing")
+        let check = vm.beginChecking()
+        vm.endChecking(check)
+        vm.setText("not an address")
+        await vm.continueTapped()
+        XCTAssertEqual(vm.state, .invalid(.invalid))
+        vm.endChecking(check)
+        XCTAssertEqual(vm.state, .invalid(.invalid))
 
-        let empty = makeVM()
-        empty.beginChecking()
-        empty.beginChecking()
-        empty.endChecking()
-        empty.endChecking()
-        XCTAssertEqual(empty.state, .initial, "an empty field returns to where it started, never stuck checking")
+        let old = vm.beginChecking()
+        vm.setText(core(network))
+        vm.endChecking(old)
+        XCTAssertEqual(vm.state, .entered)
     }
 
-    /// A destination a link put in the field while a fetch ran decides the field once the fetches end: an empty one can
-    /// never continue, whatever the field held when the first fetch began.
-    func testAnEmptyFieldCannotContinueAfterOverlappingFetches() throws {
+    /// The newest check holds the field, whichever order the ends arrive in.
+    func testTheNewestCheckHoldsTheField() {
+        let vm = makeVM()
+        vm.setText(core(network))
+        let first = vm.beginChecking()
+        let second = vm.beginChecking()
+        vm.endChecking(first)
+        XCTAssertEqual(vm.state, .checking, "the newer check still runs")
+        vm.endChecking(second)
+        XCTAssertEqual(vm.state, .entered)
+
+        let older = vm.beginChecking()
+        let newer = vm.beginChecking()
+        vm.endChecking(newer)
+        XCTAssertEqual(vm.state, .entered)
+        vm.endChecking(older)
+        XCTAssertEqual(vm.state, .entered, "the older end changes nothing")
+    }
+
+    /// Ends across contents, in either order: a check begun for older contents decides nothing.
+    func testChecksAcrossContentsEndInEitherOrder() throws {
         let vm = makeVM()
         vm.setText("dash:?r=https://merchant.example/pay/1")
-        vm.beginChecking()
+        let typed = vm.beginChecking()
         vm.show(try XCTUnwrap(scanned("dash:?r=https://merchant.example/pay/2")))
-        vm.beginChecking()
-        XCTAssertEqual(vm.state, .checking)
-        vm.endChecking()
-        vm.endChecking()
-        XCTAssertEqual(vm.text, "")
+        XCTAssertEqual(vm.state, .initial, "new contents are not held by the old check")
+        let scannedCheck = vm.beginChecking()
+        vm.endChecking(scannedCheck)
         XCTAssertEqual(vm.state, .initial)
-        XCTAssertFalse(vm.canContinue)
+        XCTAssertFalse(vm.canContinue, "an empty field never continues")
+        vm.endChecking(typed)
+        XCTAssertEqual(vm.state, .initial)
     }
 
-    /// A fetch that ends while an Identity lookup runs leaves the field checking: one lookup, one hand-on.
-    func testAFetchEndingDuringALookupKeepsTheFieldChecking() async throws {
+    /// New contents are not held by a check of the old ones: an edit can always continue.
+    func testNewContentsAreNotHeldByACheckOfTheOldOnes() throws {
+        let vm = makeVM()
+        vm.setText("dash:?r=https://merchant.example/pay/1")
+        let check = vm.beginChecking()
+        vm.show(try XCTUnwrap(scanned(core(network))))
+        XCTAssertEqual(vm.state, .entered)
+        XCTAssertTrue(vm.canContinue)
+        vm.endChecking(check)
+        XCTAssertEqual(vm.state, .entered)
+    }
+
+    /// A caller's check begun during a lookup takes the field over: the lookup reports nothing, and Continue looks
+    /// up again once the check ends.
+    func testACheckBegunDuringALookupTakesTheFieldOver() async {
         let id = identityID()
         let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
         lookup.suspends = true
         let vm = makeVM()
-        vm.beginChecking()
+        vm.setText(id)
+        let task = Task { await vm.continueTapped() }
+        await waitUntilLookupSuspended()
+        let check = vm.beginChecking()
+        lookup.resume(.found(recipient))
+        await task.value
+        XCTAssertTrue(handed.isEmpty)
+        XCTAssertEqual(vm.state, .checking)
+        vm.endChecking(check)
+        XCTAssertEqual(vm.state, .entered)
+        lookup.suspends = false
+        lookup.results = [.found(recipient)]
+        await vm.continueTapped()
+        XCTAssertEqual(lookup.lookedUp.count, 2)
+        XCTAssertEqual(handed.count, 1)
+    }
+
+    /// A check begun before a scanned Identity is not the scan's: its end leaves the lookup running. One lookup, one
+    /// hand-on.
+    func testACheckEndingDuringAScannedLookupLeavesItRunning() async throws {
+        let id = identityID()
+        let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
+        lookup.suspends = true
+        let vm = makeVM()
+        let check = vm.beginChecking()
         let destination = try XCTUnwrap(scanned(id))
         let task = Task { await vm.handleScanned(destination) }
         await waitUntilLookupSuspended()
-        vm.endChecking()
+        vm.endChecking(check)
         XCTAssertEqual(vm.state, .checking, "the lookup still runs")
         XCTAssertFalse(vm.canContinue)
         await vm.continueTapped()
@@ -220,42 +271,67 @@ final class AddressViewModelTests: XCTestCase {
         await task.value
         XCTAssertEqual(lookup.lookedUp.count, 1)
         XCTAssertEqual(handed.count, 1)
-        XCTAssertEqual(vm.state, .entered)
     }
 
-    /// A lookup's answer stands when a fetch begun for older contents ends after it.
-    func testALookupsAnswerStandsWhenAnOlderFetchEndsAfterIt() async {
-        let id = identityID()
-        lookup.suspends = true
+    // MARK: - one hand-on
+
+    func testASecondContinueHandsOnNothingUntilAddressIsShownAgain() async {
+        let vm = makeVM()
+        vm.setText(core(network))
+        await vm.continueTapped()
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 1)
+        vm.reopen()
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 2)
+    }
+
+    /// A request link handed on waits for the caller's check; a second Continue before it begins hands on nothing.
+    func testASecondContinueOnARequestLinkBeforeTheCheckHandsOnNothing() async {
         let vm = makeVM()
         vm.setText("dash:?r=https://merchant.example/pay/1")
-        vm.beginChecking()
-        vm.setText(id)
-        let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
-        lookup.resume(.notFound)
-        await task.value
-        XCTAssertEqual(vm.state, .notFound)
-        vm.endChecking()
-        XCTAssertEqual(vm.state, .notFound, "the older fetch's end decides nothing")
+        await vm.continueTapped()
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 1)
     }
 
-    /// A fetch for the field's current contents keeps it read-only past a lookup's end; then it can be checked again.
-    func testAFetchForTheCurrentContentsOutlastsALookup() async {
+    /// The contents can go on again after Address is shown again, after a check that ended (a failed fetch), or after
+    /// an edit.
+    func testAddressGivesItsContentsBackAfterAHandOn() async {
+        let vm = makeVM()
+        vm.setText("dash:?r=https://merchant.example/pay/1")
+        await vm.continueTapped()
+        vm.endChecking(vm.beginChecking())
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 2, "a failed fetch gives the field back")
+        vm.setText(core(network))
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 3, "an edit gives it back")
+    }
+
+    func testAFoundIdentityGoesOnOnce() async {
         let id = identityID()
-        lookup.suspends = true
+        let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
+        lookup.results = [.found(recipient), .found(recipient)]
         let vm = makeVM()
         vm.setText(id)
-        let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
-        vm.beginChecking()
-        lookup.resume(.notFound)
-        await task.value
-        XCTAssertEqual(vm.state, .checking)
-        XCTAssertFalse(vm.canContinue)
-        vm.endChecking()
-        XCTAssertEqual(vm.state, .entered)
-        XCTAssertTrue(handed.isEmpty)
+        await vm.continueTapped()
+        await vm.continueTapped()
+        XCTAssertEqual(lookup.lookedUp.count, 1)
+        XCTAssertEqual(handed.count, 1)
+    }
+
+    // MARK: - Return
+
+    /// The same link pasted with two line breaks is an edit, not Return: it stays broken and the parser refuses it.
+    func testALinkPastedWithTwoBreaksIsAnEdit() async {
+        let address = core(network)
+        let vm = makeVM()
+        vm.setText("dash:\(address)?amount=10")
+        vm.setText("dash:\(address)?amount=1\n\n0")
+        XCTAssertEqual(vm.text, "dash:\(address)?amount=1\n\n0")
+        await vm.continueTapped()
+        guard case .invalid = vm.state else { return XCTFail("expected .invalid, got \(vm.state)") }
     }
 
     /// Deleting the line break of a link pasted broken across lines is an edit: it repairs the link.
@@ -300,17 +376,6 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(handed.last?.0.label, "Shop")
     }
 
-    /// New contents are not held by a fetch begun for the old ones: an edit can always continue.
-    func testNewContentsAreNotHeldByAFetchForTheOldOnes() throws {
-        let vm = makeVM()
-        vm.setText("dash:?r=https://merchant.example/pay/1")
-        vm.beginChecking()
-        vm.show(try XCTUnwrap(scanned(core(network))))
-        XCTAssertEqual(vm.state, .entered)
-        XCTAssertTrue(vm.canContinue)
-        vm.endChecking()
-        XCTAssertEqual(vm.state, .entered)
-    }
 
     func testHandingOnPutsTheClipboardRowBackToItsButton() async {
         pasteboard.content = core(network)
@@ -379,6 +444,7 @@ final class AddressViewModelTests: XCTestCase {
         vm.showClipboard()
         vm.fillFromClipboard()
         await vm.continueTapped()
+        vm.reopen()
         await vm.continueTapped()
         XCTAssertEqual(handed.count, 2)
         XCTAssertEqual(handed.last?.0.amountDuffs, 200_000_000)
