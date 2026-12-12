@@ -2145,8 +2145,9 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(logged.allSatisfy(isSent))
     }
 
-    /// Platform's `min_withdrawal_amount` (1000 duffs) applies to the address and the shielded withdrawals as to the
-    /// identity one: below it the send is refused before anything is built.
+    /// Platform's minimum withdrawal (`min_withdrawal_amount` plus the asset unlock's Core fee, 1190 duffs) applies to
+    /// the address and the shielded withdrawals as to the identity one: below it the send is refused before anything
+    /// is built.
     func testWithdrawalToCoreBelowTheNetworkMinimumIsNotSentBelowMinimum() async throws {
         let minimumDuffs = IdentityWithdrawViewModel.minimumWithdrawalCredits / 1000
         let executor = makeExecutor()
