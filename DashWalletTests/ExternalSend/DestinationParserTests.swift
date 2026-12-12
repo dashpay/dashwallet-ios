@@ -476,7 +476,8 @@ final class DestinationParserTests: XCTestCase {
     func testADashwalletPayLinkIsJudgedAsItsDashForm() throws {
         let address = core(.testnet)
         let pay = "dashwallet://pay=\(address)"
-        XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1&amount=100&sender=x", network: .testnet).get(),
+        XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1&amount=100&sender=x",
+                                                         network: .testnet).get(),
                              "a term given twice")
         XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1", network: .testnet).get(),
                              "no sender: not a payment link, as for the deep-link router")
@@ -528,6 +529,10 @@ final class DestinationParserTests: XCTestCase {
             "dashwallet://pay=\(address)&sender=s&label=uphold",
             "dashwallet://pay=\(address)&sender=s&amount=1:",
             "dashwallet://pay=\(address)&sender=s&amount=1&x%D8%80=y%D8%80&amount=5",
+            "dashwallet://pay=\(address)&sender=s&amount=1&label=Café",
+            "dashwallet://pay=\(address)&sender=s&amount=1&label=uphold\u{301}",
+            "dashwallet://pay=\(address)&sender=s&amount=1&label=UpHold",
+            "dashwallet://pay=\(address)&sender=s&amount=1&label=a%00b",
             "dashwallet://pay=\(address)&sender=s&amount=１０",
             "dashwallet://pay=\(address)&sender=s&ａmount=1",
             "dashwallet://pay=\(address)&amount=1&sender=s&",
@@ -547,11 +552,11 @@ final class DestinationParserTests: XCTestCase {
         let address = core(.testnet)
         let request = "req-r=https%3A%2F%2Fm.example%2Fpr"
         for terms in [
-            "amount=1&sender=s", "sender=s&amount=1.5&label=Coffee%20Shop", "sender=s&\(request)", "sender=s&x%D8%80=y",
-            "amount=%EF%BC%91%EF%BC%90&sender=s", "sender=s&label=50%25%20off", "sen%64er=s&amount=2",
+            "amount=1&sender=s", "sender=s&amount=1.5&label=Coffee%20Shop", "sender=s&\(request)",
+            "sender=s&label=50%25%20off", "sen%64er=s&amount=2",
         ] {
             let link = "dashwallet://pay=\(address)&\(terms)"
-            guard case .success(let paid) = DestinationParser.parse(link, network: .testnet) else { continue }
+            let paid = try DestinationParser.parse(link, network: .testnet).get()
             let routed = try XCTUnwrap(DWURLParser.paymentURL(forScannedLink: XCTUnwrap(URL(string: link))), link)
             let router = try XCTUnwrap(BIP70URI(routed.absoluteString), link)
             XCTAssertEqual(router.address, paid.text, link)
