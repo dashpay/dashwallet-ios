@@ -284,6 +284,12 @@ final class SendAmountViewModelTests: XCTestCase {
                 ? .fundable : .notFundable
         }
         func transferAccountCredits() async -> UInt64? { transferCredits }
+
+        /// The SDK's shield preflight; nil reads as a preflight that threw. By default it can shield 10 DASH.
+        var capacity: PlatformShieldCapacity? = .init(
+            canShield: true, accountBalanceCredits: 1_000_000_000_000, usableBalanceCredits: 1_000_000_000_000,
+            feeReserveCredits: 0, maxShieldableCredits: 1_000_000_000_000)
+        func shieldCapacity() async -> PlatformShieldCapacity? { capacity }
     }
 
     private func livePlanner() -> LiveSendMaxPlanner {
@@ -1025,6 +1031,9 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(toPlatformMax, .notFundable, "a transfer Max still spends one account")
         XCTAssertEqual(platformFunding.withdrawalAmounts, [7, 7])
         XCTAssertEqual(platformFunding.transferRequests, [[7, 2], [7, 2]])
+        platformFunding.capacity = nil
+        let toShieldedUnread = await live.canFund(route: .platformToShielded, amount: 7, fee: 1, isMax: false)
+        XCTAssertEqual(toShieldedUnread, .unknown, "a shield preflight that threw is no answer")
     }
 
     /// A Platform to Core Max is the SDK's maximum the executor checks again at Send (`platformMaxRefusal`), so the two
@@ -1579,6 +1588,33 @@ final class SendAmountViewModelTests: XCTestCase {
             balanceCredits: accountCredits, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
         XCTAssertEqual(vm.amountDuffs, expected)
         XCTAssertEqual(vm.state, .ready)
+    }
+
+    /// A typed Platform to Shielded amount is checked against the SDK's shield capacity, the check `performShield`
+    /// repeats at send, not against the aggregate balance: one above the capacity but within the balance is not enough
+    /// on Send (so Confirm and Retry never repeat it), and a preflight that threw offers Try again (AC-01b).
+    func testATypedPlatformToShieldedAmountIsCheckedAgainstTheSDKsShieldCapacity() async {
+        balances.table[.platform] = 3 * oneDash
+        let live = livePlanner()
+        platformFunding.capacity = PlatformShieldCapacity(
+            canShield: true, accountBalanceCredits: 3 * oneDash * 1000, usableBalanceCredits: 3 * oneDash * 1000,
+            feeReserveCredits: oneDash * 1000, maxShieldableCredits: 2 * oneDash * 1000)
+        let vm = SendAmountViewModel(destination: destination(.shieldedAddress, text: "shielded-" + coreText),
+                                     pinnedSource: .platform, balances: balances, feeEstimator: estimator,
+                                     maxPlanner: live, converter: converter, currentIdentity: identity)
+        await vm.load()
+        XCTAssertEqual(vm.route, .platformToShielded)
+
+        await vm.setAmountText("2")
+        XCTAssertEqual(vm.state, .ready, "the capacity itself is allowed")
+        await vm.setAmountText("2.5")
+        XCTAssertEqual(vm.state, .notEnough, "within the balance, above what the SDK can shield")
+        XCTAssertFalse(vm.isContinueEnabled)
+
+        platformFunding.capacity = nil
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .feeFailed, "a preflight that threw is no answer")
+        XCTAssertTrue(vm.isFeeFailureDialogPresented)
     }
 
     /// The Send screen checks a typed Platform to Identity amount against what the top-up can fund, so an amount

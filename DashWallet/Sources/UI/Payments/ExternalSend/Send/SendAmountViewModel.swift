@@ -167,8 +167,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                     balanceCredits: $0, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
             }
         case .platformToShielded:
-            guard let preflight = try? await PlatformAddressSyncCoordinator.shared.preflightShield() else { return nil }
-            return PlatformShieldAmountPolicy.maximumDuffs(capacity: PlatformShieldCapacity(preflight))
+            guard let capacity = await platformFunding.shieldCapacity() else { return nil }
+            return PlatformShieldAmountPolicy.maximumDuffs(capacity: capacity)
         case .platformToCore:
             // The executor sends a Max only while this is still the SDK's maximum (`platformMaxRefusal`).
             return await platformFunding.withdrawableMaxDuffs()

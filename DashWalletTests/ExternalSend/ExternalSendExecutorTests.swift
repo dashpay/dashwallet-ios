@@ -335,6 +335,12 @@ final class ExternalSendExecutorTests: XCTestCase {
             return transfer
         }
         func transferAccountCredits() async -> UInt64? { nil }
+
+        /// The SDK's shield preflight; nil reads as a preflight that threw. By default it can shield 10 DASH.
+        var capacity: PlatformShieldCapacity? = .init(
+            canShield: true, accountBalanceCredits: 1_000_000_000_000, usableBalanceCredits: 1_000_000_000_000,
+            feeReserveCredits: 0, maxShieldableCredits: 1_000_000_000_000)
+        func shieldCapacity() async -> PlatformShieldCapacity? { capacity }
     }
 
     private final class FakeFundingCandidates: PlatformFundingCandidatesReading {
@@ -1301,6 +1307,24 @@ final class ExternalSendExecutorTests: XCTestCase {
         balances.spendable = Self.amount * 10
         platformFunding.withdrawal = .unknown
         await assertPrepareThrows(.platformToCore, .balanceUnavailable)
+    }
+
+    /// Preparation refuses a typed Platform to Shielded amount above the SDK's shield capacity, as Send does, and
+    /// reads a preflight that threw as an unreadable balance; an amount within the capacity is prepared.
+    func testPreparationChecksAPlatformToShieldedAmountAgainstTheShieldCapacity() async throws {
+        balances.spendable = Self.amount * 10
+        func capacity(_ maxCredits: UInt64) -> PlatformShieldCapacity {
+            PlatformShieldCapacity(canShield: true, accountBalanceCredits: 10_000_000_000,
+                                   usableBalanceCredits: 10_000_000_000, feeReserveCredits: 0,
+                                   maxShieldableCredits: maxCredits)
+        }
+        platformFunding.capacity = capacity(Self.amount * 1000 - 1)
+        await assertPrepareThrows(.platformToShielded, .balanceNotEnough)
+        platformFunding.capacity = nil
+        await assertPrepareThrows(.platformToShielded, .balanceUnavailable)
+        platformFunding.capacity = capacity(Self.amount * 1000)
+        _ = try await prepare(makeExecutor(), .platformToShielded)
+        XCTAssertTrue(credits.runs.isEmpty)
     }
 
     // MARK: Slow network on the Core asset-lock routes
@@ -2853,7 +2877,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: LiveCoreTwoStepSend(),
             creditsSend: LiveShieldedPlatformSend(), identityTopUp: identityTopUp, identityCredits: identityCredits,
-            fees: fees, balances: balances, drainPreview: drainPreview, prompt: prompt,
+            fees: fees, balances: balances, drainPreview: drainPreview, platformFunding: platformFunding, prompt: prompt,
             logOutcome: { [unowned self] in logged.append($0) })
         let notShielded = Destination(type: .shieldedAddress, text: Self.coreAddress)
         let cases: [(SendRoute, Bool)] = [

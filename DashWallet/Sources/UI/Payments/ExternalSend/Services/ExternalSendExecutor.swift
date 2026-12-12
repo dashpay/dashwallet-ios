@@ -190,6 +190,9 @@ protocol PlatformSendFundingChecking {
     func canFundIdentity(amountDuffs: UInt64) async -> SendFundingCheck
     /// Platform to Platform: the credits of the account the transfer pays from; nil when they cannot be read.
     func transferAccountCredits() async -> UInt64?
+    /// Platform to Shielded: the SDK's shield preflight, the capacity `performShield` checks again at send; nil when
+    /// the preflight threw.
+    func shieldCapacity() async -> PlatformShieldCapacity?
 }
 
 extension PlatformSendFundingChecking {
@@ -203,6 +206,17 @@ extension PlatformSendFundingChecking {
         return .withdrawal(check)
     }
 
+    /// Platform to Shielded: the SDK's shield preflight can carry exactly `amountDuffs`
+    /// (`PlatformShieldAmountPolicy.canSubmit`, as `performShield` checks it); unknown when the preflight threw.
+    func canShieldFromPlatform(amountDuffs: UInt64) async -> SendFundingCheck {
+        let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard !overflow else { return .notFundable }
+        guard let capacity = await shieldCapacity() else { return .unknown }
+        return PlatformShieldAmountPolicy.canSubmit(requestedCredits: credits, capacity: capacity)
+            ? .fundable : .notFundable
+    }
+
     /// Platform to Core Max: the most one withdrawal can carry now, in duffs (`PlatformWithdrawalMaxProbe.maxDuffs`).
     func withdrawableMaxDuffs() async -> UInt64? {
         await withdrawalMaxProbe().maxDuffs
@@ -211,7 +225,8 @@ extension PlatformSendFundingChecking {
     /// The funding step of `route` for `amountDuffs`, the one check both Send and preparation ask: these routes
     /// execute on less than the aggregate balance. Platform to Core asks the SDK about exactly that amount, Platform
     /// to Platform transfers out of the account holding the highest-balance row (and needs the fee too: unknown
-    /// without it), Platform to Identity needs the amount plus the top-up's fee headroom on its input addresses. A Max
+    /// without it), Platform to Identity needs the amount plus the top-up's fee headroom on its input addresses,
+    /// Platform to Shielded needs the amount within the SDK's shield capacity, not the aggregate balance. A Max
     /// on a route whose seam spends the whole balance is not checked: the seam sizes it.
     func fundingCheck(route: SendRoute, amountDuffs: UInt64, feeDuffs: UInt64?, isMax: Bool) async -> SendFundingCheck {
         if isMax && ExternalSendExecutor.seamSpendsWholeBalance(route) { return .notChecked }
@@ -222,8 +237,9 @@ extension PlatformSendFundingChecking {
             guard let feeDuffs else { return .unknown }
             return await canTransferOnPlatform(amountDuffs: amountDuffs, feeDuffs: feeDuffs)
         case .platformToIdentity: return await canFundIdentity(amountDuffs: amountDuffs)
+        case .platformToShielded: return await canShieldFromPlatform(amountDuffs: amountDuffs)
         case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToShielded, .identityToCore, .identityToPlatform, .identityToIdentity:
+             .shieldedToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return .notChecked
         }
     }
@@ -902,6 +918,7 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
     /// The preflight of a withdrawal of the given credits; nil when it threw.
     private let withdrawalPreflight: (UInt64) async -> PlatformWithdrawalAmountCheck?
     private let readTransferAccountCredits: () async -> UInt64?
+    private let readShieldCapacity: () async -> PlatformShieldCapacity?
 
     init(fundingCandidates: PlatformFundingCandidatesReading = LivePlatformFundingCandidates(),
          withdrawalPreflight: @escaping (UInt64) async -> PlatformWithdrawalAmountCheck? = { amountCredits in
@@ -911,10 +928,14 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
          },
          transferAccountCredits: @escaping () async -> UInt64? = {
              await MainActor.run { try? PlatformAddressSyncCoordinator.shared.transferAccountCredits() }
+         },
+         shieldCapacity: @escaping () async -> PlatformShieldCapacity? = {
+             (try? await PlatformAddressSyncCoordinator.shared.preflightShield()).map(PlatformShieldCapacity.init)
          }) {
         self.fundingCandidates = fundingCandidates
         self.withdrawalPreflight = withdrawalPreflight
         self.readTransferAccountCredits = transferAccountCredits
+        self.readShieldCapacity = shieldCapacity
     }
 
     /// The withdrawal pays exactly the amount and the SDK picks the addresses and adds the fee, so only its preflight
@@ -948,6 +969,10 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
 
     func transferAccountCredits() async -> UInt64? {
         await readTransferAccountCredits()
+    }
+
+    func shieldCapacity() async -> PlatformShieldCapacity? {
+        await readShieldCapacity()
     }
 }
 
