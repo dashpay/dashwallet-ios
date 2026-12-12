@@ -998,6 +998,12 @@ final class SendAmountViewModel: ObservableObject {
         localized: "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working.", comment: "External send")
     // swiftlint:enable line_length
 
+    /// A contact's title on the To card and Confirm's To row: its own name, or «Identity Shielded», the account it is
+    /// paid on, when it has none, so its username is not shown twice (SCR-04, SCR-07).
+    static func contactTitle(of target: ContactTarget) -> String {
+        target.hasOwnName ? target.name : title(of: .identityShielded)
+    }
+
     /// The address with its first six and last five characters; a payment request names its host.
     static func shortAddress(of destination: Destination) -> String {
         if case .dashPayContact(let target) = destination.type { return target.shownUsername }
@@ -1018,7 +1024,7 @@ final class SendAmountViewModel: ObservableObject {
     /// request, named or not. Never an Identity ID's: an identity is named only by Platform (its username) or by the
     /// wallet ("Your identity"), so an unsigned link cannot name someone else's identity as the holder's own.
     static func label(of destination: Destination) -> String? {
-        if case .dashPayContact(let target) = destination.type { return target.name }
+        if case .dashPayContact(let target) = destination.type { return contactTitle(of: target) }
         guard destination.type != .identityID else { return nil }
         if let request = destination.verifiedRequest { return request.recipientName }
         guard let label = sanitized(destination.label) else { return nil }

@@ -313,6 +313,11 @@ private struct PreviewContacts: EstablishedContactChecking {
     previewScreen(previewContact(), source: .identityShielded, balance: 5_230_000, text: "0.01", duffs: 1_000_000)
 }
 
+#Preview("Contact, no display name") {
+    previewScreen(previewContact(name: nil, username: "ross11123"), source: .identityShielded, balance: 5_230_000,
+                  text: "0.01", duffs: 1_000_000)
+}
+
 #Preview("Contact, long name and username") {
     previewScreen(previewContact(name: "privatecontacttest-2", username: "privatecontacttest-2"), source: .shielded,
                   balance: 100_000_000, text: "0.01", duffs: 1_000_000)
