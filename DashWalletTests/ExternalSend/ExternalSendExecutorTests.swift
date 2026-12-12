@@ -2435,6 +2435,11 @@ final class ExternalSendExecutorTests: XCTestCase {
                      .identityTopUpFromPool, .tokenPurchaseFromPool] {
             XCTAssertNil(ShieldedTransferCoordinator.maximumSpendCredits(feeKind: kind), "\(kind)")
         }
+        // The one check old Send, Internal Transfer, the planner, preparation and the coordinator ask.
+        XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum, feeKind: .withdrawal))
+        XCTAssertTrue(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: .withdrawal))
+        XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: .unshield))
+        XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: nil))
         XCTAssertEqual(CoordinatorError.withdrawalAboveMaximum.errorDescription,
                        IdentityWithdrawViewModel.maximumWithdrawalMessage)
         XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(maximum, feeKind: .withdrawal),

@@ -586,13 +586,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
+    /// Whether `credits` is above `maximumSpendCredits` of `feeKind`; false
+    /// for a kind with no maximum, or no Shielded kind. Every screen, the
+    /// planner, preparation and this coordinator ask it.
+    nonisolated static func isAboveMaximumSpend(
+        _ credits: UInt64,
+        feeKind: PlatformWalletManager.ShieldedFeeKind?
+    ) -> Bool {
+        guard let feeKind, let maximum = maximumSpendCredits(feeKind: feeKind) else { return false }
+        return credits > maximum
+    }
+
     /// Fails closed when `amountCredits` is above `maximumSpendCredits`, on a
     /// sweep and a typed amount alike.
     private func rejectIfAboveMaximumSpend(
         _ amountCredits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> Bool {
-        guard let maximum = Self.maximumSpendCredits(feeKind: feeKind), amountCredits > maximum else { return false }
+        guard Self.isAboveMaximumSpend(amountCredits, feeKind: feeKind) else { return false }
         handleFailure(CoordinatorError.withdrawalAboveMaximum)
         return true
     }

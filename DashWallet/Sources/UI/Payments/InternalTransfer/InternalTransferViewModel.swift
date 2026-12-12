@@ -1735,8 +1735,13 @@ final class InternalTransferViewModel: ObservableObject {
 
         case .shieldedToCore, .shieldedToPlatform:
             // A Max sweep is planned against the real note set rather than the
-            // amount+reserve envelope, so it is affordable by construction.
-            if isFullShieldedSweep { return nil }
+            // amount+reserve envelope, so it is affordable by construction;
+            // only Platform's maximum withdrawal bounds it.
+            if isFullShieldedSweep {
+                return ShieldedTransferCoordinator.isAboveMaximumSpend(
+                    shieldedSweepAmountCredits ?? 0, feeKind: activeShieldedFeeKind)
+                    ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
+            }
             return shieldedSpendValidationMessage(reserveCredits: feeReserveCredits)
 
         case .platformToCore:
@@ -1783,11 +1788,15 @@ final class InternalTransferViewModel: ObservableObject {
         guard let reserve = reserveCredits else {
             return Self.feeEstimateUnavailableMessage
         }
-        return TransferSpendAmountPolicy.insufficientBalanceMessage(
+        if let shortfall = TransferSpendAmountPolicy.insufficientBalanceMessage(
             balanceName: balanceName,
             requestedCredits: creditsPreview,
             balanceCredits: shieldedBalance,
-            feeReserveCredits: reserve)
+            feeReserveCredits: reserve) {
+            return shortfall
+        }
+        return ShieldedTransferCoordinator.isAboveMaximumSpend(creditsPreview, feeKind: activeShieldedFeeKind)
+            ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
     }
 
     /// Amount-affordability of a shielded-pool spend, mirroring
@@ -1799,6 +1808,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard let reserve = reserveCredits else { return false }
         return shieldedBalance >= reserve
             && creditsPreview <= shieldedBalance - reserve
+            && !ShieldedTransferCoordinator.isAboveMaximumSpend(creditsPreview, feeKind: activeShieldedFeeKind)
     }
 
     /// The Identity destination's inline rejection, mirroring
@@ -1934,7 +1944,9 @@ final class InternalTransferViewModel: ObservableObject {
                     capacity: platformShieldCapacity)
         case .shieldedToCore, .shieldedToPlatform:
             if isFullShieldedSweep {
-                return shieldedSweepAmountCredits != nil
+                return shieldedSweepAmountCredits.map {
+                    !ShieldedTransferCoordinator.isAboveMaximumSpend($0, feeKind: activeShieldedFeeKind)
+                } ?? false
             }
             // Unshield/withdraw: the SDK debits amount + fee from the shielded
             // pool (recipient receives the full amount), so the balance must
@@ -2313,6 +2325,12 @@ final class InternalTransferViewModel: ObservableObject {
             let feeKind: PlatformWalletManager.ShieldedFeeKind =
                 route == .shieldedToCore ? .withdrawal : .unshield
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            // A sweep is an exact spend of its notes, so one above Platform's
+            // maximum withdrawal cannot be cut down to it: no Max.
+            case .ready(let plan)
+                where ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: feeKind):
+                routeMaxNotice = IdentityWithdrawViewModel.maximumWithdrawalMessage
+                sourceDuffs = 0
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice either:
                 // the slot under the amount carries errors only.

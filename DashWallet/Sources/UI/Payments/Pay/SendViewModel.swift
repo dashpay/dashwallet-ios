@@ -1675,8 +1675,13 @@ final class SendViewModel: ObservableObject {
 
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // A Max sweep is planned against the real note set rather than the
-            // amount+reserve envelope, so it is affordable by construction.
-            if isFullShieldedSweep { return nil }
+            // amount+reserve envelope, so it is affordable by construction;
+            // only Platform's maximum withdrawal bounds it.
+            if isFullShieldedSweep {
+                return ShieldedTransferCoordinator.isAboveMaximumSpend(
+                    shieldedSweepAmountCredits ?? 0, feeKind: shieldedFeeKind(for: route))
+                    ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
+            }
             // The ceiling is priced from the notes that would actually be
             // spent, so it supersedes the flat reserve — which always charges
             // a full-size bundle and would reject amounts a one- or two-note
@@ -1694,15 +1699,20 @@ final class SendViewModel: ObservableObject {
                     ? Self.shieldedSpendLimitMessage(ceiling, feeKind: shieldedFeeKind(for: route)) : nil
             }
             // Ceiling unavailable (notes reconciling): fall back to the flat
-            // worst-case reserve.
+            // worst-case reserve, within Platform's maximum withdrawal.
             guard let reserve = feeReserveCredits else {
                 return Self.feeEstimateUnavailableMessage
             }
-            return TransferSpendAmountPolicy.insufficientBalanceMessage(
+            if let shortfall = TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: shieldedBalance,
-                feeReserveCredits: reserve)
+                feeReserveCredits: reserve) {
+                return shortfall
+            }
+            return ShieldedTransferCoordinator.isAboveMaximumSpend(
+                creditsPreview, feeKind: shieldedFeeKind(for: route))
+                ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
 
         case .platformToCore:
             // The SDK's answer for this amount: quiet while it is still
@@ -1813,8 +1823,11 @@ final class SendViewModel: ObservableObject {
             return PlatformWithdrawalAmountPolicy.canSubmit(
                 requestedCredits: creditsPreview, state: withdrawalAmountState)
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
+            let feeKind = shieldedFeeKind(for: route)
             if isFullShieldedSweep {
-                return shieldedSweepAmountCredits != nil
+                return shieldedSweepAmountCredits.map {
+                    !ShieldedTransferCoordinator.isAboveMaximumSpend($0, feeKind: feeKind)
+                } ?? false
             }
             if let ceiling = shieldedSpendCeilingCredits {
                 return creditsPreview <= ceiling
@@ -1822,6 +1835,7 @@ final class SendViewModel: ObservableObject {
             guard let reserve = feeReserveCredits else { return false }
             return shieldedBalance >= reserve
                 && creditsPreview <= shieldedBalance - reserve
+                && !ShieldedTransferCoordinator.isAboveMaximumSpend(creditsPreview, feeKind: feeKind)
         }
     }
 
@@ -1890,6 +1904,12 @@ final class SendViewModel: ObservableObject {
             // hand the unspent difference back as a change note.
             guard let feeKind = shieldedFeeKind(for: route) else { return }
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            // A sweep is an exact spend of its notes, so one above Platform's
+            // maximum withdrawal cannot be cut down to it: no Max.
+            case .ready(let plan)
+                where ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: feeKind):
+                shieldedMaxNotice = IdentityWithdrawViewModel.maximumWithdrawalMessage
+                sourceDuffs = 0
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
                 // under the amount carries errors only.

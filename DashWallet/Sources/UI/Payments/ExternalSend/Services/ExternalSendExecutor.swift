@@ -674,9 +674,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// no longer pays that Max (or waits for an earlier spend) sends the holder back to Send to plan it again, and a
     /// plan that cannot be read blocks Confirm.
     private func sweepFee(_ kind: PlatformWalletManager.ShieldedFeeKind, sweepCredits: UInt64?) throws -> UInt64 {
-        let maximum = ShieldedTransferCoordinator.maximumSpendCredits(feeKind: kind) ?? .max
         switch shieldedSweep(kind) {
-        case .ready(let plan) where plan.amountCredits == sweepCredits && plan.amountCredits <= maximum:
+        case .ready(let plan) where plan.amountCredits == sweepCredits
+            && !ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: kind):
             return ExternalSendFeeEstimator.duffs(plan.feeCredits)
         case .ready, .waitingForConfirmation:
             throw ExternalSendError.balanceNotEnough

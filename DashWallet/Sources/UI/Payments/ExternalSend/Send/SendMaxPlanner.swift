@@ -220,8 +220,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
                 return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
             }
-            if let maximum = ShieldedTransferCoordinator.maximumSpendCredits(feeKind: feeKind),
-               plan.amountCredits > maximum {
+            if ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: feeKind) {
                 return .unavailable(reason: IdentityWithdrawViewModel.maximumWithdrawalMessage)
             }
             return .planned(SendMaxPlan(duffs: plan.amountCredits / 1000, sweepCredits: plan.amountCredits,
