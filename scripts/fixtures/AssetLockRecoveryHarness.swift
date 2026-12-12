@@ -19,6 +19,14 @@ enum PlatformWalletError: Error {
     case assetLockRecipientMismatch(String)
     case transactionBroadcastRejected(String)
     var isRetryable: Bool { false }
+    /// Rust's class for each case the tests raise (`payment_delivery`).
+    var delivery: PlatformPaymentDelivery? {
+        switch self {
+        case .transactionBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .assetLockAlreadyConsumed: return .maybeSent
+        case .transactionBroadcastRejected: return .notSent
+        case .consensusRejection, .walletOperation, .assetLockRecipientMismatch: return nil
+        }
+    }
 }
 /// Stands in for `PlatformRefusal`'s extractor the copied
 /// `AssetLockFailureStore` calls.
@@ -163,6 +171,7 @@ final class ShieldedTransferCoordinator {
     var lastFailureMaySendAgain = false
     var spendCalled = false
     var lockHeld = false
+    var resuming = false
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment
@@ -174,12 +183,17 @@ final class ShieldedTransferCoordinator {
     func authorize() async throws {
         authorizations += 1
         onAuthorize?()
+        // Production's `authorize()` maps a cancelled prompt to `authCancelled`.
+        if authorizationError is CancellationError { throw CoordinatorError.authCancelled }
         if let authorizationError { throw authorizationError }
     }
     func stopAssetLockPolling() {}
     // `handleFailure` is production's (PRODUCTION_METHODS); only its text is the harness's.
     static func failureMessage(for error: Error, sentNothing: Bool) -> String {
         if error is CancellationError { return CoordinatorError.authCancelled.errorDescription! }
+        if case CoordinatorError.authCancelled? = error as? CoordinatorError {
+            return CoordinatorError.authCancelled.errorDescription!
+        }
         // Production's input-limit branch, so a test sees which proof `handleFailure` passed.
         if AssetLockInputLimit.check(for: error) != nil, !sentNothing { return PossibleSendText.message }
         return "test failure"
@@ -202,7 +216,7 @@ final class ShieldedTransferCoordinator {
     enum Destination { case shielded }
     enum Stage: Equatable {
         case choice, shielding, success(Destination), submittedUnconfirmed
-        case failed(message: String, destination: Destination)
+        case failed(message: String, destination: Destination?)
     }
     var stage: Stage = .choice
     var isInFlight = false
@@ -310,9 +324,30 @@ enum AssetLockFeeQuote {
 /// The production proof reads Rust's class; here only `NotSentRefusal` has one.
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
-        !afterSpendCall || AssetLockInputLimit.innermost(error) is NotSentRefusal
+        !afterSpendCall || delivery(of: error) == .notSent
+    }
+    /// The production proof reads Rust's class from the SDK's error; here the
+    /// three stand-ins carry one.
+    static func delivery(of error: Error) -> PlatformPaymentDelivery? {
+        switch AssetLockInputLimit.innermost(error) {
+        case let refusal as PlatformWalletError: return refusal.delivery
+        case is NotSentRefusal: return .notSent
+        case is MaybeSentRefusal: return .maybeSent
+        case let refusal as LockHeldRefusal: return .lockHeld(refusal.outPoint)
+        default: return nil
+        }
     }
 }
+/// The SDK's class of a failed payment (`PlatformWalletResult.swift`).
+enum PlatformPaymentDelivery: Equatable {
+    case notSent, maybeSent
+    case lockHeld(AssetLockBuiltOutPoint)
+}
+struct AssetLockBuiltOutPoint: Equatable { let txid: Data; let vout: UInt32 }
+/// An SDK failure Rust classed `.maybeSent`.
+struct MaybeSentRefusal: Error {}
+/// An SDK failure Rust classed `.lockHeld(outPoint)`.
+struct LockHeldRefusal: Error { let outPoint: AssetLockBuiltOutPoint }
 enum AssetLockInputLimit {
     struct Check: Equatable {}
     static func check(for error: Error) -> Check? {

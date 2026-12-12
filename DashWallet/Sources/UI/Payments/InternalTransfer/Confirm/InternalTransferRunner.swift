@@ -317,10 +317,11 @@ final class InternalTransferRunner: ObservableObject {
         defer { isAwaitingAuthorization = false }
         let service = CoreShieldedDrainService()
         var attemptedResume = false
-        // A refused recipient keeps the failure `apply` showed, whatever the
-        // status re-read says or throws: nothing was sent, and the next resume
-        // is refused the same way.
-        var refusedRecipient = false
+        // A resume the coordinator ended `.failed` (Rust refused it and the
+        // lock is still held, such as a refused recipient) keeps the failure
+        // `apply` showed, whatever the status re-read says or throws: the
+        // next step is a resume of that lock, not a wait for sync.
+        var resumeRefused = false
         do {
             let lookup: (operation: CoreShieldedDrainOperation, outcome: WalletDrainOutcome)?
             if let operation {
@@ -365,7 +366,7 @@ final class InternalTransferRunner: ObservableObject {
                     recipientRaw43: pending.operation.recipient.externalRaw43,
                     expectedDrainContext: context, retryUnverifiedConsumption: true)
             }
-            refusedRecipient = coordinator.lastFailure.map(ShieldedTransferCoordinator.isRecipientMismatch) ?? false
+            if case .failed = coordinator.phase { resumeRefused = true }
             let status = try await service.status(for: pending.operation)
             if status.drainVerdict == .completed {
                 // A concurrent resume can consume the lock while authorization
@@ -376,14 +377,14 @@ final class InternalTransferRunner: ObservableObject {
                 // (#1230).
                 phase = .success
                 notice = .succeeded
-            } else if case .pending = status.drainVerdict, !refusedRecipient {
+            } else if case .pending = status.drainVerdict, !resumeRefused {
                 phase = .submittedUnconfirmed
                 notice = .drainPending
             }
             return status
         } catch {
             if attemptedResume {
-                if !refusedRecipient {
+                if !resumeRefused {
                     phase = .submittedUnconfirmed
                     notice = .drainPending
                 }

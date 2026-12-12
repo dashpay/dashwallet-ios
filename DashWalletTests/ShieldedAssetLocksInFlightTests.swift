@@ -494,10 +494,13 @@ final class ShieldedAssetLocksInFlightTests: XCTestCase {
     func testFailureArmsTryAgainUnlessTheBroadcastWasRejected() {
         let registry = ShieldedAssetLocksInFlight.shared
 
+        // Rust's class decides whether the lock is gone: only `.notSent`.
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
         for (failure, armed) in [
-            (PlatformWalletError.transactionBroadcastUnconfirmed("timeout") as Error, true),
+            (PlatformWalletError.transactionBroadcastUnconfirmed("timeout", payment: .maybeSent) as Error, true),
             (PlatformWalletError.walletOperation("proof wait failed") as Error, true),
-            (PlatformWalletError.transactionBroadcastRejected("bad-txns") as Error, false),
+            (PlatformWalletError.transactionBroadcastRejected("bad-txns", payment: notSent) as Error, false),
+            (PlatformWalletError.walletOperation("refused before broadcast", payment: notSent) as Error, false),
         ] {
             let coordinator = ShieldedTransferCoordinator()
             let capture = NewAssetLockCapture(initialState: nil)

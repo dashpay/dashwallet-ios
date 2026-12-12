@@ -742,15 +742,20 @@ struct AssetLockRecoveryService {
         do {
             try await submit()
             return .completed
-        } catch SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-                PlatformWalletError.shieldedSpendUnconfirmed {
-            return .submittedAwaitingSync
         } catch PlatformWalletError.assetLockAlreadyConsumed {
             probeStore.record(txid: txidWire, vout: vout, walletIdHex: walletIdHex)
             return .completionUnconfirmed
         } catch {
-            failureStore.record(txidWire: txidWire, vout: vout, error: error)
-            throw error
+            // Rust's class decides: a resume that may have consumed the lock
+            // (`.maybeSent`, or no class) waits for sync; one that left the
+            // lock held is a failure of this attempt, resumed again later.
+            switch ShieldedTransferCoordinator.spendOutcome(error, spendCalled: true, lockHeld: true) {
+            case .unknown:
+                return .submittedAwaitingSync
+            case .lockHeld, .nothingSent:
+                failureStore.record(txidWire: txidWire, vout: vout, error: error)
+                throw error
+            }
         }
     }
 

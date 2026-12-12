@@ -97,7 +97,9 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    private func handleFeeAboveCeiling(",
                    "    private func handleFailure(",
                    "    func finishNewAssetLock(", "    static func keepsLockForRetry(",
-                   "    var inputLimitCheck: AssetLockInputLimit.Check?"):
+                   "    var inputLimitCheck: AssetLockInputLimit.Check?",
+                   "    enum SpendOutcome: Equatable {", "    nonisolated static func spendOutcome(",
+                   "    private func endUnconfirmed("):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1
@@ -138,7 +140,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     coinjoin = "DashWallet/Sources/UI/Home/Views/CoinJoinMoveFunds/CoinJoinMoveFundsViewModel.swift"
     helpers = []
     for marker in ("    private var committedLock:", "    private var hasCommittedLock:",
-                   "    private func resetCoordinator()", "    nonisolated static func stageAfterAuthCancel(",
+                   "    private func resetCoordinator()", "    nonisolated static func stageAfterAuthCancel(", "    private var coordinatorAuthWasCancelled: Bool",
+                   "    nonisolated static func mayMoveAfresh(",
                    "    nonisolated static var unresumedLockStage:"):
         helpers.append(caller_method(coinjoin, marker).replace("private var", "var", 1))
     harness = harness.replace("// COINJOIN_HELPERS", "\n".join(helpers))

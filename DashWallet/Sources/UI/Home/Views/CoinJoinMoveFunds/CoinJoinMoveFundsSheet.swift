@@ -45,7 +45,9 @@ struct CoinJoinMoveFundsSheet: View {
             case .success(let destination):
                 successBody(destination: destination)
             case .submittedUnconfirmed:
-                ShieldedSubmittedUnconfirmedView(onDone: onDismiss)
+                ShieldedSubmittedUnconfirmedView(
+                    onDone: onDismiss,
+                    onResume: viewModel.canResumeUnconfirmedMove ? { retry(.shielded) } : nil)
             case .failed(let message, let destination):
                 failedBody(message: message, destination: destination)
             }

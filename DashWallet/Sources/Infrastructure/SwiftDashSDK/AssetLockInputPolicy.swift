@@ -442,13 +442,18 @@ enum AssetLockFeeQuote {
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
         guard afterSpendCall else { return true }
+        return delivery(of: error) == .notSent
+    }
+
+    /// The class Rust gave the failure; nil when it carries none.
+    static func delivery(of error: Error) -> PlatformPaymentDelivery? {
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError:
-            return refusal.delivery == .notSent
+            return refusal.delivery
         case let refusal as AssetLockInputLimit.TooManyInputsError:
-            return refusal.delivery == .notSent
+            return refusal.delivery
         default:
-            return false
+            return nil
         }
     }
 }

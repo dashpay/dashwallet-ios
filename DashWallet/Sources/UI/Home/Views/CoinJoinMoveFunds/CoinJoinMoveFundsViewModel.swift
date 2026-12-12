@@ -165,6 +165,22 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
 
     private var hasCommittedLock: Bool { committedLock != nil }
 
+    /// The coordinator stopped at a cancelled PIN prompt, read from its
+    /// failure rather than from the text it shows.
+    private var coordinatorAuthWasCancelled: Bool {
+        guard case .failed = coordinator.phase,
+              case ShieldedTransferCoordinator.CoordinatorError.authCancelled? =
+                coordinator.lastFailure as? ShieldedTransferCoordinator.CoordinatorError
+        else { return false }
+        return true
+    }
+
+    /// The move's result is unknown but its asset lock is recorded: resuming
+    /// it continues this move and cannot pay twice.
+    var canResumeUnconfirmedMove: Bool {
+        stage == .submittedUnconfirmed && coordinator.canResumeUnconfirmedAssetLock
+    }
+
     /// `coordinator.reset()` that keeps a committed lock for the retry: the
     /// reset clears the coordinator's copy of the outpoint.
     private func resetCoordinator() {
@@ -175,6 +191,16 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// Where a cancelled PIN prompt leaves the sheet: the destination choice,
     /// or — while a committed lock waits for its resume — the Shielded retry,
     /// which resumes it.
+    /// A fresh drain may follow only a failure that proved nothing was sent:
+    /// any other may have moved the coins already.
+    nonisolated static func mayMoveAfresh(phase: ShieldedTransferCoordinator.Phase, failureSentNothing: Bool) -> Bool {
+        switch phase {
+        case .failed: return failureSentNothing
+        case .idle: return true
+        case .signing, .locking, .proving, .broadcasting, .success, .submittedUnconfirmed: return false
+        }
+    }
+
     nonisolated static func stageAfterAuthCancel(committedLock: Bool) -> Stage {
         committedLock ? unresumedLockStage : .choice
     }
@@ -334,9 +360,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         // a consolidation: the coins may sit mid-preparation, so say so
         // instead of returning to the choice. Any other failure is reported
         // as usual.
-        if Task.isCancelled, consolidationSent,
-           case .failed(let message) = coordinator.phase,
-           message == ShieldedTransferCoordinator.CoordinatorError.authCancelled.errorDescription {
+        if Task.isCancelled, consolidationSent, coordinatorAuthWasCancelled {
             Self.log("move to Shielded — cancelled before the drain")
             resetCoordinator()
             preparation = nil
@@ -773,7 +797,10 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             return
         }
         // No committed lock to resume: plan afresh from the UTXO set as it is
-        // now, a consolidation that already landed included.
+        // now, a consolidation that already landed included. Only after a
+        // failure that proved nothing was sent; any other offers no retry.
+        guard Self.mayMoveAfresh(phase: coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+        else { return }
         resetCoordinator()
         await moveToShielded()
     }
@@ -796,11 +823,15 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             // localized source the coordinator maps the cancel to.
             // A committed lock still waits for its resume, so the sheet
             // stays on the retry instead of offering the destinations again.
-            if message == ShieldedTransferCoordinator.CoordinatorError.authCancelled.errorDescription {
+            if coordinatorAuthWasCancelled {
                 resetCoordinator()
                 stage = Self.stageAfterAuthCancel(committedLock: hasCommittedLock)
             } else {
-                stage = .failed(message: message, destination: .shielded)
+                // A committed lock is resumed; without one, a fresh move only
+                // after a failure that proved nothing was sent.
+                let retryable = hasCommittedLock
+                    || Self.mayMoveAfresh(phase: coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+                stage = .failed(message: message, destination: retryable ? .shielded : nil)
             }
         default:
             // The coordinator's single-flight gate refused the call (phase

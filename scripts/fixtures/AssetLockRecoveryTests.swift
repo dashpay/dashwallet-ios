@@ -201,9 +201,12 @@ final class AssetLockRecoveryTests: XCTestCase {
     }
 
     func testPlatformResumeUncertaintyAndDefiniteFailureRemainDistinct() async {
+        // A resume Rust refused with the lock still held is a definite failure
+        // of this attempt; one it classed `.maybeSent`, or gave no class, is
+        // an unknown result.
         let errors: [Error] = [SDKError.stateTransitionResultUnconfirmed("unknown"),
                                PlatformWalletError.transactionBroadcastUnconfirmed("unknown"),
-                               PlatformWalletError.walletOperation("refused")]
+                               LockHeldRefusal(outPoint: .init(txid: Data(repeating: 3, count: 32), vout: 0))]
         for (index, error) in errors.enumerated() {
             let coordinator = ShieldedTransferCoordinator(environment: .init(
                 manager: TestManager(), walletId: Data([5]), shieldedRecipient: Data()))
@@ -688,9 +691,21 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertFalse(caller.canResumeUnconfirmedLock)
     }
 
+    /// An SDK failure after the spend call with no class from Rust proves
+    /// nothing: a resume ends as an unknown result, not a failure to retry.
+    func testAResumeFailureWithNoClassIsAnUnknownResult() async {
+        let manager = TestManager()
+        manager.error = PlatformWalletError.walletOperation("no class")
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data([9]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        await coordinator.resumeAssetLock(outPointTxidWire: Data(repeating: 5, count: 32), outPointVout: 0)
+        XCTAssertEqual(coordinator.phase, .submittedUnconfirmed)
+        XCTAssertFalse(coordinator.lastFailureSentNothing)
+    }
+
     func testDefiniteFailureRemainsFailure() async {
         let manager = TestManager()
-        manager.error = PlatformWalletError.walletOperation("preflight refusal")
+        manager.error = LockHeldRefusal(outPoint: .init(txid: Data(repeating: 4, count: 32), vout: 0))
         let coordinator = ShieldedTransferCoordinator(environment: .init(
             manager: manager, walletId: Data([9]), shieldedRecipient: Data(repeating: 1, count: 43)))
         await coordinator.resumeAssetLock(outPointTxidWire: Data(repeating: 4, count: 32), outPointVout: 0)
@@ -757,13 +772,15 @@ final class AssetLockRecoveryTests: XCTestCase {
     }
 
     /// A fresh build that reported its lock holds the payment's coins: a
-    /// later failure Rust classed `.notSent` still may have sent, unless the
-    /// broadcast was definitely rejected.
+    /// later failure may have sent, unless Rust classed it `.notSent` (a
+    /// definite rejection, which removes the lock again).
     func testAFreshLockThatWasBuiltHoldsThePayment() {
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: Data(repeating: 7, count: 32), vout: 0)
         let cases: [(Error?, Bool)] = [
             (nil, true),
-            (NotSentRefusal(), true),
+            (MaybeSentRefusal(), true),
+            (UnclassifiedFeeRefusal(feeDuffs: 1), true),
+            (NotSentRefusal(), false),
             (PlatformWalletError.transactionBroadcastRejected("rejected"), false),
         ]
         for (failure, held) in cases {
@@ -867,9 +884,10 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertTrue(coordinator.lastFailureMaySendAgain, "a new confirmation at the raised fee")
         XCTAssertEqual(coordinator.raisedAssetLockFeeDuffs, 30_000)
 
-        XCTAssertTrue(coordinator.handleFeeAboveCeiling(UnclassifiedFeeRefusal(feeDuffs: 30_000), lockDuffs: 100_000))
-        XCTAssertFalse(coordinator.lastFailureSentNothing, "no class, no proof")
-        XCTAssertEqual(runner.settlements, [true, false])
+        XCTAssertFalse(
+            coordinator.handleFeeAboveCeiling(UnclassifiedFeeRefusal(feeDuffs: 30_000), lockDuffs: 100_000),
+            "no class, no proof: not a fee refusal that sent nothing")
+        XCTAssertEqual(runner.settlements, [true])
     }
 
     func testTheSendSheetLeavesAsASendAfterAFailureThatMayHaveSent() {

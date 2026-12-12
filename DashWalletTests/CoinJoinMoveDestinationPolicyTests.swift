@@ -401,6 +401,20 @@ final class CoinJoinShieldPlannerTests: XCTestCase {
             CoinJoinMoveFundsViewModel.stageAfterAuthCancel(committedLock: true),
             .failed(message: message, destination: .shielded))
     }
+
+    // MARK: A fresh move after a failure
+
+    /// With no committed lock to resume, a fresh drain follows only a failure
+    /// that proved nothing was sent: any other may have moved the coins.
+    func testAFreshMoveFollowsOnlyAProvenNoSend() {
+        typealias Model = CoinJoinMoveFundsViewModel
+        XCTAssertTrue(Model.mayMoveAfresh(phase: .failed("refused"), failureSentNothing: true))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .failed("refused"), failureSentNothing: false))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .submittedUnconfirmed, failureSentNothing: false))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .success, failureSentNothing: false))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .locking, failureSentNothing: false))
+        XCTAssertTrue(Model.mayMoveAfresh(phase: .idle, failureSentNothing: false))
+    }
 }
 
 /// How a CoinJoin sweep with failed chunks is reported.

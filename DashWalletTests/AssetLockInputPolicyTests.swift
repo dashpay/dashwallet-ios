@@ -525,3 +525,55 @@ final class SpendFailureProofTests: XCTestCase {
     }
 
 }
+
+/// `ShieldedTransferCoordinator.spendOutcome`: the one reading of a failed
+/// spend that picks its phase, from Rust's class and never from error cases.
+final class SpendOutcomeTests: XCTestCase {
+    private typealias Coordinator = ShieldedTransferCoordinator
+    private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+
+    func testRustsClassDecidesAfterTheSpendCall() {
+        let held = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 7, count: 32) + Data([2, 0, 0, 0]))!
+        let heldLock = PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false)
+        let cases: [(Error, Coordinator.SpendOutcome)] = [
+            (PlatformWalletError.walletOperation("refused", payment: notSent), .nothingSent),
+            (PlatformWalletError.walletOperation("timed out", payment: .maybeSent), .unknown),
+            (PlatformWalletError.walletOperation("no class"), .unknown),
+            (NSError(domain: "app", code: 1), .unknown),
+            (PlatformWalletError.walletOperation("held", payment: heldLock),
+             .lockHeld(.init(txidWire: Data(repeating: 7, count: 32), vout: 2))),
+            (Coordinator.CoordinatorError.transferFailed(
+                PlatformWalletError.walletOperation("wrapped", payment: .maybeSent)), .unknown),
+        ]
+        for (error, outcome) in cases {
+            XCTAssertEqual(Coordinator.spendOutcome(error, spendCalled: true, lockHeld: false), outcome, "\(error)")
+        }
+    }
+
+    func testAFailureBeforeTheSpendCallSentNothing() {
+        XCTAssertEqual(
+            Coordinator.spendOutcome(NSError(domain: "app", code: 1), spendCalled: false, lockHeld: false),
+            .nothingSent)
+        XCTAssertEqual(
+            Coordinator.spendOutcome(PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
+                                     spendCalled: true, lockHeld: false),
+            .nothingSent, "the Platform-address helpers refuse before their SDK call")
+    }
+
+    /// A lock built for the payment holds its coins: a `.notSent` call, or one
+    /// with no class before the spend, does not prove nothing was sent. Rust's
+    /// `.maybeSent` still wins: a resume may have consumed the lock.
+    func testAHeldLockKeepsTheOutcomeOnTheLock() {
+        XCTAssertEqual(
+            Coordinator.spendOutcome(PlatformWalletError.walletOperation("refused", payment: notSent),
+                                     spendCalled: true, lockHeld: true),
+            .lockHeld(nil))
+        XCTAssertEqual(
+            Coordinator.spendOutcome(NSError(domain: "app", code: 1), spendCalled: false, lockHeld: true),
+            .lockHeld(nil))
+        XCTAssertEqual(
+            Coordinator.spendOutcome(PlatformWalletError.walletOperation("timed out", payment: .maybeSent),
+                                     spendCalled: true, lockHeld: true),
+            .unknown)
+    }
+}

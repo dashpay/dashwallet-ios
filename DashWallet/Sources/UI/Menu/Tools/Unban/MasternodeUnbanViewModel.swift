@@ -232,7 +232,18 @@ final class MasternodeUnbanViewModel: ObservableObject {
             phase = .waitingForFunds
             startBalancePolling()
         case .failed(let message):
+            guard topUpCoordinator.lastFailureSentNothing else {
+                // Not proven unsent: the payout may still arrive, so wait for
+                // it rather than offer a second withdrawal.
+                persistPending()
+                phase = .waitingForFunds
+                startBalancePolling()
+                return
+            }
             errorText = message
+            // Nothing was sent: the next tap is a new withdrawal, which the
+            // coordinator refuses until it is back to idle.
+            topUpCoordinator.reset()
             phase = .needsFunds
         default:
             // Cancelled auth leaves the coordinator idle; nothing was sent

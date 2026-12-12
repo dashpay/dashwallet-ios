@@ -78,12 +78,31 @@ final class AssetLockDiagnosticsTests: XCTestCase {
         XCTAssertEqual(explicit, .completed)
     }
 
+    /// A resume failure Rust classed `.maybeSent`, or gave no class, may have
+    /// consumed the lock: it waits for sync, and is not recorded as a failure.
+    func testIdentityResumeWithAnUnknownResultWaitsForSync() async throws {
+        let store = AssetLockFailureStore(defaults: defaults)
+        let service = AssetLockRecoveryService(failureStore: store)
+        for (index, failure) in [
+            PlatformWalletError.walletOperation("timed out", payment: .maybeSent),
+            PlatformWalletError.walletOperation("no class"),
+        ].enumerated() {
+            let outcome = try await service.identityTopUpResumeOutcome(
+                txidWire: txidWire, vout: UInt32(10 + index), walletIdHex: "wallet-a") { throw failure }
+            XCTAssertEqual(outcome, .submittedAwaitingSync, "\(failure)")
+            XCTAssertNil(store.failure(txidWire: txidWire, vout: UInt32(10 + index)), "\(failure)")
+        }
+    }
+
     func testIdentityResumeDefiniteFailureIsRecordedAndRethrown() async {
         let store = AssetLockFailureStore(defaults: defaults)
         let service = AssetLockRecoveryService(failureStore: store)
         do {
             _ = try await service.identityTopUpResumeOutcome(txidWire: txidWire, vout: 1, walletIdHex: "wallet-a") {
-                throw PlatformWalletError.walletOperation("definite refusal")
+                // Rust refused the resume and the lock is still held.
+                throw PlatformWalletError.walletOperation(
+                    "definite refusal",
+                    payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
             }
             XCTFail("Expected refusal")
         } catch PlatformWalletError.walletOperation(let message, _) {
