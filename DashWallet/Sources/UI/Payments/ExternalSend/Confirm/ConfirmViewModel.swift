@@ -134,11 +134,11 @@ final class ConfirmViewModel: ObservableObject {
     }
 
     /// The address, short, or whole once expanded (`toggleRecipient`); an Identity ID shows its username (or "Your
-    /// identity"), a link its label and a payment request its merchant before it. A contact shows its name, and its
-    /// «@username» on a line of its own, so neither breaks mid-word (SCR-07).
+    /// identity"), a link its label and a payment request its merchant before it. A contact shows its title, and its
+    /// username on a line of its own, so neither breaks mid-word (SCR-07).
     var toText: String {
         if case .dashPayContact(let target) = request.destination.type {
-            return target.name + "\n" + target.shownUsername
+            return SendAmountViewModel.contactTitle(of: target) + "\n" + target.shownUsername
         }
         return named(isRecipientExpanded
             ? SendAmountViewModel.fullAddress(of: request.destination)
@@ -148,7 +148,7 @@ final class ConfirmViewModel: ObservableObject {
     /// What VoiceOver reads for the To row: the whole recipient, expanded or not; a contact's name, then its username.
     var toAccessibilityValue: String {
         if case .dashPayContact(let target) = request.destination.type {
-            return target.name + ", " + target.shownUsername
+            return SendAmountViewModel.contactTitle(of: target) + ", " + target.shownUsername
         }
         return named(SendAmountViewModel.fullAddress(of: request.destination))
     }

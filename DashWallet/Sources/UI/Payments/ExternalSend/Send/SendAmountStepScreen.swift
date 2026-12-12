@@ -271,7 +271,7 @@ private func previewScreen(
 #Preview("Amount empty") { previewScreen() }
 
 /// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
-private func previewContact(name: String = "Alice", username: String = "alice") -> Destination {
+private func previewContact(name: String? = "Alice", username: String = "alice") -> Destination {
     let contact = ContactItem(
         contactIdentityId: Data(repeating: 0xC1, count: 32), relationship: .established, username: username,
         profileDisplayName: name, alias: nil, note: nil, isHidden: false, paymentChannelBroken: false,
@@ -283,6 +283,11 @@ private func previewContact(name: String = "Alice", username: String = "alice") 
 
 #Preview("Contact, Identity Shielded") {
     previewScreen(previewContact(), source: .identityShielded, balance: 5_230_000, text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, no display name") {
+    previewScreen(previewContact(name: nil, username: "ross11123"), source: .identityShielded, balance: 5_230_000,
+                  text: "0.01", duffs: 1_000_000)
 }
 
 #Preview("Contact, long name and username") {

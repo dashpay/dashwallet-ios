@@ -866,6 +866,22 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertNil(vm.toCardTrailingText)
     }
 
+    /// A contact with no name of its own: the To card's title is «Identity Shielded» and its subtitle the username
+    /// without «@» (SCR-04, QA Q1); a contact with a name keeps its name and «@username».
+    func testTheToCardNamesAContactWithNoNameOfItsOwnIdentityShielded() throws {
+        let unnamed = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "ross11123.dash",
+            createdAt: Date(timeIntervalSince1970: 1))))
+        XCTAssertEqual(SendAmountViewModel.label(of: Destination(contact: unnamed)), "Identity Shielded")
+        XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: unnamed)), "ross11123")
+
+        let named = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "ross11123", alias: "Ross",
+            createdAt: Date(timeIntervalSince1970: 1))))
+        XCTAssertEqual(SendAmountViewModel.label(of: Destination(contact: named)), "Ross")
+        XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: named)), "@ross11123")
+    }
+
     /// A username held with its «.dash» is shown without it on the To card (SCR-04).
     func testTheToCardShowsTheUsernameWithoutItsDashSuffix() throws {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice.dash",
