@@ -866,20 +866,36 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
 }
 
 /// The figures the old Send reads: the pooled spendable Core coins, and the Platform and Shielded credits in duffs.
+/// The Current identity's credits are the cached ones; the cache holds no zero (`cachedBalanceCredits`: a local zero
+/// does not prove Platform was read), so without a cached balance Platform is asked, and its zero is a zero.
 struct LiveExternalSendBalances: ExternalSendBalanceReading {
+    /// The Current identity's cached credits and its ID.
+    var identitySnapshot: @MainActor () -> (credits: UInt64?, id: Data?) = {
+        let snapshot = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
+        return (snapshot.balanceCredits, snapshot.identityId)
+    }
+    var identityNetworkBalance: IdentityNetworkBalanceReading = LiveIdentityNetworkBalance()
+
     func spendableBalance(of source: SendSource) async -> UInt64? {
-        await MainActor.run {
-            switch source {
-            case .core:
+        switch source {
+        case .core:
+            return await MainActor.run {
                 let state = SwiftDashSDKWalletState.shared
                 return state.balance == nil ? nil : state.sendableDuffs
-            case .shielded:
-                return PlatformAddressSyncCoordinator.shared.shieldedBalanceState.credits.map { $0 / 1000 }
-            case .platform:
-                return PlatformAddressSyncCoordinator.shared.platformBalanceState.credits.map { $0 / 1000 }
-            case .identity:
-                return DWCurrentUserIdentityInfo.shared.refreshedSnapshot().balanceCredits
             }
+        case .shielded:
+            return await MainActor.run {
+                PlatformAddressSyncCoordinator.shared.shieldedBalanceState.credits.map { $0 / 1000 }
+            }
+        case .platform:
+            return await MainActor.run {
+                PlatformAddressSyncCoordinator.shared.platformBalanceState.credits.map { $0 / 1000 }
+            }
+        case .identity:
+            let snapshot = await identitySnapshot()
+            if let credits = snapshot.credits { return credits }
+            guard let id = snapshot.id else { return nil }
+            return await identityNetworkBalance.networkBalanceCredits(identityId: id)
         }
     }
 }

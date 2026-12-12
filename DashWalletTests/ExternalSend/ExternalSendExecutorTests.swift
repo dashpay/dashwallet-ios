@@ -706,6 +706,33 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// The Identity source's balance is the cached one; the cache holds no zero, so without it Platform is asked, and
+    /// an identity Platform reports empty is empty (not enough), not an unreadable balance Try again can never read.
+    @MainActor
+    func testAnIdentityWithoutACachedBalanceIsReadFromPlatform() async {
+        let network = FakeIdentityNetworkBalance()
+        let id = Data(repeating: 7, count: 32)
+        var snapshot: (credits: UInt64?, id: Data?) = (5_000, id)
+        var balances = LiveExternalSendBalances()
+        balances.identitySnapshot = { snapshot }
+        balances.identityNetworkBalance = network
+        let cached = await balances.spendableBalance(of: .identity)
+        XCTAssertEqual(cached, 5_000)
+        XCTAssertTrue(network.reads.isEmpty, "a cached balance is not asked again")
+
+        snapshot = (nil, id)
+        network.credits = 0
+        let empty = await balances.spendableBalance(of: .identity)
+        XCTAssertEqual(empty, 0)
+        XCTAssertEqual(network.reads, [id])
+        network.credits = nil
+        let unread = await balances.spendableBalance(of: .identity)
+        XCTAssertNil(unread)
+        snapshot = (nil, nil)
+        let noIdentity = await balances.spendableBalance(of: .identity)
+        XCTAssertNil(noIdentity)
+    }
+
     /// Every phase that is not an outcome is read the same way: stopped before the lock call is not sent, at or after
     /// it the failure stays as it is. The phases are named, so a new one must be decided.
     func testEveryUnfinishedPhaseIsReadByWhetherTheLockCallWasReached() {
