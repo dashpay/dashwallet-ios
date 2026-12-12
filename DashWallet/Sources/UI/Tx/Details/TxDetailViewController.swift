@@ -815,6 +815,15 @@ class SuccessTxDetailViewController: TXDetailViewController, NavigationBarDispla
         }
     }
 
+    /// Presented with only Close as the way out (`modalInPresentation`):
+    /// VoiceOver's escape closes it the same way, so the send flow finishes
+    /// and the sent payment leaves the form.
+    override func accessibilityPerformEscape() -> Bool {
+        guard presentedViewController == nil else { return super.accessibilityPerformEscape() }
+        closeAction()
+        return true
+    }
+
     override func configureHierarchy() {
         super.configureHierarchy()
 

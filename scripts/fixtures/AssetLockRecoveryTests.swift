@@ -803,6 +803,18 @@ final class AssetLockRecoveryTests: XCTestCase {
         }
     }
 
+    /// `handleFailure` builds the text from the failure's own proof: an
+    /// input-limit refusal on a held lock may have paid.
+    func testTheFailureTextReadsTheFailuresProof() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.handleFailure(NotSentRefusal(inputLimit: true))
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
+        coordinator.lockHeld = true
+        coordinator.handleFailure(NotSentRefusal(inputLimit: true))
+        XCTAssertEqual(coordinator.phase, .failed(PossibleSendText.message))
+    }
+
     func testAResumeRefusalRustClassedNotSentStillMayHaveSent() async {
         let manager = TestManager()
         manager.error = NotSentRefusal()

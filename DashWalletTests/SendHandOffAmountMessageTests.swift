@@ -296,15 +296,42 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         }
     }
 
-    /// A failure that may have sent says so, whatever its own text claims;
-    /// a Try again that resumes the payment's own lock keeps the failure's text.
-    func testTheSendSheetSaysAFailureMayHaveSentUnlessItResumesItsLock() {
+    /// A failure that may have sent says so, whatever its own text claims,
+    /// also next to a Try again that resumes the payment's own lock.
+    func testAFailureThatMayHaveSentSaysSo() {
         let own = "Nothing was sent. Review the transfer and confirm it again."
-        XCTAssertEqual(SendConfirmSheet.failureText(own, sentNothing: true, resumesRecordedLock: false), own)
-        XCTAssertEqual(
-            SendConfirmSheet.failureText(own, sentNothing: false, resumesRecordedLock: false),
-            PossibleSendText.message)
-        XCTAssertEqual(SendConfirmSheet.failureText(own, sentNothing: false, resumesRecordedLock: true), own)
+        XCTAssertEqual(PossibleSendText.failure(own, sentNothing: true), own)
+        XCTAssertEqual(PossibleSendText.failure(own, sentNothing: false), PossibleSendText.message)
+    }
+
+    /// A host that keeps its Send form: a send that left as sent must not
+    /// leave its recipient and amount ready to submit again.
+    func testAKeptSendFormIsClearedWhenItsSendLeavesAsSent() {
+        let landing = PaymentsLandingHostingController(activeTab: .send)
+        let form = landing.embeddedSendViewModel
+        form.addressText = "yTestAddress"
+        form.amountText = "0.5"
+        form.sendWasHandedOff()
+
+        landing.finishSendFlow()
+
+        XCTAssertEqual(form.amountText, "0")
+        XCTAssertEqual(form.addressText, "")
+        XCTAssertFalse(form.isSendHandedOff)
+    }
+
+    /// A payment that was not the form's (a scanned QR, NFC, a link) never
+    /// handed the form off: its draft stays.
+    func testAPaymentNotFromTheSendFormLeavesItsDraft() {
+        let landing = PaymentsLandingHostingController(activeTab: .send)
+        let form = landing.embeddedSendViewModel
+        form.addressText = "yTestAddress"
+        form.amountText = "0.5"
+
+        landing.finishSendFlow()
+
+        XCTAssertEqual(form.amountText, "0.5")
+        XCTAssertEqual(form.addressText, "yTestAddress")
     }
 
     func testTheSendSheetOffersCombiningCoinsOnlyAfterAProvenNoSend() {

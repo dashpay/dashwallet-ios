@@ -1344,9 +1344,7 @@ struct SendConfirmSheet: View {
                 .padding(.top, 20)
 
             if case let .failed(message) = coordinator.phase {
-                Text(Self.failureText(
-                    message, sentNothing: coordinator.lastFailureSentNothing,
-                    resumesRecordedLock: retriesRecordedLock))
+                Text(PossibleSendText.failure(message, sentNothing: coordinator.lastFailureSentNothing))
                     .font(.system(size: 13))
                     .foregroundColor(.red)
                     .multilineTextAlignment(.center)
@@ -1778,12 +1776,6 @@ struct SendConfirmSheet: View {
     /// A retry either resumes this send's recorded lock or sends afresh. A
     /// fresh send is offered only when the payment may be sent again
     /// (`lastFailureMaySendAgain`): after any other failure it could pay twice.
-    /// After a failure that may have sent, the sheet says so instead of the
-    /// failure's own text, unless Try again resumes the payment's own lock.
-    nonisolated static func failureText(_ message: String, sentNothing: Bool, resumesRecordedLock: Bool) -> String {
-        resumesRecordedLock ? message : PossibleSendText.failure(message, sentNothing: sentNothing)
-    }
-
     private var canTryAgain: Bool {
         retriesRecordedLock || coordinator.lastFailureMaySendAgain
     }

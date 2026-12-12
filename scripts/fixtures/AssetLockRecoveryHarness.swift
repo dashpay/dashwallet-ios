@@ -179,7 +179,10 @@ final class ShieldedTransferCoordinator {
     func stopAssetLockPolling() {}
     // `handleFailure` is production's (PRODUCTION_METHODS); only its text is the harness's.
     static func failureMessage(for error: Error, sentNothing: Bool) -> String {
-        error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure"
+        if error is CancellationError { return CoordinatorError.authCancelled.errorDescription! }
+        // Production's input-limit branch, so a test sees which proof `handleFailure` passed.
+        if AssetLockInputLimit.check(for: error) != nil, !sentNothing { return PossibleSendText.message }
+        return "test failure"
     }
     enum Funding { case coinJoinDrain }
     var newAssetLockCalls = 0
