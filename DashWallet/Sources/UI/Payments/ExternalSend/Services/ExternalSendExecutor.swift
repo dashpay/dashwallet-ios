@@ -465,6 +465,20 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return prepared
     }
 
+    /// Whether preparation refuses a typed amount on `route` only by checks Send makes too (the same fee estimate in
+    /// `requireFits`, the same funding step in `requireFundable`), so Send's own re-check decides it. Core to Core
+    /// builds and signs the transaction, whose binding fee Send never sees.
+    nonisolated static func preparationChecksAsSendDoes(_ route: SendRoute) -> Bool {
+        switch route {
+        case .coreToCore:
+            return false
+        case .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return true
+        }
+    }
+
     private func prepareRoute(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {

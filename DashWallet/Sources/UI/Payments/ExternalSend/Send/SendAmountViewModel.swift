@@ -726,9 +726,11 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Confirm found the balance no longer covers the binding fee: read the balance again, plan a Max amount
-    /// again and estimate once more. A typed amount stays not enough until it or the source changes.
-    /// A typed Platform to Core amount is not marked: preparation's preflight refused it, and the SDK is asked again
-    /// at once, so its reason shows; an amount it now accepts is ready, and the next Continue checks it again.
+    /// again and estimate once more. A typed Core to Core amount, whose binding fee Send never sees, stays not enough
+    /// until it or the source changes. On every other route preparation refused it only by checks Send makes too
+    /// (`ExternalSendExecutor.preparationChecksAsSendDoes`): Send's re-check decides it, so an amount it now accepts is
+    /// ready, and the next Continue checks it again. A typed Platform to Core amount is asked of the SDK again at
+    /// once, so its reason shows.
     func confirmReportedNotEnough() async {
         guard !isClosed else { return }
         let wasMax = isMaxAmount
@@ -737,11 +739,12 @@ final class SendAmountViewModel: ObservableObject {
             await preparationRecheck?.value
             return
         }
-        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: !wasMax) {
+        let marksRefusal = !(route.map(ExternalSendExecutor.preparationChecksAsSendDoes) ?? false)
+        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: marksRefusal && !wasMax) {
             // A typed amount was marked refused when the read began; an amount typed during the read cleared it.
             let isStillMax = self.facts.max == .replanning
             guard await self.replanMaxIfStillMax() else { return }
-            if isStillMax { self.facts.confirmRefusedAmount = !self.isMax }
+            if isStillMax { self.facts.confirmRefusedAmount = marksRefusal && !self.isMax }
             await self.runEstimate()
         }
     }

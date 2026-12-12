@@ -2156,6 +2156,27 @@ final class SendAmountViewModelTests: XCTestCase {
 
     /// Confirm refused a typed amount and the balance could not be read again; Try again reads it, and the amount
     /// stays not enough until it or the source changes.
+    /// Preparation refused a typed amount on a route it checks as Send does (the Platform to Shielded capacity, the
+    /// Shielded ceiling, the balance less the estimate): Send's re-check decides, so an amount it now accepts is ready.
+    func testARefusalAtPreparationThatSendsReCheckAcceptsIsReady() async {
+        let cases: [(SendSource, Destination, SendRoute)] = [
+            (.platform, destination(.shieldedAddress, text: "shielded-" + coreText), .platformToShielded),
+            (.shielded, destination(), .shieldedToCore), (.core, destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded),
+        ]
+        for (source, destination, route) in cases {
+            let vm = await makeVM(destination, pinned: source)
+            XCTAssertEqual(vm.route, route)
+            await vm.setAmountText("1")
+            planner.fundingCheck = .notFundable
+            await vm.confirmReportedNotEnough()
+            XCTAssertEqual(vm.state, .notEnough, "\(route): still refused")
+            planner.fundingCheck = .notChecked
+            await vm.confirmReportedNotEnough()
+            XCTAssertEqual(vm.state, .ready, "\(route): accepted on the re-check")
+            XCTAssertTrue(vm.isContinueEnabled)
+        }
+    }
+
     /// Picking the source already on screen is no change: the amount Confirm refused stays refused.
     func testRepickingTheCurrentSourceKeepsConfirmsRefusal() async {
         let vm = await makeVM()
