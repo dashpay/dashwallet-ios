@@ -458,9 +458,9 @@ final class DestinationParserTests: XCTestCase {
                        "a label ending in a colon is not a payment scheme")
     }
 
-    /// A `dashwallet://pay=` link the wallet read is read as the deep-link router reads it: its address and amount,
+    /// A `dashwallet://pay=` link the wallet read is read as the `dash:` link it stands for: its address and amount,
     /// no sender. One another app opened is not a link this parser reads.
-    func testADashwalletPayLinkReadsAsTheRouterReadsIt() throws {
+    func testADashwalletPayLinkReadsAsItsDashForm() throws {
         let address = core(.testnet)
         let link = "dashwallet://pay=\(address)&amount=1&sender=v4v.app"
         let read = try DestinationParser.parse(link, network: .testnet).get()
@@ -491,6 +491,13 @@ final class DestinationParserTests: XCTestCase {
 
     /// The terms the rewrite drops are judged by it: a link that hides terms in them, or names two recipients or
     /// two senders, is no payment.
+    /// Callbacks that differ only in case are one callback, as for the `dash:` form.
+    func testADashwalletPayLinksSendersAreOneCallbackWhateverTheirCase() throws {
+        let link = "dashwallet://pay=\(core(.testnet))&sender=MyApp&req-sender=myapp"
+        XCTAssertNotNil(DestinationParser.walletPayLink(link))
+        XCTAssertNoThrow(try DestinationParser.parse(link, network: .testnet).get())
+    }
+
     func testADashwalletPayLinkThatHidesTermsIsNoPayment() {
         let address = core(.testnet)
         let request = "req-r=https%3A%2F%2Fm.example%2Fpr"
@@ -501,6 +508,10 @@ final class DestinationParserTests: XCTestCase {
             "dashwallet://pay=\(address)&pay=\(core(.testnet))&sender=s",
             "dashwallet://pay=\(address)&sender",
             "Dashwallet://pay=\(address)&sender=s",
+            "dashwallet://pay=\(address)&amount=1 &sender=s",
+            "dashwallet://pay=\(address)&amount=1\n&sender=s",
+            "dashwallet://pay=\(address)&sender=a&sen%64er=b",
+            "dashwallet://pay=\(address)&pa%79=\(address)&sender=s",
         ] {
             XCTAssertNil(DestinationParser.walletPayLink(link), link)
             XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet).get(), link)

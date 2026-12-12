@@ -66,23 +66,24 @@ enum DestinationParser {
     private static let walletPayPrefix = "dashwallet://pay="
 
     /// The `dash:` link a `dashwallet://pay=<address>&…` link the wallet read itself stands for: the address, then
-    /// every other term as written, `sender` and `req-sender` dropped (no app asked). The `dash:` link's own rules
-    /// judge the terms kept (a term given twice, a required request), so the link pays nothing its `dash:` form would
-    /// refuse. The terms dropped are judged here: as for the deep-link router, a payment names one `sender`; one that
-    /// holds a space or a line break, two senders, a second `pay` or an address that is not letters and digits make the
-    /// link no payment. nil for any other text.
+    /// every other term as written, with `sender` and `req-sender` dropped (no app asked). The link is judged whole
+    /// first, its sender terms included, by the `dash:` link's own rules (`BIP70URI.amountSource`: a term given twice,
+    /// a line break, an invalid amount), so it pays nothing its `dash:` form would refuse. Beyond those rules, its
+    /// address is letters and digits, it names no second `pay`, and, as for the deep-link router, it names a `sender`.
+    /// nil for any other text.
     static func walletPayLink(_ text: String) -> String? {
         guard text.hasPrefix(walletPayPrefix) else { return nil }
         let terms = text.dropFirst(walletPayPrefix.count).split(separator: "&", omittingEmptySubsequences: false)
         guard let address = terms.first, !address.isEmpty,
               address.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
         let rest = terms.dropFirst()
-        func key(_ term: Substring) -> Substring { term.prefix { $0 != "=" } }
-        func value(_ term: Substring) -> Substring { term.drop { $0 != "=" }.dropFirst() }
-        let senders = rest.filter { ["sender", "req-sender"].contains(key($0)) }
-        guard senders.contains(where: { key($0) == "sender" && !value($0).isEmpty }),
-              Set(senders.map(value)).count == 1,
-              !senders.contains(where: { $0.contains { $0.isWhitespace || $0.isNewline } }),
+        /// A term's key as `BIP70URI` reads it.
+        func key(_ term: Substring) -> String {
+            String(term.prefix { $0 != "=" }).removingPercentEncoding?.lowercased() ?? ""
+        }
+        let whole = rest.isEmpty ? "dash:\(address)" : "dash:\(address)?\(rest.joined(separator: "&"))"
+        guard let link = BIP70URI(whole), link.amountSource != nil, link.address == String(address),
+              rest.contains(where: { key($0) == "sender" && $0.contains("=") && !$0.hasSuffix("=") }),
               !rest.contains(where: { key($0) == "pay" }) else { return nil }
         let kept = rest.filter { !["sender", "req-sender"].contains(key($0)) }
         return kept.isEmpty ? "dash:\(address)" : "dash:\(address)?\(kept.joined(separator: "&"))"

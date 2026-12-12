@@ -237,7 +237,7 @@ final class ParsedPaymentURI: NSObject {
         if scheme == "http" || scheme == "https" { return true }
         guard case .success(let destination) = DestinationParser.parse(
             rawString, network: WalletEnvironment.networkKind) else { return false }
-        // The scanner fetches `rURL`: only the request the new Send names is fetched.
+        // `rURL` is the request a fetch of this code contacts: only the one the new Send names counts.
         return destination.paymentRequestURL == rURL
     }
 

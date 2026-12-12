@@ -82,7 +82,7 @@ NS_ASSUME_NONNULL_BEGIN
                 return nil;
             }
 
-            NSURL *paymentURL = [self paymentURLWithParams:params namingSender:YES];
+            NSURL *paymentURL = [self paymentURLWithParams:params];
             if (!paymentURL) {
                 return nil;
             }
@@ -140,15 +140,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The `dash:` URI a `dashwallet://pay=` link stands for. A `sender` that names an app replaces
 /// the link's own label with one naming that app, and stays in the URI as the callback scheme.
-/// Otherwise (`namingSender` is NO, or `sender` is not a scheme an app can own) `sender` is
+/// Otherwise (`sender` is not a scheme an app can own) `sender` is
 /// dropped and the link keeps its own label. `BIP70URI` reads `req-sender` and `req-label` as
 /// `sender` and `label`, so neither is passed on: the URI carries one sender and one label, the
 /// ones decided here.
-+ (nullable NSURL *)paymentURLWithParams:(NSDictionary<NSString *, NSString *> *)params
-                            namingSender:(BOOL)namingSender {
++ (nullable NSURL *)paymentURLWithParams:(NSDictionary<NSString *, NSString *> *)params {
     NSMutableDictionary<NSString *, NSString *> *mutableParams = [params mutableCopy];
 
-    NSString *sender = namingSender ? [DWCallbackScheme validated:mutableParams[@"sender"]] : nil;
+    NSString *sender = [DWCallbackScheme validated:mutableParams[@"sender"]];
     NSString *ownLabel = mutableParams[@"label"] ?: mutableParams[@"req-label"];
     [mutableParams removeObjectsForKeys:@[ @"sender", @"req-sender", @"label", @"req-label" ]];
 
