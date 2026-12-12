@@ -526,6 +526,8 @@ final class DestinationParserTests: XCTestCase {
             "dashwallet://pay=\(address)&amount=1\n&sender=s",
             "dashwallet://pay=\(address)&sender=s&req-r=https%3A%2F%2Fm.example%2Fpr%3Fid%3D7",
             "dashwallet://pay=\(address)&sender=s&label=uphold",
+            "dashwallet://pay=\(address)&sender=s&amount=1:",
+            "dashwallet://pay=\(address)&sender=s&amount=1&x%D8%80=y%D8%80&amount=5",
             "dashwallet://pay=\(address)&sender=s&amount=１０",
             "dashwallet://pay=\(address)&sender=s&ａmount=1",
             "dashwallet://pay=\(address)&amount=1&sender=s&",
@@ -536,6 +538,24 @@ final class DestinationParserTests: XCTestCase {
             "Dashwallet://pay=\(address)&sender=s",
         ] {
             XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet).get(), link)
+        }
+    }
+
+    /// Every `dashwallet://pay=` link the new Send pays, the deep-link router pays too, to the same address with the
+    /// same amount (the router's reading of a link the wallet read itself, `paymentURL(forScannedLink:)`).
+    func testADashwalletPayLinkPaysWhatTheRouterReads() throws {
+        let address = core(.testnet)
+        let request = "req-r=https%3A%2F%2Fm.example%2Fpr"
+        for terms in [
+            "amount=1&sender=s", "sender=s&amount=1.5&label=Coffee%20Shop", "sender=s&\(request)", "sender=s&x%D8%80=y",
+            "amount=%EF%BC%91%EF%BC%90&sender=s", "sender=s&label=50%25%20off", "sen%64er=s&amount=2",
+        ] {
+            let link = "dashwallet://pay=\(address)&\(terms)"
+            guard case .success(let paid) = DestinationParser.parse(link, network: .testnet) else { continue }
+            let routed = try XCTUnwrap(DWURLParser.paymentURL(forScannedLink: XCTUnwrap(URL(string: link))), link)
+            let router = try XCTUnwrap(BIP70URI(routed.absoluteString), link)
+            XCTAssertEqual(router.address, paid.text, link)
+            XCTAssertEqual(router.amount, paid.amountDuffs, link)
         }
     }
 
