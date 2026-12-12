@@ -711,9 +711,13 @@ final class ExternalSendExecutorTests: XCTestCase {
             }
         }
         for failed in [ReadFailed() as Error, CancellationError()] {
-            guard case .failure(CoordinatorError.drainBalanceChanged) = await read(
+            guard case .failure(CoordinatorError.drainPreviewUnreadable(let inner)) = await read(
                 .failure(failed), current: .success(begun))
             else { return XCTFail("a failed read in the same context is a Max not confirmed, whatever it threw") }
+            // The old Send words it as the read's own error, as before the shared re-read.
+            XCTAssertEqual(CoordinatorError.drainPreviewUnreadable(inner).errorDescription, failed.localizedDescription)
+            XCTAssertTrue(isNotSent(SendOutcome(error: TransferStoppedBeforeLock(
+                underlying: CoordinatorError.drainPreviewUnreadable(inner))), "balanceChanged"))
         }
     }
 

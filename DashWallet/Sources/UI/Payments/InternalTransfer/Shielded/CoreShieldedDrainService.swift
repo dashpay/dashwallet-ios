@@ -344,7 +344,8 @@ struct CoreShieldedDrainService {
     /// Reads a Max drain's preview again with the manager it began with. Whatever the read returned, the wallet,
     /// network and manager must still be those (`currentManager` returns the same instance): a change is that change,
     /// thrown as `contextChanged` (each caller names it in its own words), not a Max to plan again. A read that failed
-    /// in the same context is a Max not confirmed (`drainBalanceChanged`), whatever it threw. The SDK runs the read
+    /// in the same context is a Max not confirmed (`drainPreviewUnreadable`), which carries what it threw: the old
+    /// Send shows that error's own words, the new Send a Max not confirmed. The SDK runs the read
     /// detached, so a cancelled caller neither ends it early nor gets a cancellation from it. The executor's
     /// confirmation and the coordinator's own re-read both go through it.
     @MainActor
@@ -377,7 +378,7 @@ struct CoreShieldedDrainService {
             return preview
         case .failure(let error):
             DWLogger.log("\(logPrefix): the drain preview could not be read again (\(type(of: error)))")
-            throw ShieldedTransferCoordinator.CoordinatorError.drainBalanceChanged
+            throw ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(error)
         }
     }
 

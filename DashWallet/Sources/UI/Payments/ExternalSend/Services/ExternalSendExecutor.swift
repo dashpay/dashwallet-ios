@@ -1261,8 +1261,29 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
             return .completed
         case .submittedUnconfirmed:
             return .unconfirmed
-        default:
-            return .failed(coordinator.lastFailure ?? UnfinishedTransfer(), handedOver: false)
+        case .idle, .signing, .locking, .proving, .broadcasting, .failed:
+            return .failed(Self.maxRead(
+                coordinator.lastFailure ?? UnfinishedTransfer(), route: request.route, isMax: request.isMax), handedOver: false)
+        }
+    }
+
+    /// A Platform to Shielded Max is the SDK's capacity, which `performShield` checks again before anything is
+    /// authorized: a capacity that moved, or a check that threw, is a Max not confirmed at send. A typed amount keeps
+    /// its own error.
+    static func maxRead(_ failure: Error, route: SendRoute, isMax: Bool) -> Error {
+        guard isMax, route == .platformToShielded,
+              let error = failure as? CoordinatorError else { return failure }
+        switch error {
+        case .platformShieldCapacityChanged, .platformShieldPreflightFailed:
+            DWLogger.log("External send refused: the Platform to Shielded Max could not be confirmed at send")
+            return MaxNotConfirmedAtSend(underlying: error)
+        case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
+             .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
+             .addressFundingFeeUnavailable, .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
+             .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
+             .drainRecipientUnavailable, .resumeRecipientMismatch, .drainBalanceChanged, .drainPreviewUnreadable,
+             .transferFailed:
+            return failure
         }
     }
 

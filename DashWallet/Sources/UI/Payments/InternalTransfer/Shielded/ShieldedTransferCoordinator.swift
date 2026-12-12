@@ -372,6 +372,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case resumeRecipientMismatch
         /// An external Max would now sweep more than the user confirmed.
         case drainBalanceChanged
+        /// An external Max drain's preview could not be read again before its lock
+        /// (`CoreShieldedDrainService.previewAgain`): the Max is not confirmed.
+        case drainPreviewUnreadable(Error)
+        /// The SDK's Platform-to-shielded capacity preflight threw before the
+        /// proof was built: nothing was authorized or sent.
+        case platformShieldPreflightFailed(Error)
         case transferFailed(Error)
 
         var errorDescription: String? {
@@ -447,7 +453,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "Your Transparent balance changed after you reviewed this transfer. Go back and tap Max again.",
                     comment: "Send: external Max drain, balance grew before confirm")
-            case .transferFailed(let underlying):
+            case .drainPreviewUnreadable(let underlying), .platformShieldPreflightFailed(let underlying),
+                 .transferFailed(let underlying):
                 return underlying.localizedDescription
             }
         }
@@ -639,7 +646,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 // as a limit the SDK enforces on the inputs it selects, once
                 // the drain accepts one (dashpay/platform#5607).
                 // The shared re-read (`CoreShieldedDrainService.previewAgain`): a changed wallet, network or manager
-                // is `contextChanged` here ("Select Max again"), a failed read a Max not confirmed.
+                // is `contextChanged` here ("Select Max again"), a failed read a Max not confirmed
+                // (`drainPreviewUnreadable`, worded as the read's own error).
                 let preview = try await CoreShieldedDrainService.previewAgain(
                     begunWith: manager,
                     read: { try await manager.shieldedWalletDrainPreview(walletId: confirmation.context.walletId) },
@@ -1369,7 +1377,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return
             }
         } catch {
-            handleFailure(CoordinatorError.transferFailed(error))
+            handleFailure(CoordinatorError.platformShieldPreflightFailed(error))
             return
         }
 
