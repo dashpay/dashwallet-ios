@@ -882,11 +882,13 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: named)), "@ross11123")
     }
 
-    /// An alias or a profile display name that only repeats the username is not a name of the contact's own: the
-    /// To card reads «Identity Shielded» over the username, never the username twice (QA Q1, owner 2026-12-12).
+    /// An alias or a profile display name that only repeats the username (case, surrounding spaces, a leading «@»
+    /// and «.dash» aside) is not a name of the contact's own: the To card reads the other name when there is one,
+    /// else «Identity Shielded» over the username, never the username twice (QA Q1, owner 2026-12-12).
     func testAContactWhoseNameRepeatsItsUsernameIsNamedIdentityShielded() throws {
         let repeats: [(alias: String?, profileName: String?)] = [
             (nil, "ross11123"), (nil, "Ross11123"), (nil, " ross11123 "), (nil, "ross11123.dash"), ("ROSS11123", nil),
+            (nil, "@ross11123"), (nil, "Ross11123.DASH"), ("@Ross11123.Dash", nil), ("ross11123", "ross11123"),
         ]
         for (alias, profileName) in repeats {
             let target = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
@@ -903,6 +905,13 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(other.hasOwnName)
         XCTAssertEqual(SendAmountViewModel.label(of: Destination(contact: other)), "ross1112")
         XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: other)), "@ross11123")
+
+        // An alias that only repeats the username gives way to a profile display name of the contact's own.
+        let profileNamed = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "ross11123.dash", profileDisplayName: "Ross Smith",
+            alias: "ross11123", createdAt: Date(timeIntervalSince1970: 1))))
+        XCTAssertEqual(SendAmountViewModel.label(of: Destination(contact: profileNamed)), "Ross Smith")
+        XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: profileNamed)), "@ross11123")
     }
 
     /// A username held with its «.dash» is shown without it on the To card (SCR-04).
