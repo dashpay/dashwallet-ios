@@ -1001,7 +1001,7 @@ final class SendAmountViewModel: ObservableObject {
     /// A contact's title on the To card and Confirm's To row: its own name, or «Identity Shielded», the account it is
     /// paid on, when it has none, so its username is not shown twice (SCR-04, SCR-07).
     static func contactTitle(of target: ContactTarget) -> String {
-        target.hasOwnName ? target.name : title(of: .identityShielded)
+        target.ownName ?? title(of: .identityShielded)
     }
 
     /// The address with its first six and last five characters; a payment request names its host.

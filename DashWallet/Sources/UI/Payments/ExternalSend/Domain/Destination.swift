@@ -95,10 +95,12 @@ struct ContactTarget: Equatable {
     let username: String
     /// The name the contact list shows for the contact: its own name, or its username in its place.
     let name: String
-    /// Whether `name` is a name of the contact's own (an alias or a profile display name), not its username. A name
-    /// that only repeats the username (letter case, surrounding spaces and «.dash» aside) is not one, so the
-    /// username is never shown twice (SCR-04, SCR-07, QA Q1).
-    let hasOwnName: Bool
+    /// The contact's own name as a contact payment titles it: its alias, else its profile display name, skipping one
+    /// that only repeats the username (letter case, surrounding spaces, a leading «@» and «.dash» aside); nil when
+    /// neither is left, so the username is never shown twice (SCR-04, SCR-07, QA Q1).
+    let ownName: String?
+    /// Whether the contact has a name of its own to be titled by (`ownName`).
+    var hasOwnName: Bool { ownName != nil }
 
     /// The username as a contact payment shows it under the contact's title: the label without its «.dash», after
     /// «@» when the title is the contact's own name; alone when the title is the account it is paid on (SCR-04,
@@ -112,12 +114,18 @@ struct ContactTarget: Equatable {
         identityId = contact.contactIdentityId
         self.username = username
         name = contact.displayTitle
-        hasOwnName = contact.displayTitleIsName && !Self.repeats(username, name: name)
+        ownName = [contact.alias, contact.profileDisplayName]
+            .compactMap { $0 }
+            .first { !Self.comparable($0).isEmpty && Self.comparable($0) != Self.comparable(username) }
     }
 
-    private static func repeats(_ username: String, name: String) -> Bool {
-        let shown = name.trimmingCharacters(in: .whitespacesAndNewlines).withoutDashSuffix
-        return shown.caseInsensitiveCompare(username.withoutDashSuffix) == .orderedSame
+    /// A name or a username as the repeat check compares it: trimmed, without a leading «@» or a «.dash» in any
+    /// letter case, lowercased.
+    private static func comparable(_ text: String) -> String {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text.hasPrefix("@") { text.removeFirst() }
+        if text.hasSuffix(".dash") { text.removeLast(".dash".count) }
+        return text
     }
 }
 
