@@ -3069,6 +3069,9 @@ final class SendAmountViewModelTests: XCTestCase {
                       fee: fee, aboveShieldedCeiling: oneDash * 1000)
         XCTAssertEqual(vm.state, .notEnough)
         XCTAssertEqual(vm.amountErrorMessage, SendViewModel.shieldedCeilingMessage(oneDash * 1000))
+        vm.setPreview(source: .core, balanceDuffs: coreBalance, amountText: "1", amountDuffs: oneDash, fee: fee,
+                      isMax: true, maxPlanNotice: "too many")
+        XCTAssertEqual(vm.amountErrorMessage, "too many", "a planned Max's notice")
     }
 
     /// Select source closes its Toast when an available row is tapped after an unavailable one.

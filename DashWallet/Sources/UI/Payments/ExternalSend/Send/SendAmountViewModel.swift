@@ -892,7 +892,8 @@ final class SendAmountViewModel: ObservableObject {
                     isEstimating: Bool = false, estimateFailed: Bool = false,
                     sourceChangedNotice: String? = nil, initialRestoreSyncRunning: Bool = false,
                     ownIdentityID: String? = nil, withdrawalRefusal: PlatformWithdrawalAmountCheck? = nil,
-                    maxNotice: String? = nil, maxUnavailable: Bool = false, aboveShieldedCeiling: UInt64? = nil) {
+                    maxNotice: String? = nil, maxUnavailable: Bool = false, aboveShieldedCeiling: UInt64? = nil,
+                    maxPlanNotice: String? = nil) {
         pairFacts = SendPairFacts(ownIdentityID: ownIdentityID, ownIdentityHasUsername: ownIdentityID != nil)
         let route = SendPairPolicy.decide(source: source, destination: destination, facts: pairFacts).route
         var preview = SourceFacts(source: source, route: route)
@@ -906,6 +907,7 @@ final class SendAmountViewModel: ObservableObject {
             preview.aboveShieldedCeiling = aboveShieldedCeiling
         }
         self.maxNotice = maxNotice
+        self.maxPlanNotice = maxPlanNotice
         facts = preview
         self.unit = unit
         self.amountText = amountText
