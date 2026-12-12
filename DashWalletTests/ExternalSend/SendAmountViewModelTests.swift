@@ -3263,6 +3263,22 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(continued.last?.isMax, true)
     }
 
+    /// An Identity Max planned again once the reserve is spent is Max off with the reserve note, the field empty, and
+    /// no Try again: never a Max that found nothing.
+    func testAnIdentityMaxPlannedAgainWithTheReserveSpentIsMaxOff() async {
+        let vm = await makeVM(pinned: .identity)
+        await vm.tapMax()
+        XCTAssertGreaterThan(vm.amountDuffs, 0)
+        balances.table[.identity] = identityFeeCredits + reserveCredits
+        await vm.confirmReportedNotEnough()
+        XCTAssertEqual(vm.amountDuffs, 0)
+        XCTAssertEqual(vm.state, .amountEmpty)
+        XCTAssertEqual(vm.reserveNote, SendAmountViewModel.reserveSpentText)
+        XCTAssertNil(vm.amountErrorMessage, "the note says it once")
+        XCTAssertFalse(vm.isFeeRetryOffered)
+        XCTAssertFalse(vm.isMaxEnabled)
+    }
+
     func testIdentityMaxKeepsTheReserveWithoutANoteOrWarning() async {
         let vm = await identityVM()
         XCTAssertTrue(vm.isMaxEnabled)

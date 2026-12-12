@@ -1168,6 +1168,14 @@ final class SendAmountViewModel: ObservableObject {
             if self.facts.max != .replanning { self.facts.max = .planning }
             self.maxNotice = nil
             self.maxPlanNotice = nil
+            // With the DashPay reserve spent Max is off (`reserveNote`): an earlier Identity Max planned again leaves
+            // the field empty, with no Try again, as Max off.
+            if self.identityMaxResult == .disabledReserveSpent {
+                self.amountDuffs = 0
+                self.amountText = ""
+                self.facts.max = nil
+                return
+            }
             let result: SendMaxPlanResult
             if self.source == .identity {
                 result = self.identityMax()
