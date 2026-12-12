@@ -859,12 +859,48 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(continued.last?.amount, oneDash)
     }
 
-    func testMaxPlannedAsZeroLeavesTheAmountEmpty() async {
+    /// A Max of 0 duffs leaves nothing to send: it says why, never clears the field silently.
+    func testAMaxPlannedAsZeroSaysWhy() async {
         planner.table[.coreToCore] = 0
         let vm = await makeVM()
         await vm.tapMax()
         XCTAssertEqual(vm.amountDuffs, 0)
-        XCTAssertEqual(vm.state, .amountEmpty)
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
+        planner.table[.coreToCore] = 0
+        planner.notices[.coreToCore] = "why"
+        await vm.retryFee()
+        XCTAssertEqual(vm.amountErrorMessage, "why", "the plan's own words when it has them")
+    }
+
+    /// An Identity Max below one duff leaves nothing to send, and says so.
+    func testAnIdentityMaxBelowOneDuffSaysWhy() async {
+        balances.table[.identity] = identityFeeCredits + reserveCredits + 500
+        let vm = await makeVM(pinned: .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 0)
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
+    }
+
+    /// A Max reason over a typed amount shows whatever the typed amount's own state (not enough here), and goes with
+    /// the next answer after a source read, on every route.
+    func testAMaxReasonOverATypedAmountShowsAndGoesWithTheNextAnswerOnEveryRoute() async {
+        for (source, route) in [(SendSource.core, SendRoute.coreToCore), (.shielded, .shieldedToCore)] {
+            planner.table[route] = nil
+            planner.reasons[route] = "pending"
+            let vm = await makeVM(pinned: source)
+            await vm.setAmountText("9")
+            XCTAssertEqual(vm.state, .notEnough)
+            await vm.tapMax()
+            XCTAssertEqual(vm.state, .notEnough)
+            XCTAssertEqual(vm.amountErrorMessage, "pending", "\(route): the tap never looks ignored")
+
+            await vm.retryFee()
+            XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText,
+                           "\(route): the reread's answer replaces the Max line")
+        }
     }
 
     /// A first Max tap over a typed amount whose route has no Max now (an earlier payment pending) says why and leaves
