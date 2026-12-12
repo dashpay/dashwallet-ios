@@ -709,6 +709,19 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// Every route but Core to Core is refused at preparation only by checks Send makes too; Core to Core builds and
+    /// signs the transaction, whose binding fee Send never sees. Pinned per route.
+    func testPreparationChecksAsSendDoesOnEveryRouteButCoreToCore() {
+        let routes: [SendRoute] = [
+            .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+            .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+            .identityToCore, .identityToPlatform, .identityToIdentity,
+        ]
+        for route in routes {
+            XCTAssertEqual(ExternalSendExecutor.preparationChecksAsSendDoes(route), route != .coreToCore, "\(route)")
+        }
+    }
+
     /// The Identity source's balance is the cached one; the cache holds no zero, so without it Platform is asked, and
     /// an identity Platform reports empty is empty (not enough), not an unreadable balance Try again can never read.
     @MainActor

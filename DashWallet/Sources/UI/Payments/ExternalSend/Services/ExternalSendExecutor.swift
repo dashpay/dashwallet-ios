@@ -467,7 +467,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     /// Whether preparation refuses a typed amount on `route` only by checks Send makes too (the same fee estimate in
     /// `requireFits`, the same funding step in `requireFundable`), so Send's own re-check decides it. Core to Core
-    /// builds and signs the transaction, whose binding fee Send never sees.
+    /// builds and signs the transaction, whose binding fee Send never sees. Read by
+    /// `SendAmountViewModel.confirmReportedNotEnough`, which carries only refusals before anything is sent:
+    /// preparation's `balanceNotEnough`, Confirm's Identity reserve check, and a Max not confirmed at send
+    /// (`.notSent(.balanceChanged)`). A typed amount refused at send is a Send failed outcome and never reaches it.
     nonisolated static func preparationChecksAsSendDoes(_ route: SendRoute) -> Bool {
         switch route {
         case .coreToCore:

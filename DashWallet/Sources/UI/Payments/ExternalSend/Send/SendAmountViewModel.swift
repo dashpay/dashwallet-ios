@@ -762,7 +762,8 @@ final class SendAmountViewModel: ObservableObject {
     /// until it or the source changes. On every other route preparation refused it only by checks Send makes too
     /// (`ExternalSendExecutor.preparationChecksAsSendDoes`): Send's re-check decides it, so an amount it now accepts is
     /// ready, and the next Continue checks it again. A typed Platform to Core amount is asked of the SDK again at
-    /// once, so its reason shows.
+    /// once, so its reason shows. It carries only refusals before anything is sent (preparation's, Confirm's Identity
+    /// reserve check, a Max not confirmed at send); a typed amount refused at send is a Send failed outcome instead.
     func confirmReportedNotEnough() async {
         guard !isClosed else { return }
         let wasMax = isMaxAmount
