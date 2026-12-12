@@ -1206,13 +1206,14 @@ final class SendAmountViewModel: ObservableObject {
             if self.facts.max != .replanning { self.facts.max = .planning }
             self.maxNotice = nil
             self.maxPlanNotice = nil
-            // With the DashPay reserve spent Max is off (`reserveNote`): an earlier Identity Max planned again, or a tap
-            // on an empty field, leaves the field empty with no Try again, as Max off. Over a typed amount the tap only
-            // says why (`identityMax`), and the typed amount stays.
-            if self.identityMaxResult == .disabledReserveSpent,
-               self.facts.max == .replanning || self.amountDuffs == 0 {
-                self.amountDuffs = 0
-                self.amountText = ""
+            // With the DashPay reserve spent Max is off, and the reserve note says why, once (SCR-04 id-max-disabled):
+            // no Max line, no Try again. An earlier Identity Max planned again, or a tap on an empty field, leaves the
+            // field empty; a typed amount stays and follows its own state.
+            if self.identityMaxResult == .disabledReserveSpent {
+                if self.facts.max == .replanning || self.amountDuffs == 0 {
+                    self.amountDuffs = 0
+                    self.amountText = ""
+                }
                 self.facts.max = nil
                 DWLogger.log("External send: no Identity Max, the DashPay reserve is spent")
                 return
@@ -1251,15 +1252,14 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// The Identity Max (`AmountRules.identityMax`); with the reserve spent (a tap over a typed amount), why Max is
-    /// off.
+    /// The Identity Max (`AmountRules.identityMax`). A spent reserve is Max off, handled before (`planMax`).
     private func identityMax() -> SendMaxPlanResult {
         guard let nativeBalance, let fee else { return .unavailable(reason: nil) }
         switch AmountRules.identityMax(balanceCredits: nativeBalance, feeCredits: fee) {
         case .amount(let credits):
             return .planned(SendMaxPlan(duffs: AmountRules.dashValue(of: credits), sweepCredits: nil))
         case .disabledReserveSpent:
-            return .unavailable(reason: Self.reserveSpentText)
+            return .unavailable(reason: nil)
         }
     }
 

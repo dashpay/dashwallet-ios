@@ -3353,16 +3353,22 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isMaxEnabled)
     }
 
-    /// A Max tap over a typed Identity amount whose fresh read finds the reserve spent keeps the typed amount and says
-    /// why: the tap never wipes what was typed.
-    func testAnIdentityMaxTapOverATypedAmountWithTheReserveSpentKeepsItAndSaysWhy() async {
+    /// A Max tap over a typed Identity amount whose fresh read finds the reserve spent is Max off: the reserve note
+    /// says why, once, and the typed amount stays and follows its own state (here within the reserve: it can be sent,
+    /// with the reserve warning), never wiped.
+    func testAnIdentityMaxTapOverATypedAmountWithTheReserveSpentKeepsItAndSaysWhyOnce() async {
         let vm = await makeVM(pinned: .identity)
         await vm.setAmountText("0.001")
         XCTAssertTrue(vm.isMaxEnabled)
         balances.table[.identity] = identityFeeCredits + reserveCredits
         await vm.tapMax()
         XCTAssertEqual(vm.amountDuffs, 100_000, "the typed amount stays")
-        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.reserveSpentText)
+        XCTAssertEqual(vm.reserveNote, SendAmountViewModel.reserveSpentText)
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertNil(vm.amountErrorMessage, "the note is not repeated as an error")
+        XCTAssertEqual(vm.reserveWarning, SendAmountViewModel.reserveWarningText)
+        XCTAssertFalse(vm.isMaxEnabled)
+        XCTAssertFalse(vm.isFeeRetryOffered)
     }
 
     func testIdentityMaxKeepsTheReserveWithoutANoteOrWarning() async {
