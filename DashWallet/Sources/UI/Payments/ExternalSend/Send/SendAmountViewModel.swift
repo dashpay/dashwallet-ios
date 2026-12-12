@@ -287,6 +287,8 @@ final class SendAmountViewModel: ObservableObject {
     /// The last Platform to Core SDK call (an amount preflight or the Max lookup), finished or not: it outlives a
     /// cancelled operation, and the next call waits for it to end.
     private var sdkCall: Task<Void, Never>?
+    /// SDK calls waiting for the one before them to end.
+    private(set) var queuedSDKCalls = 0
     /// Preparation at Continue failed for this typed Platform to Core amount: Send keeps the fee failure with Try
     /// again even when the SDK accepts the amount on its own re-ask, so the holder is not sent back to a ready screen
     /// with no word. Ends with Try again, an edit, a source pick, or a Max tap (offered while the SDK refuses).
@@ -303,9 +305,16 @@ final class SendAmountViewModel: ObservableObject {
                 rereadsWhenStartingSourceSettles = true
                 return
             }
+            // While Continue prepares the amount on screen, nothing re-plans it: `proceed` reads it once it returns.
+            guard !isContinuing else {
+                rereadsWhenContinueEnds = true
+                return
+            }
             Task { await self.rereadSource() }
         }
     }
+    /// The restore sync ended while Continue prepared.
+    private var rereadsWhenContinueEnds = false
     private var initialRestoreSyncCancellable: AnyCancellable?
     private let initialRestoreSyncNow: () -> Bool
 
@@ -582,7 +591,7 @@ final class SendAmountViewModel: ObservableObject {
     /// The linked amount is filled before the first await, in the unit on screen then, and the starting source is
     /// applied only when the user picked none while the reads ran: input made during loading is newer and stays.
     func load() async {
-        guard !didLoad else { return }
+        guard !didLoad, !isClosed else { return }
         didLoad = true
         if let linked = destination.amountDuffs {
             amountDuffs = linked
@@ -674,6 +683,8 @@ final class SendAmountViewModel: ObservableObject {
 
     /// A pick from Select source, with the Current identity read its row was judged by (`facts`): Send takes that
     /// read as its own, newer one, so the pick and every decision after it (the route, the To row) read one fact.
+    /// Picking the source already on screen is no change: a refusal of the amount on it (Confirm's, or preparation's)
+    /// stays.
     func pickSource(_ newSource: SendSource, facts: SendPairFacts) async {
         guard !isClosed else { return }
         pairFacts = facts
@@ -681,10 +692,12 @@ final class SendAmountViewModel: ObservableObject {
             DWLogger.log("External send: a picked source cannot pay this destination")
             return
         }
+        let isSameSource = newSource == source
         sourceChangedNotice = nil
         maxNotice = nil
-        preparationFailed = false
-        await readSource(newSource, max: isMaxAmount ? .replanning : nil) {
+        if !isSameSource { preparationFailed = false }
+        await readSource(newSource, max: isMaxAmount ? .replanning : nil,
+                         confirmRefusedAmount: isSameSource && self.facts.confirmRefusedAmount) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
@@ -773,13 +786,17 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     func proceed() async {
-        guard isContinueEnabled, let route else { return }
+        guard isContinueEnabled, !isClosed, let route else { return }
         isContinuing = true
-        defer { isContinuing = false }
         var sweepCredits: UInt64?
         if case .planned(let credits) = facts.max { sweepCredits = credits }
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
                                             sweepCredits: sweepCredits))
+        isContinuing = false
+        if rereadsWhenContinueEnds {
+            rereadsWhenContinueEnds = false
+            await rereadSource()
+        }
     }
 
     #if DEBUG
@@ -1208,7 +1225,9 @@ extension SendAmountViewModel {
     /// Runs one Platform to Core SDK call after the previous one has ended: the preflight is a network query that
     /// cannot be cancelled once started. nil when the caller was cancelled before or during it (its answer is dropped).
     fileprivate func serializedSDKCall<T: Sendable>(_ work: @escaping @MainActor () async -> T) async -> T? {
+        queuedSDKCalls += 1
         _ = await sdkCall?.value
+        queuedSDKCalls -= 1
         guard !Task.isCancelled else { return nil }
         let call = Task { await work() }
         sdkCall = Task { _ = await call.value }

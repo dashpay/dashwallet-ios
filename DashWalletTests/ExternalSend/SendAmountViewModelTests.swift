@@ -1426,6 +1426,58 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.release()
     }
 
+    /// A Send closed while an estimate, an SDK call or a Max plan runs changes nothing when it answers, and a closed Send
+    /// neither loads nor continues.
+    func testAnAnswerAfterCloseChangesNothing() async {
+        let vm = await makeVM()
+        estimator.gatedAmounts = [oneDash]
+        let estimating = Task { await vm.setAmountText("1") }
+        await waitUntilGated(oneDash)
+        let state = vm.state
+        vm.close()
+        estimator.release(oneDash)
+        await estimating.value
+        XCTAssertEqual(vm.state, state, "the estimate's answer lands on no screen")
+
+        let sdk = await makeVM(pinned: .platform)
+        planner.holdFunding = true
+        let asking = Task { await sdk.setAmountText("1") }
+        for _ in 0 ..< 200 where !planner.isHoldingFunding { await Task.yield() }
+        XCTAssertTrue(planner.isHoldingFunding)
+        sdk.close()
+        planner.releaseFunding()
+        await asking.value
+        XCTAssertNil(sdk.fee, "the SDK's answer lands on no screen")
+
+        let planning = await makeVM()
+        planner.holdRoute = .coreToCore
+        let max = Task { await planning.tapMax() }
+        for _ in 0 ..< 200 where !planner.isHolding { await Task.yield() }
+        XCTAssertTrue(planner.isHolding)
+        planning.close()
+        planner.release()
+        await max.value
+        XCTAssertEqual(planning.amountDuffs, 0, "the Max plan lands on no screen")
+
+        let closed = await makeVM(load: false)
+        closed.close()
+        await closed.load()
+        XCTAssertEqual(closed.state, .estimating, "a closed Send reads nothing")
+        await planning.proceed()
+        XCTAssertTrue(continued.isEmpty)
+    }
+
+    /// Platform to Core opened with a Platform balance the cache cannot read is still the SDK's to decide.
+    func testPlatformToCoreWithAnUnreadCachedBalanceIsDecidedByTheSDK() async {
+        balances.table[.platform] = nil
+        let vm = await makeVM(pinned: .platform)
+        XCTAssertEqual(vm.route, .platformToCore)
+        XCTAssertNotEqual(vm.state, .feeFailed)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isContinueEnabled)
+    }
+
     /// An empty field whose Max found nothing is not a Max another source plans: picking one leaves it empty.
     func testAnEmptyFieldWhoseMaxFoundNothingIsNoMaxOnAnotherSource() async {
         let vm = await makeVM(pinned: .platform)
@@ -1551,7 +1603,8 @@ final class SendAmountViewModelTests: XCTestCase {
         let probes = planner.requested.filter { $0 == .platformToCore }.count
         planner.holdFunding = false
         let max = Task { await vm.tapMax() }
-        for _ in 0 ..< 50 { await Task.yield() }
+        for _ in 0 ..< 200 where vm.queuedSDKCalls == 0 { await Task.yield() }
+        XCTAssertEqual(vm.queuedSDKCalls, 1, "the lookup reached the wait")
         XCTAssertEqual(planner.requested.filter { $0 == .platformToCore }.count, probes, "the lookup waits")
         planner.releaseFunding()
         await typing.value
@@ -1587,7 +1640,8 @@ final class SendAmountViewModelTests: XCTestCase {
         let asked = planner.fundingAmounts.count
         planner.holdFunding = false
         let second = Task { await vm.setAmountText("2") }
-        for _ in 0 ..< 50 { await Task.yield() }
+        for _ in 0 ..< 200 where vm.queuedSDKCalls == 0 { await Task.yield() }
+        XCTAssertEqual(vm.queuedSDKCalls, 1, "the second amount reached the wait")
         XCTAssertEqual(planner.fundingAmounts.count, asked, "the second amount waits for the first call to end")
         planner.releaseFunding()
         await first.value
@@ -1967,6 +2021,20 @@ final class SendAmountViewModelTests: XCTestCase {
 
     /// Confirm refused a typed amount and the balance could not be read again; Try again reads it, and the amount
     /// stays not enough until it or the source changes.
+    /// Picking the source already on screen is no change: the amount Confirm refused stays refused.
+    func testRepickingTheCurrentSourceKeepsConfirmsRefusal() async {
+        let vm = await makeVM()
+        await vm.setAmountText("4.99999")
+        await vm.confirmReportedNotEnough()
+        XCTAssertEqual(vm.state, .notEnough)
+        await vm.pickSource(.core, facts: currentFacts)
+        XCTAssertEqual(vm.state, .notEnough, "Continue stays off for the amount Confirm refused")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        await vm.pickSource(.core, facts: currentFacts)
+        XCTAssertEqual(vm.state, .ready, "a real source change ends it")
+    }
+
     func testTryAgainAfterConfirmRefusedATypedAmountKeepsItNotEnough() async {
         let vm = await makeVM()
         await vm.setAmountText("4.99999")
@@ -2396,6 +2464,30 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// Funds restored while Send is open count once the restore sync ends, without picking the source again.
+    /// The restore sync ending while Continue prepares re-plans nothing under it: the Max on screen stays the one being
+    /// prepared, and the balance is read again (the Max planned again) once Continue returns.
+    func testTheRestoreSyncEndingWhileContinuePreparesWaitsForIt() async {
+        restoreSyncBlocks = true
+        let vm = await makeVM(pinned: .shielded)
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 299_000_000)
+        var release: CheckedContinuation<Void, Never>?
+        vm.onContinue = { _ in await withCheckedContinuation { release = $0 } }
+        let continuing = Task { await vm.proceed() }
+        for _ in 0 ..< 200 where release == nil { await Task.yield() }
+
+        planner.table[.shieldedToCore] = 100_000_000
+        let requested = planner.requested.count
+        restoreSyncGate.send(false)
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(planner.requested.count, requested, "nothing is planned while Continue prepares")
+        XCTAssertEqual(vm.amountDuffs, 299_000_000)
+
+        release?.resume()
+        await continuing.value
+        XCTAssertEqual(vm.amountDuffs, 100_000_000, "the Max is planned again once Continue returned")
+    }
+
     func testTheSourceBalanceIsReadAgainWhenTheRestoreSyncEnds() async {
         restoreSyncBlocks = true
         balances.table[.core] = 0
