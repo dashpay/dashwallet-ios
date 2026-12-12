@@ -155,8 +155,9 @@ final class SendAmountViewModel: ObservableObject {
     private let initialRestoreSyncNow: () -> Bool
     /// The chain is synced (`SyncingActivityMonitor` `.syncDone`), which the Core to Shielded drain needs
     /// (`ShieldedTransferCoordinator.performWalletDrain`). It leaves `.syncDone` on every new block, so it turns false
-    /// and back on a synced wallet too. A drain Max waiting for it (`SourceFacts.awaitsSync`) is planned once it turns
-    /// true; a Max planned while synced, or a plan running while synced, is planned again by nothing.
+    /// and back on a synced wallet too. A drain Max waiting for it (`SourceFacts.awaitsSync`) is planned when it turns
+    /// true, and one Max lands per sync (a later gate's reread restarts a plan in flight); a Max planned while synced,
+    /// or a plan running while synced, is planned again by no flicker.
     @Published private var isChainSynced = false {
         didSet {
             guard !oldValue, isChainSynced, !isClosed, facts.awaitsSync, facts.max != nil else { return }
@@ -923,13 +924,13 @@ final class SendAmountViewModel: ObservableObject {
 
     /// An amount operation: cancels the running one (a Max plan it overtook is dropped) and runs `work`, which
     /// changes nothing once a newer operation cancelled it. Starts nothing when its caller was cancelled, and `work`
-    /// never starts once a newer operation cancelled it first: a Max plan an edit overtook before it began leaves no
-    /// planning mark behind. Returns false when it or its caller was overtaken, so the caller stops there.
+    /// never starts once a newer operation cancelled it first. A first tap's mark (`.planning`) is left alone: it
+    /// lives until its plan lands, and only the holder ends it (an edit, another source, close). Returns false when it
+    /// or its caller was overtaken, so the caller stops there.
     @discardableResult
     private func runAmountOperation(_ work: @escaping @MainActor () async -> Void) async -> Bool {
         guard !Task.isCancelled, !isClosed else { return false }
         amountTask?.cancel()
-        if facts.max == .planning { facts.max = nil }
         let task = Task {
             guard !Task.isCancelled else { return }
             await work()

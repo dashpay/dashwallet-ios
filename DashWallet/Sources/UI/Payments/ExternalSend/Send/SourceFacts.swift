@@ -84,7 +84,8 @@ struct SourceFacts: Equatable {
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?
     /// The Max (`max`, the request's own intent: a first tap or a re-plan) waits for the chain to sync before it is
-    /// planned (`SendAmountViewModel.replanMax`), which the sync then plans; a new source read or an edit ends it.
+    /// planned (`SendAmountViewModel.replanMax`), which the sync then plans. A new source read clears it; an edit
+    /// leaves it but drops the Max, which the sync then skips (it plans only while `max` is set).
     var awaitsSync = false
 
     var knownBalance: UInt64? {

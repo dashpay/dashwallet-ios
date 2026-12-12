@@ -2714,8 +2714,7 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertEqual(vm.amountDuffs, 499_996_000, label)
         }
         restoreSyncBlocks = false
-        // A waiting first tap stays one: over a typed amount a reason after the sync keeps the amount, checked as
-        // typed; a pick plans no Max there. A waiting re-plan of an earlier Max is still a Max for a pick.
+        // A waiting first tap stays one (a reason after the sync keeps a typed amount; it is no Max for a pick).
         let typedTap = await unsyncedDrainVM()
         await typedTap.setAmountText("1")
         await typedTap.tapMax()
@@ -2725,7 +2724,6 @@ final class SendAmountViewModelTests: XCTestCase {
         for _ in 0 ..< 200 where !typedTap.isContinueEnabled { await Task.yield() }
         XCTAssertEqual(typedTap.amountDuffs, 100_000_000)
         XCTAssertEqual(typedTap.amountErrorMessage, "short")
-        XCTAssertEqual(typedTap.state, .ready)
         planner.table[.coreToShielded] = 499_996_000
         planner.reasons[.coreToShielded] = nil
         let earlier = await unsyncedDrainVM()
@@ -2741,8 +2739,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(firstTap.amountDuffs, 0)
         await earlier.pickSource(.shielded, facts: currentFacts)
         XCTAssertEqual(planner.requested.count, beforePicks + 1, "a waiting re-plan is")
-        // A reread of the same source never drops a waiting first tap: a pick of Core, the restore sync ending during
-        // the chain sync's own reread, or a block during that reread (it waits again); each plans it once.
+        // A reread of the same source (a pick, a restore-sync end or a block during the sync reread) keeps the tap.
         for overtake in ["a pick of Core", "the restore sync end", "a block"] {
             restoreSyncBlocks = overtake == "the restore sync end"
             let vm = await unsyncedDrainVM()
@@ -2759,7 +2756,6 @@ final class SendAmountViewModelTests: XCTestCase {
             for _ in 0 ..< 50 { await Task.yield() }
             if overtake == "a block" {
                 XCTAssertEqual(planner.requested.count, plans, "it waits again")
-                XCTAssertFalse(vm.isContinueEnabled)
                 chainSyncGate.send(true)
             }
             for _ in 0 ..< 200 where !vm.isContinueEnabled { await Task.yield() }
@@ -2777,10 +2773,9 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(typed.isContinueEnabled, "a typed amount is not held")
     }
 
-    /// The chain leaves `.syncDone` on every block. A Max planned while synced is planned again by nothing on a
-    /// flicker, and a real fee failure's dialog stays open across it with no line under it. After Close, Try again
-    /// waits for the sync and its failure opens no dialog (heading and Try again); a success ends the streak. A
-    /// closed Send reads nothing at the sync, and both gates ending together read once.
+    /// A block flicker re-plans no Max planned or in flight while synced, and leaves a real fee failure's dialog open
+    /// with no line under it. After Close, Try again waits for the sync and its failure opens no dialog; a success
+    /// ends the streak. A closed Send reads nothing at the sync, and both gates ending together read once.
     func testTheChainSyncFlickerLeavesAPlannedMaxAndItsFeeDialogAlone() async {
         balances.table = [.core: coreBalance, .shielded: 0, .platform: 0]
         let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText))
@@ -2807,6 +2802,7 @@ final class SendAmountViewModelTests: XCTestCase {
         planner.holdRoute = .coreToShielded
         let planning = Task { await vm.retryFee() }
         for _ in 0 ..< 200 where !planner.isHolding { await Task.yield() }
+        XCTAssertTrue(planner.isHolding, "the plan is in flight")
         chainSyncGate.send(false)
         chainSyncGate.send(true)
         planner.release()
@@ -2851,6 +2847,43 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.release()
         for _ in 0 ..< 200 where !both.isContinueEnabled { await Task.yield() }
         XCTAssertTrue(both.isContinueEnabled)
+    }
+
+    /// A first tap's mark lives until its plan lands: a reread of the same source overtaking the tap's Identity
+    /// estimate or its plan in flight still plans it (a restore-sync end restarts the plan; one Max lands), and over a
+    /// typed amount a reason keeps the amount. A same-source pick over a Max that found nothing plans it again.
+    func testARereadOfTheSameSourceKeepsAFirstMaxTap() async {
+        let identity = await identityVM()
+        estimator.holdRoute = .identityToCore
+        let identityTap = Task { await identity.tapMax() }
+        for _ in 0 ..< 200 where !estimator.isHoldingRoute { await Task.yield() }
+        estimator.releaseRoute()
+        await identity.pickSource(.identity, facts: currentFacts)
+        await identityTap.value
+        XCTAssertEqual(identity.amountDuffs, AmountRules.dashValue(of: identityCredits - identityFeeCredits - reserveCredits))
+
+        restoreSyncBlocks = true
+        for reason in [nil, "short"] as [String?] {
+            planner.table[.coreToCore] = reason == nil ? 499_990_000 : nil
+            planner.reasons[.coreToCore] = reason
+            let vm = await makeVM()
+            if reason != nil { await vm.setAmountText("1") }
+            planner.holdRoute = .coreToCore
+            let tap = Task { await vm.tapMax() }
+            for _ in 0 ..< 200 where !planner.isHolding { await Task.yield() }
+            restoreSyncGate.send(false)
+            planner.release()
+            await tap.value
+            for _ in 0 ..< 200 where vm.isPlanningMax { await Task.yield() }
+            XCTAssertEqual(vm.amountDuffs, reason == nil ? 499_990_000 : 100_000_000, "\(String(describing: reason))")
+            XCTAssertEqual(vm.amountErrorMessage, reason)
+        }
+
+        let empty = await makeVM()
+        await empty.tapMax()
+        planner.table[.coreToCore] = 499_990_000
+        await empty.pickSource(.core, facts: currentFacts)
+        XCTAssertEqual(empty.amountDuffs, 499_990_000, "a same-source pick plans it again")
     }
 
     /// Under Continue nothing is read for a sync (Confirm's refusal marks the Max waiting; a reread started just
