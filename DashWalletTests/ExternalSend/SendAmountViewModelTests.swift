@@ -2787,6 +2787,7 @@ final class SendAmountViewModelTests: XCTestCase {
         chainSyncGate.send(true)
         for _ in 0 ..< 50 { await Task.yield() }
         XCTAssertEqual(planner.requested.count, plans, "a flicker plans nothing again")
+        XCTAssertTrue(vm.isFeeFailureDialogPresented)
         balances.holdSource = .core
         let inFlight = Task { await vm.retryFee() }
         await waitUntilBalanceHeld()
@@ -2807,7 +2808,6 @@ final class SendAmountViewModelTests: XCTestCase {
         await planning.value
         XCTAssertEqual(planner.requested.count, plans + 2, "nor a plan in flight")
         let replanned = planner.requested.count
-
         vm.dismissFeeFailureDialog()
         chainSyncGate.send(false)
         await vm.retryFee()
@@ -2822,7 +2822,6 @@ final class SendAmountViewModelTests: XCTestCase {
         estimator.results[.coreToShielded] = .unavailable
         await vm.retryFee()
         XCTAssertTrue(vm.isFeeFailureDialogPresented, "the success ended the streak")
-
         estimator.results[.coreToShielded] = .fee(4_000)
         let closed = await unsyncedDrainVM()
         await closed.tapMax()
@@ -2831,7 +2830,6 @@ final class SendAmountViewModelTests: XCTestCase {
         chainSyncGate.send(true)
         for _ in 0 ..< 50 { await Task.yield() }
         XCTAssertEqual(balances.reads, closedReads, "a closed Send reads nothing")
-
         restoreSyncBlocks = true
         let both = await unsyncedDrainVM()
         await both.tapMax()
@@ -3515,6 +3513,8 @@ final class SendAmountViewModelTests: XCTestCase {
         planner.fundingCheck = .aboveShieldedCeiling(IdentityWithdrawViewModel.maximumWithdrawalCredits)
         await capped.setAmountText("501")
         XCTAssertEqual(capped.amountErrorMessage, IdentityWithdrawViewModel.maximumWithdrawalMessage)
+        await capped.setAmountText("2000")
+        XCTAssertEqual(capped.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText, "above the balance too")
     }
 
     func testOtherSourcesShowNoReserveNoteOrWarning() async {

@@ -380,7 +380,7 @@ final class SendAmountViewModel: ObservableObject {
         case .notEnough:
             // Within the balance but above what one transition carries (the notes, or Platform's maximum withdrawal):
             // the old Send's words.
-            if let ceiling = facts.aboveShieldedCeiling, amountDuffs <= nativeBalance ?? 0 {
+            if let ceiling = facts.aboveShieldedCeiling, amountDuffs <= sourceBalanceDuffs ?? 0 {
                 return SendViewModel.shieldedSpendLimitMessage(
                     ceiling, feeKind: route.flatMap(ExternalSendExecutor.shieldedFeeKind))
             }
