@@ -155,11 +155,11 @@ final class SendAmountViewModel: ObservableObject {
     private let initialRestoreSyncNow: () -> Bool
     /// The chain is synced (`SyncingActivityMonitor` `.syncDone`), which the Core to Shielded drain needs
     /// (`ShieldedTransferCoordinator.performWalletDrain`). It leaves `.syncDone` on every new block, so it turns false
-    /// and back on a synced wallet too. A drain Max waiting for it (`replanMax`) is planned once it turns true; a Max
-    /// planned while synced is planned again by nothing.
+    /// and back on a synced wallet too. A drain Max waiting for it (`SourceFacts.awaitsSync`) is planned once it turns
+    /// true; a Max planned while synced, or a plan running while synced, is planned again by nothing.
     @Published private var isChainSynced = false {
         didSet {
-            guard !oldValue, isChainSynced, !isClosed, route == .coreToShielded, facts.max == .replanning else { return }
+            guard !oldValue, isChainSynced, !isClosed, facts.awaitsSync, facts.max != nil else { return }
             rereadWhenSyncEnds()
         }
     }
@@ -538,6 +538,7 @@ final class SendAmountViewModel: ObservableObject {
         preparationFailed = false
         var next = facts
         next.max = nil
+        next.awaitsSync = false
         next.confirmRefusedAmount = false
         next.aboveShieldedCeiling = nil
         if route?.isDecidedBySDKPreflight == true {
@@ -1010,9 +1011,11 @@ final class SendAmountViewModel: ObservableObject {
     /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`: a check still running replaces nothing); a Max
     /// planned again sets its own.
     private func rereadSource() async {
+        // A first tap that waited for the sync stays a first tap.
         let max: SourceFacts.Max? = switch facts.max {
         case .planned, .replanning, .unplanned: .replanning
-        case .planning, nil: nil
+        case .planning: facts.awaitsSync ? .planning : nil
+        case nil: nil
         }
         await readSource(source, max: max, confirmRefusedAmount: facts.confirmRefusedAmount) {
             guard await self.replanMaxIfStillMax() else { return }
@@ -1020,21 +1023,22 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// Re-plans Max after a balance read only while the amount is still the Max being re-planned: an amount typed
-    /// during the read cleared it and is newer. Returns false when it was overtaken.
+    /// Re-plans Max after a balance read only while the amount is still the Max being re-planned, or a first tap that
+    /// waited for the sync: an amount typed during the read cleared it and is newer. Returns false when it was
+    /// overtaken.
     private func replanMaxIfStillMax() async -> Bool {
-        guard facts.max == .replanning else { return true }
+        guard facts.max == .replanning || facts.max == .planning else { return true }
         return await replanMax()
     }
 
     /// Plans Max on a fresh source snapshot, whose fee is pending: the Identity Max is planned from the fee, so it is
     /// estimated first; the route planners read their own. Every plan after a balance read (a Max tap, a source pick,
     /// a refusal from Confirm, Try again, the end of a restore sync) goes through here. A drain Max is planned only
-    /// while the chain is synced: before it nothing is asked, and the Max waits (`.replanning`, its fee and funding
-    /// pending) until the sync plans it (`isChainSynced`). Returns false when it was overtaken or waits.
+    /// while the chain is synced: before it nothing is asked, and the Max waits with its intent (`awaitsSync`, its fee
+    /// and funding pending) until the sync plans it (`isChainSynced`). Returns false when it was overtaken or waits.
     private func replanMax() async -> Bool {
         if route == .coreToShielded, !isChainSynced {
-            facts.max = .replanning
+            facts.awaitsSync = true
             return false
         }
         if source == .identity { guard await runEstimate() else { return false } }

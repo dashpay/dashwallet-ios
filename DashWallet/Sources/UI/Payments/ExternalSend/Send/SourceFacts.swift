@@ -83,6 +83,9 @@ struct SourceFacts: Equatable {
     var confirmRefusedAmount = false
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?
+    /// The Max (`max`, the request's own intent: a first tap or a re-plan) waits for the chain to sync before it is
+    /// planned (`SendAmountViewModel.replanMax`); a new source read or an edit ends it.
+    var awaitsSync = false
 
     var knownBalance: UInt64? {
         if case .known(let value) = balance { return value }

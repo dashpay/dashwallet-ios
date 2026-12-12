@@ -2705,6 +2705,7 @@ final class SendAmountViewModelTests: XCTestCase {
                            label)
             XCTAssertFalse(vm.isContinueEnabled || vm.isFeeRetryOffered || vm.isFeeFailureDialogPresented, label)
             XCTAssertFalse(vm.isBlockedBySync, "no restore note: \(label)")
+            if label == "an empty field" { XCTAssertEqual(vm.dashAmountDisplay, "", "no drain figure before the sync") }
             let reads = balances.reads
             chainSyncGate.send(true)
             for _ in 0 ..< 200 where !vm.isContinueEnabled { await Task.yield() }
@@ -2713,6 +2714,33 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertEqual(vm.amountDuffs, 499_996_000, label)
         }
         restoreSyncBlocks = false
+        // A waiting first tap stays one: over a typed amount a reason after the sync keeps the amount, checked as
+        // typed; a pick plans no Max there. A waiting re-plan of an earlier Max is still a Max for a pick.
+        let typedTap = await unsyncedDrainVM()
+        await typedTap.setAmountText("1")
+        await typedTap.tapMax()
+        planner.table[.coreToShielded] = nil
+        planner.reasons[.coreToShielded] = "short"
+        chainSyncGate.send(true)
+        for _ in 0 ..< 200 where !typedTap.isContinueEnabled { await Task.yield() }
+        XCTAssertEqual(typedTap.amountDuffs, 100_000_000)
+        XCTAssertEqual(typedTap.amountErrorMessage, "short")
+        XCTAssertEqual(typedTap.state, .ready)
+        planner.table[.coreToShielded] = 499_996_000
+        planner.reasons[.coreToShielded] = nil
+        let earlier = await unsyncedDrainVM()
+        await plannedThenBlock(earlier)
+        await earlier.tapMax()
+        let firstTap = await unsyncedDrainVM()
+        await firstTap.tapMax()
+        balances.table[.shielded] = shieldedBalance
+        planner.table[.shieldedToShielded] = 1_000
+        let beforePicks = planner.requested.count
+        await firstTap.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(planner.requested.count, beforePicks, "a waiting first tap is no Max for a pick")
+        XCTAssertEqual(firstTap.amountDuffs, 0)
+        await earlier.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(planner.requested.count, beforePicks + 1, "a waiting re-plan is")
         let typed = await unsyncedDrainVM()
         await typed.tapMax()
         estimator.gatedAmounts = [100_000_000]
@@ -2741,13 +2769,25 @@ final class SendAmountViewModelTests: XCTestCase {
         for _ in 0 ..< 50 { await Task.yield() }
         XCTAssertEqual(planner.requested.count, plans, "a flicker plans nothing again")
         XCTAssertTrue(vm.isFeeFailureDialogPresented)
+        balances.holdSource = .core
+        let inFlight = Task { await vm.retryFee() }
+        await waitUntilBalanceHeld()
+        let reads = balances.reads
+        chainSyncGate.send(false)
+        chainSyncGate.send(true)
+        balances.release()
+        await inFlight.value
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(balances.reads, reads, "a flicker leaves a re-plan running while synced alone")
+        XCTAssertEqual(planner.requested.count, plans + 1)
+        let replanned = planner.requested.count
 
         vm.dismissFeeFailureDialog()
         chainSyncGate.send(false)
         await vm.retryFee()
-        XCTAssertEqual(planner.requested.count, plans, "Try again waits for the sync")
+        XCTAssertEqual(planner.requested.count, replanned, "Try again waits for the sync")
         chainSyncGate.send(true)
-        for _ in 0 ..< 200 where planner.requested.count == plans || vm.state != .feeFailed { await Task.yield() }
+        for _ in 0 ..< 200 where planner.requested.count == replanned || vm.state != .feeFailed { await Task.yield() }
         XCTAssertFalse(vm.isFeeFailureDialogPresented, "Close holds for the streak")
         XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.feeFailureHeading)
         XCTAssertTrue(vm.isFeeRetryOffered)
@@ -2761,10 +2801,10 @@ final class SendAmountViewModelTests: XCTestCase {
         let closed = await unsyncedDrainVM()
         await closed.tapMax()
         closed.close()
-        let reads = balances.reads
+        let closedReads = balances.reads
         chainSyncGate.send(true)
         for _ in 0 ..< 50 { await Task.yield() }
-        XCTAssertEqual(balances.reads, reads, "a closed Send reads nothing")
+        XCTAssertEqual(balances.reads, closedReads, "a closed Send reads nothing")
 
         restoreSyncBlocks = true
         let both = await unsyncedDrainVM()
