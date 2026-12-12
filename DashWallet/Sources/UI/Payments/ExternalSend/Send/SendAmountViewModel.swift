@@ -599,11 +599,13 @@ final class SendAmountViewModel: ObservableObject {
         // A source operation: a source picked while the balances are read cancels it, and the pick stays.
         sourceTask?.cancel()
         let reading = Task {
-            pairFacts = SendPairFacts(identity: await currentIdentity.currentIdentity())
+            let identity = await currentIdentity.currentIdentity()
             let core = await balances.spendableBalance(of: .core)
             let shielded = await balances.spendableBalance(of: .shielded)
             let platform = await balances.spendableBalance(of: .platform)
+            // A pick overtook this load: its read of the identity is newer than this one, which changes nothing.
             guard !Task.isCancelled else { return }
+            pairFacts = SendPairFacts(identity: identity)
             let starting = SendPairPolicy.startingSource(
                 destination: destination, balances: SendBalances(core: core, shielded: shielded, platform: platform),
                 pinned: pinnedSource, facts: pairFacts)

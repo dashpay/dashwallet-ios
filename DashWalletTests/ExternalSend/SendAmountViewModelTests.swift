@@ -74,11 +74,24 @@ final class SendAmountViewModelTests: XCTestCase {
         }
     }
 
+    @MainActor
     private final class FakeIdentity: CurrentIdentityReading {
         var current: SelectSourceIdentity?
+        /// When set, a read suspends until `release` and answers what `current` was when it began.
+        var hold = false
+        private var held: CheckedContinuation<Void, Never>?
+        var isHolding: Bool { held != nil }
 
         func currentIdentity() async -> SelectSourceIdentity? {
-            current
+            let answer = current
+            if hold { await withCheckedContinuation { held = $0 } }
+            return answer
+        }
+
+        func release() {
+            hold = false
+            held?.resume()
+            held = nil
         }
     }
 
@@ -2688,6 +2701,26 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.source, .core)
         XCTAssertEqual(vm.route, .coreToIdentity)
         XCTAssertEqual(vm.recipientName, "Your identity", "the To row reads the same fact as the route")
+    }
+
+    /// A load whose identity read is still running when the holder picks a source changes nothing once it answers: the
+    /// pick's read of the identity, which is newer, stays.
+    func testAnOlderLoadReadNeverOverwritesThePicksIdentityRead() async {
+        identity.current = nil
+        identity.hold = true
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false),
+                              load: false)
+        let loading = Task { await vm.load() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+
+        await vm.pickSource(.core, facts: SendPairFacts(identity: SelectSourceIdentity(id: ownID, username: "alice")))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        identity.release()
+        await loading.value
+        XCTAssertEqual(vm.source, .core)
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertEqual(vm.recipientName, "Your identity", "the load's older read (no identity) did not land")
     }
 
     /// The Identity source picked in Select source, after Send loaded without a readable identity, becomes the source.
