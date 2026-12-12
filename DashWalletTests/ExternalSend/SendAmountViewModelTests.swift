@@ -3320,6 +3320,18 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isMaxEnabled)
     }
 
+    /// A Max tap over a typed Identity amount whose fresh read finds the reserve spent keeps the typed amount and says
+    /// why: the tap never wipes what was typed.
+    func testAnIdentityMaxTapOverATypedAmountWithTheReserveSpentKeepsItAndSaysWhy() async {
+        let vm = await makeVM(pinned: .identity)
+        await vm.setAmountText("0.001")
+        XCTAssertTrue(vm.isMaxEnabled)
+        balances.table[.identity] = identityFeeCredits + reserveCredits
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 100_000, "the typed amount stays")
+        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.reserveSpentText)
+    }
+
     func testIdentityMaxKeepsTheReserveWithoutANoteOrWarning() async {
         let vm = await identityVM()
         XCTAssertTrue(vm.isMaxEnabled)

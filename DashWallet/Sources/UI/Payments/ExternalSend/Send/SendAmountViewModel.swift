@@ -1198,12 +1198,15 @@ final class SendAmountViewModel: ObservableObject {
             if self.facts.max != .replanning { self.facts.max = .planning }
             self.maxNotice = nil
             self.maxPlanNotice = nil
-            // With the DashPay reserve spent Max is off (`reserveNote`): an earlier Identity Max planned again leaves
-            // the field empty, with no Try again, as Max off.
-            if self.identityMaxResult == .disabledReserveSpent {
+            // With the DashPay reserve spent Max is off (`reserveNote`): an earlier Identity Max planned again, or a tap
+            // on an empty field, leaves the field empty with no Try again, as Max off. Over a typed amount the tap only
+            // says why (`identityMax`), and the typed amount stays.
+            if self.identityMaxResult == .disabledReserveSpent,
+               self.facts.max == .replanning || self.amountDuffs == 0 {
                 self.amountDuffs = 0
                 self.amountText = ""
                 self.facts.max = nil
+                DWLogger.log("External send: no Identity Max, the DashPay reserve is spent")
                 return
             }
             let result: SendMaxPlanResult
@@ -1240,7 +1243,8 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// The Identity Max (`AmountRules.identityMax`); with the reserve spent, why Max is off.
+    /// The Identity Max (`AmountRules.identityMax`); with the reserve spent (a tap over a typed amount), why Max is
+    /// off.
     private func identityMax() -> SendMaxPlanResult {
         guard let nativeBalance, let fee else { return .unavailable(reason: nil) }
         switch AmountRules.identityMax(balanceCredits: nativeBalance, feeCredits: fee) {
