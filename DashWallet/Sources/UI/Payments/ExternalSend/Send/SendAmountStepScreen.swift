@@ -284,14 +284,14 @@ private func previewScreen(
 #Preview("Amount empty") { previewScreen() }
 
 /// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
-private func previewContact(name: String? = "Alice", username: String = "alice") -> Destination {
+private func previewContact(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     guard let target = ContactTarget(contact: previewContactItem(name: name, username: username)) else {
         return Destination(type: .coreAddress, text: "")
     }
     return Destination(contact: target)
 }
 
-private func previewContactItem(name: String? = "Alice", username: String = "alice",
+private func previewContactItem(name: String? = "Alice Smith", username: String = "alice",
                                 channelBroken: Bool = false) -> ContactItem {
     ContactItem(
         contactIdentityId: Data(repeating: 0xC1, count: 32), relationship: .established, username: username,
@@ -318,8 +318,14 @@ private struct PreviewContacts: EstablishedContactChecking {
                   text: "0.01", duffs: 1_000_000)
 }
 
+#Preview("Contact, display name repeats the username") {
+    previewScreen(previewContact(name: "Ross11123", username: "ross11123"), source: .identityShielded,
+                  balance: 5_230_000, text: "0.01", duffs: 1_000_000)
+}
+
 #Preview("Contact, long name and username") {
-    previewScreen(previewContact(name: "privatecontacttest-2", username: "privatecontacttest-2"), source: .shielded,
+    previewScreen(previewContact(name: "Private Contact Test Second", username: "privatecontacttest-2"),
+                  source: .shielded,
                   balance: 100_000_000, text: "0.01", duffs: 1_000_000)
 }
 

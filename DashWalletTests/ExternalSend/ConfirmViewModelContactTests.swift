@@ -69,7 +69,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
                                                 address: Data(repeating: 0xD3, count: 43))
 
     private func makeVM(
-        route: SendRoute = .identityShieldedToContact, username: String = "alice", alias: String? = "Alice",
+        route: SendRoute = .identityShieldedToContact, username: String = "alice", alias: String? = "Alice Smith",
         profileDisplayName: String? = nil
     ) throws -> ConfirmViewModel {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: username,
@@ -85,7 +85,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         let vm = try makeVM()
         await vm.start()
         XCTAssertEqual(vm.fromText, "Identity Shielded")
-        XCTAssertEqual(vm.toText, "Alice\n@alice", "the username on a line of its own: neither breaks mid-word")
+        XCTAssertEqual(vm.toText, "Alice Smith\n@alice", "the username on a line of its own: neither breaks mid-word")
         XCTAssertTrue(vm.isFeeExact)
         XCTAssertEqual(vm.feeText, UInt64(114_141).formattedDashAmount)
         XCTAssertEqual(vm.warnings, ["This contact won't see who sent the payment"])
@@ -97,7 +97,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         let vm = try makeVM(route: .shieldedToContact)
         await vm.start()
         XCTAssertEqual(vm.fromText, "Shielded")
-        XCTAssertEqual(vm.toAccessibilityValue, "Alice, @alice")
+        XCTAssertEqual(vm.toAccessibilityValue, "Alice Smith, @alice")
     }
 
     /// A username held with its «.dash» is shown without it, on the row and to VoiceOver (SCR-07); the payment is
@@ -105,8 +105,8 @@ final class ConfirmViewModelContactTests: XCTestCase {
     func testTheUsernameIsShownWithoutItsDashSuffix() async throws {
         let vm = try makeVM(username: "alice.dash")
         await vm.start()
-        XCTAssertEqual(vm.toText, "Alice\n@alice")
-        XCTAssertEqual(vm.toAccessibilityValue, "Alice, @alice")
+        XCTAssertEqual(vm.toText, "Alice Smith\n@alice")
+        XCTAssertEqual(vm.toAccessibilityValue, "Alice Smith, @alice")
         guard case .dashPayContact(let target) = try XCTUnwrap(executor.preparedDestinations.last).type else {
             return XCTFail("not prepared for a contact")
         }
@@ -125,6 +125,11 @@ final class ConfirmViewModelContactTests: XCTestCase {
         await profileNamed.start()
         XCTAssertEqual(profileNamed.toText, "Ross\n@ross11123")
         XCTAssertEqual(profileNamed.toAccessibilityValue, "Ross, @ross11123")
+
+        let repeatsUsername = try makeVM(username: "ross11123.dash", alias: nil, profileDisplayName: "Ross11123")
+        await repeatsUsername.start()
+        XCTAssertEqual(repeatsUsername.toText, "Identity Shielded\nross11123")
+        XCTAssertEqual(repeatsUsername.toAccessibilityValue, "Identity Shielded, ross11123")
     }
 
     /// After a Max, Confirm names what stays on the source before the payer taps Confirm (AC-06, SCR-07).

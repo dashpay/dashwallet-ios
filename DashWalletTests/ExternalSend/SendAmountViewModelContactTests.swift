@@ -183,7 +183,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
 
     private func makeVM() throws -> SendAmountViewModel {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
-                                          alias: "Alice", createdAt: Date(timeIntervalSince1970: 1))
+                                          alias: "Alice Smith", createdAt: Date(timeIntervalSince1970: 1))
         let fee = smallestFee
         return SendAmountViewModel(
             destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))), pinnedSource: nil,
@@ -889,7 +889,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         guard case .custom(let shown, _) = vm.destinationIcon,
               case .custom(let shield, _) = DashIcon.Features.shield.source else { return XCTFail("not a named icon") }
         XCTAssertEqual(shown, shield, "the To item has the shield icon")
-        XCTAssertEqual(vm.destinationLabel, "Alice")
+        XCTAssertEqual(vm.destinationLabel, "Alice Smith")
         XCTAssertEqual(vm.shortAddress, "@alice")
         XCTAssertNil(vm.destinationNote)
     }
@@ -918,10 +918,33 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: named)), "@ross11123")
     }
 
+    /// An alias or a profile display name that only repeats the username is not a name of the contact's own: the
+    /// To card reads «Identity Shielded» over the username, never the username twice (QA Q1, owner 2026-12-12).
+    func testAContactWhoseNameRepeatsItsUsernameIsNamedIdentityShielded() throws {
+        let repeats: [(alias: String?, profileName: String?)] = [
+            (nil, "ross11123"), (nil, "Ross11123"), (nil, " ross11123 "), (nil, "ross11123.dash"), ("ROSS11123", nil),
+        ]
+        for (alias, profileName) in repeats {
+            let target = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
+                idByte: 0xC1, relationship: .established, username: "ross11123.dash", profileDisplayName: profileName,
+                alias: alias, createdAt: Date(timeIntervalSince1970: 1))))
+            XCTAssertFalse(target.hasOwnName, "\(String(describing: alias)) \(String(describing: profileName))")
+            XCTAssertEqual(SendAmountViewModel.label(of: Destination(contact: target)), "Identity Shielded")
+            XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: target)), "ross11123")
+        }
+
+        let other = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "ross11123.dash", profileDisplayName: "ross1112",
+            createdAt: Date(timeIntervalSince1970: 1))))
+        XCTAssertTrue(other.hasOwnName)
+        XCTAssertEqual(SendAmountViewModel.label(of: Destination(contact: other)), "ross1112")
+        XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: other)), "@ross11123")
+    }
+
     /// A username held with its «.dash» is shown without it on the To card (SCR-04).
     func testTheToCardShowsTheUsernameWithoutItsDashSuffix() throws {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice.dash",
-                                          alias: "Alice", createdAt: Date(timeIntervalSince1970: 1))
+                                          alias: "Alice Smith", createdAt: Date(timeIntervalSince1970: 1))
         let target = try XCTUnwrap(ContactTarget(contact: contact))
         XCTAssertEqual(SendAmountViewModel.shortAddress(of: Destination(contact: target)), "@alice")
     }
