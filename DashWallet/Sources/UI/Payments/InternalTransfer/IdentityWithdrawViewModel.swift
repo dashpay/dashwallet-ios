@@ -71,21 +71,27 @@ final class IdentityWithdrawViewModel: ObservableObject {
     ///
     /// Applies to `.transparent` only: a credit transfer produces no L1
     /// output and carries no equivalent protocol floor.
-    static let minimumWithdrawalCredits: UInt64 = 1_190_000
+    nonisolated static let minimumWithdrawalCredits: UInt64 = 1_190_000
 
-    /// The most one withdrawal to Core may carry, in credits: Platform's `system_limits.max_withdrawal_amount`, 500
-    /// DASH in every system-limits version of the pinned platform (`rs-platform-version` `system_limits/v1.rs`–`v4.rs`).
-    /// Platform refuses a shielded withdrawal above it (`rs-dpp` `shielded_withdrawal_transition` structure validation,
-    /// `rs-drive-abci` `shielded_proof.rs`), and the SDK's own withdrawal sweep is capped at it. The SDK does not
-    /// expose it, so it is written here. The Shielded spend ceiling applies it to every Shielded withdrawal to Core
-    /// (`ShieldedTransferCoordinator.maximumSpendCredits`).
+    /// The most one withdrawal to Core may carry, in credits, inclusive: Platform's
+    /// `system_limits.max_withdrawal_amount`, 500 DASH in every system-limits version of the pinned platform
+    /// (`rs-platform-version` `system_limits/v1.rs`–`v4.rs`). Platform refuses above it both an Identity credit
+    /// withdrawal (`rs-drive-abci` `identity_credit_withdrawal/structure/v1`: `amount > max_withdrawal_amount`) and a
+    /// Shielded withdrawal (`rs-dpp` `shielded_withdrawal_transition` structure validation, `rs-drive-abci`
+    /// `shielded_proof.rs`); the SDK's own withdrawal sweep is capped at it. The SDK does not expose it, so it is
+    /// written here. The Shielded spend ceiling (`ShieldedTransferCoordinator.maximumSpendCredits`) and the Identity
+    /// withdrawal range (`withdrawalCreditsRange`) apply it.
     nonisolated static let maximumWithdrawalCredits: UInt64 = 50_000_000_000_000
+
+    /// The amounts one Identity or Shielded withdrawal to Core may carry, in credits (Platform's minimum with the
+    /// asset unlock's Core fee, up to its maximum).
+    nonisolated static let withdrawalCreditsRange = minimumWithdrawalCredits ... maximumWithdrawalCredits
 
     /// Why an amount above `maximumWithdrawalCredits` cannot be withdrawn.
     nonisolated static var maximumWithdrawalMessage: String {
         let formatted = (maximumWithdrawalCredits / 1000).formattedDashAmountWithoutCurrencySymbol
         return String(localized: "One withdrawal can carry at most \(formatted) DASH. Enter an amount up to that.",
-                      comment: "Shielded withdrawal above Platform's maximum withdrawal")
+                      comment: "Withdrawal to Core above Platform's maximum withdrawal")
     }
 
     /// Platform's minimum fee for the transition a withdrawal to `target`

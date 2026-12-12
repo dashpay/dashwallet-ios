@@ -1206,11 +1206,11 @@ final class InternalTransferViewModel: ObservableObject {
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
 
     /// Largest amount the pool can fund inside ONE transition — see
-    /// `ShieldedTransferCoordinator.spendCeilingCredits`. A typed amount above
-    /// this needs more notes than the 20 KiB state-transition limit admits and
-    /// would be rejected at broadcast, after the proof was built. `nil` while
-    /// the note set is reconciling, in which case the balance envelope is the
-    /// only bound this screen can apply; the coordinator still fails closed.
+    /// `ShieldedTransferCoordinator.spendCeilingCredits`: its notes, and on a
+    /// withdrawal at most the maximum withdrawal. `nil` while the note set is
+    /// reconciling: the balance envelope, bounded by the maximum withdrawal
+    /// (`isAboveMaximumSpend`), is then this screen's bound; the coordinator
+    /// still fails closed.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
     /// Drives the one-time restore gate reactively. A normal catch-up may set
@@ -1842,15 +1842,16 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     /// The Identity source's inline rejection, mirroring
-    /// `canContinueFromIdentity` gate for gate: no identity, below the
-    /// consensus withdrawal floor, or over what the credit balance can send
+    /// `canContinueFromIdentity` gate for gate: no identity, outside the
+    /// consensus withdrawal range, or over what the credit balance can send
     /// once the fee reserve is held back.
     private var identityWithdrawalValidationMessage: String? {
         if isIdentityBalanceRefreshing { return Self.identityBalanceRefreshingMessage }
         guard identityId != nil else { return Self.noIdentityToWithdrawFromMessage }
         if resolvedWithdrawalTarget == .transparent,
-           creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
-            return Self.identityWithdrawalMinimumMessage
+           !IdentityWithdrawViewModel.withdrawalCreditsRange.contains(creditsPreview) {
+            return creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits
+                ? Self.identityWithdrawalMinimumMessage : IdentityWithdrawViewModel.maximumWithdrawalMessage
         }
         let spendable = IdentityWithdrawViewModel.spendableCredits(
             balanceCredits: identityBalanceCredits,
@@ -1972,14 +1973,14 @@ final class InternalTransferViewModel: ObservableObject {
     /// The floor is the top-up executor's own minimum; the executor's plan
     /// remains the final authority at Confirm and surfaces its own error.
     /// Continue gate for the Identity source: an identity exists, the amount
-    /// clears the consensus withdrawal floor (transparent payouts only), and
+    /// is within the consensus withdrawal range (transparent payouts only), and
     /// it fits under the credit balance less the fee reserve the transition
     /// is charged on top. The executor's own failure remains the final
     /// authority at Confirm.
     private var canContinueFromIdentity: Bool {
         guard !isIdentityBalanceRefreshing, identityId != nil else { return false }
         if resolvedWithdrawalTarget == .transparent,
-           creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+           !IdentityWithdrawViewModel.withdrawalCreditsRange.contains(creditsPreview) {
             return false
         }
         return creditsPreview <= IdentityWithdrawViewModel.spendableCredits(
@@ -2369,9 +2370,10 @@ final class InternalTransferViewModel: ObservableObject {
             return
         }
         clearMaxSelection()
-        let spendable = IdentityWithdrawViewModel.spendableCredits(
-            balanceCredits: identityBalanceCredits,
-            target: resolvedWithdrawalTarget)
+        // A withdrawal to Core is not a sweep: above Platform's maximum it fills the maximum.
+        let spendable = min(IdentityWithdrawViewModel.spendableCredits(
+            balanceCredits: identityBalanceCredits, target: resolvedWithdrawalTarget),
+            resolvedWithdrawalTarget == .transparent ? IdentityWithdrawViewModel.maximumWithdrawalCredits : .max)
         // Credits below one duff cannot be sent either, so a remainder under
         // 1000 credits fills "0" just like an empty one and needs the same
         // explanation.

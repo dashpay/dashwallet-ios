@@ -2419,6 +2419,44 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(transfer.sweepCredits, above)
     }
 
+    /// Identity to Core never asks for more than Platform's maximum withdrawal, inclusive, on every path: its range is
+    /// the Shielded one, an Identity Max fills the maximum (not a sweep), Send's funding step and preparation refuse a
+    /// typed amount above it in the limit's words, and the dispatch guard refuses outside the range before anything is
+    /// read. Identity to Platform and to an Identity are not withdrawals.
+    func testIdentityToCoreNeverAsksForMoreThanTheMaximumWithdrawal() async throws {
+        let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
+        XCTAssertEqual(ExternalSendExecutor.withdrawalCreditsRange(.identityToCore),
+                       IdentityWithdrawViewModel.minimumWithdrawalCredits ... maximum)
+        XCTAssertNil(ExternalSendExecutor.withdrawalCreditsRange(.identityToPlatform))
+        XCTAssertEqual(ExternalSendExecutor.identityMaxCredits(2 * maximum, route: .identityToCore), maximum)
+        XCTAssertEqual(ExternalSendExecutor.identityMaxCredits(maximum - 1, route: .identityToCore), maximum - 1)
+        XCTAssertEqual(ExternalSendExecutor.identityMaxCredits(2 * maximum, route: .identityToIdentity), 2 * maximum)
+        let live = LivePlatformSendFunding()
+        let above = await live.fundingCheck(route: .identityToCore, amountDuffs: maximum / 1000 + 1, feeDuffs: 1, isMax: false)
+        XCTAssertEqual(above, .aboveShieldedCeiling(maximum))
+        let atMax = await live.fundingCheck(route: .identityToCore, amountDuffs: maximum / 1000, feeDuffs: 1, isMax: true)
+        XCTAssertEqual(atMax, .notChecked)
+        XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(maximum, feeKind: nil),
+                       IdentityWithdrawViewModel.maximumWithdrawalMessage)
+
+        balances.spendable = 3 * maximum
+        await assertPrepareThrows(.identityToCore, .balanceNotEnough, amount: maximum + 1000)
+        let prepared = try await prepare(makeExecutor(), .identityToCore, amount: maximum, isMax: true)
+        XCTAssertEqual(prepared.amount, maximum)
+        _ = try await prepare(makeExecutor(), .identityToPlatform, amount: maximum + 1000)
+
+        let send = LiveIdentityCreditsSend()
+        for amount in [maximum + 1, IdentityWithdrawViewModel.minimumWithdrawalCredits - 1] {
+            let result = await send.run(
+                route: .identityToCore, destination: destination(for: .identityToCore), identityId: Self.identityA,
+                amountCredits: amount, bindingFeeCredits: 0, isMax: false)
+            guard case .failed(let refusal, handedOver: false) = result else { return XCTFail("\(amount): \(result)") }
+            XCTAssertEqual(refusal is MinimumAmountRefusal, amount < maximum, "\(amount)")
+            XCTAssertEqual(refusal.localizedDescription == IdentityWithdrawViewModel.maximumWithdrawalMessage,
+                           amount > maximum, "\(amount)")
+        }
+    }
+
     /// A typed Shielded to Core amount is measured against a ceiling never above Platform's maximum withdrawal, also
     /// while the notes cannot price one, on Send and at preparation (the one funding step); the coordinator refuses
     /// above it at send with the limit's own words. The other fee kinds have no maximum.

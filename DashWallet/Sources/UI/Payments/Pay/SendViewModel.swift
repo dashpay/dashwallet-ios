@@ -391,13 +391,13 @@ final class SendViewModel: ObservableObject {
     @Published private(set) var shieldedBalanceState: ShieldedBalanceState = .unavailable
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
 
-    /// Largest amount the pool can fund inside ONE transition — the same
-    /// note-aware number Max produces. A typed amount above this needs more
-    /// notes than `ShieldedActionBudget` admits, so the bundle would exceed the
-    /// 20 KiB state-transition limit and be rejected at broadcast, after the
-    /// proof was already built. `nil` while the note set is mid-reconcile
-    /// (`sweepAvailability` is not `.ready`), in which case the amount screen
-    /// falls back to the balance envelope alone.
+    /// Largest amount the pool can fund inside ONE transition: the note-aware
+    /// payout Max produces, never above the maximum withdrawal on a withdrawal
+    /// (`spendCeilingCredits`). Above the notes the bundle would exceed the
+    /// 20 KiB state-transition limit, above the maximum Platform refuses it.
+    /// `nil` while the note set is mid-reconcile (`sweepAvailability` is not
+    /// `.ready`): the amount screen then falls back to the balance envelope,
+    /// bounded by the maximum withdrawal (`isAboveMaximumSpend`).
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
     /// The SDK's range for a Platform → Core withdrawal, asked with one
@@ -2006,14 +2006,15 @@ final class SendViewModel: ObservableObject {
         return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
-    /// Why an amount within the balance is above the Shielded spend `ceiling`
-    /// (`ShieldedTransferCoordinator.spendCeilingCredits`): Platform's maximum
-    /// withdrawal when that is the ceiling of `feeKind`, otherwise the notes.
+    /// Why an amount within the balance is above a withdrawal's or Shielded
+    /// spend's `ceiling`: Platform's maximum withdrawal when that is the
+    /// ceiling of `feeKind`, or with no Shielded kind (Identity to Core, whose
+    /// only ceiling it is); otherwise the notes.
     static func shieldedSpendLimitMessage(
         _ ceiling: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?
     ) -> String {
-        if let feeKind, ceiling == ShieldedTransferCoordinator.maximumSpendCredits(feeKind: feeKind) {
+        if feeKind.map({ ceiling == ShieldedTransferCoordinator.maximumSpendCredits(feeKind: $0) }) ?? true {
             return IdentityWithdrawViewModel.maximumWithdrawalMessage
         }
         return shieldedCeilingMessage(ceiling)
