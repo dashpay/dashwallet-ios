@@ -73,13 +73,16 @@ enum DestinationParser {
     /// `dash:` link, whose own rules then judge it, so the link pays exactly what that link pays. nil for any other
     /// text.
     static func walletPayLink(_ text: String) -> String? {
-        guard text.hasPrefix(walletPayPrefix), let url = URL(string: text), url.scheme == "dashwallet",
-              url.user() == nil, url.port == nil, url.path().isEmpty, url.query() == nil, url.fragment() == nil,
-              let host = url.host(percentEncoded: false) else { return nil }
+        // ASCII only: `URL` maps a host with other characters (IDNA: fullwidth digits to ASCII, lowercase), which the
+        // router's `NSURL` does not. A `%` left after decoding is an escape the two decode differently.
+        guard text.hasPrefix(walletPayPrefix), text.allSatisfy(\.isASCII), let url = URL(string: text),
+              url.scheme == "dashwallet", url.user() == nil, url.port == nil, url.path().isEmpty, url.query() == nil,
+              url.fragment() == nil, let host = url.host(percentEncoded: false), !host.contains("%") else { return nil }
         var terms: [(key: String, value: String)] = []
+        var keys: Set<Substring> = []
         for term in host.split(separator: "&", omittingEmptySubsequences: false) {
             let parts = term.split(separator: "=", omittingEmptySubsequences: false)
-            guard parts.count == 2, !terms.contains(where: { $0.key == parts[0] }) else { return nil }
+            guard parts.count == 2, keys.insert(parts[0]).inserted else { return nil }
             terms.append((String(parts[0]), String(parts[1])))
         }
         guard let address = terms.first(where: { $0.key == "pay" })?.value, !address.isEmpty,
