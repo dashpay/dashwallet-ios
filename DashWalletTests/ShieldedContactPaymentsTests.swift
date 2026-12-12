@@ -1,0 +1,300 @@
+//
+//  Created by Roman Chornyi
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+@testable import dashpay
+import SwiftDashSDK
+import XCTest
+
+#if DASHPAY
+/// The session store of History's attributed shielded Sent rows (pay-contact-from-profile ADR-0001, AC-09, AC-11):
+/// each History pass replaces it, a scope change empties it, and a profile reads one contact's rows from it.
+@MainActor
+final class ShieldedContactPaymentsTests: XCTestCase {
+    private let alice = Data(repeating: 0xA1, count: 32)
+    private let alex = Data(repeating: 0xA2, count: 32)
+
+    private func row(_ id: UInt8, status: ShieldedActivityItem.Status = .pending, contact: Data?,
+                     kind: ShieldedActivityItem.Kind = .sent) -> ShieldedActivityItem {
+        ShieldedActivityItem(row: PersistentShieldedActivity(
+            walletId: Data(repeating: 0x71, count: 32), accountIndex: 0, entryId: Data(repeating: id, count: 32),
+            kindTag: kind.rawValue, direction: kind == .received ? 0 : 1, status: status.rawValue,
+            amount: 1_000_000_000, fee: 114_140_000, hasFee: true, blockHeight: 0, hasBlockHeight: false,
+            createdAtMs: 1_800_000_000_000, identityId: Data(), counterparty: Data(repeating: 0x17, count: 43),
+            memo: Data(), noteCmxs: Data(repeating: id, count: 32), spentNullifiers: Data()),
+            contact: contact.map { ShieldedContactAttribution(contactIdentityId: $0, name: "Alex") })
+    }
+
+    func testAPassKeepsOnlyAttributedSentRows() {
+        let store = ShieldedContactPayments()
+        store.replace(with: [
+            row(1, contact: alice), row(2, contact: nil), row(3, contact: alice, kind: .received),
+        ], generation: store.generation)
+        XCTAssertEqual(store.rows.map(\.item.id), [row(1, contact: alice).id])
+        XCTAssertEqual(store.rows.map(\.contactIdentityId), [alice])
+    }
+
+    func testEachPassReplacesTheRowsWholeSoAStateChangeShows() {
+        let store = ShieldedContactPayments()
+        store.replace(with: [row(1, status: .pending, contact: alice)], generation: store.generation)
+
+        store.replace(with: [row(1, status: .confirmed, contact: alice), row(2, status: .failed, contact: alice)],
+                      generation: store.generation)
+        XCTAssertEqual(store.rows(for: alice).map(\.status), [.confirmed, .failed])
+    }
+
+    func testRowsForAnIdentityAreOnlyThatIdentitysEvenUnderTheSameName() {
+        let store = ShieldedContactPayments()
+        store.replace(with: [row(1, contact: alice), row(2, contact: alex), row(3, contact: alice)],
+                      generation: store.generation)
+        XCTAssertEqual(store.rows(for: alice).map(\.id), [row(1, contact: alice).id, row(3, contact: alice).id])
+        XCTAssertEqual(store.rows(for: alex).map(\.id), [row(2, contact: alex).id])
+    }
+
+    func testAScopeChangeEmptiesTheStoreUntilTheNextPass() {
+        let store = ShieldedContactPayments()
+        store.replace(with: [row(1, contact: alice)], generation: store.generation)
+
+        store.clear()
+        XCTAssertTrue(store.rows(for: alice).isEmpty)
+        store.replace(with: [row(2, contact: alice)], generation: store.generation)
+
+        XCTAssertEqual(store.rows(for: alice).count, 1)
+    }
+
+    func testAnUnchangedPassDoesNotRepublish() {
+        let store = ShieldedContactPayments()
+        var published = 0
+        let watch = store.$rows.dropFirst().sink { _ in published += 1 }
+        store.replace(with: [row(1, contact: alice)], generation: store.generation)
+
+        store.replace(with: [row(1, contact: alice)], generation: store.generation)
+
+        watch.cancel()
+        XCTAssertEqual(published, 1)
+    }
+    // MARK: - A pass from an older scope (review-2026-12-11 R2)
+
+    /// A pass that started before a wallet, network or identity change lands after `clear()`: its rows were the old
+    /// scope's, so the store stays as the new scope left it.
+    func testAPassThatStartedBeforeAScopeChangeIsDropped() {
+        let store = ShieldedContactPayments()
+        let oldScope = store.generation
+        store.replace(with: [row(1, contact: alice)], generation: oldScope)
+        store.clear()
+        store.replace(with: [row(2, contact: alice)], generation: oldScope)
+        XCTAssertTrue(store.rows.isEmpty)
+        store.replace(with: [row(3, contact: alice)], generation: store.generation)
+
+        XCTAssertEqual(store.rows(for: alice).map(\.id), [row(3, contact: alice).id])
+    }
+
+    /// Even when the old scope left no rows, a change makes every pass started before it stale.
+    func testEveryClearStartsANewGeneration() {
+        let store = ShieldedContactPayments()
+        let before = store.generation
+        store.clear()
+        store.clear()
+        XCTAssertEqual(store.generation, before + 2)
+    }
+
+    // MARK: - History's wiring to the store (review-2026-12-11 R8)
+
+    /// A live wallet's History pass publishes its rows (here none: the test host has no wallet bound).
+    func testALiveHistoryPassPublishesToTheStore() async {
+        let store = ShieldedContactPayments()
+        store.replace(with: [row(1, contact: alice)], generation: store.generation)
+
+        let source = PassSource(isLive: true)
+        let home = HomeViewModel(transactionSource: source, recordCenter: NotificationCenter(),
+                                 walletCenter: NotificationCenter(), contactPayments: store)
+        await waitUntil { store.rows.isEmpty }
+        XCTAssertTrue(store.rows.isEmpty, "the pass replaced the rows")
+        withExtendedLifetime(home) {}
+    }
+
+    /// A fixture source (onboarding, previews) never writes the profiles' rows.
+    func testAFixtureHistoryPassPublishesNothing() async {
+        let store = ShieldedContactPayments()
+        store.replace(with: [row(1, contact: alice)], generation: store.generation)
+
+        let source = PassSource(isLive: false)
+        let home = HomeViewModel(transactionSource: source, recordCenter: NotificationCenter(),
+                                 walletCenter: NotificationCenter(), contactPayments: store)
+        // A pass publishes before it is released (`finishReloadPass` runs after its hop to main): once History is
+        // idle, a write the guard let through would have landed.
+        await waitUntil { source.passes > 0 && home.isReloadPassIdle }
+        XCTAssertGreaterThan(source.passes, 0)
+        XCTAssertTrue(home.isReloadPassIdle)
+        XCTAssertEqual(store.rows.count, 1)
+        withExtendedLifetime(home) {}
+    }
+
+    /// A wallet change empties the store and makes every pass started before it stale (the network change shares
+    /// the same `clearCachedData`).
+    func testAWalletChangeStartsANewGeneration() async {
+        let store = ShieldedContactPayments()
+        let source = PassSource(isLive: true)
+        let walletCenter = NotificationCenter()
+        let home = HomeViewModel(transactionSource: source, recordCenter: NotificationCenter(),
+                                 walletCenter: walletCenter, contactPayments: store)
+        await waitUntil { source.passes > 0 }
+        let before = store.generation
+        walletCenter.post(name: SwiftDashSDKWalletState.activeWalletDidChangeNotification, object: nil)
+        await waitUntil { store.generation > before }
+        XCTAssertGreaterThan(store.generation, before)
+        withExtendedLifetime(home) {}
+    }
+
+    /// A pass History started before the scope changed lands after the change and writes nothing: History reads
+    /// the generation when it starts the pass, not when it publishes.
+    func testHistoryDropsAPassThatStartedBeforeAScopeChange() async {
+        let store = ShieldedContactPayments()
+        let source = PassSource(isLive: true)
+        let home = HomeViewModel(transactionSource: source, recordCenter: NotificationCenter(),
+                                 walletCenter: NotificationCenter(), contactPayments: store)
+        await waitUntil { source.passes > 0 && home.isReloadPassIdle }
+        source.holdNextPass()
+        home.reloadTxsAndShortcuts()
+        await waitUntil { source.isHolding }
+        XCTAssertTrue(source.isHolding, "a pass is running")
+        store.clear()
+        let dropped = store.droppedPasses
+
+        source.release()
+        // A later pass, requested after the change, may run too and write the new scope's rows: the dropped count,
+        // not the rows, says what became of the held one.
+        await waitUntil { store.droppedPasses > dropped }
+        XCTAssertEqual(store.droppedPasses, dropped + 1, "the old scope's pass was dropped")
+        withExtendedLifetime(home) {}
+    }
+
+    // MARK: - The host torn down (re-review P3)
+
+    /// The SDK host torn down (a network switch that failed, a Core start that failed, a stop) unbinds the scope the
+    /// rows were read in: the store empties, and a pass that read the old host before the teardown is dropped.
+    func testAHostTeardownEmptiesTheStoreAndDropsAnOlderPass() async {
+        let store = ShieldedContactPayments()
+        let source = PassSource(isLive: true)
+        let walletCenter = NotificationCenter()
+        let home = HomeViewModel(transactionSource: source, recordCenter: NotificationCenter(),
+                                 walletCenter: walletCenter, contactPayments: store)
+        await waitUntil { source.passes > 0 && home.isReloadPassIdle }
+        let before = store.generation
+        store.replace(with: [row(1, contact: alice)], generation: before)
+        XCTAssertEqual(store.rows.count, 1)
+        let dropped = store.droppedPasses
+
+        walletCenter.post(name: SwiftDashSDKHost.runtimeDidStopNotification, object: nil)
+        await waitUntil { store.generation > before }
+
+        XCTAssertGreaterThan(store.generation, before, "the teardown started a new generation")
+        XCTAssertTrue(store.rows.isEmpty, "the old host's rows are gone")
+        store.replace(with: [row(2, contact: alice)], generation: before)
+        XCTAssertTrue(store.rows.isEmpty)
+        XCTAssertEqual(store.droppedPasses, dropped + 1, "a pass that read the old host is dropped")
+        withExtendedLifetime(home) {}
+    }
+
+    /// A host says once, on its own center, that it stopped: a host the test owns, with its own fee, never the
+    /// app's shared host or fee (stopping those would tear down the test host's live runtime out of order).
+    func testAHostPostsWhenItStopped() async throws {
+        let center = NotificationCenter()
+        let fee = ContestedUsernameFee(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
+                                       source: { nil })
+        var collaborators = SwiftDashSDKHost.Collaborators.production
+        collaborators.notificationCenter = center
+        collaborators.contestedUsernameFee = { fee }
+        let host = SwiftDashSDKHost(collaborators: collaborators)
+        var posts = 0
+        let observer = center.addObserver(forName: SwiftDashSDKHost.runtimeDidStopNotification, object: nil,
+                                          queue: nil) { _ in posts += 1 }
+        await host.stopAsync()
+        center.removeObserver(observer)
+        XCTAssertEqual(posts, 1)
+    }
+
+    /// A stop of a host that never held a runtime writes no stop line to the app's log, by any path: the test reads
+    /// what reaches the app's log, not one collaborator (re-review T4, U1).
+    func testAStopOfAHostThatHeldNoRuntimeLogsNoStop() async throws {
+        let fee = ContestedUsernameFee(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
+                                       source: { nil })
+        var collaborators = SwiftDashSDKHost.Collaborators.production
+        collaborators.notificationCenter = NotificationCenter()
+        collaborators.contestedUsernameFee = { fee }
+        let host = SwiftDashSDKHost(collaborators: collaborators)
+        let capture = CapturingLogger(marker: "HOST stopped")
+        DDLog.add(capture, with: .all)
+        await host.stopAsync()
+        DDLog.flushLog()
+        DDLog.remove(capture)
+        XCTAssertEqual(capture.texts, [], "a host that held no runtime logged a stop")
+    }
+
+    /// The stop line is written only for a stop that dropped a runtime the host held (re-review T4).
+    func testTheStopLineIsWrittenOnlyWhenARuntimeWasHeld() {
+        XCTAssertEqual(SwiftDashSDKHost.stopLogLine(heldRuntime: true), "HOST stopped")
+        XCTAssertNil(SwiftDashSDKHost.stopLogLine(heldRuntime: false))
+    }
+
+    /// A stop drops the host's references before it announces the stop, so whoever hears it never reads the old
+    /// wallet (re-review S3).
+    func testAStopDropsTheReferencesBeforeItAnnounces() {
+        var steps: [String] = []
+        SwiftDashSDKHost.stopInOrder(dropReferences: { steps.append("drop") }, announce: { steps.append("announce") })
+        XCTAssertEqual(steps, ["drop", "announce"])
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+}
+
+/// Counts History's passes (stage 2 of each asks it for the filter gates) and can hold one pass mid-run.
+private final class PassSource: TransactionSource {
+    private let lock = NSLock()
+    private var count = 0
+    private var hold = false
+    private var holding = false
+    private let gate = DispatchSemaphore(value: 0)
+    let isLive: Bool
+
+    init(isLive: Bool) { self.isLive = isLive }
+
+    var passes: Int { lock.withLock { count } }
+    var isHolding: Bool { lock.withLock { holding } }
+    var allTransactions: [Transaction] { [] }
+    var isLiveWalletSource: Bool { isLive }
+
+    func holdNextPass() { lock.withLock { hold = true } }
+    func release() { gate.signal() }
+
+    func filterCategoryGates() -> (hasRewards: Bool, hasMasternodes: Bool)? {
+        let shouldHold: Bool = lock.withLock {
+            count += 1
+            defer { hold = false }
+            holding = hold
+            return hold
+        }
+        if shouldHold {
+            gate.wait()
+            lock.withLock { holding = false }
+        }
+        return nil
+    }
+}
+#endif

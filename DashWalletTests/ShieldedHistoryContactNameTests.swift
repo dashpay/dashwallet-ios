@@ -41,10 +41,64 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         return item
     }
 
+    /// History's names: the rule's attribution by address, read for its name.
+    private func namesByAddress(_ contacts: [ContactItem]) -> [Data: String] {
+        ShieldedHistoryContactNames.byAddress(contacts).mapValues(\.name)
+    }
+
+    private func namesByAddress(_ contacts: [ContactItem], paid: [Data: ContactPaymentRecipient]) -> [Data: String] {
+        ShieldedHistoryContactNames.byAddress(contacts, paid: paid).mapValues(\.name)
+    }
+
+    private func id(_ byte: UInt8) -> Data { Data(repeating: byte, count: 32) }
+
+    // MARK: - Whom each address paid, by identity (pay-contact-from-profile AC-09, AC-10)
+
+    func testAnAddressOneContactPublishesIsAttributedToItsIdentity() {
+        let attributions = ShieldedHistoryContactNames.byAddress([contact(1, alias: "Alice", address: aliceAddress)])
+        XCTAssertEqual(attributions[aliceAddress]?.contactIdentityId, id(1))
+    }
+
+    /// The record knows whom the payment paid, whatever address that contact publishes now.
+    func testARecordAttributesTheAddressToTheRecordedIdentity() {
+        let attributions = ShieldedHistoryContactNames.byAddress(
+            [contact(1, alias: "Alice", address: Data(repeating: 0x20, count: 43))], paid: [aliceAddress: alicePaid])
+        XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(1), name: "Alice"))
+    }
+
+    func testARecordForBAtAnAddressAPublishesIsAttributedToB() {
+        let bobPaid = ContactPaymentRecipient(contactIdentityId: id(2), name: "Bob")
+        let attributions = ShieldedHistoryContactNames.byAddress(
+            [contact(1, alias: "Alice", address: aliceAddress), contact(2, alias: "Bob", address: nil)],
+            paid: [aliceAddress: bobPaid])
+        XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(2), name: "Bob"))
+    }
+
+    func testAnAddressTwoContactsPublishWithoutARecordIsAttributedToNoOne() {
+        let attributions = ShieldedHistoryContactNames.byAddress([
+            contact(1, alias: "Alice", address: aliceAddress), contact(2, alias: "Bob", address: aliceAddress)
+        ])
+        XCTAssertNil(attributions[aliceAddress])
+    }
+
+    func testTwoContactsWithTheSameNameKeepTheirOwnIdentities() {
+        let otherAddress = Data(repeating: 0x21, count: 43)
+        let attributions = ShieldedHistoryContactNames.byAddress([
+            contact(1, alias: "Alex", address: aliceAddress), contact(2, alias: "Alex", address: otherAddress)
+        ])
+        XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(1), name: "Alex"))
+        XCTAssertEqual(attributions[otherAddress], ShieldedContactAttribution(contactIdentityId: id(2), name: "Alex"))
+    }
+
+    func testARecordOfAContactNoLongerListedKeepsTheRecordedIdentityAndName() {
+        let attributions = ShieldedHistoryContactNames.byAddress([], paid: [aliceAddress: alicePaid])
+        XCTAssertEqual(attributions[aliceAddress], ShieldedContactAttribution(contactIdentityId: id(1), name: "Alice"))
+    }
+
     // MARK: - The name per address
 
     func testAnAddressOneEstablishedContactPublishesNamesThatContact() {
-        let names = ShieldedHistoryContactNames.byAddress([contact(1, alias: "Alice", address: aliceAddress)])
+        let names = namesByAddress([contact(1, alias: "Alice", address: aliceAddress)])
         XCTAssertEqual(names, [aliceAddress: "Alice"])
     }
 
@@ -54,39 +108,39 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
 
     /// The remembered profile still has no address (it was read before the contact published): the record names it.
     func testAnAddressARecordNamesIsNamedWhatTheProfileSays() {
-        let names = ShieldedHistoryContactNames.byAddress(
+        let names = namesByAddress(
             [contact(1, alias: "Alice", address: nil)], paid: [aliceAddress: alicePaid])
         XCTAssertEqual(names, [aliceAddress: "Alice"])
     }
 
     func testARecordNamesTheContactAsTheListNamesItNow() {
-        let names = ShieldedHistoryContactNames.byAddress(
+        let names = namesByAddress(
             [contact(1, alias: "Alice Cooper", address: nil)], paid: [aliceAddress: alicePaid])
         XCTAssertEqual(names, [aliceAddress: "Alice Cooper"])
     }
 
     func testARecordOfAContactNoLongerListedKeepsTheNameItWasPaidUnder() {
-        let names = ShieldedHistoryContactNames.byAddress([], paid: [aliceAddress: alicePaid])
+        let names = namesByAddress([], paid: [aliceAddress: alicePaid])
         XCTAssertEqual(names, [aliceAddress: "Alice"])
     }
 
     /// Whom the payment paid is known, so an address two contacts publish is still named for the one paid.
     func testARecordWinsOverAnAddressTwoContactsPublish() {
-        let names = ShieldedHistoryContactNames.byAddress([
+        let names = namesByAddress([
             contact(1, alias: "Alice", address: aliceAddress), contact(2, alias: "Bob", address: aliceAddress)
         ], paid: [aliceAddress: alicePaid])
         XCTAssertEqual(names, [aliceAddress: "Alice"])
     }
 
     func testAnAddressTwoContactsPublishNamesNoOne() {
-        let names = ShieldedHistoryContactNames.byAddress([
+        let names = namesByAddress([
             contact(1, alias: "Alice", address: aliceAddress), contact(2, alias: "Bob", address: aliceAddress)
         ])
         XCTAssertTrue(names.isEmpty)
     }
 
     func testOnlyEstablishedContactsWithAValidAddressAreNamed() {
-        let names = ShieldedHistoryContactNames.byAddress([
+        let names = namesByAddress([
             contact(1, alias: "Pending", address: aliceAddress, relationship: .outgoing),
             contact(2, alias: "Incoming", address: Data(repeating: 0x18, count: 43), relationship: .incoming),
             contact(3, alias: "No address", address: nil),
@@ -111,6 +165,29 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
             noteCmxs: Data(repeating: id, count: 32), spentNullifiers: Data()))
     }
 
+    /// History's attribution for `names`: each name a contact of its own identity byte (the name's first letter).
+    private func attributions(_ names: [Data: String]) -> [Data: ShieldedContactAttribution] {
+        names.mapValues {
+            ShieldedContactAttribution(contactIdentityId: Data(repeating: $0.utf8.first ?? 0, count: 32), name: $0)
+        }
+    }
+
+    /// The row History names for a contact carries that contact's identity, so a profile can list it (AC-09); a row
+    /// to the wallet's own address carries none (AC-10).
+    func testANamedRowCarriesTheContactsIdentityAndAnOwnRowNone() throws {
+        let items = try read(names: [aliceAddress: "Alice", ownAddress: "Alice"]) {
+            self.insert($0, id: 1, account: self.shielded, status: .pending, counterparty: self.aliceAddress)
+            self.insert($0, id: 2, account: self.shielded, status: .confirmed, counterparty: self.ownAddress)
+            self.insert($0, id: 3, account: self.shielded, status: .confirmed, counterparty: self.aliceAddress,
+                        kind: .received)
+        }
+        let named = try XCTUnwrap(items.first { $0.entryId == Data(repeating: 1, count: 32) })
+        XCTAssertEqual(named.contactIdentityId, Data(repeating: UInt8(ascii: "A"), count: 32))
+        for item in items where item.entryId != Data(repeating: 1, count: 32) {
+            XCTAssertNil(item.contactIdentityId, "\(item.kind) \(item.status)")
+        }
+    }
+
     private func read(
         names: [Data: String], owns: @escaping (UInt32, Data) -> Bool? = { _, _ in nil },
         _ seed: (ModelContext) -> Void
@@ -122,7 +199,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         return SwiftDashSDKWalletSource.fetchShieldedActivity(
             container: container, walletId: walletId, ownShieldedRaw43: ownAddress,
             activeIdentityAccount: identity, walletIdentityAccounts: [identity, otherIdentity],
-            contactNamesByAddress: names, owns: owns)
+            contactsByAddress: attributions(names), owns: owns)
     }
 
     /// A Sent row shows the fee Confirm showed: the debit rounded up less the amount rounded down
@@ -263,7 +340,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         _ = SwiftDashSDKWalletSource.fetchShieldedActivity(
             container: container, walletId: walletId, ownShieldedRaw43: ownAddress,
             activeIdentityAccount: identity, walletIdentityAccounts: [identity, otherIdentity],
-            contactNamesByAddress: [aliceAddress: "Alice"],
+            contactsByAddress: attributions([aliceAddress: "Alice"]),
             answering: { questions in
                 calls.append(questions)
                 return [:]
@@ -301,7 +378,7 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         let items = SwiftDashSDKWalletSource.fetchShieldedActivity(
             container: container, walletId: walletId, ownShieldedRaw43: ownAddress,
             activeIdentityAccount: identity, walletIdentityAccounts: [identity, otherIdentity],
-            contactNamesByAddress: [:],
+            contactsByAddress: [:],
             answering: { questions in
                 asked += questions
                 return Dictionary(uniqueKeysWithValues: questions.map { ($0, $0.account != self.shielded) })
