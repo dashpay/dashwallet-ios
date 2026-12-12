@@ -63,9 +63,12 @@ final class AddressViewModelTests: XCTestCase {
         private(set) var lookedUp: [(id: String, network: Network)] = []
         private var pending: CheckedContinuation<IdentityLookupResult, Never>?
 
+        /// The test gave up waiting: a lookup that starts late answers at once instead of suspending for good.
+        var isAbandoned = false
+
         func lookup(id: String, network: Network) async -> IdentityLookupResult {
             lookedUp.append((id, network))
-            if suspends {
+            if suspends, !isAbandoned {
                 return await withCheckedContinuation { pending = $0 }
             }
             return results.isEmpty ? .couldNotCheck : results.removeFirst()
@@ -95,6 +98,7 @@ final class AddressViewModelTests: XCTestCase {
     private func waitUntilLookupSuspended() async throws {
         for _ in 0 ..< 1000 where !lookup.isWaiting { await Task.yield() }
         guard lookup.isWaiting else {
+            lookup.isAbandoned = true
             XCTFail("the lookup was never started")
             throw LookupNeverSuspended()
         }

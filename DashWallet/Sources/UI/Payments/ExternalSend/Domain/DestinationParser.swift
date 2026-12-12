@@ -78,8 +78,10 @@ enum DestinationParser {
         let rest = terms.dropFirst()
         /// A term's key as `BIP70URI` reads it: percent-decoded, case kept.
         func key(_ term: Substring) -> String? { String(term.prefix { $0 != "=" }).removingPercentEncoding }
-        guard rest.contains(where: { key($0) == "sender" && $0.contains("=") && !$0.hasSuffix("=") }),
-              !rest.contains(where: { key($0) == "pay" }) else { return nil }
+        // The router's own reading of a sender: a term `sender=<value>` with one `=`, its key as written.
+        let namesSender = rest.contains { $0.split(separator: "=", omittingEmptySubsequences: false).first == "sender"
+            && $0.filter { $0 == "=" }.count == 1 }
+        guard namesSender, !rest.contains(where: { key($0) == "pay" }) else { return nil }
         return rest.isEmpty ? "dash:\(address)" : "dash:\(address)?\(rest.joined(separator: "&"))"
     }
 

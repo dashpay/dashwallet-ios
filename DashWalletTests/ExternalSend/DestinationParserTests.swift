@@ -498,15 +498,18 @@ final class DestinationParserTests: XCTestCase {
         for terms in [
             "amount=1&sender=s", "amount=1 &sender=s", "amount=1\n&sender=s", "sender=a&sender=b",
             "sender=a&sen%64er=b", "sender=app&req-sender=app", "sender=MyApp&req-sender=myapp", "sender=s&\(request)",
-            "amount=1&amount=100&sender=s", "label=Coffee Shop&sender=s", "Sender=a&sender=b",
+            "amount=1&amount=100&sender=s", "label=Coffee Shop&sender=s", "Sender=a&sender=b", "sender=",
         ] {
-            let wallet = DestinationParser.parse("dashwallet://pay=\(address)&\(terms)", network: .testnet)
-            let dash = DestinationParser.parse("dash:\(address)?\(terms)", network: .testnet)
-            XCTAssertEqual(try? wallet.get(), try? dash.get(), terms)
+            for payee in [address, core(.mainnet)] {
+                let wallet = DestinationParser.parse("dashwallet://pay=\(payee)&\(terms)", network: .testnet)
+                let dash = DestinationParser.parse("dash:\(payee)?\(terms)", network: .testnet)
+                XCTAssertEqual(wallet, dash, terms)
+            }
         }
         for link in [
             "dashwallet://pay=\(address)&amount=1",
             "dashwallet://pay=\(address)&sender",
+            "dashwallet://pay=\(address)&sender=a=b",
             "dashwallet://pay=\(address)?x&sender=s&\(request)",
             "dashwallet://pay=\(address)&pay=\(core(.testnet))&sender=s",
             "dashwallet://pay=\(address)&pa%79=\(address)&sender=s",
