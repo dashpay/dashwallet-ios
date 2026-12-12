@@ -2420,9 +2420,9 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// Identity to Core never asks for more than Platform's maximum withdrawal, inclusive, on every path: its range is
-    /// the Shielded one, an Identity Max fills the maximum (not a sweep), Send's funding step and preparation refuse a
-    /// typed amount above it in the limit's words, and the dispatch guard refuses outside the range before anything is
-    /// read. Identity to Platform and to an Identity are not withdrawals.
+    /// the Shielded one, an Identity Max fills the maximum (not a sweep), Send's funding step refuses a typed amount
+    /// above it in the limit's words and preparation with `.balanceNotEnough`, and the dispatch guard refuses outside
+    /// the range first and lets its bounds through. Identity to Platform and to an Identity are not withdrawals.
     func testIdentityToCoreNeverAsksForMoreThanTheMaximumWithdrawal() async throws {
         let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
         XCTAssertEqual(ExternalSendExecutor.withdrawalCreditsRange(.identityToCore),
@@ -2443,7 +2443,9 @@ final class ExternalSendExecutorTests: XCTestCase {
         await assertPrepareThrows(.identityToCore, .balanceNotEnough, amount: maximum + 1000)
         let prepared = try await prepare(makeExecutor(), .identityToCore, amount: maximum, isMax: true)
         XCTAssertEqual(prepared.amount, maximum)
+        _ = try await prepare(makeExecutor(), .identityToCore, amount: maximum)
         _ = try await prepare(makeExecutor(), .identityToPlatform, amount: maximum + 1000)
+        _ = try await prepare(makeExecutor(), .identityToIdentity, amount: maximum + 1000)
 
         let send = LiveIdentityCreditsSend()
         for amount in [maximum + 1, IdentityWithdrawViewModel.minimumWithdrawalCredits - 1] {
@@ -2454,6 +2456,17 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(refusal is MinimumAmountRefusal, amount < maximum, "\(amount)")
             XCTAssertEqual(refusal.localizedDescription == IdentityWithdrawViewModel.maximumWithdrawalMessage,
                            amount > maximum, "\(amount)")
+        }
+        // The bounds and a transfer to an Identity pass the guard: with no wallet in tests the seam then starts nothing.
+        let passing: [(SendRoute, UInt64)] = [
+            (.identityToCore, maximum), (.identityToCore, IdentityWithdrawViewModel.minimumWithdrawalCredits),
+            (.identityToIdentity, maximum + 1),
+        ]
+        for (route, amount) in passing {
+            let result = await send.run(
+                route: route, destination: destination(for: route), identityId: Self.identityA,
+                amountCredits: amount, bindingFeeCredits: 0, isMax: false)
+            guard case .notStarted = result else { return XCTFail("\(route) \(amount): \(result)") }
         }
     }
 

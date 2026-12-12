@@ -587,7 +587,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Whether `credits` is above `maximumSpendCredits` of `feeKind`; false
-    /// for a kind with no maximum, or no Shielded kind. The comparison the
+    /// for a kind with no maximum, or no Shielded kind (the old screens pass
+    /// nil for a route that spends no notes). The comparison the
     /// screens' Max and amount checks, the planner, preparation and this
     /// coordinator make; the ceiling readers (`spendCeilingCredits`,
     /// `SendViewModel.shieldedSpendLimitMessage`,

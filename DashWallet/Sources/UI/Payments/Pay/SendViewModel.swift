@@ -2006,10 +2006,11 @@ final class SendViewModel: ObservableObject {
         return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
-    /// Why an amount within the balance is above a withdrawal's or Shielded
-    /// spend's `ceiling`: Platform's maximum withdrawal when that is the
-    /// ceiling of `feeKind`, or with no Shielded kind (Identity to Core, whose
-    /// only ceiling it is); otherwise the notes.
+    /// Why an amount within the balance is above a ceiling: Platform's maximum
+    /// withdrawal when that is the ceiling of `feeKind`; otherwise the notes.
+    /// A nil `feeKind` here is a ceiling that is no Shielded spend's: only
+    /// Identity to Core has one, the maximum withdrawal (unlike
+    /// `isAboveMaximumSpend`, where nil is a spend with no maximum).
     static func shieldedSpendLimitMessage(
         _ ceiling: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?

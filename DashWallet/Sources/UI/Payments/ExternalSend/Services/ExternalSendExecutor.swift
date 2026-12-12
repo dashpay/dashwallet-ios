@@ -164,17 +164,17 @@ enum SendFundingCheck: Equatable {
     /// Platform to Core: the SDK's answer about withdrawing exactly this amount, accepted or not, with its fee,
     /// reason and range. A refusal can be temporary: the SDK reports a balance read that failed the same way.
     case withdrawal(PlatformWithdrawalAmountCheck)
-    /// Above the most one transition can carry, in credits: a Shielded spend's ceiling (`spendCeilingCredits`, its
-    /// notes or the maximum withdrawal, refused at send as `shieldedAmountExceedsBundle` / `withdrawalAboveMaximum`).
+    /// Above the most one transition can carry, in credits: a Shielded spend's ceiling (its notes or the maximum
+    /// withdrawal), or Identity to Core's maximum withdrawal; refused at send by the coordinator or `LiveIdentityCreditsSend`.
     case aboveShieldedCeiling(UInt64)
     /// What the funding step draws on could not be read.
     case unknown
 }
 
 /// What a route's funding step measures an amount against, read once per source: Platform to Shielded's SDK shield
-/// capacity, a Shielded source's one-transition ceiling.
+/// capacity, a Shielded source's one-transition ceiling, Identity to Core's maximum withdrawal (as a ceiling).
 enum SendFundingLimit: Equatable {
-    /// The route has no such limit, or no Shielded ceiling now (the coordinator then does not refuse on it either).
+    /// The route has no such limit, or no Shielded ceiling now (the coordinator then refuses only above the maximum).
     case none
     /// The shield preflight threw.
     case unread
@@ -236,9 +236,9 @@ extension PlatformSendFundingChecking {
         return .shieldedCeiling(ceiling)
     }
 
-    /// `amountDuffs` against `limit`: within the SDK's shield capacity (`PlatformShieldAmountPolicy.canSubmit`, as
-    /// `performShield` checks it), within the one-transition ceiling the coordinator checks at send
-    /// (`rejectIfAboveSpendCeiling`); unknown when the shield preflight threw, unchecked without a limit.
+    /// `amountDuffs` against `limit`: within the SDK's shield capacity (`PlatformShieldAmountPolicy.canSubmit`), within
+    /// the ceiling checked again at send (`rejectIfAboveSpendCeiling`, `LiveIdentityCreditsSend`'s range); unknown
+    /// when the shield preflight threw, unchecked without a limit.
     static func check(amountDuffs: UInt64, against limit: SendFundingLimit) -> SendFundingCheck {
         let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
             by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
@@ -257,8 +257,8 @@ extension PlatformSendFundingChecking {
     /// execute on less than the aggregate balance. Platform to Core asks the SDK about exactly that amount, Platform
     /// to Platform transfers out of the account holding the highest-balance row (and needs the fee too: unknown
     /// without it), Platform to Identity needs the amount plus the top-up's fee headroom on its input addresses,
-    /// Platform to Shielded needs the amount within the SDK's shield capacity, not the aggregate balance. A Max
-    /// on a route whose seam spends the whole balance is not checked: the seam sizes it. `limit` is the source's own
+    /// Platform to Shielded needs the amount within the SDK's shield capacity, a Shielded source or Identity to Core
+    /// within its ceiling. A Max on a route whose seam spends the whole balance is not checked. `limit` is the source's own
     /// read of the route's `fundingLimit` (Send reads it once per source); preparation reads it here.
     func fundingCheck(route: SendRoute, amountDuffs: UInt64, feeDuffs: UInt64?, isMax: Bool,
                       limit: SendFundingLimit? = nil) async -> SendFundingCheck {
@@ -878,8 +878,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         withdrawalCreditsRange(route)?.lowerBound
     }
 
-    /// An Identity Max of `credits` on `route`, at most the maximum withdrawal on Identity to Core. It is not a
-    /// sweep, so it fills the maximum, and it stays below the balance less the fee and reserve it was planned from.
+    /// An Identity Max of `credits` on `route`, capped at the maximum withdrawal on Identity to Core: not a sweep, so a
+    /// larger one fills the maximum, at most the balance less the fee and reserve it was planned from.
     nonisolated static func identityMaxCredits(_ credits: UInt64, route: SendRoute?) -> UInt64 {
         min(credits, route.flatMap(withdrawalCreditsRange)?.upperBound ?? credits)
     }
@@ -1564,7 +1564,7 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
         route: SendRoute, destination: Destination, identityId: Data, amountCredits: UInt64, bindingFeeCredits: UInt64,
         isMax: Bool
     ) async -> CreditsSendResult {
-        // A withdrawal to Core within Platform's range (`withdrawalCreditsRange`), checked before anything is read.
+        // A withdrawal to Core within Platform's range (`withdrawalCreditsRange`), checked first in this seam.
         if let range = ExternalSendExecutor.withdrawalCreditsRange(route), !range.contains(amountCredits) {
             let refusal: Error = amountCredits < range.lowerBound
                 ? MinimumAmountRefusal(minimumCredits: range.lowerBound)

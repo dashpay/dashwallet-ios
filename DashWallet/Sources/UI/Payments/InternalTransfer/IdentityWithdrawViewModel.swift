@@ -158,6 +158,12 @@ final class IdentityWithdrawViewModel: ObservableObject {
         target: IdentityWithdrawalTarget
     ) async -> Bool {
         guard !isProcessing else { return false }
+        // A withdrawal to Core within Platform's range, refused before signing as the Send dispatch refuses it.
+        if target == .transparent, !Self.withdrawalCreditsRange.contains(amountCredits) {
+            errorMessage = amountCredits < Self.minimumWithdrawalCredits
+                ? NotSentReason.belowMinimum.localizedMessage : Self.maximumWithdrawalMessage
+            return false
+        }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")

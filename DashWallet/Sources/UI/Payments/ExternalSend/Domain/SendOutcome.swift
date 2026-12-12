@@ -114,7 +114,7 @@ enum SendOutcome {
              .coinJoinDrainRequiresSync:
             return .notSent(.failed)
         // Thrown by the Shielded- and Platform-source `perform*` calls before `authorize()` and before the phase
-        // reaches proving or broadcasting.
+        // reaches proving or broadcasting; `withdrawalAboveMaximum` also by `LiveIdentityCreditsSend` before signing.
         case .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle, .withdrawalAboveMaximum:
             return .notSent(.failed)
         // Thrown only for a Max, before anything was built: the Max drain found its quote moved or could not read it
