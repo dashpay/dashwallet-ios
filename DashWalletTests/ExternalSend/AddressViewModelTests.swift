@@ -183,6 +183,70 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(empty.state, .initial, "an empty field returns to where it started, never stuck checking")
     }
 
+    /// A destination a link put in the field while a fetch ran decides the field once the fetches end: an empty one can
+    /// never continue, whatever the field held when the first fetch began.
+    func testAnEmptyFieldCannotContinueAfterOverlappingFetches() throws {
+        let vm = makeVM()
+        vm.setText("dash:?r=https://merchant.example/pay/1")
+        vm.beginChecking()
+        vm.show(try XCTUnwrap(scanned("dash:?r=https://merchant.example/pay/2")))
+        XCTAssertEqual(vm.state, .checking, "a fetch still runs")
+        vm.beginChecking()
+        vm.endChecking()
+        vm.endChecking()
+        XCTAssertEqual(vm.text, "")
+        XCTAssertEqual(vm.state, .initial)
+        XCTAssertFalse(vm.canContinue)
+    }
+
+    /// A fetch that ends while an Identity lookup runs leaves the field checking: one lookup, one hand-on.
+    func testAFetchEndingDuringALookupKeepsTheFieldChecking() async throws {
+        let id = identityID()
+        let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
+        lookup.suspends = true
+        let vm = makeVM()
+        vm.beginChecking()
+        let destination = try XCTUnwrap(scanned(id))
+        let task = Task { await vm.handleScanned(destination) }
+        await waitUntilLookupSuspended()
+        vm.endChecking()
+        XCTAssertEqual(vm.state, .checking, "the lookup still runs")
+        XCTAssertFalse(vm.canContinue)
+        await vm.continueTapped()
+        lookup.resume(.found(recipient))
+        await task.value
+        XCTAssertEqual(lookup.lookedUp.count, 1)
+        XCTAssertEqual(handed.count, 1)
+        XCTAssertEqual(vm.state, .entered)
+    }
+
+    /// A lookup that ends while a fetch runs leaves the field checking until the fetch ends.
+    func testALookupEndingDuringAFetchKeepsTheFieldCheckingUntilTheFetchEnds() async {
+        let id = identityID()
+        lookup.suspends = true
+        let vm = makeVM()
+        vm.setText(id)
+        let task = Task { await vm.continueTapped() }
+        await waitUntilLookupSuspended()
+        vm.beginChecking()
+        lookup.resume(.notFound)
+        await task.value
+        XCTAssertEqual(vm.state, .checking)
+        vm.endChecking()
+        XCTAssertEqual(vm.state, .entered, "the field can be checked again")
+    }
+
+    /// What the clipboard held is not offered again after Address handed a destination on: Back shows the button.
+    func testHandingOnPutsTheClipboardRowBackToItsButton() async {
+        pasteboard.content = core(network)
+        let vm = makeVM()
+        vm.setText(core(network))
+        vm.showClipboard()
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 1)
+        XCTAssertEqual(vm.clipboard, .button)
+    }
+
     func testTappingTheClipboardDestinationFillsTheField() {
         let address = core(network)
         pasteboard.content = address
@@ -684,7 +748,8 @@ final class AddressViewModelTests: XCTestCase {
 
     // MARK: - scan
 
-    /// The destination a scan builds (`ScanInput`, whose refusals `ExternalSendFlowTests` covers).
+    /// The destination a scan builds. A code the parser refuses never reaches Address (`DestinationParserTests`; the
+    /// scanner's own refusals are tested with `ScanInput` in the flow's part of the stack).
     private func scanned(_ text: String) -> Destination? {
         guard case .success(let destination) = DestinationParser.parse(
             ParsedPaymentURI.paymentString(for: text), network: network) else { return nil }

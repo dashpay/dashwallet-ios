@@ -84,7 +84,9 @@ struct AddressScreen: View {
     private var addressCard: some View {
         VStack(alignment: .leading, spacing: 20) {
             DashUIKit.AddressFieldView(
-                text: Binding(get: { viewModel.text }, set: { viewModel.setText($0) }),
+                // Only an edit is an edit: a write of the same text (focus, an input method's commit) keeps the link the
+                // field holds and the clipboard row.
+                text: Binding(get: { viewModel.text }, set: { if $0 != viewModel.text { viewModel.setText($0) } }),
                 label: String(localized: "DASH address", comment: "External send"),
                 placeholder: String(localized: "Enter address", comment: "External send"),
                 hasError: fieldError != nil,
@@ -128,7 +130,8 @@ struct AddressScreen: View {
                 Button(action: viewModel.fillFromClipboard) {
                     Text(highlighted(shown))
                         .dashFont(.subhead)
-                        .foregroundStyle(Color.dash.blueText)
+                        // A plain button with its own colour does not dim when disabled: read-only while checking.
+                        .foregroundStyle(viewModel.isFieldReadOnly ? Color.dash.secondaryText : Color.dash.blueText)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

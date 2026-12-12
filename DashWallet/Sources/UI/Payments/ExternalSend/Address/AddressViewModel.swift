@@ -62,11 +62,12 @@ final class AddressViewModel: ObservableObject {
     @Published private(set) var text = ""
     /// The field's keyboard focus, two-way with the field.
     @Published var isFieldFocused = false
-    private var stateBeforeChecking: State = .initial
     /// How many request fetches the flow has begun and not ended (`beginChecking` / `endChecking`).
     private var checkingDepth = 0
     /// Counts the field's contents: a lookup reports only for the contents it was started for.
     private var fieldGeneration = 0
+    /// The field contents (`fieldGeneration`) an Identity lookup is running for; nil when none is.
+    private var lookupGeneration: Int?
     /// The destination a scan, a link or the clipboard put in the field, whole: Continue and Retry go on with it,
     /// its amount, label, message and request kept (an Identity is checked first). Any edit of the field drops it.
     private var fieldLink: Destination?
@@ -118,8 +119,19 @@ final class AddressViewModel: ObservableObject {
             ? newText.trimmingCharacters(in: .newlines) : lines.joined()
         fieldLink = nil
         fieldGeneration += 1
-        state = text.isEmpty ? .initial : .entered
+        lookupGeneration = nil
         clipboard = .button
+        settle()
+    }
+
+    /// The one place the field leaves checking: it stays checking while a request fetch or an Identity lookup for its
+    /// contents runs; then its contents decide, and an empty field can never continue.
+    private func settle() {
+        if checkingDepth > 0 || lookupGeneration != nil {
+            state = .checking
+        } else {
+            state = text.isEmpty ? .initial : .entered
+        }
     }
 
     func clear() {
@@ -154,21 +166,19 @@ final class AddressViewModel: ObservableObject {
         await resolveField()
     }
 
-    /// The flow is fetching a payment request for what was entered or scanned. Fetches may overlap: the field stays
-    /// checking until the last one ends.
+    /// The flow is fetching a payment request for what was entered or scanned. Fetches may overlap, with each other
+    /// and with an Identity lookup: the field stays checking until the last of them ends.
     func beginChecking() {
-        if checkingDepth == 0 { stateBeforeChecking = state }
         checkingDepth += 1
-        state = .checking
+        settle()
     }
 
-    /// The fetch is over: a filled field can continue again; an empty one (a scanned link) returns to the state it
-    /// was in, so Continue never goes on for an empty field.
+    /// The fetch is over: once nothing else is checked, a filled field can continue again and an empty one (a scanned
+    /// link) cannot.
     func endChecking() {
         guard checkingDepth > 0 else { return }
         checkingDepth -= 1
-        guard checkingDepth == 0, state == .checking else { return }
-        state = text.isEmpty ? stateBeforeChecking : .entered
+        settle()
     }
 
     /// For a destination a scan or a link already parsed. An Identity ID is put in the field and checked here, with
@@ -207,6 +217,8 @@ final class AddressViewModel: ObservableObject {
     private func handOn(_ destination: Destination, _ recipient: IdentityRecipient?) {
         guard !isClosed else { return }
         isFieldFocused = false
+        // What the clipboard held is not offered again when Back returns to Address: the tap reads it afresh.
+        clipboard = .button
         onResolved?(destination, recipient)
     }
 
@@ -221,19 +233,20 @@ final class AddressViewModel: ObservableObject {
             handOn(destination, nil)
             return
         }
-        state = .checking
         let generation = fieldGeneration
+        lookupGeneration = generation
+        settle()
         let result = await identityLookup.lookup(id: destination.text, network: network)
         // A lookup started for contents the field no longer holds reports nothing: the field's current contents
-        // decide its state. A cancelled one is no answer either: the field can continue again.
-        guard !isClosed, generation == fieldGeneration else { return }
-        guard !Task.isCancelled else {
-            state = .entered
-            return
-        }
+        // decide its state.
+        guard !isClosed, lookupGeneration == generation else { return }
+        lookupGeneration = nil
+        settle()
+        // A cancelled lookup is no answer, and a request fetch still running keeps the field checking: the field can
+        // continue again once it ends.
+        guard !Task.isCancelled, checkingDepth == 0 else { return }
         switch result {
         case .found(let recipient):
-            state = .entered
             handOn(destination, recipient)
         case .notFound:
             state = .notFound
