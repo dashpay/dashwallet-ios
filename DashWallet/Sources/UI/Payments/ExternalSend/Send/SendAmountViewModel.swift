@@ -60,10 +60,14 @@ enum SendMaxPlanResult: Equatable {
 
 /// The Max for one route, or why there is none.
 protocol SendMaxPlanning {
-    func maxPlan(route: SendRoute) async -> SendMaxPlanResult
+    /// `limit` is the source's read of the route's funding limit, which a Platform to Shielded Max is.
+    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult
     /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `fee` is the estimate, nil when unknown,
-    /// and `isMax` exempts a Max the seam sizes itself, as preparation does.
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck
+    /// `isMax` exempts a Max the seam sizes itself, as preparation does, and `limit` is the source's one read of it.
+    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+        -> SendFundingCheck
+    /// The route's funding limit (`PlatformSendFundingChecking.fundingLimit`), read once per source.
+    func fundingLimit(route: SendRoute) async -> SendFundingLimit
 }
 
 /// DASH and local currency, as the Send screen and Select source show them. Every answer is nil without a rate.
@@ -117,7 +121,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         self.platformFunding = platformFunding
     }
 
-    func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
+    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
@@ -140,8 +144,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             }
             return Self.plan(duffs, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform))
         case .platformToShielded:
-            let duffs = await platformFunding.shieldCapacity().map(PlatformShieldAmountPolicy.maximumDuffs(capacity:))
-            return Self.plan(duffs, zeroReason: InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
+            guard case .shieldCapacity(let capacity) = limit else { return .unavailable(reason: nil) }
+            return Self.plan(PlatformShieldAmountPolicy.maximumDuffs(capacity: capacity),
+                             zeroReason: InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
         case .platformToIdentity:
             let duffs = await fundingCandidates.fundingCandidates().map {
                 PlatformPaymentIdentityFundingPolicy.maxFundableDuffs(candidates: $0)
@@ -153,8 +158,13 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         }
     }
 
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
-        await platformFunding.fundingCheck(route: route, amountDuffs: amount, feeDuffs: fee, isMax: isMax)
+    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+        -> SendFundingCheck {
+        await platformFunding.fundingCheck(route: route, amountDuffs: amount, feeDuffs: fee, isMax: isMax, limit: limit)
+    }
+
+    func fundingLimit(route: SendRoute) async -> SendFundingLimit {
+        await platformFunding.fundingLimit(route: route)
     }
 
     /// A Max of `duffs`; nil was not read (no reason: the fee failure), 0 leaves nothing to send, with `zeroReason`.
@@ -336,6 +346,9 @@ final class SendAmountViewModel: ObservableObject {
     /// The source operation running: the read of a source's balance and what follows it. A newer source operation
     /// cancels it, and a cancelled one changes nothing.
     private var sourceTask: Task<Void, Never>?
+    /// The source read's one read of the route's funding limit (`SendMaxPlanning.fundingLimit`): every check of an
+    /// amount and the Max plan on that source use it, until the next source read.
+    private var fundingLimitRead: Task<SendFundingLimit, Never>?
     /// The amount operation running: an estimate or a Max plan. A newer one or a source operation cancels it, and a
     /// cancelled one changes nothing.
     private var amountTask: Task<Void, Never>?
@@ -654,6 +667,7 @@ final class SendAmountViewModel: ObservableObject {
         var next = facts
         next.max = nil
         next.confirmRefusedAmount = false
+        next.aboveShieldedCeiling = nil
         if route?.isDecidedBySDKPreflight == true {
             next.funding = .pending
             if next.fee == .failed { next.fee = .pending }
@@ -1003,10 +1017,10 @@ final class SendAmountViewModel: ObservableObject {
         amountTask?.cancel()
         // The next answer about the amount replaces a Max line set before this read; a Max planned on it sets its own.
         maxNoticeEndsWithNextAnswer = maxNotice != nil
-        facts = SourceFacts(
-            source: newSource, route: SendPairPolicy.decide(source: newSource, destination: destination,
-                                                            facts: pairFacts).route,
-            max: max, confirmRefusedAmount: confirmRefusedAmount)
+        let newRoute = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts).route
+        facts = SourceFacts(source: newSource, route: newRoute, max: max, confirmRefusedAmount: confirmRefusedAmount)
+        let planner = maxPlanner
+        fundingLimitRead = newRoute.map { route in Task { await planner.fundingLimit(route: route) } }
         let reading = Task {
             let balance = await balances.spendableBalance(of: newSource)
             guard !Task.isCancelled else { return }
@@ -1123,10 +1137,11 @@ final class SendAmountViewModel: ObservableObject {
             } else if route.isDecidedBySDKPreflight {
                 // The SDK's Max lookup, one SDK call at a time.
                 let planner = self.maxPlanner
-                guard let answer = await self.serializedSDKCall({ await planner.maxPlan(route: route) }) else { return }
+                guard let answer = await self.serializedSDKCall({ await planner.maxPlan(route: route, limit: .none) })
+                else { return }
                 result = answer
             } else {
-                result = await self.maxPlanner.maxPlan(route: route)
+                result = await self.maxPlanner.maxPlan(route: route, limit: await self.fundingLimit())
             }
             guard !Task.isCancelled else { return }
             let reason: String?
@@ -1161,6 +1176,11 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
+    /// The current source's funding limit, read once with it.
+    private func fundingLimit() async -> SendFundingLimit {
+        await fundingLimitRead?.value ?? .none
+    }
+
     /// Estimates the fee for the route and amount and asks whether the route's funding step can pay the amount; an
     /// unknown answer fails like the fee, with Try again. An answer that a later operation has overtaken is dropped.
     /// With `reusingKnownFee`, a route whose fee ignores the amount keeps the fee it already has, without the state
@@ -1187,7 +1207,7 @@ final class SendAmountViewModel: ObservableObject {
             let estimatedFee: UInt64?
             if case .fee(let value, _) = result { estimatedFee = value } else { estimatedFee = nil }
             let fundable = await self.maxPlanner.canFund(
-                route: route, amount: amount, fee: estimatedFee, isMax: isMax)
+                route: route, amount: amount, fee: estimatedFee, isMax: isMax, limit: await self.fundingLimit())
             guard !Task.isCancelled else { return }
             // One mutation: no state in between reads the new verdict with the old fee.
             var answered = self.facts
@@ -1229,7 +1249,7 @@ extension SendAmountViewModel {
         }
         let planner = maxPlanner
         guard let answer = await serializedSDKCall({
-            await planner.canFund(route: route, amount: amount, fee: nil, isMax: isMax)
+            await planner.canFund(route: route, amount: amount, fee: nil, isMax: isMax, limit: .none)
         }) else { return }
         // One mutation: no state in between reads the new verdict with the old fee.
         var answered = facts

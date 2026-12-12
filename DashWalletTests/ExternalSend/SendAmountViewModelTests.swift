@@ -166,8 +166,16 @@ final class SendAmountViewModelTests: XCTestCase {
 
         var isHolding: Bool { held != nil }
 
+        /// The funding limit of each route; none by default.
+        var limits: [SendRoute: SendFundingLimit] = [:]
+        private(set) var limitReads: [SendRoute] = []
+        func fundingLimit(route: SendRoute) async -> SendFundingLimit {
+            limitReads.append(route)
+            return limits[route] ?? .none
+        }
+
         /// Platform to Core answers as the live planner does, from the SDK's Max lookup (`withdrawalProbe`).
-        func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
+        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
             requested.append(route)
             let result: SendMaxPlanResult
             if route == .platformToCore {
@@ -202,7 +210,8 @@ final class SendAmountViewModelTests: XCTestCase {
 
         /// Platform to Core answers as the live planner does, with the SDK's whole answer (`.withdrawal`): fundable
         /// is accepted with a 3 000 duff fee, not fundable is refused with no reason or range.
-        func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
+        func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+            -> SendFundingCheck {
             fundingIsMax.append(isMax)
             fundingAmounts.append(amount)
             if holdFunding { await withCheckedContinuation { heldFunding = $0 } }
@@ -309,10 +318,17 @@ final class SendAmountViewModelTests: XCTestCase {
         var capacity: PlatformShieldCapacity? = .init(
             canShield: true, accountBalanceCredits: 1_000_000_000_000, usableBalanceCredits: 1_000_000_000_000,
             feeReserveCredits: 0, maxShieldableCredits: 1_000_000_000_000)
-        func shieldCapacity() async -> PlatformShieldCapacity? { capacity }
+        private(set) var limitReads = 0
+        func shieldCapacity() async -> PlatformShieldCapacity? {
+            limitReads += 1
+            return capacity
+        }
         /// The most one Shielded transition can carry, in credits; nil while the notes cannot price one.
         var shieldedCeiling: UInt64?
-        func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? { shieldedCeiling }
+        func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
+            limitReads += 1
+            return shieldedCeiling
+        }
     }
 
     private func livePlanner() -> LiveSendMaxPlanner {
@@ -1863,6 +1879,7 @@ final class SendAmountViewModelTests: XCTestCase {
 
         platformFunding.capacity = nil
         await vm.setAmountText("1")
+        await vm.retryFee()
         XCTAssertEqual(vm.state, .feeFailed, "a preflight that threw is no answer")
         XCTAssertTrue(vm.isFeeFailureDialogPresented)
     }
@@ -1890,9 +1907,40 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertEqual(vm.amountErrorMessage, SendViewModel.shieldedCeilingMessage(oneDash * 1000), "\(route)")
             XCTAssertFalse(vm.isContinueEnabled)
             platformFunding.shieldedCeiling = nil
-            await vm.setAmountText("1.6")
+            await vm.retryFee()
             XCTAssertEqual(vm.state, .ready, "\(route): no ceiling, no refusal")
         }
+    }
+
+    /// The shield capacity and the Shielded ceiling are facts of the source, read with it: typing reads neither again,
+    /// Try again (a new source read) reads them once more, and the Max is planned from the same read.
+    func testTheFundingLimitIsReadOncePerSourceReadNotPerKeystroke() async {
+        balances.table[.platform] = 3 * oneDash
+        let live = livePlanner()
+        let vm = SendAmountViewModel(destination: destination(.shieldedAddress, text: "shielded-" + coreText),
+                                     pinnedSource: .platform, balances: balances, feeEstimator: estimator,
+                                     maxPlanner: live, converter: converter, currentIdentity: identity)
+        await vm.load()
+        XCTAssertEqual(platformFunding.limitReads, 1)
+        for text in ["1", "1.", "1.5", "2"] { await vm.keypadInput(text) }
+        XCTAssertEqual(platformFunding.limitReads, 1, "typing reads no limit")
+        await vm.retryFee()
+        XCTAssertEqual(platformFunding.limitReads, 2, "a source read reads it again")
+        platformFunding.capacity = nil
+        await vm.setAmountText("")
+        await vm.tapMax()
+        XCTAssertEqual(platformFunding.limitReads, 3, "the Max tap's source read, and no second read for the plan")
+        XCTAssertEqual(vm.state, .feeFailed, "the Max is planned from that read")
+
+        balances.table[.shielded] = 3 * oneDash
+        platformFunding.shieldedCeiling = oneDash * 1000
+        await vm.pickSource(.shielded, facts: currentFacts)
+        let reads = platformFunding.limitReads
+        for text in ["1", "1.5"] { await vm.keypadInput(text) }
+        XCTAssertEqual(platformFunding.limitReads, reads)
+        XCTAssertEqual(vm.amountErrorMessage, SendViewModel.shieldedCeilingMessage(oneDash * 1000))
+        await vm.keypadInput("1")
+        XCTAssertEqual(vm.state, .ready, "an edit drops the ceiling refusal of the earlier amount")
     }
 
     /// The Send screen checks a typed Platform to Identity amount against what the top-up can fund, so an amount
@@ -3272,5 +3320,16 @@ private extension SendMaxPlanResult {
     var plan: SendMaxPlan? {
         if case .planned(let plan) = self { return plan }
         return nil
+    }
+}
+
+private extension LiveSendMaxPlanner {
+    /// The plan on a fresh read of the route's funding limit, as a source read gives it.
+    func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
+        await maxPlan(route: route, limit: await fundingLimit(route: route))
+    }
+
+    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
+        await canFund(route: route, amount: amount, fee: fee, isMax: isMax, limit: await fundingLimit(route: route))
     }
 }
