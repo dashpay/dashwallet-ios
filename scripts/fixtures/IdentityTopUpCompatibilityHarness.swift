@@ -6,7 +6,11 @@ enum PlatformWalletError: Error {
     case shieldedSpendUnconfirmed(String)
     case walletOperation(String)
     case assetLockTooManyInputs
+
+    /// The SDK's delivery class; these fixtures are unclassified, so the policy reads them by their case.
+    var delivery: PlatformPaymentDelivery? { nil }
 }
+enum PlatformPaymentDelivery { case notSent, maybeSent, lockHeld }
 
 enum TestBoundaryError: Error { case unusedRoute }
 struct ModelContainer {}

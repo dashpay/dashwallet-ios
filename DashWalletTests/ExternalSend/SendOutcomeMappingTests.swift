@@ -146,9 +146,110 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
-    // The SDK's coming Rust-owned delivery class (dashpay/platform#5928) classes a nonce mismatch as maybe-sent.
+    // Unclassified, the app keeps a nonce mismatch in progress, as the wallet classes it (maybe sent).
     func testAddressNonceMismatchIsInFlight() {
         assertInFlight(PlatformWalletError.addressNonceMismatch(Self.rawSdkText))
+        assertInFlight(PlatformWalletError.addressNonceMismatch(Self.rawSdkText, payment: .maybeSent))
+    }
+
+    // MARK: - The wallet's payment class decides first
+
+    private static let heldLock = PlatformPaymentClass(
+        delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+    private static let notSentClass = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+
+    /// A case the app reads as not sent is in progress when the wallet classes it maybe sent: a resumed tracked lock
+    /// refused for too many inputs, or any not-sent case the dispatch wrapper re-classes after the payment may have
+    /// left. Retry could fund a second lock.
+    func testANotSentCaseClassedMaybeSentIsInFlight() {
+        let reclassed: [PlatformWalletError] = [
+            .assetLockTooManyInputs(Self.rawSdkText, payment: .maybeSent),
+            .signingKeyUnavailable(Self.rawSdkText, payment: .maybeSent),
+            .invalidNetwork(Self.rawSdkText, payment: .maybeSent),
+            .shieldedInsufficientBalance(Self.rawSdkText, payment: .maybeSent),
+            .staleReservationToken(Self.rawSdkText, payment: .maybeSent),
+            .transactionBroadcastRejected(Self.rawSdkText, payment: .maybeSent),
+        ]
+        for error in reclassed { assertInFlight(error) }
+    }
+
+    /// A held lock goes on only by resuming it: never a not-sent outcome with Retry, whatever the case.
+    func testAHeldLockIsInFlight() {
+        assertInFlight(PlatformWalletError.assetLockTooManyInputs(Self.rawSdkText, payment: Self.heldLock))
+        assertInFlight(PlatformWalletError.signingKeyUnavailable(Self.rawSdkText, payment: Self.heldLock))
+    }
+
+    /// Classed not sent and retryable, it is not sent, also on a case the app reads as in progress when unclassified;
+    /// the case only picks the reason's words.
+    func testAFailureClassedNotSentIsNotSentWithTheCasesWords() {
+        guard case .rejected? = assertNotSent(
+            PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText, payment: Self.notSentClass)) else {
+            return XCTFail("expected reason .rejected")
+        }
+        guard case .failed? = assertNotSent(
+            PlatformWalletError.walletOperation(Self.rawSdkText, payment: Self.notSentClass)) else {
+            return XCTFail("expected reason .failed for a case the app reads as in progress")
+        }
+    }
+
+    /// Classed not sent, a code that names its own refusal is not sent, with the case's words, whether or not the
+    /// wallet would run the same call again (Retry starts a new attempt from Send).
+    func testANotSentClassOnACodeOfItsOwnIsNotSent() {
+        for isRetryable in [false, true] {
+            let payment = PlatformPaymentClass(delivery: .notSent, isRetryable: isRetryable)
+            let cases: [(PlatformWalletError, String)] = [
+                (.coreInsufficientFunds(Self.rawSdkText, payment: payment), "failed"),
+                (.transactionBroadcastRejected(Self.rawSdkText, payment: payment), "rejected"),
+                (.signingKeyUnavailable(Self.rawSdkText, payment: payment), "signingKeyUnavailable"),
+                (.assetLockTooManyInputs(Self.rawSdkText, payment: payment), "failed"),
+                (.invalidParameter(Self.rawSdkText, payment: payment), "failed"),
+                (.shieldedWithdrawalAmountOutOfRange(Self.rawSdkText, payment: payment), "failed"),
+                (.withdrawalAmountOutOfRange(Self.rawSdkText, payment: payment), "failed"),
+                (.shieldedPlanChanged(Self.rawSdkText, payment: payment), "failed"),
+                (.networkProtocolVersionUnsupported(Self.rawSdkText, payment: payment), "failed"),
+            ]
+            for (error, words) in cases {
+                XCTAssertEqual(assertNotSent(error)?.category, words, "\(error)")
+            }
+        }
+    }
+
+    /// Classed not sent, a refusal another payment may cause is in progress: that payment may be this same one. The
+    /// codes of that group always; the codes the FFI folds unnamed failures into (`walletOperation`, `unknown`; an
+    /// input still held by an earlier broadcast reaches Swift under either, depending on the mapper) unless the wallet
+    /// allows running it again.
+    func testANotSentRefusalAnotherPaymentMayCauseIsInFlight() {
+        let again = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        let notAgain = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        let folded: [(PlatformPaymentClass) -> PlatformWalletError] = [
+            { .walletOperation(Self.rawSdkText, payment: $0) },
+            { .unknown(Self.rawSdkText, payment: $0) },
+        ]
+        for make in folded {
+            XCTAssertEqual(assertNotSent(make(again))?.category, "failed", "\(make(again))")
+            assertInFlight(make(notAgain))
+            assertInFlight(CoordinatorError.transferFailed(make(notAgain)))
+        }
+        // A code of its own carries only refusals another payment causes, so the retry flag does not decide.
+        for payment in [notAgain, again] {
+            let blocked: [PlatformWalletError] = [
+                .shieldedTipPending(Self.rawSdkText, payment: payment),
+                .shieldedIdentityDebitPending(Self.rawSdkText, payment: payment),
+                .privateContactRequestPending(Self.rawSdkText, payment: payment),
+                .publicContactRequestUnconfirmed(Self.rawSdkText, payment: payment),
+                .shieldedRecoveryCorrupted(Self.rawSdkText, payment: payment),
+                .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: payment),
+            ]
+            for error in blocked { assertInFlight(error) }
+        }
+        assertInFlight(PlatformWalletError.shieldedTipPending(Self.rawSdkText))
+        assertInFlight(PlatformWalletError.shieldedIdentityDebitPending(Self.rawSdkText))
+    }
+
+    /// The class reaches through the coordinator's wrapper too.
+    func testTheClassDecidesThroughTheCoordinatorsWrapper() {
+        assertInFlight(CoordinatorError.transferFailed(
+            PlatformWalletError.assetLockTooManyInputs(Self.rawSdkText, payment: .maybeSent)))
     }
 
     // Auth precedes build and sign, so it is pre-broadcast; the executor filters cancel before mapping.

@@ -117,7 +117,69 @@ enum SendOutcome {
         }
     }
 
+    /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
+    /// error case can come back in different classes (a resumed tracked lock, or the dispatch wrapper re-classing the
+    /// source error), so a case alone never proves nothing left. Maybe sent or a held lock is in progress whatever the
+    /// case (a Retry could fund a second lock). Not sent never left and can never execute, and Retry starts a new
+    /// attempt from Send (AC-19), so it is not sent, with the words of its case, unless another payment may block it
+    /// (`mayBeBlockedByAnotherPayment`): that payment may be this same one and may still pay the recipient, so it is
+    /// in progress (ADR-0040: doubt is `inFlight`). An unclassified error (`nil`) stays the app's own judgement by case.
     private static func outcome(for error: PlatformWalletError) -> SendOutcome {
+        switch error.delivery {
+        case .maybeSent?, .lockHeld?:
+            return .inFlight
+        case .notSent?:
+            if mayBeBlockedByAnotherPayment(error) { return .inFlight }
+            if case .notSent(let reason) = outcomeByCase(for: error) { return .notSent(reason) }
+            return .notSent(.failed)
+        case nil:
+            return outcomeByCase(for: error)
+        }
+    }
+
+    /// Whether a payment the wallet classes not sent may have been refused because another payment blocks it: an
+    /// earlier payment for the same inputs, contact or identity is still settling, or the shielded recovery that would
+    /// settle it cannot run yet (Rust's `is_retryable`, which never allows running these again). Some have codes of
+    /// their own. Others, `InputMidBroadcast` (an input still held by an earlier broadcast) and the token pool's
+    /// pending spend among them, reach Swift under the codes the FFI folds unnamed failures into (`walletOperation`,
+    /// `unknown`; dashpay/platform#4309), next to refusals proven not sent that the case cannot tell apart: a fold code
+    /// is read as blocked unless the wallet allows running it again. dashpay/platform#6010 tracks the signal from the
+    /// wallet that would replace this inference. No other code carries a refusal another payment causes (some are
+    /// shared by several refusals of their own).
+    private static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
+        switch error {
+        case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
+             .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
+            return true
+        case .walletOperation, .unknown:
+            return !error.isRetryable
+        case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .invalidNetwork, .identityNotFound,
+             .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
+             .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds, .assetLockNotTracked,
+             .assetLockAlreadyConsumed, .assetLockFundingMismatch, .assetLockInsufficientFunds, .assetLockTooManyInputs,
+             .assetLockRecipientMismatch, .assetLockNotChainLocked, .invitationKeysAlreadyRegistered,
+             .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
+             .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
+             .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
+             .shieldedPlanChanged, .shieldedSpendTooManyNotes,
+             .shieldedWithdrawalAmountOutOfRange, .networkProtocolVersionUnsupported, .identityLookupFailed,
+             .balanceHistoryInconsistentHeights, .shieldedOperationInProgress, .shieldedTipRecipientMismatch,
+             .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
+             .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
+             .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,
+             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
+             .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired,
+             .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch,
+             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
+             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
+             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
+             .consensusRejection:
+            return false
+        }
+    }
+
+    /// The app's reading of an error case, for an unclassified error and for the words of a not-sent one.
+    private static func outcomeByCase(for error: PlatformWalletError) -> SendOutcome {
         switch error {
         case .transactionBroadcastRejected:
             return .notSent(.rejected)
@@ -125,7 +187,8 @@ enum SendOutcome {
             return .notSent(.signingKeyUnavailable)
         case .staleReservationToken, .coreInsufficientFunds, .shieldedNoRecordedAnchor:
             return .notSent(.failed)
-        // Refusals of an asset lock's coin selection: nothing was built or broadcast.
+        // Refusals of an asset lock's coin selection, for a fresh build: nothing was built or broadcast. (A resumed
+        // tracked lock comes back classed maybe sent, which decides before this table.)
         case .assetLockInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs:
             return .notSent(.failed)
         // The only producer of this code is the FFI's `identity_manager_remove_identity`, which no send calls.
@@ -138,10 +201,30 @@ enum SendOutcome {
         // The SDK documents it as definitively not executed, with any note reservations released and retry safe.
         case .shieldedBroadcastFailed:
             return .notSent(.failed)
-        // Stays maybe-sent: the SDK's coming Rust-owned delivery class (dashpay/platform#5928) classes it so.
+        // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
-        default:
+        // In progress when unclassified: not proven to be before the payment left.
+        case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .walletOperation,
+             .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
+             .memoryAllocation, .arithmeticOverflow, .assetLockNotTracked, .assetLockAlreadyConsumed,
+             .assetLockFundingMismatch, .assetLockRecipientMismatch, .assetLockNotChainLocked,
+             .invitationKeysAlreadyRegistered, .invitationClaimedByThisWallet, .invitationNotReady,
+             .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired, .protocolVersionNotActive,
+             .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
+             .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
+             .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
+             .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
+             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
+             .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
+             .shieldedSpendUnconfirmed, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
+             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
+             .shutdownIncomplete, .spvProcessRestartRequired, .reservationTokenConsumed, .reservationWalletMismatch,
+             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
+             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
+             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
+             .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
+             .consensusRejection, .unknown:
             return .inFlight
         }
     }

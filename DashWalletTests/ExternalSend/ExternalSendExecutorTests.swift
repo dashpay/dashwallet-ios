@@ -1492,6 +1492,93 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// Through the coordinators' wrappers too: a wrapped not-sent class or input-limit refusal has no lock. Only the
+    /// top-up call's own bare invalid parameter is the minimum refusal; a wrapped one comes from another call.
+    func testWrappedFailuresAreReadThroughTheWrapper() {
+        typealias Wrap = ShieldedTransferCoordinator.CoordinatorError
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(
+            after: Wrap.transferFailed(PlatformWalletError.walletOperation("x", payment: notSent))))
+        XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(after: Wrap.transferFailed(AssetLockInputLimit.TooManyInputsError(
+            check: AssetLockInputLimit.Check(amountDuffs: 1, inputBudget: 100)))))
+        guard case .failed(let refusal, _) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: Wrap.transferFailed(PlatformWalletError.invalidParameter("x"))) else { return XCTFail() }
+        XCTAssertFalse(refusal is MinimumAmountRefusal)
+    }
+
+    /// The SDK's Platform to Shielded capacity refusal is the capacity change only when the wallet does not class it
+    /// as a payment that may have left.
+    func testAShieldCapacityRefusalClassedMaybeSentKeepsItsClass() {
+        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(
+            PlatformWalletError.shieldedInsufficientBalance("x")))
+        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
+            PlatformWalletError.shieldedInsufficientBalance("x", payment: .maybeSent)))
+        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(PlatformWalletError.walletOperation("x")))
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
+            PlatformWalletError.shieldedInsufficientBalance("x", payment: held)))
+        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(PlatformWalletError.shieldedInsufficientBalance(
+            "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))))
+    }
+
+    /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check, unless the wallet classes it
+    /// as a payment that may have left.
+    func testAnInvalidParameterClassedMaybeSentIsNotTheMinimumRefusal() {
+        guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x")) else { return XCTFail() }
+        XCTAssertTrue(refusal is MinimumAmountRefusal)
+        XCTAssertFalse(recorded)
+        guard case .failed(let error, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x", payment: .maybeSent)) else { return XCTFail() }
+        XCTAssertFalse(error is MinimumAmountRefusal)
+        XCTAssertTrue(mayExist)
+    }
+
+    /// The wallet's class decides first, through the coordinators' wrappers too: a coin-selection refusal classed
+    /// maybe sent (a resumed tracked lock) may have a lock, also after `mappingRefusal`; any failure classed not sent
+    /// has none.
+    func testAWalletClassDecidesWhetherALockMayExist() async {
+        let resumed = PlatformWalletError.assetLockTooManyInputs("x", payment: .maybeSent)
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: resumed))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: ShieldedTransferCoordinator.CoordinatorError.transferFailed(resumed)))
+        do {
+            _ = try await AssetLockInputLimit.mappingRefusal(.drain(inputBudget: 100)) { () async throws -> Int in
+                throw resumed
+            }
+            XCTFail("expected the refusal")
+        } catch {
+            guard case .failed(_, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(after: error) else {
+                return XCTFail()
+            }
+            XCTAssertTrue(mayExist, "the route's input-limit mapping keeps the class")
+            guard case .inFlight = SendOutcome(error: error) else { return XCTFail("a Retry could fund a second lock") }
+        }
+        XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(
+            after: PlatformWalletError.walletOperation("x", payment: PlatformPaymentClass(delivery: .notSent,
+                                                                                          isRetryable: true))))
+    }
+
+    /// A held lock goes on only by resuming it: a lock exists whatever the case, and an invalid parameter under it is
+    /// not the minimum refusal.
+    func testAHeldLockMayExistAndIsNotTheMinimumRefusal() {
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: PlatformWalletError.assetLockTooManyInputs("x", payment: held)))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: PlatformWalletError.noSelectableInputs("x", payment: held)))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+            PlatformWalletError.walletOperation("x", payment: held))))
+        guard case .failed(let error, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x", payment: held)) else { return XCTFail() }
+        XCTAssertFalse(error is MinimumAmountRefusal)
+        XCTAssertTrue(mayExist)
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
+            after: PlatformWalletError.invalidParameter("x", payment: notSent)) else { return XCTFail() }
+        XCTAssertTrue(refusal is MinimumAmountRefusal, "the top-up's own refusal classed not sent")
+        XCTAssertFalse(recorded)
+    }
+
     /// The SDK applies its minimum to the lock, the amount plus the Platform fee it carries: with the live fee policy
     /// a top-up of one duff is sent, and the lock it asks for meets the minimum.
     func testASmallCoreToIdentityTopUpWhoseLockMeetsTheMinimumIsSent() async throws {
