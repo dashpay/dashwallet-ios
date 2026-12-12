@@ -458,6 +458,19 @@ final class DestinationParserTests: XCTestCase {
                        "a label ending in a colon is not a payment scheme")
     }
 
+    /// A `dashwallet://pay=` link the wallet read is read as the deep-link router reads it: its address and amount,
+    /// no sender. One another app opened is not a link this parser reads.
+    func testADashwalletPayLinkReadsAsTheRouterReadsIt() throws {
+        let address = core(.testnet)
+        let link = "dashwallet://pay=\(address)&amount=1&sender=v4v.app"
+        let read = try DestinationParser.parse(link, network: .testnet).get()
+        XCTAssertEqual(read.text, address)
+        XCTAssertEqual(read.amountDuffs, 100_000_000)
+        XCTAssertNil(read.callbackScheme)
+        XCTAssertEqual(DestinationParser.find(in: "  \(link)\n", network: .testnet)?.text, address)
+        XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet, openedByApp: true).get())
+    }
+
     /// The text `find` accepted, as the clipboard row shows it: a whole link without its surrounding whitespace, or
     /// the word in prose.
     func testFindMatchGivesTheTextItAccepted() {

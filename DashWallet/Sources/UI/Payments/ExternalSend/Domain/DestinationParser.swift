@@ -27,10 +27,12 @@ enum DestinationParser {
     private static let maxBase58Length = 44
 
     /// A dash: link's `sender` is kept only when `openedByApp`: a link the wallet read itself (a scan, a paste, the
-    /// Address field) names no app, so none is called back after the payment (docs/adr/0007).
+    /// Address field) names no app, so none is called back after the payment (docs/adr/0007). Such a link may also be
+    /// a `dashwallet://pay=` link, read as the deep-link router reads it, whichever way it came in.
     static func parse(_ text: String, network: WalletEnvironment.NetworkKind,
                       openedByApp: Bool = false) -> Result<Destination, DestinationParseError> {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let read = openedByApp ? text : ParsedPaymentURI.paymentString(for: text)
+        let trimmed = read.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .failure(.invalid) }
 
         guard trimmed.contains(":") else { return address(trimmed, network: network) }

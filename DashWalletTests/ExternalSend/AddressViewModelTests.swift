@@ -63,17 +63,28 @@ final class AddressViewModelTests: XCTestCase {
         private(set) var lookedUp: [(id: String, network: Network)] = []
         private var pending: CheckedContinuation<IdentityLookupResult, Never>?
 
+        /// A result resumed before the lookup suspended: the lookup returns it at once, so no test waits forever.
+        private var early: IdentityLookupResult?
+
         func lookup(id: String, network: Network) async -> IdentityLookupResult {
             lookedUp.append((id, network))
             if suspends {
+                if let early {
+                    self.early = nil
+                    return early
+                }
                 return await withCheckedContinuation { pending = $0 }
             }
             return results.isEmpty ? .couldNotCheck : results.removeFirst()
         }
 
         func resume(_ result: IdentityLookupResult) {
-            pending?.resume(returning: result)
-            pending = nil
+            guard let pending else {
+                early = result
+                return
+            }
+            pending.resume(returning: result)
+            self.pending = nil
         }
 
         var isWaiting: Bool { pending != nil }
@@ -683,6 +694,26 @@ final class AddressViewModelTests: XCTestCase {
     }
 
     /// Show clipboard offers a complete link whose label has a space, with its terms.
+    /// A `dashwallet://pay=` link is read as a scan reads it, whether it is pasted, shown from the clipboard or typed.
+    func testADashwalletPayLinkIsReadOnEveryPath() async {
+        let address = core(network)
+        let link = "dashwallet://pay=\(address)&amount=1&sender=v4v.app"
+        pasteboard.content = link
+        let vm = makeVM()
+        vm.showClipboard()
+        XCTAssertEqual(found(vm)?.destination.amountDuffs, 100_000_000)
+        vm.fillFromClipboard()
+        await vm.continueTapped()
+        XCTAssertEqual(handed.last?.0.text, address)
+        XCTAssertNil(handed.last?.0.callbackScheme, "a link the wallet read names no app to call back")
+
+        let typed = makeVM()
+        typed.setText(link)
+        await typed.continueTapped()
+        XCTAssertEqual(handed.last?.0.text, address)
+        XCTAssertEqual(handed.last?.0.amountDuffs, 100_000_000)
+    }
+
     func testShowClipboardOffersACompleteLinkWithASpacedLabel() {
         pasteboard.content = "dash:\(core(network))?label=Coffee Shop&amount=1"
         let vm = makeVM()
