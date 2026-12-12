@@ -236,24 +236,19 @@ final class ParsedPaymentURI: NSObject {
         guard let rURL, DestinationParser.paymentRequestURL(rURL) != nil else { return false }
         if scheme == "http" || scheme == "https" { return true }
         guard case .success(let destination) = DestinationParser.parse(
-            Self.paymentString(for: rawString), network: WalletEnvironment.networkKind) else { return false }
-        return destination.paymentRequestURL != nil
+            rawString, network: WalletEnvironment.networkKind) else { return false }
+        // `rURL` is the request a fetch of this code contacts: only the one the new Send names counts.
+        return destination.paymentRequestURL == rURL
     }
 
     /// True when `string` is an Identity ID, bare, in a `dash:` link or in a `dashwallet://pay=` link, which the QR
-    /// scanner accepts for the external send. The link is read the way `parse(paymentString:)` reads it.
+    /// scanner accepts for the external send. The link is read as `DestinationParser` reads it.
     @objc(isIdentityIDString:)
     static func isIdentityID(string: String) -> Bool {
         let network = WalletEnvironment.networkKind
-        guard case .success(let destination) = DestinationParser.parse(paymentString(for: string), network: network)
+        guard case .success(let destination) = DestinationParser.parse(string, network: network)
         else { return false }
         return destination.type == .identityID
-    }
-
-    /// `raw` as the deep-link router reads it: a `dashwallet://pay=…` link rewritten to its `dash:` URI, anything
-    /// else unchanged.
-    static func paymentString(for raw: String) -> String {
-        deepLinkPaymentString(for: raw) ?? raw
     }
 
     /// The `dash:` URI that `DWURLParser`, the deep-link router, rewrites a `dashwallet://pay=…`

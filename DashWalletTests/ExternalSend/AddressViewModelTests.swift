@@ -63,9 +63,12 @@ final class AddressViewModelTests: XCTestCase {
         private(set) var lookedUp: [(id: String, network: Network)] = []
         private var pending: CheckedContinuation<IdentityLookupResult, Never>?
 
+        /// The test gave up waiting: a lookup that starts late answers at once instead of suspending for good.
+        var isAbandoned = false
+
         func lookup(id: String, network: Network) async -> IdentityLookupResult {
             lookedUp.append((id, network))
-            if suspends {
+            if suspends, !isAbandoned {
                 return await withCheckedContinuation { pending = $0 }
             }
             return results.isEmpty ? .couldNotCheck : results.removeFirst()
@@ -89,9 +92,16 @@ final class AddressViewModelTests: XCTestCase {
         return vm
     }
 
-    private func waitUntilLookupSuspended() async {
-        for _ in 0 ..< 200 where !lookup.isWaiting { await Task.yield() }
-        XCTAssertTrue(lookup.isWaiting, "the lookup was never started")
+    private struct LookupNeverSuspended: Error {}
+
+    /// Throws when the lookup did not suspend in time, so the test stops before it awaits a lookup nothing resumes.
+    private func waitUntilLookupSuspended() async throws {
+        for _ in 0 ..< 1000 where !lookup.isWaiting { await Task.yield() }
+        guard lookup.isWaiting else {
+            lookup.isAbandoned = true
+            XCTFail("the lookup was never started")
+            throw LookupNeverSuspended()
+        }
     }
 
     // MARK: - default / AC-03 (no clipboard read before the tap)
@@ -230,14 +240,14 @@ final class AddressViewModelTests: XCTestCase {
 
     /// A caller's check begun during a lookup takes the field over: the lookup reports nothing, and Continue looks
     /// up again once the check ends.
-    func testACheckBegunDuringALookupTakesTheFieldOver() async {
+    func testACheckBegunDuringALookupTakesTheFieldOver() async throws {
         let id = identityID()
         let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
         lookup.suspends = true
         let vm = makeVM()
         vm.setText(id)
         let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         let check = vm.beginChecking()
         lookup.resume(.found(recipient))
         await task.value
@@ -262,7 +272,7 @@ final class AddressViewModelTests: XCTestCase {
         let check = vm.beginChecking()
         let destination = try XCTUnwrap(scanned(id))
         let task = Task { await vm.handleScanned(destination) }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         vm.endChecking(check)
         XCTAssertEqual(vm.state, .checking, "the lookup still runs")
         XCTAssertFalse(vm.canContinue)
@@ -558,7 +568,7 @@ final class AddressViewModelTests: XCTestCase {
     }
 
     /// The field is read-only while it is checked: the clipboard can be neither read nor put in it.
-    func testTheClipboardRowDoesNothingWhileTheFieldIsChecked() async {
+    func testTheClipboardRowDoesNothingWhileTheFieldIsChecked() async throws {
         let id = identityID()
         lookup.suspends = true
         pasteboard.content = core(network)
@@ -566,7 +576,7 @@ final class AddressViewModelTests: XCTestCase {
         vm.setText(id)
         vm.showClipboard()
         let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         vm.fillFromClipboard()
         XCTAssertEqual(vm.text, id)
         let reads = pasteboard.readCount
@@ -682,6 +692,26 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(handed.last?.0.label, "Coffee Shop")
     }
 
+    /// A `dashwallet://pay=` link is read as a scan reads it, whether it is pasted, shown from the clipboard or typed.
+    func testADashwalletPayLinkIsReadOnEveryPath() async {
+        let address = core(network)
+        let link = "dashwallet://pay=\(address)&amount=1&sender=v4v.app"
+        pasteboard.content = link
+        let vm = makeVM()
+        vm.showClipboard()
+        XCTAssertEqual(found(vm)?.destination.amountDuffs, 100_000_000)
+        vm.fillFromClipboard()
+        await vm.continueTapped()
+        XCTAssertEqual(handed.last?.0.text, address)
+        XCTAssertNil(handed.last?.0.callbackScheme, "a link the wallet read names no app to call back")
+
+        let typed = makeVM()
+        typed.setText(link)
+        await typed.continueTapped()
+        XCTAssertEqual(handed.last?.0.text, address)
+        XCTAssertEqual(handed.last?.0.amountDuffs, 100_000_000)
+    }
+
     /// Show clipboard offers a complete link whose label has a space, with its terms.
     func testShowClipboardOffersACompleteLinkWithASpacedLabel() {
         pasteboard.content = "dash:\(core(network))?label=Coffee Shop&amount=1"
@@ -760,14 +790,14 @@ final class AddressViewModelTests: XCTestCase {
 
     // MARK: - Identity ID (AC-13, AC-13b)
 
-    func testIdentityIDGoesThroughCheckingThenHandsOnTheRecipient() async {
+    func testIdentityIDGoesThroughCheckingThenHandsOnTheRecipient() async throws {
         let id = identityID()
         let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
         lookup.suspends = true
         let vm = makeVM()
         vm.setText(id)
         let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         XCTAssertEqual(vm.state, .checking)
         XCTAssertFalse(vm.canContinue, "Continue is a loading button while checking")
         XCTAssertTrue(vm.isFieldReadOnly)
@@ -781,13 +811,13 @@ final class AddressViewModelTests: XCTestCase {
     }
 
     /// The holder went back or closed while the identity was looked up: its answer reaches nothing.
-    func testALookupThatFinishesAfterAddressClosedHandsNothingOn() async {
+    func testALookupThatFinishesAfterAddressClosedHandsNothingOn() async throws {
         let id = identityID()
         lookup.suspends = true
         let vm = makeVM()
         vm.setText(id)
         let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         vm.close()
         lookup.resume(.found(IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)))
         await task.value
@@ -812,7 +842,7 @@ final class AddressViewModelTests: XCTestCase {
         let vm = makeVM()
         vm.setText(id)
         let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         let address = core(network)
         vm.show(try XCTUnwrap(scanned(address)))
         lookup.resume(.found(IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)))
@@ -823,13 +853,13 @@ final class AddressViewModelTests: XCTestCase {
     }
 
     /// A cancelled lookup is not a failed check: it changes nothing.
-    func testACancelledLookupReportsNothing() async {
+    func testACancelledLookupReportsNothing() async throws {
         let id = identityID()
         lookup.suspends = true
         let vm = makeVM()
         vm.setText(id)
         let task = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         task.cancel()
         lookup.resume(.couldNotCheck)
         await task.value
@@ -838,14 +868,14 @@ final class AddressViewModelTests: XCTestCase {
     }
 
     /// A second Continue while the Identity is checked does nothing: one lookup, one hand-on.
-    func testASecondContinueWhileCheckingStartsNoSecondLookup() async {
+    func testASecondContinueWhileCheckingStartsNoSecondLookup() async throws {
         let id = identityID()
         let recipient = IdentityRecipient(id: id, username: "alice", isOwnCurrentIdentity: false)
         lookup.suspends = true
         let vm = makeVM()
         vm.setText(id)
         let first = Task { await vm.continueTapped() }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         await vm.continueTapped()
         lookup.resume(.found(recipient))
         await first.value
@@ -919,8 +949,7 @@ final class AddressViewModelTests: XCTestCase {
     /// The destination a scan builds. A code the parser refuses never reaches Address (`DestinationParserTests`; the
     /// scanner's own refusals are tested with `ScanInput` in the flow's part of the stack).
     private func scanned(_ text: String) -> Destination? {
-        guard case .success(let destination) = DestinationParser.parse(
-            ParsedPaymentURI.paymentString(for: text), network: network) else { return nil }
+        guard case .success(let destination) = DestinationParser.parse(text, network: network) else { return nil }
         return destination
     }
 
@@ -937,7 +966,7 @@ final class AddressViewModelTests: XCTestCase {
         let vm = makeVM()
         let destination = try XCTUnwrap(scanned(id))
         let task = Task { await vm.handleScanned(destination) }
-        await waitUntilLookupSuspended()
+        try await waitUntilLookupSuspended()
         XCTAssertEqual(vm.text, id)
         XCTAssertEqual(vm.state, .checking)
         lookup.resume(.notFound)

@@ -458,6 +458,67 @@ final class DestinationParserTests: XCTestCase {
                        "a label ending in a colon is not a payment scheme")
     }
 
+    /// A `dashwallet://pay=` link the wallet read is read as the `dash:` link it stands for: its address and amount,
+    /// no sender. One another app opened is not a link this parser reads.
+    func testADashwalletPayLinkReadsAsItsDashForm() throws {
+        let address = core(.testnet)
+        let link = "dashwallet://pay=\(address)&amount=1&sender=v4v.app"
+        let read = try DestinationParser.parse(link, network: .testnet).get()
+        XCTAssertEqual(read.text, address)
+        XCTAssertEqual(read.amountDuffs, 100_000_000)
+        XCTAssertNil(read.callbackScheme)
+        XCTAssertEqual(DestinationParser.find(in: "  \(link)\n", network: .testnet)?.text, address)
+        XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet, openedByApp: true).get())
+    }
+
+    /// A `dashwallet://pay=` link is judged by its `dash:` form's rules: what that form refuses, it refuses; a request
+    /// URL with a query of its own is kept whole.
+    func testADashwalletPayLinkIsJudgedAsItsDashForm() throws {
+        let address = core(.testnet)
+        let pay = "dashwallet://pay=\(address)"
+        XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1&amount=100&sender=x", network: .testnet).get(),
+                             "a term given twice")
+        XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1", network: .testnet).get(),
+                             "no sender: not a payment link, as for the deep-link router")
+        let request = "https%3A%2F%2Fmerchant.example%2Fpr%3Fid%3D7"
+        let required = try DestinationParser.parse("\(pay)&amount=1&req-r=\(request)&sender=x", network: .testnet).get()
+        XCTAssertEqual(required.paymentRequestURL?.absoluteString, "https://merchant.example/pr?id=7")
+        XCTAssertTrue(required.isPaymentRequestRequired)
+        let spaced = try DestinationParser.parse("\(pay)&label=Coffee Shop&sender=x", network: .testnet).get()
+        XCTAssertEqual(spaced.label, "Coffee Shop")
+        XCTAssertNil(spaced.callbackScheme)
+    }
+
+    /// A `dashwallet://pay=` link pays exactly what its `dash:` form pays, its sender terms judged too; beyond that, a
+    /// link with no sender, a second `pay`, an address that is not letters and digits or another spelling of the
+    /// scheme is no payment.
+    func testADashwalletPayLinkPaysExactlyWhatItsDashFormPays() {
+        let address = core(.testnet)
+        let request = "req-r=https%3A%2F%2Fm.example%2Fpr"
+        for terms in [
+            "amount=1&sender=s", "amount=1 &sender=s", "amount=1\n&sender=s", "sender=a&sender=b",
+            "sender=a&sen%64er=b", "sender=app&req-sender=app", "sender=MyApp&req-sender=myapp", "sender=s&\(request)",
+            "amount=1&amount=100&sender=s", "label=Coffee Shop&sender=s", "Sender=a&sender=b", "sender=",
+        ] {
+            for payee in [address, core(.mainnet)] {
+                let wallet = DestinationParser.parse("dashwallet://pay=\(payee)&\(terms)", network: .testnet)
+                let dash = DestinationParser.parse("dash:\(payee)?\(terms)", network: .testnet)
+                XCTAssertEqual(wallet, dash, terms)
+            }
+        }
+        for link in [
+            "dashwallet://pay=\(address)&amount=1",
+            "dashwallet://pay=\(address)&sender",
+            "dashwallet://pay=\(address)&sender=a=b",
+            "dashwallet://pay=\(address)?x&sender=s&\(request)",
+            "dashwallet://pay=\(address)&pay=\(core(.testnet))&sender=s",
+            "dashwallet://pay=\(address)&pa%79=\(address)&sender=s",
+            "Dashwallet://pay=\(address)&sender=s",
+        ] {
+            XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet).get(), link)
+        }
+    }
+
     /// The text `find` accepted, as the clipboard row shows it: a whole link without its surrounding whitespace, or
     /// the word in prose.
     func testFindMatchGivesTheTextItAccepted() {

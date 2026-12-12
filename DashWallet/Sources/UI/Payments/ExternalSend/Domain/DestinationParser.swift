@@ -27,10 +27,12 @@ enum DestinationParser {
     private static let maxBase58Length = 44
 
     /// A dash: link's `sender` is kept only when `openedByApp`: a link the wallet read itself (a scan, a paste, the
-    /// Address field) names no app, so none is called back after the payment (docs/adr/0007).
+    /// Address field) names no app, so none is called back after the payment (docs/adr/0007). Such a link may also be
+    /// a `dashwallet://pay=` link (`walletPayLink`), read as the `dash:` link it stands for.
     static func parse(_ text: String, network: WalletEnvironment.NetworkKind,
                       openedByApp: Bool = false) -> Result<Destination, DestinationParseError> {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let given = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = openedByApp ? given : (walletPayLink(given) ?? given)
         guard !trimmed.isEmpty else { return .failure(.invalid) }
 
         guard trimmed.contains(":") else { return address(trimmed, network: network) }
@@ -60,6 +62,28 @@ enum DestinationParser {
     }
 
     private static let paymentSchemes = ["dash:", "pay:", "dashwallet:", "bitcoin:"]
+
+    private static let walletPayPrefix = "dashwallet://pay="
+
+    /// The `dash:` link a `dashwallet://pay=<address>&…` link stands for: the address, then every other term as
+    /// written, its sender terms included, so the `dash:` link's own rules judge them all (a term given twice, a line
+    /// break, a required callback) and the link pays nothing its `dash:` form would refuse. Beyond those rules, its
+    /// address is letters and digits, it names no second `pay` and, as for the deep-link router, it names a
+    /// `sender`. nil for any other text.
+    static func walletPayLink(_ text: String) -> String? {
+        guard text.hasPrefix(walletPayPrefix) else { return nil }
+        let terms = text.dropFirst(walletPayPrefix.count).split(separator: "&", omittingEmptySubsequences: false)
+        guard let address = terms.first, !address.isEmpty,
+              address.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        let rest = terms.dropFirst()
+        /// A term's key as `BIP70URI` reads it: percent-decoded, case kept.
+        func key(_ term: Substring) -> String? { String(term.prefix { $0 != "=" }).removingPercentEncoding }
+        // The router's own reading of a sender: a term `sender=<value>` with one `=`, its key as written.
+        let namesSender = rest.contains { $0.split(separator: "=", omittingEmptySubsequences: false).first == "sender"
+            && $0.filter { $0 == "=" }.count == 1 }
+        guard namesSender, !rest.contains(where: { key($0) == "pay" }) else { return nil }
+        return rest.isEmpty ? "dash:\(address)" : "dash:\(address)?\(rest.joined(separator: "&"))"
+    }
 
     /// Text that starts with a payment scheme (`dash:`, `pay:`, `dashwallet:`, `bitcoin:`), alone or with the rest
     /// of a link after it. Prose such as `Address:` does not.
