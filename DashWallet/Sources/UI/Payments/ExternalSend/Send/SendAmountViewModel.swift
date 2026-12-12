@@ -872,11 +872,14 @@ final class SendAmountViewModel: ObservableObject {
         return head + "..."
     }
 
-    /// The message, sanitized; a fetched payment request's note as every confirm screen shows it
-    /// (`BIP70InteractivePolicy.note`: an unsigned one's labelled, on one line and capped).
+    /// A fetched payment request's note, and a link's `message=`, as every confirm screen shows a note
+    /// (`BIP70InteractivePolicy.note`): the sender's text, so unless it is a verified merchant's it is labelled
+    /// unverified, on one line and capped, as the link's `label=` is labelled.
     static func note(of destination: Destination) -> String? {
         if let request = destination.verifiedRequest { return request.note }
-        return sanitized(destination.message)
+        guard let message = destination.message?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !message.isEmpty else { return nil }
+        return BIP70InteractivePolicy.note(memo: message, isSecure: destination.isVerifiedMerchant)
     }
 
     /// The text the sender wrote, with every non-ASCII character spelled out by its Unicode name (a 🔒 reads

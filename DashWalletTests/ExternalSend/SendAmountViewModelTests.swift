@@ -369,6 +369,41 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(platform.destinationTypeText, "Platform address")
     }
 
+    /// A link's `label=` and `message=` are the sender's text: both are labelled unverified unless they are a verified
+    /// merchant's, the label is cut to the To title's length without splitting a spelled-out character, and the note
+    /// is put on one line and capped, as a payment request's note is.
+    func testALinksLabelAndMessageAreLabelledUnverifiedAndCapped() {
+        func link(label: String? = nil, message: String? = nil, verified: Bool = false) -> Destination {
+            Destination(type: .coreAddress, text: coreText, label: label, message: message, isVerifiedMerchant: verified)
+        }
+        XCTAssertEqual(SendAmountViewModel.label(of: link(label: " Shop ")), "Unverified recipient: Shop")
+        XCTAssertEqual(SendAmountViewModel.label(of: link(label: "Shop", verified: true)), "🔒 Shop")
+        XCTAssertNil(SendAmountViewModel.label(of: link(label: "  ")))
+        let long = String(repeating: "a", count: 60)
+        XCTAssertEqual(SendAmountViewModel.label(of: link(label: long)),
+                       "Unverified recipient: " + String(repeating: "a", count: 40) + "...")
+        XCTAssertEqual(SendAmountViewModel.label(of: link(label: "🔒")), "Unverified recipient: \\N{LOCK}",
+                       "no label can pass for the verified lock")
+
+        XCTAssertEqual(SendAmountViewModel.note(of: link(message: " Order\n42 ")), "Unverified note: Order 42")
+        XCTAssertEqual(SendAmountViewModel.note(of: link(message: "Order 42", verified: true)), "Order 42")
+        XCTAssertNil(SendAmountViewModel.note(of: link(message: " \n ")))
+        let capped = SendAmountViewModel.note(of: link(message: String(repeating: "b", count: 300)))
+        XCTAssertEqual(capped, "Unverified note: " + String(repeating: "b", count: 139) + "…")
+    }
+
+    /// The names and notes every confirm screen of a fetched request shows (`BIP70InteractivePolicy`).
+    func testThePaymentRequestNameAndNoteRules() {
+        XCTAssertEqual(BIP70InteractivePolicy.recipientName(merchantName: nil, isSecure: false), "Unverified recipient")
+        XCTAssertEqual(BIP70InteractivePolicy.recipientName(merchantName: " Shop ", isSecure: false),
+                       "Unverified recipient: Shop")
+        XCTAssertEqual(BIP70InteractivePolicy.recipientName(merchantName: "Shop", isSecure: true), "🔒 Shop")
+        XCTAssertNil(BIP70InteractivePolicy.recipientName(merchantName: nil, isSecure: true))
+        XCTAssertNil(BIP70InteractivePolicy.note(memo: "", isSecure: false))
+        XCTAssertEqual(BIP70InteractivePolicy.note(memo: "Thanks 🙂", isSecure: true), "Thanks 🙂".spellingOutUnicodeNames)
+        XCTAssertEqual(BIP70InteractivePolicy.note(memo: "a\nb", isSecure: false), "Unverified note: a b")
+    }
+
     func testShowsAShortenedAddressThatKeepsBothEnds() async {
         let vm = await makeVM()
         XCTAssertLessThan(vm.shortAddress.count, coreText.count)
