@@ -61,11 +61,34 @@ import XCTest
         XCTAssertFalse(model.submittedUnconfirmed)
         model.errorMessage = nil // Dismiss the warning, then try the same action.
         XCTAssertFalse(model.canTopUp(from: .shielded))
-        XCTAssertTrue(model.canTopUp(from: .platform))
+        XCTAssertFalse(model.canTopUp(from: .platform), "an unclassified second leg may have credited the identity")
         let retry = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
         XCTAssertNil(retry)
         XCTAssertEqual(host.manager!.unshieldCalls, 1)
         XCTAssertEqual(host.wallet!.topUpCalls, 1)
+    }
+
+    /// The top-up is finished from Platform only after a second leg that
+    /// proved it sent nothing; any other second-leg failure says the top-up
+    /// may have gone out and closes every source.
+    func testOnlyAProvenSecondLegRefusalLeavesPlatformToFinishFrom() async {
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.classified(.init(delivery: .notSent)), true),
+            (.classified(.init(delivery: .maybeSent)), false),
+            (.walletOperation("unclassified"), false),
+        ]
+        for (failure, finishable) in cases {
+            host.wallet = ManagedPlatformWallet()
+            host.manager = NativeManager()
+            host.wallet!.failure = failure
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+            XCTAssertTrue(model.movedToPlatform, "\(failure)")
+            XCTAssertFalse(model.canTopUp(from: .shielded), "\(failure)")
+            XCTAssertEqual(model.canTopUp(from: .platform), finishable, "\(failure)")
+            XCTAssertEqual(model.mayHaveSent, !finishable, "\(failure)")
+            XCTAssertEqual(model.errorMessage == PossibleSendText.message, !finishable, "\(failure)")
+        }
     }
 
     func testSecondLegRefusalKeepsSettledFirstLeg() async {
@@ -344,7 +367,8 @@ import XCTest
             host.wallet!.fundingFailure = failure
             let model = IdentityTopUpViewModel()
             _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
-            XCTAssertNotNil(model.errorMessage, "\(failure)")
+            XCTAssertEqual(model.errorMessage == PossibleSendText.message, !open, "\(failure)")
+            XCTAssertEqual(model.mayHaveSent, !open, "\(failure)")
             for source in [IdentityTopUpViewModel.FundingSource.transparent, .platform, .shielded] {
                 XCTAssertEqual(model.canTopUp(from: source), open, "\(failure) \(source)")
             }
@@ -359,7 +383,7 @@ import XCTest
             check: .drain(inputBudget: 100), delivery: .maybeSent)
         let model = IdentityTopUpViewModel()
         _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
-        XCTAssertEqual(model.errorMessage, AssetLockInputLimit.mayHaveSentMessage)
+        XCTAssertEqual(model.errorMessage, PossibleSendText.message)
     }
 
 }

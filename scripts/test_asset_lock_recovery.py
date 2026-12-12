@@ -77,7 +77,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    nonisolated static func sdkAllowsRunningAgain(",
                    "    private func handleFeeAboveCeiling(",
                    "    private func handleFailure(",
-                   "    func finishNewAssetLock(", "    static func keepsLockForRetry("):
+                   "    func finishNewAssetLock(", "    static func keepsLockForRetry(",
+                   "    var inputLimitCheck: AssetLockInputLimit.Check?"):
         start = production.index(marker)
         opening = production.index("{", start)
         depth, end = 1, opening + 1
@@ -139,7 +140,9 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
         caller_method(runner, marker) for marker in (
             "    enum Phase: Equatable {", "    enum Notice: Equatable {",
             "    func resumeCoreDrain(", "    private func apply(")))
-    (source / "Coordinator.swift").write_text(harness)
+    policy = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift").read_text()
+    possible_send = policy[policy.index("enum PossibleSendText {"):]
+    (source / "Coordinator.swift").write_text(harness + "\n" + possible_send)
     (tests / "RecoveryTests.swift").symlink_to(repository / "scripts/fixtures/AssetLockRecoveryTests.swift")
     (package / "Package.swift").write_text('''// swift-tools-version: 5.9
 import PackageDescription

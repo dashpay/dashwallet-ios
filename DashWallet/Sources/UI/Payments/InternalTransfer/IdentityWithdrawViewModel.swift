@@ -195,7 +195,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
             failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
             DWLogger.log("Identity withdrawal: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
                 + "spend called: \(spendCalled), sent nothing: \(failureSentNothing)")
-            errorMessage = Self.userFacingMessage(for: error)
+            errorMessage = PossibleSendText.failure(Self.userFacingMessage(for: error), sentNothing: failureSentNothing)
             return false
         }
     }

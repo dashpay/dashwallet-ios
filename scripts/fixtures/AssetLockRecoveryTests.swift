@@ -746,13 +746,14 @@ final class AssetLockRecoveryTests: XCTestCase {
     func testTheRunnerOffersCombiningCoinsOnlyAfterAProvenNoSend() {
         let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
             manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
-        runner.isCoreDrainRecovery = true
-        runner.coordinator.inputLimitCheck = AssetLockInputLimit.Check()
-        runner.coordinator.handleFailure(NotSentRefusal())
-        XCTAssertEqual(runner.notice, .needsCoinConsolidation(AssetLockInputLimit.Check()))
+        runner.request = InternalTransferRequest(kind: .route(0))
         runner.coordinator.spendCalled = true
-        runner.coordinator.handleFailure(NSError(domain: "test", code: 1))
-        XCTAssertEqual(runner.notice, .failed("test failure"))
+        runner.coordinator.handleFailure(NotSentRefusal(inputLimit: true))
+        XCTAssertEqual(runner.notice, .needsCoinConsolidation(AssetLockInputLimit.Check()))
+        runner.coordinator.handleFailure(UnclassifiedInputLimit())
+        XCTAssertEqual(runner.notice, .failed(PossibleSendText.message), "may have sent: no Combine, and it says so")
+        runner.coordinator.handleFailure(NotSentRefusal())
+        XCTAssertEqual(runner.notice, .failed("test failure"), "a proven no-send keeps its own text")
     }
 
     /// A fresh build that reported its lock holds the payment's coins: a

@@ -2297,7 +2297,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         DWLogger.log("Shielded transfer: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
             + "spend called: \(spendCalled), lock held: \(lockHeld), "
             + "sent nothing: \(lastFailureSentNothing), may send again: \(lastFailureMaySendAgain)")
-        phase = .failed(Self.failureMessage(for: error, sentNothing: lastFailureSentNothing))
+        phase = .failed(Self.failureMessage(for: error))
     }
 
     /// Whether a failure proves this payment sent nothing. Never while an
@@ -2355,11 +2355,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// The text a `.failed` phase shows for `error`. The SDK's own text for a
     /// recipient mismatch names both Orchard addresses, so the app's message
-    /// replaces it wherever it surfaces. `sentNothing` is the failure's
-    /// proof: the input limit's advice to try again needs it.
-    static func failureMessage(for error: Error, sentNothing: Bool) -> String {
-        if let message = AssetLockInputLimit.failureMessage(for: error, sentNothing: sentNothing) {
-            return message
+    /// replaces it wherever it surfaces.
+    static func failureMessage(for error: Error) -> String {
+        if AssetLockInputLimit.isTooManyInputs(error) {
+            return AssetLockInputLimit.message
         }
         if isRecipientMismatch(error) {
             return CoordinatorError.resumeRecipientMismatch.localizedDescription

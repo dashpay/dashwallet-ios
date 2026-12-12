@@ -153,7 +153,6 @@ final class ShieldedTransferCoordinator {
         }
     }
     var onPhaseChange: ((Phase) -> Void)?
-    var inputLimitCheck: AssetLockInputLimit.Check?
     var inFlightOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     static let drainSettleTimeout: TimeInterval = 30
     var lastResumeReport: ResumeReport?
@@ -178,7 +177,7 @@ final class ShieldedTransferCoordinator {
     }
     func stopAssetLockPolling() {}
     // `handleFailure` is production's (PRODUCTION_METHODS); only its text is the harness's.
-    static func failureMessage(for error: Error, sentNothing: Bool) -> String {
+    static func failureMessage(for error: Error) -> String {
         error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure"
     }
     enum Funding { case coinJoinDrain }
@@ -290,8 +289,11 @@ enum DWIdentityAuthorizer {
 // Input-limit edge: no recovery test exceeds it, and the coordinator's only
 // envelope is `transferFailed`.
 /// Stands in for an SDK refusal Rust classed `.notSent`; with `feeDuffs`, the
-/// SDK's refusal of a lock over its confirmed fee.
-struct NotSentRefusal: Error { var feeDuffs: UInt64? = nil }
+/// SDK's refusal of a lock over its confirmed fee; with `inputLimit`, the
+/// asset-lock input limit.
+struct NotSentRefusal: Error { var feeDuffs: UInt64? = nil; var inputLimit = false }
+/// The input limit, with no class from Rust.
+struct UnclassifiedInputLimit: Error {}
 /// An SDK refusal of a lock over its confirmed fee that Rust did not class.
 struct UnclassifiedFeeRefusal: Error { let feeDuffs: UInt64 }
 enum AssetLockFeeQuote {
@@ -308,6 +310,13 @@ enum SpendFailureProof {
 }
 enum AssetLockInputLimit {
     struct Check: Equatable {}
+    static func check(for error: Error) -> Check? {
+        switch innermost(error) {
+        case let refusal as NotSentRefusal: return refusal.inputLimit ? Check() : nil
+        case is UnclassifiedInputLimit: return Check()
+        default: return nil
+        }
+    }
     static func innermost(_ error: Error) -> Error {
         if case ShieldedTransferCoordinator.CoordinatorError.transferFailed(let underlying) = error {
             return innermost(underlying)

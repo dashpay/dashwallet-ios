@@ -117,6 +117,7 @@ enum Network: Hashable { case testnet }
     var inputLimitCheck: AssetLockInputLimit.Check?
     var failureSentNothing = false
     var spendCalled = false
+    var secondLegCalled = false
     let authorizer = TestAuthorizer()
     // PRODUCTION_TOP_UP
 }

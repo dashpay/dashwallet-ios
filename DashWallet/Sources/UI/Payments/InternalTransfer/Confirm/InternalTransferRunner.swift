@@ -598,7 +598,11 @@ final class InternalTransferRunner: ObservableObject {
         case .submittedUnconfirmed:
             phase = .submittedUnconfirmed
             notice = request?.coreShieldedDrain != nil || isCoreDrainRecovery ? .drainPending : .submitted
-        case .failed(let message):
+        case .failed(let failure):
+            // A route that may have sent says so. A drain recovery resumes a
+            // lock that already exists, and its own text says why it stopped.
+            let message = isCoreDrainRecovery
+                ? failure : PossibleSendText.failure(failure, sentNothing: coordinator.lastFailureSentNothing)
             phase = .failed(message)
             // Combining coins leads to another payment: only after a failure
             // that proved nothing was sent.
@@ -615,9 +619,10 @@ final class InternalTransferRunner: ObservableObject {
     }
 
     /// Reported once — a retry against a stale figure would only fail the same
-    /// way.
+    /// way. Only after a failure that proved nothing was sent: the new figure
+    /// leads to another payment.
     private func notePlatformShieldCapacityChange() {
-        guard platformShieldCapacityChange == nil,
+        guard platformShieldCapacityChange == nil, coordinator.lastFailureSentNothing,
               let request,
               let error = coordinator.lastFailure as? ShieldedTransferCoordinator.CoordinatorError,
               case .platformShieldCapacityChanged(let maxShieldableCredits) = error

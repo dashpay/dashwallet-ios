@@ -20,7 +20,7 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// The Send tab's form. Pinned to the tapped balance as source for the
     /// balance-row send sheet (`transferSendFrom` then also pins the
     /// Internal tab's From card); un-pinned on the full landing.
-    private let embeddedSendViewModel: SendViewModel
+    let embeddedSendViewModel: SendViewModel
     private let transferSendFrom: ChainNetwork?
     private lazy var hostingController: UIHostingController<PaymentsLandingScreen> = {
         let screen = PaymentsLandingScreen(
@@ -522,6 +522,14 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
         // the presenter is whichever screen happened to call `present`, and
         // the window root is a container rather than the tab bar itself.
         return view.window?.rootViewController?.dw_firstTabBarController() as? MainTabbarController
+    }
+
+    /// Every route's send ends here once it left as sent (it went out, or
+    /// may have). This landing keeps its Send form, so the form must not
+    /// stay ready to submit the same payment again.
+    override func finishSendFlow() {
+        embeddedSendViewModel.clearAfterSend()
+        super.finishSendFlow()
     }
 
     /// The X above the Internal form. Dismisses where something presented this
