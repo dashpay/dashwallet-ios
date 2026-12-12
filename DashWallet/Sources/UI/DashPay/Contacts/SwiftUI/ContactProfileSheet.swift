@@ -110,7 +110,12 @@ struct ContactProfileSheet: View {
                         tx: tx,
                         navigateBack: .constant(false),
                         contactReturn: .init(identityId: contact.contactIdentityId,
-                                             goBack: { selectedPaymentId = nil }))
+                                             goBack: { selectedPaymentId = nil }),
+                        // The UIKit detail gets VoiceOver's escape before SwiftUI does: back to the profile.
+                        onAccessibilityEscape: {
+                            selectedPaymentId = nil
+                            return true
+                        })
                         .transition(.move(edge: .trailing))
                 } else {
                     profile
@@ -195,6 +200,19 @@ struct ContactProfileSheet: View {
                         .padding(.bottom, 24)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+        }
+        // On the sheet, so it reaches the header's Back and Close too. VoiceOver's escape does what the header does:
+        // back from a shielded payment's details to the profile, else Close (pay-contact-from-profile AC-08); a Core
+        // payment's UIKit detail answers it above. Nothing while something Pay opened covers the profile, whose Close
+        // is out of reach then too (AC-04).
+        .accessibilityAction(.escape) {
+            guard !payViewModel.isCoveringProfile else { return }
+            if isShowingDetails {
+                selectedPaymentId = nil
+                selectedShielded = nil
+            } else {
+                closeProfile()
             }
         }
     }
