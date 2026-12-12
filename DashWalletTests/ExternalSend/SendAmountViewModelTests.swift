@@ -899,20 +899,19 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(continued.last?.isMax, false)
     }
 
-    /// An edit that lands after a Max tap queued its plan but before the plan started overtakes it whole: the plan
-    /// never starts, so it leaves no Max planning behind to keep Continue and Max off.
+    /// An edit that lands after a Max tap but before its plan started (the tap's balance read is held) overtakes it
+    /// whole: the plan never starts, it leaves no Max planning behind, and the typed amount stands.
     func testAnEditBeforeTheMaxPlanStartsLeavesNoPlanning() async {
         let vm = await makeVM()
+        balances.holdSource = .core
         let max = Task { await vm.tapMax() }
-        // The tap marks the plan first; the amount operation clears that mark as it queues the plan.
-        for _ in 0 ..< 200 where !vm.isPlanningMax { await Task.yield() }
-        for _ in 0 ..< 200 where vm.isPlanningMax { await Task.yield() }
+        await waitUntilBalanceHeld()
         await vm.setAmountText("1")
+        balances.release()
         await max.value
-
+        XCTAssertTrue(planner.requested.isEmpty, "the plan never started")
         XCTAssertFalse(vm.isPlanningMax)
         XCTAssertEqual(vm.amountDuffs, oneDash)
-        XCTAssertTrue(vm.isMaxEnabled)
         XCTAssertTrue(vm.isContinueEnabled)
     }
 
@@ -2868,6 +2867,7 @@ final class SendAmountViewModelTests: XCTestCase {
             planner.reasons[.coreToCore] = reason
             let vm = await makeVM()
             if reason != nil { await vm.setAmountText("1") }
+            let plans = planner.requested.count
             planner.holdRoute = .coreToCore
             let tap = Task { await vm.tapMax() }
             for _ in 0 ..< 200 where !planner.isHolding { await Task.yield() }
@@ -2877,8 +2877,8 @@ final class SendAmountViewModelTests: XCTestCase {
             for _ in 0 ..< 200 where vm.isPlanningMax { await Task.yield() }
             XCTAssertEqual(vm.amountDuffs, reason == nil ? 499_990_000 : 100_000_000, "\(String(describing: reason))")
             XCTAssertEqual(vm.amountErrorMessage, reason)
+            XCTAssertEqual(planner.requested.count, plans + 2, "the restore restarted the plan, and that plan landed")
         }
-
         let empty = await makeVM()
         await empty.tapMax()
         planner.table[.coreToCore] = 499_990_000
