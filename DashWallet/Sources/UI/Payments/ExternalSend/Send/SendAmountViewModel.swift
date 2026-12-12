@@ -288,7 +288,9 @@ final class SendAmountViewModel: ObservableObject {
         /// The amount is above the balance less the fee or more than the route's funding step can pay, or the source
         /// holds nothing.
         case notEnough
-        /// A Core top-up of an Identity below the SDK's minimum (`DWIdentityRegistrationCoordinator`).
+        /// Below the smallest amount the send path takes on the route (`minimumDuffs`): a Core top-up of an Identity
+        /// below the SDK's minimum (`DWIdentityRegistrationCoordinator`), or a Shielded or Identity withdrawal to Core
+        /// below Platform's minimum withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`).
         case belowMinimum
         /// Platform to Core: the SDK refused this amount (`SourceFacts.Funding.refusedBySDK`); its reason or range is
         /// the message, and Try again asks it again, as a refusal can be temporary.

@@ -1052,7 +1052,6 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(continued.isEmpty)
     }
 
-    /// A Max that carries the old Send's notice (a drain of too many separate payments) shows it next to the amount.
     /// One rule for the line under the amount: a Max tap that found nothing is shown in every state, a typed Platform
     /// to Core amount the SDK refuses included; a planned Max's own notice never hides a fee failure or a refusal.
     func testAMaxThatFoundNothingIsShownInEveryStateAndAPlannedMaxsNoticeHidesNoFailure() async {
@@ -1110,6 +1109,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(prep.amountErrorMessage, "preparation's answer ended the Max line")
     }
 
+    /// A Max that carries the old Send's notice (a drain of too many separate payments) shows it next to the amount.
     func testAMaxWithANoticeShowsIt() async {
         let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .core)
         planner.notices[.coreToShielded] = "too many"
