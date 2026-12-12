@@ -1114,7 +1114,7 @@ final class SendAmountViewModel: ObservableObject {
         guard let nativeBalance, let fee else { return .unavailable(reason: nil) }
         switch AmountRules.identityMax(balanceCredits: nativeBalance, feeCredits: fee) {
         case .amount(let credits):
-            return .planned(SendMaxPlan(duffs: AmountRules.dashValue(of: credits), sweepCredits: nil))
+            return .planned(SendMaxPlan(duffs: AmountRules.dashValue(of: ExternalSendExecutor.identityMaxCredits(credits, route: route)), sweepCredits: nil))
         case .disabledReserveSpent:
             return .unavailable(reason: nil)
         }

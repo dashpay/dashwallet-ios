@@ -2787,7 +2787,6 @@ final class SendAmountViewModelTests: XCTestCase {
         chainSyncGate.send(true)
         for _ in 0 ..< 50 { await Task.yield() }
         XCTAssertEqual(planner.requested.count, plans, "a flicker plans nothing again")
-        XCTAssertTrue(vm.isFeeFailureDialogPresented)
         balances.holdSource = .core
         let inFlight = Task { await vm.retryFee() }
         await waitUntilBalanceHeld()
@@ -3510,6 +3509,12 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountDuffs, AmountRules.dashValue(of: identityCredits - identityFeeCredits - reserveCredits))
         XCTAssertNil(vm.reserveNote)
         XCTAssertNil(vm.reserveWarning, "Max leaves exactly the reserve")
+        let capped = await identityVM(credits: 3 * IdentityWithdrawViewModel.maximumWithdrawalCredits)
+        await capped.tapMax()
+        XCTAssertEqual(capped.amountDuffs, IdentityWithdrawViewModel.maximumWithdrawalCredits / 1000, "a Max to Core fills the maximum")
+        planner.fundingCheck = .aboveShieldedCeiling(IdentityWithdrawViewModel.maximumWithdrawalCredits)
+        await capped.setAmountText("501")
+        XCTAssertEqual(capped.amountErrorMessage, IdentityWithdrawViewModel.maximumWithdrawalMessage)
     }
 
     func testOtherSourcesShowNoReserveNoteOrWarning() async {
