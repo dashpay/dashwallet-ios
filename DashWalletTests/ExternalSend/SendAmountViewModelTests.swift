@@ -1911,6 +1911,19 @@ final class SendAmountViewModelTests: XCTestCase {
         }
     }
 
+    /// A typed Shielded to Core amount within the balance but above Platform's maximum withdrawal names that limit.
+    func testATypedShieldedToCoreAmountAboveTheMaximumWithdrawalSaysSo() async {
+        let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
+        balances.table[.core] = 0
+        balances.table[.shielded] = 2 * maximum / 1000
+        planner.fundingCheck = .aboveShieldedCeiling(maximum)
+        let vm = await makeVM()
+        XCTAssertEqual(vm.route, .shieldedToCore)
+        await vm.setAmountText("501")
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.amountErrorMessage, IdentityWithdrawViewModel.maximumWithdrawalMessage)
+    }
+
     /// A source read's funding-limit read ends with the source read: a newer source read and `close()` cancel it.
     func testTheFundingLimitReadIsCancelledByANewerSourceReadAndByClose() async {
         let vm = await makeVM()
