@@ -378,9 +378,9 @@ final class SendAmountViewModel: ObservableObject {
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
-            // Within the balance but above what one transition carries (the notes, or Platform's maximum withdrawal):
-            // the old Send's words.
-            if let ceiling = facts.aboveShieldedCeiling, amountDuffs <= sourceBalanceDuffs ?? 0 {
+            // Within the balance less the fee but above what one transition carries (the notes, or Platform's maximum
+            // withdrawal): the old Send's words.
+            if let ceiling = facts.aboveShieldedCeiling, fitsBalanceLessFee {
                 return SendViewModel.shieldedSpendLimitMessage(
                     ceiling, feeKind: route.flatMap(ExternalSendExecutor.shieldedFeeKind))
             }
@@ -874,11 +874,11 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Not asked for Platform to Core, which the SDK's answer decides (`sdkDecidedState`).
-    private var isAffordable: Bool {
-        guard let fee, let nativeBalance else { return false }
-        guard let native = source == .identity ? amountCredits : amountDuffs else { return false }
-        return facts.funding != .refused
-            && AmountRules.check(amount: native, source: source, balance: nativeBalance, fee: fee) != .notEnough
+    private var isAffordable: Bool { facts.funding != .refused && fitsBalanceLessFee }
+    /// The amount fits the source's balance less the fee, each in the source's own unit.
+    private var fitsBalanceLessFee: Bool {
+        guard let fee, let nativeBalance, let native = source == .identity ? amountCredits : amountDuffs else { return false }
+        return AmountRules.check(amount: native, source: source, balance: nativeBalance, fee: fee) != .notEnough
     }
 
     /// The amount in credits; nil when it does not fit in `UInt64`, which no identity balance can cover.

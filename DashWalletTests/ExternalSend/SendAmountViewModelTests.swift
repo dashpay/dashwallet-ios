@@ -2857,7 +2857,6 @@ final class SendAmountViewModelTests: XCTestCase {
         await identity.pickSource(.identity, facts: currentFacts)
         await identityTap.value
         XCTAssertEqual(identity.amountDuffs, AmountRules.dashValue(of: identityCredits - identityFeeCredits - reserveCredits))
-
         restoreSyncBlocks = true
         for reason in [nil, "short"] as [String?] {
             planner.table[.coreToCore] = reason == nil ? 499_990_000 : nil
@@ -2905,7 +2904,6 @@ final class SendAmountViewModelTests: XCTestCase {
         await continuing.value
         for _ in 0 ..< 200 where planner.requested.count == plans { await Task.yield() }
         XCTAssertEqual(planner.requested.count, plans + 1, "planned once Continue returned")
-
         restoreSyncBlocks = true
         let shielded = await makeVM(pinned: .shielded)
         await shielded.tapMax()
@@ -3515,6 +3513,8 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(capped.amountErrorMessage, IdentityWithdrawViewModel.maximumWithdrawalMessage)
         await capped.setAmountText("2000")
         XCTAssertEqual(capped.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText, "above the balance too")
+        await capped.setAmountText("1500")
+        XCTAssertEqual(capped.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText, "within it, not with the fee")
     }
 
     func testOtherSourcesShowNoReserveNoteOrWarning() async {
