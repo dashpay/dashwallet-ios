@@ -69,22 +69,21 @@ enum DestinationParser {
     /// reads them (`DWURLParser`: the URL's percent-decoded host, split on `&` and `=`), but strictly: a term that is
     /// not one `key=value`, a key given twice, or anything past the host (a path, a query, a fragment, a user) makes
     /// the link no payment where the router would drop or overwrite a term. As for the router, the link names `pay`
-    /// and `sender`, and `pay` is an address of letters and digits. Every term, `sender` included, goes into the
-    /// `dash:` link, whose own rules then judge it, so the link pays exactly what that link pays. nil for any other
-    /// text.
+    /// and `sender`; stricter than the router, `pay` is an address of letters and digits. Every term, `sender`
+    /// included, goes into the `dash:` link, whose own rules then judge it, so the link pays exactly what that link
+    /// pays. nil for any other text.
     static func walletPayLink(_ text: String) -> String? {
-        // Only text every reader of the link reads alike: printable ASCII with no space, `%` only as an escape, nothing
-        // past the host (`:`, `/`, `?`, `#`, `@`). On such text `URL`, `NSURL` and the router's reading of a link
-        // the wallet read itself (`ParsedPaymentURI.deepLinkPaymentString`) give one host; it is split as `NSString`
-        // splits it (by code unit), as the router does. As for the router, a link naming `uphold` is its integration's,
-        // not a payment.
+        // Only text the link's readers read alike: printable ASCII with no space, `%` only as an escape, nothing past
+        // the host (`:`, `/`, `?`, `#`, `@`), and a host `URL` and `NSURL` (the router's) decode the same; it is split
+        // as `NSString` splits it (by code unit), as the router does. A decoded line break or control character is
+        // refused. As for the router, a link naming `uphold` is its integration's, not a payment.
         let tail = text.dropFirst(walletPayPrefix.count)
         let pastHost = ":/?#@".unicodeScalars
         guard text.hasPrefix(walletPayPrefix), !text.lowercased().contains("uphold"),
               tail.unicodeScalars.allSatisfy({ (0x21 ... 0x7E).contains($0.value) && !pastHost.contains($0) }),
               hasOnlyEscapes(tail), let url = NSURL(string: text), url.scheme == "dashwallet", let host = url.host,
               URL(string: text)?.host(percentEncoded: false) == host,
-              !host.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+              host.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return nil }
         var terms: [(key: String, value: String)] = []
         var keys: Set<String> = []
         for term in (host as NSString).components(separatedBy: "&") {

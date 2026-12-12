@@ -533,6 +533,8 @@ final class DestinationParserTests: XCTestCase {
             "dashwallet://pay=\(address)&sender=s&amount=1&label=uphold\u{301}",
             "dashwallet://pay=\(address)&sender=s&amount=1&label=UpHold",
             "dashwallet://pay=\(address)&sender=s&amount=1&label=a%00b",
+            "dashwallet://pay=\(address)&sender=s&label=Coffee%E2%80%A8Shop",
+            "dashwallet://pay=\(address)&sender=s&label=a%0Ab",
             "dashwallet://pay=\(address)&sender=s&amount=１０",
             "dashwallet://pay=\(address)&sender=s&ａmount=1",
             "dashwallet://pay=\(address)&amount=1&sender=s&",
@@ -561,7 +563,19 @@ final class DestinationParserTests: XCTestCase {
             let router = try XCTUnwrap(BIP70URI(routed.absoluteString), link)
             XCTAssertEqual(router.address, paid.text, link)
             XCTAssertEqual(router.amount, paid.amountDuffs, link)
+            XCTAssertEqual(router.r, paid.paymentRequestURL, link)
+            XCTAssertEqual(router.label, paid.label, link)
         }
+    }
+
+    /// The scanner fetches a code's request and takes it for an Identity only as the new Send reads the code.
+    func testTheScannerReadsADashwalletPayLinkAsTheNewSendDoes() {
+        let request = "r=https%3A%2F%2Fm.example%2Fpr"
+        let paid = ParsedPaymentURI.parse(paymentString: "dashwallet://pay=\(core(.testnet))&sender=s&\(request)")
+        XCTAssertEqual(paid.prefetchesPaymentRequest, paid.rURL != nil)
+        let refused = ParsedPaymentURI.parse(
+            paymentString: "dashwallet://pay=\(core(.testnet))&sender=s&req-sender=s&\(request)")
+        XCTAssertFalse(refused.prefetchesPaymentRequest, "the new Send refuses a required callback it cannot make")
     }
 
     /// The text `find` accepted, as the clipboard row shows it: a whole link without its surrounding whitespace, or
