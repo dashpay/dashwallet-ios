@@ -35,7 +35,7 @@ struct SendAmountRequest: Equatable {
     let isOwnIdentityDestination: Bool
 
     init(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64? = nil,
-         isOwnIdentityDestination: Bool = false) {
+         isOwnIdentityDestination: Bool) {
         self.route = route
         self.destination = destination
         self.amount = amount

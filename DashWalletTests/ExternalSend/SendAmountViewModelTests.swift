@@ -622,7 +622,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isContinueEnabled)
         await vm.proceed()
         XCTAssertEqual(continued, [SendAmountRequest(route: .coreToCore, destination: dest, amount: oneDash,
-                                                     isMax: false)])
+                                                     isMax: false, isOwnIdentityDestination: false)])
     }
 
     // MARK: - AC-19: a restored wallet's initial sync
@@ -3262,7 +3262,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isContinueEnabled)
         await vm.proceed()
         XCTAssertEqual(continued, [SendAmountRequest(route: .coreToCore, destination: dest, amount: oneDash,
-                                                     isMax: false)])
+                                                     isMax: false, isOwnIdentityDestination: false)])
     }
 
     func testAnOrdinaryAddressIsNeverLocked() async {
