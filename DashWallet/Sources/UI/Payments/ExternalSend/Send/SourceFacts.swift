@@ -52,7 +52,7 @@ struct SourceFacts: Equatable {
         init(_ check: SendFundingCheck) {
             switch check {
             case .notChecked, .fundable: self = .ok
-            case .notFundable: self = .refused
+            case .notFundable, .aboveShieldedCeiling: self = .refused
             case .withdrawal(let answer): self = answer.canWithdraw ? .ok : .refusedBySDK(answer)
             case .unknown: self = .unknown
             }
@@ -81,6 +81,8 @@ struct SourceFacts: Equatable {
     /// Confirm refused the typed amount on its binding fee, which can be above Send's estimate. Holds until the
     /// amount or the source changes.
     var confirmRefusedAmount = false
+    /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
+    var aboveShieldedCeiling: UInt64?
 
     var knownBalance: UInt64? {
         if case .known(let value) = balance { return value }

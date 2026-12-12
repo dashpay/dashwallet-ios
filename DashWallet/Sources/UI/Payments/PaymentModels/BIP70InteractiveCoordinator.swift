@@ -46,20 +46,21 @@ final class BIP70ConfirmationBox: NSObject {
         BIP70InteractivePolicy.recipientsNotice(of: confirmation, isSecure: confirmation.isSecure)
     }
 
-    /// `BIP70InteractivePolicy.recipientName`, for the old confirm screen's output, which carries its own name and
-    /// lock.
+    /// `BIP70InteractivePolicy.recipientName`, bridged to Objective-C.
+    // TODO(bip70-objc-policy): `DWPaymentOutput+DWView.m` still builds the old confirm screen's name, note and
+    // addresses with its own copy of these rules; it calls these three bridges once it is moved onto them.
     @objc(recipientNameForMerchantName:isSecure:)
     static func recipientName(merchantName: String?, isSecure: Bool) -> String? {
         BIP70InteractivePolicy.recipientName(merchantName: merchantName, isSecure: isSecure)
     }
 
-    /// `BIP70InteractivePolicy.note`, for the old confirm screen's output.
+    /// `BIP70InteractivePolicy.note`, bridged to Objective-C.
     @objc(noteForMemo:isSecure:)
     static func note(memo: String?, isSecure: Bool) -> String? {
         BIP70InteractivePolicy.note(memo: memo, isSecure: isSecure)
     }
 
-    /// `BIP70InteractivePolicy.recipientsNotice`, for the old confirm screen's output.
+    /// `BIP70InteractivePolicy.recipientsNotice`, bridged to Objective-C.
     @objc(recipientsNoticeIsSecure:)
     func recipientsNotice(isSecure: Bool) -> String? {
         BIP70InteractivePolicy.recipientsNotice(of: confirmation, isSecure: isSecure)

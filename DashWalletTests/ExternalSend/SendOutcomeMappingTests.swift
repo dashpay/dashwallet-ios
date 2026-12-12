@@ -368,7 +368,7 @@ final class SendOutcomeMappingTests: XCTestCase {
     // from `rejectIfAboveSpendCeiling`).
     func testShieldedAndPlatformSourceErrorsBeforeAuthorizeAreNotSentFailed() {
         let errors: [CoordinatorError] = [
-            .noReceiveAddress, .noPlatformAddress, .shieldedSweepChanged, .shieldedAmountExceedsBundle(1_000),
+            .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle(1_000),
         ]
         for error in errors {
             guard case .failed? = assertNotSent(error) else {
@@ -376,6 +376,43 @@ final class SendOutcomeMappingTests: XCTestCase {
                 continue
             }
         }
+    }
+
+    /// A Max the route cannot confirm at send is a Max not confirmed (Send failed re-plans it), from every place the
+    /// error can arrive: on its own, and stopped before a Core to Shielded lock. Each of these is thrown only for a
+    /// Max: the drain's quote moved or could not be read again, a Shielded sweep re-priced (`submittableAmount` with
+    /// `sweepAll`).
+    func testErrorsThrownOnlyForAMaxAreAMaxNotConfirmed() {
+        let maxOnly: [CoordinatorError] = [
+            .drainBalanceChanged, .drainPreviewUnreadable(NSError(domain: "read", code: 1)), .shieldedSweepChanged,
+        ]
+        for error in maxOnly {
+            XCTAssertEqual(assertNotSent(error), .balanceChanged, "\(error)")
+            XCTAssertEqual(assertNotSent(TransferStoppedBeforeLock(underlying: error)), .balanceChanged, "\(error)")
+        }
+    }
+
+    /// The Platform to Shielded capacity check at send fails a typed amount too: alone it is a plain failure, never "the
+    /// maximum could not be confirmed"; the executor reads it as a Max not confirmed only for a Max on that route.
+    func testTheShieldCapacityCheckIsAMaxNotConfirmedOnlyForAPlatformToShieldedMax() {
+        let capacityErrors: [CoordinatorError] = [
+            .platformShieldCapacityChanged(maxShieldableCredits: 5), .platformShieldCapacityChanged(maxShieldableCredits: nil),
+            .platformShieldPreflightFailed(NSError(domain: "preflight", code: 1)),
+        ]
+        for error in capacityErrors {
+            XCTAssertEqual(assertNotSent(error), .failed, "a typed amount: \(error)")
+            XCTAssertEqual(assertNotSent(TransferStoppedBeforeLock(underlying: error)), .failed, "\(error)")
+            let max = LiveShieldedPlatformSend.maxRead(error, route: .platformToShielded, isMax: true)
+            XCTAssertEqual(assertNotSent(max), .balanceChanged, "a Max: \(error)")
+            let typed = LiveShieldedPlatformSend.maxRead(error, route: .platformToShielded, isMax: false)
+            XCTAssertEqual(assertNotSent(typed), .failed, "\(error)")
+            let otherRoute = LiveShieldedPlatformSend.maxRead(error, route: .platformToPlatform, isMax: true)
+            XCTAssertEqual(assertNotSent(otherRoute), .failed, "\(error)")
+        }
+        // Any other failure of a Platform to Shielded Max keeps its own reading.
+        let auth = LiveShieldedPlatformSend.maxRead(
+            CoordinatorError.authCancelled, route: .platformToShielded, isMax: true)
+        XCTAssertEqual(assertNotSent(auth), .failed)
     }
 
     // `highestBalanceRow` (PlatformAddressSyncCoordinator.swift:742, called by `transfer` and `withdrawAllToCore`

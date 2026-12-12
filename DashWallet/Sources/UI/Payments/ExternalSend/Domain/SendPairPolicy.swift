@@ -38,6 +38,18 @@ struct SendBalances: Equatable {
 struct SendPairFacts: Equatable {
     /// The Current identity's ID; nil when the wallet has none.
     let ownIdentityID: String?
+    /// The Current identity has a DPNS username: only then can it pay (Identity is a DashPay source).
+    let ownIdentityHasUsername: Bool
+
+    init(ownIdentityID: String?, ownIdentityHasUsername: Bool) {
+        self.ownIdentityID = ownIdentityID
+        self.ownIdentityHasUsername = ownIdentityHasUsername
+    }
+
+    /// The facts of one read of the Current identity.
+    init(identity: SelectSourceIdentity?) {
+        self.init(ownIdentityID: identity?.id, ownIdentityHasUsername: identity?.username?.isEmpty == false)
+    }
 }
 
 enum UnavailableReason: Equatable, Hashable {
@@ -88,6 +100,12 @@ enum SendPairPolicy {
     private static let autoPickOrder: [SendSource] = [.core, .shielded, .platform]
 
     static func decide(source: SendSource, destination: Destination, facts: SendPairFacts) -> SendPairDecision {
+        // Identity pays only from the Current identity with a username, whatever the destination: without one, every
+        // reader of this decision (Select source, which does not list it, the starting source, a pin) sees the same
+        // refusal.
+        if source == .identity, facts.ownIdentityID == nil || !facts.ownIdentityHasUsername {
+            return .unavailable(.noCurrentIdentity)
+        }
         // Only Core → Core calls back the app that opened a link (the pay-ack carries a Core txid), so a link that
         // requires its callback is paid from Core, as a payment request is.
         if isPaymentRequest(destination) || destination.isCallbackRequired {
@@ -107,9 +125,6 @@ enum SendPairPolicy {
             }
             return .route(platformRoute(destination.type))
         case .identity:
-            // Identity pays only from the Current identity: without one, every reader of this decision (Select
-            // source, the starting source, a pin) sees the same refusal.
-            guard facts.ownIdentityID != nil else { return .unavailable(.noCurrentIdentity) }
             return decideFromIdentity(destination, facts)
         }
     }

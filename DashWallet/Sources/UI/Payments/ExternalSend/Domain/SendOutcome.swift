@@ -23,6 +23,14 @@ struct MinimumAmountRefusal: Error {
     let minimumCredits: UInt64
 }
 
+/// A Max the route's own check at send could not confirm (the amount it can pay moved, or the check could not be
+/// read), raised by the executor only for a Max and only from checks that run before anything is proved or broadcast,
+/// so nothing was sent: a Max not confirmed (`NotSentReason.balanceChanged`). The same error class from a typed
+/// amount is that error's own outcome.
+struct MaxNotConfirmedAtSend: Error {
+    let underlying: Error
+}
+
 /// A Core to Shielded transfer that stopped before its SDK lock call (`ShieldedTransferCoordinator.reachedLocking`):
 /// nothing was built or sent, whatever `underlying` is.
 struct TransferStoppedBeforeLock: Error {
@@ -51,6 +59,8 @@ enum SendOutcome {
         } else if case BIP70Error.expired = error {
             // Thrown before the claim is spent: nothing was POSTed or broadcast.
             self = .notSent(.expired)
+        } else if error is MaxNotConfirmedAtSend {
+            self = .notSent(.balanceChanged)
         } else if error is MinimumAmountRefusal {
             self = .notSent(.belowMinimum)
         } else if let stopped = error as? TransferStoppedBeforeLock {
@@ -81,13 +91,16 @@ enum SendOutcome {
         if case CoreShieldedDrainFileStore.StoreError.pendingOperation = error { return .notSent(.earlierPaymentPending) }
         guard let error = error as? ShieldedTransferCoordinator.CoordinatorError else { return .notSent(.failed) }
         switch error {
-        case .drainBalanceChanged:
+        // Thrown only for a Max (a drain's quote moved or could not be read again, a sweep re-priced): a Max not
+        // confirmed.
+        case .drainBalanceChanged, .drainPreviewUnreadable, .shieldedSweepChanged:
             return .notSent(.balanceChanged)
         case .shieldedSweepWaiting:
             return .notSent(.earlierPaymentPending)
+        // Also thrown for a typed amount, so never a Max not confirmed here.
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
-             .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .shieldedSweepChanged,
+             .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
              .shieldedAmountExceedsBundle, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading,
              .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch, .transferFailed:
             return .notSent(.failed)
@@ -101,19 +114,26 @@ enum SendOutcome {
             return .notSent(.failed)
         // Thrown by the Shielded- and Platform-source `perform*` calls before `authorize()` and before the phase
         // reaches proving or broadcasting.
-        case .noReceiveAddress, .noPlatformAddress, .shieldedSweepChanged, .shieldedAmountExceedsBundle:
+        case .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle:
             return .notSent(.failed)
-        // The Max drain found its quote moved before its operation was prepared: a Max not confirmed at send, like
-        // the Platform and Identity ones.
-        case .drainBalanceChanged:
+        // Thrown only for a Max, before anything was built: the Max drain found its quote moved or could not read it
+        // again before its operation was prepared, or a Shielded sweep re-priced at send no longer pays the planned
+        // amount (`submittableAmount` with `sweepAll`). A Max not confirmed at send, like the Platform and Identity
+        // ones.
+        case .drainBalanceChanged, .drainPreviewUnreadable, .shieldedSweepChanged:
             return .notSent(.balanceChanged)
         // Thrown while the coordinator resolves its manager, network, storage or fee estimate, or when a removal
         // refuses its funding call, before any asset lock.
         case .noManager, .noNetwork, .noModelContainer, .shieldedPoolFeeUnavailable, .addressFundingFeeUnavailable,
              .walletReloading:
             return .notSent(.failed)
-        // Both throw sites are the SDK's Platform-to-shielded capacity preflight, which runs before proof or broadcast.
-        case .platformShieldCapacityChanged:
+        // Not sent at either site. `performShield`'s capacity preflight runs before `authorize()`. The second
+        // `platformShieldCapacityChanged` comes after `authorize()` and `phase = .proving`, from inside the SDK's shield
+        // call: the SDK's capacity refusal (`shieldedInsufficientBalance`, read by its case), whose three producers in
+        // the wallet all run during input selection and the input fetch, before the proof is built or anything is
+        // broadcast, and which Rust classes not sent. A typed amount throws them too, so only the executor, which
+        // knows a Max, reads them as a Max not confirmed (`MaxNotConfirmedAtSend`).
+        case .platformShieldCapacityChanged, .platformShieldPreflightFailed:
             return .notSent(.failed)
         case .shieldedSweepWaiting:
             return .notSent(.earlierPaymentPending)

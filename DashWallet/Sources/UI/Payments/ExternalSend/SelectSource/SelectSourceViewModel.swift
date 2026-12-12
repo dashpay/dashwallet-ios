@@ -65,11 +65,14 @@ final class SelectSourceViewModel: ObservableObject {
     /// The reason of the unavailable row tapped last, shown as a Toast; nil when no Toast is up.
     @Published private(set) var toastMessage: String?
 
-    /// Called with the source the holder picked; only available rows report.
-    var onPick: ((SendSource) -> Void)?
+    /// Called with the source the holder picked and the Current identity read its row was judged by; only available
+    /// rows report. Send judges the pick by that same read (`SendAmountViewModel.pickSource`).
+    var onPick: ((SendSource, SendPairFacts) -> Void)?
 
     private let destination: Destination
     private let currentIdentity: CurrentIdentityReading
+    /// The Current identity as the last `load` read it: the rows were judged by it.
+    private var facts = SendPairFacts(identity: nil)
 
     init(destination: Destination, selected: SendSource,
          currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader()) {
@@ -81,14 +84,15 @@ final class SelectSourceViewModel: ObservableObject {
     func load() async {
         isLoading = true
         defer { isLoading = false }
-        let identity = await currentIdentity.currentIdentity()
-        let offersIdentity = identity?.username?.isEmpty == false
-        let facts = SendPairFacts(ownIdentityID: identity?.id)
+        let facts = SendPairFacts(identity: await currentIdentity.currentIdentity())
+        self.facts = facts
         var built: [Row] = []
-        for source in SendSource.allCases where source != .identity || offersIdentity {
+        for source in SendSource.allCases {
             var reason: UnavailableReason?
             if case .unavailable(let found) = SendPairPolicy.decide(source: source, destination: destination,
                                                                     facts: facts) {
+                // Identity is not listed without a Current identity that can pay (one with a username).
+                if found == .noCurrentIdentity { continue }
                 reason = found
             }
             built.append(Row(source: source, title: SendAmountViewModel.title(of: source), unavailableReason: reason,
@@ -108,7 +112,7 @@ final class SelectSourceViewModel: ObservableObject {
         toastMessage = nil
         selected = source
         markSelection()
-        onPick?(source)
+        onPick?(source, facts)
     }
 
     func dismissToast() {
