@@ -1336,6 +1336,13 @@ final class SendAmountViewModelTests: XCTestCase {
         planner.fundingCheck = .fundable
         await vm.retryFee()
         XCTAssertEqual(vm.state, .ready, "nothing was marked refused")
+
+        // Refused at preparation, accepted on the re-ask: ready, with no error; the next Continue checks it again.
+        await vm.confirmReportedNotEnough()
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertNil(vm.amountErrorMessage)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertTrue(vm.isContinueEnabled)
     }
 
     /// Preparation failed on a typed Platform to Core amount the SDK then accepts on Send's re-ask: Send keeps the

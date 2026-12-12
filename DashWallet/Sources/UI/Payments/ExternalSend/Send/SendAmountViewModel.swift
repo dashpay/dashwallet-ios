@@ -705,12 +705,12 @@ final class SendAmountViewModel: ObservableObject {
     /// Confirm found the balance no longer covers the binding fee: read the balance again, plan a Max amount
     /// again and estimate once more. A typed amount stays not enough until it or the source changes.
     /// A typed Platform to Core amount is not marked: preparation's preflight refused it, and the SDK is asked again
-    /// at once (`confirmReportedFeeFailure`), so its reason shows.
+    /// at once, so its reason shows; an amount it now accepts is ready, and the next Continue checks it again.
     func confirmReportedNotEnough() async {
         guard !isClosed else { return }
         let wasMax = isMaxAmount
         if route?.isDecidedBySDKPreflight == true, !wasMax {
-            confirmReportedFeeFailure()
+            askSDKAgain()
             await preparationRecheck?.value
             return
         }
@@ -740,6 +740,11 @@ final class SendAmountViewModel: ObservableObject {
             return
         }
         preparationFailed = true
+        askSDKAgain()
+    }
+
+    /// Asks the SDK about the Platform to Core amount on screen again, with Continue off meanwhile.
+    private func askSDKAgain() {
         var asking = facts
         asking.fee = .pending
         asking.funding = .pending
