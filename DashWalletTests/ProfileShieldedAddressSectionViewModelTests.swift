@@ -174,14 +174,37 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .checking)
     }
 
-    func testRemoveOfTheOnlyFieldShowsTheReasonAndAsksNothing() async {
-        let sut = await opened(reading(.own, otherFields: false))
-        sut.tapRemove()
-        XCTAssertEqual(sut.display.detailLines, [ProfileShieldedAddressDisplay.Texts.onlyField])
-        sut.confirm()
-        await settle()
+    func testRemoveOfTheOnlyFieldIsNotUsableWithItsReasonBeforeAnyTapAndATapChangesNothing() async {
+        let addresses: [ShieldedAddressReading.Address] = [
+            .own, .other(ProfileShieldedAddressReaderTests.validShieldedBytes),
+        ]
+        for address in addresses {
+            let sut = await opened(reading(address, otherFields: false))
+            XCTAssertTrue(sut.display.detailLines.contains(ProfileShieldedAddressDisplay.Texts.onlyField))
+            XCTAssertEqual(sut.display.disabledActions, [.remove])
+            let before = sut.display
+            sut.handle(.remove)
+            sut.tapRemove()
+            XCTAssertEqual(sut.display, before, "a tap of a Remove that is not usable changed the section")
+            sut.confirm()
+            await settle()
+        }
         XCTAssertEqual(authorizer.prompts, 0)
         XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testAReadThatFindsAnotherFieldMakesRemoveUsable() async {
+        let sut = await opened(reading(.own, otherFields: false))
+        XCTAssertEqual(sut.display.disabledActions, [.remove])
+        sut.onDisappear()
+        sut.onAppear()
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.disabledActions, [])
+        XCTAssertFalse(sut.display.detailLines.contains(ProfileShieldedAddressDisplay.Texts.onlyField))
+        sut.tapRemove()
+        XCTAssertEqual(sut.display.actions, [.confirmRemove, .cancel])
     }
 
     func testConfirmedRemoveRunsThroughTheStore() async {

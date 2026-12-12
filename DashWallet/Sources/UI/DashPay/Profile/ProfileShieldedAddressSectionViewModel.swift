@@ -16,8 +16,6 @@ import SwiftDashSDK
 enum ProfileShieldedAddressConfirmation: Equatable {
     case remove
     case replace
-    /// Remove was tapped while the address is the profile's only field: the reason, no confirmation.
-    case onlyFieldReason
 }
 
 enum ProfileShieldedAddressSectionAction: Equatable {
@@ -50,7 +48,14 @@ struct ProfileShieldedAddressDisplayState: Equatable {
     let shortForm: String?
     let detailLines: [String]
     let actions: [ProfileShieldedAddressSectionAction]
+    /// Actions shown in `actions` but not usable; a tap of one does nothing.
+    var disabledActions: Set<ProfileShieldedAddressSectionAction> = []
     let outcomeLine: String?
+
+    /// Whether `action` is shown and usable.
+    func isUsable(_ action: ProfileShieldedAddressSectionAction) -> Bool {
+        actions.contains(action) && !disabledActions.contains(action)
+    }
 }
 
 /// Maps the store's state for the scope, this opening's read, the in-place step and the last outcome to what the
@@ -68,7 +73,7 @@ enum ProfileShieldedAddressDisplay {
         guard starting, store == .idle else { return shown }
         return ProfileShieldedAddressDisplayState(kind: shown.kind, status: shown.status, showsProgress: true,
                                                   shortForm: shown.shortForm, detailLines: shown.detailLines,
-                                                  actions: [], outcomeLine: nil)
+                                                  actions: [], disabledActions: [], outcomeLine: nil)
     }
 
     private static func shownState(store: ProfileShieldedAddressScopeState, read: ProfileShieldedAddressReadResult?,
@@ -118,23 +123,25 @@ enum ProfileShieldedAddressDisplay {
         return state(.notPublished, Texts.notPublished, details: notice, actions: [.publish], outcome: outcome)
     }
 
-    /// Published, with the in-place step over it: Remove's confirmation, or the reason when the address is the
-    /// profile's only field.
+    /// Published, with Remove's confirmation in place over it. While the address is the profile's only field,
+    /// Remove is shown not usable with the reason, and no confirmation is shown.
     private static func published(_ reading: ShieldedAddressReading, confirmation: ProfileShieldedAddressConfirmation?,
                                   outcome: String?) -> ProfileShieldedAddressDisplayState {
+        guard reading.hasOtherFields else {
+            return state(.published, Texts.published, details: [Texts.onlyField], actions: [.remove],
+                         disabled: [.remove], outcome: withoutOnlyField(outcome))
+        }
         switch confirmation {
-        case .some(.remove) where reading.hasOtherFields:
+        case .some(.remove):
             return state(.published, Texts.published, details: Texts.confirmRemoveOwn,
                          actions: [.confirmRemove, .cancel], outcome: nil)
-        case .some(.remove), .some(.onlyFieldReason):
-            return state(.published, Texts.published, details: [Texts.onlyField], actions: [.remove], outcome: nil)
         case .some(.replace), .none:
             return state(.published, Texts.published, actions: [.remove], outcome: outcome)
         }
     }
 
-    /// Another address, with the in-place step over it: Replace's or Remove's confirmation, or the reason when
-    /// the address is the profile's only field (Replace stays offered).
+    /// Another address, with Replace's or Remove's confirmation in place over it. While the address is the
+    /// profile's only field, Remove is shown not usable with the reason and Replace stays usable.
     private static func another(_ reading: ShieldedAddressReading, shortForm: String,
                                 confirmation: ProfileShieldedAddressConfirmation?,
                                 outcome: String?) -> ProfileShieldedAddressDisplayState {
@@ -145,14 +152,20 @@ enum ProfileShieldedAddressDisplay {
         case .some(.remove) where reading.hasOtherFields:
             return state(.another, Texts.another, shortForm: shortForm, details: Texts.confirmRemoveAnother,
                          actions: [.confirmRemove, .cancel], outcome: nil)
-        case .some(.remove), .some(.onlyFieldReason):
-            return state(.another, Texts.another, shortForm: shortForm,
-                         details: [Texts.anotherExplanation, Texts.onlyField], actions: [.replace, .remove],
-                         outcome: nil)
-        case .none:
+        case .some(.remove), .none:
+            guard reading.hasOtherFields else {
+                return state(.another, Texts.another, shortForm: shortForm,
+                             details: [Texts.anotherExplanation, Texts.onlyField], actions: [.replace, .remove],
+                             disabled: [.remove], outcome: withoutOnlyField(outcome))
+            }
             return state(.another, Texts.another, shortForm: shortForm, details: [Texts.anotherExplanation],
                          actions: [.replace, .remove], outcome: outcome)
         }
+    }
+
+    /// The outcome line under a state that already shows the only-field reason: that reason is not repeated.
+    private static func withoutOnlyField(_ line: String?) -> String? {
+        line == Texts.onlyField ? nil : line
     }
 
     private static func notKnown(_ line: String?) -> ProfileShieldedAddressDisplayState {
@@ -162,9 +175,11 @@ enum ProfileShieldedAddressDisplay {
     private static func state(_ kind: ProfileShieldedAddressDisplayState.Kind, _ status: String, progress: Bool = false,
                               shortForm: String? = nil, details: [String] = [],
                               actions: [ProfileShieldedAddressSectionAction] = [],
+                              disabled: Set<ProfileShieldedAddressSectionAction> = [],
                               outcome: String?) -> ProfileShieldedAddressDisplayState {
         ProfileShieldedAddressDisplayState(kind: kind, status: status, showsProgress: progress, shortForm: shortForm,
-                                           detailLines: details, actions: actions, outcomeLine: outcome)
+                                           detailLines: details, actions: actions, disabledActions: disabled,
+                                           outcomeLine: outcome)
     }
 
     /// The line an ended change leaves under the state shown after it; nil when it leaves none.
@@ -279,7 +294,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private var isReading = false
     private var isExecuting = false
     private var openedAt: Date?
-    private var shownKind: ProfileShieldedAddressDisplayState.Kind?
+    /// The kind and the not-usable actions last logged, so a change of either is logged once.
+    private var shown: (kind: ProfileShieldedAddressDisplayState.Kind,
+                        disabled: Set<ProfileShieldedAddressSectionAction>)?
     private var subscriptions = Set<AnyCancellable>()
 
     init(store: ProfileShieldedAddressStore, reader: ProfileShieldedAddressStateReading,
@@ -314,7 +331,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     /// A new opening: starts from «Checking», with no step and no outcome from an earlier one, and reads.
     func onAppear() {
         openedAt = clock.now
-        shownKind = nil
+        shown = nil
         DWLogger.log("PROFILE-SHIELDED section opened")
         confirmation = nil
         outcome = nil
@@ -340,7 +357,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     }
 
     func checkAgain() {
-        guard display.actions.contains(.checkAgain) else { return }
+        guard display.isUsable(.checkAgain) else { return }
         confirmation = nil
         outcome = nil
         startRead(onCheckAgain: true)
@@ -348,20 +365,20 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     /// Publish goes straight to the PIN: the notice is already on screen.
     func tapPublish() {
-        guard display.actions.contains(.publish) else { return }
+        guard display.isUsable(.publish) else { return }
         execute(.publish)
     }
 
-    /// Remove shows its confirmation in place, or the reason when the address is the profile's only field.
+    /// Remove shows its confirmation in place; a Remove shown not usable does nothing.
     func tapRemove() {
-        guard display.actions.contains(.remove), let reading = read?.reading else { return }
+        guard display.isUsable(.remove) else { return }
         outcome = nil
-        confirmation = reading.hasOtherFields ? .remove : .onlyFieldReason
+        confirmation = .remove
         refresh()
     }
 
     func tapReplace() {
-        guard display.actions.contains(.replace) else { return }
+        guard display.isUsable(.replace) else { return }
         outcome = nil
         confirmation = .replace
         refresh()
@@ -369,9 +386,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     func confirm() {
         switch confirmation {
-        case .some(.remove) where display.actions.contains(.confirmRemove): execute(.remove)
-        case .some(.replace) where display.actions.contains(.confirmReplace): execute(.replace)
-        case .some(.remove), .some(.replace), .some(.onlyFieldReason), .none: break
+        case .some(.remove) where display.isUsable(.confirmRemove): execute(.remove)
+        case .some(.replace) where display.isUsable(.confirmReplace): execute(.replace)
+        case .some(.remove), .some(.replace), .none: break
         }
     }
 
@@ -457,10 +474,11 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
                                                       outcome: outcome,
                                                       network: scope.flatMap(ProfileShieldedAddressReader.network(of:)),
                                                       starting: isExecuting)
-        if next.kind != shownKind, let openedAt {
-            shownKind = next.kind
+        if next.kind != shown?.kind || next.disabledActions != shown?.disabled, let openedAt {
+            shown = (next.kind, next.disabledActions)
             let elapsed = String(format: "%.1f", clock.now.timeIntervalSince(openedAt))
-            DWLogger.log("PROFILE-SHIELDED section shows kind=\(Self.name(next.kind)) elapsed=\(elapsed)s")
+            let remove = next.disabledActions.contains(.remove) ? " remove=notUsable reason=onlyField" : ""
+            DWLogger.log("PROFILE-SHIELDED section shows kind=\(Self.name(next.kind))\(remove) elapsed=\(elapsed)s")
         }
         display = next
     }

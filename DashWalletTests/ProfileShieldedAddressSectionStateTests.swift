@@ -96,11 +96,30 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
         XCTAssertEqual(state.actions, [.confirmRemove, .cancel])
     }
 
-    func testTheOnlyFieldReasonKeepsPublishedAndItsAction() {
-        let state = make(read: reading(.own, otherFields: false), confirmation: .onlyFieldReason)
-        XCTAssertEqual(state.status, "Published")
+    func testPublishedOffersAUsableRemove() {
+        let state = make(read: reading(.own))
+        XCTAssertEqual(state.disabledActions, [])
+        XCTAssertTrue(state.isUsable(.remove))
+    }
+
+    func testPublishedAsTheOnlyFieldShowsRemoveNotUsableAndTheReasonWithoutATap() {
+        for confirmation: ProfileShieldedAddressConfirmation? in [nil, .remove, .replace] {
+            let state = make(read: reading(.own, otherFields: false), confirmation: confirmation)
+            XCTAssertEqual(state.kind, .published)
+            XCTAssertEqual(state.status, "Published")
+            XCTAssertEqual(state.detailLines, [Texts.onlyField], "\(String(describing: confirmation))")
+            XCTAssertEqual(state.actions, [.remove])
+            XCTAssertEqual(state.disabledActions, [.remove])
+            XCTAssertFalse(state.isUsable(.remove))
+        }
+    }
+
+    func testTheOnlyFieldOutcomeIsNotShownTwiceUnderTheOnlyFieldReason() {
+        let state = make(read: reading(.own, otherFields: false), outcome: .notSent(.onlyField))
         XCTAssertEqual(state.detailLines, [Texts.onlyField])
-        XCTAssertEqual(state.actions, [.remove])
+        XCTAssertNil(state.outcomeLine)
+        let other = make(read: reading(.own, otherFields: false), outcome: .refused)
+        XCTAssertEqual(other.outcomeLine, Texts.refused)
     }
 
     func testAnotherAddressShowsTheShortFormTheExplanationReplaceAndRemoveNeverPublish() throws {
@@ -129,10 +148,21 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
         XCTAssertEqual(state.actions, [.confirmRemove, .cancel])
     }
 
-    func testTheOnlyFieldReasonOnAnotherAddressKeepsReplace() {
-        let state = make(read: reading(.other(Self.otherBytes), otherFields: false), confirmation: .onlyFieldReason)
-        XCTAssertEqual(state.detailLines, [Texts.anotherExplanation, Texts.onlyField])
-        XCTAssertEqual(state.actions, [.replace, .remove])
+    func testAnotherAddressAsTheOnlyFieldKeepsReplaceUsableAndShowsRemoveNotUsableWithTheReason() {
+        for confirmation: ProfileShieldedAddressConfirmation? in [nil, .remove] {
+            let state = make(read: reading(.other(Self.otherBytes), otherFields: false), confirmation: confirmation)
+            XCTAssertEqual(state.kind, .another)
+            XCTAssertEqual(state.detailLines, [Texts.anotherExplanation, Texts.onlyField])
+            XCTAssertEqual(state.actions, [.replace, .remove])
+            XCTAssertEqual(state.disabledActions, [.remove])
+            XCTAssertTrue(state.isUsable(.replace))
+        }
+    }
+
+    func testReplaceOnAnotherAddressAsTheOnlyFieldStillConfirms() {
+        let state = make(read: reading(.other(Self.otherBytes), otherFields: false), confirmation: .replace)
+        XCTAssertEqual(state.actions, [.confirmReplace, .cancel])
+        XCTAssertEqual(state.disabledActions, [])
     }
 
     func testAnotherAddressWithoutAShortFormIsNotKnownNeverAMadeUpString() {

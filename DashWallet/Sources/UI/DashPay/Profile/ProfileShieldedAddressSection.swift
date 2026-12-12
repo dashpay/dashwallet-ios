@@ -58,7 +58,9 @@ struct ProfileShieldedAddressSection: View {
 
     @ViewBuilder private var actionButtons: some View {
         ForEach(state.actions, id: \.self) { action in
-            DashUIKit.DashButton(text: Self.title(action), size: .small, style: Self.style(action)) {
+            // `isEnabled:` dims the button and blocks its tap; VoiceOver reads it as dimmed.
+            DashUIKit.DashButton(text: Self.title(action), isEnabled: state.isUsable(action), size: .small,
+                                 style: Self.style(action)) {
                 onAction(action)
             }
             .accessibilityIdentifier(Self.identifier(action))
@@ -116,10 +118,11 @@ private enum PreviewStates {
 
     /// «Another address is published» with a fixed short form, so a preview needs no address the SDK reads.
     static func another(details: [String], actions: [ProfileShieldedAddressSectionAction],
+                        disabled: Set<ProfileShieldedAddressSectionAction> = [],
                         outcome: String? = nil) -> ProfileShieldedAddressDisplayState {
         ProfileShieldedAddressDisplayState(kind: .another, status: Texts.another, showsProgress: false,
                                            shortForm: shortForm, detailLines: details, actions: actions,
-                                           outcomeLine: outcome)
+                                           disabledActions: disabled, outcomeLine: outcome)
     }
 }
 
@@ -167,14 +170,19 @@ private struct PreviewSection: View {
     PreviewSection(state: PreviewStates.make(PreviewStates.reading(.own), confirmation: .remove))
 }
 
-#Preview("Only field") {
-    PreviewSection(state: PreviewStates.make(PreviewStates.reading(.own, otherFields: false),
-                                             confirmation: .onlyFieldReason))
+#Preview("Published, only field") {
+    PreviewSection(state: PreviewStates.make(PreviewStates.reading(.own, otherFields: false)))
 }
 
 #Preview("Another") {
     PreviewSection(state: PreviewStates.another(details: [PreviewStates.Texts.anotherExplanation],
                                                 actions: [.replace, .remove]))
+}
+
+#Preview("Another, only field") {
+    PreviewSection(state: PreviewStates.another(
+        details: [PreviewStates.Texts.anotherExplanation, PreviewStates.Texts.onlyField], actions: [.replace, .remove],
+        disabled: [.remove]))
 }
 
 #Preview("Confirm replace") {
