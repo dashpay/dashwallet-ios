@@ -74,7 +74,7 @@ final class AddressViewModel: ObservableObject {
     /// The check that holds the field read-only: the newest one begun for its current contents; nil when none.
     private var check: Int?
     private var lastCheck = 0
-    /// The contents were handed on, and Address was not shown again (`reopen()`) nor given new contents since.
+    /// The contents were handed on (`onResolved`), and neither `reopen()` nor new contents came since.
     @Published private(set) var isHandedOn = false
     /// The destination a scan, a link or the clipboard put in the field, whole: Continue and Retry go on with it,
     /// its amount, label, message and request kept (an Identity is checked first). Any edit of the field drops it.
@@ -129,7 +129,11 @@ final class AddressViewModel: ObservableObject {
         // an input method's commit), keeps the link the field holds, its state and the clipboard row.
         let current = text.components(separatedBy: .newlines)
         let isReturn = lines.count == current.count + 1 && lines.joined() == current.joined()
-        guard edited != text, !isReturn else { return }
+        guard edited != text, !isReturn else {
+            // The field may still draw what was typed (a line break): it draws `text` again.
+            objectWillChange.send()
+            return
+        }
         replaceText(with: edited)
     }
 
@@ -142,8 +146,10 @@ final class AddressViewModel: ObservableObject {
         release()
     }
 
-    /// Makes the field read-only for a new check of its current contents; a check holding it is taken over.
+    /// Makes the field read-only for a new check of its current contents; a check holding it is taken over. The
+    /// clipboard row goes back to its button: the field cannot be filled while it is checked.
     private func takeField() -> Int {
+        clipboard = .button
         lastCheck += 1
         check = lastCheck
         state = .checking
@@ -194,7 +200,7 @@ final class AddressViewModel: ObservableObject {
 
     // MARK: - Continue
 
-    /// Contents handed on go on once: Continue waits for `reopen()` or an edit.
+    /// Contents handed on go on once: Continue is off until `reopen()` or new contents.
     func continueTapped() async {
         guard canContinue, !isClosed else { return }
         await resolveField()
@@ -208,8 +214,7 @@ final class AddressViewModel: ObservableObject {
     /// Makes the field read-only for a check of its current contents and returns the check. The clipboard row goes
     /// back to its button. A check begun while another holds the field takes it over.
     func beginChecking() -> Int {
-        clipboard = .button
-        return takeField()
+        takeField()
     }
 
     /// Ends `check`. If it still holds the field, the field's contents decide its state again; otherwise nothing
@@ -218,7 +223,7 @@ final class AddressViewModel: ObservableObject {
         _ = giveBack(check)
     }
 
-    /// Address is shown again after a hand-on: its contents can be handed on again.
+    /// Lets the contents handed on go on again; the holder calls it when Address shows them again.
     func reopen() {
         isHandedOn = false
     }
