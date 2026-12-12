@@ -1491,7 +1491,7 @@ final class InternalTransferViewModel: ObservableObject {
         switch route {
         case .shieldedToCore: return .withdrawal
         case .shieldedToPlatform: return .unshield
-        default: return nil
+        case .coreToShielded, .platformToShielded, .coreToPlatform, .platformToCore: return nil
         }
     }
 

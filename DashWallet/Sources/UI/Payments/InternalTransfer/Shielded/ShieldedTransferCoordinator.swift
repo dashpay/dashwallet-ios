@@ -587,8 +587,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Whether `credits` is above `maximumSpendCredits` of `feeKind`; false
-    /// for a kind with no maximum, or no Shielded kind. Every screen, the
-    /// planner, preparation and this coordinator ask it.
+    /// for a kind with no maximum, or no Shielded kind. The comparison the
+    /// screens' Max and amount checks, the planner, preparation and this
+    /// coordinator make; the ceiling readers (`spendCeilingCredits`,
+    /// `SendViewModel.shieldedSpendLimitMessage`,
+    /// `LivePlatformSendFunding.shieldedSpendCeiling`) take the value
+    /// `maximumSpendCredits` itself.
     nonisolated static func isAboveMaximumSpend(
         _ credits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?

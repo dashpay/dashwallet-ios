@@ -658,7 +658,7 @@ final class SendViewModel: ObservableObject {
         case .shieldedToCore: return .withdrawal
         case .shieldedToPlatform: return .unshield
         case .shieldedToShielded: return .transfer
-        default: return nil
+        case .coreToCore, .coreToShielded, .platformToPlatform, .platformToCore, .platformToShielded, nil: return nil
         }
     }
 

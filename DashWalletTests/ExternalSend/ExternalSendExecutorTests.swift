@@ -2435,7 +2435,8 @@ final class ExternalSendExecutorTests: XCTestCase {
                      .identityTopUpFromPool, .tokenPurchaseFromPool] {
             XCTAssertNil(ShieldedTransferCoordinator.maximumSpendCredits(feeKind: kind), "\(kind)")
         }
-        // The one check old Send, Internal Transfer, the planner, preparation and the coordinator ask.
+        // The comparison against the maximum that old Send, Internal Transfer, the planner, preparation and the
+        // coordinator make.
         XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum, feeKind: .withdrawal))
         XCTAssertTrue(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: .withdrawal))
         XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: .unshield))
