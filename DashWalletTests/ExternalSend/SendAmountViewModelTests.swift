@@ -196,7 +196,7 @@ final class SendAmountViewModelTests: XCTestCase {
             guard route.isDecidedBySDKPreflight else { return fundingCheck }
             switch fundingCheck {
             case .notChecked, .fundable: return .withdrawal(.answer(amount * 1000, canWithdraw: true))
-            case .notFundable: return .withdrawal(.answer(amount * 1000, canWithdraw: false))
+            case .notFundable, .aboveShieldedCeiling: return .withdrawal(.answer(amount * 1000, canWithdraw: false))
             case .withdrawal, .unknown: return fundingCheck
             }
         }
@@ -271,7 +271,7 @@ final class SendAmountViewModelTests: XCTestCase {
             switch withdrawal {
             case .withdrawal(let check): return check
             case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
-            case .notFundable: return .answer(amountCredits, canWithdraw: false)
+            case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
             case .unknown: return nil
             }
         }
@@ -297,6 +297,9 @@ final class SendAmountViewModelTests: XCTestCase {
             canShield: true, accountBalanceCredits: 1_000_000_000_000, usableBalanceCredits: 1_000_000_000_000,
             feeReserveCredits: 0, maxShieldableCredits: 1_000_000_000_000)
         func shieldCapacity() async -> PlatformShieldCapacity? { capacity }
+        /// The most one Shielded transition can carry, in credits; nil while the notes cannot price one.
+        var shieldedCeiling: UInt64?
+        func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? { shieldedCeiling }
     }
 
     private func livePlanner() -> LiveSendMaxPlanner {
@@ -1806,6 +1809,34 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.setAmountText("1")
         XCTAssertEqual(vm.state, .feeFailed, "a preflight that threw is no answer")
         XCTAssertTrue(vm.isFeeFailureDialogPresented)
+    }
+
+    /// A typed Shielded amount above the most one transition can carry (the notes it needs do not fit one bundle) is
+    /// refused on Send with the old Send's words, on every Shielded-source route, as the coordinator refuses it at
+    /// send; without a ceiling (notes reconciling) it is not refused, as at send.
+    func testATypedShieldedAmountAboveTheOneTransitionCeilingSaysSoOnEveryShieldedRoute() async {
+        let live = livePlanner()
+        let destinations: [(Destination, SendRoute)] = [
+            (destination(), .shieldedToCore), (destination(.shieldedAddress, text: "shielded-" + coreText), .shieldedToShielded),
+            (destination(.platformAddress), .shieldedToPlatform), (destination(.identityID, text: ownID), .shieldedToIdentity),
+        ]
+        for (destination, route) in destinations {
+            platformFunding.shieldedCeiling = oneDash * 1000
+            let vm = SendAmountViewModel(destination: destination, pinnedSource: .shielded, balances: balances,
+                                         feeEstimator: estimator, maxPlanner: live, converter: converter,
+                                         currentIdentity: identity)
+            await vm.load()
+            XCTAssertEqual(vm.route, route)
+            await vm.setAmountText("1")
+            XCTAssertEqual(vm.state, .ready, "\(route): the ceiling itself")
+            await vm.setAmountText("1.5")
+            XCTAssertEqual(vm.state, .notEnough, "\(route)")
+            XCTAssertEqual(vm.amountErrorMessage, SendViewModel.shieldedCeilingMessage(oneDash * 1000), "\(route)")
+            XCTAssertFalse(vm.isContinueEnabled)
+            platformFunding.shieldedCeiling = nil
+            await vm.setAmountText("1.6")
+            XCTAssertEqual(vm.state, .ready, "\(route): no ceiling, no refusal")
+        }
     }
 
     /// The Send screen checks a typed Platform to Identity amount against what the top-up can fund, so an amount

@@ -307,7 +307,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             switch withdrawal {
             case .withdrawal(let check): return check
             case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
-            case .notFundable: return .answer(amountCredits, canWithdraw: false)
+            case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
             case .unknown: return nil
             }
         }
@@ -341,6 +341,9 @@ final class ExternalSendExecutorTests: XCTestCase {
             canShield: true, accountBalanceCredits: 1_000_000_000_000, usableBalanceCredits: 1_000_000_000_000,
             feeReserveCredits: 0, maxShieldableCredits: 1_000_000_000_000)
         func shieldCapacity() async -> PlatformShieldCapacity? { capacity }
+        /// The most one Shielded transition can carry, in credits; nil while the notes cannot price one.
+        var shieldedCeiling: UInt64?
+        func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? { shieldedCeiling }
     }
 
     private final class FakeFundingCandidates: PlatformFundingCandidatesReading {
@@ -1334,6 +1337,18 @@ final class ExternalSendExecutorTests: XCTestCase {
         balances.spendable = Self.amount * 10
         platformFunding.withdrawal = .unknown
         await assertPrepareThrows(.platformToCore, .balanceUnavailable)
+    }
+
+    /// Preparation refuses a typed Shielded amount above the one-transition ceiling on every Shielded-source route, as
+    /// Send does; a Max is the sweep plan and is not checked.
+    func testPreparationRefusesATypedShieldedAmountAboveTheOneTransitionCeiling() async throws {
+        balances.spendable = Self.amount * 10
+        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+            platformFunding.shieldedCeiling = Self.amount * 1000 - 1
+            await assertPrepareThrows(route, .balanceNotEnough)
+            platformFunding.shieldedCeiling = Self.amount * 1000
+            _ = try await prepare(makeExecutor(), route)
+        }
     }
 
     /// Preparation refuses a typed Platform to Shielded amount above the SDK's shield capacity, as Send does, and

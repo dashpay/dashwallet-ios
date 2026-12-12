@@ -119,14 +119,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
         switch route {
-        case .shieldedToCore:
-            return await sweepPlan(.withdrawal)
-        case .shieldedToPlatform:
-            return await sweepPlan(.unshield)
-        case .shieldedToShielded:
-            return await sweepPlan(.transfer)
-        case .shieldedToIdentity:
-            return await sweepPlan(.identityTopUpFromPool)
+        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
+            guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
+            return await sweepPlan(feeKind)
         case .coreToShielded:
             return await coreDrainMax()
         // One SDK answer gives the Max or says why there is none, as on the old Send.
@@ -500,6 +495,10 @@ final class SendAmountViewModel: ObservableObject {
     var amountErrorMessage: String? {
         switch state {
         case .notEnough:
+            // Within the balance but split across more notes than one transition carries: the old Send's words.
+            if let ceiling = facts.aboveShieldedCeiling, amountDuffs <= nativeBalance ?? 0 {
+                return SendViewModel.shieldedCeilingMessage(ceiling)
+            }
             return String(localized: "Balance not enough", comment: "External send")
         case .belowMinimum:
             return String(localized: "The minimum amount you can send is \(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs().formattedDashAmount)", comment: "External send")
@@ -1170,6 +1169,11 @@ final class SendAmountViewModel: ObservableObject {
             // One mutation: no state in between reads the new verdict with the old fee.
             var answered = self.facts
             answered.funding = SourceFacts.Funding(fundable)
+            if case .aboveShieldedCeiling(let ceiling) = fundable {
+                answered.aboveShieldedCeiling = ceiling
+            } else {
+                answered.aboveShieldedCeiling = nil
+            }
             switch result {
             case .fee(let value, _): answered.fee = .known(value)
             case .unavailable: answered.fee = .failed
@@ -1215,7 +1219,7 @@ extension SendAmountViewModel {
             answered.fee = .failed
         case .withdrawal:
             answered.fee = .noAmount
-        case .unknown, .notChecked, .fundable, .notFundable:
+        case .unknown, .notChecked, .fundable, .notFundable, .aboveShieldedCeiling:
             answered.fee = .failed
         }
         if maxNoticeEndsWithNextAnswer { maxNotice = nil }

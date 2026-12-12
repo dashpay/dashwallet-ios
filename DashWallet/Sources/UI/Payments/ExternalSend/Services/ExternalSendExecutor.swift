@@ -164,6 +164,9 @@ enum SendFundingCheck: Equatable {
     /// Platform to Core: the SDK's answer about withdrawing exactly this amount, accepted or not, with its fee,
     /// reason and range. A refusal can be temporary: the SDK reports a balance read that failed the same way.
     case withdrawal(PlatformWithdrawalAmountCheck)
+    /// A Shielded spend above the most one transition can carry (`ShieldedTransferCoordinator.spendCeilingCredits`),
+    /// in credits: the coordinator refuses it at send (`shieldedAmountExceedsBundle`).
+    case aboveShieldedCeiling(UInt64)
     /// What the funding step draws on could not be read.
     case unknown
 }
@@ -193,6 +196,9 @@ protocol PlatformSendFundingChecking {
     /// Platform to Shielded: the SDK's shield preflight, the capacity `performShield` checks again at send; nil when
     /// the preflight threw.
     func shieldCapacity() async -> PlatformShieldCapacity?
+    /// Shielded sources: the most one transition can carry for `feeKind`, in credits; nil while the note set cannot
+    /// price one (the coordinator then does not refuse on it either).
+    func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64?
 }
 
 extension PlatformSendFundingChecking {
@@ -217,6 +223,16 @@ extension PlatformSendFundingChecking {
             ? .fundable : .notFundable
     }
 
+    /// A Shielded source's typed amount within the one-transition ceiling the coordinator checks at send
+    /// (`rejectIfAboveSpendCeiling`); not checked while there is no ceiling, as at send.
+    func shieldedCeilingCheck(route: SendRoute, amountDuffs: UInt64) async -> SendFundingCheck {
+        guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route),
+              let ceiling = await shieldedSpendCeiling(feeKind: feeKind) else { return .notChecked }
+        let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        return overflow || credits > ceiling ? .aboveShieldedCeiling(ceiling) : .notChecked
+    }
+
     /// The funding step of `route` for `amountDuffs`, the one check both Send and preparation ask: these routes
     /// execute on less than the aggregate balance. Platform to Core asks the SDK about exactly that amount, Platform
     /// to Platform transfers out of the account holding the highest-balance row (and needs the fee too: unknown
@@ -233,8 +249,9 @@ extension PlatformSendFundingChecking {
             return await canTransferOnPlatform(amountDuffs: amountDuffs, feeDuffs: feeDuffs)
         case .platformToIdentity: return await canFundIdentity(amountDuffs: amountDuffs)
         case .platformToShielded: return await canShieldFromPlatform(amountDuffs: amountDuffs)
-        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
+        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+            return await shieldedCeilingCheck(route: route, amountDuffs: amountDuffs)
+        case .coreToCore, .coreToShielded, .coreToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return .notChecked
         }
     }
@@ -773,6 +790,19 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// A Max send on these routes spends the whole balance (the sweep), so the seam works out the amount itself. A
     /// check here would refuse it: in duffs the balance rounds down and the fee rounds up.
     /// The Core wallet drain is handled in `prepareRouted`, which also sets the fee it takes.
+    /// The Shielded fee kind of each Shielded-source route, as its coordinator call prices it; nil for the others.
+    nonisolated static func shieldedFeeKind(_ route: SendRoute) -> PlatformWalletManager.ShieldedFeeKind? {
+        switch route {
+        case .shieldedToCore: return .withdrawal
+        case .shieldedToPlatform: return .unshield
+        case .shieldedToShielded: return .transfer
+        case .shieldedToIdentity: return .identityTopUpFromPool
+        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
+             .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
+            return nil
+        }
+    }
+
     nonisolated static func seamSpendsWholeBalance(_ route: SendRoute) -> Bool {
         switch route {
         case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
@@ -791,7 +821,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .notChecked, .fundable: return
         case .withdrawal(let check) where check.canWithdraw: return
         // Send shows the fee failure and asks the SDK again for this amount (`confirmReportedNotEnough`).
-        case .notFundable, .withdrawal: throw ExternalSendError.balanceNotEnough
+        case .notFundable, .withdrawal, .aboveShieldedCeiling: throw ExternalSendError.balanceNotEnough
         case .unknown: throw ExternalSendError.balanceUnavailable
         }
     }
@@ -984,6 +1014,10 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
 
     func shieldCapacity() async -> PlatformShieldCapacity? {
         await readShieldCapacity()
+    }
+
+    func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
+        await MainActor.run { ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind) }
     }
 }
 
