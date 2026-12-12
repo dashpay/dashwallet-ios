@@ -73,19 +73,19 @@ enum DestinationParser {
     /// `dash:` link, whose own rules then judge it, so the link pays exactly what that link pays. nil for any other
     /// text.
     static func walletPayLink(_ text: String) -> String? {
-        // The router reads `NSURL`'s host, which `URL` does not always decode alike (IDNA mapping of non-ASCII text,
-        // `%00`): only a host both read the same is read here. As for the router, a link naming `uphold` is its
-        // integration's, not a payment.
-        guard text.hasPrefix(walletPayPrefix), !text.contains("uphold"), let url = URL(string: text),
-              url.scheme == "dashwallet", url.user() == nil, url.port == nil, url.path().isEmpty, url.query() == nil,
-              url.fragment() == nil, let host = url.host(percentEncoded: false),
-              NSURL(string: text)?.host == host else { return nil }
+        // The router's own reading: `NSURL`'s host, split as `NSString` splits it (by code unit, not by character).
+        // A `:` past the prefix is a port `NSURL` drops from the host. As for the router, a link naming `uphold` is
+        // its integration's, not a payment.
+        guard text.hasPrefix(walletPayPrefix), !text.contains("uphold"),
+              !text.dropFirst(walletPayPrefix.count).contains(":"), let url = NSURL(string: text),
+              url.scheme == "dashwallet", url.user == nil, url.port == nil, (url.path ?? "").isEmpty, url.query == nil,
+              url.fragment == nil, let host = url.host else { return nil }
         var terms: [(key: String, value: String)] = []
-        var keys: Set<Substring> = []
-        for term in host.split(separator: "&", omittingEmptySubsequences: false) {
-            let parts = term.split(separator: "=", omittingEmptySubsequences: false)
+        var keys: Set<String> = []
+        for term in (host as NSString).components(separatedBy: "&") {
+            let parts = (term as NSString).components(separatedBy: "=")
             guard parts.count == 2, keys.insert(parts[0]).inserted else { return nil }
-            terms.append((String(parts[0]), String(parts[1])))
+            terms.append((parts[0], parts[1]))
         }
         guard let address = terms.first(where: { $0.key == "pay" })?.value, !address.isEmpty,
               address.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
