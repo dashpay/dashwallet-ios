@@ -484,10 +484,27 @@ final class DestinationParserTests: XCTestCase {
         let required = try DestinationParser.parse("\(pay)&amount=1&req-r=\(request)&sender=x", network: .testnet).get()
         XCTAssertEqual(required.paymentRequestURL?.absoluteString, "https://merchant.example/pr?id=7")
         XCTAssertTrue(required.isPaymentRequestRequired)
-        let spaced = try DestinationParser.parse("Dashwallet://pay=\(address)&label=Coffee Shop&sender=x",
-                                                 network: .testnet).get()
+        let spaced = try DestinationParser.parse("\(pay)&label=Coffee Shop&sender=x", network: .testnet).get()
         XCTAssertEqual(spaced.label, "Coffee Shop")
         XCTAssertNil(spaced.callbackScheme)
+    }
+
+    /// The terms the rewrite drops are judged by it: a link that hides terms in them, or names two recipients or
+    /// two senders, is no payment.
+    func testADashwalletPayLinkThatHidesTermsIsNoPayment() {
+        let address = core(.testnet)
+        let request = "req-r=https%3A%2F%2Fm.example%2Fpr"
+        for link in [
+            "dashwallet://pay=\(address)?x&sender=s&\(request)",
+            "dashwallet://pay=\(address)&amount=1&sender=s\n\(request)",
+            "dashwallet://pay=\(address)&sender=a&sender=b",
+            "dashwallet://pay=\(address)&pay=\(core(.testnet))&sender=s",
+            "dashwallet://pay=\(address)&sender",
+            "Dashwallet://pay=\(address)&sender=s",
+        ] {
+            XCTAssertNil(DestinationParser.walletPayLink(link), link)
+            XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet).get(), link)
+        }
     }
 
     /// The text `find` accepted, as the clipboard row shows it: a whole link without its surrounding whitespace, or

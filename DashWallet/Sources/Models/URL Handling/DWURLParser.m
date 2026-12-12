@@ -103,16 +103,6 @@ NS_ASSUME_NONNULL_BEGIN
     return nil;
 }
 
-+ (nullable NSURL *)paymentURLForScannedLink:(NSURL *)url {
-    // Same routing as a deep link, so a scan pays exactly the links a deep link pays.
-    if (![url.scheme isEqual:@"dashwallet"] ||
-        ![[self actionForURL:url] isKindOfClass:DWURLPayAction.class]) {
-        return nil;
-    }
-
-    return [self paymentURLWithParams:[self parseParamsFromURL:url] namingSender:NO];
-}
-
 #pragma mark - Private
 
 + (NSDictionary<NSString *, NSString *> *)parseParamsFromURL:(NSURL *)url {

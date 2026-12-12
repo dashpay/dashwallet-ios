@@ -237,7 +237,8 @@ final class ParsedPaymentURI: NSObject {
         if scheme == "http" || scheme == "https" { return true }
         guard case .success(let destination) = DestinationParser.parse(
             rawString, network: WalletEnvironment.networkKind) else { return false }
-        return destination.paymentRequestURL != nil
+        // The scanner fetches `rURL`: only the request the new Send names is fetched.
+        return destination.paymentRequestURL == rURL
     }
 
     /// True when `string` is an Identity ID, bare, in a `dash:` link or in a `dashwallet://pay=` link, which the QR
@@ -250,20 +251,15 @@ final class ParsedPaymentURI: NSObject {
         return destination.type == .identityID
     }
 
-    /// The `dash:` URI that `DWURLParser`, the deep-link router, rewrites a `dashwallet://pay=…`
-    /// link to. Read raw, `pay=<address>` would be taken for the address. A deep link is rewritten
-    /// before it gets here, so this is a link the wallet read itself (a scan, a paste, an NFC tag):
-    /// it keeps the address and the link's own parameters and loses `sender`, since no app asked
-    /// for the payment. nil for anything the router does not turn into a payment — the plain
+    /// The `dash:` URI a `dashwallet://pay=…` link stands for (`DestinationParser.walletPayLink`).
+    /// Read raw, `pay=<address>` would be taken for the address. A deep link is rewritten by the
+    /// router before it gets here, so this is a link the wallet read itself (a scan, a paste, an
+    /// NFC tag): it keeps the address and the link's own terms and loses `sender`, since no app
+    /// asked for the payment. nil for anything that is not such a payment link — the plain
     /// `dashwallet:<address>` alias among them, which `BIP70URI` reads.
     private static func deepLinkPaymentString(for raw: String) -> String? {
-        let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard link.hasPrefix("dashwallet:"),
-              let url = URL(string: link),
-              let paymentURL = DWURLParser.paymentURL(forScannedLink: url) else {
-            return nil
-        }
-        return paymentURL.absoluteString
+        // One reading for a link the wallet read itself, here and in the new Send (`DestinationParser.parse`).
+        DestinationParser.walletPayLink(raw.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// The fetch-failed fallback: a copy without the BIP70 request URL (was the

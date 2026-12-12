@@ -116,7 +116,7 @@ struct BIP70URI {
 
         // Scheme normalization (pay: → dash:). `dashwallet:` is only the plain `dash:` alias here;
         // the `dashwallet://pay=` deep-link form is not parsed (`pay=` stays in the address) —
-        // see `ParsedPaymentURI.deepLinkPaymentString`.
+        // see `DestinationParser.walletPayLink`, which rewrites it first.
         switch trimmed[..<colon].lowercased() {
         case "pay", "dash", "dashwallet": scheme = "dash"
         case "bitcoin": scheme = "bitcoin"
