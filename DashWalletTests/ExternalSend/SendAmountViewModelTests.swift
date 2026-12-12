@@ -1027,6 +1027,33 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// A Max that carries the old Send's notice (a drain of too many separate payments) shows it next to the amount.
+    /// One rule for the line under the amount: a Max tap that found nothing is shown in every state, a typed Platform
+    /// to Core amount the SDK refuses included; a planned Max's own notice never hides a fee failure or a refusal.
+    func testAMaxThatFoundNothingIsShownInEveryStateAndAPlannedMaxsNoticeHidesNoFailure() async {
+        let toCore = await makeVM(pinned: .platform)
+        planner.fundingCheck = .notFundable
+        await toCore.setAmountText("1")
+        XCTAssertEqual(toCore.state, .withdrawalRefused)
+        planner.withdrawalProbe = .answered(.answer(1, canWithdraw: false, reason: "Only dust"))
+        await toCore.tapMax()
+        XCTAssertEqual(toCore.state, .withdrawalRefused)
+        XCTAssertEqual(toCore.amountErrorMessage, "Only dust", "the Max tap over a refused amount says why")
+
+        planner.fundingCheck = .notChecked
+        planner.notices[.coreToShielded] = "too many"
+        let drain = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .core)
+        await drain.tapMax()
+        XCTAssertEqual(drain.amountErrorMessage, "too many")
+        drain.confirmReportedFeeFailure()
+        XCTAssertEqual(drain.state, .feeFailed)
+        drain.dismissFeeFailureDialog()
+        XCTAssertEqual(drain.amountErrorMessage, SendAmountViewModel.feeFailureHeading, "the notice hides no failure")
+        planner.fundingCheck = .notFundable
+        await drain.retryFee()
+        XCTAssertEqual(drain.state, .notEnough)
+        XCTAssertEqual(drain.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText, "nor a refusal")
+    }
+
     func testAMaxWithANoticeShowsIt() async {
         let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .core)
         planner.notices[.coreToShielded] = "too many"

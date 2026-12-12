@@ -301,13 +301,16 @@ final class SendAmountViewModel: ObservableObject {
     private var isFeeFailureStreakReported = false
     /// The note that says why the source was changed, until the holder picks a source.
     @Published private(set) var sourceChangedNotice: String?
-    /// Why a Max tap filled no amount (`SendMaxPlanResult.unavailable`), or what the old Send says next to a planned
-    /// Max. It stays through the tap's own check of the amount on screen, and goes with the amount, the source, the
-    /// next Max, or the next answer about the amount after a later source read (Try again, Confirm's refusal, a re-ask
-    /// after preparation, the end of a restore sync), on every route.
+    /// Why a Max tap filled no amount (`SendMaxPlanResult.unavailable`, or a Max of 0). It stays through the tap's own
+    /// check of the amount on screen, and goes with the amount, the source, the next Max, or the next answer about the
+    /// amount after a later source read (Try again, Confirm's refusal, a re-ask after preparation, the end of a
+    /// restore sync), on every route.
     @Published private(set) var maxNotice: String? {
         didSet { maxNoticeEndsWithNextAnswer = false }
     }
+    /// What the old Send says next to the planned Max on screen (`SendMaxPlan.notice`); shown only while that Max is
+    /// ready, so it never hides a failure or a refusal.
+    @Published private(set) var maxPlanNotice: String?
     /// A source read started after the Max line was set: the next answer about the amount replaces the line.
     private var maxNoticeEndsWithNextAnswer = false
     /// How long typing must pause before the SDK is asked about a Platform to Core amount. Tests set it to zero.
@@ -530,28 +533,29 @@ final class SendAmountViewModel: ObservableObject {
         isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "External send") : nil
     }
 
-    /// Under the amount: why it cannot continue.
+    /// Under the amount: why it cannot continue. A Max tap that found nothing says why first, in every state and on
+    /// every route, so the tap never looks ignored; the line goes with the next change (`maxNotice`).
     var amountErrorMessage: String? {
+        if let maxNotice { return maxNotice }
         switch state {
-        // A Max tap over a typed amount that found nothing says why first, whatever the typed amount's own state: the
-        // tap never looks ignored. The line goes with the next change (`maxNotice`).
         case .notEnough:
-            if let maxNotice { return maxNotice }
             // Within the balance but split across more notes than one transition carries: the old Send's words.
             if let ceiling = facts.aboveShieldedCeiling, amountDuffs <= nativeBalance ?? 0 {
                 return SendViewModel.shieldedCeilingMessage(ceiling)
             }
             return Self.balanceNotEnoughText
         case .belowMinimum:
-            return maxNotice ?? String(localized: "The minimum amount you can send is \(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs().formattedDashAmount)", comment: "External send")
+            return String(localized: "The minimum amount you can send is \(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs().formattedDashAmount)", comment: "External send")
         case .feeFailed:
             // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it, with Retry.
-            return isFeeFailureDialogPresented ? nil : maxNotice ?? Self.feeFailureHeading
+            return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading
         case .withdrawalRefused:
-            // A Max planned again that found no maximum says why it is not sent; otherwise the amount's refusal.
-            return facts.max == .unplanned ? maxNotice : withdrawalRefusalMessage
-        case .amountEmpty, .estimating, .ready, .maxUnavailable:
-            return maxNotice
+            return withdrawalRefusalMessage
+        // A planned Max's own notice, only while that Max is ready.
+        case .ready:
+            return isMax ? maxPlanNotice : nil
+        case .amountEmpty, .estimating, .maxUnavailable:
+            return nil
         }
     }
 
@@ -685,6 +689,7 @@ final class SendAmountViewModel: ObservableObject {
         // for the previous amount and decides nothing for this one until asked again, so no state in between reads
         // the old refusal's failed fee as a fee failure.
         maxNotice = nil
+        maxPlanNotice = nil
         preparationFailed = false
         var next = facts
         next.max = nil
@@ -1162,6 +1167,7 @@ final class SendAmountViewModel: ObservableObject {
         return await runAmountOperation {
             if self.facts.max != .replanning { self.facts.max = .planning }
             self.maxNotice = nil
+            self.maxPlanNotice = nil
             let result: SendMaxPlanResult
             if self.source == .identity {
                 result = self.identityMax()
@@ -1178,7 +1184,7 @@ final class SendAmountViewModel: ObservableObject {
             let reason: String?
             switch result {
             case .planned(let plan) where plan.duffs > 0:
-                self.maxNotice = plan.notice
+                self.maxPlanNotice = plan.notice
                 self.amountDuffs = plan.duffs
                 self.amountText = self.shownText(forDuffs: plan.duffs)
                 self.facts.max = .planned(sweepCredits: plan.sweepCredits)
