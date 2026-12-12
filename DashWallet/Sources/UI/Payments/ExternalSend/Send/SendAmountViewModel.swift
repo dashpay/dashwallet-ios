@@ -30,13 +30,18 @@ struct SendAmountRequest: Equatable {
     /// The exact credits of the Shielded sweep plan when the amount is its Max, nil otherwise. `amount` is those
     /// credits rounded down to duffs; the coordinator checks the sweep against the credits.
     let sweepCredits: UInt64?
+    /// The destination is the holder's own Current identity, as Send decided the route from it: Confirm's name and
+    /// top-up notice read this same fact (`recipientName(for:isOwn:)`, `recipientNotice(isOwnIdentity:)`).
+    let isOwnIdentityDestination: Bool
 
-    init(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64? = nil) {
+    init(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64? = nil,
+         isOwnIdentityDestination: Bool = false) {
         self.route = route
         self.destination = destination
         self.amount = amount
         self.isMax = isMax
         self.sweepCredits = sweepCredits
+        self.isOwnIdentityDestination = isOwnIdentityDestination
     }
 }
 
@@ -498,10 +503,13 @@ final class SendAmountViewModel: ObservableObject {
     /// The To row's name for an Identity ID: "Your identity" or the username; nil falls back to the short ID. Whether
     /// it is the holder's own identity is Send's read, the one the route was decided by.
     var recipientName: String? {
-        guard let recipient else { return nil }
-        let isOwn = pairFacts.ownIdentityID == destination.text
-        return Self.recipientName(for: IdentityRecipient(
-            id: recipient.id, username: recipient.username, isOwnCurrentIdentity: isOwn))
+        recipient.flatMap { Self.recipientName(for: $0, isOwn: isOwnIdentityDestination) }
+    }
+
+    /// The destination is the holder's own Current identity, on Send's read (`pairFacts`), the one the route was
+    /// decided by.
+    private var isOwnIdentityDestination: Bool {
+        destination.type == .identityID && pairFacts.ownIdentityID == destination.text
     }
 
     private var identityMaxResult: AmountRules.MaxResult? {
@@ -853,7 +861,8 @@ final class SendAmountViewModel: ObservableObject {
         var sweepCredits: UInt64?
         if case .planned(let credits) = facts.max { sweepCredits = credits }
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
-                                            sweepCredits: sweepCredits))
+                                            sweepCredits: sweepCredits,
+                                            isOwnIdentityDestination: isOwnIdentityDestination))
         isContinuing = false
         if rereadsWhenContinueEnds {
             rereadsWhenContinueEnds = false
@@ -972,16 +981,17 @@ final class SendAmountViewModel: ObservableObject {
         return trimmed.spellingOutUnicodeNames
     }
 
-    /// "Your identity" or the username of an Identity ID recipient; nil when it has neither.
-    static func recipientName(for recipient: IdentityRecipient) -> String? {
-        recipient.isOwnCurrentIdentity
-            ? String(localized: "Your identity", comment: "External send") : recipient.username
+    /// "Your identity" or the username of an Identity ID recipient; nil when it has neither. `isOwn` is Send's fact
+    /// (`SendAmountRequest.isOwnIdentityDestination`), not the lookup's own read.
+    static func recipientName(for recipient: IdentityRecipient, isOwn: Bool) -> String? {
+        isOwn ? String(localized: "Your identity", comment: "External send") : recipient.username
     }
 
     /// The top-up note Confirm shows when the money goes to the Current identity (AC-12b); nil for someone else's
-    /// identity. The Send screen does not repeat it.
-    static func recipientNotice(for recipient: IdentityRecipient) -> String? {
-        guard recipient.isOwnCurrentIdentity else { return nil }
+    /// identity. The Send screen does not repeat it. `isOwnIdentity` is Send's fact
+    /// (`SendAmountRequest.isOwnIdentityDestination`).
+    static func recipientNotice(isOwnIdentity: Bool) -> String? {
+        guard isOwnIdentity else { return nil }
         return String(localized: "This tops up your own Identity credits.", comment: "External send")
     }
 

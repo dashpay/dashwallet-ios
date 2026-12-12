@@ -3404,6 +3404,24 @@ final class SendAmountViewModelTests: XCTestCase {
         IdentityRecipient(id: id ?? (own ? ownID : otherID), username: username, isOwnCurrentIdentity: own)
     }
 
+    /// The To row and Confirm's top-up notice read the fact Send decided the route from, handed on with Continue, not
+    /// the Address step's lookup.
+    func testTheToRowAndConfirmsNoticeReadSendsOwnIdentityFact() async {
+        let vm = await makeVM(destination(.identityID, text: ownID), pinned: .core, recipient: recipient(ownID, own: false))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertEqual(vm.recipientName, "Your identity")
+        await vm.setAmountText("1")
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.isOwnIdentityDestination, true)
+        XCTAssertNotNil(SendAmountViewModel.recipientNotice(isOwnIdentity: true))
+        XCTAssertNil(SendAmountViewModel.recipientNotice(isOwnIdentity: false))
+
+        let other = await makeVM(destination(.identityID, text: otherID), pinned: .shielded, recipient: recipient())
+        await other.setAmountText("1")
+        await other.proceed()
+        XCTAssertEqual(continued.last?.isOwnIdentityDestination, false)
+    }
+
     func testAnotherIdentityShowsItsUsername() async {
         let vm = await makeVM(destination(.identityID, text: otherID), recipient: recipient())
         XCTAssertEqual(vm.recipientName, "bob")
