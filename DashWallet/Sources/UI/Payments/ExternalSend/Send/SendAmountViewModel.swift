@@ -538,7 +538,6 @@ final class SendAmountViewModel: ObservableObject {
         preparationFailed = false
         var next = facts
         next.max = nil
-        next.awaitsSync = false
         next.confirmRefusedAmount = false
         next.aboveShieldedCeiling = nil
         if route?.isDecidedBySDKPreflight == true {
@@ -579,7 +578,7 @@ final class SendAmountViewModel: ObservableObject {
     /// A pick from Select source, with the Current identity read its row was judged by (`facts`): Send takes that
     /// read as its own, newer one, so the pick and every decision after it (the route, the To row) read one fact.
     /// Picking the source already on screen is no change: a refusal of the amount on it (Confirm's, or preparation's)
-    /// stays.
+    /// and the Max request (`rereadIntent`) stay.
     func pickSource(_ newSource: SendSource, facts: SendPairFacts) async {
         guard !isClosed else { return }
         // A refused pick changes nothing, its read included; a taken one adopts the read before its source read
@@ -593,7 +592,7 @@ final class SendAmountViewModel: ObservableObject {
         sourceChangedNotice = nil
         maxNotice = nil
         if !isSameSource { preparationFailed = false }
-        await readSource(newSource, max: isMaxAmount ? .replanning : nil,
+        await readSource(newSource, max: isSameSource ? rereadIntent : isMaxAmount ? .replanning : nil,
                          confirmRefusedAmount: isSameSource && self.facts.confirmRefusedAmount) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
@@ -1005,26 +1004,30 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// Reads the current source's balance again, keeping the amount and its Max intent: a Max, planned or being
-    /// re-planned, is planned again on the new balance; a first plan it overtakes ends.
+    /// Reads the current source's balance again, keeping the amount and its Max intent (`rereadIntent`): a Max,
+    /// planned or being re-planned, is planned again on the new balance; a first tap it overtakes stays a first tap.
     /// A Max line goes once the SDK's answer about the amount that follows lands, as on the old Send
     /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`: a check still running replaces nothing); a Max
     /// planned again sets its own.
     private func rereadSource() async {
-        // A first tap that waited for the sync stays a first tap.
-        let max: SourceFacts.Max? = switch facts.max {
-        case .planned, .replanning, .unplanned: .replanning
-        case .planning: facts.awaitsSync ? .planning : nil
-        case nil: nil
-        }
-        await readSource(source, max: max, confirmRefusedAmount: facts.confirmRefusedAmount) {
+        await readSource(source, max: rereadIntent, confirmRefusedAmount: facts.confirmRefusedAmount) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
     }
 
-    /// Re-plans Max after a balance read only while the amount is still the Max being re-planned, or a first tap that
-    /// waited for the sync: an amount typed during the read cleared it and is newer. Returns false when it was
+    /// The Max request a reread of the same source carries on: only the holder ends it (an edit, another source,
+    /// close), so a first tap stays a first tap and any other Max is planned again.
+    private var rereadIntent: SourceFacts.Max? {
+        switch facts.max {
+        case .planned, .replanning, .unplanned: .replanning
+        case .planning: .planning
+        case nil: nil
+        }
+    }
+
+    /// Re-plans Max after a balance read only while the amount is still the Max being re-planned, or a first tap a
+    /// reread carried on: an amount typed during the read cleared it and is newer. Returns false when it was
     /// overtaken.
     private func replanMaxIfStillMax() async -> Bool {
         guard facts.max == .replanning || facts.max == .planning else { return true }

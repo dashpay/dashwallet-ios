@@ -58,21 +58,21 @@ final class SendAmountViewModelTests: XCTestCase {
         var table: [SendSource: UInt64] = [:]
         /// When set, a read of this source suspends until `release`.
         var holdSource: SendSource?
-        private var held: CheckedContinuation<Void, Never>?
+        private var held: [CheckedContinuation<Void, Never>] = []
         private(set) var reads = 0
 
-        var isHolding: Bool { held != nil }
+        var isHolding: Bool { !held.isEmpty }
 
         func spendableBalance(of source: SendSource) async -> UInt64? {
             reads += 1
-            if source == holdSource { await withCheckedContinuation { held = $0 } }
+            if source == holdSource { await withCheckedContinuation { held.append($0) } }
             return table[source]
         }
 
         func release() {
             holdSource = nil
-            held?.resume()
-            held = nil
+            held.forEach { $0.resume() }
+            held = []
         }
     }
 
@@ -2741,6 +2741,31 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(firstTap.amountDuffs, 0)
         await earlier.pickSource(.shielded, facts: currentFacts)
         XCTAssertEqual(planner.requested.count, beforePicks + 1, "a waiting re-plan is")
+        // A reread of the same source never drops a waiting first tap: a pick of Core, the restore sync ending during
+        // the chain sync's own reread, or a block during that reread (it waits again); each plans it once.
+        for overtake in ["a pick of Core", "the restore sync end", "a block"] {
+            restoreSyncBlocks = overtake == "the restore sync end"
+            let vm = await unsyncedDrainVM()
+            await vm.tapMax()
+            if overtake == "a pick of Core" { await vm.pickSource(.core, facts: currentFacts) }
+            let plans = planner.requested.count
+            balances.holdSource = .core
+            chainSyncGate.send(true)
+            await waitUntilBalanceHeld()
+            if overtake == "the restore sync end" { restoreSyncGate.send(false) }
+            if overtake == "a block" { chainSyncGate.send(false) }
+            for _ in 0 ..< 50 { await Task.yield() }
+            balances.release()
+            for _ in 0 ..< 50 { await Task.yield() }
+            if overtake == "a block" {
+                XCTAssertEqual(planner.requested.count, plans, "it waits again")
+                XCTAssertFalse(vm.isContinueEnabled)
+                chainSyncGate.send(true)
+            }
+            for _ in 0 ..< 200 where !vm.isContinueEnabled { await Task.yield() }
+            XCTAssertEqual(planner.requested.count, plans + 1, overtake)
+            XCTAssertEqual(vm.amountDuffs, 499_996_000, overtake)
+        }
         let typed = await unsyncedDrainVM()
         await typed.tapMax()
         estimator.gatedAmounts = [100_000_000]
@@ -2779,7 +2804,14 @@ final class SendAmountViewModelTests: XCTestCase {
         await inFlight.value
         for _ in 0 ..< 50 { await Task.yield() }
         XCTAssertEqual(balances.reads, reads, "a flicker leaves a re-plan running while synced alone")
-        XCTAssertEqual(planner.requested.count, plans + 1)
+        planner.holdRoute = .coreToShielded
+        let planning = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !planner.isHolding { await Task.yield() }
+        chainSyncGate.send(false)
+        chainSyncGate.send(true)
+        planner.release()
+        await planning.value
+        XCTAssertEqual(planner.requested.count, plans + 2, "nor a plan in flight")
         let replanned = planner.requested.count
 
         vm.dismissFeeFailureDialog()
