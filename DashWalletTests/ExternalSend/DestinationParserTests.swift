@@ -471,8 +471,8 @@ final class DestinationParserTests: XCTestCase {
         XCTAssertThrowsError(try DestinationParser.parse(link, network: .testnet, openedByApp: true).get())
     }
 
-    /// A `dashwallet://pay=` link is judged by its `dash:` form's rules: what that form refuses, it refuses; a request
-    /// URL with a query of its own is kept whole.
+    /// A `dashwallet://pay=` link is judged by its `dash:` form's rules: what that form refuses, it refuses; a required
+    /// request is kept.
     func testADashwalletPayLinkIsJudgedAsItsDashForm() throws {
         let address = core(.testnet)
         let pay = "dashwallet://pay=\(address)"
@@ -480,26 +480,25 @@ final class DestinationParserTests: XCTestCase {
                              "a term given twice")
         XCTAssertThrowsError(try DestinationParser.parse("\(pay)&amount=1", network: .testnet).get(),
                              "no sender: not a payment link, as for the deep-link router")
-        let request = "https%3A%2F%2Fmerchant.example%2Fpr%3Fid%3D7"
+        let request = "https%3A%2F%2Fmerchant.example%2Fpr"
         let required = try DestinationParser.parse("\(pay)&amount=1&req-r=\(request)&sender=x", network: .testnet).get()
-        XCTAssertEqual(required.paymentRequestURL?.absoluteString, "https://merchant.example/pr?id=7")
+        XCTAssertEqual(required.paymentRequestURL?.absoluteString, "https://merchant.example/pr")
         XCTAssertTrue(required.isPaymentRequestRequired)
-        let spaced = try DestinationParser.parse("\(pay)&label=Coffee Shop&sender=x", network: .testnet).get()
+        let spaced = try DestinationParser.parse("\(pay)&label=Coffee%20Shop&sender=x", network: .testnet).get()
         XCTAssertEqual(spaced.label, "Coffee Shop")
         XCTAssertNil(spaced.callbackScheme)
     }
 
-    /// A `dashwallet://pay=` link pays exactly what its `dash:` form pays, its sender terms judged too; beyond that, a
-    /// link with no sender, a second `pay`, an address that is not letters and digits or another spelling of the
-    /// scheme is no payment.
+    /// A `dashwallet://pay=` link the deep-link router can read pays exactly what its `dash:` form pays, its sender
+    /// terms judged too. A link the router would read with a term dropped or overwritten (a term that is not one
+    /// `key=value`, a key given twice, anything past the host), or with no sender, is no payment.
     func testADashwalletPayLinkPaysExactlyWhatItsDashFormPays() {
         let address = core(.testnet)
         let request = "req-r=https%3A%2F%2Fm.example%2Fpr"
         for terms in [
-            "amount=1&sender=s", "amount=1 &sender=s", "amount=1\n&sender=s", "sender=a&sender=b",
-            "sender=a&sen%64er=b", "sender=app&req-sender=app", "sender=MyApp&req-sender=myapp", "sender=s&\(request)",
-            "amount=1&amount=100&sender=s", "label=Coffee Shop&sender=s", "Sender=a&sender=b", "sender=",
-            "amount=1&sen%64er=s",
+            "amount=1&sender=s", "sender=app&req-sender=app", "sender=MyApp&req-sender=myapp", "sender=s&\(request)",
+            "label=Coffee%20Shop&sender=s", "Sender=a&sender=b", "sender=", "amount=1&sen%64er=s",
+            "amount=abc&sender=s",
         ] {
             for payee in [address, core(.mainnet)] {
                 let wallet = DestinationParser.parse("dashwallet://pay=\(payee)&\(terms)", network: .testnet)
@@ -512,6 +511,19 @@ final class DestinationParserTests: XCTestCase {
             "dashwallet://pay=\(address)&sender",
             "dashwallet://pay=\(address)&sender=a=b",
             "dashwallet://pay=\(address)&sender=a%3Db",
+            "dashwallet://pay=\(address)&sender=a&sender=b",
+            "dashwallet://pay=\(address)&sender=a&sen%64er=a",
+            "dashwallet://pay=\(address)&amount=1&amount=100&sender=s",
+            "dashwallet://pay=\(address)&sender=s&pay%3D\(address)",
+            "dashwallet://pay=\(address)&x%26sender=s",
+            "dashwallet://pay=\(address)&x&sender=s",
+            "dashwallet://pay=\(address)&label=a@pay=\(address)&sender=s",
+            "dashwallet://pay=\(address)&sender=s/&amount=5",
+            "dashwallet://pay=\(address)&sender=s#&amount=5",
+            "dashwallet://pay=\(address)&sender=s&label=50%off",
+            "dashwallet://pay=\(address)&label=Coffee Shop&sender=s",
+            "dashwallet://pay=\(address)&amount=1\n&sender=s",
+            "dashwallet://pay=\(address)&sender=s&req-r=https%3A%2F%2Fm.example%2Fpr%3Fid%3D7",
             "dashwallet://pay=\(address)?x&sender=s&\(request)",
             "dashwallet://pay=\(address)&pay=\(core(.testnet))&sender=s",
             "dashwallet://pay=\(address)&pa%79=\(address)&sender=s",

@@ -65,27 +65,30 @@ enum DestinationParser {
 
     private static let walletPayPrefix = "dashwallet://pay="
 
-    /// The `dash:` link a `dashwallet://pay=<address>&…` link stands for: the address, then every other term as
-    /// written, its sender terms included, so the `dash:` link's own rules judge them all (a term given twice, a line
-    /// break, a required callback) and the link pays nothing its `dash:` form would refuse. Beyond those rules, its
-    /// address is letters and digits, it names no second `pay` and, as for the deep-link router, it names a
-    /// `sender`. nil for any other text.
+    /// The `dash:` link a `dashwallet://pay=<address>&…` link stands for. Its terms are read as the deep-link router
+    /// reads them (`DWURLParser`: the URL's percent-decoded host, split on `&` and `=`), but strictly: a term that is
+    /// not one `key=value`, a key given twice, or anything past the host (a path, a query, a fragment, a user) makes
+    /// the link no payment where the router would drop or overwrite a term. As for the router, the link names `pay`
+    /// and `sender`, and `pay` is an address of letters and digits. Every term, `sender` included, goes into the
+    /// `dash:` link, whose own rules then judge it, so the link pays exactly what that link pays. nil for any other
+    /// text.
     static func walletPayLink(_ text: String) -> String? {
-        guard text.hasPrefix(walletPayPrefix) else { return nil }
-        let terms = text.dropFirst(walletPayPrefix.count).split(separator: "&", omittingEmptySubsequences: false)
-        guard let address = terms.first, !address.isEmpty,
-              address.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
-        let rest = terms.dropFirst()
-        /// A term's key as `BIP70URI` reads it: percent-decoded, case kept.
-        func key(_ term: Substring) -> String? { String(term.prefix { $0 != "=" }).removingPercentEncoding }
-        // The router's own reading of a sender: the term percent-decoded (it reads the URL's decoded host) is
-        // `sender=<value>` with one `=`.
-        let namesSender = rest.contains { term in
-            let decoded = String(term).removingPercentEncoding ?? String(term)
-            return decoded.hasPrefix("sender=") && decoded.filter { $0 == "=" }.count == 1
+        guard text.hasPrefix(walletPayPrefix), let url = URL(string: text), url.scheme == "dashwallet",
+              url.user() == nil, url.port == nil, url.path().isEmpty, url.query() == nil, url.fragment() == nil,
+              let host = url.host(percentEncoded: false) else { return nil }
+        var terms: [(key: String, value: String)] = []
+        for term in host.split(separator: "&", omittingEmptySubsequences: false) {
+            let parts = term.split(separator: "=", omittingEmptySubsequences: false)
+            guard parts.count == 2, !terms.contains(where: { $0.key == parts[0] }) else { return nil }
+            terms.append((String(parts[0]), String(parts[1])))
         }
-        guard namesSender, !rest.contains(where: { key($0) == "pay" }) else { return nil }
-        return "dash:\(address)?\(rest.joined(separator: "&"))"
+        guard let address = terms.first(where: { $0.key == "pay" })?.value, !address.isEmpty,
+              address.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              terms.contains(where: { $0.key == "sender" }) else { return nil }
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        func encoded(_ part: String) -> String { part.addingPercentEncoding(withAllowedCharacters: unreserved) ?? part }
+        let query = terms.filter { $0.key != "pay" }.map { "\(encoded($0.key))=\(encoded($0.value))" }
+        return "dash:\(address)?\(query.joined(separator: "&"))"
     }
 
     /// Text that starts with a payment scheme (`dash:`, `pay:`, `dashwallet:`, `bitcoin:`), alone or with the rest
