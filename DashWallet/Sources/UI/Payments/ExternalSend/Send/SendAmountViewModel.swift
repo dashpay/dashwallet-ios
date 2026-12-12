@@ -812,11 +812,10 @@ final class SendAmountViewModel: ObservableObject {
     /// A typed Platform to Core amount is asked about again at once instead (its fee quote fails on a refusal too),
     /// with Continue off meanwhile: a refusal shows the SDK's reason or range; an acceptance shows the fee failure
     /// with Try again (`preparationFailed`), as preparation just failed on it.
-    /// Preparation's fee failure ends a Max line with the next answer about the amount, on every route, as a source
-    /// read does: the re-ask still running replaces nothing.
+    /// A Max line is not cleared here: every way out of the failure is a source read, whose next answer about the
+    /// amount ends it (the re-ask still running replaces nothing).
     func confirmReportedFeeFailure() {
         guard !isClosed else { return }
-        maxNoticeEndsWithNextAnswer = maxNotice != nil
         guard route?.isDecidedBySDKPreflight == true, !isMaxAmount else {
             facts.fee = .failed
             return

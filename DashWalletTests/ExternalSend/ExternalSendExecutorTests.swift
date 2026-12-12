@@ -2145,9 +2145,9 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(logged.allSatisfy(isSent))
     }
 
-    /// Platform's minimum withdrawal (`min_withdrawal_amount` plus the asset unlock's Core fee, 1190 duffs) applies to
-    /// the address and the shielded withdrawals as to the identity one: below it the send is refused before anything
-    /// is built.
+    /// The app's minimum withdrawal (`min_withdrawal_amount` plus the asset unlock's Core fee, 1190 duffs) applies to a
+    /// shielded withdrawal to Core: below it the send is refused before anything is built. Platform to Core has no app
+    /// floor (the SDK decides it), and an Identity source is checked where its credits are spent.
     func testWithdrawalToCoreBelowTheNetworkMinimumIsNotSentBelowMinimum() async throws {
         let minimumDuffs = IdentityWithdrawViewModel.minimumWithdrawalCredits / 1000
         let executor = makeExecutor()

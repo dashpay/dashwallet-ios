@@ -802,8 +802,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Shared
 
-    /// A Shielded or Identity withdrawal to Core below Platform's minimum withdrawal (`min_withdrawal_amount` plus the
-    /// asset unlock's Core fee, `minimumWithdrawalCredits`) is rejected, so nothing is built. A Core top-up of an identity
+    /// A Shielded withdrawal to Core below Platform's minimum withdrawal (`min_withdrawal_amount` plus the asset
+    /// unlock's Core fee, `minimumWithdrawalCredits`) is rejected, so nothing is built; an Identity withdrawal is
+    /// checked against the same minimum where its credits are spent (`LiveIdentityCreditsSend`). A Core top-up of an identity
     /// whose lock (the amount plus the Platform fee it carries) is below the SDK's minimum is refused before the asset
     /// lock is built.
     private static func minimumAmountRefusal(_ prepared: PreparedExternalSend) -> MinimumAmountRefusal? {
