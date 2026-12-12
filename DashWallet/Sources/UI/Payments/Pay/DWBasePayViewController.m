@@ -300,6 +300,10 @@ NS_ASSUME_NONNULL_BEGIN
         DWTxDetailModel *model = [[DWTxDetailModel alloc] initWithTxidWire:txidWire];
         SuccessTxDetailViewController *vc = [[SuccessTxDetailViewController alloc] initWithModel:model];
         vc.delegate = self;
+        // Only Close leaves: it runs `finishSendFlow`, which takes the sent
+        // payment off the form. A swipe would leave it there, ready to send
+        // again.
+        vc.modalInPresentation = YES;
         [self presentViewController:vc
                            animated:YES
                          completion:nil];

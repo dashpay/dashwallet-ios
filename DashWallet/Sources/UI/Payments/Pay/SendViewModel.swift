@@ -1628,14 +1628,6 @@ final class SendViewModel: ObservableObject {
         handOffWalletContext = activeWalletContext()
     }
 
-    /// A send from a form its host keeps left as sent (it went out, or may
-    /// have): its recipient and amount are not offered again.
-    func clearAfterSend() {
-        DWLogger.log("Send: the kept form is cleared after a send that may have gone out")
-        amountText = "0"
-        addressText = ""
-    }
-
     /// The send is known to have sent nothing, the entry changed, or the
     /// amount step opens for a new send: the amount is judged again.
     func endSendHandOff() {

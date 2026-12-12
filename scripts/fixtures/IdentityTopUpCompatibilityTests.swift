@@ -274,6 +274,8 @@ import XCTest
         XCTAssertEqual(host.manager!.unshieldCalls, 1)
         XCTAssertEqual(original.topUpCalls, 0)
         XCTAssertEqual(host.wallet!.topUpCalls, 0)
+        XCTAssertTrue(model.canTopUp(from: .platform), "the second leg was refused before its call: finish from Platform")
+        XCTAssertFalse(model.mayHaveSent)
     }
 
     func testARefusalBeforeAnySpendCallProvesNothingWasSent() async {

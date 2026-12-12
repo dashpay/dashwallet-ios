@@ -139,9 +139,15 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     harness = harness.replace("    // RUNNER_RESUME", "\n".join(
         caller_method(runner, marker) for marker in (
             "    enum Phase: Equatable {", "    enum Notice: Equatable {",
-            "    func resumeCoreDrain(", "    private func apply(")))
+            "    struct PlatformShieldCapacityChange: Equatable {",
+            "    func resumeCoreDrain(", "    private func apply(", "    private func notePlatformShieldCapacityChange(")))
     policy = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift").read_text()
-    possible_send = policy[policy.index("enum PossibleSendText {"):]
+    start = policy.index("enum PossibleSendText {")
+    end, depth = policy.index("{", start) + 1, 1
+    while depth:
+        depth += (policy[end] == "{") - (policy[end] == "}")
+        end += 1
+    possible_send = policy[start:end]
     (source / "Coordinator.swift").write_text(harness + "\n" + possible_send)
     (tests / "RecoveryTests.swift").symlink_to(repository / "scripts/fixtures/AssetLockRecoveryTests.swift")
     (package / "Package.swift").write_text('''// swift-tools-version: 5.9

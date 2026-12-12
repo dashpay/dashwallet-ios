@@ -778,6 +778,31 @@ final class AssetLockRecoveryTests: XCTestCase {
         }
     }
 
+    /// A drain recovery resumes a lock that already exists: its own text
+    /// says why it stopped.
+    func testADrainRecoveryKeepsItsOwnFailureText() {
+        let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+        runner.isCoreDrainRecovery = true
+        runner.coordinator.lockHeld = true
+        runner.coordinator.handleFailure(NSError(domain: "test", code: 1))
+        XCTAssertEqual(runner.notice, .failed("test failure"))
+    }
+
+    /// A new shield capacity leads to another payment: reported only after a
+    /// failure that proved nothing was sent.
+    func testTheRunnerReportsAShieldCapacityChangeOnlyAfterAProvenNoSend() {
+        for (spendCalled, reported) in [(false, true), (true, false)] {
+            let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+                manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+            runner.request = InternalTransferRequest(kind: .route(0))
+            runner.coordinator.spendCalled = spendCalled
+            runner.coordinator.handleFailure(ShieldedTransferCoordinator.CoordinatorError.platformShieldCapacityChanged(
+                maxShieldableCredits: 5))
+            XCTAssertEqual(runner.platformShieldCapacityChange != nil, reported, "spend called: \(spendCalled)")
+        }
+    }
+
     func testAResumeRefusalRustClassedNotSentStillMayHaveSent() async {
         let manager = TestManager()
         manager.error = NotSentRefusal()

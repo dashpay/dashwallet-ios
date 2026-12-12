@@ -113,6 +113,7 @@ final class ShieldedTransferCoordinator {
     enum CoordinatorError: Error {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
+        case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {
@@ -177,7 +178,7 @@ final class ShieldedTransferCoordinator {
     }
     func stopAssetLockPolling() {}
     // `handleFailure` is production's (PRODUCTION_METHODS); only its text is the harness's.
-    static func failureMessage(for error: Error) -> String {
+    static func failureMessage(for error: Error, sentNothing: Bool) -> String {
         error is CancellationError ? CoordinatorError.authCancelled.errorDescription! : "test failure"
     }
     enum Funding { case coinJoinDrain }
@@ -260,6 +261,7 @@ struct InternalTransferRequest {
     enum Kind { case route(Int) }
     let kind: Kind
     var coreShieldedDrain: Int?
+    var platformShieldAmountWasMax = false
 }
 @MainActor final class RunnerAuthorizer {
     var authorizations = 0
@@ -280,7 +282,7 @@ enum DWIdentityAuthorizer {
         self.coordinator = coordinator
         coordinator.onPhaseChange = { [weak self] in self?.apply($0) }
     }
-    func notePlatformShieldCapacityChange() {}
+    var platformShieldCapacityChange: PlatformShieldCapacityChange?
     var settlements: [Bool] = []
     func settle(sentNothing: Bool) { settlements.append(sentNothing) }
     // RUNNER_RESUME

@@ -262,7 +262,7 @@ enum AssetLockInputLimit {
     }
 
     /// The error the coordinators' wrappers carry, unwrapped all the way.
-    /// `ShieldedTransferCoordinator.failureMessage(for:)` unwraps the
+    /// `ShieldedTransferCoordinator.failureMessage(for:sentNothing:)` unwraps the
     /// recipient-mismatch refusal through it too.
     static func innermost(_ error: Error) -> Error {
         switch error {
@@ -460,7 +460,7 @@ enum PossibleSendText {
     static var message: String {
         String(
             localized: "The transfer may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your balances and history before making another transfer.",
-            comment: "Identity transfer result unknown")
+            comment: "A payment's result is unknown: it may have been sent")
     }
 
     static func failure(_ text: String, sentNothing: Bool) -> String {

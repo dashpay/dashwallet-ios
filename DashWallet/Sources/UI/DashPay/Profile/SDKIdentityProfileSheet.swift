@@ -774,7 +774,8 @@ final class IdentityTopUpViewModel: ObservableObject {
     private func logFailure(_ error: Error, source: FundingSource) {
         DWLogger.log("Identity top-up: failed (\(type(of: AssetLockInputLimit.innermost(error)))), source: \(source), "
             + "spend called: \(spendCalled), sent nothing: \(failureSentNothing), "
-            + "may have sent: \(failedAfterPossibleSend), moved to Platform: \(movedToPlatform)")
+            + "may have sent: \(failedAfterPossibleSend), moved to Platform: \(movedToPlatform), "
+            + "second leg called: \(secondLegCalled)")
     }
 
     /// The privacy-default two-step: Shielded → own Platform address →
