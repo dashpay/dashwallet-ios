@@ -69,10 +69,12 @@ final class ConfirmViewModelContactTests: XCTestCase {
                                                 address: Data(repeating: 0xD3, count: 43))
 
     private func makeVM(
-        route: SendRoute = .identityShieldedToContact, username: String = "alice"
+        route: SendRoute = .identityShieldedToContact, username: String = "alice", alias: String? = "Alice",
+        profileDisplayName: String? = nil
     ) throws -> ConfirmViewModel {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: username,
-                                          alias: "Alice", createdAt: Date(timeIntervalSince1970: 1))
+                                          profileDisplayName: profileDisplayName, alias: alias,
+                                          createdAt: Date(timeIntervalSince1970: 1))
         let destination = Destination(contact: try XCTUnwrap(ContactTarget(contact: contact)))
         return ConfirmViewModel(
             request: SendAmountRequest(route: route, destination: destination, amount: 1_000_000, isMax: false),
@@ -109,6 +111,20 @@ final class ConfirmViewModelContactTests: XCTestCase {
             return XCTFail("not prepared for a contact")
         }
         XCTAssertEqual(target.username, "alice.dash")
+    }
+
+    /// A contact with no name of its own is named «Identity Shielded», the account it is paid on, with its username
+    /// without «@» under it, on the row and to VoiceOver (SCR-07, QA Q1); a profile's display name is a name.
+    func testAContactWithNoNameOfItsOwnIsNamedIdentityShieldedWithItsUsernameWithoutTheAt() async throws {
+        let unnamed = try makeVM(username: "ross11123.dash", alias: nil)
+        await unnamed.start()
+        XCTAssertEqual(unnamed.toText, "Identity Shielded\nross11123")
+        XCTAssertEqual(unnamed.toAccessibilityValue, "Identity Shielded, ross11123")
+
+        let profileNamed = try makeVM(username: "ross11123", alias: nil, profileDisplayName: "Ross")
+        await profileNamed.start()
+        XCTAssertEqual(profileNamed.toText, "Ross\n@ross11123")
+        XCTAssertEqual(profileNamed.toAccessibilityValue, "Ross, @ross11123")
     }
 
     /// After a Max, Confirm names what stays on the source before the payer taps Confirm (AC-06, SCR-07).

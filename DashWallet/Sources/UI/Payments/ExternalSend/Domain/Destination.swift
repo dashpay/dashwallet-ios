@@ -93,11 +93,15 @@ struct ContactTarget: Equatable {
     let identityId: Data
     /// The contact's DPNS username, never empty.
     let username: String
-    /// The name the contact list shows for the contact.
+    /// The name the contact list shows for the contact: its own name, or its username in its place.
     let name: String
+    /// Whether `name` is a name of the contact's own (an alias or a profile display name), not its username.
+    let hasOwnName: Bool
 
-    /// The username as a contact payment shows it: «@» and the label without its «.dash».
-    var shownUsername: String { "@" + username.withoutDashSuffix }
+    /// The username as a contact payment shows it under the contact's title: the label without its «.dash», after
+    /// «@» when the title is the contact's own name; alone when the title is the account it is paid on (SCR-04,
+    /// SCR-07).
+    var shownUsername: String { hasOwnName ? "@" + username.withoutDashSuffix : username.withoutDashSuffix }
 
     /// The target of a payment to `contact`; nil when no username is held for the contact, since the recipient is
     /// read under its username.
@@ -106,6 +110,7 @@ struct ContactTarget: Equatable {
         identityId = contact.contactIdentityId
         self.username = username
         name = contact.displayTitle
+        hasOwnName = contact.displayTitleIsName
     }
 }
 
