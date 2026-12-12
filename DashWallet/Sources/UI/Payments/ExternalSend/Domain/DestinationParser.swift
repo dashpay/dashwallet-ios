@@ -73,11 +73,13 @@ enum DestinationParser {
     /// `dash:` link, whose own rules then judge it, so the link pays exactly what that link pays. nil for any other
     /// text.
     static func walletPayLink(_ text: String) -> String? {
-        // ASCII only: `URL` maps a host with other characters (IDNA: fullwidth digits to ASCII, lowercase), which the
-        // router's `NSURL` does not. A `%` left after decoding is an escape the two decode differently.
-        guard text.hasPrefix(walletPayPrefix), text.allSatisfy(\.isASCII), let url = URL(string: text),
+        // The router reads `NSURL`'s host, which `URL` does not always decode alike (IDNA mapping of non-ASCII text,
+        // `%00`): only a host both read the same is read here. As for the router, a link naming `uphold` is its
+        // integration's, not a payment.
+        guard text.hasPrefix(walletPayPrefix), !text.contains("uphold"), let url = URL(string: text),
               url.scheme == "dashwallet", url.user() == nil, url.port == nil, url.path().isEmpty, url.query() == nil,
-              url.fragment() == nil, let host = url.host(percentEncoded: false), !host.contains("%") else { return nil }
+              url.fragment() == nil, let host = url.host(percentEncoded: false),
+              NSURL(string: text)?.host == host else { return nil }
         var terms: [(key: String, value: String)] = []
         var keys: Set<Substring> = []
         for term in host.split(separator: "&", omittingEmptySubsequences: false) {
