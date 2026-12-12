@@ -1346,6 +1346,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
             platformFunding.shieldedCeiling = Self.amount * 1000 - 1
             await assertPrepareThrows(route, .balanceNotEnough)
+            _ = try await prepare(makeExecutor(), route, isMax: true)
             platformFunding.shieldedCeiling = Self.amount * 1000
             _ = try await prepare(makeExecutor(), route)
         }

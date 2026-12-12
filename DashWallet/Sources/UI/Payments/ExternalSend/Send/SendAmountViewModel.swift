@@ -168,7 +168,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     }
 
     /// A Max of `duffs`; nil was not read (no reason: the fee failure), 0 leaves nothing to send, with `zeroReason`.
-    private static func plan(_ duffs: UInt64?, zeroReason: String) -> SendMaxPlanResult {
+    static func plan(_ duffs: UInt64?, zeroReason: String) -> SendMaxPlanResult {
         guard let duffs else { return .unavailable(reason: nil) }
         guard duffs > 0 else { return .unavailable(reason: zeroReason) }
         return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil))
@@ -200,31 +200,39 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         do {
             let context = try CoreShieldedDrainService.currentContext()
             let service = CoreShieldedDrainService()
-            guard try service.store.load(context) == nil else {
-                return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
-            }
+            guard try service.store.load(context) == nil else { return Self.drainPlan(quote: nil, insufficientFunds: "") }
             let quote = try await service.manager(for: context).shieldedWalletDrainPreview(walletId: context.walletId)
             let state = SwiftDashSDKWalletState.shared
-            let insufficientFunds = InternalTransferViewModel.coreDrainInsufficientFundsMessage(
-                coreSpendableDuffs: state.feeAwareMaxSendable(), coreBalanceDuffs: state.balance?.total ?? 0)
-            let estimate = CoreShieldedDrainMaxController.estimate(from: quote, insufficientFundsMessage: {
-                insufficientFunds
-            })
-            guard estimate.isConfirmable, let duffs = estimate.amountDuffs else {
-                return .unavailable(reason: insufficientFunds)
-            }
-            let notice = quote.status == .inputLimitMayBeExceeded ? estimate.notice : nil
-            return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil, notice: notice))
+            return Self.drainPlan(quote: quote, insufficientFunds: InternalTransferViewModel.coreDrainInsufficientFundsMessage(
+                coreSpendableDuffs: state.feeAwareMaxSendable(), coreBalanceDuffs: state.balance?.total ?? 0))
         } catch {
             return .unavailable(reason: nil)
         }
+    }
+
+    /// The drain's Max from its quote; nil `quote` is a Max transfer still pending, an earlier payment.
+    static func drainPlan(quote: WalletDrainPreview?, insufficientFunds: String) -> SendMaxPlanResult {
+        guard let quote else { return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage) }
+        let estimate = CoreShieldedDrainMaxController.estimate(from: quote, insufficientFundsMessage: {
+            insufficientFunds
+        })
+        guard estimate.isConfirmable, let duffs = estimate.amountDuffs else {
+            return .unavailable(reason: insufficientFunds)
+        }
+        let notice = quote.status == .inputLimitMayBeExceeded ? estimate.notice : nil
+        return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil, notice: notice))
     }
 
     /// The Shielded sweep plan; a sweep waiting for an earlier spend to confirm says so, as the old Send does. A pool
     /// the planner cannot read or price is the fee failure.
     @MainActor
     private func sweepPlan(_ kind: PlatformWalletManager.ShieldedFeeKind) -> SendMaxPlanResult {
-        switch ShieldedTransferCoordinator.sweepAvailability(feeKind: kind) {
+        Self.sweepPlan(ShieldedTransferCoordinator.sweepAvailability(feeKind: kind))
+    }
+
+    @MainActor
+    static func sweepPlan(_ availability: ShieldedSweepAvailability) -> SendMaxPlanResult {
+        switch availability {
         case .ready(let plan):
             guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
                 return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))

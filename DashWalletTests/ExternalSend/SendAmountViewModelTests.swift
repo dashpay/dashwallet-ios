@@ -1156,6 +1156,47 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(estimator.calls.isEmpty, "\(estimator.calls)")
     }
 
+    /// The reasons the live planner gives, in the old screens' words: a sweep waiting for an earlier spend, a sweep
+    /// under one duff, a pool it cannot read; a pending drain, a drain without enough funds, one of too many inputs
+    /// (planned, with its notice); a Core Max of 0; a Platform balance that cannot shield anything.
+    func testTheLivePlannerSaysWhyThereIsNoMaxOnEachRoute() async {
+        func sweep(_ credits: UInt64) -> ShieldedSweepAvailability {
+            .ready(ShieldedSweepPlan(amountCredits: credits, feeCredits: 1, inputCredits: credits + 1,
+                                     remainingCredits: 0, followUpCredits: 0))
+        }
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.waitingForConfirmation(5_000_000)),
+                       .unavailable(reason: SendViewModel.shieldedConfirmingMessage(5_000_000)))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999)),
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable), .unavailable(reason: nil))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500)),
+                       .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500)))
+
+        func quote(_ status: WalletDrainPreview.Status, credits: UInt64?) -> WalletDrainPreview {
+            WalletDrainPreview(candidateInputCount: 3, candidateBalanceDuffs: 1_000_000, poolFeeCredits: 9_000_000,
+                               estimatedL1FeeDuffs: 500, estimatedRecipientCredits: credits, status: status)
+        }
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: nil, insufficientFunds: "short"),
+                       .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.insufficientFunds, credits: nil), insufficientFunds: "short"),
+                       .unavailable(reason: "short"))
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.ready, credits: 999), insufficientFunds: "short"),
+                       .unavailable(reason: "short"), "under one duff pays nothing")
+        guard case .planned(let tooMany) = LiveSendMaxPlanner.drainPlan(
+            quote: quote(.inputLimitMayBeExceeded, credits: 900_000_000), insufficientFunds: "short") else {
+            return XCTFail("a drain of too many inputs keeps its Max")
+        }
+        XCTAssertEqual(tooMany.duffs, 900_000)
+        XCTAssertNotNil(tooMany.notice)
+
+        XCTAssertEqual(LiveSendMaxPlanner.plan(0, zeroReason: "fee"), .unavailable(reason: "fee"), "a Core Max of 0")
+        platformFunding.capacity = PlatformShieldCapacity(
+            canShield: false, accountBalanceCredits: 1_000, usableBalanceCredits: 0, feeReserveCredits: 1_000,
+            maxShieldableCredits: 0)
+        let cannotShield = await livePlanner().maxPlan(route: .platformToShielded)
+        XCTAssertEqual(cannotShield, .unavailable(reason: InternalTransferViewModel.platformShieldHeadroomUnavailableMessage))
+    }
+
     /// No fee read is the fee failure (no reason); a fee that eats the balance says so, as the old screens do.
     func testTheLivePlannerHasNoMaxWithoutABalanceOrAFeeAndSaysWhyWhenTheFeeEatsTheBalance() async {
         balances.table = [.core: 1_000]
@@ -1539,8 +1580,13 @@ final class SendAmountViewModelTests: XCTestCase {
         closed.close()
         await closed.load()
         XCTAssertEqual(closed.state, .estimating, "a closed Send reads nothing")
-        await planning.proceed()
-        XCTAssertTrue(continued.isEmpty)
+        estimator.gatedAmounts = []
+        let ready = await makeVM()
+        await ready.setAmountText("1")
+        XCTAssertTrue(ready.isContinueEnabled)
+        ready.close()
+        await ready.proceed()
+        XCTAssertTrue(continued.isEmpty, "a closed Send does not continue")
     }
 
     /// Platform to Core opened with a Platform balance the cache cannot read is still the SDK's to decide.
@@ -2634,14 +2680,18 @@ final class SendAmountViewModelTests: XCTestCase {
         for _ in 0 ..< 200 where release == nil { await Task.yield() }
 
         planner.table[.shieldedToCore] = 100_000_000
-        let requested = planner.requested.count
+        balances.holdSource = .shielded
         restoreSyncGate.send(false)
-        for _ in 0 ..< 50 { await Task.yield() }
-        XCTAssertEqual(planner.requested.count, requested, "nothing is planned while Continue prepares")
+        // The sync's reread, were it started, would reach this read at once: it does not start.
+        for _ in 0 ..< 50 where !balances.isHolding { await Task.yield() }
+        XCTAssertFalse(balances.isHolding, "nothing is read or planned while Continue prepares")
         XCTAssertEqual(vm.amountDuffs, 299_000_000)
 
         release?.resume()
-        await continuing.value
+        let finished = Task { await continuing.value }
+        await waitUntilBalanceHeld()
+        balances.release()
+        await finished.value
         XCTAssertEqual(vm.amountDuffs, 100_000_000, "the Max is planned again once Continue returned")
     }
 
