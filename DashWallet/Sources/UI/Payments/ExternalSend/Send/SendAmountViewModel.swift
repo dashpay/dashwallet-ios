@@ -670,7 +670,7 @@ final class SendAmountViewModel: ObservableObject {
         guard isContinueEnabled, !isClosed, let route else { return }
         isContinuing = true
         var sweepCredits: UInt64?
-        if case .planned(let credits) = facts.max { sweepCredits = credits }
+        if case .planned(let credits, _) = facts.max { sweepCredits = credits }
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
                                             sweepCredits: sweepCredits,
                                             isOwnIdentityDestination: isOwnIdentityDestination))
@@ -1024,7 +1024,7 @@ final class SendAmountViewModel: ObservableObject {
                 self.maxPlanNotice = plan.notice
                 self.amountDuffs = plan.duffs
                 self.amountText = self.shownText(forDuffs: plan.duffs)
-                self.facts.max = .planned(sweepCredits: plan.sweepCredits)
+                self.facts.max = .planned(sweepCredits: plan.sweepCredits, sweepFeeCredits: plan.sweepFeeCredits)
                 return
             // A Max of 0 duffs leaves nothing to send: it says why, as a Max that found nothing does.
             case .planned(let plan):
@@ -1056,7 +1056,9 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// Estimates the fee for the route and amount and asks whether the route's funding step can pay the amount; an
-    /// unknown answer fails like the fee, with Try again. An answer that a later operation has overtaken is dropped.
+    /// unknown answer fails like the fee, with Try again. A planned Shielded Max shows its sweep plan's fee for the
+    /// notes it spends, in duffs rounded up, as preparation does. An answer that a later operation has overtaken is
+    /// dropped.
     /// With `reusingKnownFee`, a route whose fee ignores the amount keeps the fee it already has, without the state
     /// turning to estimating; a failed or running estimate is never reused. The funding check runs either way.
     @discardableResult
@@ -1073,7 +1075,9 @@ final class SendAmountViewModel: ObservableObject {
             if reused == nil { self.facts.fee = .pending }
             self.facts.funding = .pending
             let result: SendFeeEstimate
-            if let reused {
+            if case .planned(_, let sweepFee?) = self.facts.max {
+                result = .fee(ExternalSendFeeEstimator.duffs(sweepFee))
+            } else if let reused {
                 result = .fee(reused)
             } else {
                 result = await self.feeEstimator.estimate(route: route, amount: amount)

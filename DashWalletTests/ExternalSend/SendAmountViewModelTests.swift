@@ -157,6 +157,8 @@ final class SendAmountViewModelTests: XCTestCase {
         var notices: [SendRoute: String] = [:]
         /// A Shielded sweep plan's exact credits, by route.
         var sweepCredits: [SendRoute: UInt64] = [:]
+        /// A Shielded sweep plan's fee for the notes it spends, by route.
+        var sweepFees: [SendRoute: UInt64] = [:]
         /// What the funding step answers for any amount.
         var fundingCheck: SendFundingCheck = .notChecked
         private(set) var requested: [SendRoute] = []
@@ -199,7 +201,8 @@ final class SendAmountViewModelTests: XCTestCase {
                 } ?? .failed)
             } else {
                 result = table[route].map {
-                    .planned(SendMaxPlan(duffs: $0, sweepCredits: sweepCredits[route], notice: notices[route]))
+                    .planned(SendMaxPlan(duffs: $0, sweepCredits: sweepCredits[route], sweepFeeCredits: sweepFees[route],
+                                         notice: notices[route]))
                 }
                     ?? .unavailable(reason: reasons[route])
             }
@@ -781,6 +784,19 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.proceed()
         XCTAssertEqual(continued.last?.isMax, false)
         XCTAssertNil(continued.last?.sweepCredits)
+    }
+
+    /// A Shielded Max shows its sweep plan's fee for the notes it spends (credits rounded up to duffs), not the
+    /// two-action estimate; a typed amount after it is estimated again.
+    func testShieldedMaxShowsTheSweepPlansFee() async {
+        balances.table[.core] = 0
+        planner.sweepFees[.shieldedToCore] = 7_000_001
+        let vm = await makeVM()
+        await vm.tapMax()
+        XCTAssertEqual(vm.fee, 7_001)
+        XCTAssertTrue(vm.isContinueEnabled)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.fee, 2_000)
     }
 
     func testMaxUsesTheRoutePlannerOfEachSource() async {
