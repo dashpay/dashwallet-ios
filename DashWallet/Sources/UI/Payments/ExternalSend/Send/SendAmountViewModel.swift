@@ -114,7 +114,8 @@ final class SendAmountViewModel: ObservableObject {
     }
     /// The fee-failure dialog is open. It opens once per failure streak: the first `.feeFailed` after an answered
     /// estimate opens it, and no later failure reopens it until an estimate is answered again. A failure of a drain
-    /// Max planned before the sync (`drainMaxAwaitsSync`) opens nothing and counts toward no streak.
+    /// Max planned before the sync (`drainMaxAwaitsSync`) opens nothing, and is not carried past the hold
+    /// (`withoutHeldVerdicts`).
     @Published private(set) var isFeeFailureDialogPresented = false
     /// The dialog already opened for the current failure streak.
     private var isFeeFailureStreakReported = false
@@ -173,7 +174,7 @@ final class SendAmountViewModel: ObservableObject {
             }
             // One mutation: no state in between offers the pre-sync plan. The flag ends after it, so no failure of
             // that plan is left to open the dialog.
-            var replanning = facts
+            var replanning = Self.withoutHeldVerdicts(facts)
             replanning.max = .replanning
             replanning.balance = .loading
             facts = replanning
@@ -393,7 +394,7 @@ final class SendAmountViewModel: ObservableObject {
     /// fee failure's heading after Close. Otherwise a Max tap that found nothing says why first, in every state and on
     /// every route, so the tap never looks ignored; the line goes with the next change (`maxNotice`).
     var amountErrorMessage: String? {
-        if state == .feeFailed, isFeeFailureDialogPresented { return nil }
+        if isFeeFailureDialogPresented { return nil }
         if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
         if state == .feeFailed { return Self.feeFailureHeading }
         if let maxNotice { return maxNotice }
@@ -558,7 +559,7 @@ final class SendAmountViewModel: ObservableObject {
         maxNotice = nil
         maxPlanNotice = nil
         preparationFailed = false
-        var next = facts
+        var next = drainMaxAwaitsSync ? Self.withoutHeldVerdicts(facts) : facts
         next.max = nil
         next.confirmRefusedAmount = false
         next.aboveShieldedCeiling = nil
@@ -966,8 +967,9 @@ final class SendAmountViewModel: ObservableObject {
     /// closes it. An empty source never reaches `.feeFailed`.
     private func syncFeeFailureDialog() {
         if drainMaxAwaitsSync {
-            // The sync re-plans this Max and decides afresh: a dialog open from an earlier failure closes, without
-            // counting as the holder's Close.
+            // The sync re-plans this Max and decides afresh; the hold neither ends nor starts a streak. Only a dialog
+            // open when the hold begins closes, and only that one, not being the holder's Close, may open again.
+            guard isFeeFailureDialogPresented else { return }
             isFeeFailureDialogPresented = false
             isFeeFailureStreakReported = false
         } else if state == .feeFailed {
@@ -981,6 +983,15 @@ final class SendAmountViewModel: ObservableObject {
             isFeeFailureStreakReported = false
             isFeeFailureDialogPresented = false
         }
+    }
+
+    /// `facts` without what a held drain Max's plan failed on (its fee or funding verdict): what follows the hold (an
+    /// edit, the re-plan after the sync) asks again instead of carrying that failure. A pick or a read starts afresh.
+    private static func withoutHeldVerdicts(_ facts: SourceFacts) -> SourceFacts {
+        var next = facts
+        if next.fee == .failed { next.fee = .pending }
+        if next.funding == .unknown { next.funding = .pending }
+        return next
     }
 
     /// Platform to Core: the SDK answered the amount on screen (accepted with its fee, or refused), or there is no

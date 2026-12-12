@@ -2703,6 +2703,8 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertFalse(vm.isContinueEnabled, label)
             XCTAssertFalse(vm.isFeeRetryOffered, label)
             XCTAssertFalse(vm.isFeeFailureDialogPresented, label)
+            XCTAssertFalse(vm.isBlockedBySync, "no restore note: \(label)")
+            if label == "planned" { XCTAssertEqual(vm.state, .ready) }
             await syncAndReplan(vm)
             XCTAssertEqual(vm.amountDuffs, 499_990_000, label)
             XCTAssertTrue(vm.isContinueEnabled, label)
@@ -2830,8 +2832,36 @@ final class SendAmountViewModelTests: XCTestCase {
 
         let edited = await heldFailingDrainVM()
         estimator.results[.coreToShielded] = .fee(4_000)
-        await edited.setAmountText("1")
-        XCTAssertFalse(edited.isFeeFailureDialogPresented, "the edit shows no dialog of the held failure")
+        estimator.gatedAmounts = [100_000_000]
+        let edit = Task { await edited.setAmountText("1") }
+        await waitUntilGated(100_000_000)
+        XCTAssertEqual(edited.state, .estimating, "the edit carries no held failure")
+        XCTAssertFalse(edited.isFeeFailureDialogPresented)
+        estimator.release(100_000_000)
+        await edit.value
+        XCTAssertFalse(edited.isFeeFailureDialogPresented)
+
+        // A dialog open when a hold begins closes and may open again for the re-plan's failure; after Close, Try
+        // again's re-plan during a flicker stays in the streak and opens nothing.
+        restoreSyncBlocks = true
+        let reopened = await heldFailingDrainVM()
+        chainSyncGate.send(true)
+        for _ in 0 ..< 200 where !reopened.isFeeFailureDialogPresented { await Task.yield() }
+        chainSyncGate.send(false)
+        restoreSyncGate.send(false)
+        for _ in 0 ..< 200 where reopened.isFeeFailureDialogPresented { await Task.yield() }
+        XCTAssertFalse(reopened.isFeeFailureDialogPresented, "the hold closed it")
+        chainSyncGate.send(true)
+        for _ in 0 ..< 200 where !reopened.isFeeFailureDialogPresented { await Task.yield() }
+        XCTAssertTrue(reopened.isFeeFailureDialogPresented, "open again for the re-plan's failure")
+        reopened.dismissFeeFailureDialog()
+        chainSyncGate.send(false)
+        await reopened.retryFee()
+        chainSyncGate.send(true)
+        for _ in 0 ..< 200 where reopened.state != .feeFailed || reopened.isPlanningMax { await Task.yield() }
+        XCTAssertEqual(reopened.state, .feeFailed)
+        XCTAssertFalse(reopened.isFeeFailureDialogPresented, "Close holds for the streak")
+        XCTAssertEqual(reopened.amountErrorMessage, SendAmountViewModel.feeFailureHeading)
     }
 
     /// Under Continue nothing is marked or read for a sync (a Max Confirm's refusal re-planned unsynced, a reread
