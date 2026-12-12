@@ -53,7 +53,7 @@ final class AddressViewModelTests: XCTestCase {
             return declines ? nil : content
         }
 
-        var hasStrings: Bool { content != nil }
+        var hasContent: Bool { content != nil }
     }
 
     private final class FakeLookup: IdentityLooking {
@@ -295,18 +295,36 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(handed.count, 1)
     }
 
-    /// The contents can go on again after Address is shown again, after a check that ended (a failed fetch), or after
-    /// an edit.
-    func testAddressGivesItsContentsBackAfterAHandOn() async {
+    /// Contents handed on stay handed on through the caller's check, whose end opens the next screen: Continue is off
+    /// until Address is shown again or the field is edited.
+    func testContentsHandedOnGoOnAgainOnlyAfterReopenOrAnEdit() async {
         let vm = makeVM()
         vm.setText("dash:?r=https://merchant.example/pay/1")
         await vm.continueTapped()
+        XCTAssertFalse(vm.canContinue)
         vm.endChecking(vm.beginChecking())
+        XCTAssertEqual(vm.state, .entered)
+        XCTAssertFalse(vm.canContinue, "the fetch's end opened the next screen")
         await vm.continueTapped()
-        XCTAssertEqual(handed.count, 2, "a failed fetch gives the field back")
+        XCTAssertEqual(handed.count, 1)
+        vm.reopen()
+        XCTAssertTrue(vm.canContinue)
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 2)
+        vm.setText(core(network))
+        XCTAssertTrue(vm.canContinue, "an edit gives the field back")
+        await vm.continueTapped()
+        XCTAssertEqual(handed.count, 3)
+    }
+
+    /// Clearing drops the link an empty field holds (a scanned request without an address).
+    func testClearingAnEmptyFieldDropsTheLinkItHolds() async throws {
+        let vm = makeVM()
+        vm.show(try XCTUnwrap(scanned("dash:?r=https://merchant.example/pay/1")))
+        vm.clear()
         vm.setText(core(network))
         await vm.continueTapped()
-        XCTAssertEqual(handed.count, 3, "an edit gives it back")
+        XCTAssertNil(handed.last?.0.paymentRequestURL)
     }
 
     func testAFoundIdentityGoesOnOnce() async {

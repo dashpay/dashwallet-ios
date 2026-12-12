@@ -22,19 +22,23 @@ import UIKit
 /// The one place the Address screen reads the clipboard. Faked in tests.
 protocol ClipboardReading {
     func readString() -> String?
-    /// Whether the clipboard holds text, without reading it (no paste prompt).
-    var hasStrings: Bool { get }
+    /// Whether the clipboard holds text or a URL, without reading it (no paste prompt).
+    var hasContent: Bool { get }
 }
 
 /// Reads `UIPasteboard.general`. Only `AddressViewModel.showClipboard()` calls it, inside the tap, so the
 /// system paste notice never appears before the user asks. A paste the user declines reads as nil.
 struct LiveClipboard: ClipboardReading {
+    /// One read, so one paste prompt: the first text item wherever it sits among the items (`string` reads the first
+    /// item only), else the first URL item (an app's Copy Link may put a link as a URL only).
     func readString() -> String? {
-        // The first text item, wherever it sits among the items: `string` reads the first item only.
-        UIPasteboard.general.strings?.first
+        let pasteboard = UIPasteboard.general
+        if pasteboard.hasStrings { return pasteboard.strings?.first }
+        if pasteboard.hasURLs { return pasteboard.urls?.first?.absoluteString }
+        return nil
     }
 
-    var hasStrings: Bool { UIPasteboard.general.hasStrings }
+    var hasContent: Bool { UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs }
 }
 
 /// SCR-02 Address: enter, paste on tap or scan a destination. Everything invalid or unknown stops here;
@@ -70,8 +74,8 @@ final class AddressViewModel: ObservableObject {
     /// The check that holds the field read-only: the newest one begun for its current contents; nil when none.
     private var check: Int?
     private var lastCheck = 0
-    /// The contents were handed on and the field was not given back since (a check's end, `reopen()`, new contents).
-    private var isHandedOn = false
+    /// The contents were handed on, and Address was not shown again (`reopen()`) nor given new contents since.
+    @Published private(set) var isHandedOn = false
     /// The destination a scan, a link or the clipboard put in the field, whole: Continue and Retry go on with it,
     /// its amount, label, message and request kept (an Identity is checked first). Any edit of the field drops it.
     private var fieldLink: Destination?
@@ -91,7 +95,7 @@ final class AddressViewModel: ObservableObject {
         self.pasteboard = pasteboard
     }
 
-    var canContinue: Bool { state == .entered }
+    var canContinue: Bool { state == .entered && !isHandedOn }
     var isFieldReadOnly: Bool { state == .checking }
 
     #if DEBUG
@@ -134,6 +138,7 @@ final class AddressViewModel: ObservableObject {
         text = newText
         fieldLink = nil
         clipboard = .button
+        isHandedOn = false
         release()
     }
 
@@ -145,10 +150,9 @@ final class AddressViewModel: ObservableObject {
         return lastCheck
     }
 
-    /// Gives the field back: its contents decide its state, and they can be handed on again.
+    /// Gives the field back: its contents decide its state.
     private func release() {
         check = nil
-        isHandedOn = false
         state = contentsState
     }
 
@@ -163,7 +167,7 @@ final class AddressViewModel: ObservableObject {
     private var contentsState: State { text.isEmpty ? .initial : .entered }
 
     func clear() {
-        setText("")
+        replaceText(with: "")
     }
 
     // MARK: - Clipboard
@@ -171,9 +175,9 @@ final class AddressViewModel: ObservableObject {
     func showClipboard() {
         guard !isFieldReadOnly else { return }
         guard let content = pasteboard.readString() else {
-            // Text the clipboard holds but the read did not return is a paste the user declined: nothing is said
+            // Content the clipboard holds but the read did not return is a paste the user declined: nothing is said
             // about what the clipboard holds.
-            clipboard = pasteboard.hasStrings ? .button : .nothing
+            clipboard = pasteboard.hasContent ? .button : .nothing
             return
         }
         let found = DestinationParser.findMatch(in: content, network: network)
@@ -190,9 +194,9 @@ final class AddressViewModel: ObservableObject {
 
     // MARK: - Continue
 
-    /// Contents already handed on go on once: a second tap waits for `reopen()`, a check's end or an edit.
+    /// Contents handed on go on once: Continue waits for `reopen()` or an edit.
     func continueTapped() async {
-        guard canContinue, !isHandedOn, !isClosed else { return }
+        guard canContinue, !isClosed else { return }
         await resolveField()
     }
 

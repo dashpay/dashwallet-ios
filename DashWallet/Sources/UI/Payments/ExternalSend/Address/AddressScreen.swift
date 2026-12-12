@@ -187,7 +187,7 @@ private struct PreviewClipboard: ClipboardReading {
     var content: String?
 
     func readString() -> String? { content }
-    var hasStrings: Bool { content != nil }
+    var hasContent: Bool { content != nil }
 }
 
 private struct PreviewLookup: IdentityLooking {
