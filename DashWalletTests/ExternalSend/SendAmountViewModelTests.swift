@@ -1080,6 +1080,36 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(drain.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText, "nor a refusal")
     }
 
+    /// AC-01b: the fee failure wins over a Max reason kept over a typed amount: under the open dialog there is no line,
+    /// after Close the fee-failure heading. A tap-time failure and a preparation failure alike; preparation's ends the
+    /// Max line.
+    func testTheFeeFailureWinsOverAKeptMaxReason() async {
+        planner.table[.coreToCore] = nil
+        planner.reasons[.coreToCore] = "pending"
+        let tap = await makeVM()
+        await tap.setAmountText("1")
+        estimator.results[.coreToCore] = .unavailable
+        await tap.tapMax()
+        XCTAssertEqual(tap.state, .feeFailed)
+        XCTAssertTrue(tap.isFeeFailureDialogPresented)
+        XCTAssertNil(tap.amountErrorMessage)
+        tap.dismissFeeFailureDialog()
+        XCTAssertEqual(tap.amountErrorMessage, SendAmountViewModel.feeFailureHeading)
+
+        estimator.results[.coreToCore] = nil
+        let prep = await makeVM()
+        await prep.setAmountText("1")
+        await prep.tapMax()
+        XCTAssertEqual(prep.amountErrorMessage, "pending")
+        prep.confirmReportedFeeFailure()
+        XCTAssertNil(prep.amountErrorMessage, "the dialog says it")
+        prep.dismissFeeFailureDialog()
+        XCTAssertEqual(prep.amountErrorMessage, SendAmountViewModel.feeFailureHeading)
+        await prep.retryFee()
+        XCTAssertEqual(prep.state, .ready)
+        XCTAssertNil(prep.amountErrorMessage, "preparation's answer ended the Max line")
+    }
+
     func testAMaxWithANoticeShowsIt() async {
         let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .core)
         planner.notices[.coreToShielded] = "too many"

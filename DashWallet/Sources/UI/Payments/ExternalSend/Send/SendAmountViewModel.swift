@@ -553,9 +553,11 @@ final class SendAmountViewModel: ObservableObject {
         isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "External send") : nil
     }
 
-    /// Under the amount: why it cannot continue. A Max tap that found nothing says why first, in every state and on
+    /// Under the amount: why it cannot continue. The fee failure wins (AC-01b): under its open dialog there is no
+    /// line, after Close its heading. Otherwise a Max tap that found nothing says why first, in every state and on
     /// every route, so the tap never looks ignored; the line goes with the next change (`maxNotice`).
     var amountErrorMessage: String? {
+        if state == .feeFailed { return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading }
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
@@ -566,9 +568,9 @@ final class SendAmountViewModel: ObservableObject {
             return Self.balanceNotEnoughText
         case .belowMinimum:
             return String(localized: "The minimum amount you can send is \((route.flatMap(Self.minimumDuffs) ?? 0).formattedDashAmount)", comment: "External send")
+        // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it (above).
         case .feeFailed:
-            // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it, with Retry.
-            return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading
+            return nil
         case .withdrawalRefused:
             return withdrawalRefusalMessage
         // A planned Max's own notice, only while that Max is ready.
@@ -807,8 +809,10 @@ final class SendAmountViewModel: ObservableObject {
     /// A typed Platform to Core amount is asked about again at once instead (its fee quote fails on a refusal too),
     /// with Continue off meanwhile: a refusal shows the SDK's reason or range; an acceptance shows the fee failure
     /// with Try again (`preparationFailed`), as preparation just failed on it.
+    /// Preparation's fee failure is an answer about the amount on screen: it ends a Max line on every route.
     func confirmReportedFeeFailure() {
         guard !isClosed else { return }
+        maxNotice = nil
         guard route?.isDecidedBySDKPreflight == true, !isMaxAmount else {
             facts.fee = .failed
             return
