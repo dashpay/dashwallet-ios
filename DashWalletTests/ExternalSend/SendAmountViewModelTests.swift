@@ -2682,6 +2682,106 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isContinueEnabled, "a typed amount does not wait for the sync")
     }
 
+    /// A drain Max on the Core source before the chain syncs, with `setUp`'s Max; `release` syncs the chain with a new
+    /// Max and waits until it is the one Continue offers.
+    private func unsyncedDrainVM() async -> SendAmountViewModel {
+        chainSyncGate.send(false)
+        balances.table = [.core: coreBalance, .shielded: 0, .platform: 0]
+        return await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText))
+    }
+
+    private func syncAndReplan(_ vm: SendAmountViewModel) async {
+        planner.table[.coreToShielded] = 499_990_000
+        planner.reasons[.coreToShielded] = nil
+        chainSyncGate.send(true)
+        planner.release()
+        for _ in 0 ..< 200 where vm.amountDuffs != 499_990_000 || !vm.isContinueEnabled { await Task.yield() }
+    }
+
+    /// Held in every state of the Max (planned, being planned, found nothing with or without a reason, found nothing
+    /// over an earlier Max): the sync text wins over the Max line and the fee failure, with no Try again and Continue
+    /// off; each is planned again once the chain syncs.
+    func testACoreToShieldedMaxInAnyStateIsHeldUntilTheChainSyncsThenPlannedAgain() async {
+        let cases: [(String, (SendAmountViewModel) async -> Void)] = [
+            ("planned", { await $0.tapMax() }),
+            ("being planned", { [planner] vm in
+                planner.holdRoute = .coreToShielded
+                Task { await vm.tapMax() }
+                for _ in 0 ..< 200 where !planner.isHolding { await Task.yield() }
+            }),
+            ("nothing read", { [planner] in planner.table[.coreToShielded] = nil; await $0.tapMax() }),
+            ("a reason", { [planner] in
+                planner.table[.coreToShielded] = nil
+                planner.reasons[.coreToShielded] = "short"
+                await $0.tapMax()
+            }),
+            ("over an earlier Max", { [planner] in
+                await $0.tapMax()
+                planner.table[.coreToShielded] = nil
+                await $0.tapMax()
+            }),
+        ]
+        for (label, enter) in cases {
+            planner.table[.coreToShielded] = 499_996_000
+            let vm = await unsyncedDrainVM()
+            await enter(vm)
+            XCTAssertEqual(vm.amountErrorMessage, CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription,
+                           label)
+            XCTAssertFalse(vm.isContinueEnabled, label)
+            XCTAssertFalse(vm.isFeeRetryOffered, label)
+            XCTAssertFalse(vm.isFeeFailureDialogPresented, label)
+            await syncAndReplan(vm)
+            XCTAssertEqual(vm.amountDuffs, 499_990_000, label)
+            XCTAssertTrue(vm.isContinueEnabled, label)
+            XCTAssertNil(vm.amountErrorMessage, label)
+            XCTAssertFalse(vm.isFeeFailureDialogPresented, label)
+        }
+    }
+
+    /// The chain leaves `.syncDone` on every block. A drain Max planned while synced is only held while it is not, and
+    /// not planned again: not on a flicker, not during Continue, and not once the Send is closed; a Max planned before
+    /// the sync is planned again once, even when the restore sync ends with the chain sync.
+    func testTheChainSyncFlickerReplansOnlyADrainMaxPlannedBeforeItOnce() async {
+        let synced = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText))
+        await synced.tapMax()
+        let plans = planner.requested.count
+        chainSyncGate.send(false)
+        XCTAssertFalse(synced.isContinueEnabled)
+        chainSyncGate.send(true)
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(planner.requested.count, plans, "a flicker plans nothing again")
+        XCTAssertTrue(synced.isContinueEnabled)
+
+        var release: CheckedContinuation<Void, Never>?
+        synced.onContinue = { _ in await withCheckedContinuation { release = $0 } }
+        let continuing = Task { await synced.proceed() }
+        for _ in 0 ..< 200 where release == nil { await Task.yield() }
+        chainSyncGate.send(false)
+        chainSyncGate.send(true)
+        release?.resume()
+        await continuing.value
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(planner.requested.count, plans, "nothing is planned during or after Continue")
+
+        let closed = await unsyncedDrainVM()
+        await closed.tapMax()
+        closed.close()
+        let beforeClose = planner.requested.count
+        chainSyncGate.send(true)
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(planner.requested.count, beforeClose, "a closed Send plans nothing")
+
+        restoreSyncBlocks = true
+        let both = await unsyncedDrainVM()
+        await both.tapMax()
+        let beforeBoth = planner.requested.count
+        restoreSyncGate.send(false)
+        await syncAndReplan(both)
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(planner.requested.count, beforeBoth + 1, "both gates ending start one reread")
+        XCTAssertTrue(both.isContinueEnabled)
+    }
+
     /// Funds restored while Send is open count once the restore sync ends, without picking the source again.
     /// The restore sync ending while Continue prepares re-plans nothing under it: the Max on screen stays the one being
     /// prepared, and the balance is read again (the Max planned again) once Continue returns.

@@ -154,14 +154,30 @@ final class SendAmountViewModel: ObservableObject {
     private var initialRestoreSyncCancellable: AnyCancellable?
     private let initialRestoreSyncNow: () -> Bool
     /// The chain is synced (`SyncingActivityMonitor` `.syncDone`), which the Core to Shielded drain needs
-    /// (`ShieldedTransferCoordinator.performWalletDrain`). A drain Max on screen is planned again once it is.
+    /// (`ShieldedTransferCoordinator.performWalletDrain`). It leaves `.syncDone` on every new block, so it turns false
+    /// and back on a synced wallet too. A drain Max planned or attempted before it turned true is planned again then,
+    /// marked re-planning at once so Continue is off until that plan lands; one planned while synced is only held.
     @Published private var isChainSynced = false {
         didSet {
-            guard !oldValue, isChainSynced, route == .coreToShielded, isMaxAmount else { return }
-            rereadWhenSyncEnds()
+            if !oldValue, isChainSynced, drainMaxAwaitsSync, !isClosed, route == .coreToShielded, facts.max != nil {
+                drainMaxAwaitsSync = false
+                if !isContinuing {
+                    // One mutation: no state in between offers the pre-sync plan or its failure.
+                    var replanning = facts
+                    replanning.max = .replanning
+                    replanning.balance = .loading
+                    facts = replanning
+                }
+                rereadWhenSyncEnds()
+            }
+            syncFeeFailureDialog()
         }
     }
     private var chainSyncCancellable: AnyCancellable?
+    /// The drain Max was last planned or attempted while the chain was not synced.
+    private var drainMaxAwaitsSync = false
+    /// A reread for an ended sync is started and has not begun yet: a second gate ending with it starts none.
+    private var isSyncRereadPending = false
 
     /// Called with what Continue hands on; only when `isContinueEnabled`. Continue shows busy until it returns.
     var onContinue: ((SendAmountRequest) async -> Void)?
@@ -362,13 +378,13 @@ final class SendAmountViewModel: ObservableObject {
         isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "External send") : nil
     }
 
-    /// Under the amount: why it cannot continue. The fee failure wins (AC-01b): under its open dialog there is no
-    /// line, after Close its heading. A Core to Shielded Max before the chain syncs says so, in the old Send's words.
-    /// Otherwise a Max tap that found nothing says why first, in every state and on
+    /// Under the amount: why it cannot continue. A Core to Shielded Max before the chain syncs says so first, in the
+    /// old Send's words, in any state of the Max. Then the fee failure (AC-01b): under its open dialog there is no
+    /// line, after Close its heading. Otherwise a Max tap that found nothing says why first, in every state and on
     /// every route, so the tap never looks ignored; the line goes with the next change (`maxNotice`).
     var amountErrorMessage: String? {
-        if state == .feeFailed { return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading }
         if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
+        if state == .feeFailed { return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading }
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
@@ -442,9 +458,10 @@ final class SendAmountViewModel: ObservableObject {
     /// The Core source cannot send during a restored wallet's first sync; the other sources can.
     var isBlockedBySync: Bool { source == .core && isInitialRestoreSyncRunning }
 
-    /// A Core to Shielded Max (the drain) waits for the chain to sync: the drain refuses before it
+    /// A Core to Shielded Max (the drain), in any state (being planned, planned, or not planned, with or without an
+    /// amount), waits for the chain to sync: the drain refuses before it
     /// (`CoreShieldedDrainService.ServiceError.requiresSync`). A typed amount on the route does not wait.
-    private var isDrainWaitingForSync: Bool { route == .coreToShielded && isMaxAmount && !isChainSynced }
+    private var isDrainWaitingForSync: Bool { route == .coreToShielded && facts.max != nil && !isChainSynced }
 
     /// A Max plan is running: its amount is not in yet.
     var isPlanningMax: Bool { facts.max == .planning || facts.max == .replanning }
@@ -679,7 +696,9 @@ final class SendAmountViewModel: ObservableObject {
     /// failed retry leaves the dialog closed, never the holder without a way to read again (AC-01b). Also while the
     /// SDK refuses a Platform to Core amount: a refusal can be a balance read that failed.
     var isFeeRetryOffered: Bool {
-        state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused || state == .maxUnavailable
+        !isDrainWaitingForSync
+            && (state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused
+                || state == .maxUnavailable)
     }
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
@@ -935,7 +954,10 @@ final class SendAmountViewModel: ObservableObject {
     /// funding all read; for Platform to Core, the SDK's answer about the amount, or no amount) ends the streak and
     /// closes it. An empty source never reaches `.feeFailed`.
     private func syncFeeFailureDialog() {
-        if state == .feeFailed {
+        // A drain Max held for the sync says that instead.
+        if isDrainWaitingForSync {
+            isFeeFailureDialogPresented = false
+        } else if state == .feeFailed {
             guard !isFeeFailureStreakReported else { return }
             isFeeFailureStreakReported = true
             isFeeFailureDialogPresented = true
@@ -971,9 +993,9 @@ final class SendAmountViewModel: ObservableObject {
 
     /// A sync Send waited for ended: reads the source again, a Max on it planned again. Before the starting source is
     /// applied there is no source to read again: `load` reads it once it is. While Continue prepares the amount on
-    /// screen, nothing re-plans it: `proceed` reads it once it returns.
+    /// screen, nothing re-plans it: `proceed` reads it once it returns. Gates that end together start one reread.
     private func rereadWhenSyncEnds() {
-        guard didLoad else { return }
+        guard didLoad, !isClosed, !isSyncRereadPending else { return }
         guard isStartingSourceSettled else {
             rereadsWhenStartingSourceSettles = true
             return
@@ -982,7 +1004,11 @@ final class SendAmountViewModel: ObservableObject {
             rereadsWhenContinueEnds = true
             return
         }
-        Task { await self.rereadSource() }
+        isSyncRereadPending = true
+        Task {
+            self.isSyncRereadPending = false
+            await self.rereadSource()
+        }
     }
 
     /// Reads the current source's balance again, keeping the amount and its Max intent: a Max, planned or being
@@ -1028,6 +1054,7 @@ final class SendAmountViewModel: ObservableObject {
         guard let route else { return true }
         return await runAmountOperation {
             if self.facts.max != .replanning { self.facts.max = .planning }
+            self.drainMaxAwaitsSync = route == .coreToShielded && !self.isChainSynced
             self.maxNotice = nil
             self.maxPlanNotice = nil
             // With the DashPay reserve spent Max is off, and the reserve note says why, once (SCR-04 id-max-disabled):
