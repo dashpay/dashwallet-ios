@@ -113,12 +113,9 @@ final class SendAmountViewModel: ObservableObject {
         didSet { syncFeeFailureDialog() }
     }
     /// The fee-failure dialog is open. It opens once per failure streak: the first `.feeFailed` after an answered
-    /// estimate opens it, and no later failure reopens it until an estimate is answered again. Only Close, Try again
-    /// and an answered estimate close it.
-    @Published private var isFeeFailureDialogOpen = false
-    /// The open dialog shows, except while a drain Max is held for the sync, which says that instead; it shows again
-    /// when the hold ends.
-    var isFeeFailureDialogPresented: Bool { isFeeFailureDialogOpen && !isDrainWaitingForSync }
+    /// estimate opens it, and no later failure reopens it until an estimate is answered again. A failure of a drain
+    /// Max planned before the sync (`drainMaxAwaitsSync`) opens nothing and counts toward no streak.
+    @Published private(set) var isFeeFailureDialogPresented = false
     /// The dialog already opened for the current failure streak.
     private var isFeeFailureStreakReported = false
     /// The note that says why the source was changed, until the holder picks a source.
@@ -168,19 +165,27 @@ final class SendAmountViewModel: ObservableObject {
     @Published private var isChainSynced = false {
         didSet {
             guard !oldValue, isChainSynced, drainMaxAwaitsSync, !isClosed else { return }
-            drainMaxAwaitsSync = false
-            // One mutation: no state in between offers the pre-sync plan or its failure. Continue is off while the
-            // flag is set (the chain is not synced), so it never prepares here.
+            // A refusal from Confirm can plan the Max again while Continue prepares: nothing is marked or read under
+            // it, and `proceed` reads the source again once it returns.
+            guard !isContinuing else {
+                rereadsWhenContinueEnds = true
+                return
+            }
+            // One mutation: no state in between offers the pre-sync plan. The flag ends after it, so no failure of
+            // that plan is left to open the dialog.
             var replanning = facts
             replanning.max = .replanning
             replanning.balance = .loading
             facts = replanning
+            drainMaxAwaitsSync = false
             rereadWhenSyncEnds()
         }
     }
     private var chainSyncCancellable: AnyCancellable?
     /// The drain Max on screen was last planned or attempted while the chain was not synced; cleared with that Max.
-    private var drainMaxAwaitsSync = false
+    private var drainMaxAwaitsSync = false {
+        didSet { syncFeeFailureDialog() }
+    }
     /// A reread for an ended sync is started and has not begun yet: a second gate ending with it starts none.
     private var isSyncRereadPending = false
 
@@ -383,13 +388,14 @@ final class SendAmountViewModel: ObservableObject {
         isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "External send") : nil
     }
 
-    /// Under the amount: why it cannot continue. A Core to Shielded Max before the chain syncs says so first, in the
-    /// old Send's words, in any state of the Max. Then the fee failure (AC-01b): under its open dialog there is no
-    /// line, after Close its heading. Otherwise a Max tap that found nothing says why first, in every state and on
+    /// Under the amount: why it cannot continue. Under an open fee-failure dialog there is no line (AC-01b). A Core to
+    /// Shielded Max before the chain syncs says so next, in the old Send's words, in any state of the Max; then the
+    /// fee failure's heading after Close. Otherwise a Max tap that found nothing says why first, in every state and on
     /// every route, so the tap never looks ignored; the line goes with the next change (`maxNotice`).
     var amountErrorMessage: String? {
+        if state == .feeFailed, isFeeFailureDialogPresented { return nil }
         if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
-        if state == .feeFailed { return isFeeFailureDialogPresented ? nil : Self.feeFailureHeading }
+        if state == .feeFailed { return Self.feeFailureHeading }
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
@@ -692,7 +698,7 @@ final class SendAmountViewModel: ObservableObject {
     /// not only failed. A Max is planned again on the new balance. A failure of this retry stays in the streak, so
     /// the dialog does not reopen for it.
     func retryFee() async {
-        isFeeFailureDialogOpen = false
+        isFeeFailureDialogPresented = false
         preparationFailed = false
         await rereadSource()
     }
@@ -708,7 +714,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
     func dismissFeeFailureDialog() {
-        isFeeFailureDialogOpen = false
+        isFeeFailureDialogPresented = false
     }
 
     func proceed() async {
@@ -959,16 +965,21 @@ final class SendAmountViewModel: ObservableObject {
     /// funding all read; for Platform to Core, the SDK's answer about the amount, or no amount) ends the streak and
     /// closes it. An empty source never reaches `.feeFailed`.
     private func syncFeeFailureDialog() {
-        if state == .feeFailed {
+        if drainMaxAwaitsSync {
+            // The sync re-plans this Max and decides afresh: a dialog open from an earlier failure closes, without
+            // counting as the holder's Close.
+            isFeeFailureDialogPresented = false
+            isFeeFailureStreakReported = false
+        } else if state == .feeFailed {
             guard !isFeeFailureStreakReported else { return }
             isFeeFailureStreakReported = true
-            isFeeFailureDialogOpen = true
+            isFeeFailureDialogPresented = true
             DWLogger.log("External send: fee estimate failed, route \(route.map { "\($0)" } ?? "none")")
         } else if route?.isDecidedBySDKPreflight == true ? isSDKAnswered
                     : facts.knownBalance != nil && facts.knownFee != nil
                         && (facts.funding == .ok || facts.funding == .refused) {
             isFeeFailureStreakReported = false
-            isFeeFailureDialogOpen = false
+            isFeeFailureDialogPresented = false
         }
     }
 
@@ -1011,6 +1022,11 @@ final class SendAmountViewModel: ObservableObject {
         isSyncRereadPending = true
         Task {
             self.isSyncRereadPending = false
+            // Continue began after this reread was started: it waits for Continue, as above.
+            guard !self.isContinuing else {
+                self.rereadsWhenContinueEnds = true
+                return
+            }
             await self.rereadSource()
         }
     }
