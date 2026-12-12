@@ -95,7 +95,9 @@ struct ContactTarget: Equatable {
     let username: String
     /// The name the contact list shows for the contact: its own name, or its username in its place.
     let name: String
-    /// Whether `name` is a name of the contact's own (an alias or a profile display name), not its username.
+    /// Whether `name` is a name of the contact's own (an alias or a profile display name), not its username. A name
+    /// that only repeats the username (letter case, surrounding spaces and «.dash» aside) is not one, so the
+    /// username is never shown twice (SCR-04, SCR-07, QA Q1).
     let hasOwnName: Bool
 
     /// The username as a contact payment shows it under the contact's title: the label without its «.dash», after
@@ -110,7 +112,12 @@ struct ContactTarget: Equatable {
         identityId = contact.contactIdentityId
         self.username = username
         name = contact.displayTitle
-        hasOwnName = contact.displayTitleIsName
+        hasOwnName = contact.displayTitleIsName && !Self.repeats(username, name: name)
+    }
+
+    private static func repeats(_ username: String, name: String) -> Bool {
+        let shown = name.trimmingCharacters(in: .whitespacesAndNewlines).withoutDashSuffix
+        return shown.caseInsensitiveCompare(username.withoutDashSuffix) == .orderedSame
     }
 }
 
