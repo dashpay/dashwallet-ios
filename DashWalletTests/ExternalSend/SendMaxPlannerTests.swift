@@ -219,6 +219,9 @@ final class SendMaxPlannerTests: XCTestCase {
         }
         XCTAssertEqual(tooMany.duffs, 900_000)
         XCTAssertNotNil(tooMany.notice)
+        // Above the SDK's input limit the quote carries no amount: the input-limit notice, not insufficient funds.
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.inputLimitMayBeExceeded, credits: nil), insufficientFunds: "short"),
+                       .unavailable(reason: tooMany.notice))
 
         XCTAssertEqual(LiveSendMaxPlanner.plan(0, zeroReason: "fee"), .unavailable(reason: "fee"), "a Core Max of 0")
         platformFunding.capacity = PlatformShieldCapacity(
