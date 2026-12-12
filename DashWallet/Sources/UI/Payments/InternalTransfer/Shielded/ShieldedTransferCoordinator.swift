@@ -667,8 +667,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
             // No cancellation check, unlike `performAssetLock`'s `executionRefusal`: every caller starts a drain in a
             // task it never stores or cancels (Confirm, the old Send, Internal Transfer).
-            // TODO(drain-cancel): once a caller can cancel a drain, refuse a cancelled task before the executor's
-            // confirmation read (`LiveCoreTwoStepSend.drainConfirmation`) and here, and decide how
+            // TODO(drain-cancel, dashwallet-ios#1668): once a caller can cancel a drain, refuse a cancelled task
+            // before the executor's confirmation read (`LiveCoreTwoStepSend.drainConfirmation`) and here, and decide how
             // `CoreShieldedDrainService.previewAgain` reads a cancellation (today a Max not confirmed).
             env = try resolveEnvironment()
             operation = try service.prepare(confirmation.context, recipient: recipient)
