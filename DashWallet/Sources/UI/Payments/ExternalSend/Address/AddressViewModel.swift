@@ -30,7 +30,8 @@ protocol ClipboardReading {
 /// system paste notice never appears before the user asks. A paste the user declines reads as nil.
 struct LiveClipboard: ClipboardReading {
     func readString() -> String? {
-        UIPasteboard.general.string
+        // The first text item, wherever it sits among the items: `string` reads the first item only.
+        UIPasteboard.general.strings?.first
     }
 
     var hasStrings: Bool { UIPasteboard.general.hasStrings }
@@ -66,8 +67,10 @@ final class AddressViewModel: ObservableObject {
     @Published private(set) var text = ""
     /// The field's keyboard focus, two-way with the field.
     @Published var isFieldFocused = false
-    /// How many request fetches the flow has begun and not ended (`beginChecking` / `endChecking`).
-    private var checkingDepth = 0
+    /// Request fetches begun (`beginChecking`) for the field's current contents and not ended.
+    private var currentFetches = 0
+    /// Fetches begun for contents the field no longer holds and not ended: their ends decide nothing.
+    private var staleFetches = 0
     /// Counts the field's contents: a lookup reports only for the contents it was started for.
     private var fieldGeneration = 0
     /// The field contents (`fieldGeneration`) an Identity lookup is running for; nil when none is.
@@ -123,7 +126,9 @@ final class AddressViewModel: ObservableObject {
             ? newText.trimmingCharacters(in: .newlines) : lines.joined()
         // Only an edit is an edit: Return (a line break wherever the cursor is), or a write of the same text (focus, an
         // input method's commit), keeps the link the field holds, its state and the clipboard row.
-        guard edited != text, lines.joined() != text.components(separatedBy: .newlines).joined() else { return }
+        let current = text.components(separatedBy: .newlines)
+        let isReturn = lines.count > current.count && lines.joined() == current.joined()
+        guard edited != text, !isReturn else { return }
         replaceText(with: edited)
     }
 
@@ -136,11 +141,13 @@ final class AddressViewModel: ObservableObject {
         clipboard = .button
         // New contents are not checked yet: a fetch begun for the old ones does not hold them (`beginChecking` after
         // them does).
+        staleFetches += currentFetches
+        currentFetches = 0
         state = contentsState
     }
 
     /// A request fetch or an Identity lookup for the field's contents is running.
-    private var isChecking: Bool { checkingDepth > 0 || lookupGeneration != nil }
+    private var isChecking: Bool { currentFetches > 0 || lookupGeneration != nil }
 
     /// The field's state from its contents alone: an empty field can never continue.
     private var contentsState: State { text.isEmpty ? .initial : .entered }
@@ -187,7 +194,7 @@ final class AddressViewModel: ObservableObject {
     /// and lookup end. The caller goes on from here with what it fetches, so the clipboard row is not offered again
     /// when Back returns to Address.
     func beginChecking() {
-        checkingDepth += 1
+        currentFetches += 1
         clipboard = .button
         state = .checking
     }
@@ -195,8 +202,15 @@ final class AddressViewModel: ObservableObject {
     /// The fetch is over: once nothing else is checked, a filled field can continue again and an empty one (a scanned
     /// link) cannot. A fetch for contents the field no longer holds decides nothing.
     func endChecking() {
-        guard checkingDepth > 0 else { return }
-        checkingDepth -= 1
+        // Which fetch ended is not known: a stale one is taken first, so the field may stay checking a little longer,
+        // never shorter.
+        if staleFetches > 0 {
+            staleFetches -= 1
+        } else if currentFetches > 0 {
+            currentFetches -= 1
+        } else {
+            return
+        }
         if !isChecking, state == .checking { state = contentsState }
     }
 
@@ -207,7 +221,7 @@ final class AddressViewModel: ObservableObject {
         await proceed(with: destination)
     }
 
-    /// Puts a destination that a scan, a link or the clipboard opened in the field, so Back shows it and Continue
+    /// Puts a destination that a scan or a link opened in the field, so Back shows it and Continue
     /// goes on with it whole. A payment request without an address leaves the field empty: no earlier entry stays.
     func show(_ destination: Destination) {
         replaceText(with: destination.text)
@@ -260,13 +274,12 @@ final class AddressViewModel: ObservableObject {
         // decide its state.
         guard !isClosed, lookupGeneration == generation else { return }
         lookupGeneration = nil
-        // A cancelled lookup is no answer: the field can be checked again.
-        guard !Task.isCancelled else {
-            state = contentsState
+        // A cancelled lookup is no answer, and a fetch for these contents still running keeps the field read-only:
+        // the field can be checked again once nothing runs. A fetch for older contents decides nothing.
+        guard !Task.isCancelled, currentFetches == 0 else {
+            state = isChecking ? .checking : contentsState
             return
         }
-        // The latest lookup's answer stands, as a destination handed on does: a fetch still running was begun for
-        // older contents.
         switch result {
         case .found(let recipient):
             state = contentsState

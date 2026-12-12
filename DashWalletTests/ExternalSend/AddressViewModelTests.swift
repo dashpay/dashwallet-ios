@@ -223,8 +223,25 @@ final class AddressViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .entered)
     }
 
-    /// The latest lookup's answer stands even while a fetch the flow cancelled for it still ends.
+    /// A lookup's answer stands when a fetch begun for older contents ends after it.
     func testALookupsAnswerStandsWhenAnOlderFetchEndsAfterIt() async {
+        let id = identityID()
+        lookup.suspends = true
+        let vm = makeVM()
+        vm.setText("dash:?r=https://merchant.example/pay/1")
+        vm.beginChecking()
+        vm.setText(id)
+        let task = Task { await vm.continueTapped() }
+        await waitUntilLookupSuspended()
+        lookup.resume(.notFound)
+        await task.value
+        XCTAssertEqual(vm.state, .notFound)
+        vm.endChecking()
+        XCTAssertEqual(vm.state, .notFound, "the older fetch's end decides nothing")
+    }
+
+    /// A fetch for the field's current contents keeps it read-only past a lookup's end; then it can be checked again.
+    func testAFetchForTheCurrentContentsOutlastsALookup() async {
         let id = identityID()
         lookup.suspends = true
         let vm = makeVM()
@@ -234,9 +251,22 @@ final class AddressViewModelTests: XCTestCase {
         vm.beginChecking()
         lookup.resume(.notFound)
         await task.value
-        XCTAssertEqual(vm.state, .notFound)
+        XCTAssertEqual(vm.state, .checking)
+        XCTAssertFalse(vm.canContinue)
         vm.endChecking()
-        XCTAssertEqual(vm.state, .notFound, "the fetch's end decides nothing")
+        XCTAssertEqual(vm.state, .entered)
+        XCTAssertTrue(handed.isEmpty)
+    }
+
+    /// Deleting the line break of a link pasted broken across lines is an edit: it repairs the link.
+    func testDeletingALinksLineBreakRepairsIt() async {
+        let address = core(network)
+        let vm = makeVM()
+        vm.setText("dash:\(address)?amount=1\n0")
+        vm.setText("dash:\(address)?amount=10")
+        XCTAssertEqual(vm.text, "dash:\(address)?amount=10")
+        await vm.continueTapped()
+        XCTAssertEqual(handed.last?.0.amountDuffs, 1_000_000_000)
     }
 
     /// What the clipboard held is not offered again after Address handed a destination on: Back shows the button.
