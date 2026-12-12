@@ -1052,9 +1052,10 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(continued.isEmpty)
     }
 
-    /// One rule for the line under the amount: a Max tap that found nothing is shown in every state, a typed Platform
-    /// to Core amount the SDK refuses included; a planned Max's own notice never hides a fee failure or a refusal.
-    func testAMaxThatFoundNothingIsShownInEveryStateAndAPlannedMaxsNoticeHidesNoFailure() async {
+    /// One rule for the line under the amount: a Max tap that found nothing is shown in every state but the fee
+    /// failure, a typed Platform to Core amount the SDK refuses included; a planned Max's own notice never hides a fee
+    /// failure or a refusal.
+    func testAMaxThatFoundNothingIsShownInEveryStateButTheFeeFailureAndAPlannedMaxsNoticeHidesNoFailure() async {
         let toCore = await makeVM(pinned: .platform)
         planner.fundingCheck = .notFundable
         await toCore.setAmountText("1")
@@ -1080,8 +1081,8 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// AC-01b: the fee failure wins over a Max reason kept over a typed amount: under the open dialog there is no line,
-    /// after Close the fee-failure heading. A tap-time failure and a preparation failure alike; preparation's ends the
-    /// Max line.
+    /// after Close the fee-failure heading. A tap-time failure and a preparation failure alike; the next answer after
+    /// preparation's ends the Max line.
     func testTheFeeFailureWinsOverAKeptMaxReason() async {
         planner.table[.coreToCore] = nil
         planner.reasons[.coreToCore] = "pending"
@@ -1107,6 +1108,27 @@ final class SendAmountViewModelTests: XCTestCase {
         await prep.retryFee()
         XCTAssertEqual(prep.state, .ready)
         XCTAssertNil(prep.amountErrorMessage, "preparation's answer ended the Max line")
+    }
+
+    /// Platform to Core: a Max reason kept over a typed amount stays while preparation's re-ask of the SDK runs, and
+    /// the SDK's answer replaces it: its refusal shows, not the stale reason.
+    func testAPreparationFailureEndsAPlatformToCoreMaxLineWithTheSDKsNextAnswer() async {
+        let vm = await makeVM(pinned: .platform)
+        await vm.setAmountText("1")
+        planner.withdrawalProbe = .answered(.answer(1, canWithdraw: false, reason: "Only dust"))
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountErrorMessage, "Only dust")
+
+        planner.holdFunding = true
+        vm.confirmReportedFeeFailure()
+        for _ in 0 ..< 200 where !planner.isHoldingFunding { await Task.yield() }
+        XCTAssertTrue(planner.isHoldingFunding)
+        XCTAssertEqual(vm.amountErrorMessage, "Only dust", "a running check replaces nothing")
+        planner.fundingCheck = .withdrawal(.answer(oneDash * 1000, canWithdraw: false, reason: "Below the minimum"))
+        planner.releaseFunding()
+        await vm.preparationRecheck?.value
+        XCTAssertEqual(vm.state, .withdrawalRefused)
+        XCTAssertEqual(vm.amountErrorMessage, "Below the minimum")
     }
 
     /// A Max that carries the old Send's notice (a drain of too many separate payments) shows it next to the amount.

@@ -320,10 +320,11 @@ final class SendAmountViewModel: ObservableObject {
     private var isFeeFailureStreakReported = false
     /// The note that says why the source was changed, until the holder picks a source.
     @Published private(set) var sourceChangedNotice: String?
-    /// Why a Max tap filled no amount (`SendMaxPlanResult.unavailable`, or a Max of 0). It stays through the tap's own
-    /// check of the amount on screen, and goes with the amount, the source, the next Max, or the next answer about the
-    /// amount after a later source read (Try again, Confirm's refusal, a re-ask after preparation, the end of a
-    /// restore sync), on every route.
+    /// Why a Max tap filled no amount (`SendMaxPlanResult.unavailable`, or a Max of 0), shown in every state but the
+    /// fee failure, which wins. It stays through the tap's own check of the amount on screen, and goes with the
+    /// amount, the source, the next Max, or the next answer about the amount after a later source read or a
+    /// preparation failure (Try again, Confirm's refusal, a re-ask after preparation, the end of a restore sync), on
+    /// every route.
     @Published private(set) var maxNotice: String? {
         didSet { maxNoticeEndsWithNextAnswer = false }
     }
@@ -811,10 +812,11 @@ final class SendAmountViewModel: ObservableObject {
     /// A typed Platform to Core amount is asked about again at once instead (its fee quote fails on a refusal too),
     /// with Continue off meanwhile: a refusal shows the SDK's reason or range; an acceptance shows the fee failure
     /// with Try again (`preparationFailed`), as preparation just failed on it.
-    /// Preparation's fee failure is an answer about the amount on screen: it ends a Max line on every route.
+    /// Preparation's fee failure ends a Max line with the next answer about the amount, on every route, as a source
+    /// read does: the re-ask still running replaces nothing.
     func confirmReportedFeeFailure() {
         guard !isClosed else { return }
-        maxNotice = nil
+        maxNoticeEndsWithNextAnswer = maxNotice != nil
         guard route?.isDecidedBySDKPreflight == true, !isMaxAmount else {
             facts.fee = .failed
             return
