@@ -44,6 +44,22 @@ enum TransactionFilterCategory: CaseIterable {
 }
 
 class HomeViewModel: ObservableObject {
+    /// The app's own records History reads beside the SDK's rows; each posts when written, so History reads again:
+    /// a Platform or identity send, and whom a contact payment paid (pay-contact-shielded AC-18).
+    static let recordReloadNotifications: [Notification.Name] = [
+        .creditSendActivityRecorded, .contactPaymentRecipientRecorded,
+    ]
+
+    /// One event per record written to `center`, on the main queue: each makes History read again.
+    static func recordReloads(from center: NotificationCenter) -> AnyPublisher<Void, Never> {
+        Publishers.MergeMany(recordReloadNotifications.map { center.publisher(for: $0) })
+            .map { _ in () }
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
+
+    /// Where the app's own records post (`recordReloadNotifications`).
+    private let recordCenter: NotificationCenter
     private var cancellableBag = Set<AnyCancellable>()
     private let queue = DispatchQueue(label: "HomeViewModel", qos: .userInitiated)
     /// Whether a reconcile pass is queued or running. `queue` is serial, so
@@ -256,8 +272,10 @@ class HomeViewModel: ObservableObject {
     
     init(
         transactionSource: TransactionSource,
-        evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor = .shared
+        evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor = .shared,
+        recordCenter: NotificationCenter = .default
     ) {
+        self.recordCenter = recordCenter
         self.transactionSource = transactionSource
         self.evonodeEpochBlocksMonitor = evonodeEpochBlocksMonitor
         syncModel.networkStatusDidChange = { status in
@@ -305,6 +323,7 @@ class HomeViewModel: ObservableObject {
     /// Skips wallet/sync/coinjoin wiring that depends on the Dash core runtime.
     private init(previewShortcuts: [ShortcutAction]) {
         self.transactionSource = HomeViewModelPreviewTransactionSource()
+        self.recordCenter = .default
         self.evonodeEpochBlocksMonitor = .shared
         self.isPreviewMode = true
         self.shortcutItems = previewShortcuts
@@ -525,10 +544,9 @@ class HomeViewModel: ObservableObject {
             }
             .store(in: &cancellableBag)
 
-        // Same for the record of a Platform or identity send.
-        NotificationCenter.default.publisher(for: .creditSendActivityRecorded)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
+        // Same for the app's own records (`recordReloadNotifications`).
+        Self.recordReloads(from: recordCenter)
+            .sink { [weak self] in
                 self?.txReloadRequests.send()
             }
             .store(in: &cancellableBag)
@@ -2192,11 +2210,37 @@ class SwiftDashSDKWalletSource: TransactionSource {
             return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
         }
         let accounts = onMain { historyIdentityAccounts(walletId: walletId) }
+        let contactNames = onMain {
+            historyContactNames(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts)
+        }
         return fetchShieldedActivity(container: container, walletId: walletId,
                                      coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
                                      activeIdentityAccount: accounts.active,
                                      walletIdentityAccounts: accounts.wallet,
+                                     contactNamesByAddress: contactNames,
                                      answering: ownershipAnswering(walletId: walletId))
+    }
+
+    /// The contact names History's shielded rows of `walletId` take: the contact list's, and each recorded contact
+    /// payment's (`paidContactRecipients`).
+    @MainActor
+    static func historyContactNames(
+        walletId: Data, contacts: [ContactItem], coordinator: PlatformAddressSyncCoordinator = .shared,
+        store: ContactPaymentRecipientStore = .shared
+    ) -> [Data: String] {
+        ShieldedHistoryContactNames.byAddress(
+            contacts, paid: paidContactRecipients(walletId: walletId, coordinator: coordinator, store: store))
+    }
+
+    /// The contacts this wallet's contact payments paid, for the active identity on the running network: none while
+    /// the identity's scope is another wallet's or not known.
+    @MainActor
+    static func paidContactRecipients(
+        walletId: Data, coordinator: PlatformAddressSyncCoordinator = .shared,
+        store: ContactPaymentRecipientStore = .shared
+    ) -> [Data: ContactPaymentRecipient] {
+        guard let scope = coordinator.identityShielded.scope, scope.walletId == walletId else { return [:] }
+        return store.recipients(in: scope)
     }
 
     /// The identity accounts History pairs with: the active identity's, and the wallet's registered identities'
@@ -2269,24 +2313,34 @@ class SwiftDashSDKWalletSource: TransactionSource {
         guard let rows = try? ModelContext(container).fetch(descriptor) else { return [] }
         return pairedShieldedActivity(
             rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            answering: answering(owns))
+            answering: answering(owns)).paired
     }
 
-    /// Pairs rows already read; the ownership questions are asked all at once, each once.
+    /// Pairs rows already read; the ownership questions are asked all at once, each once: the pairing's and, for
+    /// each Sent row to an address in `namedAddresses`, that address asked of every account of the wallet. Returns
+    /// the addresses an account of the wallet owns by those answers.
     private static func pairedShieldedActivity(
         rows: [PersistentShieldedActivity],
         activeIdentityAccount: UInt32?,
         walletIdentityAccounts: [UInt32],
+        namedAddresses: Set<Data> = [],
         answering: OwnershipAnswering
-    ) -> [ShieldedPairedRow] {
+    ) -> (paired: [ShieldedPairedRow], ownedAddresses: Set<Data>) {
         let pairingRows = rows.map(pairingRow)
-        let answers = answering(ShieldedOwnTransferPairing.ownershipQuestions(
+        var seen = Set<ShieldedOwnTransferPairing.OwnershipQuestion>()
+        let questions = (ShieldedOwnTransferPairing.ownershipQuestions(
             rows: pairingRows, activeIdentityAccount: activeIdentityAccount,
-            walletIdentityAccounts: walletIdentityAccounts))
-        return ShieldedOwnTransferPairing.pair(
+            walletIdentityAccounts: walletIdentityAccounts)
+            + ShieldedHistoryContactNames.ownershipQuestions(
+                rows: pairingRows, namedAddresses: namedAddresses, activeIdentityAccount: activeIdentityAccount,
+                walletIdentityAccounts: walletIdentityAccounts))
+            .filter { seen.insert($0).inserted }
+        let answers = answering(questions)
+        let paired = ShieldedOwnTransferPairing.pair(
             rows: pairingRows, activeIdentityAccount: activeIdentityAccount,
             walletIdentityAccounts: walletIdentityAccounts,
             owns: { answers[ShieldedOwnTransferPairing.OwnershipQuestion(account: $0, address: $1)] })
+        return (paired, Set(answers.compactMap { $0.value ? $0.key.address : nil }))
     }
 
     /// The own-transfer presentation of each paired row that is one, by `ShieldedActivityItem.id`.
@@ -2335,13 +2389,14 @@ class SwiftDashSDKWalletSource: TransactionSource {
         withdrawalStore: ShieldedWithdrawalStore = .shared,
         activeIdentityAccount: UInt32? = nil,
         walletIdentityAccounts: [UInt32] = [],
+        contactNamesByAddress: [Data: String] = [:],
         owns: @escaping (UInt32, Data) -> Bool? = { _, _ in nil }
     ) -> [ShieldedActivityItem] {
         fetchShieldedActivity(
             container: container, walletId: walletId, coreTransactions: coreTransactions,
             ownShieldedRaw43: ownShieldedRaw43, withdrawalStore: withdrawalStore,
             activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            answering: answering(owns))
+            contactNamesByAddress: contactNamesByAddress, answering: answering(owns))
     }
 
     /// As above, with every ownership question of the read answered in one call.
@@ -2353,6 +2408,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         withdrawalStore: ShieldedWithdrawalStore = .shared,
         activeIdentityAccount: UInt32?,
         walletIdentityAccounts: [UInt32] = [],
+        contactNamesByAddress: [Data: String] = [:],
         answering: OwnershipAnswering
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
@@ -2363,9 +2419,9 @@ class SwiftDashSDKWalletSource: TransactionSource {
         // A Received row the pairing folded into an own transfer is not listed; its Sent row is drawn as the
         // own-transfer row. A rejected own transfer is not listed at all (AC-16). Rows of every account stay
         // listed, old identities' included.
-        let paired = pairedShieldedActivity(
+        let (paired, ownedAddresses) = pairedShieldedActivity(
             rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            answering: answering)
+            namedAddresses: Set(contactNamesByAddress.keys), answering: answering)
         let listedRows = rowsThePairingKept(rows, paired: paired)
         let ownTransfers = ownTransferPresentations(paired)
 
@@ -2513,22 +2569,35 @@ class SwiftDashSDKWalletSource: TransactionSource {
             case ShieldedActivityItem.Kind.sent.rawValue:
                 // A shielded → shielded send's counterparty is the recipient's
                 // 43-byte raw Orchard address (live-recorded, or OVK-recovered
-                // by the restore scan). Surface it so the row and detail sheet
-                // name where the money went instead of a bare "Sent /
-                // Shielded". External only when the destination is provably
-                // not the wallet's own: an intra-wallet transfer leaves a
-                // Received row under the same entry id, and a send to the
-                // wallet's default Orchard address is its own funds either way.
+                // by the restore scan). Surface it so an external recipient's
+                // short address shows on the row and its details carry the full
+                // address (an own address shows only in the details, as «To»
+                // and «Address»); a row named for a contact drops it and shows
+                // the contact's name instead (ShieldedActivityItem.init); an
+                // own transfer's row holds it but shows it nowhere. External
+                // only when it decoded and is provably not the wallet's own:
+                // a Received row under the same entry id (an intra-wallet
+                // transfer's two rows may share one), a send to the wallet's
+                // default Orchard address, or a send to an address a contact
+                // publishes that any account of the wallet, the paying one
+                // included, answers it owns is its own funds either way (an
+                // account that cannot answer does not make it own; an address
+                // no contact publishes is asked only for the pairing, Shielded
+                // ↔ an identity account). One value feeds both
+                // the external flag and the contact name.
                 let address = shieldedDestinationAddress(counterparty: row.counterparty)
                 let isOwnDestination = receivedEntryIds.contains(row.entryId)
                     || (ownShieldedRaw43 != nil && row.counterparty == ownShieldedRaw43)
+                    || ownedAddresses.contains(row.counterparty)
                 items.append(ShieldedActivityItem(
                     row: row,
                     amountCreditsOverride: reconstructedAmountCredits,
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination,
                     ownTransfer: ownTransfers[
-                        ShieldedActivityItem.id(entryId: row.entryId, accountIndex: row.accountIndex)]))
+                        ShieldedActivityItem.id(entryId: row.entryId, accountIndex: row.accountIndex)],
+                    // The wallet's own address names no contact, whoever publishes it (AC-17).
+                    contactName: isOwnDestination ? nil : contactNamesByAddress[row.counterparty]))
             default:
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -3486,6 +3555,15 @@ extension HomeViewModel {
         // direction and a nameless contact for the rest of the session. The
         // lookup posts only on a real change, so this is not a periodic reload.
         NotificationCenter.default.publisher(for: DashPayPaymentTxLookup.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.txReloadRequests.send()
+            }
+            .store(in: &cancellableBag)
+
+        // A shielded Sent row names the contact it paid (pay-contact-shielded AC-18): from the payment's record first,
+        // else from the held contact list at read time, so a change of that list reads History again.
+        NotificationCenter.default.publisher(for: SwiftDashSDKContactsService.contactsDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.txReloadRequests.send()

@@ -113,7 +113,8 @@ enum DestinationParser {
                 return .success(Destination(type: destination.type, text: destination.text,
                                             isScriptForm: destination.isScriptForm, amountDuffs: link.amount,
                                             label: link.label, message: link.message))
-            case .paymentRequest:
+            // A contact is never parsed from text: it is made from the held contact list.
+            case .paymentRequest, .dashPayContact:
                 return .failure(.invalid)
             }
         }

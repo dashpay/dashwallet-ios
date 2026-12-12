@@ -63,15 +63,17 @@ struct SendFailedSheet: View {
                     style: .tintedGray,
                     action: onClose)
                     .accessibilityIdentifier("send_failed_close")
-                DashUIKit.DashButton(
-                    text: String(localized: "Retry", comment: "External send"),
-                    isEnabled: !isRetrying,
-                    isLoading: isRetrying,
-                    fillsWidth: true,
-                    size: .large,
-                    style: .filledBlue,
-                    action: onRetry)
-                    .accessibilityIdentifier("send_failed_retry")
+                if content.offersRetry {
+                    DashUIKit.DashButton(
+                        text: String(localized: "Retry", comment: "External send"),
+                        isEnabled: !isRetrying,
+                        isLoading: isRetrying,
+                        fillsWidth: true,
+                        size: .large,
+                        style: .filledBlue,
+                        action: onRetry)
+                        .accessibilityIdentifier("send_failed_retry")
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -83,8 +85,9 @@ struct SendFailedSheet: View {
 
 private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> some View {
     let content = SendFailedContent(
-        title: "Send failed", reason: reason.localizedMessage,
-        info: "Nothing was sent. Your money is still in your \(source) balance.")
+        title: reason == .earlierPaymentMayArrive ? "Nothing was sent now" : "Send failed",
+        reason: reason.localizedMessage,
+        info: "Nothing was sent. Your money is still in your \(source) balance.", offersRetry: reason.offersRetry)
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { SendFailedSheet(content: content, onClose: {}, onRetry: {}) }
 }
@@ -98,6 +101,12 @@ private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> s
 #Preview("Failed, signing key, Identity") { previewSheet(.signingKeyUnavailable, source: "Identity") }
 
 #Preview("Failed, earlier payment pending") { previewSheet(.earlierPaymentPending) }
+
+#Preview("Contact, address changed, Retry") { previewSheet(.contactAddressChanged, source: "Identity Shielded") }
+
+#Preview("Contact, username moved, no Retry") { previewSheet(.contactUsernameMoved, source: "Shielded") }
+
+#Preview("Contact, earlier payment may arrive") { previewSheet(.earlierPaymentMayArrive, source: "Shielded") }
 
 #Preview("Failed, generic") { previewSheet(.failed) }
 

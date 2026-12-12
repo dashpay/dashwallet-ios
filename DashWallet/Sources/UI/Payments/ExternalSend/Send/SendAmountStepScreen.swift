@@ -70,9 +70,12 @@ struct SendAmountScreen: View {
                 id: "to",
                 icon: viewModel.destinationIcon,
                 title: viewModel.recipientName ?? viewModel.destinationLabel ?? viewModel.destinationTypeText,
-                trailingView: AnyView(Text(viewModel.shortAddress)
-                    .dashFont(.subhead)
-                    .foregroundStyle(Color.dash.primaryText)),
+                subtitle: viewModel.toCardSubtitle,
+                trailingView: viewModel.toCardTrailingText.map { text in
+                    AnyView(Text(text)
+                        .dashFont(.subhead)
+                        .foregroundStyle(Color.dash.primaryText))
+                },
                 showsBalance: false),
             // No swap here: the card draws its static arrow, hidden from VoiceOver.
             onSwap: nil)
@@ -249,7 +252,7 @@ private func previewScreen(
     text: String = "", duffs: UInt64 = 0, fee: UInt64? = 1_000, isMax: Bool = false,
     estimating: Bool = false, failed: Bool = false, recipient: IdentityRecipient? = nil,
     changedNotice: String? = nil, restoreSyncRunning: Bool = false, ownIdentityID: String? = nil,
-    closesFeeDialog: Bool = false
+    closesFeeDialog: Bool = false, contactRefusal: ContactPrepareRefusal? = nil
 ) -> some View {
     let vm = SendAmountViewModel(destination: destination, pinnedSource: nil, recipient: recipient,
                                  balances: PreviewBalances(),
@@ -261,10 +264,63 @@ private func previewScreen(
                   sourceChangedNotice: changedNotice, initialRestoreSyncRunning: restoreSyncRunning,
                   ownIdentityID: ownIdentityID)
     if closesFeeDialog { vm.dismissFeeFailureDialog() }
+    if let contactRefusal { vm.confirmReportedContactRefusal(contactRefusal) }
     return PreviewHost(viewModel: vm)
 }
 
 #Preview("Amount empty") { previewScreen() }
+
+/// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
+private func previewContact(name: String? = "Alice Smith", username: String = "alice") -> Destination {
+    let contact = ContactItem(
+        contactIdentityId: Data(repeating: 0xC1, count: 32), relationship: .established, username: username,
+        profileDisplayName: name, alias: nil, note: nil, isHidden: false, paymentChannelBroken: false,
+        avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 1_780_000_000),
+        incomingCreatedAt: nil, outgoingCreatedAt: nil)
+    guard let target = ContactTarget(contact: contact) else { return Destination(type: .coreAddress, text: "") }
+    return Destination(contact: target)
+}
+
+#Preview("Contact, Identity Shielded") {
+    previewScreen(previewContact(), source: .identityShielded, balance: 5_230_000, text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, no display name") {
+    previewScreen(previewContact(name: nil, username: "ross11123"), source: .identityShielded, balance: 5_230_000,
+                  text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, display name repeats the username") {
+    previewScreen(previewContact(name: "Ross11123", username: "ross11123"), source: .identityShielded,
+                  balance: 5_230_000, text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, long name and username") {
+    previewScreen(previewContact(name: "Private Contact Test Second", username: "privatecontacttest-2"),
+                  source: .shielded,
+                  balance: 100_000_000, text: "0.01", duffs: 1_000_000)
+}
+
+#Preview("Contact, refused, can continue") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000, contactRefusal: .notPublished)
+}
+
+#Preview("Contact, refused, cannot continue") {
+    previewScreen(previewContact(), source: .shielded, text: "0.01", duffs: 1_000_000,
+                  contactRefusal: .earlierPaymentMayArrive)
+}
+
+#Preview("Contact, below the plan's fee") {
+    previewScreen(previewContact(), source: .shielded, text: "0.001", duffs: 100_000,
+                  contactRefusal: .belowPlanFee(feeCredits: 114_140_001))
+}
+
+#Preview("Contact, source not read") { previewScreen(previewContact(), source: .identityShielded, balance: nil) }
+
+#Preview("Contact, long name") {
+    previewScreen(previewContact(name: "Alexandria Montgomery-Wellington", username: "alexandria-montgomery"),
+                  source: .shielded, balance: 300_000_000)
+}
 
 #Preview("Ready") { previewScreen(text: "1.5", duffs: 150_000_000) }
 

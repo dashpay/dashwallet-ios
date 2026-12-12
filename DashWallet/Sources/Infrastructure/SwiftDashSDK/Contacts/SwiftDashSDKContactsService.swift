@@ -223,6 +223,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 paymentChannelBroken: rows.contains(where: \.paymentChannelBroken),
                 avatarURL: profile?.avatarUrl,
                 publicMessage: profile?.publicMessage,
+                shieldedAddress: profile?.shieldedAddress,
                 createdAt: Date(timeIntervalSince1970: TimeInterval(newestMillis) / 1000),
                 incomingCreatedAt: incomingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
                 outgoingCreatedAt: outgoingMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) })

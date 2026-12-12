@@ -1,0 +1,299 @@
+//
+//  Created by Roman Chornyi
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+@testable import dashpay
+import Foundation
+import SwiftDashSDK
+import XCTest
+
+@MainActor
+private final class FakeTipSDK: ShieldedSpendSDK {
+    struct Tip: Equatable {
+        let source: ShieldedTipSource
+        let username: String
+        let expectedRecipient: ShieldedTipRecipient
+        let contactIdentityId: Data
+        let amount: UInt64
+        let digest: Data
+    }
+
+    var walletId = Data(repeating: 7, count: 32)
+    var tips: [Tip] = []
+    var tipError: Error?
+    var holdTip = false
+    private var held: CheckedContinuation<Void, Never>?
+
+    var tipIsHeld: Bool { held != nil }
+
+    func releaseTip() {
+        held?.resume()
+        held = nil
+    }
+
+    func shieldedTip(_ review: ContactPaymentReview) async throws {
+        tips.append(Tip(source: review.source, username: review.username, expectedRecipient: review.expectedRecipient,
+                        contactIdentityId: review.contactIdentityId, amount: review.amount,
+                        digest: review.plan.digest))
+        if holdTip {
+            await withCheckedContinuation { held = $0 }
+        }
+        if let tipError { throw tipError }
+    }
+
+    func shieldedDefaultAddress(account: UInt32) throws -> Data? { nil }
+    func spendsByAmount(from account: UInt32) -> Bool { account == 0 }
+    func sweepAvailability(
+        feeKind: PlatformWalletManager.ShieldedFeeKind, account: UInt32
+    ) -> ShieldedSweepAvailability { .unavailable }
+    func shieldedWithdraw(account: UInt32, toCoreAddress: String, amount: UInt64) async throws {}
+    func shieldedUnshield(account: UInt32, toPlatformAddress: String, amount: UInt64) async throws {}
+    func shieldedTransfer(account: UInt32, recipientRaw43: Data, amount: UInt64) async throws {}
+    func shieldedTransfer(account: UInt32, recipientRaw43: Data, plan: IdentityShieldedSpendPlan) async throws {}
+    func shieldedWithdraw(
+        account: UInt32, toCoreAddress: String, amount: UInt64, coreFeePerByte: UInt32, plan: ShieldedSpendPlan
+    ) async throws {}
+    func shieldedUnshield(
+        account: UInt32, toPlatformAddress: String, amount: UInt64, plan: ShieldedSpendPlan
+    ) async throws {}
+    func shieldedTransfer(
+        account: UInt32, recipientRaw43: Data, amount: UInt64, plan: ShieldedSpendPlan
+    ) async throws {}
+}
+
+@MainActor
+private final class FakeIdentityCalls: IdentityShieldedSDKCalling {
+    func prepare(scope: IdentityShieldedScope) async throws {}
+    func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { .noHistory }
+}
+
+/// The contact payment's plan-bound tip through the coordinator: the same one-submit,
+/// in-flight and scope guards as the reviewed Identity Shielded plan, then exactly one tip of the reviewed plan.
+@MainActor
+final class ContactPaymentCoordinatorTests: XCTestCase {
+    private final class ManagerToken {}
+
+    private let manager = ManagerToken()
+    private let contactId = Data(repeating: 0xC1, count: 32)
+    private let recipient = ShieldedTipRecipient(identityId: Data(repeating: 0xC1, count: 32),
+                                                 address: Data(repeating: 0xD4, count: 43))
+    private lazy var scope = makeScope(identity: 1)
+    /// What the next authorization throws; nil lets it pass.
+    private var authError: Error?
+
+    private func makeScope(identity: UInt8, network: String = "testnet") -> IdentityShieldedScope {
+        IdentityShieldedScope(
+            walletId: Data(repeating: 7, count: 32), network: network,
+            identityId: Data(repeating: identity, count: 32), identityIndex: 1,
+            managerInstance: ObjectIdentifier(manager))
+    }
+
+    private func makeReview(
+        id: UUID = UUID(), route: SendRoute = .shieldedToContact, digest: UInt8 = 1
+    ) throws -> ContactPaymentReview {
+        let plan = IdentityShieldedSpendPlan(
+            amount: 2_000_000, fee: 100, totalInput: 2_000_100, totalDebited: 2_000_100, noteCount: 1,
+            digest: Data(repeating: digest, count: 32))
+        return ContactPaymentReview(
+            id: id, scope: scope, source: try XCTUnwrap(ContactPaymentReview.tipSource(for: route, scope: scope)),
+            username: "alice", contactIdentityId: contactId, expectedRecipient: recipient, amount: 2_000_000,
+            plan: plan)
+    }
+
+    private struct Fixture {
+        let sdk: FakeTipSDK
+        let coordinator: ShieldedTransferCoordinator
+        let authCalls: () -> Int
+    }
+
+    private func makeFixture(
+        storeScope: IdentityShieldedScope? = nil, liveNetwork: String = "testnet"
+    ) throws -> Fixture {
+        let sdk = FakeTipSDK()
+        let store = IdentityShieldedAccountStore(sdk: FakeIdentityCalls())
+        store.setScope(storeScope ?? scope)
+        var calls = 0
+        let suite = "ContactPaymentCoordinatorTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let coordinator = ShieldedTransferCoordinator(
+            failureStore: AssetLockFailureStore(defaults: defaults),
+            authorize: { [unowned self] in
+                calls += 1
+                if let authError = self.authError { throw authError }
+            },
+            spendSDK: sdk,
+            liveSpendScope: .init(managerInstance: ObjectIdentifier(manager), network: liveNetwork),
+            identityShieldedStore: store)
+        return Fixture(sdk: sdk, coordinator: coordinator, authCalls: { calls })
+    }
+
+    private func isSent(_ outcome: ContactPaymentSendOutcome) -> Bool {
+        if case .sent = outcome { return true }
+        return false
+    }
+
+    // MARK: - The tip
+
+    func testSendsExactlyOneTipOfTheReviewedPlanToTheReviewedRecipient() async throws {
+        let f = try makeFixture()
+        let review = try makeReview(digest: 5)
+
+        let outcome = await f.coordinator.sendContactPayment(review)
+
+        XCTAssertTrue(isSent(outcome), "\(outcome)")
+        XCTAssertEqual(f.sdk.tips, [FakeTipSDK.Tip(
+            source: .account(0), username: "alice", expectedRecipient: recipient, contactIdentityId: contactId,
+            amount: 2_000_000, digest: Data(repeating: 5, count: 32))])
+    }
+
+    func testTheTipSourceIsTheWalletsShieldedAccountOrTheActiveIdentity() {
+        XCTAssertEqual(ContactPaymentReview.tipSource(for: .shieldedToContact, scope: scope), .account(0))
+        XCTAssertEqual(ContactPaymentReview.tipSource(for: .identityShieldedToContact, scope: scope),
+                       .identity(scope.identityId))
+        for route in [SendRoute.shieldedToShielded, .coreToCore, .identityToShielded, .platformToIdentity] {
+            XCTAssertNil(ContactPaymentReview.tipSource(for: route, scope: scope), "\(route)")
+        }
+    }
+
+    func testAnIdentityShieldedPaymentPaysFromTheActiveIdentity() async throws {
+        let f = try makeFixture()
+        _ = await f.coordinator.sendContactPayment(try makeReview(route: .identityShieldedToContact))
+        XCTAssertEqual(f.sdk.tips.map(\.source), [.identity(scope.identityId)])
+    }
+
+    // MARK: - AC-15: one confirmation moves money at most once
+
+    func testTheSameReviewTwiceSendsOneTip() async throws {
+        let f = try makeFixture()
+        let review = try makeReview()
+
+        _ = await f.coordinator.sendContactPayment(review)
+        let second = await f.coordinator.sendContactPayment(review)
+
+        guard case .alreadySubmitted = second else { return XCTFail("\(second)") }
+        XCTAssertEqual(f.sdk.tips.count, 1)
+    }
+
+    func testAnotherPaymentWhileOneIsInFlightIsBusy() async throws {
+        let f = try makeFixture()
+        f.sdk.holdTip = true
+        let firstReview = try makeReview()
+        let secondReview = try makeReview()
+        let first = Task { await f.coordinator.sendContactPayment(firstReview) }
+        for _ in 0 ..< 200 where !f.sdk.tipIsHeld { await Task.yield() }
+        XCTAssertTrue(f.sdk.tipIsHeld)
+
+        let second = await f.coordinator.sendContactPayment(secondReview)
+
+        guard case .busy = second else { return XCTFail("\(second)") }
+        f.sdk.releaseTip()
+        let firstOutcome = await first.value
+        XCTAssertTrue(isSent(firstOutcome), "\(firstOutcome)")
+        XCTAssertEqual(f.sdk.tips.count, 1)
+    }
+
+    // MARK: - AC-19: a review is sent only for the scope it was made for
+
+    func testAnotherActiveIdentityIsStaleAndSendsNothing() async throws {
+        let f = try makeFixture(storeScope: makeScope(identity: 2))
+        let outcome = await f.coordinator.sendContactPayment(try makeReview())
+        guard case .staleScope = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(f.sdk.tips.isEmpty)
+    }
+
+    func testAnotherLiveNetworkIsStaleAndSendsNothing() async throws {
+        let f = try makeFixture(liveNetwork: "mainnet")
+        let outcome = await f.coordinator.sendContactPayment(try makeReview())
+        guard case .staleScope = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(f.sdk.tips.isEmpty)
+    }
+
+    func testARefusedAuthorizationSendsNothingAndLeavesTheReviewConfirmable() async throws {
+        authError = DWIdentityAuthorizer.AuthError.cancelled
+        let f = try makeFixture()
+        let review = try makeReview()
+        let outcome = await f.coordinator.sendContactPayment(review)
+        guard case .authCancelled = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(f.sdk.tips.isEmpty)
+        XCTAssertEqual(f.authCalls(), 1)
+
+        authError = nil
+        let again = await f.coordinator.sendContactPayment(review)
+        XCTAssertTrue(isSent(again), "the same review is confirmable again: \(again)")
+        XCTAssertEqual(f.sdk.tips.count, 1)
+    }
+
+    // MARK: - ADR-0002: the runner's one door for contact payments and Internal Transfer
+
+    private func routeRequest() -> InternalTransferRequest {
+        InternalTransferRequest(
+            kind: .route(.shieldedToCore), amountDuffsUnsigned: 100_000, creditsAmount: 100_000_000,
+            coreToPlatformLockDuffs: nil, isFullShieldedSweep: false, platformShieldAmountWasMax: false)
+    }
+
+    func testWhileARouteTransferRunsNoContactPaymentStarts() async throws {
+        let f = try makeFixture()
+        let runner = InternalTransferRunner.makeForTesting(coordinator: f.coordinator)
+        let route = await DWIdentityAuthorizer.preauthorized { await runner.start(routeRequest()) }
+        XCTAssertEqual(route, .started)
+        let outcome = await runner.sendContactPayment(try makeReview())
+        guard case .busy = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(f.sdk.tips.isEmpty)
+        XCTAssertEqual(f.authCalls(), 0, "no PIN is asked for a payment that cannot start")
+    }
+
+    func testWhileAContactPaymentIsSentNoRouteTransferOrSecondPaymentStarts() async throws {
+        let f = try makeFixture()
+        f.sdk.holdTip = true
+        let runner = InternalTransferRunner.makeForTesting(coordinator: f.coordinator)
+        let review = try makeReview()
+        let first = Task { await runner.sendContactPayment(review) }
+        for _ in 0 ..< 200 where !f.sdk.tipIsHeld { await Task.yield() }
+        XCTAssertTrue(f.sdk.tipIsHeld)
+
+        let route = await runner.start(routeRequest())
+        XCTAssertEqual(route, .busy, "a route transfer waits for the contact payment")
+        let second = await runner.sendContactPayment(try makeReview())
+        guard case .busy = second else { return XCTFail("\(second)") }
+
+        f.sdk.releaseTip()
+        let firstOutcome = await first.value
+        XCTAssertTrue(isSent(firstOutcome), "\(firstOutcome)")
+        XCTAssertEqual(f.sdk.tips.count, 1)
+    }
+
+    func testTheExecutorSendsContactPaymentsThroughTheSharedRunner() {
+        XCTAssertIdentical(ExternalSendExecutor().contactPayments() as AnyObject, InternalTransferRunner.shared)
+    }
+
+    // MARK: - The SDK's answer, unchanged for the outcome table
+
+    func testAnSDKErrorIsHandedOverUnchanged() async throws {
+        let f = try makeFixture()
+        f.sdk.tipError = PlatformWalletError.shieldedTipRecipientChanged("changed")
+        let outcome = await f.coordinator.sendContactPayment(try makeReview())
+        guard case .failed(.shieldedTipRecipientChanged) = outcome else { return XCTFail("\(outcome)") }
+    }
+
+    func testAnErrorOfAnotherTypeIsAnUnknownWalletError() async throws {
+        struct Opaque: Error {}
+        let f = try makeFixture()
+        f.sdk.tipError = Opaque()
+        let outcome = await f.coordinator.sendContactPayment(try makeReview())
+        guard case .failed(.unknown) = outcome else { return XCTFail("\(outcome)") }
+    }
+}

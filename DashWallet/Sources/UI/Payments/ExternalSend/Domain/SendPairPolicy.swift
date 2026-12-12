@@ -23,14 +23,14 @@ struct SendBalances: Equatable {
     let shielded: UInt64?
     let platform: UInt64?
 
-    /// The balance held in `source`; nil when its read failed, and for Identity, whose funds are credits that
-    /// `SendBalances` does not hold.
+    /// The balance held in `source`; nil when its read failed, for Identity, whose funds are credits that
+    /// `SendBalances` does not hold, and for Identity Shielded, which it does not hold either.
     func balance(of source: SendSource) -> UInt64? {
         switch source {
         case .core: return core
         case .shielded: return shielded
         case .platform: return platform
-        case .identity: return nil
+        case .identity, .identityShielded: return nil
         }
     }
 }
@@ -58,6 +58,10 @@ enum UnavailableReason: Equatable, Hashable {
     case identityWithoutShieldedAccount
     case identityToOwnShieldedAddress
     case paymentRequestCoreOnly
+    /// A contact is paid privately, from the wallet's or the identity's Shielded account only.
+    case onlyShieldedPaysContact
+    /// Identity Shielded pays contacts only. Never shown: the source is not listed for another destination.
+    case identityShieldedPaysOnlyContacts
 
     var localizedMessage: String {
         switch self {
@@ -78,6 +82,11 @@ enum UnavailableReason: Equatable, Hashable {
             return String(localized: "Identity can't pay this wallet's own Shielded address", comment: "External send")
         case .paymentRequestCoreOnly:
             return String(localized: "A payment request can only be paid from Core", comment: "External send")
+        case .onlyShieldedPaysContact:
+            return String(localized: "Only a Shielded balance can make a shielded payment to a contact",
+                          comment: "External send")
+        case .identityShieldedPaysOnlyContacts:
+            return String(localized: "Identity Shielded can only pay a contact", comment: "External send")
         }
     }
 }
@@ -98,7 +107,20 @@ struct StartingSource: Equatable {
 enum SendPairPolicy {
     private static let autoPickOrder: [SendSource] = [.core, .shielded, .platform]
 
+    /// Whether Select source lists `source` for `destination`: a contact only Shielded and Identity Shielded, every
+    /// other destination every source but Identity Shielded.
+    static func offers(_ source: SendSource, for destination: Destination) -> Bool {
+        let contact = isContact(destination)
+        switch source {
+        case .shielded: return true
+        case .identityShielded: return contact
+        // `decide` still refuses these for a contact, for its readers that do not ask `offers`.
+        case .core, .platform, .identity: return !contact
+        }
+    }
+
     static func decide(source: SendSource, destination: Destination, facts: SendPairFacts) -> SendPairDecision {
+        if case .dashPayContact = destination.type { return decideForContact(source, facts) }
         // Only Core → Core calls back the app that opened a link (the pay-ack carries a Core txid), so a link that
         // requires its callback is paid from Core, as a payment request is.
         if isPaymentRequest(destination) || destination.isCallbackRequired {
@@ -106,18 +128,31 @@ enum SendPairPolicy {
         }
         switch source {
         case .core: return decideFromCore(destination, facts)
-        case .shielded: return .route(shieldedRoute(destination.type))
+        case .shielded: return shieldedRoute(destination.type)
         case .platform:
             // The Platform transfer takes only P2PKH outputs; the unshield and the identity transfer take P2SH too.
             if destination.type == .platformAddress && destination.isScriptForm {
                 return .unavailable(.platformToScriptFormPlatformAddress)
             }
-            return .route(platformRoute(destination.type))
+            return platformRoute(destination.type)
         case .identity:
             // Identity pays only from the Current identity: without one, every reader of this decision (Select
             // source, the starting source, a pin) sees the same refusal.
             guard facts.ownIdentityID != nil else { return .unavailable(.noCurrentIdentity) }
             return decideFromIdentity(destination, facts)
+        case .identityShielded: return .unavailable(.identityShieldedPaysOnlyContacts)
+        }
+    }
+
+    /// A contact is paid privately, as a tip: from the wallet's Shielded account, or from the Current identity's
+    /// own Shielded account.
+    private static func decideForContact(_ source: SendSource, _ facts: SendPairFacts) -> SendPairDecision {
+        switch source {
+        case .shielded: return .route(.shieldedToContact)
+        case .identityShielded:
+            guard facts.ownIdentityID != nil else { return .unavailable(.noCurrentIdentity) }
+            return .route(.identityShieldedToContact)
+        case .core, .platform, .identity: return .unavailable(.onlyShieldedPaysContact)
         }
     }
 
@@ -131,6 +166,7 @@ enum SendPairPolicy {
         case .platformAddress: return .unavailable(.coreToPlatformAddress)
         case .identityID:
             return isOwnIdentity(destination, facts) ? .route(.coreToIdentity) : .unavailable(.coreToOtherIdentity)
+        case .dashPayContact: return .unavailable(.onlyShieldedPaysContact)
         }
     }
 
@@ -145,24 +181,27 @@ enum SendPairPolicy {
         case .identityID:
             let own = isOwnIdentity(destination, facts)
             return own ? .unavailable(.identityToOwnIdentity) : .route(.identityToIdentity)
+        case .dashPayContact: return .unavailable(.onlyShieldedPaysContact)
         }
     }
 
-    private static func shieldedRoute(_ type: Destination.Kind) -> SendRoute {
+    private static func shieldedRoute(_ type: Destination.Kind) -> SendPairDecision {
         switch type {
-        case .coreAddress, .paymentRequest: return .shieldedToCore
-        case .shieldedAddress: return .shieldedToShielded
-        case .platformAddress: return .shieldedToPlatform
-        case .identityID: return .shieldedToIdentity
+        case .coreAddress, .paymentRequest: return .route(.shieldedToCore)
+        case .shieldedAddress: return .route(.shieldedToShielded)
+        case .platformAddress: return .route(.shieldedToPlatform)
+        case .identityID: return .route(.shieldedToIdentity)
+        case .dashPayContact: return .route(.shieldedToContact)
         }
     }
 
-    private static func platformRoute(_ type: Destination.Kind) -> SendRoute {
+    private static func platformRoute(_ type: Destination.Kind) -> SendPairDecision {
         switch type {
-        case .coreAddress, .paymentRequest: return .platformToCore
-        case .shieldedAddress: return .platformToShielded
-        case .platformAddress: return .platformToPlatform
-        case .identityID: return .platformToIdentity
+        case .coreAddress, .paymentRequest: return .route(.platformToCore)
+        case .shieldedAddress: return .route(.platformToShielded)
+        case .platformAddress: return .route(.platformToPlatform)
+        case .identityID: return .route(.platformToIdentity)
+        case .dashPayContact: return .unavailable(.onlyShieldedPaysContact)
         }
     }
 
@@ -186,7 +225,10 @@ enum SendPairPolicy {
 
     /// The Confirm warnings of a pair. `isMax` is the whole-balance send: Core → Shielded drains the wallet and
     /// Platform → Core withdraws the whole balance, though Max fills the balance less the fee.
+    /// A payment to a contact lists only that the contact won't see who sent it: it is a shielded transfer, which
+    /// makes nothing public, to a recipient read from the contact's profile rather than a typed address.
     static func warnings(source: SendSource, destination: Destination, isMax: Bool) -> [ConfirmWarning] {
+        if isContact(destination) { return [.contactWontSeePayer] }
         let toCore = destination.type == .coreAddress
         let isCoreDrain = source == .core && destination.type == .shieldedAddress && isMax
         var list: [ConfirmWarning] = []
@@ -201,6 +243,11 @@ enum SendPairPolicy {
 
     static func isPaymentRequest(_ destination: Destination) -> Bool {
         destination.type == .paymentRequest || destination.paymentRequestURL != nil
+    }
+
+    private static func isContact(_ destination: Destination) -> Bool {
+        if case .dashPayContact = destination.type { return true }
+        return false
     }
 
     private static func isOwnIdentity(_ destination: Destination, _ facts: SendPairFacts) -> Bool {

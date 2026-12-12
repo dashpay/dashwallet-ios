@@ -1,0 +1,154 @@
+//
+//  Created by Roman Chornyi
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+@testable import dashpay
+import SwiftDashSDK
+import XCTest
+
+#if DASHPAY
+/// SCR-02's state (AC-01, AC-02, AC-03): one fresh read per opening and per Check again, each answer a state, Core
+/// always available.
+@MainActor
+final class ContactPayChoiceViewModelTests: XCTestCase {
+    @MainActor
+    private final class Reader: ContactRecipientReading {
+        var answer: ContactRecipientAnswer = .couldNotBeChecked
+        var hold = false
+        private(set) var calls = 0
+        private(set) var usernames: [String] = []
+        private var held: CheckedContinuation<Void, Never>?
+
+        var isHeld: Bool { held != nil }
+
+        func release() {
+            held?.resume()
+            held = nil
+        }
+
+        func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
+            calls += 1
+            usernames.append(username)
+            if hold { await withCheckedContinuation { held = $0 } }
+            return answer
+        }
+    }
+
+    private let reader = Reader()
+    private let review = ShieldedTipReview(
+        recipient: ShieldedTipRecipient(identityId: Data(repeating: 0xC1, count: 32),
+                                        address: Data(repeating: 0xD4, count: 43)),
+        change: .new, unresolved: false)
+
+    private func contact(username: String? = "alice") -> ContactItem {
+        ContactItem.fixture(idByte: 0xC1, relationship: .established, username: username, alias: "Alice",
+                            createdAt: Date(timeIntervalSince1970: 1))
+    }
+
+    private func opened(_ answer: ContactRecipientAnswer, username: String? = "alice") async
+        -> ContactPayChoiceViewModel {
+        reader.answer = answer
+        let vm = ContactPayChoiceViewModel(contact: contact(username: username), reader: reader)
+        await vm.open()
+        return vm
+    }
+
+    // MARK: - Each state
+
+    func testEachAnswerIsAState() async {
+        let payable = await opened(.payable(review))
+        XCTAssertEqual(payable.shielded, .payable)
+        XCTAssertTrue(payable.shielded.isSelectable)
+        let moved = await opened(.usernameMoved)
+        XCTAssertEqual(moved.shielded, .usernameMoved)
+        let notPublished = await opened(.notPublished)
+        XCTAssertEqual(notPublished.shielded, .notPublished)
+        let error = await opened(.couldNotBeChecked)
+        XCTAssertEqual(error.shielded, .couldNotBeChecked)
+        XCTAssertTrue(error.shielded.offersCheckAgain)
+        // On the pay choice a name that no longer exists could not be checked (SCR-02).
+        let gone = await opened(.nameGone)
+        XCTAssertEqual(gone.shielded, .couldNotBeChecked)
+        for state in [moved.shielded, notPublished.shielded] {
+            XCTAssertFalse(state.isSelectable)
+            XCTAssertFalse(state.offersCheckAgain)
+        }
+    }
+
+    /// A username held with its «.dash» is read under the full name.
+    func testTheContactIsReadUnderItsFullUsername() async {
+        _ = await opened(.payable(review), username: "alice.dash")
+        XCTAssertEqual(reader.usernames, ["alice.dash"])
+    }
+
+    func testAContactWithoutAUsernameIsNotReadAndHasNoCheckAgain() async {
+        let vm = await opened(.payable(review), username: nil)
+        XCTAssertEqual(vm.shielded, .usernameNotKnown)
+        XCTAssertFalse(vm.shielded.offersCheckAgain)
+        XCTAssertEqual(reader.calls, 0)
+    }
+
+    func testTheReasonsAreTheScreensTexts() {
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.checking.reason, "Checking…")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.usernameNotKnown.reason,
+                       "This contact's username is not known yet")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.usernameMoved.reason,
+                       "This contact's username now belongs to someone else")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.notPublished.reason,
+                       "This contact has not published a shielded address")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.couldNotBeChecked.reason, "Could not be checked")
+        XCTAssertEqual(ContactPayChoiceViewModel.ShieldedState.payable.reason,
+                       "Private payment. The contact won't see who sent it.")
+    }
+
+    // MARK: - Reads
+
+    func testOneReadPerOpeningAndPerCheckAgain() async {
+        let vm = await opened(.couldNotBeChecked)
+        await vm.open()
+        XCTAssertEqual(reader.calls, 1, "a second appearance of the same sheet reads nothing")
+        reader.answer = .payable(review)
+        await vm.checkAgain()
+        XCTAssertEqual(reader.calls, 2)
+        XCTAssertEqual(vm.shielded, .payable)
+        await vm.checkAgain()
+        XCTAssertEqual(reader.calls, 2, "Check again is offered only in the error state")
+        let reopened = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        await reopened.open()
+        XCTAssertEqual(reader.calls, 3, "every new opening reads again")
+    }
+
+    func testCheckingWhileTheReadRunsAndCoreStaysAvailable() async {
+        reader.answer = .payable(review)
+        reader.hold = true
+        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        var picked: [String] = []
+        vm.onCore = { picked.append("core") }
+        vm.onShielded = { picked.append("shielded") }
+        let opening = Task { await vm.open() }
+        for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
+        XCTAssertEqual(vm.shielded, .checking)
+        vm.chooseShielded()
+        vm.chooseCore()
+        XCTAssertEqual(picked, ["core"], "Shielded cannot be chosen while checking; Core can")
+        reader.release()
+        await opening.value
+        XCTAssertEqual(vm.shielded, .payable)
+        vm.chooseShielded()
+        XCTAssertEqual(picked, ["core", "shielded"])
+    }
+}
+#endif

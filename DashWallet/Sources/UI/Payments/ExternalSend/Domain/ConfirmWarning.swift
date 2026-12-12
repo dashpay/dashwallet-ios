@@ -30,6 +30,11 @@ enum ConfirmWarning: Equatable, Hashable {
     case fullPlatformWithdrawal
     /// Core to Shielded for the whole Core balance.
     case emptyingCoreBalance
+    /// A contact payment: the contact won't see who sent it (pay-contact-shielded AC-04).
+    case contactWontSeePayer
+    /// A contact payment whose recipient differs from the one on file for the contact (AC-12): a caution that
+    /// keeps Confirm off until the payer acknowledges it on this screen.
+    case contactAddressChanged
 }
 
 /// The wording of the warnings the current Send already shows (AC-18), shared by its confirm sheet and Confirm.
