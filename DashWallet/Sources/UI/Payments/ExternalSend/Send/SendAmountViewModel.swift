@@ -449,8 +449,14 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// The To row's name for an Identity ID: "Your identity" or the username; nil falls back to the short ID.
-    var recipientName: String? { recipient.flatMap(Self.recipientName(for:)) }
+    /// The To row's name for an Identity ID: "Your identity" or the username; nil falls back to the short ID. Whether
+    /// it is the holder's own identity is Send's read, the one the route was decided by.
+    var recipientName: String? {
+        guard let recipient else { return nil }
+        let isOwn = pairFacts.ownIdentityID == destination.text
+        return Self.recipientName(for: IdentityRecipient(
+            id: recipient.id, username: recipient.username, isOwnCurrentIdentity: isOwn))
+    }
 
     private var identityMaxResult: AmountRules.MaxResult? {
         guard source == .identity, !isAmountLocked, let nativeBalance, let fee else { return nil }
@@ -666,8 +672,13 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    func pickSource(_ newSource: SendSource) async {
+    /// A pick from Select source, with the Current identity read its row was judged by (`facts`): Send takes that
+    /// read as its own, newer one, so the pick and every decision after it (the route, the To row) read one fact.
+    func pickSource(_ newSource: SendSource, facts: SendPairFacts) async {
+        guard !isClosed else { return }
+        pairFacts = facts
         guard case .route = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts) else {
+            DWLogger.log("External send: a picked source cannot pay this destination")
             return
         }
         sourceChangedNotice = nil

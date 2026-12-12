@@ -304,6 +304,9 @@ final class SendAmountViewModelTests: XCTestCase {
                            platformFunding: platformFunding)
     }
 
+    /// The Current identity as Select source reads it now, handed on with a pick.
+    private var currentFacts: SendPairFacts { SendPairFacts(ownIdentityID: identity.current?.id) }
+
     private var continued: [SendAmountRequest] = []
     private var restoreSyncBlocks = false
 
@@ -392,7 +395,7 @@ final class SendAmountViewModelTests: XCTestCase {
 
     func testASecondLoadKeepsThePickedSourceAndTheTypedAmount() async {
         let vm = await makeVM()
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         await vm.setAmountText("0.5")
 
         await vm.load()
@@ -720,7 +723,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isPlanningMax)
         XCTAssertFalse(vm.isContinueEnabled, "Continue waits for the plan")
 
-        await vm.pickSource(.shielded)
+        await vm.pickSource(.shielded, facts: currentFacts)
         planner.release()
         await max.value
 
@@ -935,7 +938,7 @@ final class SendAmountViewModelTests: XCTestCase {
         planner.table[.platformToCore] = nil
         let vm = await makeVM()
         await vm.tapMax()
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         XCTAssertEqual(planner.requested.last, .platformToCore)
         // Platform to Core says why its Max lookup found nothing (here: it could not be asked), with Try again.
         XCTAssertEqual(vm.state, .withdrawalRefused, "the Core Max is not sent from Platform as a typed amount")
@@ -1376,7 +1379,7 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.holdSource = .core
         await vm.retryFee()
         await vm.tapMax()
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         XCTAssertFalse(balances.isHolding, "nothing reads a balance after close")
         XCTAssertFalse(vm.isPlanningMax)
         let state = vm.state
@@ -1395,7 +1398,7 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.tapMax()
         XCTAssertTrue(vm.isFeeRetryOffered)
 
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         XCTAssertEqual(vm.source, .core)
         XCTAssertEqual(vm.amountDuffs, 0, "no Max is planned on Core")
         XCTAssertEqual(vm.state, .amountEmpty)
@@ -1493,8 +1496,8 @@ final class SendAmountViewModelTests: XCTestCase {
             switch end {
             case "edit": await vm.setAmountText("1.5")
             case "pick":
-                await vm.pickSource(.core)
-                await vm.pickSource(.platform)
+                await vm.pickSource(.core, facts: currentFacts)
+                await vm.pickSource(.platform, facts: currentFacts)
             default: await vm.tapMax()
             }
             XCTAssertEqual(vm.state, .ready, end)
@@ -1837,7 +1840,7 @@ final class SendAmountViewModelTests: XCTestCase {
 
         await vm.confirmReportedNotEnough()
         XCTAssertEqual(vm.state, .notEnough)
-        await vm.pickSource(.shielded)
+        await vm.pickSource(.shielded, facts: currentFacts)
         await vm.setAmountText("1")
         XCTAssertEqual(vm.state, .ready, "a new source is checked afresh")
     }
@@ -1865,7 +1868,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let confirm = Task { await vm.confirmReportedNotEnough() }
         await waitUntilPlanHeld()
 
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         await vm.setAmountText("0.5")
         let amount = vm.amountDuffs
         let state = vm.state
@@ -1887,10 +1890,10 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM()
         await vm.tapMax()
         planner.holdRoute = .platformToCore
-        let first = Task { await vm.pickSource(.platform) }
+        let first = Task { await vm.pickSource(.platform, facts: currentFacts) }
         await waitUntilPlanHeld()
 
-        await vm.pickSource(.shielded)
+        await vm.pickSource(.shielded, facts: currentFacts)
         planner.release()
         await first.value
 
@@ -1907,13 +1910,13 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM()
         await vm.tapMax()
         estimator.holdRoute = .identityToCore
-        let identityPick = Task { await vm.pickSource(.identity) }
+        let identityPick = Task { await vm.pickSource(.identity, facts: currentFacts) }
         for _ in 0 ..< 200 where !estimator.isHoldingRoute {
             await Task.yield()
         }
         XCTAssertTrue(estimator.isHoldingRoute, "the Identity estimate never started")
 
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         await vm.setAmountText("1")
         estimator.releaseRoute()
         await identityPick.value
@@ -2087,7 +2090,7 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.setAmountText("2")
         XCTAssertEqual(vm.state, .feeFailed)
         XCTAssertFalse(vm.isFeeFailureDialogPresented, "a new amount failing again")
-        await vm.pickSource(.shielded)
+        await vm.pickSource(.shielded, facts: currentFacts)
         XCTAssertEqual(vm.state, .feeFailed)
         XCTAssertFalse(vm.isFeeFailureDialogPresented, "another source failing again")
         XCTAssertFalse(vm.isContinueEnabled)
@@ -2205,7 +2208,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testPickingASourceReRunsTheEstimateForItsRouteAndKeepsTheAmount() async {
         let vm = await makeVM()
         await vm.setAmountText("1")
-        await vm.pickSource(.shielded)
+        await vm.pickSource(.shielded, facts: currentFacts)
         XCTAssertEqual(vm.source, .shielded)
         XCTAssertEqual(vm.route, .shieldedToCore)
         XCTAssertEqual(estimator.calls.last?.route, .shieldedToCore)
@@ -2217,7 +2220,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testPickingASourceRecomputesAMaxAmount() async {
         let vm = await makeVM()
         await vm.tapMax()
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         XCTAssertEqual(planner.requested.last, .platformToCore)
         XCTAssertEqual(vm.amountDuffs, 199_000_000)
         await vm.proceed()
@@ -2232,7 +2235,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isContinueEnabled)
         balances.holdSource = .platform
 
-        let pick = Task { await vm.pickSource(.platform) }
+        let pick = Task { await vm.pickSource(.platform, facts: currentFacts) }
         for _ in 0 ..< 200 where !balances.isHolding { await Task.yield() }
         XCTAssertTrue(balances.isHolding)
         XCTAssertEqual(vm.state, .estimating)
@@ -2254,7 +2257,7 @@ final class SendAmountViewModelTests: XCTestCase {
         await waitUntilGated(oneDash)
         balances.holdSource = .platform
 
-        let pick = Task { await vm.pickSource(.platform) }
+        let pick = Task { await vm.pickSource(.platform, facts: currentFacts) }
         for _ in 0 ..< 200 where !balances.isHolding { await Task.yield() }
         XCTAssertTrue(balances.isHolding)
         estimator.gatedAmounts = []
@@ -2274,7 +2277,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM()
         balances.holdSource = .platform
 
-        let pick = Task { await vm.pickSource(.platform) }
+        let pick = Task { await vm.pickSource(.platform, facts: currentFacts) }
         for _ in 0 ..< 200 where !balances.isHolding { await Task.yield() }
         XCTAssertTrue(balances.isHolding)
         await vm.setAmountText("3")
@@ -2294,7 +2297,7 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.tapMax()
         balances.holdSource = .platform
 
-        let pick = Task { await vm.pickSource(.platform) }
+        let pick = Task { await vm.pickSource(.platform, facts: currentFacts) }
         for _ in 0 ..< 200 where !balances.isHolding { await Task.yield() }
         XCTAssertTrue(balances.isHolding)
         await vm.setAmountText("1")
@@ -2349,7 +2352,7 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.table[.core] = 0
         estimator.defaultResult = .unavailable
         let vm = await makeVM()
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         XCTAssertEqual(vm.source, .core)
         XCTAssertEqual(vm.state, .notEnough)
         await vm.setAmountText("1")
@@ -2362,7 +2365,7 @@ final class SendAmountViewModelTests: XCTestCase {
         restoreSyncBlocks = true
         balances.table[.core] = 0
         let vm = await makeVM()
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         await vm.setAmountText("1")
         XCTAssertEqual(vm.source, .core)
         XCTAssertEqual(vm.sourceBalanceDuffs, 0)
@@ -2414,7 +2417,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testMaxReadsTheBalanceAgainBeforeItPlans() async {
         balances.table[.core] = 0
         let vm = await makeVM()
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         XCTAssertEqual(vm.sourceBalanceDuffs, 0)
 
         balances.table[.core] = 5 * oneDash
@@ -2442,7 +2445,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testTheRestoreSyncEndReplansAMax() async {
         restoreSyncBlocks = true
         let vm = await makeVM()
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         await vm.tapMax()
         let before = vm.amountDuffs
         planner.table[.coreToCore] = 299_990_000
@@ -2495,10 +2498,64 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(identity.isMaxEnabled)
     }
 
+    /// AC-05, AC-12b: Send judges a Select source pick by the read Select source showed it from, not by its own read
+    /// at load. Send loaded before the identity could be read (the network context not ready yet); Select source,
+    /// opened later, lists Identity and Core to the holder's own identity as available, and the picks land with the
+    /// route and the To row that read gives.
+    func testAPickIsJudgedByTheIdentityReadSelectSourceShowedItFrom() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        XCTAssertEqual(vm.source, .shielded, "Core is judged someone else's identity on Send's own read")
+        XCTAssertNotEqual(vm.recipientName, "Your identity")
+
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice")
+        let select = SelectSourceViewModel(destination: destination(.identityID, text: ownID), selected: vm.source,
+                                           currentIdentity: identity)
+        var picks: [(SendSource, SendPairFacts)] = []
+        select.onPick = { picks.append(($0, $1)) }
+        await select.load()
+        XCTAssertTrue(select.rows.first { $0.source == .core }?.isSelectable == true)
+        select.tap(.core)
+        guard let pick = picks.last else { return XCTFail("an available row reports its pick") }
+        XCTAssertEqual(pick.1, SendPairFacts(ownIdentityID: ownID))
+
+        await vm.pickSource(.core, facts: pick.1)
+        XCTAssertEqual(vm.source, .core)
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertEqual(vm.recipientName, "Your identity", "the To row reads the same fact as the route")
+    }
+
+    /// The Identity source picked in Select source, after Send loaded without a readable identity, becomes the source.
+    func testAnIdentityPickAfterSendLoadedWithoutAnIdentityIsTaken() async {
+        identity.current = nil
+        let vm = await makeVM(pinned: .core)
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice")
+        let select = SelectSourceViewModel(destination: destination(), selected: vm.source, currentIdentity: identity)
+        var picked: SendPairFacts?
+        select.onPick = { _, facts in picked = facts }
+        await select.load()
+        select.tap(.identity)
+        guard let picked else { return XCTFail("Identity is offered and picked") }
+        await vm.pickSource(.identity, facts: picked)
+        XCTAssertEqual(vm.source, .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+    }
+
+    /// Select source closes its Toast when an available row is tapped after an unavailable one.
+    func testAnAvailableTapAfterAnUnavailableOneClearsTheToast() async {
+        let select = SelectSourceViewModel(destination: destination(.identityID, text: otherID), selected: .shielded,
+                                           currentIdentity: identity)
+        await select.load()
+        select.tap(.core)
+        XCTAssertNotNil(select.toastMessage)
+        select.tap(.shielded)
+        XCTAssertNil(select.toastMessage)
+    }
+
     func testPickingAnUnavailableSourceChangesNothing() async {
         let vm = await makeVM(destination(.identityID, text: otherID))
         XCTAssertEqual(vm.source, .shielded)
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         XCTAssertEqual(vm.source, .shielded)
     }
 
@@ -2522,7 +2579,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let loading = Task { await vm.load() }
         await waitUntilBalanceHeld()
 
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         balances.release()
         await loading.value
 
@@ -2551,10 +2608,10 @@ final class SendAmountViewModelTests: XCTestCase {
     func testABalanceReadOvertakenByANewerPickIsDropped() async {
         let vm = await makeVM()
         balances.holdSource = .shielded
-        let slowPick = Task { await vm.pickSource(.shielded) }
+        let slowPick = Task { await vm.pickSource(.shielded, facts: currentFacts) }
         await waitUntilBalanceHeld()
 
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         balances.table[.shielded] = 7
         balances.release()
         await slowPick.value
@@ -2621,7 +2678,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM()
         await vm.setAmountText("1")
         balances.holdSource = .shielded
-        let slowPick = Task { await vm.pickSource(.shielded) }
+        let slowPick = Task { await vm.pickSource(.shielded, facts: currentFacts) }
         await waitUntilBalanceHeld()
 
         XCTAssertEqual(vm.source, .shielded)
@@ -2629,7 +2686,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .estimating)
         XCTAssertFalse(vm.isContinueEnabled)
 
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         balances.table[.shielded] = 7
         balances.release()
         await slowPick.value
@@ -2682,7 +2739,7 @@ final class SendAmountViewModelTests: XCTestCase {
     private func identityVM(credits: UInt64? = nil) async -> SendAmountViewModel {
         if let credits { balances.table[.identity] = credits }
         let vm = await makeVM()
-        await vm.pickSource(.identity)
+        await vm.pickSource(.identity, facts: currentFacts)
         return vm
     }
 
@@ -2715,7 +2772,7 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.tapMax()
         XCTAssertEqual(vm.fee, fee, "the Core fee, in duffs")
 
-        await vm.pickSource(.identity)
+        await vm.pickSource(.identity, facts: currentFacts)
 
         XCTAssertEqual(vm.amountDuffs, AmountRules.dashValue(of: identityCredits - identityFeeCredits - reserveCredits))
         XCTAssertEqual(vm.fee, identityFeeCredits)
@@ -2817,7 +2874,7 @@ final class SendAmountViewModelTests: XCTestCase {
         // 0.04 DASH leaves 0.999e9 credits after the 1e6 fee: below the 1e9 reserve, so the warning shows.
         await vm.setAmountText("0.04")
         XCTAssertNotNil(vm.reserveWarning)
-        await vm.pickSource(.core)
+        await vm.pickSource(.core, facts: currentFacts)
         XCTAssertNil(vm.reserveNote)
         XCTAssertNil(vm.reserveWarning)
     }
@@ -2919,7 +2976,7 @@ final class SendAmountViewModelTests: XCTestCase {
     func testChangingTheSourceAfterAReplacementClearsTheNotice() async {
         let vm = await makeVM(destination(.identityID, text: otherID), pinned: .core, recipient: recipient())
         XCTAssertNotNil(vm.sourceChangedNotice)
-        await vm.pickSource(.identity)
+        await vm.pickSource(.identity, facts: currentFacts)
         XCTAssertEqual(vm.source, .identity)
         XCTAssertNil(vm.sourceChangedNotice)
     }
@@ -2930,13 +2987,13 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.route, .shieldedToIdentity)
         XCTAssertEqual(vm.sourceChangedNotice,
                        "Platform can't pay someone else's identity yet, so the source was changed to Shielded.")
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         XCTAssertEqual(vm.source, .shielded, "Platform stays unavailable for this destination")
     }
 
     func testTheHolderCanStillPickAnotherSourceFromAPin() async {
         let vm = await makeVM(pinned: .shielded)
-        await vm.pickSource(.platform)
+        await vm.pickSource(.platform, facts: currentFacts)
         XCTAssertEqual(vm.source, .platform)
     }
 }

@@ -65,11 +65,14 @@ final class SelectSourceViewModel: ObservableObject {
     /// The reason of the unavailable row tapped last, shown as a Toast; nil when no Toast is up.
     @Published private(set) var toastMessage: String?
 
-    /// Called with the source the holder picked; only available rows report.
-    var onPick: ((SendSource) -> Void)?
+    /// Called with the source the holder picked and the Current identity read its row was judged by; only available
+    /// rows report. Send judges the pick by that same read (`SendAmountViewModel.pickSource`).
+    var onPick: ((SendSource, SendPairFacts) -> Void)?
 
     private let destination: Destination
     private let currentIdentity: CurrentIdentityReading
+    /// The Current identity as the last `load` read it: the rows were judged by it.
+    private var facts = SendPairFacts(ownIdentityID: nil)
 
     init(destination: Destination, selected: SendSource,
          currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader()) {
@@ -84,6 +87,7 @@ final class SelectSourceViewModel: ObservableObject {
         let identity = await currentIdentity.currentIdentity()
         let offersIdentity = identity?.username?.isEmpty == false
         let facts = SendPairFacts(ownIdentityID: identity?.id)
+        self.facts = facts
         var built: [Row] = []
         for source in SendSource.allCases where source != .identity || offersIdentity {
             var reason: UnavailableReason?
@@ -108,7 +112,7 @@ final class SelectSourceViewModel: ObservableObject {
         toastMessage = nil
         selected = source
         markSelection()
-        onPick?(source)
+        onPick?(source, facts)
     }
 
     func dismissToast() {
