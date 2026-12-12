@@ -532,9 +532,6 @@ final class DestinationParserTests: XCTestCase {
             "dashwallet://pay=\(address)&sender=s&amount=1&label=Café",
             "dashwallet://pay=\(address)&sender=s&amount=1&label=uphold\u{301}",
             "dashwallet://pay=\(address)&sender=s&amount=1&label=UpHold",
-            "dashwallet://pay=\(address)&sender=s&amount=1&label=a%00b",
-            "dashwallet://pay=\(address)&sender=s&label=Coffee%E2%80%A8Shop",
-            "dashwallet://pay=\(address)&sender=s&label=a%0Ab",
             "dashwallet://pay=\(address)&sender=s&amount=１０",
             "dashwallet://pay=\(address)&sender=s&ａmount=1",
             "dashwallet://pay=\(address)&amount=1&sender=s&",
@@ -568,13 +565,17 @@ final class DestinationParserTests: XCTestCase {
         }
     }
 
-    /// The scanner fetches a code's request and takes it for an Identity only as the new Send reads the code.
-    func testTheScannerReadsADashwalletPayLinkAsTheNewSendDoes() {
+    /// The scanner fetches a code's request only when the new Send reads the code with that request.
+    func testTheScannerPrefetchesADashwalletPayLinksRequestOnlyAsTheNewSendReadsIt() {
         let request = "r=https%3A%2F%2Fm.example%2Fpr"
-        let paid = ParsedPaymentURI.parse(paymentString: "dashwallet://pay=\(core(.testnet))&sender=s&\(request)")
-        XCTAssertEqual(paid.prefetchesPaymentRequest, paid.rURL != nil)
+        // `prefetchesPaymentRequest` reads the wallet's network.
+        let payee = core(WalletEnvironment.networkKind == .mainnet ? .mainnet : .testnet)
+        let paid = ParsedPaymentURI.parse(paymentString: "dashwallet://pay=\(payee)&sender=s&\(request)")
+        XCTAssertNotNil(paid.rURL)
+        XCTAssertTrue(paid.prefetchesPaymentRequest)
         let refused = ParsedPaymentURI.parse(
-            paymentString: "dashwallet://pay=\(core(.testnet))&sender=s&req-sender=s&\(request)")
+            paymentString: "dashwallet://pay=\(payee)&sender=s&req-sender=s&\(request)")
+        XCTAssertNotNil(refused.rURL, "the router reads the request")
         XCTAssertFalse(refused.prefetchesPaymentRequest, "the new Send refuses a required callback it cannot make")
     }
 

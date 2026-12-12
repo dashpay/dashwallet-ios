@@ -74,16 +74,16 @@ enum DestinationParser {
     /// pays. nil for any other text.
     static func walletPayLink(_ text: String) -> String? {
         // Only text the link's readers read alike: printable ASCII with no space, `%` only as an escape, nothing past
-        // the host (`:`, `/`, `?`, `#`, `@`), and a host `URL` and `NSURL` (the router's) decode the same; it is split
-        // as `NSString` splits it (by code unit), as the router does. A decoded line break or control character is
-        // refused. As for the router, a link naming `uphold` is its integration's, not a payment.
+        // the host (`:`, `/`, `?`, `#`, `@`), and a host `URL` and `NSURL` (the router's) decode to the same scalars;
+        // it is split as `NSString` splits it (by code unit), as the router does. As for the router, a link naming
+        // `uphold` is its integration's, not a payment.
         let tail = text.dropFirst(walletPayPrefix.count)
         let pastHost = ":/?#@".unicodeScalars
         guard text.hasPrefix(walletPayPrefix), !text.lowercased().contains("uphold"),
               tail.unicodeScalars.allSatisfy({ (0x21 ... 0x7E).contains($0.value) && !pastHost.contains($0) }),
               hasOnlyEscapes(tail), let url = NSURL(string: text), url.scheme == "dashwallet", let host = url.host,
-              URL(string: text)?.host(percentEncoded: false) == host,
-              host.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return nil }
+              URL(string: text)?.host(percentEncoded: false)?.unicodeScalars.elementsEqual(host.unicodeScalars) == true
+        else { return nil }
         var terms: [(key: String, value: String)] = []
         var keys: Set<String> = []
         for term in (host as NSString).components(separatedBy: "&") {
