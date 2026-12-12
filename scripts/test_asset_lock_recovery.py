@@ -48,7 +48,26 @@ def check_spend_calls_are_marked():
                 f"{path}:{text.count(chr(10), 0, call.start()) + 1}: spend call without `spendCalled = true` before it"
 
 
+
+def check_non_form_payments_drop_the_forms_link():
+    """A payment that is not the Send form's (a QR scan, the pasteboard, NFC,
+    a link) drops the form's `paymentSendingDidChange` link before anything
+    else: otherwise its outcome would mark or end the form's hand-off. The
+    camera, pasteboard and NFC entry points cannot run in a unit test, so the
+    rule is checked here at each of them."""
+    text = (repository / "DashWallet/Sources/UI/Payments/Pay/DWBasePayViewController.m").read_text()
+    for entry in ("performScanQRCodeAction", "performPayToPasteboardAction",
+                  "performNFCReadingAction", "performPayToURL:(NSURL *)url"):
+        start = text.index("- (void)" + entry)
+        body = text[text.index("{", start) + 1:]
+        first_statement = next(line.strip() for line in body.splitlines()
+                               if line.strip() and not line.strip().startswith("//"))
+        assert first_statement == "self.paymentSendingDidChange = nil;", \
+            f"{entry}: must drop the Send form's link first, found `{first_statement}`"
+
+
 check_spend_calls_are_marked()
+check_non_form_payments_drop_the_forms_link()
 with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directory:
     package = Path(directory)
     source = package / "Sources/RecoveryHarness"
