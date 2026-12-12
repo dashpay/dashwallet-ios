@@ -365,10 +365,10 @@ final class SendOutcomeMappingTests: XCTestCase {
     // Thrown by the Shielded/Platform-source `perform*` calls before `authorize()` and before the phase advances to
     // proving/broadcasting (ShieldedTransferCoordinator.swift: noReceiveAddress :1252 and :1579, noPlatformAddress
     // :1357, shieldedSweepChanged :1231 :1337 :1647, shieldedAmountExceedsBundle :525
-    // from `rejectIfAboveSpendCeiling`).
+    // from `rejectIfAboveSpendCeiling`, withdrawalAboveMaximum from `rejectIfAboveMaximumSpend`).
     func testShieldedAndPlatformSourceErrorsBeforeAuthorizeAreNotSentFailed() {
         let errors: [CoordinatorError] = [
-            .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle(1_000),
+            .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle(1_000), .withdrawalAboveMaximum,
         ]
         for error in errors {
             guard case .failed? = assertNotSent(error) else {

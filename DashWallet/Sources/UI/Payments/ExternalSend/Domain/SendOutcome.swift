@@ -101,8 +101,9 @@ enum SendOutcome {
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
-             .shieldedAmountExceedsBundle, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading,
-             .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch, .transferFailed:
+             .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
+             .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch,
+             .transferFailed:
             return .notSent(.failed)
         }
     }
@@ -114,7 +115,7 @@ enum SendOutcome {
             return .notSent(.failed)
         // Thrown by the Shielded- and Platform-source `perform*` calls before `authorize()` and before the phase
         // reaches proving or broadcasting.
-        case .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle:
+        case .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle, .withdrawalAboveMaximum:
             return .notSent(.failed)
         // Thrown only for a Max, before anything was built: the Max drain found its quote moved or could not read it
         // again before its operation was prepared, or a Shielded sweep re-priced at send no longer pays the planned

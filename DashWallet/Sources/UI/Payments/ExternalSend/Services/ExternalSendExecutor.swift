@@ -208,8 +208,10 @@ protocol PlatformSendFundingChecking {
     /// Platform to Shielded: the SDK's shield preflight, the capacity `performShield` checks again at send; nil when
     /// the preflight threw.
     func shieldCapacity() async -> PlatformShieldCapacity?
-    /// Shielded sources: the most one transition can carry for `feeKind`, in credits; nil while the note set cannot
-    /// price one (the coordinator then does not refuse on it either).
+    /// Shielded sources: the most one transition can carry for `feeKind`, in credits
+    /// (`ShieldedTransferCoordinator.spendCeilingCredits`); while the note set cannot price one, the most Platform takes
+    /// in one transition of that kind (`maximumSpendCredits`), nil for a kind with none. The coordinator refuses
+    /// above either at send.
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64?
 }
 
@@ -667,12 +669,14 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// A Shielded Max's fee: the sweep plan read again, which must still pay exactly the Max Send planned
-    /// (`sweepCredits`); its fee for the notes it spends, in duffs rounded up (`ExternalSendFeeEstimator.duffs`). As in
-    /// the drain's re-check, a plan that no longer pays that Max (or waits for an earlier spend) sends the holder back to
-    /// Send to plan it again, and a plan that cannot be read blocks Confirm.
+    /// (`sweepCredits`) within the most one transition of `kind` may carry (`maximumSpendCredits`); its fee for the
+    /// notes it spends, in duffs rounded up (`ExternalSendFeeEstimator.duffs`). As in the drain's re-check, a plan that
+    /// no longer pays that Max (or waits for an earlier spend) sends the holder back to Send to plan it again, and a
+    /// plan that cannot be read blocks Confirm.
     private func sweepFee(_ kind: PlatformWalletManager.ShieldedFeeKind, sweepCredits: UInt64?) throws -> UInt64 {
+        let maximum = ShieldedTransferCoordinator.maximumSpendCredits(feeKind: kind) ?? .max
         switch shieldedSweep(kind) {
-        case .ready(let plan) where plan.amountCredits == sweepCredits:
+        case .ready(let plan) where plan.amountCredits == sweepCredits && plan.amountCredits <= maximum:
             return ExternalSendFeeEstimator.duffs(plan.feeCredits)
         case .ready, .waitingForConfirmation:
             throw ExternalSendError.balanceNotEnough
@@ -1097,7 +1101,10 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
     }
 
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
-        await MainActor.run { ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind) }
+        await MainActor.run {
+            ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind)
+                ?? ShieldedTransferCoordinator.maximumSpendCredits(feeKind: feeKind)
+        }
     }
 }
 
@@ -1432,7 +1439,7 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
              .addressFundingFeeUnavailable, .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
-             .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
+             .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
              .drainRecipientUnavailable, .resumeRecipientMismatch, .drainBalanceChanged, .drainPreviewUnreadable,
              .transferFailed:
             return failure

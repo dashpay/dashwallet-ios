@@ -1690,7 +1690,8 @@ final class SendViewModel: ObservableObject {
                         requestedDuffs: creditsPreview / 1000,
                         spendableDuffs: ceiling / 1000)
                 }
-                return creditsPreview > ceiling ? Self.shieldedCeilingMessage(ceiling) : nil
+                return creditsPreview > ceiling
+                    ? Self.shieldedSpendLimitMessage(ceiling, feeKind: shieldedFeeKind(for: route)) : nil
             }
             // Ceiling unavailable (notes reconciling): fall back to the flat
             // worst-case reserve.
@@ -1983,6 +1984,19 @@ final class SendViewModel: ObservableObject {
     static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
         return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
+    }
+
+    /// Why an amount within the balance is above the Shielded spend `ceiling`
+    /// (`ShieldedTransferCoordinator.spendCeilingCredits`): Platform's maximum
+    /// withdrawal when that is the ceiling of `feeKind`, otherwise the notes.
+    static func shieldedSpendLimitMessage(
+        _ ceiling: UInt64,
+        feeKind: PlatformWalletManager.ShieldedFeeKind?
+    ) -> String {
+        if let feeKind, ceiling == ShieldedTransferCoordinator.maximumSpendCredits(feeKind: feeKind) {
+            return IdentityWithdrawViewModel.maximumWithdrawalMessage
+        }
+        return shieldedCeilingMessage(ceiling)
     }
 
     static func shieldedCeilingMessage(_ credits: UInt64) -> String {

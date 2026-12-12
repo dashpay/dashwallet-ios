@@ -2401,6 +2401,48 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// A Shielded to Core Max above Platform's maximum withdrawal is not prepared: Send plans Max again, and the
+    /// planner says why. The other Shielded routes have no such maximum.
+    func testShieldedToCoreMaxAboveTheMaximumWithdrawalSendsBackToPlanMaxAgain() async throws {
+        let above = IdentityWithdrawViewModel.maximumWithdrawalCredits + 1_000
+        sweep = .ready(ShieldedSweepPlan(amountCredits: above, feeCredits: 1, inputCredits: above + 1,
+                                         remainingCredits: 0, followUpCredits: 0))
+        let executor = makeExecutor()
+        do {
+            _ = try await prepare(executor, .shieldedToCore, amount: above / 1000, isMax: true, sweepCredits: above)
+            XCTFail("a withdrawal above the maximum was prepared")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough)
+        }
+        let transfer = try await prepare(executor, .shieldedToShielded, amount: above / 1000, isMax: true,
+                                         sweepCredits: above)
+        XCTAssertEqual(transfer.sweepCredits, above)
+    }
+
+    /// A typed Shielded to Core amount is measured against a ceiling never above Platform's maximum withdrawal, also
+    /// while the notes cannot price one, on Send and at preparation (the one funding step); the coordinator refuses
+    /// above it at send with the limit's own words. The other fee kinds have no maximum.
+    func testShieldedToCoreNeverAsksForMoreThanTheMaximumWithdrawal() async {
+        let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
+        let live = LivePlatformSendFunding()
+        let ceiling = await live.shieldedSpendCeiling(feeKind: .withdrawal)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(ceiling), maximum)
+        let above = await live.fundingCheck(route: .shieldedToCore, amountDuffs: maximum / 1000 + 1, feeDuffs: 1,
+                                            isMax: false)
+        XCTAssertEqual(above, .aboveShieldedCeiling(try XCTUnwrap(ceiling)))
+        XCTAssertEqual(ShieldedTransferCoordinator.maximumSpendCredits(feeKind: .withdrawal), maximum)
+        for kind in [PlatformWalletManager.ShieldedFeeKind.transfer, .unshield, .shieldFromIdentity,
+                     .identityTopUpFromPool, .tokenPurchaseFromPool] {
+            XCTAssertNil(ShieldedTransferCoordinator.maximumSpendCredits(feeKind: kind), "\(kind)")
+        }
+        XCTAssertEqual(CoordinatorError.withdrawalAboveMaximum.errorDescription,
+                       IdentityWithdrawViewModel.maximumWithdrawalMessage)
+        XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(maximum, feeKind: .withdrawal),
+                       IdentityWithdrawViewModel.maximumWithdrawalMessage)
+        XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(maximum, feeKind: .transfer),
+                       SendViewModel.shieldedCeilingMessage(maximum))
+    }
+
     func testCoreToShieldedReceivesIsMaxForTheWholeWalletDrain() async throws {
         let executor = makeExecutor()
         _ = await executor.send(try await prepare(executor, .coreToShielded, isMax: true))

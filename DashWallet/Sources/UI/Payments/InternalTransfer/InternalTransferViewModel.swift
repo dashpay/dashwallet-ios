@@ -1777,7 +1777,8 @@ final class InternalTransferViewModel: ObservableObject {
                     requestedDuffs: creditsPreview / 1000,
                     spendableDuffs: ceiling / 1000)
             }
-            return creditsPreview > ceiling ? Self.shieldedCeilingMessage(ceiling) : nil
+            return creditsPreview > ceiling
+                ? SendViewModel.shieldedSpendLimitMessage(ceiling, feeKind: activeShieldedFeeKind) : nil
         }
         guard let reserve = reserveCredits else {
             return Self.feeEstimateUnavailableMessage
@@ -2760,11 +2761,6 @@ final class InternalTransferViewModel: ObservableObject {
     private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
         return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
-    }
-
-    private static func shieldedCeilingMessage(_ credits: UInt64) -> String {
-        let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction. Send the rest afterwards.", comment: "Shielded amount above the single-transaction ceiling")
     }
 
     // MARK: - Conversion on unit toggle

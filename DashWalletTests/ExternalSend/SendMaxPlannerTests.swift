@@ -183,14 +183,25 @@ final class SendMaxPlannerTests: XCTestCase {
             .ready(ShieldedSweepPlan(amountCredits: credits, feeCredits: 1, inputCredits: credits + 1,
                                      remainingCredits: 0, followUpCredits: 0))
         }
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.waitingForConfirmation(5_000_000)),
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.waitingForConfirmation(5_000_000), feeKind: .withdrawal),
                        .unavailable(reason: SendViewModel.shieldedConfirmingMessage(5_000_000)))
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999)),
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999), feeKind: .withdrawal),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable), .unavailable(reason: nil))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable, feeKind: .withdrawal), .unavailable(reason: nil))
         // The plan's fee for the notes it spends goes with the Max, for Send to show.
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500)),
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500), feeKind: .withdrawal),
                        .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))
+        // A sweep to Core above Platform's maximum withdrawal cannot be cut down to it: no Max, with the limit named.
+        // The other fee kinds have no such maximum.
+        let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(maximum), feeKind: .withdrawal),
+                       .planned(SendMaxPlan(duffs: maximum / 1000, sweepCredits: maximum, sweepFeeCredits: 1)))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(maximum + 1), feeKind: .withdrawal),
+                       .unavailable(reason: IdentityWithdrawViewModel.maximumWithdrawalMessage))
+        for kind in [PlatformWalletManager.ShieldedFeeKind.transfer, .unshield, .identityTopUpFromPool] {
+            XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(maximum + 1), feeKind: kind),
+                           .planned(SendMaxPlan(duffs: maximum / 1000, sweepCredits: maximum + 1, sweepFeeCredits: 1)))
+        }
 
         func quote(_ status: WalletDrainPreview.Status, credits: UInt64?) -> WalletDrainPreview {
             WalletDrainPreview(candidateInputCount: 3, candidateBalanceDuffs: 1_000_000, poolFeeCredits: 9_000_000,

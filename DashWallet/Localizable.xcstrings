@@ -360056,6 +360056,9 @@
         }
       }
     },
+    "One withdrawal can carry at most %@ DASH. Enter an amount up to that." : {
+      "comment" : "Shielded withdrawal above Platform's maximum withdrawal"
+    },
     "Online" : {
       "comment" : "DashSpend\nOnline",
       "localizations" : {

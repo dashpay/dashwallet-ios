@@ -363,6 +363,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case shieldedSweepWaiting(UInt64)
         case shieldedSweepChanged
         case shieldedAmountExceedsBundle(UInt64)
+        /// A withdrawal to Core above Platform's maximum withdrawal (`IdentityWithdrawViewModel.maximumWithdrawalCredits`).
+        case withdrawalAboveMaximum
         case coinJoinDrainRequiresSync
         /// Another attempt is still consuming this asset lock — typically a
         /// transfer waiting for its ChainLock. A second resume would race it.
@@ -436,6 +438,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
             case .shieldedAmountExceedsBundle(let ceiling):
                 let formatted = (ceiling / 1000).formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.", comment: "Shielded amount above the single-transaction ceiling")
+            case .withdrawalAboveMaximum:
+                return IdentityWithdrawViewModel.maximumWithdrawalMessage
             case .coinJoinDrainRequiresSync:
                 return String(
                     localized: "Your wallet is still syncing. Moving your mixed coins to Shielded will be available once it finishes.",
@@ -554,9 +558,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// Largest amount the pool can fund inside ONE transition — the sweep
     /// plan's payout, which is by construction the best `ShieldedActionBudget`
-    /// notes can do. A larger amount needs more notes than the 20 KiB
-    /// state-transition limit admits, so it would be rejected at broadcast
-    /// after the proof was built.
+    /// notes can do, and never above `maximumSpendCredits`. A larger amount
+    /// needs more notes than the 20 KiB state-transition limit admits, so it
+    /// would be rejected at broadcast after the proof was built.
     ///
     /// `nil` while the note set is mid-reconcile — the caller then has no
     /// note-aware bound and falls back to its balance envelope.
@@ -564,17 +568,44 @@ final class ShieldedTransferCoordinator: ObservableObject {
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> UInt64? {
         guard case .ready(let plan) = sweepAvailability(feeKind: feeKind) else { return nil }
-        return plan.amountCredits
+        return min(plan.amountCredits, maximumSpendCredits(feeKind: feeKind) ?? .max)
     }
 
-    /// Fails closed when a non-sweep amount needs more notes than one
-    /// transition can carry. The amount screens check this too, but the guard
+    /// The most one Shielded spend of `feeKind` may carry whatever the notes
+    /// hold: a withdrawal to Core at most Platform's maximum withdrawal
+    /// (`IdentityWithdrawViewModel.maximumWithdrawalCredits`); nil for the
+    /// kinds Platform does not cap per transition.
+    nonisolated static func maximumSpendCredits(
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> UInt64? {
+        switch feeKind {
+        case .withdrawal:
+            return IdentityWithdrawViewModel.maximumWithdrawalCredits
+        case .transfer, .unshield, .shieldFromIdentity, .identityTopUpFromPool, .tokenPurchaseFromPool:
+            return nil
+        }
+    }
+
+    /// Fails closed when `amountCredits` is above `maximumSpendCredits`, on a
+    /// sweep and a typed amount alike.
+    private func rejectIfAboveMaximumSpend(
+        _ amountCredits: UInt64,
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> Bool {
+        guard let maximum = Self.maximumSpendCredits(feeKind: feeKind), amountCredits > maximum else { return false }
+        handleFailure(CoordinatorError.withdrawalAboveMaximum)
+        return true
+    }
+
+    /// Fails closed when a non-sweep amount is above `maximumSpendCredits` or
+    /// needs more notes than one transition can carry. The amount screens check this too, but the guard
     /// belongs here as well: it is the last point before authorization and
     /// proof generation, and it covers callers that never ran that check.
     private func rejectIfAboveSpendCeiling(
         _ amountCredits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> Bool {
+        if rejectIfAboveMaximumSpend(amountCredits, feeKind: feeKind) { return true }
         guard PlatformAddressSyncCoordinator.shared.shieldedBalanceState.isAvailable else {
             handleFailure(CoordinatorError.shieldedBalanceUnavailable)
             return true
@@ -587,8 +618,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// The credits a Shielded spend submits: on a sweep, the plan re-priced against the notes as they stand now,
-    /// which must still pay `amountCredits`; otherwise `amountCredits` within the one-transition ceiling. nil after
-    /// the failure is reported.
+    /// which must still pay `amountCredits` within `maximumSpendCredits`; otherwise `amountCredits` within the
+    /// one-transition ceiling. nil after the failure is reported.
     private func submittableAmount(
         _ amountCredits: UInt64,
         sweepAll: Bool,
@@ -599,7 +630,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         switch Self.sweepAvailability(feeKind: feeKind) {
         case .ready(let plan) where plan.amountCredits == amountCredits:
-            return plan.amountCredits
+            return rejectIfAboveMaximumSpend(plan.amountCredits, feeKind: feeKind) ? nil : plan.amountCredits
         case .waitingForConfirmation(let credits):
             handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
             return nil
