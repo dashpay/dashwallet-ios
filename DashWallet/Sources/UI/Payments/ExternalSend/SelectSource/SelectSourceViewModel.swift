@@ -72,7 +72,7 @@ final class SelectSourceViewModel: ObservableObject {
     private let destination: Destination
     private let currentIdentity: CurrentIdentityReading
     /// The Current identity as the last `load` read it: the rows were judged by it.
-    private var facts = SendPairFacts(ownIdentityID: nil)
+    private var facts = SendPairFacts(identity: nil)
 
     init(destination: Destination, selected: SendSource,
          currentIdentity: CurrentIdentityReading = WalletCurrentIdentityReader()) {
@@ -84,15 +84,15 @@ final class SelectSourceViewModel: ObservableObject {
     func load() async {
         isLoading = true
         defer { isLoading = false }
-        let identity = await currentIdentity.currentIdentity()
-        let offersIdentity = identity?.username?.isEmpty == false
-        let facts = SendPairFacts(ownIdentityID: identity?.id)
+        let facts = SendPairFacts(identity: await currentIdentity.currentIdentity())
         self.facts = facts
         var built: [Row] = []
-        for source in SendSource.allCases where source != .identity || offersIdentity {
+        for source in SendSource.allCases {
             var reason: UnavailableReason?
             if case .unavailable(let found) = SendPairPolicy.decide(source: source, destination: destination,
                                                                     facts: facts) {
+                // Identity is not listed without a Current identity that can pay (one with a username).
+                if found == .noCurrentIdentity { continue }
                 reason = found
             }
             built.append(Row(source: source, title: SendAmountViewModel.title(of: source), unavailableReason: reason,

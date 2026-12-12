@@ -308,7 +308,7 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// The Current identity as Select source reads it now, handed on with a pick.
-    private var currentFacts: SendPairFacts { SendPairFacts(ownIdentityID: identity.current?.id) }
+    private var currentFacts: SendPairFacts { SendPairFacts(identity: identity.current) }
 
     private var continued: [SendAmountRequest] = []
     private var restoreSyncBlocks = false
@@ -2675,7 +2675,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(select.rows.first { $0.source == .core }?.isSelectable == true)
         select.tap(.core)
         guard let pick = picks.last else { return XCTFail("an available row reports its pick") }
-        XCTAssertEqual(pick.1, SendPairFacts(ownIdentityID: ownID))
+        XCTAssertEqual(pick.1, SendPairFacts(ownIdentityID: ownID, ownIdentityHasUsername: true))
 
         await vm.pickSource(.core, facts: pick.1)
         XCTAssertEqual(vm.source, .core)
@@ -2697,6 +2697,22 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.pickSource(.identity, facts: picked)
         XCTAssertEqual(vm.source, .identity)
         XCTAssertEqual(vm.route, .identityToCore)
+    }
+
+    /// Send and Select source read one rule for an Identity source: without a username it is not listed in Select
+    /// source, and Send replaces an Identity pin with the same reason and refuses an Identity pick.
+    func testAnIdentityWithoutAUsernameIsNoSourceOnEitherScreen() async {
+        identity.current = SelectSourceIdentity(id: ownID, username: nil)
+        let select = SelectSourceViewModel(destination: destination(), selected: .core, currentIdentity: identity)
+        await select.load()
+        XCTAssertFalse(select.rows.contains { $0.source == .identity })
+
+        let vm = await makeVM(pinned: .identity)
+        XCTAssertEqual(vm.source, .core)
+        XCTAssertEqual(vm.sourceChangedNotice,
+                       "\(UnavailableReason.noCurrentIdentity.localizedMessage), so the source was changed to Core.")
+        await vm.pickSource(.identity, facts: currentFacts)
+        XCTAssertEqual(vm.source, .core)
     }
 
     /// Select source closes its Toast when an available row is tapped after an unavailable one.

@@ -38,6 +38,18 @@ struct SendBalances: Equatable {
 struct SendPairFacts: Equatable {
     /// The Current identity's ID; nil when the wallet has none.
     let ownIdentityID: String?
+    /// The Current identity has a DPNS username: only then can it pay (Identity is a DashPay source).
+    let ownIdentityHasUsername: Bool
+
+    init(ownIdentityID: String?, ownIdentityHasUsername: Bool) {
+        self.ownIdentityID = ownIdentityID
+        self.ownIdentityHasUsername = ownIdentityHasUsername
+    }
+
+    /// The facts of one read of the Current identity.
+    init(identity: SelectSourceIdentity?) {
+        self.init(ownIdentityID: identity?.id, ownIdentityHasUsername: identity?.username?.isEmpty == false)
+    }
 }
 
 enum UnavailableReason: Equatable, Hashable {
@@ -107,9 +119,11 @@ enum SendPairPolicy {
             }
             return .route(platformRoute(destination.type))
         case .identity:
-            // Identity pays only from the Current identity: without one, every reader of this decision (Select
-            // source, the starting source, a pin) sees the same refusal.
-            guard facts.ownIdentityID != nil else { return .unavailable(.noCurrentIdentity) }
+            // Identity pays only from the Current identity with a username: without one, every reader of this
+            // decision (Select source, the starting source, a pin) sees the same refusal.
+            guard facts.ownIdentityID != nil, facts.ownIdentityHasUsername else {
+                return .unavailable(.noCurrentIdentity)
+            }
             return decideFromIdentity(destination, facts)
         }
     }

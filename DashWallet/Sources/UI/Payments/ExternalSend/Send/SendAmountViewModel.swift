@@ -324,7 +324,7 @@ final class SendAmountViewModel: ObservableObject {
     private let maxPlanner: SendMaxPlanning
     private let converter: SendAmountConverting
     private let currentIdentity: CurrentIdentityReading
-    private var pairFacts = SendPairFacts(ownIdentityID: nil)
+    private var pairFacts = SendPairFacts(identity: nil)
     /// `load` has run: the screen's `.task` runs again whenever the view reappears, and that must not reset a picked
     /// source or a typed amount.
     private var didLoad = false
@@ -599,7 +599,7 @@ final class SendAmountViewModel: ObservableObject {
         // A source operation: a source picked while the balances are read cancels it, and the pick stays.
         sourceTask?.cancel()
         let reading = Task {
-            pairFacts = SendPairFacts(ownIdentityID: await currentIdentity.currentIdentity()?.id)
+            pairFacts = SendPairFacts(identity: await currentIdentity.currentIdentity())
             let core = await balances.spendableBalance(of: .core)
             let shielded = await balances.spendableBalance(of: .shielded)
             let platform = await balances.spendableBalance(of: .platform)
@@ -806,7 +806,7 @@ final class SendAmountViewModel: ObservableObject {
                     sourceChangedNotice: String? = nil, initialRestoreSyncRunning: Bool = false,
                     ownIdentityID: String? = nil, withdrawalRefusal: PlatformWithdrawalAmountCheck? = nil,
                     maxNotice: String? = nil) {
-        pairFacts = SendPairFacts(ownIdentityID: ownIdentityID)
+        pairFacts = SendPairFacts(ownIdentityID: ownIdentityID, ownIdentityHasUsername: ownIdentityID != nil)
         let route = SendPairPolicy.decide(source: source, destination: destination, facts: pairFacts).route
         var preview = SourceFacts(source: source, route: route)
         preview.balance = balanceDuffs.map { .known($0) } ?? .unknown
