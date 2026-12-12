@@ -134,7 +134,7 @@ final class ContactPayChoiceSheetHost: UIHostingController<AnyView> {
         detent = SelfSizingSheetDetent(controller: self, initialHeight: initialHeight)
     }
 
-    /// Called once the sheet is gone, whatever closed it: its X, a choice, or a swipe.
+    /// Called when the sheet has disappeared while being dismissed (`isBeingDismissed`): its X, a choice, or a swipe.
     var onDisappear: (() -> Void)?
 
     override func viewDidDisappear(_ animated: Bool) {

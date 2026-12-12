@@ -855,8 +855,16 @@ final class SendViewModel: ObservableObject {
         setSourceWithoutClaimingUserIntent(.core)
         if let presetDuffs {
             unit = .dash
-            amountText = InternalTransferViewModel.formatTyped(presetDuffs.dashAmount, fractionDigits: 8)
+            amountText = Self.presetAmountText(duffs: presetDuffs)
         }
+    }
+
+    /// A carried DASH amount as the amount field shows a typed one: every duff, no grouping, and the locale's decimal
+    /// separator, so it reads as Send showed it (pay-contact-from-profile AC-05). The field reads only "," and ".",
+    /// so a locale with another separator gets the dot, which reads back to the same duffs.
+    static func presetAmountText(duffs: UInt64, locale: Locale = .current) -> String {
+        let text = InternalTransferViewModel.formatTyped(duffs.dashAmount, fractionDigits: 8)
+        return locale.decimalSeparator == "," ? text.replacingOccurrences(of: ".", with: ",") : text
     }
 
     /// Re-read the contact from the contacts service: a contact that is gone,

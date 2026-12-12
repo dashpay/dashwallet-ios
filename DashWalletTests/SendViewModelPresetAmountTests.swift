@@ -54,6 +54,35 @@ final class SendViewModelPresetAmountTests: XCTestCase {
         XCTAssertEqual(viewModel.dashDuffsUnsigned, 50_000_000)
     }
 
+    /// The carried amount reads with the separator the keypad types, as Send showed it, and still parses to the
+    /// same duffs (AC-05).
+    func testAPresetReadsWithTheLocalesDecimalSeparator() {
+        XCTAssertEqual(SendViewModel.presetAmountText(duffs: 1_000_000, locale: Locale(identifier: "uk_UA")), "0,01")
+        XCTAssertEqual(SendViewModel.presetAmountText(duffs: 1_000_000, locale: Locale(identifier: "en_US")), "0.01")
+        XCTAssertEqual(SendViewModel.presetAmountText(duffs: 123_456_789_000, locale: Locale(identifier: "de_DE")),
+                       "1234,56789")
+        let arabic = Locale(identifier: "ar_SA@numbers=arab")
+        XCTAssertEqual(SendViewModel.presetAmountText(duffs: 150_000_000, locale: arabic), "1.5",
+                       "a separator the field cannot read falls back to the dot")
+        let viewModel = makeViewModel()
+        viewModel.setContactRecipient(contact, presetDuffs: 123_456_789)
+        XCTAssertEqual(viewModel.amountText, SendViewModel.presetAmountText(duffs: 123_456_789))
+        XCTAssertEqual(viewModel.dashDuffsUnsigned, 123_456_789)
+        for locale in ["uk_UA", "en_US", "de_DE", "de_CH", "fa_IR", "ar_SA@numbers=arab"] {
+            for duffs: UInt64 in [1, 1_000_000, 123_456_789, 123_456_789_000] {
+                let text = SendViewModel.presetAmountText(duffs: duffs, locale: Locale(identifier: locale))
+                let typed = makeViewModel()
+                typed.setContactRecipient(contact)
+                typed.amountText = text
+                XCTAssertEqual(typed.dashDuffsUnsigned, duffs, "reads back to the same duffs: \(locale) \(text)")
+                let fits = InternalTransferViewModel.typedTextFitsPrecision(text, unit: .dash)
+                XCTAssertTrue(fits, "\(locale) \(text)")
+                let plain = !text.contains("e") && !text.contains(" ") && !text.contains("\u{00A0}")
+                XCTAssertTrue(plain, "no exponent or grouping: \(locale) \(text)")
+            }
+        }
+    }
+
     /// After Max on Send: the amount is empty, as the Core payment opens today.
     func testNoPresetLeavesTheAmountEmpty() {
         let viewModel = makeViewModel()

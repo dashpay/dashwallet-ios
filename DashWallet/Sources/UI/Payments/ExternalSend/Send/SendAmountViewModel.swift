@@ -677,8 +677,7 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// A refusal's message, which wins over the state's own; the action under the amount is then the refusal's
-    /// («Pay via Core») or none, never the fee's Try again (SCR-04).
+    /// A refusal's message, which wins over the state's own; the one action under it is `isFeeRetryOffered`'s rule.
     private var refusalMessage: String? {
         if let refusal = contactContinueRefusal ?? sendMaxRefusal { return refusal.message }
         if let message = contactMinimumMessage { return message }
@@ -938,10 +937,16 @@ final class SendAmountViewModel: ObservableObject {
         await rereadSource()
     }
 
-    /// Send offers Try again under the amount while the fee or balance cannot be read, the dialog is closed and the
-    /// message shown is the fee's, not a refusal's: a failed retry leaves the dialog closed, never the holder without
-    /// a way to read again (AC-01b).
-    var isFeeRetryOffered: Bool { state == .feeFailed && !isFeeFailureDialogPresented && refusalMessage == nil }
+    /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed, unless
+    /// the line already carries another way on: «Pay via Core», or a refusal the next Continue cannot clear (Max, the
+    /// contact minimum, a plan refusal, a contact who cannot be paid), which a new amount or source answers. A Continue
+    /// refusal that the next Continue may clear keeps Try again under it, since Continue waits for the fee: a failed
+    /// read never leaves the holder without a way to read again (AC-01b; SCR-04: one action under the message).
+    var isFeeRetryOffered: Bool {
+        guard state == .feeFailed, !isFeeFailureDialogPresented, !isPayViaCoreVisible else { return false }
+        if let refusal = contactContinueRefusal { return refusal.canContinue }
+        return refusalMessage == nil
+    }
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
     func dismissFeeFailureDialog() {

@@ -107,15 +107,22 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
 
     // MARK: - One message, its own action (review-2026-12-11 R4, SCR-04)
 
-    /// A fee or balance read that fails while a refusal is shown leaves the refusal's message and its own action
-    /// alone: no Try again under it (SCR-04: one message, one action).
-    func testNoFeeRetryUnderARefusal() async throws {
-        for refusal in [ContactPrepareRefusal.notPublished, .couldNotBeChecked, .notEstablished] {
+    /// A fee or balance read that fails while a refusal is shown keeps the refusal's message and one action under
+    /// it: «Pay via Core» where it shows; Try again under a refusal the next Continue may clear, because Continue
+    /// waits for the fee (AC-01b); none under one it cannot clear (SCR-04: one message, one action).
+    func testOneActionUnderARefusalWhenTheFeeFails() async throws {
+        let cases: [(ContactPrepareRefusal, Bool)] = [
+            (.notPublished, false), (.couldNotBeChecked, true), (.balance("Not enough"), true),
+            (.belowPlanFee(feeCredits: 1_000), true), (.notEstablished, false), (.usernameMoved, false),
+            (.nameGone, false), (.earlierPaymentMayArrive, false), (.notActiveOnNetwork, false),
+        ]
+        for (refusal, offered) in cases {
             let send = try await refused(refusal)
             send.confirmReportedFeeFailure()
             send.dismissFeeFailureDialog()
             XCTAssertEqual(send.amountErrorMessage, refusal.message, "\(refusal)")
-            XCTAssertFalse(send.isFeeRetryOffered, "\(refusal)")
+            XCTAssertEqual(send.isFeeRetryOffered, offered, "\(refusal)")
+            XCTAssertFalse(send.isFeeRetryOffered && send.isPayViaCoreVisible, "\(refusal): one action")
         }
         let plain = try makeSend()
         await plain.load()
@@ -154,6 +161,17 @@ final class SendAmountViewModelPayViaCoreTests: XCTestCase {
         contacts.held = alice(channelBroken: true)
         let send = try await refused(.notPublished)
         XCTAssertFalse(send.isPayViaCoreVisible)
+    }
+
+    /// «has not published» without «Pay via Core» (the Core channel broken) and a failed fee read: Try again is the
+    /// one way on (AC-01b).
+    func testFeeRetryUnderHasNotPublishedWhenPayViaCoreIsNotOffered() async throws {
+        contacts.held = alice(channelBroken: true)
+        let send = try await refused(.notPublished)
+        send.confirmReportedFeeFailure()
+        send.dismissFeeFailureDialog()
+        XCTAssertFalse(send.isPayViaCoreVisible)
+        XCTAssertTrue(send.isFeeRetryOffered)
     }
 
     func testNotOfferedWhenTheContactIsNoLongerHeld() async throws {
