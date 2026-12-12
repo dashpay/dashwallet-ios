@@ -40,6 +40,30 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
         XCTAssertEqual(state.actions, [])
     }
 
+    func testAnEditProfileSaveSaysUpdatingAndOffersNoAction() {
+        let state = ProfileShieldedAddressDisplay.make(store: .idle, read: nil, confirmation: nil, outcome: nil,
+                                                       network: .testnet, savingProfile: true)
+        XCTAssertEqual(state.kind, .updatingProfile)
+        XCTAssertEqual(state.status, Texts.updatingProfile)
+        XCTAssertEqual(state.status, "Updating the profile…")
+        XCTAssertTrue(state.showsProgress)
+        XCTAssertEqual(state.actions, [])
+    }
+
+    /// AC-13: writing, unconfirmed, then the Edit Profile save, then not ready and the rest.
+    func testAnEditProfileSaveRanksBelowTheMarkAndAboveEveryRead() {
+        func make(_ store: ProfileShieldedAddressScopeState,
+                  _ read: ProfileShieldedAddressReadResult?) -> ProfileShieldedAddressDisplayState.Kind {
+            ProfileShieldedAddressDisplay.make(store: store, read: read, confirmation: nil, outcome: nil,
+                                               network: .testnet, savingProfile: true).kind
+        }
+        XCTAssertEqual(make(.writing, nil), .writing)
+        XCTAssertEqual(make(.unconfirmed(target: .own), nil), .unconfirmed)
+        for read: ProfileShieldedAddressReadResult in [.notReady, .unsupported, .notKnown, reading(.own)] {
+            XCTAssertEqual(make(.idle, read), .updatingProfile)
+        }
+    }
+
     func testNotKnownOffersCheckAgainOnly() {
         let state = make(read: .notKnown)
         XCTAssertEqual(state.kind, .notKnown)

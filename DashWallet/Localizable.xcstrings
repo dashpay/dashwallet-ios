@@ -635919,6 +635919,9 @@
         }
       }
     },
+    "Updating the profile…" : {
+      "comment" : "Profile shielded address"
+    },
     "Upgrade" : {
       "localizations" : {
         "ar" : {
