@@ -164,11 +164,15 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
 
+    // Kept until the outcome: the screen that owns the delegate can go away while the send waits
+    // (a Face ID unlock releases the lock screen), and a failure must still be shown.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
         [preparedSend broadcastAndReturnError:&error];
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            (void)delegate;
             if (error) {
                 NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
                 if ([DWWalletSendService isBroadcastUnknownError:error]) {
@@ -293,9 +297,12 @@ static NSString *DWReversedHexString(NSData *data) {
 
     DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
     self.bip70Coordinator = coordinator; // retain for the duration of the async send
+    // Kept until the outcome, as for a standard send.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
 
     [coordinator confirmAndSend:paymentOutput.bip70Confirmation
                      completion:^(DWBIP70SendResultBox *_Nullable result, NSError *_Nullable error) {
+                         (void)delegate;
                          self.bip70Coordinator = nil;
 
                          // The built fee was above the one confirmed: nothing was sent, so the

@@ -61,20 +61,21 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 @end
 
-/// The root of the "Sending" window. It takes the status bar from the screen it covers, so the
-/// bar does not change while a send waits.
+/// The root of the "Sending" window. It keeps the status bar as it was on screen when the send
+/// started, so the bar does not change while the send waits.
 @interface DWSendingWindowController : UIViewController
-@property (nullable, nonatomic, weak) UIViewController *coveredController;
+@property (nonatomic, assign) UIStatusBarStyle shownStatusBarStyle;
+@property (nonatomic, assign) BOOL shownStatusBarHidden;
 @end
 
 @implementation DWSendingWindowController
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
-    return self.coveredController ? self.coveredController.preferredStatusBarStyle : [super preferredStatusBarStyle];
+    return self.shownStatusBarStyle;
 }
 
 - (BOOL)prefersStatusBarHidden {
-    return self.coveredController ? self.coveredController.prefersStatusBarHidden : [super prefersStatusBarHidden];
+    return self.shownStatusBarHidden;
 }
 
 @end
@@ -583,7 +584,9 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     window.windowLevel = UIWindowLevelNormal + 1;
     window.backgroundColor = [UIColor clearColor];
     DWSendingWindowController *root = [[DWSendingWindowController alloc] init];
-    root.coveredController = [[UIApplication sharedApplication].keyWindow.rootViewController topController];
+    UIStatusBarManager *statusBar = scene.statusBarManager;
+    root.shownStatusBarStyle = statusBar ? statusBar.statusBarStyle : UIStatusBarStyleDefault;
+    root.shownStatusBarHidden = statusBar ? statusBar.isStatusBarHidden : NO;
     root.view.backgroundColor = [UIColor clearColor];
     window.rootViewController = root;
     window.accessibilityViewIsModal = YES;
