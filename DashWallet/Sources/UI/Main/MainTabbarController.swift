@@ -120,6 +120,8 @@ class MainTabbarController: UITabBarController {
     private var ratesFetchErrorShown = false
     private var ratesVolatileWarningShown = false
     private var paymentIsOpened = false
+    /// Clears the modals for an entry that replaces the screen (`clearModals(then:)`).
+    private lazy var modalClearer = ModalClearer(self)
 
     weak var homeController: HomeViewController?
     /// Root of the payments tab. Held so shortcut entry points can put it on
@@ -628,25 +630,6 @@ extension MainTabbarController {
         return true
     }
 
-    @objc
-    public func performScanQRCodeAction() {
-        // A running send keeps its screen: a new scan would only be refused after closing it.
-        guard !ExternalSendHostController.refusedWhileASendRuns(
-            over: self, entry: "the scanner", startsAPayment: false) else { return }
-        dismiss(animated: false, completion: nil)
-        selectedIndex = MainTabbarTabs.home.rawValue
-        homeController?.performScanQRCodeAction()
-    }
-
-    @objc
-    public func performPay(to url: URL) {
-        // A running send keeps its screen: a new link would only be refused after closing it.
-        guard !ExternalSendHostController.refusedWhileASendRuns(over: self) else { return }
-        dismiss(animated: false, completion: nil)
-        selectedIndex = MainTabbarTabs.home.rawValue
-        homeController?.performPay(to: url)
-    }
-
     /// Opens the Connections screen for a `dashpay://connect` link, or for a
     /// `dash-key:` or `dash-st:` one, which it refuses.
     @objc
@@ -698,6 +681,23 @@ extension MainTabbarController {
         homeController?.navigationController?.popToRootViewController(animated: false)
     }
     #endif
+}
+
+// MARK: - ExternalSendEntryScreen
+
+/// What a link, a held scan or `dashwallet://scanqr` replaces (`ExternalSendLauncher.route`).
+extension MainTabbarController: ExternalSendEntryScreen {
+    func clearModals(then continuation: @escaping () -> Void) {
+        modalClearer.clear(then: continuation)
+    }
+
+    func showHomeForEntry() {
+        selectedIndex = MainTabbarTabs.home.rawValue
+    }
+
+    func openScanner() {
+        homeController?.performScanQRCodeAction()
+    }
 }
 
 // MARK: MainMenuViewControllerDelegate

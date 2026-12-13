@@ -132,15 +132,22 @@ Code comments name the screens by these ids.
   flow.
 - The payment entry held for the unlock (a link opened while locked, a code scanned on the lock screen) has no unit
   tests: `DWAppRootViewController` has no test host. Its rules are in the code: a later link never replaces a held
-  entry; a lock-screen scan replaces either kind; a held entry opens after an invitation's notice is on screen
-  (over it); a held link is not opened when an invitation brings Home forward at that unlock. A held scan has no
+  entry; a lock-screen scan replaces either kind; a held entry is routed at the unlock and an invitation's notice
+  then waits for the next one; a held link is not opened when an invitation brings Home forward at that unlock. A
+  held scan has no
   lifetime yet: it opens at the next unlock however late, and keeps a later link out
   ([#1634](https://github.com/dashpay/dashwallet-ios/issues/1634), with one owner of what the unlock shows).
 - The root marks the lock decision pending when the app resigns active, and only a decision made while the app is
   active clears it; an outcome shown after a send's screen left waits until then (tested through
   `WalletLifecycleOverlayPresenter`; the root's own calls have no test host).
+- An entry that replaces the screen (a link, a held scan, `dashwallet://scanqr`) goes through one router,
+  `ExternalSendLauncher.route`: refused while a send runs with nothing dismissed, then every modal is cleared
+  (`ModalClearer`), and only once nothing is presented Home shows and Send (or the scanner) opens on the tab bar. A
+  newer entry meanwhile replaces it; one routed while the app locked is held for the unlock. A code a screen's own
+  scanner reads opens over that screen, and nothing while an entry is routed or another scan still opens.
 - While a send runs, a new scan or link opens nothing: it says another payment is in progress and this one was not
-  started (the scanner itself: try again once it finishes). A send whose screen closed meanwhile, or that was
+  started. Every reader (the scanners, NFC) is refused before it opens, DashConnect codes included: try again once
+  it finishes. The lock screen shows nothing about a send: what it reads is held and refused at the unlock. A send whose screen closed meanwhile, or that was
   closed while it waited on the network, shows its outcome as a Toast once the same wallet is unlocked; the
   outcomes waiting are kept in memory only.
 

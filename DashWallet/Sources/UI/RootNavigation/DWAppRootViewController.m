@@ -124,13 +124,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     // This also prevents an issue with too fast unlocking via Face ID.
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
     if (isLocked) {
-        if (self.heldPaymentEntry == nil) {
-            self.heldPaymentEntry = url;
-            DWLog(@"URL: deferred until unlock (scheme %@)", url.scheme);
-        }
-        else {
-            DWLog(@"URL: dropped, another entry is already waiting for unlock (scheme %@)", url.scheme);
-        }
+        [self holdForUnlock:url];
         return;
     }
 
@@ -161,7 +155,11 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     }
 
     if ([action isKindOfClass:DWURLScanQRAction.class]) {
-        [self.mainController performScanQRCodeAction];
+        [DWExternalSendLauncher routeScannerOn:self.mainController
+                                      isLocked:[self lockCheck]
+                                 holdForUnlock:^{
+                                     [self holdForUnlock:url];
+                                 }];
     }
     else if ([action isKindOfClass:DWURLIntegrationAction.class]) {
         NSURL *url = [(DWURLIntegrationAction *)action url];
@@ -172,7 +170,12 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     }
     else if ([action isKindOfClass:DWURLPayAction.class]) {
         NSURL *paymentURL = [(DWURLPayAction *)action paymentURL];
-        [self.mainController performPayTo:paymentURL];
+        [DWExternalSendLauncher routeLink:paymentURL
+                                       on:self.mainController
+                                 isLocked:[self lockCheck]
+                            holdForUnlock:^{
+                                [self holdForUnlock:url];
+                            }];
     }
     else if ([action isKindOfClass:DWURLDashConnectAction.class]) {
         [self.mainController openDashConnect:[(DWURLDashConnectAction *)action uri]];
@@ -180,6 +183,26 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     else {
         NSAssert(NO, @"Unhandled action", action);
     }
+}
+
+/// Whether the app is locked now: an entry routed while it locked is held for the unlock instead.
+- (BOOL (^)(void))lockCheck {
+    __weak typeof(self) weakSelf = self;
+    return ^BOOL {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        return strongSelf == nil || [strongSelf.model shouldShowLockScreen] || strongSelf.lockController != nil;
+    };
+}
+
+/// Holds `entry` for the unlock: a link only when nothing is held, a scan replacing what is
+/// (`didHoldScannedInputForUnlock:`).
+- (void)holdForUnlock:(id)entry {
+    if (self.heldPaymentEntry != nil && ![entry isKindOfClass:[DWPaymentInput class]]) {
+        DWLog(@"Entry dropped, another one is already waiting for unlock");
+        return;
+    }
+    DWLog(@"Entry deferred until unlock");
+    self.heldPaymentEntry = entry;
 }
 
 - (void)openPaymentsScreen {
@@ -511,7 +534,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             // A scan or link held for the unlock opens only while the session that unlocked is still current: if
             // the app went to the background past the auto-lock meanwhile, both stay held for the next unlock.
             // The URL skips the lock check on purpose: it was already held for this unlock. A scan opens even when
-            // an invitation brought Home forward (its card stays there); a link does not then, as before.
+            // an invitation brought Home forward (its card stays there); a link does not then, as before. Both are
+            // routed: every modal is cleared first, then Send opens.
             void (^openHeldEntry)(void) = ^{
                 if ([self.model shouldShowLockScreen]) {
                     return;
@@ -519,7 +543,12 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                 id heldEntry = self.heldPaymentEntry;
                 self.heldPaymentEntry = nil;
                 if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
-                    [DWExternalSendLauncher presentScanned:heldEntry from:self.mainController];
+                    [DWExternalSendLauncher routeScanned:heldEntry
+                                                      on:self.mainController
+                                                isLocked:[self lockCheck]
+                                           holdForUnlock:^{
+                                               [self holdForUnlock:heldEntry];
+                                           }];
                 }
                 else if ([heldEntry isKindOfClass:[NSURL class]]) {
                     if (showsInvitation) {
@@ -532,12 +561,13 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
-            // saved). A held scan opens once that dialog is on screen, over it, rather than being dropped while it
-            // animates in. A held link is routed instead and the notice waits for the next unlock: routing a link
-            // dismisses every modal, which would take the notice away unread.
-            BOOL routesHeldLink = !showsInvitation && [self.heldPaymentEntry isKindOfClass:[NSURL class]] &&
-                                  ![self.model shouldShowLockScreen];
-            if (routesHeldLink) {
+            // saved). A held scan or link is routed instead and the notice waits for the next unlock: routing
+            // dismisses every modal, which would take the notice away unread. A held link an invitation keeps from
+            // opening leaves the notice to show.
+            id held = self.heldPaymentEntry;
+            BOOL routesHeldEntry = held != nil && ![self.model shouldShowLockScreen] &&
+                                   !(showsInvitation && [held isKindOfClass:[NSURL class]]);
+            if (routesHeldEntry) {
                 openHeldEntry();
             }
             else {

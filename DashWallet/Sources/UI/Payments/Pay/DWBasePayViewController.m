@@ -113,17 +113,14 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 /// A reader (the scanner, NFC) is refused before it opens while a send runs. Not on the lock screen, which shows
-/// nothing about a send: a code read there is held for the unlock (`defersPaymentRequests`), which refuses it then.
+/// nothing about a send: a code scanned there is held for the unlock (`defersPaymentRequests`), which refuses it
+/// then. The lock screen has no NFC entry.
 - (BOOL)refusesReaderWhileASendRuns {
     return ![self defersPaymentRequests] && [DWExternalSendLauncher refusesReaderWhileASendRunsOver:self];
 }
 
 - (void)presentScannedPaymentInput:(DWPaymentInput *)paymentInput {
     [DWExternalSendLauncher presentScanned:paymentInput from:self];
-}
-
-- (void)performPayToURL:(NSURL *)url {
-    [DWExternalSendLauncher presentLink:url from:self];
 }
 
 - (void)performPayToAddress:(NSString *)address amount:(uint64_t)amount {

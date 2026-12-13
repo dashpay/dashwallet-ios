@@ -1522,12 +1522,19 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertNil(pay.presentedViewController, "no scanner opens while a send runs")
         pay.performNFCReadingAction()
         XCTAssertEqual(payModel.nfcReads, 0, "no NFC read starts while a send runs")
-        // The lock screen shows nothing about a send: what it reads is held for the unlock, which refuses it then.
+        // The lock screen (`defersPaymentRequests`) shows nothing about a send: no reader is refused there.
         let locked = HeldForUnlockPay()
         let lockedModel = FakePayModel()
         locked.payModel = lockedModel
         locked.performNFCReadingAction()
         XCTAssertEqual(lockedModel.nfcReads, 1)
+        // A routed entry dismisses nothing: the running send keeps its screen.
+        let routed = EntryScreen()
+        for entry in [ExternalSendEntry.link(coreLink), .scanner] {
+            ExternalSendLauncher.route(entry, on: routed, isLocked: { false }, holdForUnlock: {})
+        }
+        XCTAssertEqual(routed.clears, 0)
+        XCTAssertFalse(ExternalSendLauncher.isRoutePending)
         // The Address field's scanner too.
         let host = ExternalSendHostController(flow: second.flow)
         pay.present(host, animated: false)
@@ -1542,42 +1549,204 @@ final class ExternalSendFlowTests: XCTestCase {
         withExtendedLifetime(second) {}
     }
 
-    /// A link or a scan from Home dismisses every modal before it opens: a scan still opening on the host it
-    /// dismisses no longer holds it, though that host's flow ends only once it disappeared.
-    func testAHostBeingDismissedNoLongerHoldsTheNextScanOrLink() async throws {
-        let harness = makeHarness(fetchResult: .success(details()))
-        harness.fetcher.holds = true
+    // MARK: - Routing an entry that replaces the screen
+
+    /// The tab bar's part in routing: the same `ModalClearer`, Home and its scanner counted.
+    private final class EntryScreen: UIViewController, ExternalSendEntryScreen {
+        private lazy var clearer = ModalClearer(self)
+        private(set) var clears = 0
+        private(set) var homeShown = 0
+        private(set) var scannersOpened = 0
+        func clearModals(then continuation: @escaping () -> Void) {
+            clears += 1
+            clearer.clear(then: continuation)
+        }
+        func showHomeForEntry() { homeShown += 1 }
+        func openScanner() { scannersOpened += 1 }
+    }
+
+    /// An `EntryScreen` as the root of a visible window, and the flows a route opens built on `harness`'s fakes.
+    private func entryScreen(_ harness: Harness) throws -> EntryScreen {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.keyWindow
         let window = UIWindow(windowScene: scene)
-        let root = UIViewController()
-        window.rootViewController = root
+        let screen = EntryScreen()
+        window.rootViewController = screen
         window.makeKeyAndVisible()
+        let makeFlow = ExternalSendHostController.makeFlow
+        ExternalSendHostController.makeFlow = { harness.flow }
         addTeardownBlock { @MainActor in
-            ExternalSendHostController.openingHost = nil
-            harness.fetcher.release()
+            ExternalSendHostController.makeFlow = makeFlow
+            // An open still running would hold the next test's scan.
+            await self.eventually(!ExternalSendHostController.isAnotherEntryOpening, "an open never finished")
             window.isHidden = true
             previousKeyWindow?.makeKey()
         }
-        let host = ExternalSendHostController(flow: harness.flow)
-        root.present(host, animated: true)
-        await eventually(!host.isBeingPresented && host.view.window != nil, "the host was never presented")
-        let input = try XCTUnwrap(scanInput("dash:?r=\(requestURL.absoluteString)"))
-        let opening = harness.flow.open(input)
-        ExternalSendHostController.openingHost = host
-        await eventually(harness.fetcher.isHolding, "the request was never fetched")
-        XCTAssertTrue(ExternalSendHostController.isAnotherEntryOpening, "a second scan meanwhile opens nothing")
-
-        root.dismiss(animated: false)
-
-        XCTAssertFalse(ExternalSendHostController.isAnotherEntryOpening, "the dismissed host holds nothing")
-        XCTAssertIdentical(ExternalSendHostController.presentationAnchor(from: root), root,
-                           "the next host is presented below the one being dismissed")
-        harness.fetcher.release()
-        await opening?.value
+        return screen
     }
 
-    /// A Pay screen that holds what it reads for the unlock, as the lock screen does.
+    /// A sheet as the Payments screen is: a navigation controller with a screen pushed on it.
+    private func presentSheet(on screen: UIViewController, animated: Bool = true) async -> UINavigationController {
+        let sheet = UINavigationController(rootViewController: UIViewController())
+        sheet.pushViewController(UIViewController(), animated: false)
+        screen.present(sheet, animated: animated)
+        if animated {
+            await eventually(sheet.view.window != nil && !sheet.isBeingPresented && screen.transitionCoordinator == nil,
+                             "the sheet was never presented")
+        }
+        return sheet
+    }
+
+    private func route(_ entry: ExternalSendEntry, on screen: EntryScreen, isLocked: @escaping () -> Bool = { false },
+                       hold: @escaping () -> Void = {}) {
+        ExternalSendLauncher.route(entry, on: screen, isLocked: isLocked, holdForUnlock: hold)
+    }
+
+    private var coreLink: URL { URL(string: "dash:\(coreAddress)")! }
+
+    /// A link over a sheet in a navigation controller opens Send once the sheet is gone, on Home.
+    func testALinkOverANavigationSheetOpensSendOnceTheSheetIsGone() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = await presentSheet(on: screen)
+
+        route(.link(coreLink), on: screen)
+
+        await eventually(screen.presentedViewController is ExternalSendHostController, "Send never opened")
+        XCTAssertNil(sheet.presentingViewController, "the sheet is gone")
+        XCTAssertEqual(screen.homeShown, 1)
+        await eventually(harness.flow.sendViewModel != nil, "the link never opened Send")
+    }
+
+    /// A link while a sheet still animates in waits for it, clears it and opens Send.
+    func testALinkWhileASheetAnimatesInOpensSendAfterIt() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = UINavigationController(rootViewController: UIViewController())
+        screen.present(sheet, animated: true)
+
+        route(.link(coreLink), on: screen)
+
+        await eventually(screen.presentedViewController is ExternalSendHostController, "Send never opened")
+        XCTAssertNil(sheet.presentingViewController)
+    }
+
+    /// A link while a sheet closes itself (animated) waits for that, then opens Send.
+    func testALinkWhileASheetClosesItselfOpensSendAfterIt() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = await presentSheet(on: screen)
+        sheet.dismiss(animated: true)
+
+        route(.link(coreLink), on: screen)
+
+        await eventually(screen.presentedViewController is ExternalSendHostController, "Send never opened")
+        XCTAssertNil(sheet.presentingViewController)
+    }
+
+    /// With nothing presented the entry opens at once.
+    func testALinkWithNothingPresentedOpensSendAtOnce() throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+
+        route(.link(coreLink), on: screen)
+
+        XCTAssertTrue(screen.presentedViewController is ExternalSendHostController)
+        XCTAssertEqual(screen.clears, 1)
+    }
+
+    /// A second entry while the first waits for the modals to clear replaces it: only the latest opens.
+    func testOnlyTheLatestOfTwoRoutedEntriesOpens() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+        var flowsBuilt = 0
+        ExternalSendHostController.makeFlow = {
+            flowsBuilt += 1
+            return harness.flow
+        }
+
+        route(.link(coreLink), on: screen)
+        route(.link(URL(string: "dash:not-an-address")!), on: screen)
+
+        await eventually(screen.presentedViewController is UIAlertController, "the latest entry never opened")
+        XCTAssertEqual(flowsBuilt, 0, "the replaced link opened nothing")
+        XCTAssertEqual(screen.homeShown, 1)
+    }
+
+    /// The app locked while the modals cleared: the entry is held for the unlock and nothing opens.
+    func testAnEntryRoutedWhileTheAppLockedIsHeldForTheUnlock() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+        var held = 0
+
+        route(.link(coreLink), on: screen, isLocked: { true }, hold: { held += 1 })
+
+        await eventually(held == 1, "the entry was never held")
+        XCTAssertNil(screen.presentedViewController, "the modals were cleared, nothing opened")
+        XCTAssertEqual(screen.homeShown, 0)
+    }
+
+    /// `dashwallet://scanqr` opens Home's scanner once the modals are gone.
+    func testScanqrOpensHomesScannerOnceTheModalsAreGone() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+
+        route(.scanner, on: screen)
+
+        await eventually(screen.scannersOpened == 1, "the scanner never opened")
+        XCTAssertNil(screen.presentedViewController)
+        XCTAssertEqual(screen.homeShown, 1)
+    }
+
+    /// A code a screen's own scanner reads while an entry is routed opens nothing: the routed one replaces that screen.
+    func testAScanReadOnAScreenWhileAnEntryIsRoutedOpensNothing() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = await presentSheet(on: screen)
+        let landing = try XCTUnwrap(sheet.topViewController)
+
+        route(.link(coreLink), on: screen)
+        ExternalSendHostController.present(scanInput("dash:\(coreAddress)"), from: landing)
+
+        XCTAssertNil(landing.presentedViewController)
+        await eventually(screen.presentedViewController is ExternalSendHostController, "the routed link never opened")
+    }
+
+    /// A code the scanner reads while an earlier scan still opens is dropped.
+    func testAScanWhileAnotherStillOpensIsDropped() async throws {
+        let harness = makeHarness(fetchResult: .success(details()))
+        harness.fetcher.holds = true
+        let screen = try entryScreen(harness)
+        addTeardownBlock { @MainActor in harness.fetcher.release() }
+        ExternalSendHostController.present(scanInput("dash:?r=\(requestURL.absoluteString)"), from: screen)
+        let host = try XCTUnwrap(screen.presentedViewController as? ExternalSendHostController)
+        await eventually(harness.fetcher.isHolding, "the request was never fetched")
+        await eventually(host.view.window != nil && !host.isBeingPresented, "the host was never presented")
+
+        ExternalSendHostController.present(scanInput("dash:\(coreAddress)"), from: host)
+
+        XCTAssertNil(host.presentedViewController, "the second scan opened nothing")
+    }
+
+    /// Two clears at once run both continuations, once each, after one dismissal.
+    func testTwoClearsAtOnceRunBothOnceTheModalsAreGone() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+        var ran: [Int] = []
+
+        screen.clearModals { ran.append(1) }
+        screen.clearModals { ran.append(2) }
+
+        await eventually(ran.count == 2, "the clears never finished")
+        XCTAssertEqual(ran, [1, 2])
+        XCTAssertNil(screen.presentedViewController)
+    }
+
+    /// A Pay screen that defers payment requests to the unlock, as the lock screen does.
     private final class HeldForUnlockPay: DWBasePayViewController {
         override func defersPaymentRequests() -> Bool { true }
     }
