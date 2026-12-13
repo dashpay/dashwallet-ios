@@ -103,19 +103,16 @@ extension PaymentController {
     /// payment, which leaves nothing in the history — is then shown on whatever screen is on top.
     private func show(modalController: UIViewController) {
         guard let presenter = presentationAnchor?.topController()
-            ?? UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?
-            .rootViewController?
-            .topController() else {
+            ?? MainActor.assumeIsolated({ PinPromptPresenter.topPresentedController() }) else {
             DWLogger.log("PaymentController: no screen to show \(type(of: modalController)) on (\(modalController.title ?? "untitled")); dropped")
             return
         }
-        if presentationAnchor == nil {
-            DWLogger.log("PaymentController: the send's screen is gone; \(modalController.title ?? "untitled") shown on the top screen")
+        let fallback = presentationAnchor == nil
+        presenter.present(modalController, animated: true) {
+            if fallback {
+                DWLogger.log("PaymentController: the send's screen is gone; \(modalController.title ?? "untitled") shown on the top screen")
+            }
         }
-        presenter.present(modalController, animated: true)
     }
 }
 
@@ -217,14 +214,6 @@ extension PaymentController: DWPaymentProcessorDelegate {
         vc.dismiss(animated: true) {
             finishBlock()
         }
-    }
-
-    func paymentInputProcessorHideProgressHUD(_ processor: DWPaymentProcessor) {
-        presentationAnchor?.topController().view.dw_hideProgressHUD()
-    }
-
-    func paymentProcessor(_ processor: DWPaymentProcessor, showProgressHUDWithMessage message: String?) {
-        presentationAnchor?.topController().view.dw_showProgressHUD(withMessage: message)
     }
 }
 
