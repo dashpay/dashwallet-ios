@@ -2278,7 +2278,8 @@ final class InternalTransferViewModel: ObservableObject {
         }
         // A sweep outside Platform's withdrawal range is no Max either: a typed amount stays, an earlier Max goes
         // with its amount (its text is no typed amount), and the notice says why.
-        if let refusal = shieldedSweepRangeRefusal() {
+        let sweep = shieldedSweepForMax()
+        if let refusal = SendViewModel.sweepRangeRefusal(sweep) {
             if maxAmountDuffs != nil || isFullShieldedSweep {
                 clearMaxSelection()
                 isApplyingMax = true
@@ -2325,9 +2326,8 @@ final class InternalTransferViewModel: ObservableObject {
             // the user's current text while queueing the Max request.
             return
         case .shieldedToCore, .shieldedToPlatform:
-            let feeKind: PlatformWalletManager.ShieldedFeeKind =
-                route == .shieldedToCore ? .withdrawal : .unshield
-            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            guard let sweep else { return }
+            switch sweep.availability {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice either:
                 // the slot under the amount carries errors only.
@@ -2464,18 +2464,17 @@ final class InternalTransferViewModel: ObservableObject {
         }
     }
 
-    /// Why the pool's sweep is no Max on the current route: a sweep is an
-    /// exact spend of its notes, so one outside Platform's withdrawal range
-    /// cannot be cut to it. nil when it is within it, or not ready.
-    private func shieldedSweepRangeRefusal() -> String? {
+    /// The pool's sweep on the current route, read once per Max tap: the
+    /// range check (`SendViewModel.sweepRangeRefusal`) and the amount it
+    /// fills come from the same plan.
+    private func shieldedSweepForMax() -> ShieldedSweepForMax? {
         let feeKind: PlatformWalletManager.ShieldedFeeKind
         switch route {
         case .shieldedToCore: feeKind = .withdrawal
         case .shieldedToPlatform: feeKind = .unshield
         case .coreToShielded, .platformToShielded, .coreToPlatform, .platformToCore: return nil
         }
-        guard case .ready(let plan) = ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) else { return nil }
-        return ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind)?.errorDescription
+        return (feeKind, ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind))
     }
 
     private func clearMaxSelection() {

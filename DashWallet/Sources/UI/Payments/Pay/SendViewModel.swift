@@ -1862,7 +1862,8 @@ final class SendViewModel: ObservableObject {
         }
         // A sweep outside Platform's withdrawal range is no Max either: a typed amount stays, an earlier Max goes
         // with its amount (its text is no typed amount), and the notice says why.
-        if let refusal = shieldedSweepRangeRefusal() {
+        let sweep = shieldedSweepForMax()
+        if let refusal = Self.sweepRangeRefusal(sweep) {
             if maxAmountDuffs != nil || isFullShieldedSweep {
                 clearShieldedMaxSelection()
                 isApplyingMax = true
@@ -1917,8 +1918,8 @@ final class SendViewModel: ObservableObject {
             // All three spend the pool, so all three plan Max against the real
             // note set. A flat reserve here would price a full-size bundle and
             // hand the unspent difference back as a change note.
-            guard let feeKind = shieldedFeeKind(for: route) else { return }
-            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            guard let sweep else { return }
+            switch sweep.availability {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
                 // under the amount carries errors only.
@@ -1944,13 +1945,19 @@ final class SendViewModel: ObservableObject {
         applyMaxAmountText(sourceDuffs)
     }
 
+    /// The pool's sweep on the current route, read once per Max tap: the
+    /// range check and the amount it fills come from the same plan.
+    private func shieldedSweepForMax() -> ShieldedSweepForMax? {
+        guard let feeKind = shieldedFeeKind(for: route) else { return nil }
+        return (feeKind, ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind))
+    }
+
     /// Why the pool's sweep is no Max on the current route: a sweep is an
     /// exact spend of its notes, so one outside Platform's withdrawal range
     /// cannot be cut to it. nil when it is within it, or not ready.
-    private func shieldedSweepRangeRefusal() -> String? {
-        guard let feeKind = shieldedFeeKind(for: route),
-              case .ready(let plan) = ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) else { return nil }
-        return ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind)?.errorDescription
+    static func sweepRangeRefusal(_ sweep: ShieldedSweepForMax?) -> String? {
+        guard let sweep, case .ready(let plan) = sweep.availability else { return nil }
+        return ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: sweep.feeKind)?.errorDescription
     }
 
     /// The amount Max fills on Platform → Core: the latest maximum the SDK's

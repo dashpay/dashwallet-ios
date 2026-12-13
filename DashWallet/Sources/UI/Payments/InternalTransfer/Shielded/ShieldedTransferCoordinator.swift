@@ -235,6 +235,9 @@ enum ShieldedSweepPlanner {
     }
 }
 
+/// One read of the pool's sweep for a Max tap, with the fee kind it was read for.
+typealias ShieldedSweepForMax = (feeKind: PlatformWalletManager.ShieldedFeeKind, availability: ShieldedSweepAvailability)
+
 enum ShieldedSweepAvailability: Equatable {
     case ready(ShieldedSweepPlan)
     /// A previous outgoing activity is still pending, so persisted notes can
