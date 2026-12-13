@@ -47,8 +47,6 @@ final class BIP70ConfirmationBox: NSObject {
     }
 
     /// `BIP70InteractivePolicy.recipientName`, bridged to Objective-C.
-    // TODO(bip70-objc-policy): `DWPaymentOutput+DWView.m` still builds the old confirm screen's name, note and
-    // addresses with its own copy of these rules; it calls these three bridges once it is moved onto them.
     @objc(recipientNameForMerchantName:isSecure:)
     static func recipientName(merchantName: String?, isSecure: Bool) -> String? {
         BIP70InteractivePolicy.recipientName(merchantName: merchantName, isSecure: isSecure)
