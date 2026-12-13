@@ -107,7 +107,8 @@ extension PaymentController {
         let anchor = presentationAnchor.flatMap { anchor in
             (anchor.navigationController?.viewIfLoaded?.window ?? anchor.viewIfLoaded?.window) == nil ? nil : anchor
         }
-        guard let presenter = anchor?.topController()
+        // From the stack's top: a covered anchor's own top stops under the pushed step.
+        guard let presenter = anchor.map({ ($0.navigationController ?? $0).topController() })
             ?? MainActor.assumeIsolated({ PinPromptPresenter.topPresentedController() }) else {
             DWLogger.log("PaymentController: no screen to show \(type(of: modalController)) on (\(modalController.title ?? "untitled")); dropped")
             return
