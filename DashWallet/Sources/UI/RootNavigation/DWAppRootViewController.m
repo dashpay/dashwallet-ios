@@ -531,8 +531,11 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                 [self.mainController showHomeForInvitation];
             }
             // Explain a link refused while locked (already has a username,
-            // another invitation pending, could not be saved).
-            [DWInvitationEntry presentHeldNoticeFrom:self];
+            // another invitation pending, could not be saved). Not over a send that waits for the
+            // network: the notice stays held for the next unlock.
+            if (!DWSendInFlight.isActive) {
+                [DWInvitationEntry presentHeldNoticeFrom:self];
+            }
 #endif
             // The lock check is skipped on purpose: the lock controller may
             // still be alive here, and the URL was already held for this unlock.
@@ -569,7 +572,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
     NSString *message = NSLocalizedString(@"Sending", nil);
     [window.rootViewController.view dw_showBlockingProgressHUDWithMessage:message];
-    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, message);
+    // A screen change moves VoiceOver onto the new window and speaks the message.
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, message);
 }
 
 - (void)sendInFlightDidEndNotification {

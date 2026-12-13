@@ -534,6 +534,11 @@ final class OrderPreviewViewModel: ObservableObject {
             && nsError.code == SwapFieldFailure.quoteError.rawValue
         let swapCode = isQuoteError ? " — code: \(SwapKitErrorCopy.logCode(of: nsError.localizedDescription))" : ""
         origin.log("Swap: conversion failed for \(coin.code, privacy: .public): \(error)\(swapCode, privacy: .public)", to: logger)
+        // The wallet's own refusal says what to do; the swap copy would turn it into a generic error.
+        if SendInFlight.isRefusal(nsError) {
+            swapStatus = .failed(reason: nsError.localizedDescription)
+            return
+        }
         applyFailure(error.localizedDescription, origin: origin)
     }
 

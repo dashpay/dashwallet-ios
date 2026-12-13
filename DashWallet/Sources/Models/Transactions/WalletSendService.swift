@@ -44,8 +44,9 @@ final class SendInFlight: NSObject {
             throw refusal
         }
         active = true
-        lock.unlock()
+        // Queued under the lock, so "began" and "ended" reach the main queue in claim order.
         post(didBeginNotification)
+        lock.unlock()
     }
 
     /// Releases the slot. The "ended" notification is queued on the main queue before the
@@ -53,8 +54,8 @@ final class SendInFlight: NSObject {
     static func end() {
         lock.lock()
         active = false
-        lock.unlock()
         post(didEndNotification)
+        lock.unlock()
     }
 
     /// Throws the refusal while another send waits, for the checks that run before the PIN.
@@ -811,6 +812,11 @@ final class WalletSendService: NSObject {
                 try await prepared.wallet.sendPreparedDashPayPayment(prepared.payment)
             }
         } catch {
+            // Another send took the slot after the check above: nothing was sent.
+            if SendInFlight.isRefusal(error as NSError) {
+                await abandonContactPayment(prepared)
+                throw error
+            }
             let mapped = Self.contactPaymentError(from: error)
             if Self.isBroadcastUnknownError(mapped as NSError) {
                 unknownContactPaymentOutcomes.record(contactIdentityId: contactIdentityId)
