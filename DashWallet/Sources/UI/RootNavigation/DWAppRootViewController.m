@@ -194,10 +194,11 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     };
 }
 
-/// Holds `entry` for the unlock: a link only when nothing is held, a scan replacing what is
+/// Holds `entry` for the unlock when nothing is held: a link opened while locked, or an entry the router hands back
+/// because the app locked while it cleared the modals. Only a code scanned on the lock screen replaces what is held
 /// (`didHoldScannedInputForUnlock:`).
 - (void)holdForUnlock:(id)entry {
-    if (self.heldPaymentEntry != nil && ![entry isKindOfClass:[DWPaymentInput class]]) {
+    if (self.heldPaymentEntry != nil) {
         DWLog(@"Entry dropped, another one is already waiting for unlock");
         return;
     }
@@ -319,6 +320,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
         }
 
         // reset main controller stack
+        [DWExternalSendLauncher cancelPendingRoute];
         strongSelf->_mainController = nil;
 
         UIViewController *controller = [strongSelf mainController];
@@ -402,6 +404,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
     [self.model.homeModel walletDidWipe];
     // reset main controller stack
+    [DWExternalSendLauncher cancelPendingRoute];
     _mainController = nil;
 }
 
@@ -447,6 +450,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                   transitionType:DWContainerTransitionType_WithoutAnimation];
 
     [self.model.homeModel walletDidWipe];
+    [DWExternalSendLauncher cancelPendingRoute];
     _mainController = nil;
 
     __weak typeof(self) weakSelf = self;
@@ -533,9 +537,9 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 #endif
             // A scan or link held for the unlock opens only while the session that unlocked is still current: if
             // the app went to the background past the auto-lock meanwhile, both stay held for the next unlock.
-            // The URL skips the lock check on purpose: it was already held for this unlock. A scan opens even when
-            // an invitation brought Home forward (its card stays there); a link does not then, as before. Both are
-            // routed: every modal is cleared first, then Send opens.
+            // A scan opens even when an invitation brought Home forward (its card stays there); a link does not
+            // then, as before. Both are routed: every modal is cleared first, then Send opens; the router holds the
+            // entry again if the app locked meanwhile.
             void (^openHeldEntry)(void) = ^{
                 if ([self.model shouldShowLockScreen]) {
                     return;
@@ -561,12 +565,18 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
-            // saved). A held scan or link is routed instead and the notice waits for the next unlock: routing
-            // dismisses every modal, which would take the notice away unread. A held link an invitation keeps from
-            // opening leaves the notice to show.
+            // saved). A held scan, payment link or scanqr link is routed instead and the notice waits for the next
+            // unlock: routing dismisses every modal, which would take the notice away unread. Any other held link,
+            // and a link an invitation keeps from opening, leaves the notice to show first.
             id held = self.heldPaymentEntry;
-            BOOL routesHeldEntry = held != nil && ![self.model shouldShowLockScreen] &&
-                                   !(showsInvitation && [held isKindOfClass:[NSURL class]]);
+            BOOL isRoutedLink = NO;
+            if ([held isKindOfClass:[NSURL class]] && !showsInvitation) {
+                DWURLAction *action = [DWURLParser actionForURL:held];
+                isRoutedLink = [action isKindOfClass:DWURLPayAction.class] ||
+                               [action isKindOfClass:DWURLScanQRAction.class];
+            }
+            BOOL routesHeldEntry = ![self.model shouldShowLockScreen] &&
+                                   ([held isKindOfClass:[DWPaymentInput class]] || isRoutedLink);
             if (routesHeldEntry) {
                 openHeldEntry();
             }

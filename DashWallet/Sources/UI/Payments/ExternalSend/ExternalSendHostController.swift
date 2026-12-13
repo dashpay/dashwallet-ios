@@ -448,6 +448,8 @@ final class ExternalSendLauncher: NSObject {
         guard !isClearing else { return }
         screen.clearModals {
             guard let entry = pendingRoute else { return }
+            // A send's outcome waiting for the unlock shows once the entry opened, over it, not under it.
+            defer { DetachedSendOutcomes.deliver() }
             let hold = pendingHold
             pendingRoute = nil
             pendingHold = nil
@@ -457,6 +459,11 @@ final class ExternalSendLauncher: NSObject {
                 return
             }
             guard !refused(entry, over: screen) else { return }
+            // No wallet yet (setup) or a key migration: the tab bar is not on screen and nothing may open on it.
+            guard screen.view.window != nil else {
+                DWLogger.log("External send: a scan or link was dropped, the app shows no wallet")
+                return
+            }
             screen.showHomeForEntry()
             switch entry {
             case .link(let url): ExternalSendHostController.open(ScanInput(link: url), on: screen)
@@ -467,6 +474,15 @@ final class ExternalSendLauncher: NSObject {
     }
 
     private static var pendingHold: (() -> Void)?
+
+    /// The wallet was wiped or the network switched: an entry still waiting for the modals to clear opens nothing.
+    @objc @MainActor
+    static func cancelPendingRoute() {
+        guard pendingRoute != nil else { return }
+        DWLogger.log("External send: a scan or link waiting to open was dropped, the wallet changed")
+        pendingRoute = nil
+        pendingHold = nil
+    }
 
     @MainActor
     private static func refused(_ entry: ExternalSendEntry, over screen: UIViewController) -> Bool {
@@ -528,8 +544,9 @@ final class ModalClearer {
             ready.forEach { $0() }
             return
         }
-        if let coordinator = owner.transitionCoordinator {
-            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.clearNext() }
+        // `animate` is false when the coordinator can no longer take a completion: the dismissal goes ahead at once.
+        if let coordinator = owner.transitionCoordinator,
+           coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.clearNext() }) {
             return
         }
         owner.dismiss(animated: false) { [weak self] in self?.clearNext() }
@@ -643,6 +660,11 @@ enum DetachedSendOutcomes {
     /// itself: the lock state it would read can still be the previous activation's.
     static func deliver() {
         guard !pending.isEmpty else { return stopObserving() }
+        // A routed entry is about to clear the modals and open over them: the route delivers once it opened.
+        guard !ExternalSendLauncher.isRoutePending else {
+            DWLogger.log("External send: an outcome waits for a scan or link to open")
+            return observe()
+        }
         guard canShow(), let presenter = presenter() else {
             DWLogger.log("External send: an outcome waits for the unlocked app")
             return observe()
