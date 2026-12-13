@@ -224,10 +224,7 @@ static NSString *DWReversedHexString(NSData *data) {
                                            if (box) {
                                                [strongSelf confirmBIP70Output:box];
                                            }
-                                           // A request the wallet refuses is not a failed fetch: paying the
-                                           // fallback address instead would make a different payment.
-                                           else if (parsed.isAddressValidForCurrentNetwork &&
-                                                    !(error && [DWWalletSendService isOutputBelowMinimumError:error])) {
+                                           else if (parsed.isAddressValidForCurrentNetwork) {
                                                // fetch failed but there's a valid fallback address → plain send (app-side, C8 step 4)
                                                [strongSelf confirmPaymentIntent:strongSelf.paymentInput.paymentIntent];
                                            }

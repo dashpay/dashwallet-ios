@@ -235,11 +235,8 @@ NS_ASSUME_NONNULL_END
 
                                                // Fetch failed → drop the request URL and fall back
                                                // to the embedded address, if any (was `request.r = nil`).
-                                               // A request the wallet refuses is not a failed fetch: paying the
-                                               // fallback address instead would make a different payment.
                                                DWParsedPaymentURI *cleared = [parsed uriByClearingRequestURL];
-                                               BOOL refused = error && [DWWalletSendService isOutputBelowMinimumError:error];
-                                               if (error && (refused || !cleared.isAddressValidForCurrentNetwork)) {
+                                               if (error && !cleared.isAddressValidForCurrentNetwork) {
                                                    [strongSelf.qrCodeObject setPaymentRequestFailedWithErrorMessage:error.localizedDescription];
                                                    [strongSelf performSelector:@selector(resumeQRCodeSearch)
                                                                     withObject:nil
