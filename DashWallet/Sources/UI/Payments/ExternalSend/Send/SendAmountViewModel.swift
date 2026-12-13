@@ -772,8 +772,10 @@ final class SendAmountViewModel: ObservableObject {
     /// verified merchant, "Unverified recipient" for an unsigned request, named or not; an unsigned name is cut to
     /// the To title's length here (the old confirm screen shows it whole). A link's own `label=`
     /// is the sender's text as well, so it is labelled unverified too: it shares the slot of a looked-up username on
-    /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out.
+    /// Send and Confirm and must not pass for one. Every non-ASCII character is spelled out. Never an Identity ID's: an
+    /// identity is named only by Platform (its username) or by the wallet ("Your identity").
     static func label(of destination: Destination) -> String? {
+        guard destination.type != .identityID else { return nil }
         if let request = destination.verifiedRequest {
             // A signed request's verified name stays whole; an unsigned one's is the issuer's text, cut like a label.
             guard !request.isSecure else { return request.recipientName }
