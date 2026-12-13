@@ -587517,6 +587517,9 @@
         }
       }
     },
+    "This transfer's record is not on this device, so it cannot be finished from here. Your funds remain locked." : {
+      "comment" : "InternalTransfer recovery: no stored row for the asset lock"
+    },
     "This user hasn't set up the keys needed to receive contact requests yet." : {
       "comment" : "DashPay Contacts",
       "localizations" : {

@@ -17,6 +17,7 @@
 
 import Combine
 import Foundation
+import SwiftDashSDK
 
 /// Resumes a held asset lock on its existing outpoint.
 @MainActor
@@ -101,36 +102,85 @@ final class SendLockHeldViewModel: ObservableObject {
             comment: "External send")
     }
 
-    /// A Finish failed with nothing to report on the sheet (`failureMessage` shows it while the sheet is up).
-    var onFailed: (() -> Void)?
+    /// How a Finish ended.
+    enum Ending: Equatable {
+        /// The resume returned: sent, or what it established.
+        case result(Result)
+        case authCancelled
+        /// Another attempt is consuming the lock now; a later Finish may pass.
+        case inProgress
+        /// Any other failure; the lock is still held and a later Finish may pass.
+        case failed
+        /// A refusal no later Finish can change (`isFinal`).
+        case refused
+    }
+
+    /// The Finish's ending once the holder left the sheet (its Close, a swipe, the host dismissed): reported once, as
+    /// the flow and its host may be gone. The flow captures what it needs by value.
+    var onLateResult: ((ExternalSendFlow.Finish) -> Void)?
+    /// The holder left the sheet: a Finish ending later goes to `onLateResult`.
+    private(set) var isLeft = false
+
+    /// The holder left the sheet. Returns whether a Finish runs, whose ending is then reported late.
+    func leave() -> Bool {
+        isLeft = true
+        return isFinishing
+    }
 
     func finish() async {
-        guard state != .finishing else { return }
+        guard state != .finishing, !isLeft else { return }
         state = .finishing
+        let ending: Ending
         do {
             let outcome = try await resumer.resume(lock)
             log("\(outcome)")
-            state = .ready
-            onFinished?(Self.result(for: outcome))
+            ending = .result(Self.result(for: outcome))
         } catch DWIdentityAuthorizer.AuthError.cancelled {
             log("cancelled")
-            state = .ready
-        } catch AssetLockRecoveryService.RecoveryError.inProgress(let message) {
+            ending = .authCancelled
+        } catch AssetLockRecoveryService.RecoveryError.inProgress {
             log("inProgress")
-            state = .ready
-            onFinished?(.info(message))
+            ending = .inProgress
         } catch let error where Self.isFinal(error) {
-            // The lock's recorded recipient does not allow this resume: Try again could never succeed here.
             log("refused(\(Self.errorType(error)))")
-            state = .ready
-            onFinished?(.info(String(
-                localized: "This transfer can't be finished here. Check it in the original transaction's details.",
-                comment: "External send")))
+            ending = .refused
         } catch {
             log("failed(\(Self.errorType(error)))")
-            state = .failed
-            onFailed?()
+            ending = .failed
         }
+        end(ending)
+    }
+
+    private func end(_ ending: Ending) {
+        switch ending {
+        case .result, .authCancelled, .refused: state = .ready
+        case .inProgress, .failed: state = .failed
+        }
+        if isLeft { return reportLate(ending) }
+        switch ending {
+        case .result(let result): onFinished?(result)
+        case .refused: onFinished?(.info(Self.refusedText))
+        case .authCancelled, .inProgress, .failed: break
+        }
+    }
+
+    /// What the holder is told of a Finish that ended after they left: its result, or where to finish the lock.
+    private func reportLate(_ ending: Ending) {
+        let late: ExternalSendFlow.Finish
+        switch ending {
+        case .result(.completed): late = .success(.sentToast, txidWire: nil, callbackURL: nil)
+        case .result(.info(let message)): late = .toast(title: "", message: message)
+        case .refused: late = .toast(title: "", message: Self.refusedText)
+        case .authCancelled, .inProgress, .failed: late = Self.leftFinish
+        }
+        onLateResult?(late)
+        onLateResult = nil
+    }
+
+    private static var refusedText: String {
+        String(
+            localized: "This transfer can't be finished here. Check it in the original transaction's details.",
+            comment: "External send")
     }
 
     static func result(for outcome: AssetLockRecoveryService.Outcome) -> Result {
@@ -157,15 +207,36 @@ final class SendLockHeldViewModel: ObservableObject {
     }
 
     /// A refusal no later Finish can change: the lock's recorded recipient refuses the resume (the app's or the SDK's
-    /// check, wrapped or not), or a drain whose recipient is unknown. A recipient that is only unavailable for now
-    /// (`drainRecipientUnavailable`: the wallet is reloading) stays on Try again.
-    private static func isFinal(_ error: Error) -> Bool {
-        guard case AssetLockRecoveryService.RecoveryError.failed(_, let underlying?) = error else { return false }
-        if ShieldedTransferCoordinator.isRecipientMismatch(underlying) { return true }
-        if case ShieldedTransferCoordinator.CoordinatorError.drainRecipientUnknown = AssetLockInputLimit.innermost(underlying) {
-            return true
+    /// check, wrapped or not), a drain whose recipient is unknown, a lock the store has no row for or the wallet does
+    /// not track, or a route the recovery has no resume for. Anything that can change (the wallet reloading, another
+    /// attempt on the lock, a failed read, a failed submission) keeps Try again.
+    static func isFinal(_ error: Error) -> Bool {
+        guard case AssetLockRecoveryService.RecoveryError.failed(_, let underlying?) = error else {
+            if case AssetLockRecoveryService.RecoveryError.unsupportedRoute = error { return true }
+            return false
         }
-        return false
+        switch AssetLockInputLimit.innermost(underlying) {
+        case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked:
+            return true
+        case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
+            return isFinal(coordinatorError)
+        default:
+            return false
+        }
+    }
+
+    private static func isFinal(_ error: ShieldedTransferCoordinator.CoordinatorError) -> Bool {
+        switch error {
+        case .resumeRecipientMismatch, .drainRecipientUnknown, .assetLockRowMissing:
+            return true
+        case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
+             .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
+             .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .shieldedSweepWaiting, .shieldedSweepChanged,
+             .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync,
+             .assetLockInFlight, .walletReloading, .drainRecipientUnavailable, .drainBalanceChanged,
+             .drainPreviewUnreadable, .platformShieldPreflightFailed, .transferFailed:
+            return false
+        }
     }
 
     /// The error's type only: a recovery failure's text can carry Platform's raw message.

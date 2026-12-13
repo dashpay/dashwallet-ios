@@ -120,8 +120,8 @@ enum SendOutcome {
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
-             .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch,
-             .transferFailed:
+             .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
+             .resumeRecipientMismatch, .transferFailed:
             return .notSent(.failed)
         }
     }
@@ -162,7 +162,8 @@ enum SendOutcome {
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
         // A lock may exist or a drain may already be paying: recovery finishes it.
-        case .assetLockInFlight, .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch:
+        case .assetLockInFlight, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
+             .resumeRecipientMismatch:
             return .inFlight
         }
     }

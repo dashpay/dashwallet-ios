@@ -121,13 +121,43 @@ final class SendLockHeldViewModelTests: XCTestCase {
         XCTAssertEqual(results, [.completed])
     }
 
-    /// Another attempt is already consuming the lock: nothing failed, the flow closes on the coordinator's text.
-    func testAResumeRefusedAsInProgressReportsItsText() async {
+    /// Another attempt is consuming the lock now: a refusal that can change, so the sheet keeps Try again.
+    func testAResumeRefusedAsInProgressKeepsTryAgain() async {
         resumer.result = .failure(AssetLockRecoveryService.RecoveryError.inProgress("busy"))
+        let viewModel = makeViewModel()
 
-        await makeViewModel().finish()
+        await viewModel.finish()
 
-        XCTAssertEqual(results, [.info("busy")])
+        XCTAssertNotNil(viewModel.failureMessage)
+        XCTAssertTrue(results.isEmpty)
+    }
+
+    /// After the holder left the sheet every ending is reported once through `onLateResult`, never `onFinished`.
+    func testEveryEndingAfterTheHolderLeftIsReportedOnceLate() async {
+        let cases: [(Result<AssetLockRecoveryService.Outcome, Error>, ExternalSendFlow.Finish)] = [
+            (.success(.completed), .success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil)),
+            (.success(.submittedAwaitingSync), .toast(title: "", message: "Submitted — waiting for the network to confirm")),
+            (.failure(AssetLockRecoveryService.RecoveryError.failed("x")), SendLockHeldViewModel.leftFinish),
+            (.failure(DWIdentityAuthorizer.AuthError.cancelled), SendLockHeldViewModel.leftFinish),
+            (.failure(AssetLockRecoveryService.RecoveryError.inProgress("busy")), SendLockHeldViewModel.leftFinish),
+            (.failure(AssetLockRecoveryService.RecoveryError.unsupportedRoute), .toast(
+                title: "", message: "This transfer can't be finished here. Check it in the original transaction's details.")),
+        ]
+        for (outcome, expected) in cases {
+            results = []
+            resumer.result = outcome
+            let viewModel = makeViewModel()
+            var late: [ExternalSendFlow.Finish] = []
+            viewModel.onLateResult = { late.append($0) }
+            resumer.onResume = { XCTAssertTrue(viewModel.leave(), "a Finish runs") }
+
+            await viewModel.finish()
+            await viewModel.finish()
+
+            XCTAssertEqual(late, [expected], "\(outcome)")
+            XCTAssertTrue(results.isEmpty, "\(outcome)")
+        }
+        resumer.onResume = nil
     }
 
     /// The lock's recorded recipient refuses the resume: Try again could never pass, so the sheet ends with where to
@@ -138,6 +168,8 @@ final class SendLockHeldViewModelTests: XCTestCase {
             ShieldedTransferCoordinator.CoordinatorError.drainRecipientUnknown,
             PlatformWalletError.assetLockRecipientMismatch("x"),
             ShieldedTransferCoordinator.CoordinatorError.transferFailed(PlatformWalletError.assetLockRecipientMismatch("x")),
+            ShieldedTransferCoordinator.CoordinatorError.assetLockRowMissing,
+            PlatformWalletError.assetLockNotTracked("x"),
         ]
         for refusal in refusals {
             results = []

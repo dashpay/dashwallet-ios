@@ -1519,8 +1519,8 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
              .addressFundingFeeUnavailable, .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
              .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
-             .drainRecipientUnavailable, .resumeRecipientMismatch, .drainBalanceChanged, .drainPreviewUnreadable,
-             .transferFailed:
+             .drainRecipientUnavailable, .assetLockRowMissing, .resumeRecipientMismatch, .drainBalanceChanged,
+             .drainPreviewUnreadable, .transferFailed:
             return failure
         }
     }
