@@ -81,6 +81,26 @@ final class PaymentController: NSObject {
 
     @objc
     public func performPayment(with input: DWPaymentInput) {
+        // Every payment of the old processor (NFC, paste, an address, a Coinbase transfer): like every new Send
+        // entry, none starts while a new-flow send runs. Only an input that carries a payment is asked: a cancelled
+        // NFC read hands over an empty one, off the main thread. One that carries a payment is asked on the main
+        // thread, where the check runs.
+        let carriesPayment = input.parsedURI != nil || input.bip70Confirmation != nil
+        if carriesPayment, !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.performPayment(with: input) }
+            return
+        }
+        if carriesPayment, MainActor.assumeIsolated({ ExternalSendFlow.isAnySendRunning }) {
+            // Refused with the Toast over the screen that asked; with that screen gone, only logged.
+            if let anchor = presentationAnchor {
+                _ = MainActor.assumeIsolated {
+                    ExternalSendHostController.refusedWhileASendRuns(over: anchor, entry: "an old-processor payment")
+                }
+            } else {
+                DWLogger.log("External send: an old-processor payment was refused, a send is still running")
+            }
+            return
+        }
         paymentProcessor.reset()
         paymentProcessor.processPaymentInput(input)
     }
