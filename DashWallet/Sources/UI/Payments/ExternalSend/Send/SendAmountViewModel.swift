@@ -416,10 +416,11 @@ final class SendAmountViewModel: ObservableObject {
         // An empty source is not enough before any fee answer, but a Max that found nothing with a reason says it (Try again).
         if facts.balance == .known(0) { return facts.max == .unplanned && maxNotice != nil ? .maxUnavailable : .notEnough }
         if facts.fee == .pending { return .estimating }
-        // An unknown funding verdict fails too, but not a typed amount above the balance less the fee (a Max is sized).
-        if facts.fee == .failed || facts.balance == .unknown || facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee) { return .feeFailed }
+        if facts.fee == .failed || facts.balance == .unknown { return .feeFailed }
         // A Max that found nothing, on an empty field too: why, or the fee failure when nothing could be read.
         if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .maxUnavailable }
+        // An unknown funding verdict fails too, but not a typed amount above the balance less the fee (a Max is sized).
+        if facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee) { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
         if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
@@ -779,8 +780,7 @@ final class SendAmountViewModel: ObservableObject {
         }
         guard let label = destination.label?.trimmingCharacters(in: .whitespacesAndNewlines),
               sanitized(label) != nil else { return nil }
-        return BIP70InteractivePolicy.recipientName(
-            merchantName: cut(label), isSecure: destination.isVerifiedMerchant)
+        return BIP70InteractivePolicy.recipientName(merchantName: cut(label), isSecure: destination.isVerifiedMerchant)
     }
 
     /// The longest link label the To title shows once spelled out, in characters, before "...".

@@ -957,6 +957,9 @@ final class SendAmountViewModelTests: XCTestCase {
         planner.fundingCheck = .unknown
         await vm.tapMax()
         XCTAssertEqual(vm.state, .feeFailed, "a Max with an unknown verdict, even above the balance less the fee")
+        (planner.table[.shieldedToCore], planner.reasons[.shieldedToCore]) = (nil, "still confirming")
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.state, .maxUnavailable, "a Max moved to a Shielded sweep still confirming says why, verdict unknown")
     }
 
     /// An Identity Max below one duff leaves nothing to send, and says so.
@@ -1018,8 +1021,7 @@ final class SendAmountViewModelTests: XCTestCase {
             (.platform, destination(.platformAddress), .platformToPlatform),
             (.platform, destination(.identityID, text: ownID), .platformToIdentity),
             (.core, destination(.identityID, text: ownID), .coreToIdentity),
-            (.shielded, destination(.identityID, text: ownID), .shieldedToIdentity),
-        ]
+            (.shielded, destination(.identityID, text: ownID), .shieldedToIdentity)]
         for (source, destination, route) in cases {
             planner.table[route] = nil
             planner.reasons[route] = "why \(route)"
@@ -2694,8 +2696,7 @@ final class SendAmountViewModelTests: XCTestCase {
             }, { [unowned self] in await $0.pickSource(.core, facts: currentFacts) }),
             ("Confirm's refusal", plannedThenBlock, { await $0.confirmReportedNotEnough() }),
             ("Try again", plannedThenBlock, { await $0.retryFee() }),
-            ("a restore sync end", plannedThenBlock, { [unowned self] _ in restoreSyncGate.send(false) }),
-        ]
+            ("a restore sync end", plannedThenBlock, { [unowned self] _ in restoreSyncGate.send(false) })]
         for (label, prepare, ask) in cases {
             restoreSyncBlocks = label == "a restore sync end"
             let vm = await unsyncedDrainVM()
@@ -3157,8 +3158,7 @@ final class SendAmountViewModelTests: XCTestCase {
         let destinations = [
             destination(), destination(.shieldedAddress, text: "shielded-" + coreText), destination(.platformAddress),
             destination(.identityID, text: otherID), destination(.paymentRequest, requestURL: request),
-            Destination(type: .coreAddress, text: coreText, isCallbackRequired: true),
-        ]
+            Destination(type: .coreAddress, text: coreText, isCallbackRequired: true)]
         for current in [nil, SelectSourceIdentity(id: ownID, username: nil)] {
             identity.current = current
             for destination in destinations {
