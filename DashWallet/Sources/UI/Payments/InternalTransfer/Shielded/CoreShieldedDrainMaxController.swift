@@ -214,9 +214,10 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     self.isPending = false
                     self.hasOutpoint = false
                 }
-                // No pending operation is left: a new drain, only where the wallet offers one.
+                // No pending operation is left: a new drain, only where the wallet offers one. Where it is not,
+                // the tap is no Max: the selection ends, so the typed amount shows and is what the keypad edits.
                 guard CoreShieldedDrainService.isNewDrainOfferedNow else {
-                    self.isLoading = false
+                    self.clear()
                     self.notice = CoreShieldedDrainService.ServiceError.startNotOffered.localizedDescription
                     return
                 }
