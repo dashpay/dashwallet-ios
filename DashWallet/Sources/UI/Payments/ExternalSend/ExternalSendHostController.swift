@@ -126,15 +126,22 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         return ExternalSendHostController(flow: flow)
     }
 
-    /// The flow of the last scan or link; while it is opening, another scan or link opens nothing. It stops opening
-    /// once the input reached a screen, its request failed, or the flow ended with its host.
-    private static weak var opening: ExternalSendFlow?
+    /// The host of the last scan or link; while its flow is opening, another scan or link opens nothing. It stops
+    /// opening once the input reached a screen, its request failed, or the flow ended with its host.
+    static weak var openingHost: ExternalSendHostController?
+
+    /// A scan or link is still opening on a host that stays. A host being dismissed (a link or a scan dismisses
+    /// every modal first) holds nothing: its flow ends only once it disappeared, after the new entry is presented.
+    static var isAnotherEntryOpening: Bool {
+        guard let host = openingHost, host.flow.isOpening else { return false }
+        return !host.isLeavingForGood
+    }
 
     /// Opens Send for a scanned code or a dash: link over `presenter`. The host shows at once, on Address while an
     /// Identity ID is checked or a payment request is fetched. A scan or link that read into no input (nil) presents
     /// nothing and shows the invalid-address alert.
     static func present(_ input: ScanInput?, from presenter: UIViewController) {
-        guard opening?.isOpening != true else {
+        guard !isAnotherEntryOpening else {
             DWLogger.log("External send: a scan or link was dropped, another one is still opening")
             return
         }
@@ -150,7 +157,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         let flow = ExternalSendFlow()
         let host = ExternalSendHostController(flow: flow)
         flow.open(input)
-        opening = flow
+        openingHost = host
         anchor.present(host, animated: true)
     }
 
@@ -349,6 +356,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     private func presentScanner() {
         guard !(presentedViewController is DWQRScanViewController) else { return }
+        guard !Self.refusedWhileASendRuns(over: self, entry: "the scanner", startsAPayment: false) else { return }
         let scanner = DWQRScanViewController()
         scanner.model.delegate = self
         present(scanner, animated: true)
@@ -386,6 +394,12 @@ final class ExternalSendLauncher: NSObject {
     @objc @MainActor
     static func presentScanned(_ input: DWPaymentInput, from presenter: UIViewController) {
         ExternalSendHostController.present(ScanInput(input), from: presenter)
+    }
+
+    /// True when a send runs: the scanner is not opened, and a Toast says to try again once it finishes.
+    @objc(refusesScannerWhileASendRunsOver:) @MainActor
+    static func refusesScannerWhileASendRuns(over presenter: UIViewController) -> Bool {
+        ExternalSendHostController.refusedWhileASendRuns(over: presenter, entry: "the scanner", startsAPayment: false)
     }
 
     /// A dash: link from another app, in the unlocked app: the root defers a link that arrives while it is locked.

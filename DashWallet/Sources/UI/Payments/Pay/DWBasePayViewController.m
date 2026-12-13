@@ -70,6 +70,10 @@ NS_ASSUME_NONNULL_BEGIN
     if ([self.presentedViewController isKindOfClass:DWQRScanViewController.class]) {
         return;
     }
+    // Every scanner entry (Home, Payments, the lock screen) is refused before it opens while a send runs.
+    if ([DWExternalSendLauncher refusesScannerWhileASendRunsOver:self]) {
+        return;
+    }
 
     NSAssert(self.presentedViewController == nil, @"Attempt to present on VC which is already presenting %@",
              self.presentedViewController);

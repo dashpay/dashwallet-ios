@@ -1505,12 +1505,61 @@ final class ExternalSendFlowTests: XCTestCase {
         // A link or the Home scan is refused before it closes the running send's screen.
         let tabBar = UIViewController()
         XCTAssertTrue(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
+        // Every scanner entry (Home, Payments, the lock screen) goes through the Pay screen's scan action, which
+        // opens no scanner while the send runs.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let pay = DWBasePayViewController()
+        pay.payModel = DWPayModel()
+        window.rootViewController = pay
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+        pay.performScanQRCodeAction()
+        XCTAssertNil(pay.presentedViewController, "no scanner opens while a send runs")
 
         first.executor.releaseSend()
         await sending.value
         XCTAssertFalse(ExternalSendFlow.isAnySendRunning)
         XCTAssertFalse(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
         withExtendedLifetime(second) {}
+    }
+
+    /// A link or a scan from Home dismisses every modal before it opens: a scan still opening on the host it
+    /// dismisses no longer holds it, though that host's flow ends only once it disappeared.
+    func testAHostBeingDismissedNoLongerHoldsTheNextScanOrLink() async throws {
+        let harness = makeHarness(fetchResult: .success(details()))
+        harness.fetcher.holds = true
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            ExternalSendHostController.openingHost = nil
+            harness.fetcher.release()
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+        let host = ExternalSendHostController(flow: harness.flow)
+        root.present(host, animated: true)
+        await eventually(!host.isBeingPresented && host.view.window != nil, "the host was never presented")
+        let input = try XCTUnwrap(scanInput("dash:?r=\(requestURL.absoluteString)"))
+        let opening = harness.flow.open(input)
+        ExternalSendHostController.openingHost = host
+        await eventually(harness.fetcher.isHolding, "the request was never fetched")
+        XCTAssertTrue(ExternalSendHostController.isAnotherEntryOpening, "a second scan meanwhile opens nothing")
+
+        root.dismiss(animated: false)
+
+        XCTAssertTrue(harness.flow.isOpening, "the flow ends only once its host disappeared")
+        XCTAssertFalse(ExternalSendHostController.isAnotherEntryOpening, "the dismissed host holds nothing")
+        harness.fetcher.release()
+        await opening?.value
     }
 
     /// A cancelled NFC read hands an empty input to the old processor off the main thread: it is not asked about a
