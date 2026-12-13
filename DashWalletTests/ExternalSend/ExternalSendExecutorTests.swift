@@ -2171,11 +2171,15 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testWithdrawalToCoreBelowTheNetworkMinimumIsNotSentBelowMinimum() async throws {
         let minimumDuffs = IdentityWithdrawViewModel.minimumWithdrawalCredits / 1000
         let executor = makeExecutor()
+        // Preparation refuses it, typed or the exact sweep credits of a Max; Send re-checks or re-plans.
         for isMax in [false, true] {
-            let prepared = try await prepare(executor, .shieldedToCore, amount: minimumDuffs - 1, isMax: isMax)
-            let outcome = await executor.send(prepared)
-            XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "isMax \(isMax): \(outcome)")
+            await assertPrepareThrows(.shieldedToCore, .balanceNotEnough, amount: minimumDuffs - 1, isMax: isMax)
         }
+        // Dispatch still refuses one built outside preparation.
+        let below = PreparedExternalSend(route: .shieldedToCore, amount: minimumDuffs - 1, fee: 1, isMax: false,
+                                         plan: .routed(destination: destination(for: .shieldedToCore)))
+        let outcome = await executor.send(below)
+        XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(outcome)")
         XCTAssertTrue(credits.runs.isEmpty, "nothing reaches the seam")
 
         _ = await executor.send(try await prepare(executor, .shieldedToCore, amount: minimumDuffs))
@@ -2511,12 +2515,17 @@ final class ExternalSendExecutorTests: XCTestCase {
                      .identityTopUpFromPool, .tokenPurchaseFromPool] {
             XCTAssertNil(ShieldedTransferCoordinator.maximumSpendCredits(feeKind: kind), "\(kind)")
         }
-        // The comparison against the maximum that old Send, Internal Transfer, the planner, preparation and the
-        // coordinator make.
-        XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum, feeKind: .withdrawal))
-        XCTAssertTrue(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: .withdrawal))
-        XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: .unshield))
-        XCTAssertFalse(ShieldedTransferCoordinator.isAboveMaximumSpend(maximum + 1, feeKind: nil))
+        // The one range check old Send, Internal Transfer, the planner and the coordinator make: both bounds, inclusive.
+        let minimum = IdentityWithdrawViewModel.minimumWithdrawalCredits
+        func outside(_ credits: UInt64, _ kind: PlatformWalletManager.ShieldedFeeKind?) -> String? {
+            ShieldedTransferCoordinator.withdrawalRangeError(credits, feeKind: kind)?.errorDescription
+        }
+        XCTAssertNil(outside(maximum, .withdrawal))
+        XCTAssertNil(outside(minimum, .withdrawal))
+        XCTAssertEqual(outside(maximum + 1, .withdrawal), IdentityWithdrawViewModel.maximumWithdrawalMessage)
+        XCTAssertEqual(outside(minimum - 1, .withdrawal), IdentityWithdrawViewModel.minimumWithdrawalMessage)
+        XCTAssertNil(outside(maximum + 1, .unshield))
+        XCTAssertNil(outside(1, nil))
         XCTAssertEqual(CoordinatorError.withdrawalAboveMaximum.errorDescription,
                        IdentityWithdrawViewModel.maximumWithdrawalMessage)
         XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(maximum, feeKind: .withdrawal),
@@ -3117,7 +3126,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// The executor over the Live two-step and credit adapters: refusals before the SDK edge are not sent, with
-    /// Retry, and the withdrawal minimum stops a send before the Live seam.
+    /// Retry, and the withdrawal minimum stops a send at preparation, before the Live seam.
     func testTheExecutorReportsLiveRefusalsBeforeTheSDKEdgeAsNotSent() async throws {
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: LiveCoreTwoStepSend(),
@@ -3135,10 +3144,14 @@ final class ExternalSendExecutorTests: XCTestCase {
             let outcome = await executor.send(prepared)
             XCTAssertTrue(isNotSent(outcome, "failed"), "\(route) isMax \(isMax): \(outcome)")
         }
-        let belowMinimum = try await executor.prepare(
-            route: .shieldedToCore, destination: destination(for: .shieldedToCore), amount: 1, isMax: false, sweepCredits: nil)
-        let outcome = await executor.send(belowMinimum)
-        XCTAssertTrue(isNotSent(outcome, "belowMinimum"), "\(outcome)")
+        do {
+            _ = try await executor.prepare(
+                route: .shieldedToCore, destination: destination(for: .shieldedToCore), amount: 1, isMax: false,
+                sweepCredits: nil)
+            XCTFail("a withdrawal below the minimum was prepared")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough)
+        }
     }
 
     // MARK: - A send that already took the plan, and the context it was prepared under

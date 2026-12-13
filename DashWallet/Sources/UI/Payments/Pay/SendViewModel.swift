@@ -397,7 +397,7 @@ final class SendViewModel: ObservableObject {
     /// 20 KiB state-transition limit, above the maximum Platform refuses it.
     /// `nil` while the note set is mid-reconcile (`sweepAvailability` is not
     /// `.ready`): the amount screen then falls back to the balance envelope,
-    /// bounded by the maximum withdrawal (`isAboveMaximumSpend`).
+    /// bounded by the withdrawal range (`withdrawalRangeError`).
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
     /// The SDK's range for a Platform → Core withdrawal, asked with one
@@ -1676,11 +1676,16 @@ final class SendViewModel: ObservableObject {
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // A Max sweep is planned against the real note set rather than the
             // amount+reserve envelope, so it is affordable by construction;
-            // only Platform's maximum withdrawal bounds it.
+            // only Platform's withdrawal range bounds it.
+            let feeKind = shieldedFeeKind(for: route)
             if isFullShieldedSweep {
-                return ShieldedTransferCoordinator.isAboveMaximumSpend(
-                    shieldedSweepAmountCredits ?? 0, feeKind: shieldedFeeKind(for: route))
-                    ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
+                return ShieldedTransferCoordinator.withdrawalRangeError(
+                    shieldedSweepAmountCredits ?? 0, feeKind: feeKind)?.errorDescription
+            }
+            // A withdrawal the balance holds but outside Platform's range says so first.
+            if creditsPreview <= shieldedBalance,
+               let outside = ShieldedTransferCoordinator.withdrawalRangeError(creditsPreview, feeKind: feeKind) {
+                return outside.errorDescription
             }
             // The ceiling is priced from the notes that would actually be
             // spent, so it supersedes the flat reserve — which always charges
@@ -1695,24 +1700,18 @@ final class SendViewModel: ObservableObject {
                         requestedDuffs: creditsPreview / 1000,
                         spendableDuffs: ceiling / 1000)
                 }
-                return creditsPreview > ceiling
-                    ? Self.shieldedSpendLimitMessage(ceiling, feeKind: shieldedFeeKind(for: route)) : nil
+                return creditsPreview > ceiling ? Self.shieldedSpendLimitMessage(ceiling, feeKind: feeKind) : nil
             }
             // Ceiling unavailable (notes reconciling): fall back to the flat
-            // worst-case reserve, within Platform's maximum withdrawal.
+            // worst-case reserve, within Platform's withdrawal range (above).
             guard let reserve = feeReserveCredits else {
                 return Self.feeEstimateUnavailableMessage
             }
-            if let shortfall = TransferSpendAmountPolicy.insufficientBalanceMessage(
+            return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: shieldedBalance,
-                feeReserveCredits: reserve) {
-                return shortfall
-            }
-            return ShieldedTransferCoordinator.isAboveMaximumSpend(
-                creditsPreview, feeKind: shieldedFeeKind(for: route))
-                ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
+                feeReserveCredits: reserve)
 
         case .platformToCore:
             // The SDK's answer for this amount: quiet while it is still
@@ -1826,8 +1825,11 @@ final class SendViewModel: ObservableObject {
             let feeKind = shieldedFeeKind(for: route)
             if isFullShieldedSweep {
                 return shieldedSweepAmountCredits.map {
-                    !ShieldedTransferCoordinator.isAboveMaximumSpend($0, feeKind: feeKind)
+                    ShieldedTransferCoordinator.withdrawalRangeError($0, feeKind: feeKind) == nil
                 } ?? false
+            }
+            guard ShieldedTransferCoordinator.withdrawalRangeError(creditsPreview, feeKind: feeKind) == nil else {
+                return false
             }
             if let ceiling = shieldedSpendCeilingCredits {
                 return creditsPreview <= ceiling
@@ -1835,7 +1837,6 @@ final class SendViewModel: ObservableObject {
             guard let reserve = feeReserveCredits else { return false }
             return shieldedBalance >= reserve
                 && creditsPreview <= shieldedBalance - reserve
-                && !ShieldedTransferCoordinator.isAboveMaximumSpend(creditsPreview, feeKind: feeKind)
         }
     }
 
@@ -1904,11 +1905,12 @@ final class SendViewModel: ObservableObject {
             // hand the unspent difference back as a change note.
             guard let feeKind = shieldedFeeKind(for: route) else { return }
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
-            // A sweep is an exact spend of its notes, so one above Platform's
-            // maximum withdrawal cannot be cut down to it: no Max.
+            // A sweep is an exact spend of its notes, so one outside Platform's
+            // withdrawal range cannot be cut to it: no Max.
             case .ready(let plan)
-                where ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: feeKind):
-                shieldedMaxNotice = IdentityWithdrawViewModel.maximumWithdrawalMessage
+                where ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) != nil:
+                shieldedMaxNotice = ShieldedTransferCoordinator.withdrawalRangeError(
+                    plan.amountCredits, feeKind: feeKind)?.errorDescription
                 sourceDuffs = 0
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
@@ -2010,7 +2012,7 @@ final class SendViewModel: ObservableObject {
     /// withdrawal when that is the ceiling of `feeKind`; otherwise the notes.
     /// A nil `feeKind` here is a ceiling that is no Shielded spend's: only
     /// Identity to Core has one, the maximum withdrawal (unlike
-    /// `isAboveMaximumSpend`, where nil is a spend with no maximum).
+    /// `withdrawalRangeError`, where nil is a spend with no range).
     static func shieldedSpendLimitMessage(
         _ ceiling: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?

@@ -87,6 +87,14 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// asset unlock's Core fee, up to its maximum).
     nonisolated static let withdrawalCreditsRange = minimumWithdrawalCredits ... maximumWithdrawalCredits
 
+    /// Why an amount below `minimumWithdrawalCredits` cannot be withdrawn: the consensus floor, not a product choice
+    /// (below it the network rejects the transition).
+    nonisolated static var minimumWithdrawalMessage: String {
+        String.localizedStringWithFormat(
+            String(localized: "Enter at least %@ DASH", comment: "Identity top-up sheet — custom amount below the floor"),
+            (minimumWithdrawalCredits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol)
+    }
+
     /// Why an amount above `maximumWithdrawalCredits` cannot be withdrawn.
     nonisolated static var maximumWithdrawalMessage: String {
         let formatted = (maximumWithdrawalCredits / 1000).formattedDashAmountWithoutCurrencySymbol

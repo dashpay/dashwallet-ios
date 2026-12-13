@@ -627,6 +627,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func prepareRouted(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
+        // A withdrawal to Core carries credits within Platform's range, the exact sweep credits on a Shielded Max; Send
+        // re-plans or re-checks an amount outside it (a dispatch refusal stays as the backstop).
+        if let range = Self.withdrawalCreditsRange(route),
+           !range.contains(Self.withdrawalCredits(route: route, amount: amount, sweepCredits: sweepCredits)) {
+            throw ExternalSendError.balanceNotEnough
+        }
         let authentication = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
             spendAmount: route.source == .identity ? AmountRules.dashValue(of: amount) : amount,
@@ -672,14 +678,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// A Shielded Max's fee: the sweep plan read again, which must still pay exactly the Max Send planned
-    /// (`sweepCredits`) within the most one transition of `kind` may carry (`maximumSpendCredits`); its fee for the
-    /// notes it spends, in duffs rounded up (`ExternalSendFeeEstimator.duffs`). As in the drain's re-check, a plan that
+    /// (`sweepCredits`, held to the withdrawal range by `prepareRouted`); its fee for the notes it spends, in duffs rounded up (`ExternalSendFeeEstimator.duffs`). As in the drain's re-check, a plan that
     /// no longer pays that Max (or waits for an earlier spend) sends the holder back to Send to plan it again, and a
     /// plan that cannot be read blocks Confirm.
     private func sweepFee(_ kind: PlatformWalletManager.ShieldedFeeKind, sweepCredits: UInt64?) throws -> UInt64 {
         switch shieldedSweep(kind) {
-        case .ready(let plan) where plan.amountCredits == sweepCredits
-            && !ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: kind):
+        case .ready(let plan) where plan.amountCredits == sweepCredits:
             return ExternalSendFeeEstimator.duffs(plan.feeCredits)
         case .ready, .waitingForConfirmation:
             throw ExternalSendError.balanceNotEnough
@@ -871,6 +875,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
              .identityToPlatform, .identityToIdentity:
             return nil
         }
+    }
+
+    /// The credits a withdrawal on `route` carries: an Identity source's amount, a Shielded Max's exact sweep credits,
+    /// otherwise the amount in duffs as credits (saturating, so an amount too large to count is outside any range).
+    nonisolated static func withdrawalCredits(route: SendRoute, amount: UInt64, sweepCredits: UInt64?) -> UInt64 {
+        if route.source == .identity { return amount }
+        if let sweepCredits { return sweepCredits }
+        let (credits, overflow) = amount.multipliedReportingOverflow(by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        return overflow ? .max : credits
     }
 
     /// The floor of `withdrawalCreditsRange`, the one minimum the send path and Send check.
@@ -1451,7 +1464,7 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
              .addressFundingFeeUnavailable, .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
-             .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
+             .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
              .drainRecipientUnavailable, .resumeRecipientMismatch, .drainBalanceChanged, .drainPreviewUnreadable,
              .transferFailed:
             return failure

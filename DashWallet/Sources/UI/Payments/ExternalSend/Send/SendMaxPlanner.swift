@@ -206,9 +206,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     }
 
     /// The Shielded sweep plan; a sweep waiting for an earlier spend to confirm says so, as the old Send does. A pool
-    /// the planner cannot read or price is the fee failure. A sweep above the most one transition of `kind` may carry
-    /// (`maximumSpendCredits`) is no Max: the coordinator sends a sweep only as an exact spend of every note it takes,
-    /// so it cannot be cut down to that maximum; Send says to type an amount up to it.
+    /// the planner cannot read or price is the fee failure. A sweep outside the withdrawal range of `kind`
+    /// (`withdrawalRangeError`) is no Max: the coordinator sends a sweep only as an exact spend of every note it takes,
+    /// so it cannot be cut to that range; Send says why.
     @MainActor
     private func sweepPlan(_ kind: PlatformWalletManager.ShieldedFeeKind) -> SendMaxPlanResult {
         Self.sweepPlan(ShieldedTransferCoordinator.sweepAvailability(feeKind: kind), feeKind: kind)
@@ -222,8 +222,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
                 return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
             }
-            if ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: feeKind) {
-                return .unavailable(reason: IdentityWithdrawViewModel.maximumWithdrawalMessage)
+            if let outside = ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) {
+                return .unavailable(reason: outside.errorDescription)
             }
             return .planned(SendMaxPlan(duffs: plan.amountCredits / 1000, sweepCredits: plan.amountCredits,
                                         sweepFeeCredits: plan.feeCredits))

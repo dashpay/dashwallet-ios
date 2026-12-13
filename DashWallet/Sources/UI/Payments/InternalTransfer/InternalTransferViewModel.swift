@@ -1209,7 +1209,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// `ShieldedTransferCoordinator.spendCeilingCredits`: its notes, and on a
     /// withdrawal at most the maximum withdrawal. `nil` while the note set is
     /// reconciling: the balance envelope, bounded by the maximum withdrawal
-    /// (`isAboveMaximumSpend`), is then this screen's bound; the coordinator
+    /// (`withdrawalRangeError`), is then this screen's bound; the coordinator
     /// still fails closed.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
@@ -1736,11 +1736,10 @@ final class InternalTransferViewModel: ObservableObject {
         case .shieldedToCore, .shieldedToPlatform:
             // A Max sweep is planned against the real note set rather than the
             // amount+reserve envelope, so it is affordable by construction;
-            // only Platform's maximum withdrawal bounds it.
+            // only Platform's withdrawal range bounds it.
             if isFullShieldedSweep {
-                return ShieldedTransferCoordinator.isAboveMaximumSpend(
-                    shieldedSweepAmountCredits ?? 0, feeKind: activeShieldedFeeKind)
-                    ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
+                return ShieldedTransferCoordinator.withdrawalRangeError(
+                    shieldedSweepAmountCredits ?? 0, feeKind: activeShieldedFeeKind)?.errorDescription
             }
             return shieldedSpendValidationMessage(reserveCredits: feeReserveCredits)
 
@@ -1773,6 +1772,11 @@ final class InternalTransferViewModel: ObservableObject {
         // spent, so it supersedes the flat reserve — which always charges
         // a full-size bundle and would reject amounts a one- or two-note
         // spend can afford.
+        // A withdrawal the balance holds but outside Platform's range says so first.
+        if creditsPreview <= shieldedBalance,
+           let outside = ShieldedTransferCoordinator.withdrawalRangeError(creditsPreview, feeKind: activeShieldedFeeKind) {
+            return outside.errorDescription
+        }
         if let ceiling = shieldedSpendCeilingCredits {
             if creditsPreview > shieldedBalance {
                 // Simply more than the wallet holds: name that, rather than
@@ -1788,27 +1792,24 @@ final class InternalTransferViewModel: ObservableObject {
         guard let reserve = reserveCredits else {
             return Self.feeEstimateUnavailableMessage
         }
-        if let shortfall = TransferSpendAmountPolicy.insufficientBalanceMessage(
+        return TransferSpendAmountPolicy.insufficientBalanceMessage(
             balanceName: balanceName,
             requestedCredits: creditsPreview,
             balanceCredits: shieldedBalance,
-            feeReserveCredits: reserve) {
-            return shortfall
-        }
-        return ShieldedTransferCoordinator.isAboveMaximumSpend(creditsPreview, feeKind: activeShieldedFeeKind)
-            ? IdentityWithdrawViewModel.maximumWithdrawalMessage : nil
+            feeReserveCredits: reserve)
     }
 
     /// Amount-affordability of a shielded-pool spend, mirroring
     /// `shieldedSpendValidationMessage` gate for gate.
     private func canAffordShieldedSpend(reserveCredits: UInt64?) -> Bool {
+        guard ShieldedTransferCoordinator.withdrawalRangeError(creditsPreview, feeKind: activeShieldedFeeKind) == nil
+        else { return false }
         if let ceiling = shieldedSpendCeilingCredits {
             return creditsPreview <= ceiling
         }
         guard let reserve = reserveCredits else { return false }
         return shieldedBalance >= reserve
             && creditsPreview <= shieldedBalance - reserve
-            && !ShieldedTransferCoordinator.isAboveMaximumSpend(creditsPreview, feeKind: activeShieldedFeeKind)
     }
 
     /// The Identity destination's inline rejection, mirroring
@@ -1851,7 +1852,7 @@ final class InternalTransferViewModel: ObservableObject {
         if resolvedWithdrawalTarget == .transparent,
            !IdentityWithdrawViewModel.withdrawalCreditsRange.contains(creditsPreview) {
             return creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits
-                ? Self.identityWithdrawalMinimumMessage : IdentityWithdrawViewModel.maximumWithdrawalMessage
+                ? IdentityWithdrawViewModel.minimumWithdrawalMessage : IdentityWithdrawViewModel.maximumWithdrawalMessage
         }
         let spendable = IdentityWithdrawViewModel.spendableCredits(
             balanceCredits: identityBalanceCredits,
@@ -1870,17 +1871,6 @@ final class InternalTransferViewModel: ObservableObject {
     private static let noIdentityToWithdrawFromMessage = String(
         localized: "You need a DashPay identity before you can move credits out of it.",
         comment: "Identity transfer source without a registered identity")
-
-    /// The consensus floor, not a product choice: `min_withdrawal_amount` plus
-    /// the asset unlock's Core fee, which the network carves out of the amount
-    /// (`IdentityWithdrawViewModel.minimumWithdrawalCredits`); below it the
-    /// network rejects the transition.
-    private static let identityWithdrawalMinimumMessage = String.localizedStringWithFormat(
-        String(
-            localized: "Enter at least %@ DASH",
-            comment: "Identity top-up sheet — custom amount below the floor"),
-        (IdentityWithdrawViewModel.minimumWithdrawalCredits / 1000).dashAmount
-            .formattedDashAmountWithoutCurrencySymbol)
 
     /// Card-length name for the identity's credit balance, matching how
     /// `ChainNetwork.balanceName` labels the other three.
@@ -1946,7 +1936,7 @@ final class InternalTransferViewModel: ObservableObject {
         case .shieldedToCore, .shieldedToPlatform:
             if isFullShieldedSweep {
                 return shieldedSweepAmountCredits.map {
-                    !ShieldedTransferCoordinator.isAboveMaximumSpend($0, feeKind: activeShieldedFeeKind)
+                    ShieldedTransferCoordinator.withdrawalRangeError($0, feeKind: activeShieldedFeeKind) == nil
                 } ?? false
             }
             // Unshield/withdraw: the SDK debits amount + fee from the shielded
@@ -2326,11 +2316,12 @@ final class InternalTransferViewModel: ObservableObject {
             let feeKind: PlatformWalletManager.ShieldedFeeKind =
                 route == .shieldedToCore ? .withdrawal : .unshield
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
-            // A sweep is an exact spend of its notes, so one above Platform's
-            // maximum withdrawal cannot be cut down to it: no Max.
+            // A sweep is an exact spend of its notes, so one outside Platform's
+            // withdrawal range cannot be cut to it: no Max.
             case .ready(let plan)
-                where ShieldedTransferCoordinator.isAboveMaximumSpend(plan.amountCredits, feeKind: feeKind):
-                routeMaxNotice = IdentityWithdrawViewModel.maximumWithdrawalMessage
+                where ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) != nil:
+                routeMaxNotice = ShieldedTransferCoordinator.withdrawalRangeError(
+                    plan.amountCredits, feeKind: feeKind)?.errorDescription
                 sourceDuffs = 0
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice either:

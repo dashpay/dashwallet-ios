@@ -365,6 +365,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case shieldedAmountExceedsBundle(UInt64)
         /// A withdrawal to Core above Platform's maximum withdrawal (`IdentityWithdrawViewModel.maximumWithdrawalCredits`).
         case withdrawalAboveMaximum
+        /// A withdrawal to Core below Platform's minimum withdrawal (`IdentityWithdrawViewModel.minimumWithdrawalCredits`).
+        case withdrawalBelowMinimum
         case coinJoinDrainRequiresSync
         /// Another attempt is still consuming this asset lock — typically a
         /// transfer waiting for its ChainLock. A second resume would race it.
@@ -440,6 +442,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.", comment: "Shielded amount above the single-transaction ceiling")
             case .withdrawalAboveMaximum:
                 return IdentityWithdrawViewModel.maximumWithdrawalMessage
+            case .withdrawalBelowMinimum:
+                return IdentityWithdrawViewModel.minimumWithdrawalMessage
             case .coinJoinDrainRequiresSync:
                 return String(
                     localized: "Your wallet is still syncing. Moving your mixed coins to Shielded will be available once it finishes.",
@@ -586,34 +590,37 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// Whether `credits` is above `maximumSpendCredits` of `feeKind`; false
-    /// for a kind with no maximum, or no Shielded kind (the old screens pass
-    /// nil for a route that spends no notes). The comparison the
-    /// screens' Max and amount checks, the planner, preparation and this
-    /// coordinator make; the ceiling readers (`spendCeilingCredits`,
-    /// `SendViewModel.shieldedSpendLimitMessage`,
-    /// `LivePlatformSendFunding.shieldedSpendCeiling`) take the value
-    /// `maximumSpendCredits` itself.
-    nonisolated static func isAboveMaximumSpend(
+    /// Why `credits` cannot go in one Shielded spend of `feeKind` whatever the
+    /// notes: on a withdrawal to Core, outside Platform's withdrawal range
+    /// (`IdentityWithdrawViewModel.withdrawalCreditsRange`, below its minimum or
+    /// above `maximumSpendCredits`); nil within it, for a kind with no range, or
+    /// with no Shielded kind (the old screens pass nil for a route that spends
+    /// no notes). The one range check the screens' Max and amount checks, the
+    /// planner and this coordinator make; the ceiling readers
+    /// (`spendCeilingCredits`, `SendViewModel.shieldedSpendLimitMessage`) take
+    /// the value `maximumSpendCredits` itself.
+    nonisolated static func withdrawalRangeError(
         _ credits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?
-    ) -> Bool {
-        guard let feeKind, let maximum = maximumSpendCredits(feeKind: feeKind) else { return false }
-        return credits > maximum
+    ) -> CoordinatorError? {
+        guard let feeKind, let maximum = maximumSpendCredits(feeKind: feeKind) else { return nil }
+        let range = IdentityWithdrawViewModel.minimumWithdrawalCredits ... maximum
+        guard !range.contains(credits) else { return nil }
+        return credits < range.lowerBound ? .withdrawalBelowMinimum : .withdrawalAboveMaximum
     }
 
-    /// Fails closed when `amountCredits` is above `maximumSpendCredits`, on a
-    /// sweep and a typed amount alike.
-    private func rejectIfAboveMaximumSpend(
+    /// Fails closed when `amountCredits` is outside the withdrawal range
+    /// (`withdrawalRangeError`), on a sweep and a typed amount alike.
+    private func rejectIfOutsideWithdrawalRange(
         _ amountCredits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> Bool {
-        guard Self.isAboveMaximumSpend(amountCredits, feeKind: feeKind) else { return false }
-        handleFailure(CoordinatorError.withdrawalAboveMaximum)
+        guard let error = Self.withdrawalRangeError(amountCredits, feeKind: feeKind) else { return false }
+        handleFailure(error)
         return true
     }
 
-    /// Fails closed when a non-sweep amount is above `maximumSpendCredits` or
+    /// Fails closed when a non-sweep amount is outside the withdrawal range or
     /// needs more notes than one transition can carry. The amount screens check this too, but the guard
     /// belongs here as well: it is the last point before authorization and
     /// proof generation, and it covers callers that never ran that check.
@@ -621,7 +628,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         _ amountCredits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> Bool {
-        if rejectIfAboveMaximumSpend(amountCredits, feeKind: feeKind) { return true }
+        if rejectIfOutsideWithdrawalRange(amountCredits, feeKind: feeKind) { return true }
         guard PlatformAddressSyncCoordinator.shared.shieldedBalanceState.isAvailable else {
             handleFailure(CoordinatorError.shieldedBalanceUnavailable)
             return true
@@ -634,8 +641,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// The credits a Shielded spend submits: on a sweep, the plan re-priced against the notes as they stand now,
-    /// which must still pay `amountCredits` within `maximumSpendCredits`; otherwise `amountCredits` within the
-    /// one-transition ceiling. nil after the failure is reported.
+    /// which must still pay `amountCredits` within the withdrawal range; otherwise `amountCredits` within the
+    /// one-transition ceiling. nil after the failure is reported, before authorization.
     private func submittableAmount(
         _ amountCredits: UInt64,
         sweepAll: Bool,
@@ -646,7 +653,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         switch Self.sweepAvailability(feeKind: feeKind) {
         case .ready(let plan) where plan.amountCredits == amountCredits:
-            return rejectIfAboveMaximumSpend(plan.amountCredits, feeKind: feeKind) ? nil : plan.amountCredits
+            return rejectIfOutsideWithdrawalRange(plan.amountCredits, feeKind: feeKind) ? nil : plan.amountCredits
         case .waitingForConfirmation(let credits):
             handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
             return nil

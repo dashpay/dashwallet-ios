@@ -365,7 +365,8 @@ final class SendOutcomeMappingTests: XCTestCase {
     // Thrown by the Shielded/Platform-source `perform*` calls before `authorize()` and before the phase advances to
     // proving/broadcasting (ShieldedTransferCoordinator.swift: noReceiveAddress :1252 and :1579, noPlatformAddress
     // :1357, shieldedSweepChanged :1231 :1337 :1647, shieldedAmountExceedsBundle :525
-    // from `rejectIfAboveSpendCeiling`, withdrawalAboveMaximum from `rejectIfAboveMaximumSpend`).
+    // from `rejectIfAboveSpendCeiling`, withdrawalAboveMaximum from `rejectIfOutsideWithdrawalRange`; below the range it
+    // is not sent below the minimum).
     func testShieldedAndPlatformSourceErrorsBeforeAuthorizeAreNotSentFailed() {
         let errors: [CoordinatorError] = [
             .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle(1_000), .withdrawalAboveMaximum,
@@ -375,6 +376,9 @@ final class SendOutcomeMappingTests: XCTestCase {
                 XCTFail("expected reason .failed for \(error)")
                 continue
             }
+        }
+        guard case .belowMinimum? = assertNotSent(CoordinatorError.withdrawalBelowMinimum) else {
+            return XCTFail("expected reason .belowMinimum")
         }
     }
 

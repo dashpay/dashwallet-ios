@@ -101,7 +101,7 @@ enum SendOutcome {
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
-             .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
+             .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync, .assetLockInFlight,
              .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch,
              .transferFailed:
             return .notSent(.failed)
@@ -117,6 +117,9 @@ enum SendOutcome {
         // reaches proving or broadcasting; `withdrawalAboveMaximum` also by `LiveIdentityCreditsSend` before signing.
         case .noReceiveAddress, .noPlatformAddress, .shieldedAmountExceedsBundle, .withdrawalAboveMaximum:
             return .notSent(.failed)
+        // A Shielded withdrawal below Platform's minimum, refused before authorization.
+        case .withdrawalBelowMinimum:
+            return .notSent(.belowMinimum)
         // Thrown only for a Max, before anything was built: the Max drain found its quote moved or could not read it
         // again before its operation was prepared, or a Shielded sweep re-priced at send no longer pays the planned
         // amount (`submittableAmount` with `sweepAll`). A Max not confirmed at send, like the Platform and Identity
