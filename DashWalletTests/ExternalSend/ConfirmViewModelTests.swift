@@ -48,14 +48,16 @@ final class ConfirmViewModelTests: XCTestCase {
     private func makeVM(
         route: SendRoute, destination: Destination? = nil, amount: UInt64? = nil, isMax: Bool = false,
         sweepCredits: UInt64? = nil, recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 5_000_000_000,
-        converter: SendAmountConverting = FakeConverter(rate: 25), balances: ExternalSendBalanceReading? = nil
+        converter: SendAmountConverting = FakeConverter(rate: 25), balances: ExternalSendBalanceReading? = nil,
+        isOwnIdentityDestination: Bool? = nil
     ) -> ConfirmViewModel {
         let target = destination ?? defaultDestination(for: route)
         let balances = balances ?? FakeBalances(values: [
             .core: coreBalance, .shielded: shieldedBalance, .platform: platformBalance, .identity: identityCredits])
         let request = SendAmountRequest(route: route, destination: target, amount: amount ?? oneDash, isMax: isMax,
                                         sweepCredits: sweepCredits,
-                                        isOwnIdentityDestination: recipient?.isOwnCurrentIdentity == true)
+                                        isOwnIdentityDestination: isOwnIdentityDestination
+                                            ?? (recipient?.isOwnCurrentIdentity == true))
         let vm = ConfirmViewModel(
             request: request, recipient: recipient, executor: executor, balances: balances, converter: converter)
         vm.onBackToSend = { [unowned self] reason in backToSend.append(reason) }
@@ -78,11 +80,12 @@ final class ConfirmViewModelTests: XCTestCase {
 
     private func readyVM(
         route: SendRoute, destination: Destination? = nil, amount: UInt64? = nil, isMax: Bool = false,
-        recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 5_000_000_000, feeToUse: UInt64? = nil
+        recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 5_000_000_000, feeToUse: UInt64? = nil,
+        isOwnIdentityDestination: Bool? = nil
     ) async -> ConfirmViewModel {
         executor.prepareResults = [.success(feeToUse ?? fee)]
         let vm = makeVM(route: route, destination: destination, amount: amount, isMax: isMax, recipient: recipient,
-                        identityCredits: identityCredits)
+                        identityCredits: identityCredits, isOwnIdentityDestination: isOwnIdentityDestination)
         await vm.start()
         XCTAssertEqual(vm.state, .ready)
         return vm
@@ -408,6 +411,19 @@ final class ConfirmViewModelTests: XCTestCase {
         }
     }
 
+    /// The name and the top-up note follow the fact Send decided the route with, not the lookup's own read.
+    func testOwnIdentityFollowsSendsFactNotTheLookups() async {
+        let lookupSaysOwn = IdentityRecipient(id: ownID, username: "me", isOwnCurrentIdentity: true)
+        let notOwn = await readyVM(route: .coreToIdentity, recipient: lookupSaysOwn, isOwnIdentityDestination: false)
+        XCTAssertFalse(notOwn.toText.hasPrefix("Your identity"), notOwn.toText)
+        XCTAssertFalse(notOwn.warnings.contains("This tops up your own Identity credits."), "\(notOwn.warnings)")
+
+        let lookupSaysOther = IdentityRecipient(id: ownID, username: "me", isOwnCurrentIdentity: false)
+        let own = await readyVM(route: .coreToIdentity, recipient: lookupSaysOther, isOwnIdentityDestination: true)
+        XCTAssertTrue(own.toText.hasPrefix("Your identity"), own.toText)
+        XCTAssertTrue(own.warnings.contains("This tops up your own Identity credits."), "\(own.warnings)")
+    }
+
     // MARK: - A link's label and message, a payment request's merchant and memo (AC-15)
 
     /// The label is the sender's own text: To names it as unverified, as an unsigned request's name.
@@ -428,6 +444,23 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertTrue(vm.toText.hasPrefix("🔒 Merchant · "), vm.toText)
         // Its note is the issuer's text until a signed request (`verifiedRequest`) vouches for it.
         XCTAssertTrue(vm.warnings.contains("Unverified note: Order 7"), "\(vm.warnings)")
+    }
+
+    /// A signed request's note is the merchant's, vouched for by its signature: shown as written, not as unverified.
+    func testASignedPaymentRequestShowsItsNoteAsWritten() async {
+        let details = PaymentDetails(network: "test", outputs: [], memo: "Order 7")
+        let box = BIP70ConfirmationBox(Confirmation(
+            merchantName: "Shop", isSecure: true,
+            recipients: [(address: coreDestination.text, amount: 100_000)],
+            amount: 100_000, estimatedFee: 226, network: .testnet, paymentURL: nil, scheme: "dash",
+            merchantData: nil, memo: "Order 7", callbackScheme: nil,
+            request: PaymentRequest(serializedDetails: details.encoded())))
+        let request = Destination(type: .coreAddress, text: coreDestination.text, amountDuffs: 100_000, label: "Shop",
+                                  message: "Order 7", paymentRequestURL: URL(string: "https://merchant.example/r/1"),
+                                  verifiedRequest: box)
+        let vm = await readyVM(route: .coreToCore, destination: request, amount: 100_000)
+        XCTAssertTrue(vm.warnings.contains("Order 7"), "\(vm.warnings)")
+        XCTAssertFalse(vm.warnings.contains { $0.hasPrefix("Unverified note: ") }, "\(vm.warnings)")
     }
 
     /// Confirm shows an unsigned request as the old confirm screen does (`BIP70InteractivePolicy`): its name and note
