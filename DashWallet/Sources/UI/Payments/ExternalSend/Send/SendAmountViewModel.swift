@@ -408,16 +408,16 @@ final class SendAmountViewModel: ObservableObject {
             unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
     }
 
-    /// From `facts` and the amount alone. A balance, fee or funding check that could not be read offers Try again;
-    /// an unknown balance is never taken for too little.
+    /// From `facts` and the amount alone. An unread balance or fee is the fee failure (Try again), and so is an unknown
+    /// funding verdict, except for a typed amount the balance cannot pay with its fee, which is not enough.
     var state: State {
         if facts.balance == .loading { return .estimating }
         if route?.isDecidedBySDKPreflight == true { return sdkDecidedState }
         // An empty source is not enough before any fee answer, but a Max that found nothing with a reason says it (Try again).
         if facts.balance == .known(0) { return facts.max == .unplanned && maxNotice != nil ? .maxUnavailable : .notEnough }
         if facts.fee == .pending { return .estimating }
-        // An unreadable balance is a failure before any amount is typed, so its error and Try again show at once.
-        if facts.fee == .failed || facts.balance == .unknown || facts.funding == .unknown && (amountDuffs == 0 || fitsBalanceLessFee) { return .feeFailed }
+        // An unknown funding verdict fails too, but not a typed amount above the balance less the fee (a Max is sized).
+        if facts.fee == .failed || facts.balance == .unknown || facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee) { return .feeFailed }
         // A Max that found nothing, on an empty field too: why, or the fee failure when nothing could be read.
         if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .maxUnavailable }
         if amountDuffs == 0 { return .amountEmpty }

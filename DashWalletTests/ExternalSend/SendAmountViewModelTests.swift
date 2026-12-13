@@ -952,6 +952,11 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.table[.core] = 0
         await vm.retryFee()
         XCTAssertEqual(vm.state, .maxUnavailable, "with its reason and Try again, also on an empty source")
+        balances.table[.core] = coreBalance
+        planner.table[.coreToCore] = 2 * coreBalance
+        planner.fundingCheck = .unknown
+        await vm.tapMax()
+        XCTAssertEqual(vm.state, .feeFailed, "a Max with an unknown verdict, even above the balance less the fee")
     }
 
     /// An Identity Max below one duff leaves nothing to send, and says so.
@@ -1925,6 +1930,7 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.table[.shielded] = 2 * maximum / 1000
         planner.fundingCheck = .aboveShieldedCeiling(maximum)
         let vm = await makeVM()
+        XCTAssertEqual(vm.route, .shieldedToCore)
         await vm.setAmountText("501")
         XCTAssertEqual(vm.state, .notEnough)
         XCTAssertEqual(vm.amountErrorMessage, IdentityWithdrawViewModel.maximumWithdrawalMessage)
@@ -2667,10 +2673,8 @@ final class SendAmountViewModelTests: XCTestCase {
         return await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText))
     }
 
-    /// While the chain is not synced a drain Max is never planned: each way to ask for one (a tap on an empty field,
-    /// over a typed amount or an earlier Max, a pick back to Core with a Max, Confirm's refusal, Try again, the end of
-    /// a restore sync) asks nothing and waits with the sync text, Continue off, no Try again and no dialog. The sync
-    /// reads and plans it once. A typed amount while waiting is estimated as typed and is not held.
+    /// While the chain is not synced no way to ask for a drain Max asks anything: it waits with the sync text, and the
+    /// sync reads and plans it once. A typed amount while waiting is estimated as typed and is not held.
     func testADrainMaxIsPlannedOnlyOnceTheChainIsSynced() async {
         let plannedThenBlock: (SendAmountViewModel) async -> Void = { [unowned self] vm in
             chainSyncGate.send(true)
@@ -2773,9 +2777,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(typed.isContinueEnabled, "a typed amount is not held")
     }
 
-    /// A block flicker re-plans no Max planned or in flight while synced, and leaves a real fee failure's dialog open
-    /// with no line under it. After Close, Try again waits for the sync and its failure opens no dialog; a success
-    /// ends the streak. A closed Send reads nothing at the sync, and both gates ending together read once.
+    /// A block flicker re-plans no synced Max and leaves its fee dialog alone; Close holds the streak; one read per sync.
     func testTheChainSyncFlickerLeavesAPlannedMaxAndItsFeeDialogAlone() async {
         balances.table = [.core: coreBalance, .shielded: 0, .platform: 0]
         let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText))
@@ -2846,9 +2848,7 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(both.isContinueEnabled)
     }
 
-    /// A first tap's mark lives until its plan lands: a reread of the same source overtaking the tap's Identity
-    /// estimate or its plan in flight still plans it (a restore-sync end restarts the plan; one Max lands), and over a
-    /// typed amount a reason keeps the amount. A same-source pick over a Max that found nothing plans it again.
+    /// A first tap's mark lives until its plan lands, whatever reread of the same source overtakes it.
     func testARereadOfTheSameSourceKeepsAFirstMaxTap() async {
         let identity = await identityVM()
         estimator.holdRoute = .identityToCore
