@@ -30,12 +30,18 @@ struct SelectSourceSheet: View {
             showBackButton: .constant(false),
             onClose: onClose,
             content: { CappedSheetBody { sheetContent } })
-            .transientToast(
-                isPresented: Binding(get: { viewModel.toastMessage != nil },
-                                     set: { if !$0 { viewModel.dismissToast() } }),
-                style: .info,
-                message: viewModel.toastMessage ?? "",
-                duration: 3)
+            // Keyed by the reason: a new one gets its own full three seconds, not what was left of the last one's.
+            .overlay {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .transientToast(
+                        isPresented: Binding(get: { viewModel.toastMessage != nil },
+                                             set: { if !$0 { viewModel.dismissToast() } }),
+                        style: .info,
+                        message: viewModel.toastMessage ?? "",
+                        duration: 3)
+                    .id(viewModel.toastMessage)
+            }
     }
 
     /// The flow loads the rows once, after the sheet is up; until then it shows its loading state.

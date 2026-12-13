@@ -47,7 +47,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     private func makeVM(
         route: SendRoute, destination: Destination? = nil, amount: UInt64? = nil, isMax: Bool = false,
-        sweepCredits: UInt64? = nil, recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 5_000_000_000,
+        sweepCredits: UInt64? = nil, recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 500_000_000_000,
         converter: SendAmountConverting = FakeConverter(rate: 25), balances: ExternalSendBalanceReading? = nil,
         isOwnIdentityDestination: Bool? = nil
     ) -> ConfirmViewModel {
@@ -80,7 +80,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     private func readyVM(
         route: SendRoute, destination: Destination? = nil, amount: UInt64? = nil, isMax: Bool = false,
-        recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 5_000_000_000, feeToUse: UInt64? = nil,
+        recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 500_000_000_000, feeToUse: UInt64? = nil,
         isOwnIdentityDestination: Bool? = nil
     ) async -> ConfirmViewModel {
         executor.prepareResults = [.success(feeToUse ?? fee)]
@@ -387,6 +387,25 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(executor.discarded, 1)
     }
 
+    /// A typed Identity amount is offered only while Confirm's own balance read pays it: one the balance no longer pays
+    /// goes back as not enough, and a balance that cannot be read as the fee failure.
+    func testATypedIdentityAmountTheConfirmReadDoesNotPayReturnsToSend() async {
+        let feeCredits: UInt64 = 1_000_000
+        let amount: UInt64 = 1_000_000
+        executor.prepareResults = [.success(feeCredits)]
+        let short = makeVM(route: .identityToCore, amount: amount, identityCredits: amount * 1000)
+        await short.start()
+        XCTAssertFalse(short.isConfirmEnabled)
+        XCTAssertEqual(backToSend, [.balanceNotEnough])
+
+        executor.prepareResults = [.success(feeCredits)]
+        let unread = makeVM(route: .identityToCore, amount: amount, balances: FakeBalances(values: [:]))
+        await unread.start()
+        XCTAssertFalse(unread.isConfirmEnabled)
+        XCTAssertEqual(backToSend, [.balanceNotEnough, .feeFailed])
+        XCTAssertEqual(executor.discarded, 2)
+    }
+
     func testSomeoneElsesIdentityShowsTheUsernameAndNoBalanceStatement() async {
         let recipient = IdentityRecipient(id: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn", username: "bob",
                                           isOwnCurrentIdentity: false)
@@ -610,6 +629,23 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertTrue(outcomes.isEmpty)
     }
 
+    /// The way back to Send is taken once: a second Cancel, or a Cancel after a failure already went back, hands on
+    /// nothing more.
+    func testTheWayBackToSendIsTakenOnce() async {
+        let vm = await readyVM(route: .coreToCore)
+        vm.cancel()
+        vm.cancel()
+        XCTAssertEqual(backToSend, [.cancelled])
+        XCTAssertEqual(executor.discarded, 1)
+
+        backToSend = []
+        executor.prepareResults = [.failure(.feeUnavailable)]
+        let failed = makeVM(route: .coreToCore)
+        await failed.start()
+        failed.cancel()
+        XCTAssertEqual(backToSend, [.feeFailed])
+    }
+
     // MARK: - Confirm and Sending (SCR-08)
 
     func testConfirmShowsSendingThenHandsTheOutcomeOnExactlyOnce() async {
@@ -668,6 +704,23 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(late.count, 1, "reported once, not dropped")
     }
 
+    /// A send that returned after the network wait was shown hands on its own outcome only: a Close that arrives
+    /// while the sheet goes away adds no `inFlight`.
+    func testCloseAfterTheSendReturnedHandsOnNothingMore() async {
+        executor.holdSend = true
+        executor.reportsSlowNetwork = true
+        executor.sendOutcome = .sent
+        let vm = await readyVM(route: .coreToShielded)
+        let sending = Task { await vm.confirm() }
+        await waitUntil { vm.isWaitingForNetwork }
+        executor.releaseSend()
+        await sending.value
+        XCTAssertFalse(vm.isWaitingForNetwork)
+        vm.closeWhileWaitingForNetwork()
+        XCTAssertEqual(outcomes.count, 1)
+        guard case .sent? = outcomes.first else { return XCTFail("expected .sent, got \(outcomes)") }
+    }
+
     func testCloseDoesNothingBeforeTheNetworkWaitIsReported() async {
         executor.holdSend = true
         executor.sendOutcome = .sent
@@ -685,7 +738,7 @@ final class ConfirmViewModelTests: XCTestCase {
     /// A Max not confirmed at send sent nothing and is an outcome like any other, so Send failed says why.
     func testAMaxNotConfirmedAtDispatchIsHandedOnAsAnOutcome() async {
         executor.sendOutcome = .notSent(.balanceChanged)
-        let vm = await readyVM(route: .platformToCore)
+        let vm = await readyVM(route: .platformToCore, isMax: true)
         await vm.confirm()
         guard case .notSent(.balanceChanged)? = outcomes.first else { return XCTFail("got \(outcomes)") }
         XCTAssertTrue(backToSend.isEmpty)

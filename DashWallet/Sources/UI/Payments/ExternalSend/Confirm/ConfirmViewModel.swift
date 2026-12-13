@@ -92,6 +92,8 @@ final class ConfirmViewModel: ObservableObject {
     private(set) var isClosed = false
     /// Close was tapped while the send went on: its outcome goes to `onLateOutcome`, not to the flow.
     private var isReleasedWhileSending = false
+    /// The send returned: its outcome is handed on, and Close no longer hands on `inFlight`.
+    private var isSendFinished = false
 
     init(request: SendAmountRequest, recipient: IdentityRecipient?, executor: ExternalSendExecuting,
          balances: ExternalSendBalanceReading = LiveExternalSendBalances(),
@@ -168,8 +170,14 @@ final class ConfirmViewModel: ObservableObject {
         guard state == .ready, let prepared else { return }
         state = .sending
         self.prepared = nil
-        prepared.onSlowNetwork = { [weak self] in self?.isWaitingForNetwork = true }
+        prepared.onSlowNetwork = { [weak self] in
+            guard let self, !self.isSendFinished else { return }
+            self.isWaitingForNetwork = true
+        }
         let outcome = await executor.send(prepared)
+        // One outcome per send: from here Close cannot hand on `inFlight` after the real one.
+        isSendFinished = true
+        isWaitingForNetwork = false
         guard !isReleasedWhileSending else {
             onLateOutcome?(outcome)
             return
@@ -182,20 +190,26 @@ final class ConfirmViewModel: ObservableObject {
     /// Leaves a send that waits for the network: the flow shows it as in progress (it finishes on its own, ADR-0040)
     /// and the send's own result, when it comes, goes to `onLateOutcome`.
     func closeWhileWaitingForNetwork() {
-        guard state == .sending, isWaitingForNetwork, !isReleasedWhileSending else { return }
+        guard state == .sending, isWaitingForNetwork, !isReleasedWhileSending, !isSendFinished else { return }
         isReleasedWhileSending = true
         onOutcome?(.inFlight)
     }
 
-    /// Discards the prepared send and returns to Send; does nothing while sending.
+    /// Discards the prepared send and returns to Send; does nothing while sending or once the sheet went back.
     func cancel() {
-        guard state != .sending else { return }
-        isClosed = true
+        guard state != .sending, !isClosed else { return }
         if let prepared {
             executor.discard(prepared)
             self.prepared = nil
         }
-        onBackToSend?(.cancelled)
+        backToSend(.cancelled)
+    }
+
+    /// The one way back to Send: it closes the sheet first, so it hands on one reason, once.
+    private func backToSend(_ reason: BackToSend) {
+        guard !isClosed else { return }
+        isClosed = true
+        onBackToSend?(reason)
     }
 
     #if DEBUG
@@ -242,13 +256,15 @@ final class ConfirmViewModel: ObservableObject {
             feeDuffs = isIdentitySource ? AmountRules.dashValue(of: result.fee) : result.fee
             let reserveCheck = await identityReserveCheck(fee: result.fee)
             guard !isClosed else { return }
-            if request.isMax, isIdentitySource, reserveCheck != .ok {
-                // An Identity Max keeps the DashPay reserve: when the balance read after preparing shows it would
-                // not, nothing is sent and Send plans Max again; a balance that cannot be read is not offered either,
-                // as dispatch would refuse it. A typed amount is only warned.
+            // An Identity send is offered only while the balance read after preparing pays it: an amount it no longer
+            // pays goes back to Send as not enough, and a balance that cannot be read as the fee failure. An Identity
+            // Max also keeps the DashPay reserve (Send plans it again); a typed amount below it is only warned.
+            let refused = reserveCheck == nil || reserveCheck == .notEnough
+                || request.isMax && reserveCheck == .okWithReserveWarning
+            if isIdentitySource, refused {
                 executor.discard(result)
                 prepared = nil
-                onBackToSend?(reserveCheck == nil ? .feeFailed : .balanceNotEnough)
+                backToSend(reserveCheck == nil ? .feeFailed : .balanceNotEnough)
                 return
             }
             warningItems = makeWarnings(reserveCheck: reserveCheck)
@@ -262,16 +278,15 @@ final class ConfirmViewModel: ObservableObject {
     }
 
     private func handle(_ error: ExternalSendError) {
-        guard !isClosed else { return }
         switch error {
         case .authenticationCancelled, .authenticationFailed:
-            onBackToSend?(.authenticationNotCompleted)
+            backToSend(.authenticationNotCompleted)
         case .balanceNotEnough:
-            onBackToSend?(.balanceNotEnough)
+            backToSend(.balanceNotEnough)
         case .feeUnavailable, .balanceUnavailable:
-            onBackToSend?(.feeFailed)
+            backToSend(.feeFailed)
         case .initialRestoreSync:
-            onBackToSend?(.initialRestoreSync)
+            backToSend(.initialRestoreSync)
         }
     }
 

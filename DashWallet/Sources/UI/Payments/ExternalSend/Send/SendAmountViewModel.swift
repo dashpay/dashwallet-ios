@@ -720,6 +720,7 @@ final class SendAmountViewModel: ObservableObject {
                     ownIdentityID: String? = nil, withdrawalRefusal: PlatformWithdrawalAmountCheck? = nil,
                     maxNotice: String? = nil, maxUnavailable: Bool = false, aboveShieldedCeiling: UInt64? = nil,
                     maxPlanNotice: String? = nil) {
+        didLoad = true // the screen's `load()` would read the readers over this state
         pairFacts = SendPairFacts(ownIdentityID: ownIdentityID, ownIdentityHasUsername: ownIdentityID != nil)
         let route = SendPairPolicy.decide(source: source, destination: destination, facts: pairFacts).route
         var preview = SourceFacts(source: source, route: route)

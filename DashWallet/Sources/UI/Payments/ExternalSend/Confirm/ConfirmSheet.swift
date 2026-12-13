@@ -49,7 +49,9 @@ struct ConfirmSheet: View {
 
     private var amount: some View {
         VStack(spacing: 4) {
-            DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none)
+            // Every duff of the amount approved, not DashUIKit's default five digits.
+            DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
+                                 maximumFractionDigits: 8)
             if let fiat = viewModel.amountFiatText {
                 Text(fiat)
                     .dashFont(.subhead)
@@ -188,10 +190,13 @@ struct CappedSheetBody<Content: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: height)
-        .background(SheetOverflowReader { overflow in
+        .background(SheetOverflowReader(onOverflow: { overflow in
             guard overflow > 0.5 else { return }
             fittedHeight = max(0, height - overflow)
-        })
+        }, onGrow: {
+            // More room (an iPad rotation, a wider Split View): start again from DashUIKit's cap.
+            fittedHeight = nil
+        }))
     }
 
     /// DashUIKit's cap (95% of the window, measured without the home-indicator inset), less what `BottomSheet` puts
@@ -214,21 +219,27 @@ struct CappedSheetBody<Content: View>: View {
 /// slide-in does not count. Reported on every layout of the view or of the sheet.
 private struct SheetOverflowReader: UIViewRepresentable {
     let onOverflow: (CGFloat) -> Void
+    /// The sheet's visible area grew taller.
+    let onGrow: () -> Void
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.isUserInteractionEnabled = false
         view.onOverflow = onOverflow
+        view.onGrow = onGrow
         return view
     }
 
     func updateUIView(_ view: ProbeView, context: Context) {
         view.onOverflow = onOverflow
+        view.onGrow = onGrow
         view.setNeedsLayout()
     }
 
     final class ProbeView: UIView {
         var onOverflow: ((CGFloat) -> Void)?
+        var onGrow: (() -> Void)?
+        private var visibleHeight: CGFloat?
         private var sheetBoundsObservation: NSKeyValueObservation?
 
         override func didMoveToWindow() {
@@ -248,8 +259,13 @@ private struct SheetOverflowReader: UIViewRepresentable {
 
         private func report() {
             guard let sheet = presentedView else { return }
+            let visible = sheet.bounds.height - sheet.safeAreaInsets.bottom
+            if let visibleHeight, visible > visibleHeight + 0.5 {
+                DispatchQueue.main.async { [onGrow] in onGrow?() }
+            }
+            visibleHeight = visible
             let bottom = convert(bounds, to: sheet).maxY
-            let overflow = bottom - (sheet.bounds.height - sheet.safeAreaInsets.bottom)
+            let overflow = bottom - visible
             guard overflow > 0.5 else { return }
             DispatchQueue.main.async { [onOverflow] in onOverflow?(overflow) }
         }
