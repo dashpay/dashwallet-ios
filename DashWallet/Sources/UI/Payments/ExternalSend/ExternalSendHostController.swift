@@ -410,6 +410,7 @@ final class ExternalSendLauncher: NSObject {
 
     /// The entry waiting for the modals to clear; a newer one replaces it (the latest wins).
     private static var pendingRoute: ExternalSendEntry?
+    @objc @MainActor
     static var isRoutePending: Bool { pendingRoute != nil }
 
     /// A dash: link another app opened, in the unlocked app.

@@ -1831,7 +1831,7 @@ final class ExternalSendFlowTests: XCTestCase {
     }
 
     /// Every place the root replaces the wallet's tab bar (both wipe paths, a network switch) resets the unlock
-    /// holders first, through one method.
+    /// holders, through one method, before it drops the tab bar.
     func testEveryBoundaryThatReplacesTheWalletResetsTheUnlockHolders() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("DashWallet/Sources/UI")
@@ -1845,7 +1845,8 @@ final class ExternalSendFlowTests: XCTestCase {
             let end = try XCTUnwrap(root.range(of: "_mainController = nil;", range: start ..< root.endIndex), boundary)
             let window = root[start ..< end.lowerBound]
             XCTAssertFalse(window.contains("\n- ("), "\(boundary): the window left its method")
-            XCTAssertTrue(window.contains("[self resetUnlockHolders];") || window.contains("[strongSelf resetUnlockHolders];"),
+            let lines = window.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            XCTAssertTrue(lines.contains("[self resetUnlockHolders];") || lines.contains("[strongSelf resetUnlockHolders];"),
                           boundary)
         }
         let reset = try XCTUnwrap(root.range(of: "- (void)resetUnlockHolders {")).upperBound
@@ -1873,6 +1874,25 @@ final class ExternalSendFlowTests: XCTestCase {
         await eventually(replaced.presentedViewController is ExternalSendHostController, "the new route never opened")
         XCTAssertEqual(old.homeShown, 0, "the old tab bar's clear took nothing")
         XCTAssertFalse(old.presentedViewController is ExternalSendHostController)
+    }
+
+    /// Owner decision: the held invitation notice shows at an unlock only with no entry held or being routed and
+    /// the app still unlocked; otherwise it stays held. The root's one presentation of it sits behind that check.
+    func testTheInvitationNoticeShowsOnlyWithNoEntryHeldOrRouted() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("DashWallet/Sources/UI")
+        let root = try String(contentsOf: sources.appendingPathComponent("RootNavigation/DWAppRootViewController.m"),
+                              encoding: .utf8)
+        let check = try XCTUnwrap(root.range(of: "BOOL showsHeldNotice = "))
+        let condition = root[check.upperBound...].prefix { $0 != ";" }
+        for part in ["self.heldPaymentEntry == nil", "![self.model shouldShowLockScreen]",
+                     "![DWExternalSendLauncher isRoutePending]"] {
+            XCTAssertTrue(condition.contains(part), part)
+        }
+        let unlockPresentations = root.components(separatedBy: "presentHeldNoticeFrom:self]").count - 1
+        XCTAssertEqual(unlockPresentations, 2, "one at the unlock, one when onboarding ends")
+        let guarded = try XCTUnwrap(root.range(of: "if (showsHeldNotice) {\n                [DWInvitationEntry presentHeldNoticeFrom:self];"))
+        XCTAssertGreaterThan(guarded.lowerBound, check.lowerBound)
     }
 
     /// Two clears at once run both continuations, once each, after one dismissal.

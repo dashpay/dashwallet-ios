@@ -331,8 +331,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             return;
         }
 
-        // reset main controller stack
         [strongSelf resetUnlockHolders];
+        // reset main controller stack
         strongSelf->_mainController = nil;
 
         UIViewController *controller = [strongSelf mainController];
@@ -571,17 +571,16 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
-            // saved) only at an unlock with no other entry held: what a held entry opens (Send, Connections, a
-            // refusal Toast) or the dismissals it causes would take the notice away unread or cover it. The notice
-            // then waits for the next unlock; it is never lost, only shown later.
-            BOOL opensHeldEntry = self.heldPaymentEntry != nil && ![self.model shouldShowLockScreen];
-            if (opensHeldEntry) {
-                openHeldEntry();
-            }
-            else {
+            // saved) only at an unlock with no entry held or being routed, while the app stays unlocked: what an
+            // entry opens (Send, Connections, a refusal Toast) or the dismissals it causes would take the notice
+            // away unread or cover it. Otherwise the notice stays held for a later unlock, until the app quits, a
+            // wipe or a network switch, or a newer receipt taken while locked or onboarding replaces it.
+            BOOL showsHeldNotice = self.heldPaymentEntry == nil && ![self.model shouldShowLockScreen] &&
+                                   ![DWExternalSendLauncher isRoutePending];
+            if (showsHeldNotice) {
                 [DWInvitationEntry presentHeldNoticeFrom:self];
-                openHeldEntry();
             }
+            openHeldEntry();
 #else
             openHeldEntry();
 #endif
