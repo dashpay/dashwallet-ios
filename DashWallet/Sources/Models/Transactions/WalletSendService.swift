@@ -883,6 +883,14 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.broadcastUnknown.rawValue
     }
 
+    /// A payment refused because an output is below `CoreTxConstants.minOutputAmount`. Its
+    /// message names only the minimum, so it can be shown wherever a refusal is shown.
+    @objc(isOutputBelowMinimumError:)
+    static func isOutputBelowMinimumError(_ error: NSError) -> Bool {
+        if case .outputBelowMinimum = (error as Error) as? SwiftDashSDKTransactionSender.SendError { return true }
+        return false
+    }
+
     /// The send gate for completion-based callers (DWPaymentProcessor's broadcast paths): the
     /// same PIN / biometric prompt, outcome log and errors as every send of this service. The
     /// completion fires exactly once, on the main actor, with nil when the user authorized, or

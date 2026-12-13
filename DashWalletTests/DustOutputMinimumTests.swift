@@ -60,6 +60,34 @@ final class DustOutputMinimumTests: XCTestCase {
             CoreTxConstants.minimumOutputMessage)
     }
 
+    #if DASHPAY
+    /// The Send screen names the minimum before the PIN on the Core → Core
+    /// route — here a contact payment, which rides that route.
+    func testTheSendScreenNamesTheMinimumOnTheCoreRoute() {
+        let contact = ContactItem.fixture(relationship: .established, createdAt: Date(timeIntervalSince1970: 0))
+        let viewModel = SendViewModel(contactLookup: { _ in contact })
+        viewModel.setContactRecipient(contact)
+        XCTAssertEqual(viewModel.route, .coreToCore)
+
+        viewModel.amountText = "0.0000001"
+        XCTAssertEqual(viewModel.amountValidationMessage, CoreTxConstants.minimumOutputMessage)
+        XCTAssertFalse(viewModel.canContinue)
+
+        viewModel.amountText = "0.00000546"
+        XCTAssertNotEqual(viewModel.amountValidationMessage, CoreTxConstants.minimumOutputMessage)
+    }
+    #endif
+
+    /// The refusal stays recognisable across the Objective-C boundary, where the lock screen
+    /// and the swap screen decide whether to show its own text.
+    func testTheRefusalIsRecognisedAsAnNSError() {
+        let error = SwiftDashSDKTransactionSender.SendError.outputBelowMinimum as NSError
+        XCTAssertTrue(WalletSendService.isOutputBelowMinimumError(error))
+        XCTAssertFalse(WalletSendService.isOutputBelowMinimumError(
+            SwiftDashSDKTransactionSender.SendError.signerChanged as NSError))
+        XCTAssertEqual(error.localizedDescription, CoreTxConstants.minimumOutputMessage)
+    }
+
     private func assertRefused(_ body: () throws -> Void, line: UInt = #line) {
         do {
             try body()

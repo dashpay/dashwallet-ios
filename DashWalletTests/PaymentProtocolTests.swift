@@ -1080,6 +1080,21 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertTrue(w.calls.isEmpty)
     }
 
+    /// A request with an output below the dust threshold is refused before the confirmation,
+    /// with the wallet's own refusal, and nothing is built.
+    func testPrepareRefusesAnOutputBelowTheMinimum() async {
+        let outputs = [PaymentOutput(amount: 100_000, script: p2pkh), PaymentOutput(amount: 545, script: p2pkh)]
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(outputs: outputs)), w)
+        do {
+            _ = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+            XCTFail("a dust output reached the confirmation")
+        } catch {
+            XCTAssertTrue(WalletSendService.isOutputBelowMinimumError(error as NSError))
+        }
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
     /// Outputs whose amounts do not sum within UInt64 make the request malformed.
     func testPrepareRejectsOutputsThatOverflowTheTotal() async {
         let outputs = [PaymentOutput(amount: UInt64.max, script: p2pkh), PaymentOutput(amount: 1, script: p2pkh)]

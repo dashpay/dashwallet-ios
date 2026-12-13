@@ -259,6 +259,8 @@ final class BIP70PaymentService {
         // The fee is charged on top, so the total must fit too.
         let estimatedFee = Self.estimatedFee(recipientCount: recipients.count)
         guard !amount.addingReportingOverflow(estimatedFee).overflow else { throw BIP70Error.malformedRequest }
+        // Refused here, before the confirmation and the PIN, rather than at signing.
+        try SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum(recipients.map(\.amount))
         return Confirmation(
             merchantName: verdict.commonName,
             isSecure: verdict.isSecure,
