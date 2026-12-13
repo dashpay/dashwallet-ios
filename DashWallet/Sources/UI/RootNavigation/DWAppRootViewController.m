@@ -23,7 +23,6 @@
 #import "DWUIKit.h"
 #import "DWURLParser.h"
 #import "DWURLRequestHandler.h"
-#import "UIView+DWHUD.h"
 #import "dashwallet-Swift.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -31,6 +30,9 @@ NS_ASSUME_NONNULL_BEGIN
 NSNotificationName const DWAppDidUnlockNotification = @"DWAppDidUnlockNotification";
 
 static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
+// After a send's outcome is up (every outcome is shown within a main-queue hop or two of the
+// slot's release) and past its presentation's animation, so a dialog goes on top of it.
+static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 @interface DWAppRootViewController () <DWSetupViewControllerDelegate,
                                        DWWipeDelegate,
@@ -594,7 +596,12 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     self.sendingWindow = window;
 
     NSString *message = NSLocalizedString(@"Sending", nil);
-    [window.rootViewController.view dw_showBlockingProgressHUDWithMessage:message];
+    UIViewController *sending = [DWSendingViewFactory makeControllerWithMessage:message];
+    [root addChildViewController:sending];
+    sending.view.frame = root.view.bounds;
+    sending.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [root.view addSubview:sending.view];
+    [sending didMoveToParentViewController:root];
     // A screen change moves VoiceOver onto the new window and speaks the message.
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, message);
 }
@@ -603,11 +610,24 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     if (!self.sendingWindow) {
         return;
     }
-    [self.sendingWindow.rootViewController.view dw_hideProgressHUD];
     self.sendingWindow.hidden = YES;
     self.sendingWindow = nil;
     // VoiceOver goes back to the screen under it; an outcome shown next moves it on.
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
+#if DASHPAY
+    // An invitation refused during the wait, once unlocked, is explained after the outcome:
+    // late enough for the outcome's own presentation to have settled. While locked it stays
+    // held for the unlock.
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(SEND_OUTCOME_SETTLE_DELAY * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       __strong typeof(weakSelf) strongSelf = weakSelf;
+                       if (strongSelf == nil || DWSendInFlight.isActive || strongSelf.displayedLockNavigationController) {
+                           return;
+                       }
+                       [DWInvitationEntry presentHeldNoticeFrom:strongSelf];
+                   });
+#endif
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {

@@ -60,11 +60,6 @@ NSTimeInterval const DW_INFO_HUD_DISPLAY_TIME = 3.5;
     hud.label.text = message;
 }
 
-- (void)dw_showBlockingProgressHUDWithMessage:(nullable NSString *)message {
-    [self dw_showProgressHUDWithMessage:message];
-    [self dw_progressHUD].accessibilityViewIsModal = YES;
-}
-
 - (void)dw_hideProgressHUD {
     MBProgressHUD *hud = [self dw_progressHUD];
     if (!hud) {
