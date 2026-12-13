@@ -15,6 +15,84 @@ enum CoreTxConstants {
     static let minOutputAmount: UInt64 = 546
 }
 
+/// The one confirmed send that is waiting for the network, app-wide. While it waits, no other
+/// send starts: its screen stays covered by a "Sending" state until the outcome
+/// (`DWAppRootViewController` shows it on `didBegin` and hides it on `didEnd`), and links that
+/// would replace the screen are refused.
+///
+/// Claimed around the wait itself — a standard send's broadcast, a merchant request's
+/// build, acknowledgement and broadcast, a contact payment's send — with `end()` in a `defer`.
+@objc(DWSendInFlight)
+final class SendInFlight: NSObject {
+    @objc static let didBeginNotification = Notification.Name("DWSendInFlightDidBegin")
+    @objc static let didEndNotification = Notification.Name("DWSendInFlightDidEnd")
+
+    private static let lock = NSLock()
+    private static var active = false
+
+    @objc static var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active
+    }
+
+    /// Claims the slot, or throws the refusal when another send already holds it.
+    static func begin() throws {
+        lock.lock()
+        guard !active else {
+            lock.unlock()
+            throw refusal
+        }
+        active = true
+        lock.unlock()
+        post(didBeginNotification)
+    }
+
+    /// Releases the slot. The "ended" notification is queued on the main queue before the
+    /// caller queues the outcome there, so the Sending state is gone before the outcome shows.
+    static func end() {
+        lock.lock()
+        active = false
+        lock.unlock()
+        post(didEndNotification)
+    }
+
+    /// Throws the refusal while another send waits, for the checks that run before the PIN.
+    static func refuseIfActive() throws {
+        if isActive { throw refusal }
+    }
+
+    /// Runs `work` holding the slot, and releases it as soon as `work` returns or throws —
+    /// before the caller reports the outcome.
+    static func holding<T>(_ work: () async throws -> T) async throws -> T {
+        try begin()
+        defer { end() }
+        return try await work()
+    }
+
+    /// The refusal, for Objective-C callers that check `isActive` before the PIN.
+    @objc static var refusalError: NSError { refusal }
+
+    @objc(isRefusalError:)
+    static func isRefusal(_ error: NSError) -> Bool {
+        error.domain == WalletSendService.errorDomain && error.code == WalletSendService.ErrorCode.sendInFlight.rawValue
+    }
+
+    private static var refusal: NSError {
+        WalletSendService.makeError(
+            code: .sendInFlight,
+            description: String(
+                localized: "Another payment is being sent. Try again when it has finished.",
+                comment: "Send refused while an earlier payment waits for the network"))
+    }
+
+    private static func post(_ name: Notification.Name) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: name, object: nil)
+        }
+    }
+}
+
 @objc(DWPreparedStandardSend)
 final class PreparedStandardSend: NSObject {
     @objc let txData: Data
@@ -117,6 +195,7 @@ final class PreparedStandardSend: NSObject {
     /// neither asks nor uses up the biometric allowance; `broadcast()` runs them again.
     @objc(checkSendableAndReturnError:)
     func checkSendable() throws {
+        try SendInFlight.refuseIfActive()
         try checkSendableAction()
     }
 
@@ -142,6 +221,8 @@ final class PreparedStandardSend: NSObject {
 
         let outcome: CoreTransactionBroadcastOutcome
         do {
+            try SendInFlight.begin()
+            defer { SendInFlight.end() }
             // Catches airplane mode toggled on the confirm sheet after the tx
             // was prepared. Claiming the state first ensures a stored unknown
             // result is returned without consulting changing network state.
@@ -696,6 +777,7 @@ final class WalletSendService: NSObject {
         // that cannot go out does not ask for the PIN or use up the
         // biometric allowance.
         do {
+            try SendInFlight.refuseIfActive()
             try refuseContactWithUnknownOutcome(contactIdentityId)
             try Self.ensureInitialRestoreSyncCompleted()
             try Self.ensureOnline()
@@ -717,9 +799,17 @@ final class WalletSendService: NSObject {
             throw error
         }
 
+        do {
+            try SendInFlight.refuseIfActive()
+        } catch {
+            await abandonContactPayment(prepared)
+            throw error
+        }
         let (txid, feeDuffs): (Data, UInt64)
         do {
-            (txid, feeDuffs) = try await prepared.wallet.sendPreparedDashPayPayment(prepared.payment)
+            (txid, feeDuffs) = try await SendInFlight.holding {
+                try await prepared.wallet.sendPreparedDashPayPayment(prepared.payment)
+            }
         } catch {
             let mapped = Self.contactPaymentError(from: error)
             if Self.isBroadcastUnknownError(mapped as NSError) {
@@ -1148,6 +1238,7 @@ private extension WalletSendService {
         case broadcastUnknown = 10
         case invalidSwapMemo = 11
         case coinJoinSweepPartial = 12
+        case sendInFlight = 13
     }
 
     static let errorDomain = "org.dashfoundation.dash.wallet-send-service"

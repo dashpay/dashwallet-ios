@@ -131,10 +131,12 @@ public final class SendCoinsService: NSObject {
         let service = makeBIP70Service()
         let result: SendResult
         do {
-            result = try await service.confirmAndSendHeadless(
-                from: requestURL, scheme: uri.scheme, network: network,
-                callbackScheme: uri.callbackScheme, awaitAcceptance: awaitAcceptance,
-                validate: validate)
+            result = try await SendInFlight.holding {
+                try await service.confirmAndSendHeadless(
+                    from: requestURL, scheme: uri.scheme, network: network,
+                    callbackScheme: uri.callbackScheme, awaitAcceptance: awaitAcceptance,
+                    validate: validate)
+            }
         } catch BIP70Error.paymentNotAcknowledged(let txHashDisplay, let reason) {
             // The merchant may already hold the signed bytes; hand the caller the txid so the
             // order is recorded rather than dropped on the floor.

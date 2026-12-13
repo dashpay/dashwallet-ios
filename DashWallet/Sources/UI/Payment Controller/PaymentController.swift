@@ -98,9 +98,15 @@ extension PaymentController {
         show(modalController: alert)
     }
 
+    /// A send's outcome can arrive after the screen it ran on is gone (the screen was closed or
+    /// the wallet wiped while the send waited for the network). It is then dropped: the
+    /// transaction is in the history either way.
     private func show(modalController: UIViewController) {
-        precondition(presentationAnchor != nil)
-        presentationAnchor!.topController().present(modalController, animated: true)
+        guard let anchor = presentationAnchor else {
+            DWLogger.log("PaymentController: no screen to show \(type(of: modalController)) on; dropped")
+            return
+        }
+        anchor.topController().present(modalController, animated: true)
     }
 }
 

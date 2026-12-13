@@ -23,6 +23,7 @@
 #import "DWUIKit.h"
 #import "DWURLParser.h"
 #import "DWURLRequestHandler.h"
+#import "UIView+DWHUD.h"
 #import "dashwallet-Swift.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -55,6 +56,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 - (void)presentWalletWipeFailureForAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization;
 
 @property (nonatomic, assign) BOOL launchingWasDeferred;
+/// Covers the app while a send waits for the network (`DWSendInFlight`).
+@property (nullable, nonatomic, strong) UIWindow *sendingWindow;
 
 @end
 
@@ -96,6 +99,14 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     // screen be followed by the erased invitation being written back.
     // Deferring navigation also avoids an issue with too fast unlocking via
     // Face ID.
+    // While a send waits for the network its screen stays: the invitation is stored, and Home
+    // is not brought forward.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"Invitation: stored without switching to Home, a send is waiting for the network");
+        [DWInvitationEntry receive:url presenter:nil];
+        return;
+    }
+
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
     if (isLocked) {
         if ([DWInvitationEntry receive:url presenter:nil]) {
@@ -112,6 +123,13 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 - (void)handleURL:(NSURL *)url {
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
+
+    // While a send waits for the network, a link would replace the screen its outcome shows on,
+    // or start a second payment. It is refused; the wait is usually under a second.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
+        return;
+    }
 
     // Defer URL until unlocked. Only the first one is kept; any later URL
     // that arrives while locked is dropped, never handled behind the lock.
@@ -280,6 +298,14 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     [notificationCenter addObserver:self
                            selector:@selector(windowDidBecomeKeyNotification:)
                                name:UIWindowDidBecomeKeyNotification
+                             object:nil];
+    [notificationCenter addObserver:self
+                           selector:@selector(sendInFlightDidBeginNotification)
+                               name:DWSendInFlight.didBeginNotification
+                             object:nil];
+    [notificationCenter addObserver:self
+                           selector:@selector(sendInFlightDidEndNotification)
+                               name:DWSendInFlight.didEndNotification
                              object:nil];
 
     __weak typeof(self) weakSelf = self;
@@ -490,6 +516,13 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             self.lockWindow.alpha = 1.0;
             [DWWalletLifecycleOverlayBridge setLockScreenVisible:NO];
 
+            // A Face ID unlock needs no touch, so it can end while a send still waits for the
+            // network: the held link is then dropped like one that arrives during the wait.
+            if (DWSendInFlight.isActive && (self.deferredURLToProcess || self.showsInvitationAfterUnlock)) {
+                DWLog(@"URL: held link dropped at unlock, a send is waiting for the network");
+                self.deferredURLToProcess = nil;
+                self.showsInvitationAfterUnlock = NO;
+            }
             BOOL showsInvitation = NO;
 #if DASHPAY
             showsInvitation = self.showsInvitationAfterUnlock;
@@ -512,6 +545,37 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];
         }];
+}
+
+#pragma mark - Send in flight
+
+/// A window of its own, above the app and the lock screen and below the lifecycle overlay: the
+/// screen the send runs on may be covered or gone, and no touch may reach any screen until the
+/// outcome. It never becomes key.
+- (void)sendInFlightDidBeginNotification {
+    if (self.sendingWindow) {
+        return;
+    }
+    UIWindowScene *scene = self.view.window.windowScene;
+    UIWindow *window = scene ? [[UIWindow alloc] initWithWindowScene:scene]
+                             : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    window.windowLevel = UIWindowLevelNormal + 1;
+    window.backgroundColor = [UIColor clearColor];
+    window.rootViewController = [[UIViewController alloc] init];
+    window.rootViewController.view.backgroundColor = [UIColor clearColor];
+    window.accessibilityViewIsModal = YES;
+    window.hidden = NO;
+    self.sendingWindow = window;
+
+    NSString *message = NSLocalizedString(@"Sending", nil);
+    [window.rootViewController.view dw_showBlockingProgressHUDWithMessage:message];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, message);
+}
+
+- (void)sendInFlightDidEndNotification {
+    [self.sendingWindow.rootViewController.view dw_hideProgressHUD];
+    self.sendingWindow.hidden = YES;
+    self.sendingWindow = nil;
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {

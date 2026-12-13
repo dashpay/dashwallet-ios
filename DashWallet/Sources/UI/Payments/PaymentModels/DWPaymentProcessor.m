@@ -250,6 +250,14 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
+    // Another send is waiting for the network: refused before the PIN rather than after it.
+    if (DWSendInFlight.isActive) {
+        NSError *refusal = DWSendInFlight.refusalError;
+        [self failedWithError:refusal
+                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                      message:refusal.localizedDescription];
+        return;
+    }
     // An unsigned request always asks for the PIN / biometric, even with spending confirmation
     // turned off: nothing vouches for its recipient. So does any request made while the wallet is
     // locked: before the PIN or biometric has been given this session (the first send after

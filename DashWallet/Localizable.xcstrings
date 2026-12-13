@@ -70428,6 +70428,9 @@
         }
       }
     },
+    "Another payment is being sent. Try again when it has finished." : {
+      "comment" : "Send refused while an earlier payment waits for the network"
+    },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
       "localizations" : {
