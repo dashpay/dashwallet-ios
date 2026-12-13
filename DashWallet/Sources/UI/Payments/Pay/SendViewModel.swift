@@ -1858,6 +1858,18 @@ final class SendViewModel: ObservableObject {
             guard let maximum = platformWithdrawalMaximumForMax() else { return }
             platformWithdrawalMaximum = maximum
         }
+        // A sweep outside Platform's withdrawal range is no Max either: a typed amount stays, an earlier Max goes
+        // with its amount (its text is no typed amount), and the notice says why.
+        if let refusal = shieldedSweepRangeRefusal() {
+            if maxAmountDuffs != nil || isFullShieldedSweep {
+                clearShieldedMaxSelection()
+                isApplyingMax = true
+                applyMaxAmountText(0)
+                isApplyingMax = false
+            }
+            shieldedMaxNotice = refusal
+            return
+        }
         clearShieldedMaxSelection()
         let sourceDuffs: UInt64
         switch route {
@@ -1905,13 +1917,6 @@ final class SendViewModel: ObservableObject {
             // hand the unspent difference back as a change note.
             guard let feeKind = shieldedFeeKind(for: route) else { return }
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
-            // A sweep is an exact spend of its notes, so one outside Platform's
-            // withdrawal range cannot be cut to it: no Max.
-            case .ready(let plan)
-                where ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) != nil:
-                shieldedMaxNotice = ShieldedTransferCoordinator.withdrawalRangeError(
-                    plan.amountCredits, feeKind: feeKind)?.errorDescription
-                sourceDuffs = 0
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
                 // under the amount carries errors only.
@@ -1932,6 +1937,15 @@ final class SendViewModel: ObservableObject {
         isApplyingMax = true
         defer { isApplyingMax = false }
         applyMaxAmountText(sourceDuffs)
+    }
+
+    /// Why the pool's sweep is no Max on the current route: a sweep is an
+    /// exact spend of its notes, so one outside Platform's withdrawal range
+    /// cannot be cut to it. nil when it is within it, or not ready.
+    private func shieldedSweepRangeRefusal() -> String? {
+        guard let feeKind = shieldedFeeKind(for: route),
+              case .ready(let plan) = ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) else { return nil }
+        return ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind)?.errorDescription
     }
 
     /// The amount Max fills on Platform → Core: the latest maximum the SDK's

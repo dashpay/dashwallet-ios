@@ -2276,6 +2276,18 @@ final class InternalTransferViewModel: ObservableObject {
             guard let maximum = platformWithdrawalMaximumForMax() else { return }
             platformWithdrawalMaximum = maximum
         }
+        // A sweep outside Platform's withdrawal range is no Max either: a typed amount stays, an earlier Max goes
+        // with its amount (its text is no typed amount), and the notice says why.
+        if let refusal = shieldedSweepRangeRefusal() {
+            if maxAmountDuffs != nil || isFullShieldedSweep {
+                clearMaxSelection()
+                isApplyingMax = true
+                applyMaxAmountText(0)
+                isApplyingMax = false
+            }
+            routeMaxNotice = refusal
+            return
+        }
 
         clearMaxSelection()
         let sourceDuffs: UInt64
@@ -2316,13 +2328,6 @@ final class InternalTransferViewModel: ObservableObject {
             let feeKind: PlatformWalletManager.ShieldedFeeKind =
                 route == .shieldedToCore ? .withdrawal : .unshield
             switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
-            // A sweep is an exact spend of its notes, so one outside Platform's
-            // withdrawal range cannot be cut to it: no Max.
-            case .ready(let plan)
-                where ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) != nil:
-                routeMaxNotice = ShieldedTransferCoordinator.withdrawalRangeError(
-                    plan.amountCredits, feeKind: feeKind)?.errorDescription
-                sourceDuffs = 0
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice either:
                 // the slot under the amount carries errors only.
@@ -2454,6 +2459,20 @@ final class InternalTransferViewModel: ObservableObject {
                 amountText = "0"
             }
         }
+    }
+
+    /// Why the pool's sweep is no Max on the current route: a sweep is an
+    /// exact spend of its notes, so one outside Platform's withdrawal range
+    /// cannot be cut to it. nil when it is within it, or not ready.
+    private func shieldedSweepRangeRefusal() -> String? {
+        let feeKind: PlatformWalletManager.ShieldedFeeKind
+        switch route {
+        case .shieldedToCore: feeKind = .withdrawal
+        case .shieldedToPlatform: feeKind = .unshield
+        case .coreToShielded, .platformToShielded, .coreToPlatform, .platformToCore: return nil
+        }
+        guard case .ready(let plan) = ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) else { return nil }
+        return ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind)?.errorDescription
     }
 
     private func clearMaxSelection() {
