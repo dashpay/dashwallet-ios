@@ -446,8 +446,11 @@ final class ExternalSendLauncher: NSObject {
         pendingRoute = entry
         pendingHold = holdForUnlock
         guard !isClearing else { return }
+        routeID += 1
+        let id = routeID
         screen.clearModals {
-            guard let entry = pendingRoute else { return }
+            // A clear that ends after its route was cancelled (a wipe, a network switch) takes no newer route.
+            guard id == routeID, let entry = pendingRoute else { return }
             // A send's outcome waiting for the unlock shows once the entry opened, over it, not under it.
             defer { DetachedSendOutcomes.deliver() }
             let hold = pendingHold
@@ -474,14 +477,19 @@ final class ExternalSendLauncher: NSObject {
     }
 
     private static var pendingHold: (() -> Void)?
+    /// The clear a pending route waits on; a cancelled route's clear ends with no entry.
+    private static var routeID = 0
 
     /// The wallet was wiped or the network switched: an entry still waiting for the modals to clear opens nothing.
     @objc @MainActor
     static func cancelPendingRoute() {
         guard pendingRoute != nil else { return }
         DWLogger.log("External send: a scan or link waiting to open was dropped, the wallet changed")
+        routeID += 1
         pendingRoute = nil
         pendingHold = nil
+        // The route will not deliver a send's outcome that waited for it: whatever still applies shows now.
+        DetachedSendOutcomes.deliver()
     }
 
     @MainActor
@@ -546,7 +554,10 @@ final class ModalClearer {
         }
         // `animate` is false when the coordinator can no longer take a completion: the dismissal goes ahead at once.
         if let coordinator = owner.transitionCoordinator,
-           coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.clearNext() }) {
+           coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in
+               // Read again once the transition fully ended, not from inside its completion.
+               DispatchQueue.main.async { self?.clearNext() }
+           }) {
             return
         }
         owner.dismiss(animated: false) { [weak self] in self?.clearNext() }

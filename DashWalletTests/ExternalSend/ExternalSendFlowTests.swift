@@ -1530,7 +1530,8 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(lockedModel.nfcReads, 1)
         // A routed entry dismisses nothing: the running send keeps its screen.
         let routed = EntryScreen()
-        for entry in [ExternalSendEntry.link(coreLink), .scanner] {
+        let scanned = DWPaymentInputBuilder().paymentInput(with: coreLink)
+        for entry in [ExternalSendEntry.link(coreLink), .scanned(scanned), .scanner] {
             ExternalSendLauncher.route(entry, on: routed, isLocked: { false }, holdForUnlock: {})
         }
         XCTAssertEqual(routed.clears, 0)
@@ -1812,6 +1813,24 @@ final class ExternalSendFlowTests: XCTestCase {
         for bypass in ["ExternalSendHostController.present(", "performPay(to:", "homeController?.performPay"] {
             XCTAssertFalse(tabBar.contains(bypass), bypass)
         }
+    }
+
+    /// The clear of a route a wipe cancelled ends after a new route started on the new tab bar: it takes nothing,
+    /// and the new route opens on the new tab bar.
+    func testTheClearOfACancelledRouteTakesNoNewerRoute() async throws {
+        let harness = makeHarness()
+        let old = try entryScreen(harness)
+        let replaced = try entryScreen(harness)
+        _ = await presentSheet(on: old)
+        _ = await presentSheet(on: replaced)
+
+        route(.link(coreLink), on: old)
+        ExternalSendLauncher.cancelPendingRoute()
+        route(.link(coreLink), on: replaced)
+
+        await eventually(replaced.presentedViewController is ExternalSendHostController, "the new route never opened")
+        XCTAssertEqual(old.homeShown, 0, "the old tab bar's clear took nothing")
+        XCTAssertFalse(old.presentedViewController is ExternalSendHostController)
     }
 
     /// Two clears at once run both continuations, once each, after one dismissal.

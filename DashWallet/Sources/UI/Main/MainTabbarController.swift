@@ -695,7 +695,9 @@ extension MainTabbarController: ExternalSendEntryScreen {
         selectedIndex = MainTabbarTabs.home.rawValue
     }
 
+    /// Home's scanner presents from Home, so a screen pushed over Home is popped first.
     func openScanner() {
+        homeController?.navigationController?.popToRootViewController(animated: false)
         homeController?.performScanQRCodeAction()
     }
 }

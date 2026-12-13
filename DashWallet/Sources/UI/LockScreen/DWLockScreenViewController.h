@@ -33,9 +33,10 @@ typedef NS_ENUM(NSUInteger, DWLockScreenViewControllerUnlockMode) {
 @protocol DWLockScreenViewControllerDelegate <NSObject>
 
 - (void)lockScreenViewControllerDidUnlock:(DWLockScreenViewController *)controller;
-/// A code scanned on the lock screen, held for the unlock: Send opens for it once, over the unlocked app, at the first
-/// unlock whose session is still current, whichever of the lock screen's own unlocks (keypad or biometrics) the
-/// holder uses. It has no lifetime yet (#1634).
+/// A code scanned on the lock screen, held for the unlock: at the first unlock whose session is still current,
+/// whichever of the lock screen's own unlocks (keypad or biometrics) the holder uses, it is routed like a link
+/// (`DWExternalSendLauncher`): refused while a send runs, replaced by a newer entry, held again if the app locks
+/// meanwhile. It has no lifetime yet (#1634).
 - (void)lockScreenViewController:(DWLockScreenViewController *)controller
     didHoldScannedInputForUnlock:(DWPaymentInput *)paymentInput;
 /// The support-assisted global wipe has already completed successfully.

@@ -450,6 +450,12 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                   transitionType:DWContainerTransitionType_WithoutAnimation];
 
     [self.model.homeModel walletDidWipe];
+    // Nothing received before the wipe may be acted on after it.
+    self.showsInvitationAfterUnlock = NO;
+    self.heldPaymentEntry = nil;
+#if DASHPAY
+    [DWInvitationEntry discardHeldNotice];
+#endif
     [DWExternalSendLauncher cancelPendingRoute];
     _mainController = nil;
 
@@ -565,24 +571,18 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
-            // saved). A held scan, payment link or scanqr link is routed instead and the notice waits for the next
-            // unlock: routing dismisses every modal, which would take the notice away unread. Any other held link,
-            // and a link an invitation keeps from opening, leaves the notice to show first.
+            // saved). A held entry that opens (a scan, or a link when no invitation shows) goes first and the notice
+            // waits for the next unlock: a routed entry dismisses every modal, and so does a DashConnect link, which
+            // would take the notice away unread.
             id held = self.heldPaymentEntry;
-            BOOL isRoutedLink = NO;
-            if ([held isKindOfClass:[NSURL class]] && !showsInvitation) {
-                DWURLAction *action = [DWURLParser actionForURL:held];
-                isRoutedLink = [action isKindOfClass:DWURLPayAction.class] ||
-                               [action isKindOfClass:DWURLScanQRAction.class];
-            }
-            BOOL routesHeldEntry = ![self.model shouldShowLockScreen] &&
-                                   ([held isKindOfClass:[DWPaymentInput class]] || isRoutedLink);
-            if (routesHeldEntry) {
+            BOOL opensHeldEntry = held != nil && ![self.model shouldShowLockScreen] &&
+                                  !(showsInvitation && [held isKindOfClass:[NSURL class]]);
+            if (opensHeldEntry) {
                 openHeldEntry();
             }
             else {
-                [DWInvitationEntry presentHeldNoticeFrom:self
-                                                    then:openHeldEntry];
+                [DWInvitationEntry presentHeldNoticeFrom:self];
+                openHeldEntry();
             }
 #else
             openHeldEntry();
