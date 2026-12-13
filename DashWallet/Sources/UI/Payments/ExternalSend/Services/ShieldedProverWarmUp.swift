@@ -56,9 +56,12 @@ final class ShieldedProverWarmUp {
     /// Asks for the build while Shielded holds money (the Shielded source can pay every destination), unless the SDK
     /// host has no wallet yet, the key is built, or it was already asked for in this session. It never waits for the
     /// build. Returns the request, which ends once the SDK took it, not when the key is built.
+    /// `paysShielded`: the send's destination is a Shielded address, whose Core to Shielded transfer proves an Orchard
+    /// output too, whatever Shielded holds.
     @discardableResult
-    func startIfNeeded() -> Task<Void, Never>? {
-        guard !requested, isHostReady(), let credits = shieldedCredits(), credits > 0, !isProverReady() else {
+    func startIfNeeded(paysShielded: Bool = false) -> Task<Void, Never>? {
+        let holdsShielded = (shieldedCredits() ?? 0) > 0
+        guard !requested, isHostReady(), paysShielded || holdsShielded, !isProverReady() else {
             return nil
         }
         requested = true

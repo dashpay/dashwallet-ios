@@ -526,7 +526,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         guard isStillPreparedFor(prepared) else {
             discard(prepared)
-            return .notSent(.failed)
+            return report(SendDecision(.notSent(.failed), cause: "contextChanged"), of: prepared)
         }
         switch prepared.takePlanForSend() {
         case nil:
@@ -1259,19 +1259,27 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     static func result(of coordinator: ShieldedTransferCoordinator) -> CoreTwoStepResult {
         result(
             phase: coordinator.phase, lastFailure: coordinator.lastFailure,
-            lockKept: coordinator.lastAssetLockOutPoint != nil, reachedLocking: coordinator.reachedLocking)
+            keptLock: coordinator.lastAssetLockOutPoint.map {
+                HeldAssetLock(
+                    fundingTypeRaw: ShieldedTransferCoordinator.shieldedAssetLockFundingType,
+                    txidWire: $0.txidWire, vout: $0.vout)
+            },
+            reachedLocking: coordinator.reachedLocking)
     }
 
-    /// What a coordinator's asset-lock call reports once it returned. The wallet decides first: a failure it classes
-    /// lock held (`PlatformPaymentDelivery.lockHeld`) put the money in the tracked lock at the outpoint it names, so
-    /// the send is `lockHeld` and that lock can be resumed. Otherwise `lockKept` is whether the coordinator recorded a
-    /// built lock that is still there after the failure (`ShieldedTransferCoordinator.keepsLockForRetry`), which is no
-    /// proof the money is in it: the failure is decided as before (in flight while a lock is recorded). A transfer
-    /// that failed before its SDK lock call (`reachedLocking` false: authorization, sync, a pending drain, a preview,
-    /// the environment) built and sent nothing, whatever the error: it is `TransferStoppedBeforeLock`.
+    /// What a coordinator's asset-lock call reports once it returned. `keptLock` is the lock this send built and the
+    /// coordinator still keeps after the failure (`ShieldedTransferCoordinator.keepsLockForRetry`). The send is
+    /// `lockHeld` only when the wallet classes the failure lock held (`PlatformPaymentDelivery.lockHeld`) at that same
+    /// outpoint: the money of this send is in it. A kept lock without that class is no proof (the wallet may have
+    /// dropped the row, or the Platform step may have been submitted), and a lock the wallet names that this send did
+    /// not build is not this send's: both are decided as before (in flight while a lock is kept). A transfer that
+    /// failed before its SDK lock call (`reachedLocking` false: authorization, sync, a pending drain, a preview, the
+    /// environment) built and sent nothing, whatever the error: it is `TransferStoppedBeforeLock`.
     static func result(
-        phase: ShieldedTransferCoordinator.Phase, lastFailure: Error?, lockKept: Bool, reachedLocking: Bool = true
+        phase: ShieldedTransferCoordinator.Phase, lastFailure: Error?, keptLock: HeldAssetLock?,
+        reachedLocking: Bool = true
     ) -> CoreTwoStepResult {
+        let lockKept = keptLock != nil
         switch phase {
         case .success:
             return .completed
@@ -1280,7 +1288,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         // Every phase that is not an outcome: the call returned without one, or failed.
         case .idle, .signing, .locking, .proving, .broadcasting, .failed:
             let failure = lastFailure ?? UnfinishedTransfer()
-            if let held = heldLock(classedBy: failure) { return .lockHeld(held, after: failure) }
+            if let keptLock, heldLock(classedBy: failure) == keptLock { return .lockHeld(keptLock, after: failure) }
             guard reachedLocking || lockKept else {
                 return .failed(TransferStoppedBeforeLock(underlying: failure), assetLockRecorded: false)
             }

@@ -1354,8 +1354,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return row
     }
 
-    /// A lock's resume row: found, missing (the store has none for it, which no later read changes), or unreadable
-    /// (the fetch failed, which a later read may not).
+    /// A lock's resume row: found, missing (the store has none for it now; after a restore the persister's batched
+    /// drain can still write it), or unreadable (the fetch failed).
     enum ResumeRowLookup {
         case found(ResumeRow)
         case missing

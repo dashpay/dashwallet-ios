@@ -448,6 +448,8 @@ final class ExternalSendFlow: ObservableObject {
     private func openSend(_ destination: Destination, _ recipient: IdentityRecipient?,
                           pinnedSource: SendSource? = nil) {
         guard !isEnded else { return }
+        // A Shielded address is paid with a proof from every source: the key is built ahead of it.
+        if destination.type == .shieldedAddress { proverWarmUp.startIfNeeded(paysShielded: true) }
         abandonPreparation()
         self.destination = destination
         self.recipient = recipient

@@ -94,6 +94,18 @@ final class ShieldedProverWarmUpTests: XCTestCase {
         XCTAssertEqual(prover.builds, 0)
     }
 
+    /// A send to a Shielded address proves an Orchard output from every source, so it asks for the key whatever
+    /// Shielded holds.
+    func testASendToAShieldedAddressAsksForTheKeyWithShieldedEmpty() async {
+        prover.shieldedCredits = 0
+        let warmUp = prover.warmUp()
+
+        XCTAssertNil(warmUp.startIfNeeded())
+        await warmUp.startIfNeeded(paysShielded: true)?.value
+
+        XCTAssertEqual(prover.builds, 1)
+    }
+
     func testItStartsNothingBeforeTheSDKHostHasAWallet() {
         prover.hostReady = false
         XCTAssertNil(prover.warmUp().startIfNeeded())

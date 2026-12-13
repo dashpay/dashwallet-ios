@@ -213,7 +213,8 @@ final class SendLockHeldViewModel: ObservableObject {
     }
 
     /// A refusal no later Finish can change: the lock's recorded recipient refuses the resume (the app's or the SDK's
-    /// check, wrapped or not), a drain whose recipient is unknown, a lock the store has no row for or the wallet does
+    /// check, wrapped or not), a drain whose recipient is unknown, a lock the store has no row for now (the sheet sends the holder to the
+    /// transaction details, which can try again once a restore wrote it) or the wallet does
     /// not track, or a route the recovery has no resume for. Anything that can change (the wallet reloading, another
     /// attempt on the lock, a failed read, a failed submission) keeps Try again.
     static func isFinal(_ error: Error) -> Bool {
@@ -227,8 +228,9 @@ final class SendLockHeldViewModel: ObservableObject {
             switch AssetLockInputLimit.innermost(underlying) {
             case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
                 return isFinal(coordinatorError)
-            // The SDK's own refusals no later call changes (dashpay/platform `PlatformWalletError`). Its other cases,
-            // and any error type that is not ours, may change: Try again stays.
+            // The SDK's own refusals no later call changes (dashpay/platform `PlatformWalletError`). An allow-list:
+            // its other cases (a wide union of every wallet failure) and any other error type keep Try again, which
+            // never ends the sheet wrongly; a new final refusal is added here by name.
             case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked:
                 return true
             default:

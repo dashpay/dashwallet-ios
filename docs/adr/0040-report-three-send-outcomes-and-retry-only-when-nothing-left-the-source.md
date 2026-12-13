@@ -52,7 +52,7 @@ Close leaves it for the transaction details. `inFlight` keeps only "submitted, o
 
 **Negative**
 - Some real failures show as "in progress" without a button until recovery or sync settles them.
-- Core → an Identity ID still reports a held lock as in progress: the SDK call does not return the lock's outpoint yet (dashwallet-ios#1422).
+- Core → an Identity ID still reports a held lock as in progress: the app's resume of an identity top-up lock (`AssetLockRecoveryService`) tops up the holder's own Current identity, not the recipient's Identity ID, so a Finish there would pay the wrong identity (dashwallet-ios#1422).
 
 **Neutral**
 - The in-progress view is the existing one until a dedicated lock-progress design arrives.
