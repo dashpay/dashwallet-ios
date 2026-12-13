@@ -46,7 +46,10 @@ struct ScanInput {
 
     private static func destination(of text: String, network: WalletEnvironment.NetworkKind, openedByApp: Bool,
                                     requestCleared: Bool) -> Destination? {
-        let paymentString = DestinationParser.walletPayLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? text
+        // As `DestinationParser.parse` reads it: a link an app opened the wallet with is already the router's `dash:`
+        // link, so only a link the wallet read itself is taken for the `dash:` link a `dashwallet://pay=` stands for.
+        let paymentString = openedByApp
+            ? text : DestinationParser.walletPayLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? text
         if case .success(let parsed) = DestinationParser.parse(paymentString, network: network,
                                                                openedByApp: openedByApp) {
             guard requestCleared, parsed.paymentRequestURL != nil, !parsed.isPaymentRequestRequired else {

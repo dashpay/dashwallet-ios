@@ -420,6 +420,15 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(destination?.amountDuffs, oneDash / 10)
     }
 
+    /// An app opens the wallet with the router's `dash:` link: a raw `dashwallet://pay=` link handed as one is no
+    /// payment, so its `sender` is never taken for a callback. Scanned, the same link pays its address, with no sender.
+    func testARawWalletPayLinkHandedByAnAppIsNotAPayment() {
+        XCTAssertNil(scanInput("dashwallet://pay=\(coreAddress)&sender=shop.app", openedByApp: true))
+        let scanned = scanInput("dashwallet://pay=\(coreAddress)&sender=shop.app")
+        XCTAssertEqual(scanned?.destination.text, coreAddress)
+        XCTAssertNil(scanned?.destination.callbackScheme)
+    }
+
     // MARK: - Payment request (the existing BIP70 fetch)
 
     func testAPaymentRequestIsFetchedAndSendOpensLockedToTheFetchedAmount() async throws {
