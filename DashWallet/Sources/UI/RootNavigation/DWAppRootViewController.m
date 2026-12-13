@@ -331,8 +331,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             return;
         }
 
-        [strongSelf resetUnlockHolders];
         // reset main controller stack
+        [strongSelf resetUnlockHolders];
         strongSelf->_mainController = nil;
 
         UIViewController *controller = [strongSelf mainController];
@@ -571,20 +571,10 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
-            // saved). A held entry that will dismiss every modal goes first and the notice waits for the next unlock,
-            // as the dismissal would take it away unread: a DashConnect link always; a scan, a payment or scanqr link
-            // only when the router takes it, which it refuses while a send runs. Any other held link (an integration
-            // callback, a request), or a routed one refused, leaves the notice to show first.
-            id held = self.heldPaymentEntry;
-            BOOL routerTakes = ![DWExternalSendLauncher isAnySendRunning];
-            BOOL takesScreen = [held isKindOfClass:[DWPaymentInput class]] && routerTakes;
-            if ([held isKindOfClass:[NSURL class]] && !showsInvitation) {
-                DWURLAction *action = [DWURLParser actionForURL:held];
-                BOOL isRouted = [action isKindOfClass:DWURLPayAction.class] ||
-                                [action isKindOfClass:DWURLScanQRAction.class];
-                takesScreen = (isRouted && routerTakes) || [action isKindOfClass:DWURLDashConnectAction.class];
-            }
-            BOOL opensHeldEntry = takesScreen && ![self.model shouldShowLockScreen];
+            // saved) only at an unlock with no other entry held: what a held entry opens (Send, Connections, a
+            // refusal Toast) or the dismissals it causes would take the notice away unread or cover it. The notice
+            // then waits for the next unlock; it is never lost, only shown later.
+            BOOL opensHeldEntry = self.heldPaymentEntry != nil && ![self.model shouldShowLockScreen];
             if (opensHeldEntry) {
                 openHeldEntry();
             }

@@ -1840,10 +1840,13 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(root.components(separatedBy: "_mainController = nil;").count - 1, 3)
         // Each boundary, from its start to the line that drops the tab bar, resets the holders.
         for boundary in ["currentNetworkDidChangeBlock = ^{", "- (void)didWipeWallet {",
-                         "- (void)beginWipeWalletWithAuthorization:"] {
+                         "- (void)beginWipeWalletWithAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization {"] {
             let start = try XCTUnwrap(root.range(of: boundary), boundary).upperBound
             let end = try XCTUnwrap(root.range(of: "_mainController = nil;", range: start ..< root.endIndex), boundary)
-            XCTAssertTrue(root[start ..< end.lowerBound].contains("resetUnlockHolders];"), boundary)
+            let window = root[start ..< end.lowerBound]
+            XCTAssertFalse(window.contains("\n- ("), "\(boundary): the window left its method")
+            XCTAssertTrue(window.contains("[self resetUnlockHolders];") || window.contains("[strongSelf resetUnlockHolders];"),
+                          boundary)
         }
         let reset = try XCTUnwrap(root.range(of: "- (void)resetUnlockHolders {")).upperBound
         let bodyEnd = try XCTUnwrap(root.range(of: "\n}\n", range: reset ..< root.endIndex)).lowerBound
