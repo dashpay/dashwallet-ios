@@ -52,6 +52,7 @@ struct ConfirmSheet: View {
             // Every duff of the amount approved, not DashUIKit's default five digits.
             DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
                                  maximumFractionDigits: 8)
+                .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last duffs
             if let fiat = viewModel.amountFiatText {
                 Text(fiat)
                     .dashFont(.subhead)
@@ -239,7 +240,7 @@ private struct SheetOverflowReader: UIViewRepresentable {
     final class ProbeView: UIView {
         var onOverflow: ((CGFloat) -> Void)?
         var onGrow: (() -> Void)?
-        private var visibleHeight: CGFloat?
+        private var sheetHeight: CGFloat?
         private var sheetBoundsObservation: NSKeyValueObservation?
 
         override func didMoveToWindow() {
@@ -259,11 +260,12 @@ private struct SheetOverflowReader: UIViewRepresentable {
 
         private func report() {
             guard let sheet = presentedView else { return }
-            let visible = sheet.bounds.height - sheet.safeAreaInsets.bottom
-            if let visibleHeight, visible > visibleHeight + 0.5 {
+            // Growth is read from the sheet's own height: its bottom inset changes while it slides or is dragged.
+            if let sheetHeight, sheet.bounds.height > sheetHeight + 0.5 {
                 DispatchQueue.main.async { [onGrow] in onGrow?() }
             }
-            visibleHeight = visible
+            sheetHeight = sheet.bounds.height
+            let visible = sheet.bounds.height - sheet.safeAreaInsets.bottom
             let bottom = convert(bounds, to: sheet).maxY
             let overflow = bottom - visible
             guard overflow > 0.5 else { return }

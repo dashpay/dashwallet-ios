@@ -257,7 +257,8 @@ private func previewScreen(
                                  balances: PreviewBalances(),
                                  feeEstimator: PreviewEstimator(), maxPlanner: PreviewPlanner(),
                                  converter: PreviewConverter(), currentIdentity: PreviewIdentity(),
-                                 initialRestoreSync: Just(false).eraseToAnyPublisher())
+                                 initialRestoreSync: Just(false).eraseToAnyPublisher(),
+                                 chainSynced: Just(true).eraseToAnyPublisher())
     vm.setPreview(source: source, balanceDuffs: balance, unit: unit, amountText: text, amountDuffs: duffs,
                   fee: fee, isMax: isMax, isEstimating: estimating, estimateFailed: failed,
                   sourceChangedNotice: changedNotice, initialRestoreSyncRunning: restoreSyncRunning,

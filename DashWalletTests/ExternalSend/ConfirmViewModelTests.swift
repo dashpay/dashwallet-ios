@@ -716,6 +716,8 @@ final class ConfirmViewModelTests: XCTestCase {
         executor.releaseSend()
         await sending.value
         XCTAssertFalse(vm.isWaitingForNetwork)
+        executor.lastSent?.onSlowNetwork?()
+        XCTAssertFalse(vm.isWaitingForNetwork, "a late slow-network report does not reopen the wait")
         vm.closeWhileWaitingForNetwork()
         XCTAssertEqual(outcomes.count, 1)
         guard case .sent? = outcomes.first else { return XCTFail("expected .sent, got \(outcomes)") }
@@ -800,6 +802,8 @@ private final class FakeExecutor: ExternalSendExecuting {
     var reportsSlowNetwork = false
     private(set) var prepareCalls: [PrepareCall] = []
     private(set) var sentCalls = 0
+    /// The last send handed to `send`, so a test can fire its callbacks after it returned.
+    private(set) var lastSent: PreparedExternalSend?
     private(set) var discarded = 0
     private var gate: CheckedContinuation<Void, Never>?
 
@@ -820,6 +824,7 @@ private final class FakeExecutor: ExternalSendExecuting {
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         sentCalls += 1
+        lastSent = prepared
         if reportsSlowNetwork { prepared.onSlowNetwork?() }
         if holdSend { await withCheckedContinuation { gate = $0 } }
         return sendOutcome
