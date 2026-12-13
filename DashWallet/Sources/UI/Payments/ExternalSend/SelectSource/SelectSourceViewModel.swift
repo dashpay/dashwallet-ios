@@ -64,6 +64,8 @@ final class SelectSourceViewModel: ObservableObject {
     @Published private(set) var selected: SendSource
     /// The reason of the unavailable row tapped last, shown as a Toast; nil when no Toast is up.
     @Published private(set) var toastMessage: String?
+    /// Advances with every tap that raises a reason, the same reason again included: the sheet times each one in full.
+    @Published private(set) var toastID = 0
 
     /// Called with the source the holder picked and the Current identity read its row was judged by; only available
     /// rows report. Send judges the pick by that same read (`SendAmountViewModel.pickSource`).
@@ -107,6 +109,7 @@ final class SelectSourceViewModel: ObservableObject {
         guard let row = rows.first(where: { $0.source == source }) else { return }
         guard row.isSelectable else {
             toastMessage = row.reasonText
+            toastID += 1
             return
         }
         toastMessage = nil
