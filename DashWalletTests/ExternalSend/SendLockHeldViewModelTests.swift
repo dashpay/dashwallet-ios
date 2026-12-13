@@ -16,6 +16,7 @@
 //
 
 @testable import dashpay
+import SwiftDashSDK
 import XCTest
 
 /// The lock-held sheet's Finish: it resumes the held lock through the resume seam (in the app,
@@ -132,8 +133,13 @@ final class SendLockHeldViewModelTests: XCTestCase {
     /// The lock's recorded recipient refuses the resume: Try again could never pass, so the sheet ends with where to
     /// look instead of offering it again.
     func testARecipientRefusalEndsTheSheetInsteadOfOfferingTryAgain() async {
-        for refusal in [ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch,
-                        .drainRecipientUnavailable] {
+        let refusals: [Error] = [
+            ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch,
+            ShieldedTransferCoordinator.CoordinatorError.drainRecipientUnknown,
+            PlatformWalletError.assetLockRecipientMismatch("x"),
+            ShieldedTransferCoordinator.CoordinatorError.transferFailed(PlatformWalletError.assetLockRecipientMismatch("x")),
+        ]
+        for refusal in refusals {
             results = []
             resumer.result = .failure(AssetLockRecoveryService.RecoveryError.failed("x", underlying: refusal))
             let viewModel = makeViewModel()
@@ -144,6 +150,18 @@ final class SendLockHeldViewModelTests: XCTestCase {
             XCTAssertEqual(results, [.info(
                 "This transfer can't be finished here. Check it in the original transaction's details.")], "\(refusal)")
         }
+    }
+
+    /// A recipient only unavailable for now (the wallet reloading) is no refusal: the sheet keeps Try again.
+    func testARecipientUnavailableForNowKeepsTryAgain() async {
+        resumer.result = .failure(AssetLockRecoveryService.RecoveryError.failed(
+            "x", underlying: ShieldedTransferCoordinator.CoordinatorError.drainRecipientUnavailable))
+        let viewModel = makeViewModel()
+
+        await viewModel.finish()
+
+        XCTAssertNotNil(viewModel.failureMessage)
+        XCTAssertTrue(results.isEmpty)
     }
 
     func testASecondFinishWhileTheFirstRunsStartsNothing() async {

@@ -77,9 +77,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         // A send that started after `viewWillDisappear`, or a dismissal that skipped it, is detached here.
         detachRunningSend()
         guard !isDetached else { return }
-        // A held-lock sheet the holder did not close themselves: they are told where to finish it.
+        // A held-lock sheet the flow did not close (a dismissal SwiftUI did not write back): where to finish the lock.
         if let notice = flow.heldLockLeftFinish {
-            Self.reportAfterLeaving(notice, walletGeneration: SwiftDashSDKWalletRuntime.activeWalletGeneration)
+            Self.reportAfterLeaving(
+                notice, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
         }
         flow.onRequestFailed = nil
         flow.onFinish = nil
@@ -231,7 +232,17 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             leave()
         case .closed:
             switch flow.step {
-            case .sent, .sendFailed, .lockHeld: dismissAll()
+            case .lockHeld:
+                // The sheet's Close, or SwiftUI writing it closed as a link, a scan or a switch dismisses the host: the
+                // two look the same, so either way the holder is told where to finish the lock once the screens are gone.
+                if let notice = flow.heldLockNotice {
+                    Self.reportAfterLeaving(
+                        notice,
+                        walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration,
+                        progressNotice: progressNotice)
+                }
+                dismissAll()
+            case .sent, .sendFailed: dismissAll()
             case .none, .address, .send, .selectSource, .confirm: leave()
             }
         case let .toast(title, message):

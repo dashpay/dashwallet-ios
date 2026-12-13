@@ -101,15 +101,12 @@ final class SendLockHeldViewModel: ObservableObject {
             comment: "External send")
     }
 
-    /// Finishes running now in any flow, counted until the resume returns, also after the sheet was closed: a new scan,
-    /// link or Continue is refused meanwhile (`ExternalSendFlow.isAnySendRunning`), as the resume may still pay.
-    private(set) static var runningFinishes = 0
+    /// A Finish failed with nothing to report on the sheet (`failureMessage` shows it while the sheet is up).
+    var onFailed: (() -> Void)?
 
     func finish() async {
         guard state != .finishing else { return }
         state = .finishing
-        Self.runningFinishes += 1
-        defer { Self.runningFinishes -= 1 }
         do {
             let outcome = try await resumer.resume(lock)
             log("\(outcome)")
@@ -132,6 +129,7 @@ final class SendLockHeldViewModel: ObservableObject {
         } catch {
             log("failed(\(Self.errorType(error)))")
             state = .failed
+            onFailed?()
         }
     }
 
@@ -158,15 +156,16 @@ final class SendLockHeldViewModel: ObservableObject {
         }
     }
 
-    /// A refusal no later Finish can change: the resume's recipient check.
+    /// A refusal no later Finish can change: the lock's recorded recipient refuses the resume (the app's or the SDK's
+    /// check, wrapped or not), or a drain whose recipient is unknown. A recipient that is only unavailable for now
+    /// (`drainRecipientUnavailable`: the wallet is reloading) stays on Try again.
     private static func isFinal(_ error: Error) -> Bool {
-        guard case AssetLockRecoveryService.RecoveryError.failed(_, let underlying?) = error,
-              let coordinatorError = underlying as? ShieldedTransferCoordinator.CoordinatorError
-        else { return false }
-        switch coordinatorError {
-        case .resumeRecipientMismatch, .drainRecipientUnavailable: return true
-        default: return false
+        guard case AssetLockRecoveryService.RecoveryError.failed(_, let underlying?) = error else { return false }
+        if ShieldedTransferCoordinator.isRecipientMismatch(underlying) { return true }
+        if case ShieldedTransferCoordinator.CoordinatorError.drainRecipientUnknown = AssetLockInputLimit.innermost(underlying) {
+            return true
         }
+        return false
     }
 
     /// The error's type only: a recovery failure's text can carry Platform's raw message.

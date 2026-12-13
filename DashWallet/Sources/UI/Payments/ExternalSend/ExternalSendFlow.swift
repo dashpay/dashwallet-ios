@@ -286,19 +286,25 @@ final class ExternalSendFlow: ObservableObject {
     /// Leaves the held lock for the transaction details' Rebroadcast. Allowed while Finish runs, because the resume can
     /// wait for the lock's proof without a deadline: the resume is not cancelled and goes on, and the result it
     /// reports after the flow ended is dropped (`finish` runs once).
+    /// The sheet's Close and its swipe; also called when a link, a scan or a switch dismisses the host, as SwiftUI then
+    /// writes the sheet closed too, so the two cannot be told apart: the host reports `heldLockNotice` for both.
     func closeFromLockHeld() {
-        guard lockHeldViewModel?.isFinishing == true else { return finish(.closed) }
-        DWLogger.log("External send: left the held-lock sheet while Finish runs")
-        finish(Self.finishingLeftFinish)
+        if lockHeldViewModel?.isFinishing == true {
+            DWLogger.log("External send: left the held-lock sheet while Finish runs")
+        }
+        finish(.closed)
     }
 
-    /// What the holder is told when the held-lock sheet goes away without its own Close (a link, a scan or a switch
-    /// dismissed the host): where to finish the lock, or, while Finish runs, that it is in progress. nil when the sheet
-    /// is not up.
-    var heldLockLeftFinish: Finish? {
-        guard !isEnded, step == .lockHeld, let lockHeldViewModel else { return nil }
+    /// What the holder is told once the held-lock sheet is gone without a Finish result: where to finish the lock, or,
+    /// while Finish runs, that it is in progress (its result is reported when it comes, `finishedLockHeld`). nil when
+    /// no held-lock sheet was up.
+    var heldLockNotice: Finish? {
+        guard step == .lockHeld, let lockHeldViewModel else { return nil }
         return lockHeldViewModel.isFinishing ? Self.finishingLeftFinish : SendLockHeldViewModel.leftFinish
     }
+
+    /// `heldLockNotice` while the flow has not ended: for a host leaving without the sheet's own close.
+    var heldLockLeftFinish: Finish? { isEnded ? nil : heldLockNotice }
 
     /// A Finish the holder left while it runs goes on and may still pay: it is in progress, not to be sent again.
     private static var finishingLeftFinish: Finish {
@@ -320,9 +326,7 @@ final class ExternalSendFlow: ObservableObject {
 
     /// A send is running in some flow, until its executor returned, also after Close on a slow network: paying the
     /// same request again before its outcome is known is refused, at a new scan or link and at every Continue.
-    static var isAnySendRunning: Bool {
-        PreparedSendRecorder.runningSends > 0 || SendLockHeldViewModel.runningFinishes > 0
-    }
+    static var isAnySendRunning: Bool { PreparedSendRecorder.runningSends > 0 }
 
     /// The wallet generation the running or last send was prepared under (`ExternalSendContext`); nil before a send.
     var sendWalletGeneration: UInt64? { recorder.lastSent?.context?.generation }
@@ -544,23 +548,37 @@ final class ExternalSendFlow: ObservableObject {
             if isDetached { return finish(SendLockHeldViewModel.leftFinish) }
             let viewModel = SendLockHeldViewModel(lock: lock, resumer: lockResumer)
             viewModel.onFinished = { [weak self] result in self?.finishedLockHeld(result) }
+            viewModel.onFailed = { [weak self] in self?.failedLockHeldAfterLeaving() }
             lockHeldViewModel = viewModel
             step = .lockHeld
         }
     }
 
+    /// A Finish's result. One the holder left while it ran (the sheet closed, the host dismissed) is reported once
+    /// after the flow ended, as a send closed while waiting is, so the "in progress" notice is not the last word.
     private func finishedLockHeld(_ result: SendLockHeldViewModel.Result) {
-        guard !isEnded else { return }
+        let outcome: Finish
         switch result {
         case .completed:
-            // A Core payment's success opens its transaction, as a send that finished at once does: the lock's.
-            let txidWire = lockHeldViewModel?.lock.txidWire
-            let view: SendSuccessView = txidWire == nil ? .sentToast : .transactionDetails
-            step = .sent(view)
-            finish(.success(view, txidWire: txidWire, callbackURL: nil))
+            // As a Core to Shielded send that finished at once: the Sent Toast (its routed send has no txid to open).
+            outcome = .success(.sentToast, txidWire: nil, callbackURL: nil)
         case .info(let message):
-            finish(.toast(title: "", message: message))
+            outcome = .toast(title: "", message: message)
         }
+        guard !isEnded else { return reportLockHeldLate(outcome) }
+        if case .success = outcome { step = .sent(.sentToast) }
+        finish(outcome)
+    }
+
+    /// A Finish that failed after the holder left it: the money is still in the lock, so they are told where to finish
+    /// it. While the sheet is up it shows the failure itself.
+    private func failedLockHeldAfterLeaving() {
+        guard isEnded else { return }
+        reportLockHeldLate(SendLockHeldViewModel.leftFinish)
+    }
+
+    private func reportLockHeldLate(_ outcome: Finish) {
+        onLateFinish?(outcome, sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
     }
 
     /// How a send the holder closed while it waited on the network ended, reported once: the holder was told it is in
