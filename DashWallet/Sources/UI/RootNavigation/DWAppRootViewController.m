@@ -61,6 +61,24 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 @end
 
+/// The root of the "Sending" window. It takes the status bar from the screen it covers, so the
+/// bar does not change while a send waits.
+@interface DWSendingWindowController : UIViewController
+@property (nullable, nonatomic, weak) UIViewController *coveredController;
+@end
+
+@implementation DWSendingWindowController
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return self.coveredController ? self.coveredController.preferredStatusBarStyle : [super preferredStatusBarStyle];
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return self.coveredController ? self.coveredController.prefersStatusBarHidden : [super prefersStatusBarHidden];
+}
+
+@end
+
 @implementation DWAppRootViewController
 
 - (instancetype)init {
@@ -564,8 +582,10 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                              : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     window.windowLevel = UIWindowLevelNormal + 1;
     window.backgroundColor = [UIColor clearColor];
-    window.rootViewController = [[UIViewController alloc] init];
-    window.rootViewController.view.backgroundColor = [UIColor clearColor];
+    DWSendingWindowController *root = [[DWSendingWindowController alloc] init];
+    root.coveredController = [[UIApplication sharedApplication].keyWindow.rootViewController topController];
+    root.view.backgroundColor = [UIColor clearColor];
+    window.rootViewController = root;
     window.accessibilityViewIsModal = YES;
     window.hidden = NO;
     self.sendingWindow = window;
@@ -577,9 +597,14 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 }
 
 - (void)sendInFlightDidEndNotification {
+    if (!self.sendingWindow) {
+        return;
+    }
     [self.sendingWindow.rootViewController.view dw_hideProgressHUD];
     self.sendingWindow.hidden = YES;
     self.sendingWindow = nil;
+    // VoiceOver goes back to the screen under it; an outcome shown next moves it on.
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {

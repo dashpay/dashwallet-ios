@@ -289,14 +289,13 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
-    [self.delegate paymentProcessor:self showProgressHUDWithMessage:NSLocalizedString(@"Sending", nil)];
+    // No screen HUD: the send's own "Sending" window covers the app for the wait.
 
     DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
     self.bip70Coordinator = coordinator; // retain for the duration of the async send
 
     [coordinator confirmAndSend:paymentOutput.bip70Confirmation
                      completion:^(DWBIP70SendResultBox *_Nullable result, NSError *_Nullable error) {
-                         [self.delegate paymentInputProcessorHideProgressHUD:self];
                          self.bip70Coordinator = nil;
 
                          // The built fee was above the one confirmed: nothing was sent, so the
