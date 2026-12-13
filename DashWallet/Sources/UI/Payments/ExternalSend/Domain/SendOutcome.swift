@@ -97,11 +97,13 @@ enum SendOutcome {
             return .notSent(.balanceChanged)
         case .shieldedSweepWaiting:
             return .notSent(.earlierPaymentPending)
+        case .withdrawalBelowMinimum:
+            return .notSent(.belowMinimum)
         // Also thrown for a typed amount, so never a Max not confirmed here.
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
-             .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync, .assetLockInFlight,
+             .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
              .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch,
              .transferFailed:
             return .notSent(.failed)

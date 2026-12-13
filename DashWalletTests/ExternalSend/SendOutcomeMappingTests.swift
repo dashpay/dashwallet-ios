@@ -377,9 +377,9 @@ final class SendOutcomeMappingTests: XCTestCase {
                 continue
             }
         }
-        guard case .belowMinimum? = assertNotSent(CoordinatorError.withdrawalBelowMinimum) else {
-            return XCTFail("expected reason .belowMinimum")
-        }
+        XCTAssertEqual(assertNotSent(CoordinatorError.withdrawalBelowMinimum), .belowMinimum)
+        XCTAssertEqual(assertNotSent(TransferStoppedBeforeLock(underlying: CoordinatorError.withdrawalBelowMinimum)),
+                       .belowMinimum, "the same reason however it arrives")
     }
 
     /// A Max the route cannot confirm at send is a Max not confirmed (Send failed re-plans it), from every place the

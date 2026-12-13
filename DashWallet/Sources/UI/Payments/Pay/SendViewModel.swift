@@ -2025,8 +2025,9 @@ final class SendViewModel: ObservableObject {
         return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
-    /// Why an amount within the balance is above a ceiling: Platform's maximum
-    /// withdrawal when that is the ceiling of `feeKind`; otherwise the notes.
+    /// Why an amount within the balance is above a ceiling: the fee above the
+    /// balance for a ceiling of 0, Platform's maximum withdrawal when that is
+    /// the ceiling of `feeKind`; otherwise the notes.
     /// A nil `feeKind` here is a ceiling that is no Shielded spend's: only
     /// Identity to Core has one, the maximum withdrawal (unlike
     /// `withdrawalRangeError`, where nil is a spend with no range).
@@ -2034,6 +2035,8 @@ final class SendViewModel: ObservableObject {
         _ ceiling: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?
     ) -> String {
+        // A pool whose notes cannot pay their fee carries nothing.
+        if ceiling == 0 { return InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded) }
         if feeKind.map({ ceiling == ShieldedTransferCoordinator.maximumSpendCredits(feeKind: $0) }) ?? true {
             return IdentityWithdrawViewModel.maximumWithdrawalMessage
         }

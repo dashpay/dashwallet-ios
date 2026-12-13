@@ -132,6 +132,60 @@ enum ShieldedSweepPlanner {
         return best
     }
 
+    /// The sweep plan of the persisted unspent `noteValues` (largest first)
+    /// once nothing is pending: `.ready` with the exact plan; waiting while
+    /// `publishedBalance` does not describe the same notes; insufficient for
+    /// the fee when the smallest bundle prices but no note prefix pays more
+    /// than its fee; unavailable for an empty or overflowing set, an unpriced
+    /// fee, or a plan revalidation refuses.
+    static func availability(
+        noteValues: [UInt64],
+        publishedBalance: UInt64,
+        feeForActions: (Int) -> UInt64?
+    ) -> ShieldedSweepAvailability {
+        guard !noteValues.isEmpty else { return .unavailable }
+        let allCredits = noteValues.reduce(into: UInt64(0)) { partial, value in
+            let (sum, overflow) = partial.addingReportingOverflow(value)
+            partial = overflow ? UInt64.max : sum
+        }
+        guard allCredits != UInt64.max else { return .unavailable }
+        let best = bestCandidate(noteValues: noteValues, feeForActions: feeForActions)
+        let exact = best.flatMap {
+            revalidate(
+                noteValues: noteValues, amountCredits: $0.amountCredits, feeForActions: feeForActions)
+        }
+        if best != nil, exact == nil { return .unavailable }
+
+        // Persisted notes and the published balance must describe the same
+        // snapshot. A mismatch is the post-spend indexing window; do not build
+        // a Max plan from stale inputs Rust may already have reserved/spent.
+        guard publishedBalance == allCredits else {
+            return .waitingForConfirmation(publishedBalance)
+        }
+        // No candidate: with the smallest bundle priced, no note prefix pays
+        // more than its fee; unpriced, the fee is unknown.
+        guard let exact else {
+            return feeForActions(2) == nil ? .unavailable : .insufficientForFee
+        }
+
+        // What a follow-up sweep of the untouched notes could pay out. The
+        // planner drops a note whose value is below the fee of the action that
+        // would carry it, so a leftover is not automatically sendable later —
+        // price it instead of assuming.
+        let leftovers = Array(noteValues.dropFirst(exact.noteCount))
+        let followUpCredits = bestCandidate(
+            noteValues: leftovers,
+            feeForActions: feeForActions)?.amountCredits ?? 0
+
+        return .ready(
+            ShieldedSweepPlan(
+                amountCredits: exact.amountCredits,
+                feeCredits: exact.feeCredits,
+                inputCredits: exact.inputCredits,
+                remainingCredits: allCredits - exact.inputCredits,
+                followUpCredits: followUpCredits))
+    }
+
     /// Re-run Rust's iterative selection for the chosen amount and require an
     /// exact spend (`inputs == amount + fee`). A best-prefix plan should never
     /// create change; failing closed here protects against policy drift.
@@ -516,85 +570,60 @@ final class ShieldedTransferCoordinator: ObservableObject {
             .map(\.value)
             .sorted(by: >)
 
-        guard !noteValues.isEmpty else { return .unavailable }
-
-        let allCredits = noteValues.reduce(into: UInt64(0)) { partial, value in
-            let (sum, overflow) = partial.addingReportingOverflow(value)
-            partial = overflow ? UInt64.max : sum
-        }
-        guard allCredits != UInt64.max else { return .unavailable }
-
-        let feeForActions: (Int) -> UInt64? = { actionCount in
-            try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
-                kind: feeKind,
-                numActions: actionCount)
-        }
-        let best = ShieldedSweepPlanner.bestCandidate(noteValues: noteValues, feeForActions: feeForActions)
-        let exact = best.flatMap {
-            ShieldedSweepPlanner.revalidate(
-                noteValues: noteValues, amountCredits: $0.amountCredits, feeForActions: feeForActions)
-        }
-        if best != nil, exact == nil { return .unavailable }
-
-        // Persisted notes and the published balance must describe the same
-        // snapshot. A mismatch is the post-spend indexing window; do not build
-        // a Max plan from stale inputs Rust may already have reserved/spent.
-        let publishedBalance = balanceCoordinator.shieldedBalance
-        guard publishedBalance == allCredits else {
-            return .waitingForConfirmation(publishedBalance)
-        }
-        // No candidate: with the smallest bundle priced, no note prefix pays
-        // more than its fee; unpriced, the fee is unknown.
-        guard let exact else {
-            return feeForActions(2) == nil ? .unavailable : .insufficientForFee
-        }
-
-        // What a follow-up sweep of the untouched notes could pay out. The
-        // planner drops a note whose value is below the fee of the action that
-        // would carry it, so a leftover is not automatically sendable later —
-        // price it instead of assuming.
-        let leftovers = Array(noteValues.dropFirst(exact.noteCount))
-        let followUpCredits = ShieldedSweepPlanner.bestCandidate(
-            noteValues: leftovers,
-            feeForActions: feeForActions)?.amountCredits ?? 0
-
-        return .ready(
-            ShieldedSweepPlan(
-                amountCredits: exact.amountCredits,
-                feeCredits: exact.feeCredits,
-                inputCredits: exact.inputCredits,
-                remainingCredits: allCredits - exact.inputCredits,
-                followUpCredits: followUpCredits))
+        return ShieldedSweepPlanner.availability(
+            noteValues: noteValues, publishedBalance: balanceCoordinator.shieldedBalance,
+            feeForActions: { actionCount in
+                try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: feeKind, numActions: actionCount)
+            })
     }
 
-    /// Largest amount the pool can fund inside ONE transition — the sweep
-    /// plan's payout, which is by construction the best `ShieldedActionBudget`
-    /// notes can do, and never above `maximumSpendCredits`. A larger amount
-    /// needs more notes than the 20 KiB state-transition limit admits, so it
-    /// would be rejected at broadcast after the proof was built.
-    ///
-    /// `nil` while the note set is mid-reconcile — the caller then has no
-    /// note-aware bound and falls back to its balance envelope.
+    /// Largest amount the pool can fund inside ONE transition now
+    /// (`ceilingCredits(of:feeKind:)` of the sweep plan). A larger amount needs
+    /// more notes than the 20 KiB state-transition limit admits, so it would be
+    /// rejected at broadcast after the proof was built.
     static func spendCeilingCredits(
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> UInt64? {
-        guard case .ready(let plan) = sweepAvailability(feeKind: feeKind) else { return nil }
-        return min(plan.amountCredits, maximumSpendCredits(feeKind: feeKind) ?? .max)
+        ceilingCredits(of: sweepAvailability(feeKind: feeKind), feeKind: feeKind)
     }
 
-    /// The most one Shielded spend of `feeKind` may carry whatever the notes
-    /// hold: a withdrawal to Core at most Platform's maximum withdrawal
-    /// (`IdentityWithdrawViewModel.maximumWithdrawalCredits`); nil for the
-    /// kinds Platform does not cap per transition.
-    nonisolated static func maximumSpendCredits(
+    /// The one-transition ceiling a sweep answer gives: the plan's payout, which
+    /// is by construction the best `ShieldedActionBudget` notes can do, never
+    /// above `maximumSpendCredits`; 0 for a pool whose notes cannot pay their
+    /// fee (no typed amount is fundable); nil while the notes cannot establish
+    /// one (an earlier spend confirming, reconciling, unread or unpriced) — the
+    /// old screens then fall back to their balance envelope.
+    nonisolated static func ceilingCredits(
+        of availability: ShieldedSweepAvailability,
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> UInt64? {
+        switch availability {
+        case .ready(let plan): return min(plan.amountCredits, maximumSpendCredits(feeKind: feeKind) ?? .max)
+        case .insufficientForFee: return 0
+        case .waitingForConfirmation, .unavailable: return nil
+        }
+    }
+
+    /// The amounts one Shielded spend of `feeKind` may carry whatever the notes
+    /// hold: a withdrawal to Core Platform's withdrawal range
+    /// (`IdentityWithdrawViewModel.withdrawalCreditsRange`); nil for the kinds
+    /// Platform does not bound per transition.
+    nonisolated static func spendRange(
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> ClosedRange<UInt64>? {
         switch feeKind {
         case .withdrawal:
-            return IdentityWithdrawViewModel.maximumWithdrawalCredits
+            return IdentityWithdrawViewModel.withdrawalCreditsRange
         case .transfer, .unshield, .shieldFromIdentity, .identityTopUpFromPool, .tokenPurchaseFromPool:
             return nil
         }
+    }
+
+    /// The most one Shielded spend of `feeKind` may carry: the top of `spendRange`.
+    nonisolated static func maximumSpendCredits(
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> UInt64? {
+        spendRange(feeKind: feeKind)?.upperBound
     }
 
     /// Why `credits` cannot go in one Shielded spend of `feeKind` whatever the
@@ -602,17 +631,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// (`IdentityWithdrawViewModel.withdrawalCreditsRange`, below its minimum or
     /// above `maximumSpendCredits`); nil within it, for a kind with no range, or
     /// with no Shielded kind (the old screens pass nil for a route that spends
-    /// no notes). The one range check the screens' Max and amount checks, the
-    /// planner and this coordinator make; the ceiling readers
-    /// (`spendCeilingCredits`, `SendViewModel.shieldedSpendLimitMessage`) take
-    /// the value `maximumSpendCredits` itself.
+    /// no notes). The range check the old screens' Max and amount checks, Send's
+    /// Max planner and this coordinator make; preparation and the Identity
+    /// dispatch read the same range (`ExternalSendExecutor.withdrawalCreditsRange`),
+    /// and the ceiling readers its top (`maximumSpendCredits`).
     nonisolated static func withdrawalRangeError(
         _ credits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?
     ) -> CoordinatorError? {
-        guard let feeKind, let maximum = maximumSpendCredits(feeKind: feeKind) else { return nil }
-        let range = IdentityWithdrawViewModel.minimumWithdrawalCredits ... maximum
-        guard !range.contains(credits) else { return nil }
+        guard let feeKind, let range = spendRange(feeKind: feeKind), !range.contains(credits) else { return nil }
         return credits < range.lowerBound ? .withdrawalBelowMinimum : .withdrawalAboveMaximum
     }
 

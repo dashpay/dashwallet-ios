@@ -1207,10 +1207,10 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// Largest amount the pool can fund inside ONE transition — see
     /// `ShieldedTransferCoordinator.spendCeilingCredits`: its notes, and on a
-    /// withdrawal at most the maximum withdrawal. `nil` while the note set is
-    /// reconciling: the balance envelope, bounded by the maximum withdrawal
-    /// (`withdrawalRangeError`), is then this screen's bound; the coordinator
-    /// still fails closed.
+    /// withdrawal at most the maximum withdrawal; 0 when no note pays its fee.
+    /// `nil` while the note set is reconciling: the balance envelope, within
+    /// the withdrawal range (`withdrawalRangeError`, both bounds), is then this
+    /// screen's bound; the coordinator still fails closed.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
     /// Drives the one-time restore gate reactively. A normal catch-up may set
@@ -1768,15 +1768,15 @@ final class InternalTransferViewModel: ObservableObject {
     /// reconciling. `nil` when the amount fits.
     private func shieldedSpendValidationMessage(reserveCredits: UInt64?) -> String? {
         let balanceName = ChainNetwork.shielded.balanceName
-        // The ceiling is priced from the notes that would actually be
-        // spent, so it supersedes the flat reserve — which always charges
-        // a full-size bundle and would reject amounts a one- or two-note
-        // spend can afford.
         // A withdrawal the balance holds but outside Platform's range says so first.
         if creditsPreview <= shieldedBalance,
            let outside = ShieldedTransferCoordinator.withdrawalRangeError(creditsPreview, feeKind: activeShieldedFeeKind) {
             return outside.errorDescription
         }
+        // The ceiling is priced from the notes that would actually be
+        // spent, so it supersedes the flat reserve — which always charges
+        // a full-size bundle and would reject amounts a one- or two-note
+        // spend can afford.
         if let ceiling = shieldedSpendCeilingCredits {
             if creditsPreview > shieldedBalance {
                 // Simply more than the wallet holds: name that, rather than
@@ -1881,7 +1881,7 @@ final class InternalTransferViewModel: ObservableObject {
     private static let identityMinimumMessage = String.localizedStringWithFormat(
         String(
             localized: "Enter at least %@ DASH",
-            comment: "Identity top-up sheet — custom amount below the floor"),
+            comment: "Amount below its floor: identity top-up, Identity or Shielded withdrawal"),
         IdentityTopUpViewModel.customMinimumDuffs.dashAmount
             .formattedDashAmountWithoutCurrencySymbol)
 

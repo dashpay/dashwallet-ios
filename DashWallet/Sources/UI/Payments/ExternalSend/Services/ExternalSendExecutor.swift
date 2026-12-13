@@ -143,8 +143,6 @@ protocol ExternalSendBalanceReading {
 struct CoreDrainPreview: Equatable {
     let candidateDuffs: UInt64
     let recipientDuffs: UInt64?
-    /// A new drain is offered on the running network (`CoreShieldedDrainService.isNewDrainOffered`).
-    var isNewDrainOffered = true
 }
 
 /// Reads the Core drain preview; nil when it cannot be read.
@@ -179,7 +177,8 @@ enum SendFundingLimit: Equatable {
     /// The route has no such limit.
     case none
     /// What the limit is cannot be established now: the shield preflight threw, or a Shielded source's notes cannot
-    /// price a ceiling (an earlier spend still confirming, the pool reconciling or unread). A typed amount is unknown.
+    /// establish a ceiling (an earlier spend still confirming, the pool reconciling, unread or unpriced). A typed amount
+    /// is unknown. (A pool whose notes cannot pay their fee is a ceiling of 0, not this.)
     case unread
     case shieldCapacity(PlatformShieldCapacity)
     /// In credits.
@@ -212,8 +211,8 @@ protocol PlatformSendFundingChecking {
     /// the preflight threw.
     func shieldCapacity() async -> PlatformShieldCapacity?
     /// Shielded sources: the most one transition can carry for `feeKind`, in credits
-    /// (`ShieldedTransferCoordinator.spendCeilingCredits`); nil while the note set cannot price one, when what is
-    /// spendable now is not known (`SendFundingLimit.unread`).
+    /// (`ShieldedTransferCoordinator.spendCeilingCredits`): 0 when no note pays its fee; nil while the notes cannot
+    /// establish one, when what is spendable now is not known (`SendFundingLimit.unread`).
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64?
 }
 
@@ -406,6 +405,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let drainPreview: CoreDrainPreviewing
     private let platformFunding: PlatformSendFundingChecking
     private let shieldedSweep: @MainActor (PlatformWalletManager.ShieldedFeeKind) -> ShieldedSweepAvailability
+    private let isNewDrainOffered: @MainActor () -> Bool
     private let prompt: any SendAuthenticationPrompting
     private let isBlockedByInitialRestoreSync: () -> Bool
     private let currentContext: @MainActor () -> ExternalSendContext
@@ -429,6 +429,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         shieldedSweep: @escaping @MainActor (PlatformWalletManager.ShieldedFeeKind) -> ShieldedSweepAvailability = {
             ShieldedTransferCoordinator.sweepAvailability(feeKind: $0)
         },
+        isNewDrainOffered: @escaping @MainActor () -> Bool = { CoreShieldedDrainService.isNewDrainOfferedNow },
         prompt: any SendAuthenticationPrompting = AuthenticationService.shared,
         isBlockedByInitialRestoreSync: @escaping () -> Bool = {
             WalletSendService.isCoreSpendBlockedByInitialRestoreSync
@@ -453,6 +454,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         self.drainPreview = drainPreview
         self.platformFunding = platformFunding
         self.shieldedSweep = shieldedSweep
+        self.isNewDrainOffered = isNewDrainOffered
         self.prompt = prompt
         self.isBlockedByInitialRestoreSync = isBlockedByInitialRestoreSync
         self.currentContext = currentContext
@@ -635,6 +637,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
            !range.contains(Self.withdrawalCredits(route: route, amount: amount, sweepCredits: sweepCredits)) {
             throw ExternalSendError.balanceNotEnough
         }
+        // A Core to Shielded Max is a new drain: only where the wallet offers one. Send plans it again and says why.
+        if isMax, route == .coreToShielded, !isNewDrainOffered() { throw ExternalSendError.balanceNotEnough }
         let authentication = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
             spendAmount: route.source == .identity ? AmountRules.dashValue(of: amount) : amount,
@@ -658,12 +662,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         if isMax && route == .coreToShielded {
             // The drain spends every coin it sweeps, so what it takes beyond the Max is those coins less the Max;
-            // the estimate's pool-sized L1 fee would show a total above them. A preview that no longer pays the Max,
-            // or a network that offers no new drain, sends the holder back to Send to plan it again (and say why).
+            // the estimate's pool-sized L1 fee would show a total above them. A preview that no longer pays the Max
+            // sends the holder back to Send to plan it again.
             guard let preview = await drainPreview.drainPreview() else {
                 throw ExternalSendError.balanceUnavailable
             }
-            guard preview.isNewDrainOffered, preview.recipientDuffs == amount, preview.candidateDuffs >= amount else {
+            guard preview.recipientDuffs == amount, preview.candidateDuffs >= amount else {
                 throw ExternalSendError.balanceNotEnough
             }
             fee = preview.candidateDuffs - amount
@@ -698,9 +702,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// A Shielded Max's fee: the sweep plan read again, which must still pay exactly the Max Send planned
-    /// (`sweepCredits`, held to the withdrawal range by `prepareRouted`); its fee for the notes it spends, in duffs rounded up (`ExternalSendFeeEstimator.duffs`). As in the drain's re-check, a plan that
-    /// no longer pays that Max (or waits for an earlier spend) sends the holder back to Send to plan it again, and a
-    /// plan that cannot be read blocks Confirm.
+    /// (`sweepCredits`, held to the withdrawal range by `prepareRouted`); its fee for the notes it spends, in duffs
+    /// rounded up (`ExternalSendFeeEstimator.duffs`). As in the drain's re-check, a plan that no longer pays that Max
+    /// (or waits for an earlier spend) sends the holder back to Send to plan it again, and a plan that cannot be read
+    /// blocks Confirm.
     private func sweepFee(_ kind: PlatformWalletManager.ShieldedFeeKind, sweepCredits: UInt64?) throws -> UInt64 {
         switch shieldedSweep(kind) {
         case .ready(let plan) where plan.amountCredits == sweepCredits:
@@ -951,8 +956,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         let duffs = route.source == .identity ? AmountRules.dashValue(of: amount) : amount
         switch await platformFunding.fundingCheck(route: route, amountDuffs: duffs, feeDuffs: fee, isMax: isMax) {
         case .notChecked, .fundable: return
+        // Only Platform to Core answers `.withdrawal`, and preparation takes its verdict from its own preflight
+        // (`withdrawalPreflightFee`) without coming here; the arms keep the funding step's meaning whole.
         case .withdrawal(let check) where check.canWithdraw: return
-        // Send shows the fee failure and asks the SDK again for this amount (`confirmReportedNotEnough`).
         case .notFundable, .withdrawal, .aboveShieldedCeiling: throw ExternalSendError.balanceNotEnough
         case .unknown: throw ExternalSendError.balanceUnavailable
         }
@@ -1172,8 +1178,7 @@ struct LiveCoreDrainPreview: CoreDrainPreviewing {
         let recipientCredits = quote.status == .insufficientFunds ? nil : quote.estimatedRecipientCredits
         return CoreDrainPreview(
             candidateDuffs: quote.candidateBalanceDuffs,
-            recipientDuffs: recipientCredits.map { $0 / PlatformPaymentIdentityFundingPolicy.creditsPerDuff },
-            isNewDrainOffered: CoreShieldedDrainService.isNewDrainOfferedNow)
+            recipientDuffs: recipientCredits.map { $0 / PlatformPaymentIdentityFundingPolicy.creditsPerDuff })
     }
 }
 

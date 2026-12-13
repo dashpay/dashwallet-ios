@@ -175,6 +175,21 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertTrue(estimator.calls.isEmpty, "\(estimator.calls)")
     }
 
+    /// The sweep answer from the notes: with the fee priced but no note prefix paying more than it, too little for the
+    /// fee; an unpriced fee or no notes, unavailable; a published balance that differs, waiting; otherwise the plan.
+    func testTheSweepAnswerTellsTooLittleForTheFeeFromAnUnpricedFee() {
+        let fee: (Int) -> UInt64? = { 1_000 * UInt64($0) }
+        func answer(_ notes: [UInt64], _ published: UInt64, _ fee: (Int) -> UInt64?) -> ShieldedSweepAvailability {
+            ShieldedSweepPlanner.availability(noteValues: notes, publishedBalance: published, feeForActions: fee)
+        }
+        XCTAssertEqual(answer([900, 800], 1_700, fee), .insufficientForFee)
+        XCTAssertEqual(answer([900, 800], 1_700, { _ in nil }), .unavailable)
+        XCTAssertEqual(answer([], 0, fee), .unavailable)
+        XCTAssertEqual(answer([9_000], 1, fee), .waitingForConfirmation(1))
+        guard case .ready(let plan) = answer([9_000], 9_000, fee) else { return XCTFail("a pool that pays its fee") }
+        XCTAssertEqual(plan.amountCredits, 7_000)
+    }
+
     /// The reasons the live planner gives, in the old screens' words: a sweep waiting for an earlier spend, a sweep
     /// under one duff, a pool it cannot read; a pending drain, a drain without enough funds, one of too many inputs
     /// (planned, with its notice); a Core Max of 0; a Platform balance that cannot shield anything.

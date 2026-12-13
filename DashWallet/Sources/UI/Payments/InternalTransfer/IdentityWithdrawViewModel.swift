@@ -91,7 +91,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// (below it the network rejects the transition).
     nonisolated static var minimumWithdrawalMessage: String {
         String.localizedStringWithFormat(
-            String(localized: "Enter at least %@ DASH", comment: "Identity top-up sheet — custom amount below the floor"),
+            String(localized: "Enter at least %@ DASH", comment: "Amount below its floor: identity top-up, Identity or Shielded withdrawal"),
             (minimumWithdrawalCredits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol)
     }
 

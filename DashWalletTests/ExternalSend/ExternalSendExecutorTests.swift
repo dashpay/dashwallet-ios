@@ -384,6 +384,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var sweep: ShieldedSweepAvailability?
     private var askedSweepCredits: UInt64?
     private var sweepKinds: [PlatformWalletManager.ShieldedFeeKind] = []
+    private var newDrainOffered = true
     private static let identityA = Data(repeating: 0xA1, count: 32)
     private var currentIdentityId: Data? = identityA
 
@@ -409,6 +410,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                     inputCredits: (askedSweepCredits ?? 0) + Self.twoStepFee * 1000, remainingCredits: 0,
                     followUpCredits: 0))
             },
+            isNewDrainOffered: { [unowned self] in newDrainOffered },
             prompt: prompt,
             isBlockedByInitialRestoreSync: { [unowned self] in restoreSyncBlocks },
             currentContext: { [unowned self] in context },
@@ -2525,12 +2527,25 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// above it at send with the limit's own words. The other fee kinds have no maximum.
     func testShieldedToCoreNeverAsksForMoreThanTheMaximumWithdrawal() async {
         let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
+        // The ceiling a sweep plan gives is capped at the maximum on a withdrawal only; a pool whose notes cannot pay
+        // their fee is a ceiling of 0 (no typed amount, with the fee-above-balance words); notes that cannot establish
+        // one give none, and a typed amount is then unknown (no wallet in tests).
+        func plan(_ credits: UInt64) -> ShieldedSweepAvailability {
+            .ready(ShieldedSweepPlan(amountCredits: credits, feeCredits: 1, inputCredits: credits + 1,
+                                     remainingCredits: 0, followUpCredits: 0))
+        }
+        XCTAssertEqual(ShieldedTransferCoordinator.ceilingCredits(of: plan(2 * maximum), feeKind: .withdrawal), maximum)
+        XCTAssertEqual(ShieldedTransferCoordinator.ceilingCredits(of: plan(2 * maximum), feeKind: .transfer), 2 * maximum)
+        XCTAssertEqual(ShieldedTransferCoordinator.ceilingCredits(of: .insufficientForFee, feeKind: .withdrawal), 0)
+        XCTAssertNil(ShieldedTransferCoordinator.ceilingCredits(of: .waitingForConfirmation(1), feeKind: .withdrawal))
+        XCTAssertNil(ShieldedTransferCoordinator.ceilingCredits(of: .unavailable, feeKind: .withdrawal))
+        XCTAssertEqual(LivePlatformSendFunding.check(amountDuffs: 1, against: .shieldedCeiling(0)), .aboveShieldedCeiling(0))
+        XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(0, feeKind: .withdrawal),
+                       InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
         let live = LivePlatformSendFunding()
-        // With no note set to price (no wallet in tests) the ceiling is unknown: a typed amount is not fundable.
-        let ceiling = await live.shieldedSpendCeiling(feeKind: .withdrawal)
         let above = await live.fundingCheck(route: .shieldedToCore, amountDuffs: maximum / 1000 + 1, feeDuffs: 1,
                                             isMax: false)
-        XCTAssertEqual(above, ceiling.map { .aboveShieldedCeiling(min($0, maximum)) } ?? .unknown)
+        XCTAssertEqual(above, .unknown)
         XCTAssertEqual(ShieldedTransferCoordinator.maximumSpendCredits(feeKind: .withdrawal), maximum)
         for kind in [PlatformWalletManager.ShieldedFeeKind.transfer, .unshield, .shieldFromIdentity,
                      .identityTopUpFromPool, .tokenPurchaseFromPool] {
@@ -2693,8 +2708,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             }
         }
         // A network that offers no new drain (mainnet) is no Max to prepare either: Send plans it again and says why.
-        drainPreview.preview = CoreDrainPreview(candidateDuffs: 5_000_000, recipientDuffs: drainMax, isNewDrainOffered: false)
+        drainPreview.preview = CoreDrainPreview(candidateDuffs: 5_000_000, recipientDuffs: drainMax)
+        newDrainOffered = false
+        let prompts = prompt.spendAmounts.count
         await assertPrepareThrows(.coreToShielded, .balanceNotEnough, amount: drainMax, isMax: true)
+        XCTAssertEqual(prompt.spendAmounts.count, prompts, "refused before the PIN")
         XCTAssertFalse(CoreShieldedDrainService.isNewDrainOffered(on: .mainnet))
         XCTAssertTrue(CoreShieldedDrainService.isNewDrainOffered(on: .testnet))
         XCTAssertFalse(CoreShieldedDrainService.isNewDrainOffered(on: nil))
@@ -3158,7 +3176,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         let executor = ExternalSendExecutor(
             standardSend: standard, paymentRequestSend: paymentRequest, twoStep: LiveCoreTwoStepSend(),
             creditsSend: LiveShieldedPlatformSend(), identityTopUp: identityTopUp, identityCredits: identityCredits,
-            fees: fees, balances: balances, drainPreview: drainPreview, platformFunding: platformFunding, prompt: prompt,
+            fees: fees, balances: balances, drainPreview: drainPreview, platformFunding: platformFunding,
+            isNewDrainOffered: { true }, prompt: prompt,
             logOutcome: { [unowned self] in logged.append($0) })
         let notShielded = Destination(type: .shieldedAddress, text: Self.coreAddress)
         let cases: [(SendRoute, Bool)] = [
