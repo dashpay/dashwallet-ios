@@ -54,7 +54,8 @@ final class ConfirmViewModelTests: XCTestCase {
         let balances = balances ?? FakeBalances(values: [
             .core: coreBalance, .shielded: shieldedBalance, .platform: platformBalance, .identity: identityCredits])
         let request = SendAmountRequest(route: route, destination: target, amount: amount ?? oneDash, isMax: isMax,
-                                        sweepCredits: sweepCredits)
+                                        sweepCredits: sweepCredits,
+                                        isOwnIdentityDestination: recipient?.isOwnCurrentIdentity == true)
         let vm = ConfirmViewModel(
             request: request, recipient: recipient, executor: executor, balances: balances, converter: converter)
         vm.onBackToSend = { [unowned self] reason in backToSend.append(reason) }
@@ -416,7 +417,7 @@ final class ConfirmViewModelTests: XCTestCase {
         let vm = await readyVM(route: .coreToCore, destination: labelled)
         XCTAssertTrue(vm.toText.hasPrefix("Unverified recipient: Coffee Shop · "), vm.toText)
         XCTAssertTrue(vm.toText.contains("…"), vm.toText)
-        XCTAssertTrue(vm.warnings.contains("Table 4"), "\(vm.warnings)")
+        XCTAssertTrue(vm.warnings.contains("Unverified note: Table 4"), "\(vm.warnings)")
     }
 
     func testAVerifiedPaymentRequestShowsTheMerchantWithTheLock() async {
@@ -425,7 +426,8 @@ final class ConfirmViewModelTests: XCTestCase {
                                   isVerifiedMerchant: true)
         let vm = await readyVM(route: .coreToCore, destination: request)
         XCTAssertTrue(vm.toText.hasPrefix("🔒 Merchant · "), vm.toText)
-        XCTAssertTrue(vm.warnings.contains("Order 7"), "\(vm.warnings)")
+        // Its note is the issuer's text until a signed request (`verifiedRequest`) vouches for it.
+        XCTAssertTrue(vm.warnings.contains("Unverified note: Order 7"), "\(vm.warnings)")
     }
 
     /// Confirm shows an unsigned request as the old confirm screen does (`BIP70InteractivePolicy`): its name and note

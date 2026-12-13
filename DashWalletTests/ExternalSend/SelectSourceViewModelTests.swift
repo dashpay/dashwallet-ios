@@ -54,7 +54,7 @@ final class SelectSourceViewModelTests: XCTestCase {
 
     private func makeVM(_ destination: Destination, selected: SendSource = .core) async -> SelectSourceViewModel {
         let vm = SelectSourceViewModel(destination: destination, selected: selected, currentIdentity: identity)
-        vm.onPick = { [unowned self] source in picked.append(source) }
+        vm.onPick = { [unowned self] source, _ in picked.append(source) }
         await vm.load()
         return vm
     }

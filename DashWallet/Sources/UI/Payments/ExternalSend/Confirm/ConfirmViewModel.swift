@@ -111,7 +111,7 @@ final class ConfirmViewModel: ObservableObject {
     var fromText: String {
         request.route.source == .shielded
             ? String(localized: "Shielded balance", comment: "External send")
-            : SendAmountViewModel.title(of: request.route.source)
+            : request.route.source.title
     }
 
     /// The address, short, or whole once expanded (`toggleRecipient`); an Identity ID shows its username (or "Your
@@ -215,7 +215,7 @@ final class ConfirmViewModel: ObservableObject {
     private var isIdentitySource: Bool { request.route.source == .identity }
 
     private func named(_ address: String) -> String {
-        guard let name = recipient.flatMap(SendAmountViewModel.recipientName(for:))
+        guard let name = recipient.flatMap({ SendAmountViewModel.recipientName(for: $0, isOwn: request.isOwnIdentityDestination) })
             ?? SendAmountViewModel.label(of: request.destination) else { return address }
         return name + " · " + address
     }
@@ -307,7 +307,7 @@ final class ConfirmViewModel: ObservableObject {
         if let platformFeeNote = Self.platformFeeNote(for: request.route) {
             items.append(Self.line(.info, platformFeeNote))
         }
-        if let recipient, let notice = SendAmountViewModel.recipientNotice(for: recipient) {
+        if recipient != nil, let notice = SendAmountViewModel.recipientNotice(isOwnIdentity: request.isOwnIdentityDestination) {
             items.append(Self.line(.info, notice))
         }
         return items.enumerated().map { Warning(id: $0, style: $1.style, title: $1.title, subtitle: $1.subtitle) }

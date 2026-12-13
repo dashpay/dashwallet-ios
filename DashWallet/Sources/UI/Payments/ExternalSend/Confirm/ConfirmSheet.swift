@@ -323,7 +323,8 @@ private func previewSheet(
 ) -> some View {
     let target = destination ?? Destination(type: .coreAddress, text: previewAddress)
     let vm = ConfirmViewModel(
-        request: SendAmountRequest(route: route, destination: target, amount: amount, isMax: false),
+        request: SendAmountRequest(route: route, destination: target, amount: amount, isMax: false,
+                                   isOwnIdentityDestination: recipient?.isOwnCurrentIdentity == true),
         recipient: recipient, executor: PreviewExecutor(), balances: PreviewBalances(),
         converter: PreviewConverter())
     vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork)
