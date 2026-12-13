@@ -586199,6 +586199,9 @@
         }
       }
     },
+    "This transfer can't be finished here. Check it in the original transaction's details." : {
+      "comment" : "External send"
+    },
     "This transfer can't be retried from here." : {
       "comment" : "Asset-lock retry: unsupported funding route",
       "localizations" : {

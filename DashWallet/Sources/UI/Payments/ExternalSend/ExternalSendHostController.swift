@@ -77,6 +77,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         // A send that started after `viewWillDisappear`, or a dismissal that skipped it, is detached here.
         detachRunningSend()
         guard !isDetached else { return }
+        // A held-lock sheet the holder did not close themselves: they are told where to finish it.
+        if let notice = flow.heldLockLeftFinish {
+            Self.reportAfterLeaving(notice, walletGeneration: SwiftDashSDKWalletRuntime.activeWalletGeneration)
+        }
         flow.onRequestFailed = nil
         flow.onFinish = nil
         flow.close()
@@ -278,8 +282,9 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         var callbackURL: URL?
         if case .success(_, _, let url) = finish { callbackURL = url }
         guard toast != nil || callbackURL != nil else { return }
+        // Only the in-progress Toast is the one a definite outcome supersedes; a held lock's notice always shows.
         var progress: ProgressNotice?
-        if case .toast = finish { progress = progressNotice }
+        if case .toast(let title, _) = finish, title == SendOutcomeText.inProgressTitle { progress = progressNotice }
         DetachedSendOutcomes.post(.init(
             style: toast?.style ?? .success, text: toast?.text, callbackURL: callbackURL,
             walletGeneration: walletGeneration, progress: progress))

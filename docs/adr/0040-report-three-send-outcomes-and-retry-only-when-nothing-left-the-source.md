@@ -34,11 +34,13 @@ such a lock without the holder: only Rebroadcast in the transaction details does
 
 ## Decision outcome
 
-**Chosen:** option 1, extended by the revision below to four outcomes: the executor reports `sent`, `notSent`, `inFlight` or `lockHeld`, and only `notSent` offers Retry. A doubt about a submitted payment is reported as `inFlight`; a recorded asset lock whose Platform step did not finish is `lockHeld`, which offers Finish instead. Balances update with a delay after SPV or Platform sync, so a balance check could miss a payment that already left; the four outcomes follow the SDK's own no-retry contract.
+**Chosen:** option 1, extended by the revision below to four outcomes: the executor reports `sent`, `notSent`, `inFlight` or `lockHeld`, and only `notSent` offers Retry. A doubt about a submitted payment is reported as `inFlight`; a failure the wallet classes lock held (`PlatformPaymentDelivery.lockHeld`: the money is in the tracked asset lock it names) is `lockHeld`, which offers Finish instead. Balances update with a delay after SPV or Platform sync, so a balance check could miss a payment that already left; the four outcomes follow the SDK's own no-retry contract.
 
 **Revised 2026-11-15** ([dashwallet-ios#1422](https://github.com/dashpay/dashwallet-ios/issues/1422)):
-a fourth outcome, `lockHeld(lock)`, for a send whose asset lock is recorded while its Platform step
-did not finish. Its sheet says the Dash is held for this transfer and offers Finish, which resumes
+a fourth outcome, `lockHeld(lock)`, for a send the wallet classes lock held: its Platform step did not
+finish and the money is in the tracked asset lock the wallet names. A lock the app merely recorded is
+no proof of that (the wallet may have dropped the row, or the Platform step may have been submitted),
+so without the wallet's class the send stays in progress. Its sheet says the Dash is held for this transfer and offers Finish, which resumes
 that same lock (the Rebroadcast resume, behind authentication) and never builds a second payment;
 Close leaves it for the transaction details. `inFlight` keeps only "submitted, outcome unknown".
 

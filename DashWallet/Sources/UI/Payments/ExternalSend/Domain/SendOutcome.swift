@@ -37,7 +37,8 @@ struct TransferStoppedBeforeLock: Error {
     let underlying: Error
 }
 
-/// A Core asset lock a send broadcast and recorded whose Platform step did not finish: the outpoint and route that
+/// The Core asset lock the wallet says holds a send's money (`PlatformPaymentDelivery.lockHeld`), its Platform step
+/// not finished: the outpoint and route that
 /// `AssetLockRecoveryService.retry` resumes.
 struct HeldAssetLock: Equatable {
     /// `PersistentAssetLock.fundingTypeRaw` of the lock: 5 for Core to Shielded, the two-step route External Send has.

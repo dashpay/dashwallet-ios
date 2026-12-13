@@ -1310,7 +1310,8 @@ final class ExternalSendFlowTests: XCTestCase {
         await harness.flow.lockHeldViewModel?.finish()
 
         XCTAssertEqual(resumer.resumed, [lock])
-        XCTAssertEqual(harness.finishes.all, [.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil)])
+        XCTAssertEqual(harness.finishes.all, [.success(.transactionDetails, txidWire: lock.txidWire, callbackURL: nil)],
+                       "a Core payment's success opens its transaction, the lock's")
     }
 
     func testCloseOnALockHeldSendClosesWithoutResuming() async throws {
@@ -1327,8 +1328,9 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.finishes.all, [.closed])
     }
 
-    /// The resume can wait for a proof without a deadline, so Close stays available while Finish runs. Leaving neither
-    /// cancels the resume nor reports its later result: the transfer goes on, and the transaction details show it.
+    /// The resume can wait for a proof without a deadline, so Close stays available while Finish runs. Leaving says
+    /// the transfer is in progress, neither cancels the resume nor reports its later result, and every new payment is
+    /// refused until the resume returns, as it may still pay.
     func testCloseWhileFinishRunsClosesTheFlowAndTheResumeRunsOn() async throws {
         let lock = HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x0F, count: 32), vout: 0)
         let resumer = FakeLockResumer()
@@ -1342,16 +1344,37 @@ final class ExternalSendFlowTests: XCTestCase {
         var cancelledAfterClose: Bool?
         resumer.onResume = {
             XCTAssertTrue(lockHeld.isFinishing)
+            XCTAssertEqual(flow.heldLockLeftFinish, .toast(title: "Send in progress", message: Self.inProgressMessage))
+            XCTAssertTrue(ExternalSendFlow.isAnySendRunning, "a running Finish refuses every new payment")
             flow.closeFromLockHeld()
-            XCTAssertEqual(finishes.all, [.closed])
+            XCTAssertEqual(finishes.all, [.toast(title: "Send in progress", message: Self.inProgressMessage)])
+            XCTAssertTrue(ExternalSendFlow.isAnySendRunning, "also once the sheet is closed")
             cancelledAfterClose = Task.isCancelled
         }
 
         await lockHeld.finish()
 
         XCTAssertFalse(try XCTUnwrap(cancelledAfterClose), "leaving does not cancel the resume")
+        XCTAssertFalse(ExternalSendFlow.isAnySendRunning, "the resume returned")
         XCTAssertEqual(resumer.resumed, [lock])
-        XCTAssertEqual(finishes.all, [.closed], "the result that arrives after leaving reports nothing")
+        XCTAssertEqual(finishes.all.count, 1, "the result that arrives after leaving reports nothing")
+    }
+
+    private static let inProgressMessage = "Don't send it again. It can take a few minutes to finish."
+
+    /// A held-lock sheet the host leaves without the holder's Close (a link, a scan, a switch) says where to finish
+    /// the lock; with no sheet up there is nothing to say.
+    func testAHeldLockSheetLeftWithoutCloseSaysWhereToFinishIt() async throws {
+        let harness = makeHarness()
+        XCTAssertNil(harness.flow.heldLockLeftFinish)
+        harness.executor.sendOutcome = .lockHeld(
+            HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x0A, count: 32), vout: 0))
+        let confirm = try await openConfirm(harness)
+        await confirm.confirm()
+
+        XCTAssertEqual(harness.flow.heldLockLeftFinish, SendLockHeldViewModel.leftFinish)
+        harness.flow.closeFromLockHeld()
+        XCTAssertNil(harness.flow.heldLockLeftFinish, "the holder's own Close says nothing more")
     }
 
     func testNotSentOpensSendFailedWithTheReason() async throws {

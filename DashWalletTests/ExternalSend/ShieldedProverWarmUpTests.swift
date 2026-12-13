@@ -49,17 +49,18 @@ final class ShieldedProverWarmUpTests: XCTestCase {
 
     private let prover = FakeProver()
 
-    func testItBuildsOnceAndLogsTheStartAndTheDuration() async {
+    /// The SDK returns once it took the request, not when the key is built: the app logs the request only, and asks
+    /// once per session even while the key is still not ready.
+    func testItAsksOnceAndLogsTheRequestOnly() async {
+        prover.suspension = { [prover] in prover.ready = false }
         let warmUp = prover.warmUp()
 
         await warmUp.startIfNeeded()?.value
-        XCTAssertNil(warmUp.startIfNeeded(), "the key is built")
+        prover.ready = false
+        XCTAssertNil(warmUp.startIfNeeded(), "already asked in this session")
 
         XCTAssertEqual(prover.builds, 1)
-        XCTAssertEqual(prover.lines.count, 2)
-        XCTAssertEqual(prover.lines.first, "Shielded prover warm-up: started")
-        let finished = prover.lines.last ?? ""
-        XCTAssertTrue(finished.hasPrefix("Shielded prover warm-up: finished in ") && finished.hasSuffix(" s"), finished)
+        XCTAssertEqual(prover.lines, ["Shielded prover warm-up: requested"])
     }
 
     func testASecondStartWhileTheBuildRunsStartsNothing() async {

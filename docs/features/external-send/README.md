@@ -39,8 +39,8 @@ this section describes the flow as it works once all three are in.
 - **Four outcomes:** sent; not sent (nothing left the source, Retry returns to Send with the same
   destination, source and amount); in progress (any doubt, no Retry, the sheet closes with a
   "Send in progress" Toast telling the holder not to send it again; the existing recovery usually
-  finishes it); lock held (a Core payment's asset lock is recorded but its Platform step did not
-  finish: the sheet offers Finish, which resumes that lock, never a new payment; Close leaves it for
+  finishes it); lock held (the wallet reports a Core payment's money in its tracked asset lock, its
+  Platform step not finished: the sheet offers Finish, which resumes that lock, never a new payment; Close leaves it for
   Rebroadcast in the transaction details). When a send closed while it waited ends before the
   "Send in progress" Toast shows, only its outcome shows.
   [ADR-0040](../../adr/0040-report-three-send-outcomes-and-retry-only-when-nothing-left-the-source.md).

@@ -60,7 +60,7 @@ final class ExternalSendFlow: ObservableObject {
             switch self {
             case .closed: "closed"
             case .backToMenu: "backToMenu"
-            case .toast: "inProgressToast"
+            case .toast: "toast"
             case .success: "sent"
             case .failedAfterLeaving: "notSent"
             }
@@ -287,10 +287,22 @@ final class ExternalSendFlow: ObservableObject {
     /// wait for the lock's proof without a deadline: the resume is not cancelled and goes on, and the result it
     /// reports after the flow ended is dropped (`finish` runs once).
     func closeFromLockHeld() {
-        if lockHeldViewModel?.isFinishing == true {
-            DWLogger.log("External send: left the held-lock sheet while Finish runs")
-        }
-        finish(.closed)
+        guard lockHeldViewModel?.isFinishing == true else { return finish(.closed) }
+        DWLogger.log("External send: left the held-lock sheet while Finish runs")
+        finish(Self.finishingLeftFinish)
+    }
+
+    /// What the holder is told when the held-lock sheet goes away without its own Close (a link, a scan or a switch
+    /// dismissed the host): where to finish the lock, or, while Finish runs, that it is in progress. nil when the sheet
+    /// is not up.
+    var heldLockLeftFinish: Finish? {
+        guard !isEnded, step == .lockHeld, let lockHeldViewModel else { return nil }
+        return lockHeldViewModel.isFinishing ? Self.finishingLeftFinish : SendLockHeldViewModel.leftFinish
+    }
+
+    /// A Finish the holder left while it runs goes on and may still pay: it is in progress, not to be sent again.
+    private static var finishingLeftFinish: Finish {
+        .toast(title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage)
     }
 
     func closeFromSendFailed() {
@@ -308,7 +320,9 @@ final class ExternalSendFlow: ObservableObject {
 
     /// A send is running in some flow, until its executor returned, also after Close on a slow network: paying the
     /// same request again before its outcome is known is refused, at a new scan or link and at every Continue.
-    static var isAnySendRunning: Bool { PreparedSendRecorder.runningSends > 0 }
+    static var isAnySendRunning: Bool {
+        PreparedSendRecorder.runningSends > 0 || SendLockHeldViewModel.runningFinishes > 0
+    }
 
     /// The wallet generation the running or last send was prepared under (`ExternalSendContext`); nil before a send.
     var sendWalletGeneration: UInt64? { recorder.lastSent?.context?.generation }
@@ -539,8 +553,11 @@ final class ExternalSendFlow: ObservableObject {
         guard !isEnded else { return }
         switch result {
         case .completed:
-            step = .sent(.sentToast)
-            finish(.success(.sentToast, txidWire: nil, callbackURL: nil))
+            // A Core payment's success opens its transaction, as a send that finished at once does: the lock's.
+            let txidWire = lockHeldViewModel?.lock.txidWire
+            let view: SendSuccessView = txidWire == nil ? .sentToast : .transactionDetails
+            step = .sent(view)
+            finish(.success(view, txidWire: txidWire, callbackURL: nil))
         case .info(let message):
             finish(.toast(title: "", message: message))
         }

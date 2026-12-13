@@ -22,8 +22,9 @@ import SwiftDashSDK
 /// spends about 30 s of CPU building it inside the send. `ExternalSendFlow` starts it when it opens with Shielded
 /// money; app launch does not, the build being CPU-heavy.
 ///
-/// One shared instance (`shared`): the key is process-global on the Rust side, so one build serves every flow, and a
-/// flow opened while a build runs must see that build to not start a second one.
+/// One shared instance (`shared`): the key is process-global on the Rust side, so one build serves every flow. The SDK
+/// starts the build on its own blocking pool and returns at once, so the app cannot see it end: it asks once per
+/// session (another request while the build runs would only park a second thread on the same build).
 @MainActor
 final class ShieldedProverWarmUp {
     static let shared = ShieldedProverWarmUp()
@@ -33,8 +34,8 @@ final class ShieldedProverWarmUp {
     private let isProverReady: @MainActor () -> Bool
     private let build: @MainActor () async -> Void
     private let log: (String) -> Void
-    /// The running build; nil before the first one and once it finished.
-    private var running: Task<Void, Never>?
+    /// The build was asked for in this session.
+    private var requested = false
 
     init(
         isHostReady: @escaping @MainActor () -> Bool = { SwiftDashSDKHost.shared.wallet != nil },
@@ -52,25 +53,16 @@ final class ShieldedProverWarmUp {
         self.log = log
     }
 
-    /// Starts the build while Shielded holds money (the Shielded source can pay every destination), unless the SDK
-    /// host has no wallet yet, the key is built, or a build runs. It never waits for the build: the SDK runs it on a
-    /// background-priority task. Returns the started build.
+    /// Asks for the build while Shielded holds money (the Shielded source can pay every destination), unless the SDK
+    /// host has no wallet yet, the key is built, or it was already asked for in this session. It never waits for the
+    /// build. Returns the request, which ends once the SDK took it, not when the key is built.
     @discardableResult
     func startIfNeeded() -> Task<Void, Never>? {
-        guard running == nil, isHostReady(), let credits = shieldedCredits(), credits > 0, !isProverReady() else {
+        guard !requested, isHostReady(), let credits = shieldedCredits(), credits > 0, !isProverReady() else {
             return nil
         }
-        log("Shielded prover warm-up: started")
-        let clock = ContinuousClock()
-        let started = clock.now
-        let task = Task { [build] in
-            await build()
-            let elapsed = started.duration(to: clock.now).components
-            let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-            log("Shielded prover warm-up: finished in \(String(format: "%.1f", seconds)) s")
-            running = nil
-        }
-        running = task
-        return task
+        requested = true
+        log("Shielded prover warm-up: requested")
+        return Task { [build] in await build() }
     }
 }

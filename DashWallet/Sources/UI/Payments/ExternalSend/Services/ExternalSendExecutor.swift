@@ -1256,26 +1256,21 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     }
 
     @MainActor
-    static func result(
-        of coordinator: ShieldedTransferCoordinator,
-        fundingTypeRaw: Int = ShieldedTransferCoordinator.shieldedAssetLockFundingType
-    ) -> CoreTwoStepResult {
+    static func result(of coordinator: ShieldedTransferCoordinator) -> CoreTwoStepResult {
         result(
             phase: coordinator.phase, lastFailure: coordinator.lastFailure,
-            heldLock: coordinator.lastAssetLockOutPoint.map {
-                HeldAssetLock(fundingTypeRaw: fundingTypeRaw, txidWire: $0.txidWire, vout: $0.vout)
-            },
-            reachedLocking: coordinator.reachedLocking)
+            lockKept: coordinator.lastAssetLockOutPoint != nil, reachedLocking: coordinator.reachedLocking)
     }
 
-    /// What a coordinator's asset-lock call reports once it returned. `heldLock` is the built lock the coordinator
-    /// recorded and still keeps after the failure (`ShieldedTransferCoordinator.keepsLockForRetry`): the money is in
-    /// it, so the send is `lockHeld` and the lock can be resumed. A transfer that failed before its SDK lock call
-    /// (`reachedLocking` false: authorization, sync, a pending drain, a preview, the environment) built and sent
-    /// nothing, whatever the error: it is `TransferStoppedBeforeLock`.
+    /// What a coordinator's asset-lock call reports once it returned. The wallet decides first: a failure it classes
+    /// lock held (`PlatformPaymentDelivery.lockHeld`) put the money in the tracked lock at the outpoint it names, so
+    /// the send is `lockHeld` and that lock can be resumed. Otherwise `lockKept` is whether the coordinator recorded a
+    /// built lock that is still there after the failure (`ShieldedTransferCoordinator.keepsLockForRetry`), which is no
+    /// proof the money is in it: the failure is decided as before (in flight while a lock is recorded). A transfer
+    /// that failed before its SDK lock call (`reachedLocking` false: authorization, sync, a pending drain, a preview,
+    /// the environment) built and sent nothing, whatever the error: it is `TransferStoppedBeforeLock`.
     static func result(
-        phase: ShieldedTransferCoordinator.Phase, lastFailure: Error?, heldLock: HeldAssetLock?,
-        reachedLocking: Bool = true
+        phase: ShieldedTransferCoordinator.Phase, lastFailure: Error?, lockKept: Bool, reachedLocking: Bool = true
     ) -> CoreTwoStepResult {
         switch phase {
         case .success:
@@ -1285,12 +1280,23 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         // Every phase that is not an outcome: the call returned without one, or failed.
         case .idle, .signing, .locking, .proving, .broadcasting, .failed:
             let failure = lastFailure ?? UnfinishedTransfer()
-            if let heldLock { return .lockHeld(heldLock, after: failure) }
-            guard reachedLocking else {
+            if let held = heldLock(classedBy: failure) { return .lockHeld(held, after: failure) }
+            guard reachedLocking || lockKept else {
                 return .failed(TransferStoppedBeforeLock(underlying: failure), assetLockRecorded: false)
             }
-            return .failed(failure, assetLockRecorded: false)
+            return .failed(failure, assetLockRecorded: lockKept)
         }
+    }
+
+    /// The lock a failure's wallet class says holds the money (`PlatformPaymentDelivery.lockHeld`): a Core to
+    /// Shielded asset lock, the only two-step route that reaches here. nil for any other class.
+    static func heldLock(classedBy failure: Error) -> HeldAssetLock? {
+        guard let walletError = AssetLockInputLimit.innermost(failure) as? PlatformWalletError,
+              case .lockHeld(let outPoint)? = walletError.delivery
+        else { return nil }
+        return HeldAssetLock(
+            fundingTypeRaw: ShieldedTransferCoordinator.shieldedAssetLockFundingType,
+            txidWire: outPoint.txid, vout: outPoint.vout)
     }
 
     /// The Max drain's confirmation, read from a fresh preview. The drain sweeps whatever is eligible when it builds,

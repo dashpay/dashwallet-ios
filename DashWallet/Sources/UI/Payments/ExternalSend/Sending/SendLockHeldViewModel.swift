@@ -101,9 +101,15 @@ final class SendLockHeldViewModel: ObservableObject {
             comment: "External send")
     }
 
+    /// Finishes running now in any flow, counted until the resume returns, also after the sheet was closed: a new scan,
+    /// link or Continue is refused meanwhile (`ExternalSendFlow.isAnySendRunning`), as the resume may still pay.
+    private(set) static var runningFinishes = 0
+
     func finish() async {
         guard state != .finishing else { return }
         state = .finishing
+        Self.runningFinishes += 1
+        defer { Self.runningFinishes -= 1 }
         do {
             let outcome = try await resumer.resume(lock)
             log("\(outcome)")
@@ -116,6 +122,13 @@ final class SendLockHeldViewModel: ObservableObject {
             log("inProgress")
             state = .ready
             onFinished?(.info(message))
+        } catch let error where Self.isFinal(error) {
+            // The lock's recorded recipient does not allow this resume: Try again could never succeed here.
+            log("refused(\(Self.errorType(error)))")
+            state = .ready
+            onFinished?(.info(String(
+                localized: "This transfer can't be finished here. Check it in the original transaction's details.",
+                comment: "External send")))
         } catch {
             log("failed(\(Self.errorType(error)))")
             state = .failed
@@ -142,6 +155,17 @@ final class SendLockHeldViewModel: ObservableObject {
             return .info(String(
                 localized: "Submitted — waiting for the network to confirm",
                 comment: "Asset-lock retry submitted but its result could not be read back"))
+        }
+    }
+
+    /// A refusal no later Finish can change: the resume's recipient check.
+    private static func isFinal(_ error: Error) -> Bool {
+        guard case AssetLockRecoveryService.RecoveryError.failed(_, let underlying?) = error,
+              let coordinatorError = underlying as? ShieldedTransferCoordinator.CoordinatorError
+        else { return false }
+        switch coordinatorError {
+        case .resumeRecipientMismatch, .drainRecipientUnavailable: return true
+        default: return false
         }
     }
 

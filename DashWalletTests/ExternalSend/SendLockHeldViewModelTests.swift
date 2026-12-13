@@ -129,6 +129,23 @@ final class SendLockHeldViewModelTests: XCTestCase {
         XCTAssertEqual(results, [.info("busy")])
     }
 
+    /// The lock's recorded recipient refuses the resume: Try again could never pass, so the sheet ends with where to
+    /// look instead of offering it again.
+    func testARecipientRefusalEndsTheSheetInsteadOfOfferingTryAgain() async {
+        for refusal in [ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch,
+                        .drainRecipientUnavailable] {
+            results = []
+            resumer.result = .failure(AssetLockRecoveryService.RecoveryError.failed("x", underlying: refusal))
+            let viewModel = makeViewModel()
+
+            await viewModel.finish()
+
+            XCTAssertNil(viewModel.failureMessage, "\(refusal)")
+            XCTAssertEqual(results, [.info(
+                "This transfer can't be finished here. Check it in the original transaction's details.")], "\(refusal)")
+        }
+    }
+
     func testASecondFinishWhileTheFirstRunsStartsNothing() async {
         let viewModel = makeViewModel()
         resumer.onResume = { [unowned self] in

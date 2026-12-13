@@ -678,14 +678,14 @@ final class ExternalSendExecutorTests: XCTestCase {
     // MARK: - Core asset-lock routes: what the coordinator's call reports (AC-19)
 
     func testACompletedCoordinatorCallIsCompleted() {
-        guard case .completed = LiveCoreTwoStepSend.result(phase: .success, lastFailure: nil, heldLock: nil) else {
+        guard case .completed = LiveCoreTwoStepSend.result(phase: .success, lastFailure: nil, lockKept: false) else {
             return XCTFail("expected completed")
         }
     }
 
     func testAnUnconfirmedCoordinatorCallIsUnconfirmed() {
         let result = LiveCoreTwoStepSend.result(
-            phase: .submittedUnconfirmed, lastFailure: nil, heldLock: Self.heldLock)
+            phase: .submittedUnconfirmed, lastFailure: nil, lockKept: true)
         guard case .unconfirmed = result else { return XCTFail("expected unconfirmed, got \(result)") }
     }
 
@@ -693,17 +693,17 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// (not sent), unless a lock is kept. One that reached the call keeps the failure as it is.
     func testAFailureBeforeTheLockCallIsAStopBeforeTheLock() {
         let failure = PlatformWalletError.transactionBroadcastUnconfirmed("unconfirmed")
-        let early = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, heldLock: nil,
+        let early = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, lockKept: false,
                                                reachedLocking: false)
         guard case .failed(let error, false) = early, error is TransferStoppedBeforeLock else {
             return XCTFail("expected a stop before the lock, got \(early)")
         }
-        let kept = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, heldLock: Self.heldLock,
+        let kept = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, lockKept: true,
                                               reachedLocking: false)
-        guard case .lockHeld(Self.heldLock, let keptError) = kept, !(keptError is TransferStoppedBeforeLock) else {
-            return XCTFail("a kept lock is the lock held, got \(kept)")
+        guard case .failed(let keptError, true) = kept, !(keptError is TransferStoppedBeforeLock) else {
+            return XCTFail("a kept lock the wallet did not class lock held is reported as is, got \(kept)")
         }
-        let late = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, heldLock: nil,
+        let late = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, lockKept: false,
                                               reachedLocking: true)
         guard case .failed(let lateError, false) = late, !(lateError is TransferStoppedBeforeLock) else {
             return XCTFail("a failure at or after the lock call is reported as is, got \(late)")
@@ -775,11 +775,11 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testEveryUnfinishedPhaseIsReadByWhetherTheLockCallWasReached() {
         let phases: [ShieldedTransferCoordinator.Phase] = [.idle, .signing, .locking, .proving, .broadcasting, .failed("x")]
         for phase in phases {
-            let early = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, heldLock: nil, reachedLocking: false)
+            let early = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, lockKept: false, reachedLocking: false)
             guard case .failed(let error, false) = early, error is TransferStoppedBeforeLock else {
                 return XCTFail("\(phase) before the lock call: expected a stop before the lock, got \(early)")
             }
-            let late = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, heldLock: nil, reachedLocking: true)
+            let late = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, lockKept: false, reachedLocking: true)
             guard case .failed(let lateError, false) = late, !(lateError is TransferStoppedBeforeLock) else {
                 return XCTFail("\(phase) at the lock call: expected the failure as it is, got \(late)")
             }
@@ -829,13 +829,30 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     private static let heldLock = HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0xAB, count: 32), vout: 1)
 
-    /// A lock the coordinator keeps after the failure holds the money: the send reports that lock.
-    func testAFailureThatKeptTheBuiltLockReportsTheLock() {
-        let failure = PlatformWalletError.transactionBroadcastUnconfirmed("unconfirmed")
-        let result = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, heldLock: Self.heldLock)
-        guard case .lockHeld(let lock, let after) = result else { return XCTFail("expected lockHeld, got \(result)") }
-        XCTAssertEqual(lock, Self.heldLock)
-        XCTAssertEqual(SendDecision.errorName(after), "PlatformWalletError.transactionBroadcastUnconfirmed")
+    /// A failure the wallet classes lock held put the money in the tracked lock it names: the send reports that lock,
+    /// the wallet's outpoint, wrapped by the coordinator or not.
+    func testAFailureTheWalletClassesLockHeldReportsTheWalletsLock() throws {
+        let outPoint = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xAB, count: 32) + Data([1, 0, 0, 0])))
+        let failure = PlatformWalletError.transactionBroadcastUnconfirmed(
+            "unconfirmed", payment: PlatformPaymentClass(delivery: .lockHeld(outPoint), isRetryable: false))
+        for lastFailure in [failure as Error, ShieldedTransferCoordinator.CoordinatorError.transferFailed(failure)] {
+            for lockKept in [true, false] {
+                let result = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: lastFailure, lockKept: lockKept)
+                guard case .lockHeld(let lock, _) = result else { return XCTFail("expected lockHeld, got \(result)") }
+                XCTAssertEqual(lock, Self.heldLock)
+            }
+        }
+    }
+
+    /// A lock the coordinator keeps is no proof the money is in it (the wallet may have dropped the row, or the
+    /// Platform step may have been submitted): without the wallet's lock-held class the send is decided as before,
+    /// in flight while a lock is recorded, never "held".
+    func testAKeptLockTheWalletDoesNotClassLockHeldIsNotReportedHeld() {
+        for failure in [PlatformWalletError.walletOperation("store failed", payment: .maybeSent) as Error,
+                        PlatformWalletError.transactionBroadcastUnconfirmed("unconfirmed")] {
+            let result = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, lockKept: true)
+            guard case .failed(_, true) = result else { return XCTFail("expected a recorded failure, got \(result)") }
+        }
     }
 
     /// A definite broadcast rejection removes the lock again (`keepsLockForRetry`), so the coordinator records no
@@ -845,7 +862,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertFalse(ShieldedTransferCoordinator.keepsLockForRetry(after: rejected))
         let result = LiveCoreTwoStepSend.result(
             phase: .failed("x"), lastFailure: ShieldedTransferCoordinator.CoordinatorError.transferFailed(rejected),
-            heldLock: nil)
+            lockKept: false)
         guard case .failed(let error, let recorded) = result else { return XCTFail("expected failed, got \(result)") }
         XCTAssertFalse(recorded)
         guard case .notSent(.rejected) = SendOutcome(error: error) else {
@@ -854,7 +871,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     func testAFailureWithoutAnErrorIsStillAFailure() {
-        let result = LiveCoreTwoStepSend.result(phase: .idle, lastFailure: nil, heldLock: nil)
+        let result = LiveCoreTwoStepSend.result(phase: .idle, lastFailure: nil, lockKept: false)
         guard case .failed(_, let recorded) = result else { return XCTFail("expected failed, got \(result)") }
         XCTAssertFalse(recorded)
     }
