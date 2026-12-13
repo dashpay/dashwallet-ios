@@ -1249,7 +1249,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         // register. The signer's lifetime is the whole chain — the
         // FFI captures an unretained pointer to it, so we hold the
         // strong reference here for the duration of the awaits.
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        let signer = KeychainSigner(modelContainer: modelContainer, network: network)
 
         // The PIN prompt and the key derivation leave a window in which an
         // identity or a paid lock can appear (a discovery, a recovery): the
@@ -1687,7 +1687,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         }
         return try await finishUsernameRegistration(
             identityId: identityId, username: username, temporaryUsername: temporaryUsername,
-            wallet: wallet, network: network, signer: KeychainSigner(modelContainer: container),
+            wallet: wallet, network: network, signer: KeychainSigner(modelContainer: container, network: network),
             newController: newController, contestFundCredits: contestFundCredits,
             topUp: topUpSource.map {
                 IdentityTopUpPlan(source: $0, modelContainer: container, authorizedDuffs: authorizedTopUpDuffs)
@@ -2412,7 +2412,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             throw error
         }
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        let signer = KeychainSigner(modelContainer: modelContainer, network: network)
 
         let identityId: Identifier
         do {

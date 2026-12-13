@@ -686,7 +686,9 @@ final class IdentityTopUpViewModel: ObservableObject {
                 let inputs = try PlatformPaymentIdentityFundingPolicy.makeInputs(
                     candidates: candidates,
                     targetCredits: credits)
-                let signer = KeychainSigner(modelContainer: modelContainer)
+                guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                    throw TopUpError.walletChanged
+                }
                 return try await wallet.topUpIdentityFromAddresses(
                     identityId: identityId,
                     inputs: inputs,
@@ -774,10 +776,12 @@ final class IdentityTopUpViewModel: ObservableObject {
             addressType: storageBytes[storageBytes.startIndex],
             hash: Data(storageBytes.dropFirst()),
             credits: claim)
-        let signer = KeychainSigner(modelContainer: modelContainer)
         let newBalance: UInt64
         do {
             try requireActiveWallet(wallet, manages: identityId)
+            guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                throw TopUpError.walletChanged
+            }
             newBalance = try await wallet.topUpIdentityFromAddresses(
                 identityId: identityId,
                 inputs: [input],
