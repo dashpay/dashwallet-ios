@@ -127,7 +127,8 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     }
 
     /// The host of the last scan or link; while its flow is opening, another scan or link opens nothing. It stops
-    /// opening once the input reached a screen, its request failed, or the flow ended with its host.
+    /// opening once the input reached a screen, its request failed, or the flow ended with its host. Set by
+    /// `present`; settable only as a test seam.
     static weak var openingHost: ExternalSendHostController?
 
     /// A scan or link is still opening on a host that stays. A host being dismissed (a link or a scan dismisses
@@ -146,7 +147,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             return
         }
         guard !refusedWhileASendRuns(over: presenter) else { return }
-        let anchor = presenter.topController()
+        let anchor = presentationAnchor(from: presenter)
         // Checked before presenting: a dismiss while the host is still animating in would be dropped.
         guard let input else {
             DWLogger.log("External send: a scan or link read into no destination")
@@ -178,6 +179,18 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     static func refusalText(startsAPayment: Bool) -> String {
         toastText(title: SendOutcomeText.anotherRunningTitle,
                   message: startsAPayment ? SendOutcomeText.notStartedMessage : SendOutcomeText.tryOnceFinishedMessage)
+    }
+
+    /// The top of `root` that can present: a link or a scan dismisses every modal first, and a controller being
+    /// dismissed, or one it presented, would drop the presentation, so the anchor is the one below the lowest of them.
+    static func presentationAnchor(from root: UIViewController) -> UIViewController {
+        var anchor = root.topController()
+        var current: UIViewController? = anchor
+        while let controller = current {
+            if controller.isBeingDismissed, let below = controller.presentingViewController { anchor = below }
+            current = controller.presentingViewController
+        }
+        return anchor
     }
 
     /// The controller a Toast goes over: the top of `root`, below an alert or a screen being dismissed, which would
@@ -354,7 +367,7 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     // MARK: - Scanner
 
-    private func presentScanner() {
+    func presentScanner() {
         guard !(presentedViewController is DWQRScanViewController) else { return }
         guard !Self.refusedWhileASendRuns(over: self, entry: "the scanner", startsAPayment: false) else { return }
         let scanner = DWQRScanViewController()
@@ -396,10 +409,11 @@ final class ExternalSendLauncher: NSObject {
         ExternalSendHostController.present(ScanInput(input), from: presenter)
     }
 
-    /// True when a send runs: the scanner is not opened, and a Toast says to try again once it finishes.
-    @objc(refusesScannerWhileASendRunsOver:) @MainActor
-    static func refusesScannerWhileASendRuns(over presenter: UIViewController) -> Bool {
-        ExternalSendHostController.refusedWhileASendRuns(over: presenter, entry: "the scanner", startsAPayment: false)
+    /// True when a send runs: the reader (the scanner, NFC) is not opened, and a Toast says to try again once it
+    /// finishes.
+    @objc(refusesReaderWhileASendRunsOver:) @MainActor
+    static func refusesReaderWhileASendRuns(over presenter: UIViewController) -> Bool {
+        ExternalSendHostController.refusedWhileASendRuns(over: presenter, entry: "a reader", startsAPayment: false)
     }
 
     /// A dash: link from another app, in the unlocked app: the root defers a link that arrives while it is locked.

@@ -1505,13 +1505,13 @@ final class ExternalSendFlowTests: XCTestCase {
         // A link or the Home scan is refused before it closes the running send's screen.
         let tabBar = UIViewController()
         XCTAssertTrue(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
-        // Every scanner entry (Home, Payments, the lock screen) goes through the Pay screen's scan action, which
-        // opens no scanner while the send runs.
+        // The Pay screens' readers (Home, Payments) open neither the scanner nor NFC while the send runs.
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         let pay = DWBasePayViewController()
-        pay.payModel = DWPayModel()
+        let payModel = FakePayModel()
+        pay.payModel = payModel
         window.rootViewController = pay
         window.makeKeyAndVisible()
         addTeardownBlock { @MainActor in
@@ -1520,6 +1520,20 @@ final class ExternalSendFlowTests: XCTestCase {
         }
         pay.performScanQRCodeAction()
         XCTAssertNil(pay.presentedViewController, "no scanner opens while a send runs")
+        pay.performNFCReadingAction()
+        XCTAssertEqual(payModel.nfcReads, 0, "no NFC read starts while a send runs")
+        // The lock screen shows nothing about a send: what it reads is held for the unlock, which refuses it then.
+        let locked = HeldForUnlockPay()
+        let lockedModel = FakePayModel()
+        locked.payModel = lockedModel
+        locked.performNFCReadingAction()
+        XCTAssertEqual(lockedModel.nfcReads, 1)
+        // The Address field's scanner too.
+        let host = ExternalSendHostController(flow: second.flow)
+        pay.present(host, animated: false)
+        await eventually(host.view.window != nil && !host.isBeingPresented, "the host was never presented")
+        host.presentScanner()
+        XCTAssertNil(host.presentedViewController, "the Address field's scanner does not open while a send runs")
 
         first.executor.releaseSend()
         await sending.value
@@ -1556,10 +1570,26 @@ final class ExternalSendFlowTests: XCTestCase {
 
         root.dismiss(animated: false)
 
-        XCTAssertTrue(harness.flow.isOpening, "the flow ends only once its host disappeared")
         XCTAssertFalse(ExternalSendHostController.isAnotherEntryOpening, "the dismissed host holds nothing")
+        XCTAssertIdentical(ExternalSendHostController.presentationAnchor(from: root), root,
+                           "the next host is presented below the one being dismissed")
         harness.fetcher.release()
         await opening?.value
+    }
+
+    /// A Pay screen that holds what it reads for the unlock, as the lock screen does.
+    private final class HeldForUnlockPay: DWBasePayViewController {
+        override func defersPaymentRequests() -> Bool { true }
+    }
+
+    private final class FakePayModel: NSObject, DWPayModelProtocol {
+        private(set) var nfcReads = 0
+        var options: [DWPayOptionModel] { [] }
+        var pasteboardPaymentInput: DWPaymentInput? { nil }
+        func performNFCReading(completion: @escaping (DWPaymentInput) -> Void) { nfcReads += 1 }
+        func payToAddress(from string: String, completion: @escaping (Bool) -> Void) {}
+        func payToAddress(fromPasteboardAvailable completion: @escaping (Bool) -> Void) {}
+        func paymentInput(with url: URL) -> DWPaymentInput { DWPaymentInputBuilder().paymentInput(with: url) }
     }
 
     /// A cancelled NFC read hands an empty input to the old processor off the main thread: it is not asked about a

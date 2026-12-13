@@ -70,8 +70,7 @@ NS_ASSUME_NONNULL_BEGIN
     if ([self.presentedViewController isKindOfClass:DWQRScanViewController.class]) {
         return;
     }
-    // Every scanner entry (Home, Payments, the lock screen) is refused before it opens while a send runs.
-    if ([DWExternalSendLauncher refusesScannerWhileASendRunsOver:self]) {
+    if ([self refusesReaderWhileASendRuns]) {
         return;
     }
 
@@ -95,6 +94,9 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)performNFCReadingAction {
+    if ([self refusesReaderWhileASendRuns]) {
+        return;
+    }
     __weak typeof(self) weakSelf = self;
     [self.payModel performNFCReadingWithCompletion:^(DWPaymentInput *_Nonnull paymentInput) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -108,6 +110,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)defersPaymentRequests {
     return NO;
+}
+
+/// A reader (the scanner, NFC) is refused before it opens while a send runs. Not on the lock screen, which shows
+/// nothing about a send: a code read there is held for the unlock (`defersPaymentRequests`), which refuses it then.
+- (BOOL)refusesReaderWhileASendRuns {
+    return ![self defersPaymentRequests] && [DWExternalSendLauncher refusesReaderWhileASendRunsOver:self];
 }
 
 - (void)presentScannedPaymentInput:(DWPaymentInput *)paymentInput {
