@@ -306,7 +306,8 @@ final class ExternalSendExecutorTests: XCTestCase {
             withdrawalAmounts.append(amountCredits / 1000)
             switch withdrawal {
             case .withdrawal(let check): return check
-            case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
+            case .notChecked, .fundable:
+                return .answer(amountCredits, canWithdraw: true, feeCredits: ExternalSendExecutorTests.twoStepFee * 1000)
             case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
             case .unknown: return nil
             }
@@ -1362,6 +1363,21 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(credits.runs.isEmpty)
     }
 
+    /// Preparation asks the SDK once for a Platform to Core amount and takes the fee and the verdict from that answer:
+    /// a refusal is the amount refused (Send asks again and shows the SDK's reason), even where the fee estimate alone
+    /// would fail on it, as the live estimator does; the estimator is not asked.
+    func testPlatformToCorePreparationTakesItsFeeAndVerdictFromOnePreflight() async throws {
+        balances.spendable = Self.amount * 10
+        fees.estimate = .unavailable
+        platformFunding.withdrawal = .notFundable
+        await assertPrepareThrows(.platformToCore, .balanceNotEnough)
+        platformFunding.withdrawal = .fundable
+        let prepared = try await prepare(makeExecutor(), .platformToCore)
+        XCTAssertEqual(prepared.fee, Self.twoStepFee, "the preflight's fee")
+        XCTAssertEqual(platformFunding.withdrawalAmounts, [Self.amount, Self.amount], "one preflight each")
+        XCTAssertFalse(fees.calls.contains { $0.route == .platformToCore })
+    }
+
     func testPlatformToCoreWithoutAPreflightIsBalanceUnavailable() async {
         balances.spendable = Self.amount * 10
         platformFunding.withdrawal = .unknown
@@ -2043,7 +2059,9 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     func testCreditSourcePrepareFreezesTheBindingFeeForTheExactAmountAndSpendsNothing() async throws {
         let executor = makeExecutor()
-        for route in creditRoutes {
+        // Platform to Core's fee is its SDK preflight's (`testPlatformToCorePreparationTakesItsFeeAndVerdictFromOnePreflight`).
+        let estimated = creditRoutes.filter { !$0.isDecidedBySDKPreflight }
+        for route in estimated {
             fees.estimate = .fee(Self.twoStepFee + UInt64(fees.calls.count))
             let prepared = try await prepare(executor, route)
 
@@ -2051,8 +2069,8 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(prepared.amount, Self.amount)
             XCTAssertEqual(prepared.fee, Self.twoStepFee + UInt64(fees.calls.count - 1), "\(route)")
         }
-        XCTAssertEqual(fees.calls.map(\.route), creditRoutes)
-        XCTAssertEqual(fees.calls.map(\.amount), creditRoutes.map { _ in Self.amount })
+        XCTAssertEqual(fees.calls.map(\.route), estimated)
+        XCTAssertEqual(fees.calls.map(\.amount), estimated.map { _ in Self.amount })
         XCTAssertTrue(credits.runs.isEmpty, "prepare never spends")
         XCTAssertTrue(identityTopUp.runs.isEmpty, "prepare never spends")
         XCTAssertTrue(logged.isEmpty)
@@ -2060,6 +2078,8 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     func testCreditSourceFeeUnavailableBlocksConfirm() async {
         fees.estimate = .unavailable
+        // Platform to Core: an accepted preflight without a fee.
+        platformFunding.withdrawal = .withdrawal(.answer(Self.amount * 1000, canWithdraw: true, feeCredits: 0))
         for route in creditRoutes {
             await assertPrepareThrows(route, .feeUnavailable)
         }
@@ -2105,7 +2125,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testCreditSourceRetryAfterFeeUnavailableAuthenticatesAgain() async throws {
         let executor = makeExecutor()
         prompt.didAuthenticate = true
-        fees.estimate = .unavailable
+        platformFunding.withdrawal = .withdrawal(.answer(Self.amount * 1000, canWithdraw: true, feeCredits: 0))
         do {
             _ = try await prepare(executor, .platformToCore)
             XCTFail("expected feeUnavailable")
@@ -2113,7 +2133,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
         }
 
-        fees.estimate = .fee(Self.twoStepFee)
+        platformFunding.withdrawal = .fundable
         _ = try await prepare(executor, .platformToCore)
 
         XCTAssertEqual(prompt.spendAmounts.count, 2, "no session reuse: Try again asks again")

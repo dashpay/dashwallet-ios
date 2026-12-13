@@ -648,6 +648,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         let estimate: SendFeeEstimate
         if isMax, let feeKind = Self.shieldedFeeKind(route) {
             estimate = .fee(try sweepFee(feeKind, sweepCredits: sweepCredits))
+        } else if route.isDecidedBySDKPreflight {
+            estimate = .fee(try await withdrawalPreflightFee(amountDuffs: amount))
         } else {
             estimate = await fees.estimate(route: route, amount: amount)
         }
@@ -668,15 +670,31 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             minerFee = min(minerFee, fee)
         } else if !(isMax && Self.seamSpendsWholeBalance(route)) {
             // Platform to Core, typed or Max, is decided by the SDK's preflight of that amount, exact in credits: in
-            // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits.
+            // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits. Its
+            // one preflight (`withdrawalPreflightFee`) already gave the fee and the verdict.
             if !route.isDecidedBySDKPreflight {
                 try await requireFits(route: route, amount: amount, fee: fee, isMax: isMax)
+                try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)
             }
-            try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)
         }
         return PreparedExternalSend(
             route: route, amount: amount, fee: fee, assetLockMinerFee: minerFee, isMax: isMax,
             sweepCredits: sweepCredits, plan: .routed(destination: destination))
+    }
+
+    /// Platform to Core: ONE SDK preflight of exactly this withdrawal gives its fee and its verdict. A refusal is the
+    /// amount refused (`balanceNotEnough`: Send asks the SDK again and shows its reason or range); no answer is
+    /// unreadable, and an accepted answer without a fee the fee failure.
+    private func withdrawalPreflightFee(amountDuffs: UInt64) async throws -> UInt64 {
+        let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard !overflow else { throw ExternalSendError.balanceNotEnough }
+        guard let check = await platformFunding.withdrawalCheck(amountCredits: credits) else {
+            throw ExternalSendError.balanceUnavailable
+        }
+        guard check.canWithdraw else { throw ExternalSendError.balanceNotEnough }
+        guard check.estimatedFeeCredits > 0 else { throw ExternalSendError.feeUnavailable }
+        return ExternalSendFeeEstimator.duffs(check.estimatedFeeCredits)
     }
 
     /// A Shielded Max's fee: the sweep plan read again, which must still pay exactly the Max Send planned
