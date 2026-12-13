@@ -168,6 +168,8 @@ final class ShieldedTransferCoordinator {
     var lastFailure: Error?
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
+    /// Reset by the copied `beginTransfer`; the `perform*` calls that set it are not copied.
+    var reachedLocking = false
     let environment: Environment
     var authorizations = 0
     var onAuthorize: (() -> Void)?

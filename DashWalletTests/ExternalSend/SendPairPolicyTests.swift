@@ -39,7 +39,7 @@ final class SendPairPolicyTests: XCTestCase {
     }
 
 
-    private var facts: SendPairFacts { SendPairFacts(ownIdentityID: ownID) }
+    private var facts: SendPairFacts { SendPairFacts(ownIdentityID: ownID, ownIdentityHasUsername: true) }
 
     private func destination(_ kind: Destination.Kind, text: String = "dest", script: Bool = false) -> Destination {
         Destination(type: kind, text: text, isScriptForm: script)
@@ -181,7 +181,7 @@ final class SendPairPolicyTests: XCTestCase {
     }
 
     func testWithoutACurrentIdentityEveryIdentityIDIsSomeoneElses() {
-        let noOwn = SendPairFacts(ownIdentityID: nil)
+        let noOwn = SendPairFacts(ownIdentityID: nil, ownIdentityHasUsername: false)
         let dest = destination(.identityID, text: ownID)
         XCTAssertEqual(SendPairPolicy.decide(source: .core, destination: dest, facts: noOwn),
                        .unavailable(.coreToOtherIdentity))
@@ -192,7 +192,7 @@ final class SendPairPolicyTests: XCTestCase {
     /// AC-07: without a Current identity the Identity source cannot pay anything, whatever reads the decision
     /// (Select source, the starting source, a pin).
     func testWithoutACurrentIdentityTheIdentitySourceIsUnavailableForEveryDestination() {
-        let noOwn = SendPairFacts(ownIdentityID: nil)
+        let noOwn = SendPairFacts(ownIdentityID: nil, ownIdentityHasUsername: false)
         let destinations = [destination(.coreAddress), destination(.shieldedAddress), destination(.platformAddress),
                             destination(.platformAddress, script: true), destination(.identityID, text: ownID),
                             destination(.identityID, text: otherID)]
@@ -203,9 +203,22 @@ final class SendPairPolicyTests: XCTestCase {
         XCTAssertEqual(UnavailableReason.noCurrentIdentity.localizedMessage, "There is no identity to pay from")
     }
 
+    /// A Current identity without a username cannot pay (Identity is a DashPay source), with the same reason as no
+    /// identity, for every reader of the decision; it is still the holder's own identity as a destination.
+    func testACurrentIdentityWithoutAUsernameCannotPayButIsStillTheHoldersOwn() {
+        let noName = SendPairFacts(identity: SelectSourceIdentity(id: ownID, username: nil))
+        XCTAssertEqual(noName, SendPairFacts(identity: SelectSourceIdentity(id: ownID, username: "")))
+        for dest in [destination(.coreAddress), destination(.platformAddress), destination(.identityID, text: otherID)] {
+            XCTAssertEqual(SendPairPolicy.decide(source: .identity, destination: dest, facts: noName),
+                           .unavailable(.noCurrentIdentity), "\(dest)")
+        }
+        XCTAssertEqual(SendPairPolicy.decide(source: .core, destination: destination(.identityID, text: ownID),
+                                             facts: noName), .route(.coreToIdentity))
+    }
+
     func testAnIdentityPinWithoutACurrentIdentityIsReplacedAndFlagged() {
         let result = SendPairPolicy.startingSource(destination: destination(.coreAddress), balances: balances(9, 2, 5),
-                                                   pinned: .identity, facts: SendPairFacts(ownIdentityID: nil))
+                                                   pinned: .identity, facts: SendPairFacts(ownIdentityID: nil, ownIdentityHasUsername: false))
         XCTAssertEqual(result.source, .core)
         XCTAssertTrue(result.sourceChanged)
     }

@@ -1,0 +1,383 @@
+//
+//  Created by Roman Chornyi
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+@testable import dashpay
+import SwiftDashSDK
+import XCTest
+
+/// The Send screen's per-route Max (`LiveSendMaxPlanner`): only the edges are faked (the Core read, the fee estimate,
+/// the Platform funding checks and addresses); the planner and the policies it sizes the Max with are the real ones.
+@MainActor
+final class SendMaxPlannerTests: XCTestCase {
+    private let oneDash: UInt64 = 100_000_000
+
+    // MARK: - Fakes
+
+    /// The Core balance the Core read reports, by source.
+    private final class FakeBalances {
+        var table: [SendSource: UInt64] = [:]
+    }
+
+    @MainActor
+    private final class FakeEstimator: SendFeeEstimating {
+        var results: [SendRoute: SendFeeEstimate] = [:]
+        private(set) var calls: [(route: SendRoute, amount: UInt64)] = []
+
+        func estimate(route: SendRoute, amount: UInt64) async -> SendFeeEstimate {
+            calls.append((route, amount))
+            return results[route] ?? .fee(1_000)
+        }
+    }
+
+    private final class FakeFundingCandidates: PlatformFundingCandidatesReading {
+        /// nil: the addresses cannot be read.
+        var candidates: [PlatformPaymentIdentityFundingPolicy.Candidate]? = []
+
+        func fundingCandidates() async -> [PlatformPaymentIdentityFundingPolicy.Candidate]? {
+            candidates
+        }
+    }
+
+    private let balances = FakeBalances()
+    private let estimator = FakeEstimator()
+    private let fundingCandidates = FakeFundingCandidates()
+    private lazy var platformFunding = FakePlatformSendFunding(candidates: fundingCandidates)
+
+    /// The Platform funding checks the executor makes; the live planner must ask the same ones.
+    private final class FakePlatformSendFunding: PlatformSendFundingChecking {
+        var withdrawal: SendFundingCheck = .fundable
+        var transfer: SendFundingCheck = .fundable
+        /// nil: answered from the addresses, as `LivePlatformSendFunding` does.
+        var identity: SendFundingCheck?
+        private let candidates: FakeFundingCandidates
+        /// The credits of the account a Platform transfer pays from; nil reads as unreadable.
+        var transferCredits: UInt64?
+        private(set) var transferRequests: [[UInt64]] = []
+        private(set) var withdrawalAmounts: [UInt64] = []
+
+        init(candidates: FakeFundingCandidates) {
+            self.candidates = candidates
+        }
+
+        func withdrawalCheck(amountCredits: UInt64) async -> PlatformWithdrawalAmountCheck? {
+            withdrawalAmounts.append(amountCredits / 1000)
+            switch withdrawal {
+            case .withdrawal(let check): return check
+            case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
+            case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
+            case .unknown: return nil
+            }
+        }
+        /// The SDK's Platform to Core maximum; nil reads as unreadable.
+        var withdrawableMax: UInt64?
+        func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
+            withdrawableMax.map { .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000)) } ?? .failed
+        }
+        func canTransferOnPlatform(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
+            transferRequests.append([amountDuffs, feeDuffs])
+            return transfer
+        }
+        func canFundIdentity(amountDuffs: UInt64) async -> SendFundingCheck {
+            if let identity { return identity }
+            guard let list = candidates.candidates else { return .unknown }
+            return PlatformPaymentIdentityFundingPolicy.canFund(candidates: list, fundingDuffs: amountDuffs)
+                ? .fundable : .notFundable
+        }
+        func transferAccountCredits() async -> UInt64? { transferCredits }
+
+        /// The SDK's shield preflight; nil reads as a preflight that threw. By default it can shield 10 DASH.
+        var capacity: PlatformShieldCapacity? = .init(
+            canShield: true, accountBalanceCredits: 1_000_000_000_000, usableBalanceCredits: 1_000_000_000_000,
+            feeReserveCredits: 0, maxShieldableCredits: 1_000_000_000_000)
+        private(set) var limitReads = 0
+        func shieldCapacity() async -> PlatformShieldCapacity? {
+            limitReads += 1
+            return capacity
+        }
+        /// The most one Shielded transition can carry, in credits; nil while the notes cannot price one.
+        var shieldedCeiling: UInt64?
+        func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
+            limitReads += 1
+            return shieldedCeiling
+        }
+    }
+
+    private func livePlanner() -> LiveSendMaxPlanner {
+        LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
+                           platformFunding: platformFunding)
+    }
+
+    /// The Core read the live planner gets: the fake balances' Core figure, and a fixed zero reason.
+    private var coreRead: @MainActor () -> CoreMaxRead {
+        { [balances] in CoreMaxRead(feeAwareMax: 0, spendable: balances.table[.core], zeroReason: "core zero") }
+    }
+
+
+    private func address(_ firstByte: UInt8, credits: UInt64) -> PlatformPaymentIdentityFundingPolicy.Candidate {
+        PlatformPaymentIdentityFundingPolicy.Candidate(
+            addressType: 0, hash: Data([firstByte] + Array(repeating: 0, count: 19)), balance: credits)
+    }
+
+    // MARK: - LiveSendMaxPlanner: the balance less the fee on the routes without a planner of their own
+
+    func testTheLivePlannerFillsTheBalanceLessTheFeeOnTheRouteWithoutAPlanner() async {
+        balances.table = [.core: 5_000_000, .shielded: 3_000_000, .platform: 2_000_000]
+        estimator.results = [.coreToIdentity: .fee(2_250, assetLockMinerFee: 2_250)]
+        let live = livePlanner()
+        let coreToIdentity = await live.maxPlan(route: .coreToIdentity).plan?.duffs
+        XCTAssertEqual(coreToIdentity, 5_000_000 - 2_250)
+    }
+
+    /// The real estimate: a Core → Identity Max pays the top-up's Platform fee and the lock's miner fee out of the
+    /// balance, so the lock (Max plus the Platform fee) and the miner fee spend the balance.
+    func testACoreToIdentityMaxLeavesTheTopUpPlatformFeeAndTheMinerFeeOutOfTheBalance() async throws {
+        struct MinerFeeOnly: SendFeeSourcing {
+            func coreSendFeeDuffs(amountDuffs: UInt64) async throws -> UInt64 { 2_250 }
+            func shieldedFeeCredits(kind: PlatformWalletManager.ShieldedFeeKind, numActions: Int) async throws
+                -> UInt64 { throw CancellationError() }
+            func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64 {
+                throw CancellationError()
+            }
+        }
+        balances.table = [.core: 5_000_000]
+        let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), coreRead: coreRead,
+                                      fundingCandidates: fundingCandidates, platformFunding: platformFunding)
+        let plan = await live.maxPlan(route: .coreToIdentity)
+        let max = try XCTUnwrap(plan.plan?.duffs)
+        let platformFee = ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs
+        XCTAssertEqual(max, 5_000_000 - platformFee - 2_250)
+        let lock = LiveCoreTwoStepSend.identityTopUpLockDuffs(amountDuffs: max, platformFeeDuffs: platformFee)
+        XCTAssertEqual(lock.map { $0 + 2_250 }, 5_000_000)
+    }
+
+    /// Shielded to an Identity ID is sized like the other Shielded routes, by the sweep plan of the pool top-up, so
+    /// the Send screen's fee estimate is never asked for it.
+    func testTheLivePlannerSizesShieldedToIdentityByTheSweepPlanNotTheBalanceLessTheFee() async {
+        balances.table = [.shielded: 3_000_000]
+        estimator.results = [.shieldedToIdentity: .fee(13_001)]
+        let live = livePlanner()
+        let plan = await live.maxPlan(route: .shieldedToIdentity)
+        XCTAssertNotEqual(plan.plan?.duffs, 3_000_000 - 13_001)
+        XCTAssertTrue(estimator.calls.isEmpty, "\(estimator.calls)")
+    }
+
+    /// The sweep answer from the notes: with the fee priced but no note prefix paying more than it, too little for the
+    /// fee; an unpriced fee or no notes, unavailable; a published balance that differs, waiting; otherwise the plan.
+    func testTheSweepAnswerTellsTooLittleForTheFeeFromAnUnpricedFee() {
+        let fee: (Int) -> UInt64? = { 1_000 * UInt64($0) }
+        func answer(_ notes: [UInt64], _ published: UInt64, _ fee: (Int) -> UInt64?) -> ShieldedSweepAvailability {
+            ShieldedSweepPlanner.availability(noteValues: notes, publishedBalance: published, feeForActions: fee)
+        }
+        XCTAssertEqual(answer([900, 800], 1_700, fee), .insufficientForFee)
+        XCTAssertEqual(answer([900, 800], 1_700, { _ in nil }), .unavailable)
+        XCTAssertEqual(answer([], 0, fee), .unavailable)
+        XCTAssertEqual(answer([9_000], 1, fee), .waitingForConfirmation(1))
+        guard case .ready(let plan) = answer([9_000], 9_000, fee) else { return XCTFail("a pool that pays its fee") }
+        XCTAssertEqual(plan.amountCredits, 7_000)
+    }
+
+    /// The reasons the live planner gives, in the old screens' words: a sweep waiting for an earlier spend, a sweep
+    /// under one duff, a pool it cannot read; a pending drain, a drain without enough funds, one of too many inputs
+    /// (planned, with its notice); a Core Max of 0; a Platform balance that cannot shield anything.
+    func testTheLivePlannerSaysWhyThereIsNoMaxOnEachRoute() async {
+        func sweep(_ credits: UInt64) -> ShieldedSweepAvailability {
+            .ready(ShieldedSweepPlan(amountCredits: credits, feeCredits: 1, inputCredits: credits + 1,
+                                     remainingCredits: 0, followUpCredits: 0))
+        }
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.waitingForConfirmation(5_000_000), feeKind: .withdrawal),
+                       .unavailable(reason: SendViewModel.shieldedConfirmingMessage(5_000_000)))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999), feeKind: .withdrawal),
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable, feeKind: .withdrawal), .unavailable(reason: nil))
+        // Priced, but no note pays more than its fee: too little for the fee, not the fee failure.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.insufficientForFee, feeKind: .withdrawal),
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
+        // The plan's fee for the notes it spends goes with the Max, for Send to show.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500), feeKind: .transfer),
+                       .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))
+        // A sweep to Core above Platform's maximum withdrawal cannot be cut down to it: no Max, with the limit named.
+        // The other fee kinds have no such maximum.
+        let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(maximum), feeKind: .withdrawal),
+                       .planned(SendMaxPlan(duffs: maximum / 1000, sweepCredits: maximum, sweepFeeCredits: 1)))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(maximum + 1), feeKind: .withdrawal),
+                       .unavailable(reason: IdentityWithdrawViewModel.maximumWithdrawalMessage))
+        let minimum = IdentityWithdrawViewModel.minimumWithdrawalCredits
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(minimum - 1), feeKind: .withdrawal),
+                       .unavailable(reason: IdentityWithdrawViewModel.minimumWithdrawalMessage))
+        for kind in [PlatformWalletManager.ShieldedFeeKind.transfer, .unshield, .identityTopUpFromPool] {
+            XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(maximum + 1), feeKind: kind),
+                           .planned(SendMaxPlan(duffs: maximum / 1000, sweepCredits: maximum + 1, sweepFeeCredits: 1)))
+        }
+
+        func quote(_ status: WalletDrainPreview.Status, credits: UInt64?) -> WalletDrainPreview {
+            WalletDrainPreview(candidateInputCount: 3, candidateBalanceDuffs: 1_000_000, poolFeeCredits: 9_000_000,
+                               estimatedL1FeeDuffs: 500, estimatedRecipientCredits: credits, status: status)
+        }
+        // A marker left by an earlier Max: only a pending one stops the Max; a finished or never-sent one is cleared.
+        XCTAssertEqual(LiveSendMaxPlanner.drainMarkerPlan(.pending(hasOutpoint: true)),
+                       .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
+        XCTAssertNil(LiveSendMaxPlanner.drainMarkerPlan(.completed))
+        XCTAssertNil(LiveSendMaxPlanner.drainMarkerPlan(.notSent))
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: nil, insufficientFunds: "short"),
+                       .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.insufficientFunds, credits: nil), insufficientFunds: "short"),
+                       .unavailable(reason: "short"))
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.ready, credits: 999), insufficientFunds: "short"),
+                       .unavailable(reason: "short"), "under one duff pays nothing")
+        guard case .planned(let tooMany) = LiveSendMaxPlanner.drainPlan(
+            quote: quote(.inputLimitMayBeExceeded, credits: 900_000_000), insufficientFunds: "short") else {
+            return XCTFail("a drain of too many inputs keeps its Max")
+        }
+        XCTAssertEqual(tooMany.duffs, 900_000)
+        XCTAssertNotNil(tooMany.notice)
+        // Above the SDK's input limit the quote carries no amount: the input-limit notice, not insufficient funds.
+        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.inputLimitMayBeExceeded, credits: nil), insufficientFunds: "short"),
+                       .unavailable(reason: tooMany.notice))
+
+        XCTAssertEqual(LiveSendMaxPlanner.plan(0, zeroReason: "fee"), .unavailable(reason: "fee"), "a Core Max of 0")
+        platformFunding.capacity = PlatformShieldCapacity(
+            canShield: false, accountBalanceCredits: 1_000, usableBalanceCredits: 0, feeReserveCredits: 1_000,
+            maxShieldableCredits: 0)
+        let cannotShield = await livePlanner().maxPlan(route: .platformToShielded)
+        XCTAssertEqual(cannotShield, .unavailable(reason: InternalTransferViewModel.platformShieldHeadroomUnavailableMessage))
+    }
+
+    /// No fee read is the fee failure (no reason); a fee that eats the balance says so, as the old screens do.
+    func testTheLivePlannerHasNoMaxWithoutABalanceOrAFeeAndSaysWhyWhenTheFeeEatsTheBalance() async {
+        balances.table = [.core: 1_000]
+        estimator.results = [.coreToIdentity: .unavailable]
+        let live = livePlanner()
+        let noFee = await live.maxPlan(route: .coreToIdentity)
+        estimator.results = [.coreToIdentity: .fee(2_250, assetLockMinerFee: 2_250)]
+        let feeAboveBalance = await live.maxPlan(route: .coreToIdentity)
+        XCTAssertEqual(noFee, .unavailable(reason: nil))
+        XCTAssertEqual(feeAboveBalance,
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core)))
+        // No Core balance: the balance itself is why, from the same read as the balance, in Core to Core's words.
+        balances.table = [.core: 0]
+        let empty = await live.maxPlan(route: .coreToIdentity)
+        XCTAssertEqual(empty, .unavailable(reason: "core zero"))
+        let coreToCore = await live.maxPlan(route: .coreToCore)
+        XCTAssertEqual(coreToCore, .unavailable(reason: "core zero"), "one rule for both Core routes")
+    }
+
+    /// One address of 1 DASH: the top-up keeps its fee headroom on that address, so the Max is below the balance
+    /// less the observed fee.
+    func testThePlatformToIdentityMaxIsWhatTheTopUpCanFundNotTheBalanceLessTheFee() async {
+        let candidates = [address(1, credits: oneDash * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)]
+        fundingCandidates.candidates = candidates
+        balances.table = [.platform: oneDash]
+        estimator.results = [.platformToIdentity: .fee(41_500)]
+        let live = livePlanner()
+
+        let max = await live.maxPlan(route: .platformToIdentity)
+
+        let fundable = PlatformPaymentIdentityFundingPolicy.maxFundableDuffs(candidates: candidates)
+        XCTAssertEqual(max, .planned(SendMaxPlan(duffs: fundable, sweepCredits: nil)))
+        XCTAssertLessThan(fundable, oneDash - 41_500)
+    }
+
+    func testThePlatformToIdentityMaxSaysWhyWhenNoAddressCanPayAndIsUnreadWhenTheyCannotBeRead() async {
+        balances.table = [.platform: oneDash]
+        let live = livePlanner()
+        fundingCandidates.candidates = [address(1, credits: PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits)]
+        let nothingFundable = await live.maxPlan(route: .platformToIdentity)
+        fundingCandidates.candidates = nil
+        let unreadable = await live.maxPlan(route: .platformToIdentity)
+        XCTAssertEqual(nothingFundable,
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.platform)))
+        XCTAssertEqual(unreadable, .unavailable(reason: nil))
+    }
+
+
+    /// O10: Send asks the funding checks preparation asks (`requireFundable`), route for route.
+    func testTheLivePlannerAsksTheSameFundingChecksAsPreparation() async {
+        let live = livePlanner()
+        platformFunding.withdrawal = .notFundable
+        platformFunding.transfer = .notFundable
+        platformFunding.identity = .unknown
+        let toCore = await live.canFund(route: .platformToCore, amount: 7, fee: 1, isMax: false)
+        let toPlatform = await live.canFund(route: .platformToPlatform, amount: 7, fee: 2, isMax: false)
+        let toIdentity = await live.canFund(route: .platformToIdentity, amount: 7, fee: 1, isMax: false)
+        let unknownFee = await live.canFund(route: .platformToPlatform, amount: 7, fee: nil, isMax: false)
+        let core = await live.canFund(route: .coreToCore, amount: 7, fee: 1, isMax: false)
+        let toCoreMax = await live.canFund(route: .platformToCore, amount: 7, fee: 1, isMax: true)
+        let toPlatformMax = await live.canFund(route: .platformToPlatform, amount: 7, fee: 2, isMax: true)
+        XCTAssertEqual(toCore, .withdrawal(.answer(7_000, canWithdraw: false)), "the SDK's answer, kept whole")
+        XCTAssertEqual(toPlatform, .notFundable)
+        XCTAssertEqual(toIdentity, .unknown)
+        XCTAssertEqual(unknownFee, .unknown, "a transfer cannot be checked without its fee")
+        XCTAssertEqual(core, .notChecked)
+        XCTAssertEqual(toCoreMax, .withdrawal(.answer(7_000, canWithdraw: false)),
+                       "a Platform to Core Max is the SDK's to accept, like a typed amount")
+        XCTAssertEqual(toPlatformMax, .notFundable, "a transfer Max still spends one account")
+        XCTAssertEqual(platformFunding.withdrawalAmounts, [7, 7])
+        XCTAssertEqual(platformFunding.transferRequests, [[7, 2], [7, 2]])
+        platformFunding.capacity = nil
+        let toShieldedUnread = await live.canFund(route: .platformToShielded, amount: 7, fee: 1, isMax: false)
+        XCTAssertEqual(toShieldedUnread, .unknown, "a shield preflight that threw is no answer")
+    }
+
+    /// A Platform to Core Max is the SDK's maximum the executor checks again at Send (`platformMaxRefusal`), so the two
+    /// read the same number; unreadable stays unknown rather than 0.
+    func testThePlatformToCoreMaxIsTheMaximumTheExecutorChecksAtSend() async {
+        let live = livePlanner()
+        platformFunding.withdrawableMax = 123_456_789
+        let readable = await live.maxPlan(route: .platformToCore)
+        XCTAssertEqual(readable, .planned(SendMaxPlan(duffs: 123_456_789, sweepCredits: nil)))
+        platformFunding.withdrawableMax = nil
+        let unreadable = await live.maxPlan(route: .platformToCore)
+        XCTAssertEqual(unreadable,
+                       .unavailable(reason: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage),
+                       "a lookup that threw says so, never a Max of 0")
+    }
+
+
+    /// O10: a Platform transfer pays from one account, so its Max is that account's credits less the fee reserve,
+    /// not the wallet's total.
+    func testThePlatformTransferMaxIsThePayingAccountsCreditsLessTheReserve() async {
+        let accountCredits: UInt64 = 300_000_000_000
+        platformFunding.transferCredits = accountCredits
+        let live = livePlanner()
+        let max = await live.maxPlan(route: .platformToPlatform)
+        let expected = TransferSpendAmountPolicy.spendableCredits(
+            balanceCredits: accountCredits, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
+        XCTAssertEqual(max, .planned(SendMaxPlan(duffs: expected, sweepCredits: nil)))
+        platformFunding.transferCredits = nil
+        let unreadable = await live.maxPlan(route: .platformToPlatform)
+        XCTAssertEqual(unreadable, .unavailable(reason: nil))
+    }
+}
+
+private extension SendMaxPlanResult {
+    var plan: SendMaxPlan? {
+        if case .planned(let plan) = self { return plan }
+        return nil
+    }
+}
+
+private extension LiveSendMaxPlanner {
+    /// The plan on a fresh read of the route's funding limit, as a source read gives it.
+    func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
+        await maxPlan(route: route, limit: await fundingLimit(route: route))
+    }
+
+    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
+        await canFund(route: route, amount: amount, fee: fee, isMax: isMax, limit: await fundingLimit(route: route))
+    }
+}
