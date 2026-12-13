@@ -421,11 +421,12 @@ struct UsernameMarketplaceService {
     @discardableResult
     func requestContestedName(label: String) async throws -> Date? {
         let (wallet, container, identityId) = try requireOwnContext()
-        // Capture the network BEFORE the PIN prompt and FFI awaits — a
-        // network switch mid-flight must not scope the bookmark to the
-        // newly-selected network (the network-explicit overload exists
-        // for exactly this).
-        guard let network = WalletEnvironment.network else {
+        // The running network, read with the container and before the PIN
+        // prompt and the FFI awaits. The signer below is built only while that
+        // container is still the running wallet's store, so the fund ceiling,
+        // the signature and both bookmarks use this one network even if the
+        // network is switched mid-flight.
+        guard let network = SwiftDashSDKHost.shared.runningNetwork else {
             throw ServiceError.noNetwork
         }
         // Before the PIN prompt: a fund that cannot be stated stops here.
