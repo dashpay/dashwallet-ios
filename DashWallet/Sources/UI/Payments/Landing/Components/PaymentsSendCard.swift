@@ -49,11 +49,11 @@ struct PaymentsSendCard: View {
     }
 
     /// The callback a row's tap calls.
-    func handler(for action: SendMenuAction) -> () -> Void {
-        switch action {
-        case .openContactFlow: return onSendToUsername
-        case .openAddressScreen: return onSendToAddress
-        case .openQRScanner: return onScanQR
+    func handler(for row: SendMenuRow) -> () -> Void {
+        switch row {
+        case .sendToUsername: return onSendToUsername
+        case .sendToAddress: return onSendToAddress
+        case .scanQR: return onScanQR
         }
     }
 
@@ -64,7 +64,7 @@ struct PaymentsSendCard: View {
                     PaymentsActionRow(
                         iconSystemName: row.iconSystemName,
                         title: row.title,
-                        action: handler(for: row.action)
+                        action: handler(for: row)
                     )
                 }
             }

@@ -17,14 +17,6 @@
 
 import Foundation
 
-/// What a Send menu row does when tapped. The view layer maps each case to
-/// the destination it already opens.
-enum SendMenuAction: Equatable {
-    case openContactFlow
-    case openAddressScreen
-    case openQRScanner
-}
-
 /// The rows of the Send tab menu (SCR-01), in display order.
 enum SendMenuRow {
     case sendToUsername
@@ -38,14 +30,6 @@ enum SendMenuRow {
         case .sendToUsername: return String(localized: "Send to username", comment: "Payments")
         case .sendToAddress: return String(localized: "Send to Dash address", comment: "Payments")
         case .scanQR: return String(localized: "Scan Dash QR", comment: "Payments")
-        }
-    }
-
-    var action: SendMenuAction {
-        switch self {
-        case .sendToUsername: return .openContactFlow
-        case .sendToAddress: return .openAddressScreen
-        case .scanQR: return .openQRScanner
         }
     }
 }

@@ -18,21 +18,11 @@
 @testable import dashpay
 import XCTest
 
-/// The Send tab menu model (SCR-01, AC-20): three rows, in this order, each with the
-/// action it triggers today.
+/// The Send tab menu model (SCR-01, AC-20): three rows, in this order, each calling its own callback.
 final class SendMenuTests: XCTestCase {
     func testMenuListsThreeRowsInOrder() {
         XCTAssertEqual(SendMenuRow.allRows.map(\.title),
                        ["Send to username", "Send to Dash address", "Scan Dash QR"])
-    }
-
-    func testRowsCarryTheirActions() {
-        XCTAssertEqual(SendMenuRow.allRows.map(\.action),
-                       [.openContactFlow, .openAddressScreen, .openQRScanner])
-    }
-
-    func testUsernameRowOpensExistingContactFlow() {
-        XCTAssertEqual(SendMenuRow.sendToUsername.action, .openContactFlow)
     }
 
     // MARK: - The card's wiring: each row the card shows calls its own callback
@@ -54,7 +44,7 @@ final class SendMenuTests: XCTestCase {
         let card = card(showsUsername: true, spy: spy)
         XCTAssertEqual(card.visibleRows, [.sendToUsername, .sendToAddress, .scanQR])
         for row in card.visibleRows {
-            card.handler(for: row.action)()
+            card.handler(for: row)()
         }
         XCTAssertEqual(spy.calls, ["username", "address", "scan"])
     }
@@ -64,7 +54,7 @@ final class SendMenuTests: XCTestCase {
         let card = card(showsUsername: false, spy: spy)
         XCTAssertEqual(card.visibleRows, [.sendToAddress, .scanQR])
         for row in card.visibleRows {
-            card.handler(for: row.action)()
+            card.handler(for: row)()
         }
         XCTAssertEqual(spy.calls, ["address", "scan"])
     }
