@@ -946,10 +946,12 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountDuffs, 0)
         XCTAssertEqual(vm.state, .maxUnavailable)
         XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
-        planner.table[.coreToCore] = 0
         planner.notices[.coreToCore] = "why"
         await vm.retryFee()
         XCTAssertEqual(vm.amountErrorMessage, "why", "the plan's own words when it has them")
+        balances.table[.core] = 0
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .maxUnavailable, "with its reason and Try again, also on an empty source")
     }
 
     /// An Identity Max below one duff leaves nothing to send, and says so.

@@ -378,8 +378,7 @@ final class SendAmountViewModel: ObservableObject {
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
-            // Within the balance less the fee but above what one transition carries (the notes, or Platform's maximum
-            // withdrawal): the old Send's words.
+            // Within the balance less the fee but above one transition's ceiling (notes or maximum withdrawal): old Send's words.
             if let ceiling = facts.aboveShieldedCeiling, fitsBalanceLessFee {
                 return SendViewModel.shieldedSpendLimitMessage(
                     ceiling, feeKind: route.flatMap(ExternalSendExecutor.shieldedFeeKind))
@@ -414,8 +413,8 @@ final class SendAmountViewModel: ObservableObject {
     var state: State {
         if facts.balance == .loading { return .estimating }
         if route?.isDecidedBySDKPreflight == true { return sdkDecidedState }
-        // An empty source is not enough before any fee answer: a pool-sized fee cannot even be estimated without coins.
-        if facts.balance == .known(0) { return .notEnough }
+        // An empty source is not enough before any fee answer, but a Max that found nothing with a reason says it (Try again).
+        if facts.balance == .known(0) { return facts.max == .unplanned && maxNotice != nil ? .maxUnavailable : .notEnough }
         if facts.fee == .pending { return .estimating }
         // An unreadable balance is a failure before any amount is typed, so its error and Try again show at once.
         if facts.fee == .failed || facts.funding == .unknown || facts.balance == .unknown { return .feeFailed }
