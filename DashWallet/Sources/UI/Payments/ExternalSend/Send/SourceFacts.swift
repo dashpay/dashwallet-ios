@@ -60,13 +60,13 @@ struct SourceFacts: Equatable {
     }
 
     /// The amount is the route's Max: being planned after a Max tap, being planned again for a new source or balance
-    /// (the amount already was a Max), planned, with the Shielded sweep plan's exact credits, or a Max that could not
-    /// be planned again: the amount on screen is an earlier Max, which is not sent until a new plan lands or the
-    /// amount is edited.
+    /// (the amount already was a Max), planned, with the Shielded sweep plan's exact credits and its fee for the notes
+    /// it spends, or a Max that could not be planned again: the amount on screen is an earlier Max, which is not sent
+    /// until a new plan lands or the amount is edited.
     enum Max: Equatable {
         case planning
         case replanning
-        case planned(sweepCredits: UInt64?)
+        case planned(sweepCredits: UInt64?, sweepFeeCredits: UInt64? = nil)
         case unplanned
     }
 
@@ -83,6 +83,10 @@ struct SourceFacts: Equatable {
     var confirmRefusedAmount = false
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?
+    /// The Max (`max`, the request's own intent: a first tap or a re-plan) waits for the chain to sync before it is
+    /// planned (`SendAmountViewModel.replanMax`), which the sync then plans. A new source read clears it; an edit
+    /// leaves it but drops the Max, which the sync then skips (it plans only while `max` is set).
+    var awaitsSync = false
 
     var knownBalance: UInt64? {
         if case .known(let value) = balance { return value }

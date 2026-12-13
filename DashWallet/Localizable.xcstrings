@@ -15307,6 +15307,17 @@
         }
       }
     },
+    "%@, so the source was changed to %@." : {
+      "comment" : "External send",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, so the source was changed to %2$@."
+          }
+        }
+      }
+    },
     "%@, spending up to %@ of your identity's credits until %@" : {
       "comment" : "DashConnect App Connect v2: what a key can do, an amount with its unit (0.5 DASH), a date",
       "localizations" : {
@@ -87748,6 +87759,9 @@
         }
       }
     },
+    "Balance not enough" : {
+      "comment" : "External send"
+    },
     "Balance unavailable" : {
       "comment" : "Balance not restored\nMax requires a known source balance\nSelected source balance not restored",
       "localizations" : {
@@ -112753,6 +112767,9 @@
           }
         }
       }
+    },
+    "Check your connection and try again." : {
+      "comment" : "External send"
     },
     "Check your email and enter the verification code." : {
       "comment" : "DashSpend",
@@ -141205,6 +141222,9 @@
         }
       }
     },
+    "Core address" : {
+      "comment" : "External send"
+    },
     "Core can't pay a Platform address yet" : {
       "comment" : "External send"
     },
@@ -149636,6 +149656,9 @@
           }
         }
       }
+    },
+    "Couldn't calculate the network fee" : {
+      "comment" : "External send"
     },
     "Couldn't check for a link" : {
       "comment" : "Voting",
@@ -204890,6 +204913,9 @@
           }
         }
       }
+    },
+    "Everything above the DashPay reserve is already spent, so Max is off. You can still type an amount." : {
+      "comment" : "External send"
     },
     "Evonode" : {
       "comment" : "Identities\nSPV sync peer type\nVoting",
@@ -377156,6 +377182,9 @@
         }
       }
     },
+    "Payment request" : {
+      "comment" : "External send"
+    },
     "Payment URI unavailable" : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -385043,7 +385072,7 @@
       }
     },
     "Platform address" : {
-      "comment" : "Send screen destination type",
+      "comment" : "External send\nSend screen destination type",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -479437,7 +479466,7 @@
       }
     },
     "Shielded address" : {
-      "comment" : "Send screen destination type",
+      "comment" : "External send\nSend screen destination type",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -520202,6 +520231,9 @@
         }
       }
     },
+    "The amount is set by the payment request." : {
+      "comment" : "External send"
+    },
     "The amount is too large to transfer." : {
       "comment" : "InternalTransfer",
       "localizations" : {
@@ -537315,7 +537347,7 @@
       "comment" : "BIP70 payment error: the merchant acknowledged the payment, the wallet did not finish it"
     },
     "The minimum amount you can send is %@" : {
-      "comment" : "Coinbase",
+      "comment" : "Coinbase\nExternal send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -576621,6 +576653,9 @@
         }
       }
     },
+    "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working." : {
+      "comment" : "External send"
+    },
     "This limit cannot be shared between the app's keys." : {
       "comment" : "DashConnect funding limit keypad",
       "localizations" : {
@@ -585040,6 +585075,9 @@
           }
         }
       }
+    },
+    "This tops up your own Identity credits." : {
+      "comment" : "External send"
     },
     "This transaction is confirmed and can't be removed." : {
       "comment" : "Remove never-accepted transaction: local state says it's on-chain",
@@ -705482,6 +705520,9 @@
           }
         }
       }
+    },
+    "Your identity" : {
+      "comment" : "External send"
     },
     "Your Identity balance can't cover this amount plus the network fee. Enter a smaller amount and try again." : {
       "comment" : "Identity withdrawal — Platform refused the amount as more than the balance can cover",
