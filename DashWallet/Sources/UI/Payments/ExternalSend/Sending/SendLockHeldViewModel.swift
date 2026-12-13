@@ -95,8 +95,12 @@ final class SendLockHeldViewModel: ObservableObject {
             comment: "External send")
     }
 
+    /// The coordinator's text when another attempt is using the lock: shown instead of the plain failure.
+    private var inProgressText: String?
+
     var failureMessage: String? {
         guard state == .failed else { return nil }
+        if let inProgressText { return inProgressText }
         return String(
             localized: "The transfer could not be finished. Try again, or finish it later from the transaction details.",
             comment: "External send")
@@ -130,6 +134,7 @@ final class SendLockHeldViewModel: ObservableObject {
     func finish() async {
         guard state != .finishing, !isLeft else { return }
         state = .finishing
+        inProgressText = nil
         let ending: Ending
         do {
             let outcome = try await resumer.resume(lock)
@@ -138,8 +143,9 @@ final class SendLockHeldViewModel: ObservableObject {
         } catch DWIdentityAuthorizer.AuthError.cancelled {
             log("cancelled")
             ending = .authCancelled
-        } catch AssetLockRecoveryService.RecoveryError.inProgress {
+        } catch AssetLockRecoveryService.RecoveryError.inProgress(let message) {
             log("inProgress")
+            inProgressText = message
             ending = .inProgress
         } catch let error where Self.isFinal(error) {
             log("refused(\(Self.errorType(error)))")
@@ -211,17 +217,23 @@ final class SendLockHeldViewModel: ObservableObject {
     /// not track, or a route the recovery has no resume for. Anything that can change (the wallet reloading, another
     /// attempt on the lock, a failed read, a failed submission) keeps Try again.
     static func isFinal(_ error: Error) -> Bool {
-        guard case AssetLockRecoveryService.RecoveryError.failed(_, let underlying?) = error else {
-            if case AssetLockRecoveryService.RecoveryError.unsupportedRoute = error { return true }
-            return false
-        }
-        switch AssetLockInputLimit.innermost(underlying) {
-        case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked:
+        guard let recoveryError = error as? AssetLockRecoveryService.RecoveryError else { return false }
+        switch recoveryError {
+        case .unsupportedRoute:
             return true
-        case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
-            return isFinal(coordinatorError)
-        default:
+        case .notReady, .noIdentity, .inProgress, .failed(_, nil):
             return false
+        case .failed(_, let underlying?):
+            switch AssetLockInputLimit.innermost(underlying) {
+            case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
+                return isFinal(coordinatorError)
+            // The SDK's own refusals no later call changes (dashpay/platform `PlatformWalletError`). Its other cases,
+            // and any error type that is not ours, may change: Try again stays.
+            case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked:
+                return true
+            default:
+                return false
+            }
         }
     }
 

@@ -128,7 +128,7 @@ final class SendLockHeldViewModelTests: XCTestCase {
 
         await viewModel.finish()
 
-        XCTAssertNotNil(viewModel.failureMessage)
+        XCTAssertEqual(viewModel.failureMessage, "busy", "the coordinator's text, not the plain failure")
         XCTAssertTrue(results.isEmpty)
     }
 

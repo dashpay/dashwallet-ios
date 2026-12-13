@@ -299,8 +299,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// Leaves the held lock for the transaction details' Rebroadcast. Allowed while Finish runs, because the resume can
-    /// wait for the lock's proof without a deadline: the resume is not cancelled and goes on, and the result it
-    /// reports after the flow ended is dropped (`finish` runs once).
+    /// wait for the lock's proof without a deadline: the resume is not cancelled and goes on.
     /// The sheet's Close and its swipe; SwiftUI also writes the sheet closed when a link, a scan or a switch dismisses
     /// the host. Every one ends as `leftHeldLock` (`finish`); a running Finish goes on and reports its result itself.
     func closeFromLockHeld() {
@@ -315,8 +314,10 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// The holder's Close, and every dismissal of the host but one while a send runs (`detach()`). A flow that
-    /// already ended reports nothing.
-    func close() {
+    /// already ended reports nothing. Returns how it ended (nil when it had ended already): a host that left the
+    /// screen reads the held lock's notice from it, as it no longer handles a finish.
+    @discardableResult
+    func close() -> Finish? {
         finish(.closed)
     }
 
@@ -535,7 +536,10 @@ final class ExternalSendFlow: ObservableObject {
         case let .infoToast(title, message):
             finish(.toast(title: title, message: message))
         case .sendFailed(let content):
-            if isDetached { return finish(.failedAfterLeaving(content)) }
+            if isDetached {
+                finish(.failedAfterLeaving(content))
+                return
+            }
             step = .sendFailed(content)
             // A Max not confirmed at send: Send plans it again behind Send failed, so Retry opens it planned on the
             // balance as it is now, or with the SDK's reason and Try again.
@@ -544,7 +548,10 @@ final class ExternalSendFlow: ObservableObject {
             }
         case .lockHeld(let lock):
             // The host left while the send ran: the holder finishes the lock from its transaction details.
-            if isDetached { return finish(.leftHeldLock(finishing: false)) }
+            if isDetached {
+                finish(.leftHeldLock(finishing: false))
+                return
+            }
             let viewModel = SendLockHeldViewModel(lock: lock, resumer: lockResumer)
             viewModel.onFinished = { [weak self] result in self?.finishedLockHeld(result) }
             // Captured by value: the flow and its host may be gone when a Finish the holder left ends.
@@ -590,8 +597,9 @@ final class ExternalSendFlow: ObservableObject {
 
     /// Ends the flow once: releases the opening, cancels the open, the Retry's fetch and a preparation still running,
     /// discards a Confirm that is not sending, closes Address and reports `result`. Later calls do nothing.
-    private func finish(_ requested: Finish) {
-        guard !isEnded else { return }
+    @discardableResult
+    private func finish(_ requested: Finish) -> Finish? {
+        guard !isEnded else { return nil }
         var result = requested
         // The one exit of the held-lock sheet: its Close, a swipe, SwiftUI writing it closed as the host is dismissed,
         // and `close()` all end here, and the holder is told about the lock.
@@ -610,6 +618,7 @@ final class ExternalSendFlow: ObservableObject {
         sendViewModel?.close()
         addressViewModel?.close()
         onFinish?(result)
+        return result
     }
 }
 

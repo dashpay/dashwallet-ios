@@ -439,7 +439,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case drainRecipientUnknown
         /// A Max drain's marker could not be read right now.
         case drainRecipientUnavailable
-        /// The store has no row for the lock a resume names: no later attempt finds one.
+        /// The store has no row for the lock a resume names (yet: a restore's batched drain can write it later).
         case assetLockRowMissing
         /// A resume named a different recipient than the one its lock was
         /// built for. Nothing was sent; the lock stays tracked.
@@ -528,7 +528,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
             case .assetLockRowMissing:
                 return String(
-                    localized: "This transfer's record is not on this device, so it cannot be finished from here. Your funds remain locked.",
+                    localized: "This transfer's record is not on this device yet. Try again later; your funds remain locked.",
                     comment: "InternalTransfer recovery: no stored row for the asset lock")
             case .resumeRecipientMismatch:
                 return String(
@@ -1141,7 +1141,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case .found(let found):
             row = found
         case .missing:
-            // No row for this lock: no later attempt finds one either.
+            // No row for this lock now. After a restore a row can land later (the persister's batched drain), so the
+            // transaction details may try again; the held-lock sheet sends the holder there.
             failBeforeResume(CoordinatorError.assetLockRowMissing)
             return
         case .unreadable:

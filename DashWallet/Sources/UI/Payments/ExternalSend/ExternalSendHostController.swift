@@ -78,10 +78,10 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         detachRunningSend()
         guard !isDetached else { return }
         flow.onRequestFailed = nil
-        // `close()` ends a held-lock sheet still up as `leftHeldLock` (`handle` keeps its notice); it is posted now
-        // that the screens are gone.
-        flow.close()
+        // A host that left the screen handles no finish (it would dismiss screens that are no longer its own): a
+        // held-lock sheet still up ends as `leftHeldLock`, whose notice is posted now that the screens are gone.
         flow.onFinish = nil
+        if let ended = flow.close(), case .leftHeldLock = ended { pendingHeldLockNotice = ended }
         postHeldLockNotice()
     }
 
