@@ -374,8 +374,11 @@ static NSString *DWReversedHexString(NSData *data) {
                                                if (error || !preparedSend) {
                                                    // No PIN has been given yet, and on the lock screen the balance is
                                                    // hidden: the build's error text can carry wallet figures, so a
-                                                   // fixed message stands in for it there.
-                                                   NSString *message = self.onLockScreen
+                                                   // fixed message stands in for it there. A refusal below the
+                                                   // minimum names only the minimum, and unlocking cannot fix it.
+                                                   BOOL showsOwnText = !self.onLockScreen ||
+                                                                       (error && [DWWalletSendService isOutputBelowMinimumError:error]);
+                                                   NSString *message = !showsOwnText
                                                                            ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet and try again.",
                                                                                                @"Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures")
                                                                            : error.localizedDescription;

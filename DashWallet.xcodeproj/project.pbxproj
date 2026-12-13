@@ -1833,6 +1833,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		CB9000022FE1000000000002 /* CoinbaseTransactionMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB9000012FE1000000000001 /* CoinbaseTransactionMetadataTests.swift */; };
 		CB9100022FE2000000000002 /* CoinbaseTransferAmountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB9100012FE2000000000001 /* CoinbaseTransferAmountTests.swift */; };
 		B22765F5EC05E5EE8186D9E2 /* RetiredCrowdNodeDefaultsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4466DE8A4A8417FA6C235BE /* RetiredCrowdNodeDefaultsTests.swift */; };
+		D0571A2B3C4D5E6F70819203 /* DustOutputMinimumTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0571A2B3C4D5E6F70819204 /* DustOutputMinimumTests.swift */; };
 		3E5F7A9C1B3D5F7092B4D6F8 /* MaxSendFeeReserveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C3E5F9B2D4F6081A3C5E7 /* MaxSendFeeReserveTests.swift */; };
 		5D1E7C3A9F2B4E6081C3A5D7 /* CoinbaseDepositFailedErrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B2F4D6A1C3E5F7092A4B6C8 /* CoinbaseDepositFailedErrorTests.swift */; };
 		6E2A8C4B1D3F5A7092C4E6B8 /* WiperRemovesCrowdNodeKeysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3E5A7B2D4F6081B3D5F7A9 /* WiperRemovesCrowdNodeKeysTests.swift */; };
@@ -3666,6 +3667,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		CB9000012FE1000000000001 /* CoinbaseTransactionMetadataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseTransactionMetadataTests.swift; sourceTree = "<group>"; };
 		CB9100012FE2000000000001 /* CoinbaseTransferAmountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseTransferAmountTests.swift; sourceTree = "<group>"; };
 		D4466DE8A4A8417FA6C235BE /* RetiredCrowdNodeDefaultsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetiredCrowdNodeDefaultsTests.swift; sourceTree = "<group>"; };
+		D0571A2B3C4D5E6F70819204 /* DustOutputMinimumTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DustOutputMinimumTests.swift; sourceTree = "<group>"; };
 		7A1C3E5F9B2D4F6081A3C5E7 /* MaxSendFeeReserveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaxSendFeeReserveTests.swift; sourceTree = "<group>"; };
 		8B2F4D6A1C3E5F7092A4B6C8 /* CoinbaseDepositFailedErrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseDepositFailedErrorTests.swift; sourceTree = "<group>"; };
 		9C3E5A7B2D4F6081B3D5F7A9 /* WiperRemovesCrowdNodeKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiperRemovesCrowdNodeKeysTests.swift; sourceTree = "<group>"; };
@@ -7233,6 +7235,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				CB9000012FE1000000000001 /* CoinbaseTransactionMetadataTests.swift */,
 				CB9100012FE2000000000001 /* CoinbaseTransferAmountTests.swift */,
 				D4466DE8A4A8417FA6C235BE /* RetiredCrowdNodeDefaultsTests.swift */,
+				D0571A2B3C4D5E6F70819204 /* DustOutputMinimumTests.swift */,
 				7A1C3E5F9B2D4F6081A3C5E7 /* MaxSendFeeReserveTests.swift */,
 				8B2F4D6A1C3E5F7092A4B6C8 /* CoinbaseDepositFailedErrorTests.swift */,
 				9C3E5A7B2D4F6081B3D5F7A9 /* WiperRemovesCrowdNodeKeysTests.swift */,
@@ -10398,6 +10401,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				CB9000022FE1000000000002 /* CoinbaseTransactionMetadataTests.swift in Sources */,
 				CB9100022FE2000000000002 /* CoinbaseTransferAmountTests.swift in Sources */,
 				B22765F5EC05E5EE8186D9E2 /* RetiredCrowdNodeDefaultsTests.swift in Sources */,
+				D0571A2B3C4D5E6F70819203 /* DustOutputMinimumTests.swift in Sources */,
 				3E5F7A9C1B3D5F7092B4D6F8 /* MaxSendFeeReserveTests.swift in Sources */,
 				5D1E7C3A9F2B4E6081C3A5D7 /* CoinbaseDepositFailedErrorTests.swift in Sources */,
 				6E2A8C4B1D3F5A7092C4E6B8 /* WiperRemovesCrowdNodeKeysTests.swift in Sources */,
