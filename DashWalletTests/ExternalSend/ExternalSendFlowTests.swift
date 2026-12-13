@@ -1529,6 +1529,7 @@ final class ExternalSendFlowTests: XCTestCase {
         locked.performNFCReadingAction()
         XCTAssertEqual(lockedModel.nfcReads, 1)
         // A routed entry dismisses nothing: the running send keeps its screen.
+        routeOnTestnet()
         let routed = EntryScreen()
         let scanned = DWPaymentInputBuilder().paymentInput(with: coreLink)
         for entry in [ExternalSendEntry.link(coreLink), .scanned(scanned), .scanner] {
@@ -1568,6 +1569,7 @@ final class ExternalSendFlowTests: XCTestCase {
 
     /// An `EntryScreen` as the root of a visible window, and the flows a route opens built on `harness`'s fakes.
     private func entryScreen(_ harness: Harness) throws -> EntryScreen {
+        routeOnTestnet()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.keyWindow
         let window = UIWindow(windowScene: scene)
@@ -1604,6 +1606,19 @@ final class ExternalSendFlowTests: XCTestCase {
     }
 
     private var coreLink: URL { URL(string: "dash:\(coreAddress)")! }
+
+    /// The router reads an entry for the app's network (`WalletEnvironment.networkKind`, mainnet on a host with no
+    /// saved network) and the flow it opens is the harness's testnet one: the host is put on testnet until the test
+    /// ends, so both read one network, as they do in the app.
+    private func routeOnTestnet() {
+        let key = WalletEnvironment.currentChainTypeKey
+        let defaults = UserDefaults.standard
+        let stored = defaults.object(forKey: key)
+        defaults.set(WalletEnvironment.NetworkKind.testnet.rawValue, forKey: key)
+        addTeardownBlock {
+            if let stored { defaults.set(stored, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+    }
 
     /// A link over a sheet in a navigation controller opens Send once the sheet is gone, on Home.
     func testALinkOverANavigationSheetOpensSendOnceTheSheetIsGone() async throws {
@@ -1777,6 +1792,7 @@ final class ExternalSendFlowTests: XCTestCase {
 
     /// With no wallet on screen (setup, a key migration) the tab bar is out of the window: a link opens nothing on it.
     func testALinkWhileTheTabBarIsNotOnScreenOpensNothing() {
+        routeOnTestnet()
         let harness = makeHarness()
         var flowsBuilt = 0
         let makeFlow = ExternalSendHostController.makeFlow
