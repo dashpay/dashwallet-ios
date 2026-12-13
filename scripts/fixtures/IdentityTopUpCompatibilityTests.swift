@@ -256,9 +256,12 @@ import XCTest
     }
 
     func testTheSecondLegSignsOnTheRunningNetwork() async throws {
-        host.runningNetwork = .mainnet
-        _ = try await topUp()
-        XCTAssertEqual(host.wallet!.signerNetworks, [.mainnet])
+        for network in [Network.mainnet, .testnet] {
+            host.wallet = ManagedPlatformWallet()
+            host.runningNetwork = network
+            _ = try await topUp()
+            XCTAssertEqual(host.wallet!.signerNetworks, [network])
+        }
     }
 
     func testAStoreSwitchDuringTheUnshieldStopsTheSecondLeg() async {
