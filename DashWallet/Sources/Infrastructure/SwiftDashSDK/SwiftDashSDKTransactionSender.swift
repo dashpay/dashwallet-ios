@@ -96,6 +96,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// carry several outputs. Build + sign via the same `CoreTransactionBuilder`
     /// path as the single-recipient variant; broadcast is deferred to `broadcast(_:)`.
     static func buildAndSign(recipients: [(address: String, amountDuffs: UInt64)]) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: SendSigner) {
+        try refuseOutputsBelowMinimum(recipients.map(\.amountDuffs))
         logger.info("💸 TXSEND :: building+signing \(recipients.count, privacy: .public) recipient(s) via PlatformWalletManager.coreWallet")
 
         let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, signer: SendSigner) in
@@ -142,6 +143,16 @@ final class SwiftDashSDKTransactionSender: NSObject {
         return (tx, txHash, built.signer)
     }
 
+    /// Refuses a payment with an output below `CoreTxConstants.minOutputAmount`.
+    /// Nodes drop such a transaction without answering, so the broadcast would
+    /// end with an unknown outcome instead of a refusal; every Core send that
+    /// signs a payment output goes through here first.
+    static func refuseOutputsBelowMinimum(_ amountsDuffs: [UInt64]) throws {
+        guard let smallest = amountsDuffs.min(), smallest < CoreTxConstants.minOutputAmount else { return }
+        logger.info("💸 TXSEND :: refused — an output is below the dust minimum")
+        throw SendError.outputBelowMinimum
+    }
+
     /// Build + sign a MAYACHAIN-style swap deposit: vault payment at VOUT0, a zero-value
     /// OP_RETURN memo at VOUT1, and change returned to VIN0 when change exists.
     /// Nothing is broadcast — pass the result to `broadcast(_:)`.
@@ -150,6 +161,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
         amountDuffs: UInt64,
         memo: String
     ) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: SendSigner) {
+        try refuseOutputsBelowMinimum([amountDuffs])
         let memoData = Data(memo.utf8)
         guard memoData.count <= Self.maxSwapMemoBytes else {
             throw SendError.invalidSwapMemo("Swap memo is too long. Please refresh and try again.")
@@ -1285,6 +1297,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
         case coinJoinMoveQuoteStale
         /// The wallet or network the transaction was signed with is no longer the active one.
         case signerChanged
+        /// A payment output is below `CoreTxConstants.minOutputAmount`; nothing was signed.
+        case outputBelowMinimum
 
         var errorDescription: String? {
             switch self {
@@ -1304,6 +1318,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 return String(
                     localized: "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again.",
                     comment: "Send refused: another wallet or network became active between the confirmation and the broadcast")
+            case .outputBelowMinimum:
+                return CoreTxConstants.minimumOutputMessage
             }
         }
     }

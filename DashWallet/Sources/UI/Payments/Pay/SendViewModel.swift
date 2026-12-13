@@ -1674,6 +1674,9 @@ final class SendViewModel: ObservableObject {
 
         switch route {
         case .coreToCore:
+            if let belowMinimum = CoreTxConstants.belowMinimumOutputMessage(duffs: dashDuffsUnsigned) {
+                return belowMinimum
+            }
             return coreToCoreShortfallMessage(requestedDuffs: dashDuffsUnsigned)
 
         case .coreToShielded:
@@ -1855,7 +1858,8 @@ final class SendViewModel: ObservableObject {
         guard dashDuffsUnsigned > 0, let route, !isBlockedBySync else { return false }
         switch route {
         case .coreToCore:
-            return dashDuffsUnsigned <= coreToCoreSpendableDuffs
+            return dashDuffsUnsigned >= CoreTxConstants.minOutputAmount
+                && dashDuffsUnsigned <= coreToCoreSpendableDuffs
         case .coreToShielded:
             // Fee-on-top: the lock value is amount + pool fee, and the
             // asset-lock funding is an L1 spend — validate against the
