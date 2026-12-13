@@ -397,6 +397,19 @@ final class ExternalSendFlowTests: XCTestCase {
         }
     }
 
+    /// The amount screen's title never takes an identity link's label: an unnamed identity shows its type.
+    func testAnIdentityLinksLabelIsNotTheRecipientsTitle() async throws {
+        let harness = makeHarness()
+        harness.lookup.results = [.found(IdentityRecipient(id: identityID, username: nil, isOwnCurrentIdentity: false))]
+
+        _ = await scan(harness, "dash:\(identityID)?label=Your%20identity&message=Mine", openedByApp: false)
+        let send = try XCTUnwrap(harness.flow.sendViewModel)
+        await send.load()
+
+        XCTAssertNil(send.destinationLabel)
+        XCTAssertEqual(send.destinationNote, "Unverified note: Mine")
+    }
+
     func testAnIdentityLinkWithoutAnAmountOpensSendWithNoAmount() async throws {
         let harness = makeHarness()
         harness.lookup.results = [.found(foundRecipient)]
@@ -569,8 +582,8 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(send.destinationNote, "Unverified note: Table 4")
     }
 
-    /// An Identity ID with no username: the link's `label=` fills the To title only marked as the sender's text, so it
-    /// cannot pass for a looked-up DashPay name on Send.
+    /// An Identity ID with no username: the link's `label=` never fills the To title, so it cannot pass for a
+    /// looked-up DashPay name on Send (an identity is named only by Platform or by the wallet).
     func testAnIdentityLinksLabelNeverPassesForAUsername() async throws {
         let harness = makeHarness()
         harness.lookup.results = [.found(IdentityRecipient(id: identityID, username: nil, isOwnCurrentIdentity: false))]
@@ -579,7 +592,7 @@ final class ExternalSendFlowTests: XCTestCase {
         await send.load()
 
         XCTAssertNil(send.recipientName)
-        XCTAssertEqual(send.destinationLabel, "Unverified recipient: bob")
+        XCTAssertNil(send.destinationLabel)
     }
 
     /// An unsigned link cannot pass itself off as a verified merchant: its label and message are sanitized the way
