@@ -44,6 +44,7 @@ final class DustOutputMinimumTests: XCTestCase {
         }
     }
 
+    #if DASHPAY
     func testAContactPaymentIsRefusedBeforeItIsPrepared() async {
         do {
             _ = try await WalletSendService.shared.prepareContactPayment(
@@ -53,6 +54,7 @@ final class DustOutputMinimumTests: XCTestCase {
             assertIsOutputBelowMinimum(error)
         }
     }
+    #endif
 
     func testTheRefusalNamesTheMinimum() {
         XCTAssertEqual(
