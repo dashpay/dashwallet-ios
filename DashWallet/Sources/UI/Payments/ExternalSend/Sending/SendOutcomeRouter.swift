@@ -86,7 +86,7 @@ struct SendOutcomeRouter {
             return .sendFailed(SendFailedContent(
                 title: String(localized: "Send failed", comment: "External send"),
                 reason: reason.localizedMessage,
-                info: String(localized: "Nothing was sent. Your money is still in your \(SendAmountViewModel.title(of: request.route.source)) balance.", comment: "External send")))
+                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "External send")))
         }
     }
 }

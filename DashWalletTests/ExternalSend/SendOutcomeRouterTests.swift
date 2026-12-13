@@ -44,7 +44,8 @@ final class SendOutcomeRouterTests: XCTestCase {
             route: route,
             destination: Destination(type: .coreAddress, text: "XdestinationAddress", amountDuffs: 5),
             amount: amount,
-            isMax: isMax)
+            isMax: isMax,
+            isOwnIdentityDestination: false)
     }
 
     private func failed(_ reason: NotSentReason, _ request: SendAmountRequest) -> SendFailedContent? {

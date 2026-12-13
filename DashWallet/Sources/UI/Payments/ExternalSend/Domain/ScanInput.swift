@@ -46,7 +46,7 @@ struct ScanInput {
 
     private static func destination(of text: String, network: WalletEnvironment.NetworkKind, openedByApp: Bool,
                                     requestCleared: Bool) -> Destination? {
-        let paymentString = ParsedPaymentURI.paymentString(for: text)
+        let paymentString = DestinationParser.walletPayLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? text
         if case .success(let parsed) = DestinationParser.parse(paymentString, network: network,
                                                                openedByApp: openedByApp) {
             guard requestCleared, parsed.paymentRequestURL != nil, !parsed.isPaymentRequestRequired else {

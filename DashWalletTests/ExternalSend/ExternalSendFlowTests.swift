@@ -455,7 +455,7 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(send.isAmountLocked)
         XCTAssertEqual(send.source, .core)
         XCTAssertEqual(send.destinationLabel, "Unverified recipient: Coffee Shop")
-        XCTAssertEqual(send.destinationNote, "Table 4")
+        XCTAssertEqual(send.destinationNote, "Unverified note: Table 4")
     }
 
     func testACodeWithOnlyARequestIsNotValidOnceTheRequestIsCleared() async {
@@ -557,7 +557,7 @@ final class ExternalSendFlowTests: XCTestCase {
         await send.load()
 
         XCTAssertEqual(send.destinationLabel, "Unverified recipient: Coffee Shop")
-        XCTAssertEqual(send.destinationNote, "Table 4")
+        XCTAssertEqual(send.destinationNote, "Unverified note: Table 4")
     }
 
     /// An Identity ID with no username: the link's `label=` fills the To title only marked as the sender's text, so it
@@ -617,7 +617,7 @@ final class ExternalSendFlowTests: XCTestCase {
         await send.load()
 
         XCTAssertEqual(send.destinationLabel, "Unverified recipient: \\N{LOCK} Amazon")
-        XCTAssertEqual(send.destinationNote, "\\N{LOCK} Paid")
+        XCTAssertEqual(send.destinationNote, "Unverified note: \\N{LOCK} Paid")
     }
 
     // MARK: - One scan acceptance
@@ -2142,6 +2142,7 @@ private final class FakePaymentRequests: PaymentRequestFetching {
 
 private final class FakeClipboard: ClipboardReading {
     private(set) var readCount = 0
+    var hasContent: Bool { false }
 
     func readString() -> String? {
         readCount += 1
@@ -2229,12 +2230,13 @@ private final class FakeEstimator: SendFeeEstimating {
 }
 
 private struct FakeMaxPlanner: SendMaxPlanning {
-    func maxPlan(route: SendRoute) async -> SendMaxPlan? { nil }
+    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
     /// Every amount fits; Platform to Core answers with the SDK's acceptance, as the live planner does.
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
+    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
+        -> SendFundingCheck {
         route.isDecidedBySDKPreflight ? .withdrawal(.answer(amount * 1000, canWithdraw: true)) : .notChecked
     }
-    func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe { .failed }
+    func fundingLimit(route: SendRoute) async -> SendFundingLimit { .none }
 }
 
 private struct FakeConverter: SendAmountConverting {

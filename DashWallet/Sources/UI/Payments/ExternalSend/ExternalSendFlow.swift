@@ -237,10 +237,10 @@ final class ExternalSendFlow: ObservableObject {
         abandonPreparation()
         let select = SelectSourceViewModel(
             destination: destination, selected: sendViewModel.source, currentIdentity: currentIdentity)
-        select.onPick = { [weak self] source in
+        select.onPick = { [weak self] source, facts in
             guard let self, !isEnded else { return }
             step = .send
-            Task { await sendViewModel.pickSource(source) }
+            Task { await sendViewModel.pickSource(source, facts: facts) }
         }
         // Shown at once in its loading state; this is the one load.
         selectSourceViewModel = select
@@ -324,8 +324,8 @@ final class ExternalSendFlow: ObservableObject {
             openSend(destination, recipient)
             return
         }
-        addressViewModel?.beginChecking()
-        defer { addressViewModel?.endChecking() }
+        let check = addressViewModel?.beginChecking()
+        defer { if let check { addressViewModel?.endChecking(check) } }
         do {
             let fetched = try await requestDestination(
                 url: url, callbackScheme: destination.callbackScheme,
