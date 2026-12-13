@@ -21,7 +21,10 @@ enum CoreTxConstants {
 /// would replace the screen are refused.
 ///
 /// Claimed around the wait itself — a standard send's broadcast, a merchant request's
-/// build, acknowledgement and broadcast, a contact payment's send — with `end()` in a `defer`.
+/// build, acknowledgement and awaited broadcast, a contact payment's send — with `end()` in a
+/// `defer`. A merchant request sent without waiting for the verdict (gift cards) releases it once
+/// the merchant has acknowledged: the merchant holds the signed transaction from then on, and the
+/// broadcast that follows in the background decides nothing the user waits for.
 @objc(DWSendInFlight)
 final class SendInFlight: NSObject {
     @objc static let didBeginNotification = Notification.Name("DWSendInFlightDidBegin")
