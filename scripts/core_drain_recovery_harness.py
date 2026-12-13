@@ -187,10 +187,13 @@ final class RecoveryFormTests: XCTestCase {
         _ = reset()
         CoreShieldedDrainService.recorded = nil
         CoreShieldedDrainService.newDrainOffered = false
-        let controller = RecoveryForm().controller!
+        let form = RecoveryForm()
+        form.amountText = "1"
+        let controller = form.controller!
         controller.select()
         await controller.task?.value
-        // The selection ends, so the owner shows its typed amount again; no Try again.
+        // The selection ends, so the owner shows its typed amount again, untouched; no Try again.
+        XCTAssertEqual(form.amountText, "1")
         XCTAssertFalse(controller.isActive)
         XCTAssertNil(controller.actionTitle)
         XCTAssertEqual(controller.notice, "Not offered")
