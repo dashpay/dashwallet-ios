@@ -82,7 +82,11 @@ final class CoreShieldedDrainMaxController: ObservableObject {
 
     var actionTitle: String? {
         guard isActive, !isLoading else { return nil }
-        if isCompleted { return String(localized: "New transfer", comment: "Start a separate transfer") }
+        if isCompleted {
+            // A separate transfer is a new drain: none where the wallet does not offer one.
+            guard CoreShieldedDrainService.isNewDrainOfferedNow else { return nil }
+            return String(localized: "New transfer", comment: "Start a separate transfer")
+        }
         if isPending {
             return hasOutpoint
                 ? String(localized: "Resume transfer", comment: "Resume the same asset lock")

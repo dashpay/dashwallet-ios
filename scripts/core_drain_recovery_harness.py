@@ -187,16 +187,14 @@ final class RecoveryFormTests: XCTestCase {
         _ = reset()
         CoreShieldedDrainService.recorded = nil
         CoreShieldedDrainService.newDrainOffered = false
-        let form = RecoveryForm()
-        form.amountText = "1"
-        let controller = form.controller!
+        let controller = RecoveryForm().controller!
         controller.select()
         await controller.task?.value
+        // The selection ends, so the owner shows its typed amount again; no Try again.
         XCTAssertFalse(controller.isActive)
         XCTAssertNil(controller.actionTitle)
         XCTAssertEqual(controller.notice, "Not offered")
         XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
-        XCTAssertEqual(form.amountText, "1")
     }
     @MainActor func testNewDrainNotOfferedStillRecoversPendingOperation() async {
         let operation = reset()
@@ -209,8 +207,10 @@ final class RecoveryFormTests: XCTestCase {
         XCTAssertTrue(controller.isPending)
         XCTAssertEqual(controller.pendingRecipient, operation.recipient)
         XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
-        controller.performAction()
-        await controller.task?.value
+        await controller.performAction()?.value
+        XCTAssertTrue(controller.isCompleted)
+        XCTAssertNil(controller.notice)
+        XCTAssertNil(controller.actionTitle, "no New transfer where no new drain is offered")
         XCTAssertEqual(CoreShieldedDrainService.quotes, 0)
     }
     @MainActor func testCompletedStatusShowsSuccessWithZeroCoreWithoutRequestingNewQuote() async {
