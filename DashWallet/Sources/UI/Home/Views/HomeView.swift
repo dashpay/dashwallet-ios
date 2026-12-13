@@ -28,8 +28,8 @@ protocol HomeViewDelegate: AnyObject {
     /// preselected — the balance rows' receive arrows land on the QR for
     /// the balance the user tapped, with the Internal tab one tap away.
     func homeViewShowReceive(network: ChainNetwork)
-    /// The mirror for the balance rows' send (out) arrows: the send sheet
-    /// (Send ↔ Internal) pinned to `network` as the source.
+    /// The mirror for the balance rows' send (out) arrows: Send on its
+    /// Address step with `network`'s balance pinned as the source.
     func homeViewShowSend(network: ChainNetwork)
     /// Opens the wallet's masternode list (the Nodes shortcut).
     func homeViewShowMasternodes()

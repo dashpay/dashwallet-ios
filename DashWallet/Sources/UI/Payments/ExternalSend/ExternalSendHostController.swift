@@ -126,32 +126,51 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         return ExternalSendHostController(flow: flow)
     }
 
-    /// The flow of the last scan or link; while it is opening, another scan or link opens nothing. It stops opening
-    /// once the input reached a screen, its request failed, or the flow ended with its host.
-    private static weak var opening: ExternalSendFlow?
+    /// The host of the last scan or link; while its flow is opening, another scan read on a screen opens nothing.
+    /// It stops opening once the input reached a screen, its request failed, or the flow ended with its host.
+    private static weak var openingHost: ExternalSendHostController?
 
-    /// Opens Send for a scanned code or a dash: link over `presenter`. The host shows at once, on Address while an
-    /// Identity ID is checked or a payment request is fetched. A scan or link that read into no input (nil) presents
-    /// nothing and shows the invalid-address alert.
+    /// A scan or link is still opening; a routed entry never asks, as its clear closes that host first.
+    static var isAnotherEntryOpening: Bool { openingHost?.flow.isOpening == true }
+
+    /// Builds the flow a scan or link opens. Test seam: tests open it on fakes.
+    static var makeFlow: () -> ExternalSendFlow = { ExternalSendFlow() }
+
+    /// Opens Send for a code a screen's own scanner read, over that screen (`presenter`): the Home or Payments
+    /// scanner. An entry that replaces the screen (a link, a held scan, `dashwallet://scanqr`) goes through
+    /// `ExternalSendLauncher.route` instead. A code read while such an entry is routed, while another scan opens, or
+    /// on a screen that is no longer there opens nothing.
     static func present(_ input: ScanInput?, from presenter: UIViewController) {
-        guard opening?.isOpening != true else {
+        guard !ExternalSendLauncher.isRoutePending else {
+            DWLogger.log("External send: a scan was dropped, a scan or link is being routed")
+            return
+        }
+        guard !isAnotherEntryOpening else {
             DWLogger.log("External send: a scan or link was dropped, another one is still opening")
             return
         }
         guard !refusedWhileASendRuns(over: presenter) else { return }
-        let anchor = presenter.topController()
-        // Checked before presenting: a dismiss while the host is still animating in would be dropped.
+        guard presenter.view.window != nil, presenter.presentedViewController == nil, !presenter.isInDismissal else {
+            DWLogger.log("External send: a scan was dropped, its screen was replaced")
+            return
+        }
+        open(input, on: presenter)
+    }
+
+    /// Opens what `input` opens on `presenter`, which presents nothing: the host, at once on Address while an
+    /// Identity ID is checked or a payment request is fetched, or for no input (nil) the invalid-address alert.
+    static func open(_ input: ScanInput?, on presenter: UIViewController) {
         guard let input else {
             DWLogger.log("External send: a scan or link read into no destination")
-            presentInvalidAddressAlert(on: anchor)
+            presentInvalidAddressAlert(on: presenter)
             return
         }
         DWLogger.log("External send: opening a \(input.destination.type) scan or link")
-        let flow = ExternalSendFlow()
+        let flow = makeFlow()
         let host = ExternalSendHostController(flow: flow)
         flow.open(input)
-        opening = flow
-        anchor.present(host, animated: true)
+        openingHost = host
+        presenter.present(host, animated: true)
     }
 
     /// True, with the refusal Toast over `presenter` (`refusalText`), while a send runs: a new scan or link would let the holder
@@ -173,11 +192,11 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
                   message: startsAPayment ? SendOutcomeText.notStartedMessage : SendOutcomeText.tryOnceFinishedMessage)
     }
 
-    /// The controller a Toast goes over: the top of `root`, below an alert or a screen being dismissed, which would
-    /// take the Toast with them.
+    /// The controller a Toast goes over: the top of `root`, below an alert or a screen being dismissed (with the
+    /// container it sits in), which would take the Toast with them.
     static func toastPresenter(from root: UIViewController) -> UIViewController {
         var top = root.topController()
-        while top is UIAlertController || top.isBeingDismissed, let below = top.presentingViewController {
+        while top is UIAlertController || top.isInDismissal, let below = top.presentingViewController {
             top = below
         }
         return top
@@ -347,8 +366,9 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     // MARK: - Scanner
 
-    private func presentScanner() {
+    func presentScanner() {
         guard !(presentedViewController is DWQRScanViewController) else { return }
+        guard !Self.refusedWhileASendRuns(over: self, entry: "the scanner", startsAPayment: false) else { return }
         let scanner = DWQRScanViewController()
         scanner.model.delegate = self
         present(scanner, animated: true)
@@ -381,17 +401,174 @@ extension ExternalSendHostController: SuccessTxDetailViewControllerDelegate {
 /// The entry points the ObjC payment screens call.
 @objc(DWExternalSendLauncher)
 final class ExternalSendLauncher: NSObject {
-    /// A scanned QR code, in the unlocked app. A code scanned on the lock screen is held by the root and opened here
-    /// after the lock screen's own unlock.
+    /// A code a screen's own scanner read (Home, Payments), opened over that screen. A code scanned on the lock
+    /// screen is held by the root and routed at the unlock (`routeScanned`).
     @objc @MainActor
     static func presentScanned(_ input: DWPaymentInput, from presenter: UIViewController) {
         ExternalSendHostController.present(ScanInput(input), from: presenter)
     }
 
-    /// A dash: link from another app, in the unlocked app: the root defers a link that arrives while it is locked.
+    /// The entry waiting for the modals to clear; a newer one replaces it (the latest wins).
+    private static var pendingRoute: ExternalSendEntry?
     @objc @MainActor
-    static func presentLink(_ url: URL, from presenter: UIViewController) {
-        ExternalSendHostController.present(ScanInput(link: url), from: presenter)
+    static var isRoutePending: Bool { pendingRoute != nil }
+
+    /// A dash: link another app opened, in the unlocked app.
+    @objc(routeLink:on:isLocked:holdForUnlock:) @MainActor
+    static func routeLink(_ url: URL, on screen: MainTabbarController, isLocked: @escaping () -> Bool,
+                          holdForUnlock: @escaping () -> Void) {
+        route(.link(url), on: screen, isLocked: isLocked, holdForUnlock: holdForUnlock)
+    }
+
+    /// A code scanned on the lock screen, at the unlock.
+    @objc(routeScanned:on:isLocked:holdForUnlock:) @MainActor
+    static func routeScanned(_ input: DWPaymentInput, on screen: MainTabbarController, isLocked: @escaping () -> Bool,
+                             holdForUnlock: @escaping () -> Void) {
+        route(.scanned(input), on: screen, isLocked: isLocked, holdForUnlock: holdForUnlock)
+    }
+
+    /// `dashwallet://scanqr`: Home's scanner.
+    @objc(routeScannerOn:isLocked:holdForUnlock:) @MainActor
+    static func routeScanner(on screen: MainTabbarController, isLocked: @escaping () -> Bool,
+                             holdForUnlock: @escaping () -> Void) {
+        route(.scanner, on: screen, isLocked: isLocked, holdForUnlock: holdForUnlock)
+    }
+
+    /// The one way an entry that replaces the screen opens: refused while a send runs, with nothing dismissed; then
+    /// every modal is cleared, and only once nothing is presented Home shows and the entry opens on `screen`. A
+    /// newer entry meanwhile replaces it. Checked again once clear: locked meanwhile, it is held for the unlock; a
+    /// send started meanwhile refuses it.
+    @MainActor
+    static func route(_ entry: ExternalSendEntry, on screen: ExternalSendEntryScreen, isLocked: @escaping () -> Bool,
+                      holdForUnlock: @escaping () -> Void) {
+        guard !refused(entry, over: screen) else { return }
+        let isClearing = pendingRoute != nil
+        if isClearing { DWLogger.log("External send: a newer scan or link replaces the one waiting to open") }
+        pendingRoute = entry
+        pendingHold = holdForUnlock
+        guard !isClearing else { return }
+        routeID += 1
+        let id = routeID
+        screen.clearModals {
+            // A clear that ends after its route was cancelled (a wipe, a network switch) takes no newer route.
+            guard id == routeID, let entry = pendingRoute else { return }
+            // A send's outcome waiting for the unlock shows once the entry opened, over it, not under it.
+            defer { DetachedSendOutcomes.deliver() }
+            let hold = pendingHold
+            pendingRoute = nil
+            pendingHold = nil
+            if isLocked() {
+                DWLogger.log("External send: the app locked while a scan or link was routed, held for the unlock")
+                hold?()
+                return
+            }
+            guard !refused(entry, over: screen) else { return }
+            // No wallet yet (setup) or a key migration: the tab bar is not on screen and nothing may open on it.
+            guard screen.view.window != nil else {
+                DWLogger.log("External send: a scan or link was dropped, the app shows no wallet")
+                return
+            }
+            screen.showHomeForEntry()
+            switch entry {
+            case .link(let url): ExternalSendHostController.open(ScanInput(link: url), on: screen)
+            case .scanned(let input): ExternalSendHostController.open(ScanInput(input), on: screen)
+            case .scanner: screen.openScanner()
+            }
+        }
+    }
+
+    private static var pendingHold: (() -> Void)?
+    /// The clear a pending route waits on; a cancelled route's clear ends with no entry.
+    private static var routeID = 0
+
+    /// The wallet was wiped or the network switched: an entry still waiting for the modals to clear opens nothing.
+    @objc @MainActor
+    static func cancelPendingRoute() {
+        guard pendingRoute != nil else { return }
+        DWLogger.log("External send: a scan or link waiting to open was dropped, the wallet changed")
+        routeID += 1
+        pendingRoute = nil
+        pendingHold = nil
+        // Not delivered here: the wallet generation moves only later in the wipe or switch. A send's outcome that
+        // waited for the route stays observed, and the next unlock or activation shows it or discards it.
+    }
+
+    @MainActor
+    private static func refused(_ entry: ExternalSendEntry, over screen: UIViewController) -> Bool {
+        switch entry {
+        case .link, .scanned:
+            ExternalSendHostController.refusedWhileASendRuns(over: screen)
+        case .scanner:
+            ExternalSendHostController.refusedWhileASendRuns(over: screen, entry: "the scanner", startsAPayment: false)
+        }
+    }
+
+    /// True when a send runs: the reader (the scanner, NFC) is not opened, and a Toast says to try again once it
+    /// finishes.
+    @objc(refusesReaderWhileASendRunsOver:) @MainActor
+    static func refusesReaderWhileASendRuns(over presenter: UIViewController) -> Bool {
+        ExternalSendHostController.refusedWhileASendRuns(over: presenter, entry: "a reader", startsAPayment: false)
+    }
+}
+
+/// An entry that replaces the screen: a dash: link, a code scanned on the lock screen and held for the unlock, or
+/// `dashwallet://scanqr`, which opens Home's scanner.
+enum ExternalSendEntry {
+    case link(URL)
+    case scanned(DWPaymentInput)
+    case scanner
+}
+
+/// The screen an entry replaces (the tab bar): it clears its modals, shows Home, and opens Home's scanner.
+@MainActor
+protocol ExternalSendEntryScreen: UIViewController {
+    func clearModals(then continuation: @escaping () -> Void)
+    func showHomeForEntry()
+    func openScanner()
+}
+
+/// Dismisses everything presented over `owner`, then runs the continuations once nothing is; a clear under way is
+/// joined. UIKit queues a dismissal behind a presentation or a dismissal it is animating; an interactive swipe in
+/// progress is waited out on its coordinator first, so its end (finished or cancelled) is read again.
+@MainActor
+final class ModalClearer {
+    private weak var owner: UIViewController?
+    private var continuations: [() -> Void] = []
+
+    init(_ owner: UIViewController) {
+        self.owner = owner
+    }
+
+    func clear(then continuation: @escaping () -> Void) {
+        continuations.append(continuation)
+        guard continuations.count == 1 else { return }
+        clearNext()
+    }
+
+    private func clearNext() {
+        guard let owner else { return continuations.removeAll() }
+        guard owner.presentedViewController != nil else {
+            let ready = continuations
+            continuations = []
+            ready.forEach { $0() }
+            return
+        }
+        // `animate` is false when the coordinator can no longer take a completion: the dismissal goes ahead at once.
+        if let coordinator = owner.transitionCoordinator,
+           coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in
+               // Read again once the transition fully ended, not from inside its completion.
+               DispatchQueue.main.async { self?.clearNext() }
+           }) {
+            return
+        }
+        owner.dismiss(animated: false) { [weak self] in self?.clearNext() }
+    }
+}
+
+extension UIViewController {
+    /// Being dismissed, or inside a container that is.
+    var isInDismissal: Bool {
+        sequence(first: self, next: \.parent).contains { $0.isBeingDismissed }
     }
 }
 
@@ -495,6 +672,11 @@ enum DetachedSendOutcomes {
     /// itself: the lock state it would read can still be the previous activation's.
     static func deliver() {
         guard !pending.isEmpty else { return stopObserving() }
+        // A routed entry is about to clear the modals and open over them: the route delivers once it opened.
+        guard !ExternalSendLauncher.isRoutePending else {
+            DWLogger.log("External send: an outcome waits for a scan or link to open")
+            return observe()
+        }
         guard canShow(), let presenter = presenter() else {
             DWLogger.log("External send: an outcome waits for the unlocked app")
             return observe()

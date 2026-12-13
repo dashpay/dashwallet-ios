@@ -138,10 +138,6 @@ final class ParsedPaymentURI: NSObject {
     /// the current network: base58 Core, DIP-0018 bech32m Platform, or
     /// shielded. The QR scanner's accept gate.
     @objc let isAddressPayableForCurrentNetwork: Bool
-    /// True when the address is a bech32m Platform/Shielded destination —
-    /// those can't ride the classic L1 payment processor, so scan entry
-    /// points route them into the Send screen instead.
-    @objc let requiresSendScreenRouting: Bool
 
     /// Mirrors `DSPaymentRequest.isValidAsNonDashpayPaymentRequest` (dash-only arm; the `bitcoin:`
     /// arms are compiled out under `SHAPESHIFT_ENABLED`, undefined in this app), widened to accept
@@ -163,8 +159,7 @@ final class ParsedPaymentURI: NSObject {
                  fiatAmount: Float,
                  hasExplicitScheme: Bool,
                  isAddressValidForCurrentNetwork: Bool,
-                 isAddressPayableForCurrentNetwork: Bool,
-                 requiresSendScreenRouting: Bool) {
+                 isAddressPayableForCurrentNetwork: Bool) {
         self.rawString = rawString
         self.scheme = scheme
         self.address = address
@@ -179,7 +174,6 @@ final class ParsedPaymentURI: NSObject {
         self.hasExplicitScheme = hasExplicitScheme
         self.isAddressValidForCurrentNetwork = isAddressValidForCurrentNetwork
         self.isAddressPayableForCurrentNetwork = isAddressPayableForCurrentNetwork
-        self.requiresSendScreenRouting = requiresSendScreenRouting
         super.init()
     }
 
@@ -202,14 +196,12 @@ final class ParsedPaymentURI: NSObject {
                                     label: nil, message: nil, rURL: nil, callbackScheme: nil,
                                     dashpayUsername: nil, fiatCurrencyCode: nil, fiatAmount: 0,
                                     hasExplicitScheme: false, isAddressValidForCurrentNetwork: false,
-                                    isAddressPayableForCurrentNetwork: false,
-                                    requiresSendScreenRouting: false)
+                                    isAddressPayableForCurrentNetwork: false)
         }
 
         let address = amountSource == .paymentRequest ? nil : uri.address
         let addressValid = address?.isValidDashAddressForCurrentNetwork ?? false
         let classified = address.flatMap(DashAddressClassifier.classify)
-        let isBech32Destination = !addressValid && classified != nil
 
         return ParsedPaymentURI(rawString: raw,
                                 scheme: uri.scheme,
@@ -224,8 +216,7 @@ final class ParsedPaymentURI: NSObject {
                                 fiatAmount: uri.fiatAmount ?? 0,
                                 hasExplicitScheme: uri.kind != .bareAddress,
                                 isAddressValidForCurrentNetwork: addressValid,
-                                isAddressPayableForCurrentNetwork: addressValid || classified != nil,
-                                requiresSendScreenRouting: isBech32Destination)
+                                isAddressPayableForCurrentNetwork: addressValid || classified != nil)
     }
 
     /// Whether the scanner fetches this code's payment request as soon as it is scanned: only a request the new Send
@@ -284,7 +275,6 @@ final class ParsedPaymentURI: NSObject {
                          fiatAmount: fiatAmount,
                          hasExplicitScheme: hasExplicitScheme,
                          isAddressValidForCurrentNetwork: isAddressValidForCurrentNetwork,
-                         isAddressPayableForCurrentNetwork: isAddressPayableForCurrentNetwork,
-                         requiresSendScreenRouting: requiresSendScreenRouting)
+                         isAddressPayableForCurrentNetwork: isAddressPayableForCurrentNetwork)
     }
 }

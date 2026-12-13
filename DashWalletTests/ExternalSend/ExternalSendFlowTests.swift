@@ -665,14 +665,20 @@ final class ExternalSendFlowTests: XCTestCase {
     /// Runs `body` with the wallet on `network`, as the in-app switch leaves it, and puts the stored selection back.
     /// The scanner's verdicts read the wallet's network; a clean test host is on mainnet.
     private func onNetwork(_ network: WalletEnvironment.NetworkKind, _ body: () throws -> Void) rethrows {
+        let restore = putHost(on: network)
+        defer { restore() }
+        try body()
+    }
+
+    /// Puts the test host on `network` (`WalletEnvironment.networkKind`); the returned closure puts it back.
+    private func putHost(on network: WalletEnvironment.NetworkKind) -> () -> Void {
         let key = WalletEnvironment.currentChainTypeKey
         let defaults = UserDefaults.standard
         let stored = defaults.object(forKey: key)
         defaults.set(network.rawValue, forKey: key)
-        defer {
+        return {
             if let stored { defaults.set(stored, forKey: key) } else { defaults.removeObject(forKey: key) }
         }
-        try body()
     }
 
     /// O66: the scanner fetches a payment request only for a Core address or a request with no address; an Identity
@@ -1505,12 +1511,418 @@ final class ExternalSendFlowTests: XCTestCase {
         // A link or the Home scan is refused before it closes the running send's screen.
         let tabBar = UIViewController()
         XCTAssertTrue(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
+        // The Pay screens' readers (Home, Payments) open neither the scanner nor NFC while the send runs.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let pay = DWBasePayViewController()
+        let payModel = FakePayModel()
+        pay.payModel = payModel
+        window.rootViewController = pay
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+        pay.performScanQRCodeAction()
+        XCTAssertNil(pay.presentedViewController, "no scanner opens while a send runs")
+        pay.performNFCReadingAction()
+        XCTAssertEqual(payModel.nfcReads, 0, "no NFC read starts while a send runs")
+        // The lock screen (`defersPaymentRequests`) shows nothing about a send: no reader is refused there.
+        let locked = HeldForUnlockPay()
+        let lockedModel = FakePayModel()
+        locked.payModel = lockedModel
+        locked.performNFCReadingAction()
+        XCTAssertEqual(lockedModel.nfcReads, 1)
+        // A routed entry dismisses nothing: the running send keeps its screen.
+        let routed = EntryScreen()
+        let scanned = DWPaymentInputBuilder().paymentInput(with: coreLink)
+        for entry in [ExternalSendEntry.link(coreLink), .scanned(scanned), .scanner] {
+            ExternalSendLauncher.route(entry, on: routed, isLocked: { false }, holdForUnlock: {})
+        }
+        XCTAssertEqual(routed.clears, 0)
+        XCTAssertFalse(ExternalSendLauncher.isRoutePending)
+        // The Address field's scanner too.
+        let host = ExternalSendHostController(flow: second.flow)
+        pay.present(host, animated: false)
+        await eventually(host.view.window != nil && !host.isBeingPresented, "the host was never presented")
+        host.presentScanner()
+        XCTAssertNil(host.presentedViewController, "the Address field's scanner does not open while a send runs")
 
         first.executor.releaseSend()
         await sending.value
         XCTAssertFalse(ExternalSendFlow.isAnySendRunning)
         XCTAssertFalse(ExternalSendHostController.refusedWhileASendRuns(over: tabBar))
         withExtendedLifetime(second) {}
+    }
+
+    // MARK: - Routing an entry that replaces the screen
+
+    /// The tab bar's part in routing: the same `ModalClearer`, Home and its scanner counted.
+    private final class EntryScreen: UIViewController, ExternalSendEntryScreen {
+        private lazy var clearer = ModalClearer(self)
+        private(set) var clears = 0
+        private(set) var homeShown = 0
+        private(set) var scannersOpened = 0
+        func clearModals(then continuation: @escaping () -> Void) {
+            clears += 1
+            clearer.clear(then: continuation)
+        }
+        func showHomeForEntry() { homeShown += 1 }
+        func openScanner() { scannersOpened += 1 }
+    }
+
+    /// An `EntryScreen` as the root of a visible window, and the flows a route opens built on `harness`'s fakes.
+    private func entryScreen(_ harness: Harness) throws -> EntryScreen {
+        routeOnTestnet()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let screen = EntryScreen()
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        let makeFlow = ExternalSendHostController.makeFlow
+        ExternalSendHostController.makeFlow = { harness.flow }
+        addTeardownBlock { @MainActor in
+            ExternalSendHostController.makeFlow = makeFlow
+            // An open still running would hold the next test's scan.
+            await self.eventually(!ExternalSendHostController.isAnotherEntryOpening, "an open never finished")
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+        return screen
+    }
+
+    /// A sheet as the Payments screen is: a navigation controller with a screen pushed on it.
+    private func presentSheet(on screen: UIViewController, animated: Bool = true) async -> UINavigationController {
+        let sheet = UINavigationController(rootViewController: UIViewController())
+        sheet.pushViewController(UIViewController(), animated: false)
+        screen.present(sheet, animated: animated)
+        if animated {
+            await eventually(sheet.view.window != nil && !sheet.isBeingPresented && screen.transitionCoordinator == nil,
+                             "the sheet was never presented")
+        }
+        return sheet
+    }
+
+    private func route(_ entry: ExternalSendEntry, on screen: EntryScreen, isLocked: @escaping () -> Bool = { false },
+                       hold: @escaping () -> Void = {}) {
+        ExternalSendLauncher.route(entry, on: screen, isLocked: isLocked, holdForUnlock: hold)
+    }
+
+    private var coreLink: URL { URL(string: "dash:\(coreAddress)")! }
+
+    /// The router reads an entry for the app's network (`WalletEnvironment.networkKind`, mainnet on a host with no
+    /// saved network) and the flow it opens is the harness's testnet one: the host is put on testnet until the test
+    /// ends, so both read one network, as they do in the app.
+    private func routeOnTestnet() {
+        addTeardownBlock(putHost(on: .testnet))
+    }
+
+    /// A link over a sheet in a navigation controller opens Send once the sheet is gone, on Home.
+    func testALinkOverANavigationSheetOpensSendOnceTheSheetIsGone() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = await presentSheet(on: screen)
+
+        route(.link(coreLink), on: screen)
+
+        await eventually(screen.presentedViewController is ExternalSendHostController, "Send never opened")
+        XCTAssertNil(sheet.presentingViewController, "the sheet is gone")
+        XCTAssertEqual(screen.homeShown, 1)
+        await eventually(harness.flow.sendViewModel != nil, "the link never opened Send")
+    }
+
+    /// A link while a sheet still animates in waits for it, clears it and opens Send.
+    func testALinkWhileASheetAnimatesInOpensSendAfterIt() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = UINavigationController(rootViewController: UIViewController())
+        screen.present(sheet, animated: true)
+
+        route(.link(coreLink), on: screen)
+
+        await eventually(screen.presentedViewController is ExternalSendHostController, "Send never opened")
+        XCTAssertNil(sheet.presentingViewController)
+    }
+
+    /// A link while a sheet closes itself (animated) waits for that, then opens Send.
+    func testALinkWhileASheetClosesItselfOpensSendAfterIt() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = await presentSheet(on: screen)
+        sheet.dismiss(animated: true)
+
+        route(.link(coreLink), on: screen)
+
+        await eventually(screen.presentedViewController is ExternalSendHostController, "Send never opened")
+        XCTAssertNil(sheet.presentingViewController)
+    }
+
+    /// With nothing presented the entry opens at once.
+    func testALinkWithNothingPresentedOpensSendAtOnce() throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+
+        route(.link(coreLink), on: screen)
+
+        XCTAssertTrue(screen.presentedViewController is ExternalSendHostController)
+        XCTAssertEqual(screen.clears, 1)
+    }
+
+    /// A second entry while the first waits for the modals to clear replaces it: only the latest opens.
+    func testOnlyTheLatestOfTwoRoutedEntriesOpens() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+        var flowsBuilt = 0
+        ExternalSendHostController.makeFlow = {
+            flowsBuilt += 1
+            return harness.flow
+        }
+
+        route(.link(coreLink), on: screen)
+        route(.link(URL(string: "dash:not-an-address")!), on: screen)
+
+        await eventually(screen.presentedViewController is UIAlertController, "the latest entry never opened")
+        XCTAssertEqual(flowsBuilt, 0, "the replaced link opened nothing")
+        XCTAssertEqual(screen.homeShown, 1)
+    }
+
+    /// The app locked while the modals cleared: the entry is held for the unlock and nothing opens.
+    func testAnEntryRoutedWhileTheAppLockedIsHeldForTheUnlock() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+        var held = 0
+
+        route(.link(coreLink), on: screen, isLocked: { true }, hold: { held += 1 })
+
+        await eventually(held == 1, "the entry was never held")
+        XCTAssertNil(screen.presentedViewController, "the modals were cleared, nothing opened")
+        XCTAssertEqual(screen.homeShown, 0)
+    }
+
+    /// `dashwallet://scanqr` opens Home's scanner once the modals are gone.
+    func testScanqrOpensHomesScannerOnceTheModalsAreGone() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+
+        route(.scanner, on: screen)
+
+        await eventually(screen.scannersOpened == 1, "the scanner never opened")
+        XCTAssertNil(screen.presentedViewController)
+        XCTAssertEqual(screen.homeShown, 1)
+    }
+
+    /// A code a screen's own scanner reads while an entry is routed opens nothing: the routed one replaces that screen.
+    func testAScanReadOnAScreenWhileAnEntryIsRoutedOpensNothing() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        let sheet = await presentSheet(on: screen)
+        let landing = try XCTUnwrap(sheet.topViewController)
+
+        route(.link(coreLink), on: screen)
+        ExternalSendHostController.present(scanInput("dash:\(coreAddress)"), from: landing)
+
+        XCTAssertNil(landing.presentedViewController)
+        await eventually(screen.presentedViewController is ExternalSendHostController, "the routed link never opened")
+    }
+
+    /// A code the scanner reads while an earlier scan still opens is dropped.
+    func testAScanWhileAnotherStillOpensIsDropped() async throws {
+        let harness = makeHarness(fetchResult: .success(details()))
+        harness.fetcher.holds = true
+        let screen = try entryScreen(harness)
+        addTeardownBlock { @MainActor in harness.fetcher.release() }
+        ExternalSendHostController.present(scanInput("dash:?r=\(requestURL.absoluteString)"), from: screen)
+        let host = try XCTUnwrap(screen.presentedViewController as? ExternalSendHostController)
+        await eventually(harness.fetcher.isHolding, "the request was never fetched")
+        await eventually(host.view.window != nil && !host.isBeingPresented, "the host was never presented")
+
+        ExternalSendHostController.present(scanInput("dash:\(coreAddress)"), from: host)
+
+        XCTAssertNil(host.presentedViewController, "the second scan opened nothing")
+    }
+
+    /// A send's outcome that waited for the unlock shows once a routed entry opened, over it, not under it.
+    func testAnOutcomeWaitingForTheUnlockShowsOverTheRoutedEntry() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+        let saved = (DetachedSendOutcomes.canShow, DetachedSendOutcomes.presenter,
+                     DetachedSendOutcomes.currentWalletGeneration, DetachedSendOutcomes.show)
+        var shownOver: [UIViewController] = []
+        DetachedSendOutcomes.resetForTests()
+        DetachedSendOutcomes.canShow = { true }
+        DetachedSendOutcomes.presenter = { ExternalSendHostController.toastPresenter(from: screen) }
+        DetachedSendOutcomes.currentWalletGeneration = { 7 }
+        DetachedSendOutcomes.show = { _, presenter in shownOver.append(presenter) }
+        addTeardownBlock { @MainActor in
+            DetachedSendOutcomes.resetForTests()
+            (DetachedSendOutcomes.canShow, DetachedSendOutcomes.presenter,
+             DetachedSendOutcomes.currentWalletGeneration, DetachedSendOutcomes.show) = saved
+        }
+
+        route(.link(coreLink), on: screen)
+        DetachedSendOutcomes.post(.init(style: .error, text: "Send failed", callbackURL: nil, walletGeneration: 7))
+
+        XCTAssertTrue(shownOver.isEmpty, "not shown while the modals clear")
+        await eventually(shownOver.count == 1, "the outcome never showed")
+        XCTAssertTrue(shownOver.first is ExternalSendHostController, "shown over the entry that opened")
+    }
+
+    /// A wipe or a network switch drops an entry still waiting for the modals to clear: nothing opens after it.
+    func testAnEntryWaitingToOpenIsDroppedByAWipe() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+
+        route(.link(coreLink), on: screen)
+        ExternalSendLauncher.cancelPendingRoute()
+
+        XCTAssertFalse(ExternalSendLauncher.isRoutePending)
+        await eventually(screen.presentedViewController == nil, "the sheet was never cleared")
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertNil(screen.presentedViewController, "nothing opened after the wipe")
+        XCTAssertEqual(screen.homeShown, 0)
+    }
+
+    /// With no wallet on screen (setup, a key migration) the tab bar is out of the window: a link opens nothing on it.
+    func testALinkWhileTheTabBarIsNotOnScreenOpensNothing() {
+        routeOnTestnet()
+        let harness = makeHarness()
+        var flowsBuilt = 0
+        let makeFlow = ExternalSendHostController.makeFlow
+        ExternalSendHostController.makeFlow = {
+            flowsBuilt += 1
+            return harness.flow
+        }
+        defer { ExternalSendHostController.makeFlow = makeFlow }
+        let screen = EntryScreen()
+
+        route(.link(coreLink), on: screen)
+
+        XCTAssertEqual(flowsBuilt, 0, "no flow starts, so no merchant is contacted")
+        XCTAssertEqual(screen.homeShown, 0)
+        XCTAssertFalse(ExternalSendLauncher.isRoutePending)
+    }
+
+    /// Every entry that replaces the screen goes through the router: the root's pay and scanqr links and the entry
+    /// held for the unlock, and the tab bar presents nothing for them itself.
+    func testEveryEntryThatReplacesTheScreenGoesThroughTheRouter() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("DashWallet/Sources/UI")
+        let root = try String(contentsOf: sources.appendingPathComponent("RootNavigation/DWAppRootViewController.m"),
+                              encoding: .utf8)
+        let tabBar = try String(contentsOf: sources.appendingPathComponent("Main/MainTabbarController.swift"),
+                                encoding: .utf8)
+        for call in ["DWExternalSendLauncher routeLink:", "DWExternalSendLauncher routeScannerOn:",
+                     "DWExternalSendLauncher routeScanned:"] {
+            XCTAssertTrue(root.contains(call), call)
+        }
+        for bypass in ["performPayTo:", "presentScanned:", "mainController performScanQRCodeAction"] {
+            XCTAssertFalse(root.contains(bypass), bypass)
+        }
+        for bypass in ["ExternalSendHostController.present(", "performPay(to:", "homeController?.performPay"] {
+            XCTAssertFalse(tabBar.contains(bypass), bypass)
+        }
+    }
+
+    /// Every place the root replaces the wallet's tab bar (both wipe paths, a network switch) resets the unlock
+    /// holders, through one method, before it drops the tab bar.
+    func testEveryBoundaryThatReplacesTheWalletResetsTheUnlockHolders() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("DashWallet/Sources/UI")
+        let root = try String(contentsOf: sources.appendingPathComponent("RootNavigation/DWAppRootViewController.m"),
+                              encoding: .utf8)
+        XCTAssertEqual(root.components(separatedBy: "_mainController = nil;").count - 1, 3)
+        // Each boundary, from its start to the line that drops the tab bar, resets the holders.
+        for boundary in ["currentNetworkDidChangeBlock = ^{", "- (void)didWipeWallet {",
+                         "- (void)beginWipeWalletWithAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization {"] {
+            let start = try XCTUnwrap(root.range(of: boundary), boundary).upperBound
+            let end = try XCTUnwrap(root.range(of: "_mainController = nil;", range: start ..< root.endIndex), boundary)
+            let window = root[start ..< end.lowerBound]
+            XCTAssertFalse(window.contains("\n- ("), "\(boundary): the window left its method")
+            let lines = window.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            XCTAssertTrue(lines.contains("[self resetUnlockHolders];") || lines.contains("[strongSelf resetUnlockHolders];"),
+                          boundary)
+        }
+        let reset = try XCTUnwrap(root.range(of: "- (void)resetUnlockHolders {")).upperBound
+        let bodyEnd = try XCTUnwrap(root.range(of: "\n}\n", range: reset ..< root.endIndex)).lowerBound
+        let body = String(root[reset ..< bodyEnd])
+        for holder in ["showsInvitationAfterUnlock = NO", "heldPaymentEntry = nil", "discardHeldNotice",
+                       "cancelPendingRoute"] {
+            XCTAssertTrue(body.contains(holder), holder)
+        }
+    }
+
+    /// The clear of a route a wipe cancelled ends after a new route started on the new tab bar: it takes nothing,
+    /// and the new route opens on the new tab bar.
+    func testTheClearOfACancelledRouteTakesNoNewerRoute() async throws {
+        let harness = makeHarness()
+        let old = try entryScreen(harness)
+        let replaced = try entryScreen(harness)
+        _ = await presentSheet(on: old)
+        _ = await presentSheet(on: replaced)
+
+        route(.link(coreLink), on: old)
+        ExternalSendLauncher.cancelPendingRoute()
+        route(.link(coreLink), on: replaced)
+
+        await eventually(replaced.presentedViewController is ExternalSendHostController, "the new route never opened")
+        XCTAssertEqual(old.homeShown, 0, "the old tab bar's clear took nothing")
+        XCTAssertFalse(old.presentedViewController is ExternalSendHostController)
+    }
+
+    /// Owner decision: the held invitation notice shows at an unlock only with no entry held or being routed and
+    /// the app still unlocked; otherwise it stays held. The root's one presentation of it sits behind that check.
+    func testTheInvitationNoticeShowsOnlyWithNoEntryHeldOrRouted() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("DashWallet/Sources/UI")
+        let root = try String(contentsOf: sources.appendingPathComponent("RootNavigation/DWAppRootViewController.m"),
+                              encoding: .utf8)
+        let check = try XCTUnwrap(root.range(of: "BOOL showsHeldNotice = "))
+        let condition = root[check.upperBound...].prefix { $0 != ";" }
+        for part in ["self.heldPaymentEntry == nil", "![self.model shouldShowLockScreen]",
+                     "![DWExternalSendLauncher isRoutePending]"] {
+            XCTAssertTrue(condition.contains(part), part)
+        }
+        let unlockPresentations = root.components(separatedBy: "presentHeldNoticeFrom:self]").count - 1
+        XCTAssertEqual(unlockPresentations, 2, "one at the unlock, one when onboarding ends")
+        let guarded = try XCTUnwrap(root.range(of: "if (showsHeldNotice) {\n                [DWInvitationEntry presentHeldNoticeFrom:self];"))
+        XCTAssertGreaterThan(guarded.lowerBound, check.lowerBound)
+    }
+
+    /// Two clears at once run both continuations, once each, after one dismissal.
+    func testTwoClearsAtOnceRunBothOnceTheModalsAreGone() async throws {
+        let harness = makeHarness()
+        let screen = try entryScreen(harness)
+        _ = await presentSheet(on: screen)
+        var ran: [Int] = []
+
+        screen.clearModals { ran.append(1) }
+        screen.clearModals { ran.append(2) }
+
+        await eventually(ran.count == 2, "the clears never finished")
+        XCTAssertEqual(ran, [1, 2])
+        XCTAssertNil(screen.presentedViewController)
+    }
+
+    /// A Pay screen that defers payment requests to the unlock, as the lock screen does.
+    private final class HeldForUnlockPay: DWBasePayViewController {
+        override func defersPaymentRequests() -> Bool { true }
+    }
+
+    private final class FakePayModel: NSObject, DWPayModelProtocol {
+        private(set) var nfcReads = 0
+        var options: [DWPayOptionModel] { [] }
+        var pasteboardPaymentInput: DWPaymentInput? { nil }
+        func performNFCReading(completion: @escaping (DWPaymentInput) -> Void) { nfcReads += 1 }
+        func payToAddress(from string: String, completion: @escaping (Bool) -> Void) {}
+        func payToAddress(fromPasteboardAvailable completion: @escaping (Bool) -> Void) {}
+        func paymentInput(with url: URL) -> DWPaymentInput { DWPaymentInputBuilder().paymentInput(with: url) }
     }
 
     /// A cancelled NFC read hands an empty input to the old processor off the main thread: it is not asked about a

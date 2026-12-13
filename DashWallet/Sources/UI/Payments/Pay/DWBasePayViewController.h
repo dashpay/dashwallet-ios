@@ -37,11 +37,16 @@ NS_ASSUME_NONNULL_BEGIN
 /// Assume pasteboard contains needed data and pay
 - (void)performPayToPasteboardAction;
 - (void)performNFCReadingAction;
-- (void)performPayToURL:(NSURL *)url;
+/// Opens the new Send flow for a scanned code. The lock screen overrides it: Send shows the source balances, so it
+/// opens only after the wallet is unlocked.
+- (void)presentScannedPaymentInput:(DWPaymentInput *)paymentInput;
+/// Whether the scanner hands a code's payment request on unfetched (`DWQRScanModel.defersPaymentRequests`): YES on
+/// the lock screen, where no merchant is contacted before the unlock.
+- (BOOL)defersPaymentRequests;
 /// Pay a send this flow has already fully specified — the address and the
 /// amount are both known and there is nothing left to ask for.
 ///
-/// Deliberately not `performPayToURL:` with a `dash:…?amount=` string: that
+/// Deliberately not a `dash:…?amount=` string through the payment processor: that
 /// classifies a URI carrying a valid address as a DEEP LINK, and the processor
 /// answers a deep link by pushing the legacy amount screen — prefilled with the
 /// number the caller already collected. This routes straight to the
