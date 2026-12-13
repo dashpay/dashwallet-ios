@@ -488,8 +488,8 @@ final class ExternalSendLauncher: NSObject {
         routeID += 1
         pendingRoute = nil
         pendingHold = nil
-        // The route will not deliver a send's outcome that waited for it: whatever still applies shows now.
-        DetachedSendOutcomes.deliver()
+        // Not delivered here: the wallet generation moves only later in the wipe or switch. A send's outcome that
+        // waited for the route stays observed, and the next unlock or activation shows it or discards it.
     }
 
     @MainActor

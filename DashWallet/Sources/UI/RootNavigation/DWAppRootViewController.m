@@ -571,12 +571,18 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
-            // saved). A held entry that opens (a scan, or a link when no invitation shows) goes first and the notice
-            // waits for the next unlock: a routed entry dismisses every modal, and so does a DashConnect link, which
-            // would take the notice away unread.
+            // saved). A held entry that takes the screen (a scan, a payment or scanqr link, a DashConnect link) goes
+            // first and the notice waits for the next unlock: each dismisses every modal, which would take the notice
+            // away unread. Any other held link (an integration callback, a request) leaves the notice to show first.
             id held = self.heldPaymentEntry;
-            BOOL opensHeldEntry = held != nil && ![self.model shouldShowLockScreen] &&
-                                  !(showsInvitation && [held isKindOfClass:[NSURL class]]);
+            BOOL takesScreen = [held isKindOfClass:[DWPaymentInput class]];
+            if ([held isKindOfClass:[NSURL class]] && !showsInvitation) {
+                DWURLAction *action = [DWURLParser actionForURL:held];
+                takesScreen = [action isKindOfClass:DWURLPayAction.class] ||
+                              [action isKindOfClass:DWURLScanQRAction.class] ||
+                              [action isKindOfClass:DWURLDashConnectAction.class];
+            }
+            BOOL opensHeldEntry = takesScreen && ![self.model shouldShowLockScreen];
             if (opensHeldEntry) {
                 openHeldEntry();
             }
