@@ -319,7 +319,12 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             return;
         }
 
-        // reset main controller stack
+        // reset main controller stack. Nothing received before the switch is acted on after it.
+        strongSelf.showsInvitationAfterUnlock = NO;
+        strongSelf.heldPaymentEntry = nil;
+#if DASHPAY
+        [DWInvitationEntry discardHeldNotice];
+#endif
         [DWExternalSendLauncher cancelPendingRoute];
         strongSelf->_mainController = nil;
 
@@ -582,7 +587,9 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                               [action isKindOfClass:DWURLScanQRAction.class] ||
                               [action isKindOfClass:DWURLDashConnectAction.class];
             }
-            BOOL opensHeldEntry = takesScreen && ![self.model shouldShowLockScreen];
+            // The router refuses an entry while a send runs and dismisses nothing: the notice then shows.
+            BOOL opensHeldEntry = takesScreen && ![self.model shouldShowLockScreen] &&
+                                  ![DWExternalSendLauncher isAnySendRunning];
             if (opensHeldEntry) {
                 openHeldEntry();
             }

@@ -127,7 +127,8 @@ Code comments name the screens by these ids.
 - No progress view while a Core payment locks, and no pending or failed sends in History; deferred
   like on Android.
 - The old Send screen (`SendScreenViewController`) has no entry point left: every Send entry opens the new flow,
-  and send to a username has its own screen. Removing its code is a follow-up.
+  and send to a username has its own screen. Removing its code is a follow-up
+  ([#1683](https://github.com/dashpay/dashwallet-ios/issues/1683)).
 - **NFC** still pays through the old payment processor (`PaymentController` / `DWPaymentProcessor`), not the new
   flow.
 - The payment entry held for the unlock (a link opened while locked, a code scanned on the lock screen) has no unit

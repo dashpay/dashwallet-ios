@@ -21,8 +21,7 @@ import XCTest
 /// The Send tab menu model (SCR-01, AC-20): three rows, in this order, each calling its own callback.
 final class SendMenuTests: XCTestCase {
     func testMenuListsThreeRowsInOrder() {
-        XCTAssertEqual(SendMenuRow.allRows.map(\.title),
-                       ["Send to username", "Send to Dash address", "Scan Dash QR"])
+        XCTAssertEqual(SendMenuRow.allRows, [.sendToUsername, .sendToAddress, .scanQR])
     }
 
     // MARK: - The card's wiring: each row the card shows calls its own callback
