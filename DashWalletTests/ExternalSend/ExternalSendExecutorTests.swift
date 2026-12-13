@@ -2672,6 +2672,12 @@ final class ExternalSendExecutorTests: XCTestCase {
                 XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough, "\(String(describing: recipient))")
             }
         }
+        // A network that offers no new drain (mainnet) is no Max to prepare either: Send plans it again and says why.
+        drainPreview.preview = CoreDrainPreview(candidateDuffs: 5_000_000, recipientDuffs: drainMax, isNewDrainOffered: false)
+        await assertPrepareThrows(.coreToShielded, .balanceNotEnough, amount: drainMax, isMax: true)
+        XCTAssertFalse(CoreShieldedDrainService.isNewDrainOffered(on: .mainnet))
+        XCTAssertTrue(CoreShieldedDrainService.isNewDrainOffered(on: .testnet))
+        XCTAssertFalse(CoreShieldedDrainService.isNewDrainOffered(on: nil))
     }
 
     func testCoreToShieldedMaxWithAnUnreadableDrainPreviewBlocksConfirm() async {

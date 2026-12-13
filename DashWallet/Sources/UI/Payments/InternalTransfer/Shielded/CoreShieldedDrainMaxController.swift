@@ -214,6 +214,12 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     self.isPending = false
                     self.hasOutpoint = false
                 }
+                // No pending operation is left: a new drain, only where the wallet offers one.
+                guard CoreShieldedDrainService.isNewDrainOfferedNow else {
+                    self.isLoading = false
+                    self.notice = CoreShieldedDrainService.ServiceError.startNotOffered.localizedDescription
+                    return
+                }
                 let manager = try service.manager(for: context)
                 let quote = try await manager.shieldedWalletDrainPreview(walletId: context.walletId)
                 guard !Task.isCancelled, generation == self.generation else { return }

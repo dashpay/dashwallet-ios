@@ -143,6 +143,8 @@ protocol ExternalSendBalanceReading {
 struct CoreDrainPreview: Equatable {
     let candidateDuffs: UInt64
     let recipientDuffs: UInt64?
+    /// A new drain is offered on the running network (`CoreShieldedDrainService.isNewDrainOffered`).
+    var isNewDrainOffered = true
 }
 
 /// Reads the Core drain preview; nil when it cannot be read.
@@ -654,12 +656,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         if isMax && route == .coreToShielded {
             // The drain spends every coin it sweeps, so what it takes beyond the Max is those coins less the Max;
-            // the estimate's pool-sized L1 fee would show a total above them. A preview that no longer pays the Max
-            // sends the holder back to Send to plan it again.
+            // the estimate's pool-sized L1 fee would show a total above them. A preview that no longer pays the Max,
+            // or a network that offers no new drain, sends the holder back to Send to plan it again (and say why).
             guard let preview = await drainPreview.drainPreview() else {
                 throw ExternalSendError.balanceUnavailable
             }
-            guard preview.recipientDuffs == amount, preview.candidateDuffs >= amount else {
+            guard preview.isNewDrainOffered, preview.recipientDuffs == amount, preview.candidateDuffs >= amount else {
                 throw ExternalSendError.balanceNotEnough
             }
             fee = preview.candidateDuffs - amount
@@ -1152,7 +1154,8 @@ struct LiveCoreDrainPreview: CoreDrainPreviewing {
         let recipientCredits = quote.status == .insufficientFunds ? nil : quote.estimatedRecipientCredits
         return CoreDrainPreview(
             candidateDuffs: quote.candidateBalanceDuffs,
-            recipientDuffs: recipientCredits.map { $0 / PlatformPaymentIdentityFundingPolicy.creditsPerDuff })
+            recipientDuffs: recipientCredits.map { $0 / PlatformPaymentIdentityFundingPolicy.creditsPerDuff },
+            isNewDrainOffered: CoreShieldedDrainService.isNewDrainOfferedNow)
     }
 }
 

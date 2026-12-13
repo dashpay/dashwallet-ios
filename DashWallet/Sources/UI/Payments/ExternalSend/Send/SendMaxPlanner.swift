@@ -186,6 +186,10 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                let earlier = Self.drainMarkerPlan(try await service.status(for: operation).drainVerdict) {
                 return earlier
             }
+            // A new drain only where the wallet offers one.
+            guard CoreShieldedDrainService.isNewDrainOfferedNow else {
+                return .unavailable(reason: CoreShieldedDrainService.ServiceError.startNotOffered.localizedDescription)
+            }
             let quote = try await service.manager(for: context).shieldedWalletDrainPreview(walletId: context.walletId)
             let state = SwiftDashSDKWalletState.shared
             return Self.drainPlan(quote: quote, insufficientFunds: InternalTransferViewModel.coreDrainInsufficientFundsMessage(

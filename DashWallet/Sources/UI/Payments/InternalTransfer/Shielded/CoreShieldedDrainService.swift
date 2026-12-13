@@ -254,6 +254,15 @@ struct CoreShieldedDrainService {
     let store: any CoreShieldedDrainStoring
     init(store: any CoreShieldedDrainStoring = CoreShieldedDrainFileStore()) { self.store = store }
 
+    /// Whether a NEW drain is offered on `network`: the wallet's rule (`WalletDrainRules.startOffered`), false on
+    /// mainnet and with no running network. Recovering an existing operation is offered everywhere and does not ask.
+    static func isNewDrainOffered(on network: Network?) -> Bool {
+        network.map { WalletDrainRules.startOffered(on: $0) } ?? false
+    }
+
+    /// `isNewDrainOffered` on the running network.
+    @MainActor static var isNewDrainOfferedNow: Bool { isNewDrainOffered(on: SwiftDashSDKHost.shared.runningNetwork) }
+
     static func currentContext() throws -> CoreShieldedDrainContext {
         guard WalletLifecycleTransitionState.shared.phase == .idle,
               let wallet = SwiftDashSDKHost.shared.wallet,
@@ -330,6 +339,8 @@ struct CoreShieldedDrainService {
     func prepare(_ context: CoreShieldedDrainContext, recipient: CoreShieldedDrainRecipient) throws -> CoreShieldedDrainOperation {
         _ = try manager(for: context)
         guard try store.load(context) == nil else { throw CoreShieldedDrainFileStore.StoreError.pendingOperation }
+        // Every new drain starts here: only where the wallet offers one.
+        guard Self.isNewDrainOffered(on: SwiftDashSDKHost.shared.runningNetwork) else { throw ServiceError.startNotOffered }
         let operation = CoreShieldedDrainOperation(id: UUID(), context: context, recipient: recipient)
         try store.save(operation)
         Self.activeOperations.insert(operation.id)
@@ -384,8 +395,14 @@ struct CoreShieldedDrainService {
 
     enum ServiceError: LocalizedError {
         case unavailable, contextChanged, requiresSync
+        /// A new drain where the wallet does not offer one (`isNewDrainOffered`).
+        case startNotOffered
         var errorDescription: String? {
             switch self {
+            case .startNotOffered:
+                return String(
+                    localized: "Moving your whole Transparent balance to Shielded with Max is not available on this network. Enter an amount instead.",
+                    comment: "Core drain: a new Max drain is not offered on this network")
             case .unavailable: return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
             case .contextChanged: return String(localized: "The wallet or network changed. Select Max again.", comment: "Core drain")
             case .requiresSync: return String(localized: "Wait until the chain is fully synced to make transfers", comment: "Core drain")

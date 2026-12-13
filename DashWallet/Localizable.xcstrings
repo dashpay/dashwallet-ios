@@ -316666,6 +316666,9 @@
         }
       }
     },
+    "Moving your whole Transparent balance to Shielded with Max is not available on this network. Enter an amount instead." : {
+      "comment" : "Core drain: a new Max drain is not offered on this network"
+    },
     "Multiple" : {
       "comment" : "DashSpend\nSwap route provider short",
       "localizations" : {
