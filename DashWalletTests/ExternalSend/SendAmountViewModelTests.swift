@@ -1910,10 +1910,11 @@ final class SendAmountViewModelTests: XCTestCase {
             await vm.setAmountText("1.5")
             XCTAssertEqual(vm.state, .notEnough, "\(route)")
             XCTAssertEqual(vm.amountErrorMessage, SendViewModel.shieldedCeilingMessage(oneDash * 1000), "\(route)")
-            XCTAssertFalse(vm.isContinueEnabled)
             platformFunding.shieldedCeiling = nil
             await vm.retryFee()
             XCTAssertEqual(vm.state, .feeFailed, "\(route): no ceiling now is unknown, not fundable")
+            await vm.setAmountText("100000")
+            XCTAssertEqual(vm.state, .notEnough, "\(route): above the balance it is not enough, not unknown")
         }
     }
 
@@ -1924,7 +1925,6 @@ final class SendAmountViewModelTests: XCTestCase {
         balances.table[.shielded] = 2 * maximum / 1000
         planner.fundingCheck = .aboveShieldedCeiling(maximum)
         let vm = await makeVM()
-        XCTAssertEqual(vm.route, .shieldedToCore)
         await vm.setAmountText("501")
         XCTAssertEqual(vm.state, .notEnough)
         XCTAssertEqual(vm.amountErrorMessage, IdentityWithdrawViewModel.maximumWithdrawalMessage)

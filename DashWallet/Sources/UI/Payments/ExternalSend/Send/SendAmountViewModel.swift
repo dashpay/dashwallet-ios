@@ -417,7 +417,7 @@ final class SendAmountViewModel: ObservableObject {
         if facts.balance == .known(0) { return facts.max == .unplanned && maxNotice != nil ? .maxUnavailable : .notEnough }
         if facts.fee == .pending { return .estimating }
         // An unreadable balance is a failure before any amount is typed, so its error and Try again show at once.
-        if facts.fee == .failed || facts.funding == .unknown || facts.balance == .unknown { return .feeFailed }
+        if facts.fee == .failed || facts.balance == .unknown || facts.funding == .unknown && (amountDuffs == 0 || fitsBalanceLessFee) { return .feeFailed }
         // A Max that found nothing, on an empty field too: why, or the fee failure when nothing could be read.
         if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .maxUnavailable }
         if amountDuffs == 0 { return .amountEmpty }
