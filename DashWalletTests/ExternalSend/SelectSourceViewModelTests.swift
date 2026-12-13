@@ -150,6 +150,9 @@ final class SelectSourceViewModelTests: XCTestCase {
         try assertUnavailable(.identity, .notSupportedYet, "Identity can't pay a Shielded address yet", in: vm)
         vm.tap(.identity)
         XCTAssertEqual(vm.toastMessage, "Identity can't pay a Shielded address yet")
+        let first = vm.toastID
+        vm.tap(.identity)
+        XCTAssertEqual(vm.toastID, first + 1, "the same reason again is a new Toast, timed in full")
         XCTAssertTrue(picked.isEmpty)
         XCTAssertEqual(vm.selected, .core)
         XCTAssertTrue(try row(.core, in: vm).isSelectable)

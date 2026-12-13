@@ -21,8 +21,6 @@ import SwiftUI
 /// SCR-05 Select source. Draws the ViewModel's rows and its Toast; the pick and the close are the flow's callbacks.
 struct SelectSourceSheet: View {
     @ObservedObject var viewModel: SelectSourceViewModel
-    /// Changes with each new reason, not when the Toast goes, so it still slides out.
-    @State private var toastKey = 0
 
     var onClose: () -> Void
 
@@ -32,7 +30,8 @@ struct SelectSourceSheet: View {
             showBackButton: .constant(false),
             onClose: onClose,
             content: { CappedSheetBody { sheetContent } })
-            // Keyed per reason: a new one gets its own full three seconds, not what was left of the last one's.
+            // Keyed per tap that raised a reason (`toastID`), so each gets its own full three seconds; the key does
+            // not change when the Toast goes, so it still slides out.
             .overlay {
                 Color.clear
                     .allowsHitTesting(false)
@@ -42,10 +41,7 @@ struct SelectSourceSheet: View {
                         style: .info,
                         message: viewModel.toastMessage ?? "",
                         duration: 3)
-                    .id(toastKey)
-            }
-            .onChange(of: viewModel.toastMessage) { _, message in
-                if message != nil { toastKey += 1 }
+                    .id(viewModel.toastID)
             }
     }
 
