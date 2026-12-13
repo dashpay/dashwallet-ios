@@ -143,10 +143,12 @@ final class SwiftDashSDKTransactionSender: NSObject {
         return (tx, txHash, built.signer)
     }
 
-    /// Refuses a payment with an output below `CoreTxConstants.minOutputAmount`.
+    /// Refuses a payment with an explicit output below `CoreTxConstants.minOutputAmount`.
     /// Nodes drop such a transaction without answering, so the broadcast would
-    /// end with an unknown outcome instead of a refusal; every Core send that
-    /// signs a payment output goes through here first.
+    /// end with an unknown outcome instead of a refusal. Every Core send with
+    /// explicit amounts goes through here first; the CoinJoin and Core sweeps
+    /// compute their output in their own planning (`planCoinJoinMove`) and in
+    /// the SDK's drain selection.
     static func refuseOutputsBelowMinimum(_ amountsDuffs: [UInt64]) throws {
         guard let smallest = amountsDuffs.min(), smallest < CoreTxConstants.minOutputAmount else { return }
         logger.info("💸 TXSEND :: refused — an output is below the dust minimum")
