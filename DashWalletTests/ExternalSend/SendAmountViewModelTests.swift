@@ -344,7 +344,7 @@ final class SendAmountViewModelTests: XCTestCase {
             return capacity
         }
         /// The most one Shielded transition can carry, in credits; nil while the notes cannot price one.
-        var shieldedCeiling: UInt64?
+        var shieldedCeiling: UInt64? = .max
         func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
             limitReads += 1
             return shieldedCeiling
@@ -1888,9 +1888,8 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isFeeFailureDialogPresented)
     }
 
-    /// A typed Shielded amount above the most one transition can carry (the notes it needs do not fit one bundle) is
-    /// refused on Send with the old Send's words, on every Shielded-source route, as the coordinator refuses it at
-    /// send; without a ceiling (notes reconciling) it is not refused, as at send.
+    /// A typed Shielded amount above one transition's ceiling is refused with the old Send's words on every Shielded
+    /// route, as at send; with no ceiling now (notes pending or unread) it is unknown, with Try again.
     func testATypedShieldedAmountAboveTheOneTransitionCeilingSaysSoOnEveryShieldedRoute() async {
         let live = livePlanner()
         let destinations: [(Destination, SendRoute)] = [
@@ -1912,7 +1911,7 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertFalse(vm.isContinueEnabled)
             platformFunding.shieldedCeiling = nil
             await vm.retryFee()
-            XCTAssertEqual(vm.state, .ready, "\(route): no ceiling, no refusal")
+            XCTAssertEqual(vm.state, .feeFailed, "\(route): no ceiling now is unknown, not fundable")
         }
     }
 
