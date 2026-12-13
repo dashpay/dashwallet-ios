@@ -2337,6 +2337,9 @@ final class InternalTransferViewModel: ObservableObject {
             case .waitingForConfirmation(let credits):
                 routeMaxNotice = Self.shieldedConfirmingMessage(credits)
                 sourceDuffs = 0
+            case .insufficientForFee:
+                routeMaxNotice = Self.feeReserveExceedsBalanceMessage(.shielded)
+                sourceDuffs = 0
             case .unavailable:
                 routeMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",

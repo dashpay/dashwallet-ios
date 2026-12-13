@@ -186,6 +186,10 @@ enum ShieldedSweepAvailability: Equatable {
     /// A previous outgoing activity is still pending, so persisted notes can
     /// temporarily include inputs that Rust has reserved in memory.
     case waitingForConfirmation(UInt64)
+    /// The fee priced, but no note prefix pays more than the fee of spending
+    /// it: nothing is left to send.
+    case insufficientForFee
+    /// The pool or the fee could not be read or priced.
     case unavailable
 }
 
@@ -525,14 +529,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 kind: feeKind,
                 numActions: actionCount)
         }
-        guard let best = ShieldedSweepPlanner.bestCandidate(
-            noteValues: noteValues,
-            feeForActions: feeForActions),
-              let exact = ShieldedSweepPlanner.revalidate(
-                noteValues: noteValues,
-                amountCredits: best.amountCredits,
-                feeForActions: feeForActions)
-        else { return .unavailable }
+        let best = ShieldedSweepPlanner.bestCandidate(noteValues: noteValues, feeForActions: feeForActions)
+        let exact = best.flatMap {
+            ShieldedSweepPlanner.revalidate(
+                noteValues: noteValues, amountCredits: $0.amountCredits, feeForActions: feeForActions)
+        }
+        if best != nil, exact == nil { return .unavailable }
 
         // Persisted notes and the published balance must describe the same
         // snapshot. A mismatch is the post-spend indexing window; do not build
@@ -540,6 +542,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         let publishedBalance = balanceCoordinator.shieldedBalance
         guard publishedBalance == allCredits else {
             return .waitingForConfirmation(publishedBalance)
+        }
+        // No candidate: with the smallest bundle priced, no note prefix pays
+        // more than its fee; unpriced, the fee is unknown.
+        guard let exact else {
+            return feeForActions(2) == nil ? .unavailable : .insufficientForFee
         }
 
         // What a follow-up sweep of the untouched notes could pay out. The
@@ -657,7 +664,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case .waitingForConfirmation(let credits):
             handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
             return nil
-        case .ready, .unavailable:
+        case .ready, .insufficientForFee, .unavailable:
             handleFailure(CoordinatorError.shieldedSweepChanged)
             return nil
         }

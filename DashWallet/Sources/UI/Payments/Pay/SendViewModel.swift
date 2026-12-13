@@ -1926,6 +1926,9 @@ final class SendViewModel: ObservableObject {
             case .waitingForConfirmation(let credits):
                 shieldedMaxNotice = Self.shieldedConfirmingMessage(credits)
                 sourceDuffs = 0
+            case .insufficientForFee:
+                shieldedMaxNotice = InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)
+                sourceDuffs = 0
             case .unavailable:
                 shieldedMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",

@@ -188,6 +188,9 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999), feeKind: .withdrawal),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable, feeKind: .withdrawal), .unavailable(reason: nil))
+        // Priced, but no note pays more than its fee: too little for the fee, not the fee failure.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.insufficientForFee, feeKind: .withdrawal),
+                       .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
         // The plan's fee for the notes it spends goes with the Max, for Send to show.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500), feeKind: .transfer),
                        .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))

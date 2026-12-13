@@ -685,7 +685,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         switch shieldedSweep(kind) {
         case .ready(let plan) where plan.amountCredits == sweepCredits:
             return ExternalSendFeeEstimator.duffs(plan.feeCredits)
-        case .ready, .waitingForConfirmation:
+        case .ready, .waitingForConfirmation, .insufficientForFee:
             throw ExternalSendError.balanceNotEnough
         case .unavailable:
             throw ExternalSendError.balanceUnavailable

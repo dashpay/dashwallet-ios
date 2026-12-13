@@ -229,6 +229,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                                         sweepFeeCredits: plan.feeCredits))
         case .waitingForConfirmation(let credits):
             return .unavailable(reason: SendViewModel.shieldedConfirmingMessage(credits))
+        // Priced, but the fee takes everything: too little for the fee, not a fee failure.
+        case .insufficientForFee:
+            return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
         case .unavailable:
             return .unavailable(reason: nil)
         }

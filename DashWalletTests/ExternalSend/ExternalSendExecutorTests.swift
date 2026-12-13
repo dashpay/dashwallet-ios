@@ -2394,6 +2394,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                                       remainingCredits: 0, followUpCredits: 0)
         let answers: [(ShieldedSweepAvailability, ExternalSendError)] = [
             (.ready(moved), .balanceNotEnough), (.waitingForConfirmation(5_000), .balanceNotEnough),
+            (.insufficientForFee, .balanceNotEnough),
             (.unavailable, .balanceUnavailable),
         ]
         let executor = makeExecutor()
