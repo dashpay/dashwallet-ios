@@ -62832,8 +62832,62 @@
         }
       }
     },
+    "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered." : {
+      "comment" : "Send confirm sheet: Core drain",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle geeigneten Mittel in deinem Core-Guthaben werden bei deiner Bestätigung an diese Adresse gesendet. Es bleibt kein Wechselgeld zurück. Betrag und Gebühren sind Schätzungen. CoinJoin-Mittel sind ausgenommen. An eine falsche Adresse gesendete Dash können nicht zurückgeholt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando confirmes, se enviarán a esta dirección todos los fondos aptos de tu saldo de Core. No se conserva nada como cambio. El monto y las comisiones son estimaciones. Los fondos de CoinJoin quedan excluidos. Los Dash enviados a una dirección equivocada no se pueden recuperar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les fonds éligibles de votre solde Core seront envoyés à cette adresse au moment de votre confirmation. Aucune monnaie n'est conservée. Le montant et les frais sont des estimations. Les fonds CoinJoin sont exclus. Les Dash envoyés à une mauvaise adresse ne peuvent pas être récupérés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alla conferma, tutti i fondi idonei del tuo saldo Core verranno inviati a questo indirizzo. Non resterà alcun resto. L'importo e le commissioni sono stime. I fondi CoinJoin sono esclusi. I Dash inviati a un indirizzo sbagliato non possono essere recuperati."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wszystkie kwalifikujące się środki z Twojego salda Core zostaną wysłane na ten adres, gdy potwierdzisz. Nic nie zostanie zachowane jako reszta. Kwota i opłaty są szacunkowe. Środki CoinJoin są wyłączone. Dash wysłanych na zły adres nie można odzyskać."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos os fundos elegíveis do seu saldo do Core serão enviados para este endereço quando você confirmar. Nada fica como troco. O valor e as taxas são estimativas. Os fundos CoinJoin não estão incluídos. Dash enviados para um endereço errado não podem ser recuperados."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При подтверждении на этот адрес будут отправлены все подходящие средства вашего баланса Core. Сдачи не останется. Сумма и комиссии — приблизительные. Средства CoinJoin в перевод не входят. Dash, отправленные на неправильный адрес, вернуть нельзя."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Коли ви підтвердите, усі придатні кошти з вашого балансу Core буде відправлено на цю адресу. Решти не залишиться. Сума та комісії є орієнтовними. Кошти CoinJoin не відправляються. Dash, відправлені на неправильну адресу, повернути неможливо."
+          }
+        }
+      }
+    },
     "All eligible funds in your Transparent balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered." : {
       "comment" : "Send confirm sheet: Core drain",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -141970,7 +142024,7 @@
       }
     },
     "Core" : {
-      "comment" : "Dash Core chain",
+      "comment" : "Balance breakdown\nDash Core chain\nIdentity top-up sheet — the Core wallet balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -142228,6 +142282,218 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Core"
+          }
+        }
+      }
+    },
+    "Core → Platform" : {
+      "comment" : "Transfer of own funds into the Platform balance",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Platform"
+          }
+        }
+      }
+    },
+    "Core → Shielded" : {
+      "comment" : "Transfer of own funds into the private shielded balance",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Abgeschirmt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Blindado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Blindé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Schermato"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Osłonięte"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Blindado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Экранированный"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core → Екранований"
+          }
+        }
+      }
+    },
+    "Core address" : {
+      "comment" : "Send screen destination type",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core-Adresse"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dirección de Core"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse Core"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indirizzo Core"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adres Core"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endereço do Core"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес Core"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адреса Core"
+          }
+        }
+      }
+    },
+    "Core balance" : {
+      "comment" : "The transparent (Core) balance of the Dash Wallet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Core-Guthaben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saldo de Core"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solde Core"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saldo Core"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saldo Core"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saldo do Core"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Баланс Core"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Баланс Core"
           }
         }
       }
@@ -406196,7 +406462,7 @@
       }
     },
     "Processing time" : {
-      "comment" : "Platform → Transparent withdrawal",
+      "comment" : "Platform → Core withdrawal",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -474276,8 +474542,62 @@
         }
       }
     },
+    "Sends all eligible Core funds" : {
+      "comment" : "Send confirm sheet: Core drain",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendet alle geeigneten Core-Mittel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía todos los fondos de Core aptos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoie tous les fonds Core éligibles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia tutti i fondi Core idonei"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysyła wszystkie kwalifikujące się środki Core"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envia todos os fundos elegíveis do Core"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправляет все подходящие средства с баланса Core"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відправляє всі придатні кошти Core"
+          }
+        }
+      }
+    },
     "Sends all eligible Transparent funds" : {
       "comment" : "Send confirm sheet: Core drain",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -480958,6 +481278,59 @@
         }
       }
     },
+    "Shielded → Core" : {
+      "comment" : "Transfer of own funds from the private shielded balance back to the transparent wallet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgeschirmt → Core"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blindado → Core"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blindé → Core"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schermato → Core"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osłonięte → Core"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blindado → Core"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экранированный → Core"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Екранований → Core"
+          }
+        }
+      }
+    },
     "Shielded → Platform" : {
       "comment" : "Transfer of own funds from the private shielded balance to the Platform balance",
       "localizations" : {
@@ -481223,6 +481596,7 @@
     },
     "Shielded → Transparent" : {
       "comment" : "Transfer of own funds from the private shielded balance back to the transparent wallet",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528183,7 +528557,60 @@
         }
       }
     },
+    "The Dash arrives in your Core balance once the network processes the withdrawal." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Dash treffen in deinem Core-Guthaben ein, sobald das Netzwerk die Auszahlung verarbeitet hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los Dash llegan a tu saldo de Core en cuanto la red procese la retirada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les Dash arrivent sur votre solde Core dès que le réseau traite le retrait."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I Dash arrivano nel tuo saldo Core non appena la rete elabora il prelievo."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dash trafią na Twoje saldo Core, gdy tylko sieć przetworzy wypłatę."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os Dash chegam ao seu saldo do Core assim que a rede processar o saque."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dash поступят на ваш баланс Core, как только сеть обработает вывод."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dash надійдуть на ваш баланс Core, щойно мережа обробить виведення."
+          }
+        }
+      }
+    },
     "The Dash arrives in your Transparent balance once the network processes the withdrawal." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -572138,8 +572565,62 @@
         }
       }
     },
+    "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
+      "comment" : "SDK identity profile sheet — explains the identity credit balance",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Guthaben bezahlt Netzwerk-Gebühren von Dash Platform — Nutzernamen, Kontaktanfragen, Profilaktualisierungen. Es gehört zu deiner Identität, nicht zu deiner Wallet: Anders als dein Core-, Platform- und Shielded-Guthaben kann es nicht als reguläres Dash ausgegeben werden. Beim Aufladen wird Dash aus einem Guthaben deiner Wahl — standardmäßig Shielded — in Identitäts-Credits umgewandelt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este saldo paga las comisiones de red de Dash Platform — nombres de usuario, solicitudes de contacto, actualizaciones de perfil. Pertenece a tu identidad, no a tu cartera: a diferencia de tus saldos Core, Platform y Shielded, no se puede gastar como Dash normal. Al recargar se convierte Dash de un saldo que elijas — Shielded por defecto — en créditos de identidad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce solde paie les frais de réseau de Dash Platform — noms d'utilisateur, demandes de contact, mises à jour de profil. Il appartient à votre identité, pas à votre portefeuille : contrairement à vos soldes Core, Platform et Shielded, il ne peut pas être dépensé comme des Dash ordinaires. Le rechargement convertit des Dash depuis un solde de votre choix — Shielded par défaut — en crédits d'identité."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo saldo paga le commissioni di rete di Dash Platform — nomi utente, richieste di contatto, aggiornamenti del profilo. Appartiene alla tua identità, non al tuo portafoglio: a differenza dei saldi Core, Platform e Shielded non può essere speso come Dash normale. La ricarica converte Dash da un saldo che scegli — Shielded per impostazione predefinita — in crediti identità."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To saldo opłaca opłaty sieciowe Dash Platform — nazwy użytkownika, zaproszenia do kontaktów, aktualizacje profilu. Należy do Twojej tożsamości, a nie do portfela: w odróżnieniu od sald Core, Platform i Shielded nie można go wydać jak zwykłych Dash. Doładowanie zamienia Dash z wybranego przez Ciebie salda — domyślnie Shielded — na kredyty tożsamości."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este saldo paga as taxas de rede da Dash Platform — nomes de usuário, solicitações de contato, atualizações de perfil. Ele pertence à sua identidade, não à sua carteira: ao contrário dos saldos Core, Platform e Shielded, não pode ser gasto como Dash comum. A recarga converte Dash de um saldo que você escolher — Shielded por padrão — em créditos de identidade."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С этого баланса оплачиваются комиссии сети Dash Platform — имена пользователей, запросы на добавление в контакты, обновления профиля. Он принадлежит вашему идентификатору, а не кошельку: в отличие от балансов Core, Platform и Shielded, его нельзя потратить как обычные Dash. При пополнении Dash с выбранного вами баланса — по умолчанию Shielded — конвертируются в кредиты идентификатора."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "З цього балансу сплачуються комісії мережі Dash Platform — імена користувачів, запити на додавання до контактів, оновлення профілю. Він належить вашому ідентифікатору, а не гаманцю: на відміну від балансів Core, Platform і Shielded, його не можна витратити як звичайні Dash. Під час поповнення Dash з обраного вами балансу — типово Shielded — конвертуються в кредити ідентифікатора."
+          }
+        }
+      }
+    },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Transparent, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -618215,6 +618696,7 @@
     },
     "Transparent" : {
       "comment" : "Balance breakdown\nIdentity top-up sheet — the Core wallet balance",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -618478,6 +618960,7 @@
     },
     "Transparent → Platform" : {
       "comment" : "Transfer of own funds into the Platform balance",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -618741,6 +619224,7 @@
     },
     "Transparent → Shielded" : {
       "comment" : "Transfer of own funds into the private shielded balance",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -619004,6 +619488,7 @@
     },
     "Transparent address" : {
       "comment" : "Send screen destination type",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -619267,6 +619752,7 @@
     },
     "Transparent balance" : {
       "comment" : "The transparent (Core) balance of the Dash Wallet",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -704414,6 +704900,112 @@
         }
       }
     },
+    "Your Core balance" : {
+      "comment" : "Shielded activity: source/destination of an internal move",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Core-Guthaben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu saldo de Core"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre solde Core"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo saldo Core"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje saldo Core"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu saldo do Core"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш баланс Core"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш баланс Core"
+          }
+        }
+      }
+    },
+    "Your Core balance changed after you reviewed this transfer. Go back and tap Max again." : {
+      "comment" : "Send: external Max drain, balance grew before confirm",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Core-Guthaben hat sich geändert, nachdem du diesen Transfer geprüft hast. Geh zurück und tippe erneut auf „Max“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu saldo de Core cambió después de que revisaras esta transferencia. Vuelve atrás y toca «Máx» de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre solde Core a changé depuis que vous avez vérifié ce transfert. Revenez en arrière et touchez à nouveau « Max »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo saldo Core è cambiato dopo che hai controllato questo trasferimento. Torna indietro e tocca di nuovo «Max»."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje saldo Core zmieniło się po sprawdzeniu tego transferu. Wróć i dotknij ponownie „Maks.”."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu saldo do Core mudou depois que você revisou esta transferência. Volte e toque em “Máx” novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш баланс Core изменился после того, как вы проверили этот перевод. Вернитесь назад и снова нажмите «Макс»."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш баланс Core змінився після того, як ви перевірили цей переказ. Поверніться та натисніть «Макс» ще раз."
+          }
+        }
+      }
+    },
     "Your credit balance could not be read. Check your connection and try again." : {
       "comment" : "Credits",
       "localizations" : {
@@ -718014,8 +718606,62 @@
         }
       }
     },
+    "Your restored wallet is completing its initial sync. Sending from your Core balance will be available once it finishes." : {
+      "comment" : "Core send blocked during a restored wallet's initial sync",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine wiederhergestellte Wallet schließt gerade ihre erste Synchronisierung ab. Das Senden aus deinem Core-Guthaben ist danach verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu billetera restaurada está completando su sincronización inicial. Podrás enviar desde tu saldo de Core cuando termine."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre portefeuille restauré termine sa synchronisation initiale. Les envois depuis votre solde Core seront disponibles une fois celle-ci terminée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il portafoglio ripristinato sta completando la sincronizzazione iniziale. Al termine potrai inviare dal tuo saldo Core."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przywrócony portfel kończy początkową synchronizację. Wysyłanie z salda Core będzie dostępne po jej zakończeniu."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua carteira restaurada está concluindo a sincronização inicial. O envio a partir do seu saldo do Core ficará disponível quando ela terminar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановленный кошелёк завершает первую синхронизацию. После этого станет доступна отправка с баланса Core."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш відновлений гаманець завершує початкову синхронізацію. Відправлення з балансу Core стане доступним після її завершення."
+          }
+        }
+      }
+    },
     "Your restored wallet is completing its initial sync. Sending from your Transparent balance will be available once it finishes." : {
       "comment" : "Core send blocked during a restored wallet's initial sync",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -723012,6 +723658,7 @@
     },
     "Your Transparent balance" : {
       "comment" : "Shielded activity: source/destination of an internal move",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -723275,6 +723922,7 @@
     },
     "Your Transparent balance changed after you reviewed this transfer. Go back and tap Max again." : {
       "comment" : "Send: external Max drain, balance grew before confirm",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
