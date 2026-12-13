@@ -161,7 +161,10 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
 
         do {
-            let signer = KeychainSigner(modelContainer: modelContainer)
+            guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+                return false
+            }
             switch target {
             case .transparent:
                 guard let address = SwiftDashSDKReceiveAddressReader.receiveAddress(),
