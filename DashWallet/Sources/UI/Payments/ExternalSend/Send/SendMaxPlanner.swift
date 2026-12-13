@@ -180,13 +180,27 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         do {
             let context = try CoreShieldedDrainService.currentContext()
             let service = CoreShieldedDrainService()
-            guard try service.store.load(context) == nil else { return Self.drainPlan(quote: nil, insufficientFunds: "") }
+            // A marker left by an earlier Max is reconciled first, as the old Send's drain controller does: `status`
+            // removes a finished or never-sent one, and only a pending one stops the Max.
+            if let operation = try service.store.load(context),
+               let earlier = Self.drainMarkerPlan(try await service.status(for: operation).drainVerdict) {
+                return earlier
+            }
             let quote = try await service.manager(for: context).shieldedWalletDrainPreview(walletId: context.walletId)
             let state = SwiftDashSDKWalletState.shared
             return Self.drainPlan(quote: quote, insufficientFunds: InternalTransferViewModel.coreDrainInsufficientFundsMessage(
                 coreSpendableDuffs: state.feeAwareMaxSendable(), coreBalanceDuffs: state.balance?.total ?? 0))
         } catch {
             return .unavailable(reason: nil)
+        }
+    }
+
+    /// What a reconciled drain marker leaves of the Max: a pending one is an earlier payment; a completed or never-sent
+    /// one (its marker removed) leaves the Max to be planned.
+    static func drainMarkerPlan(_ verdict: CoreShieldedDrainVerdict) -> SendMaxPlanResult? {
+        switch verdict {
+        case .pending: return drainPlan(quote: nil, insufficientFunds: "")
+        case .completed, .notSent: return nil
         }
     }
 

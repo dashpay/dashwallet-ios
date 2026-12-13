@@ -213,6 +213,11 @@ final class SendMaxPlannerTests: XCTestCase {
             WalletDrainPreview(candidateInputCount: 3, candidateBalanceDuffs: 1_000_000, poolFeeCredits: 9_000_000,
                                estimatedL1FeeDuffs: 500, estimatedRecipientCredits: credits, status: status)
         }
+        // A marker left by an earlier Max: only a pending one stops the Max; a finished or never-sent one is cleared.
+        XCTAssertEqual(LiveSendMaxPlanner.drainMarkerPlan(.pending(hasOutpoint: true)),
+                       .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
+        XCTAssertNil(LiveSendMaxPlanner.drainMarkerPlan(.completed))
+        XCTAssertNil(LiveSendMaxPlanner.drainMarkerPlan(.notSent))
         XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: nil, insufficientFunds: "short"),
                        .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
         XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.insufficientFunds, credits: nil), insufficientFunds: "short"),
