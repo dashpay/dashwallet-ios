@@ -275,7 +275,7 @@ enum SendOutcome {
              .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
              .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
              .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
-             .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
+             .networkProtocolVersionUnsupported, .balanceHistoryInconsistentHeights,
              .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
              .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
              .shieldedSpendUnconfirmed, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,

@@ -209,15 +209,20 @@ final class IdentityLookupServiceTests: XCTestCase {
     }
 
     /// The main actor keeps running while the live reader waits on a blocking fetch and username read: a main-actor
-    /// heartbeat ticks every 10 ms through the 600 ms the reads block, which it cannot while they hold the main thread.
+    /// heartbeat never stalls for as long as one read blocks (300 ms), which it would while a read held the main
+    /// thread. The longest gap between its ticks is measured, not their count, so a slow test host does not fail it.
     @MainActor
     func testLiveReaderKeepsTheMainActorFreeDuringTheSDKReads() async throws {
         let sdk = BlockingSDK()
         let reader = SwiftDashSDKIdentityPlatformReader(sdk: { _ in sdk })
-        var ticks = 0
+        let clock = ContinuousClock()
+        var last = clock.now
+        var longestGap = Duration.zero
         let heartbeat = Task { @MainActor in
             while !Task.isCancelled {
-                ticks += 1
+                let now = clock.now
+                longestGap = max(longestGap, now - last)
+                last = now
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
         }
@@ -227,7 +232,7 @@ final class IdentityLookupServiceTests: XCTestCase {
         heartbeat.cancel()
 
         XCTAssertEqual(sdk.onMainThread, [false, false])
-        XCTAssertGreaterThan(ticks, 20, "the main actor stalled during the SDK reads")
+        XCTAssertLessThan(longestGap, .milliseconds(250), "the main actor stalled during the SDK reads")
         XCTAssertEqual(username, "alice")
     }
 }

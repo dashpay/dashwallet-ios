@@ -1586,12 +1586,21 @@ struct LiveIdentityTopUpFromCredits: IdentityTopUpFromCreditsSending {
             return .notStarted
         } catch is WalletNotOpen {
             return .notStarted
-        } catch PlatformWalletError.notFound {
-            // FFI 98 here is `WalletRemovedBeforeSend`: the wallet was removed or re-created before the top-up was
-            // broadcast (signing may already have run), so nothing was sent and the send starts over from preparation.
+        } catch let error as PlatformWalletError where Self.isRemovedBeforeSend(error) {
             return .notStarted
         } catch {
             return .failed(error, handedOver: false)
+        }
+    }
+
+    /// FFI 98 on this path is `WalletRemovedBeforeSend`: the wallet was removed or re-created before the top-up was
+    /// broadcast (signing may already have run), so nothing was sent and the send starts over from preparation. The
+    /// wallet's class decides first: a 98 it classes maybe sent or lock held is left to `SendOutcome(error:)`.
+    static func isRemovedBeforeSend(_ error: PlatformWalletError) -> Bool {
+        guard case .notFound = error else { return false }
+        switch error.delivery {
+        case .notSent?, nil: return true
+        case .maybeSent?, .lockHeld?: return false
         }
     }
 

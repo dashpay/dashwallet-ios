@@ -3391,9 +3391,10 @@ extension ExternalSendExecutorTests {
                         amount: 50_000, bindingFeeDuffs: 100)
     }
 
-    /// The route hands every identity, the holder's own too, to the top-up; which SDK call that top-up takes is
-    /// checked over the SDK's fake in `scripts/test_identity_top_up_compatibility.py`.
-    func testEveryIdentityTakesTheTopUpForAnyIdentity() async {
+    /// The route hands every identity, the holder's own too, to the top-up seam. Which SDK call the top-up makes is
+    /// pinned by `scripts/test_identity_top_up_compatibility.py`, whose fake wallet offers only the top-up for any
+    /// identity (`topUpIdentityFromAddresses`), so `fromPlatform` compiles against nothing else.
+    func testEveryIdentityIsHandedToTheTopUp() async {
         for identityId in [Self.ownIdentityId, Self.otherIdentityId] {
             let recorder = TopUpCalls()
             let result = await run(makeTopUp(recorder), to: identityId)
@@ -3410,6 +3411,15 @@ extension ExternalSendExecutorTests {
                                to: Self.otherIdentityId)
 
         guard case .notStarted = result else { return XCTFail("\(result)") }
+    }
+
+    /// A 98 the wallet classes maybe sent is never taken for a wallet removed before the broadcast: the outcome decides.
+    func testANotFoundTheWalletClassesMaybeSentIsLeftToTheOutcome() async {
+        let result = await run(makeTopUp(TopUpCalls(), error: PlatformWalletError.notFound("x", payment: .maybeSent)),
+                               to: Self.otherIdentityId)
+
+        guard case .failed(_, let handedOver) = result else { return XCTFail("\(result)") }
+        XCTAssertFalse(handedOver)
     }
 
     func testIdentityPlatformDoesNotKnowIsNotSentAsNotFound() async {
