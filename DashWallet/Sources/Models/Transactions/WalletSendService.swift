@@ -13,6 +13,17 @@ enum CoreTxConstants {
     /// DashSync's TX_MIN_OUTPUT_AMOUNT: TX_FEE_PER_B(1) × 3 × (TX_OUTPUT_SIZE(34) +
     /// TX_INPUT_SIZE(148)) = 546 duffs — the standard dust threshold; no txout below this.
     static let minOutputAmount: UInt64 = 546
+
+    /// Why a payment of `duffs` cannot go out, or nil when it can. Nodes drop a
+    /// transaction with an output below the dust threshold without answering, so
+    /// such a payment is refused before it is signed.
+    static func belowMinimumOutputMessage(duffs: UInt64) -> String? {
+        duffs < minOutputAmount ? minimumOutputMessage : nil
+    }
+
+    static var minimumOutputMessage: String {
+        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)", comment: "Send Dash")
+    }
 }
 
 /// The one confirmed send that is waiting for the network, app-wide. While it waits, no other
@@ -706,6 +717,7 @@ final class WalletSendService: NSObject {
         memo: String? = nil
     ) async throws -> PreparedContactPayment {
         Self.logger.info("💸 TXSEND :: pay-to-contact preparing — \(amount, privacy: .private) duffs")
+        try SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum([amount])
         // Refused before signing: see `UnknownContactPaymentOutcomes`.
         try refuseContactWithUnknownOutcome(contactIdentityId)
         try Self.ensureInitialRestoreSyncCompleted()
@@ -968,6 +980,14 @@ final class WalletSendService: NSObject {
     @objc(isBroadcastUnknownError:)
     static func isBroadcastUnknownError(_ error: NSError) -> Bool {
         error.domain == errorDomain && error.code == ErrorCode.broadcastUnknown.rawValue
+    }
+
+    /// A payment refused because an output is below `CoreTxConstants.minOutputAmount`. Its
+    /// message names only the minimum, so it can be shown wherever a refusal is shown.
+    @objc(isOutputBelowMinimumError:)
+    static func isOutputBelowMinimumError(_ error: NSError) -> Bool {
+        if case .outputBelowMinimum = (error as Error) as? SwiftDashSDKTransactionSender.SendError { return true }
+        return false
     }
 
     /// The send gate for completion-based callers (DWPaymentProcessor's broadcast paths): the

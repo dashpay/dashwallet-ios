@@ -1983,6 +1983,24 @@ final class SwiftDashSDKHost {
             network: String(describing: handles.network))
     }
 
+    // MARK: - Signers
+
+    /// A `KeychainSigner` over `modelContainer` for the network this host
+    /// runs. Returns `nil` when `modelContainer` is not the running wallet's
+    /// store, because no wallet runs or the host moved to another network
+    /// after the caller read the container.
+    ///
+    /// The signer's network decides which derivation path SwiftDashSDK
+    /// accepts for an identity key. It derives a key at the key's stored path
+    /// only when that path is the identity key path of the signer's network
+    /// (dashpay/platform#6572). `KeychainSigner`'s own default network is
+    /// testnet, so a signer built without one fails to sign with every
+    /// mainnet identity key that has no private key stored in the Keychain.
+    func keychainSigner(over modelContainer: ModelContainer) -> KeychainSigner? {
+        guard let runningNetwork, self.modelContainer === modelContainer else { return nil }
+        return KeychainSigner(modelContainer: modelContainer, network: runningNetwork)
+    }
+
     // MARK: - ModelContainer
 
     /// A local reset may unlink databases only before any native runtime has
