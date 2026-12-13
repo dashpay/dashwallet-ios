@@ -185,6 +185,18 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     }
 }
 
+/// A wipe or a network switch: nothing received before it (an entry held for the unlock, an invitation to bring
+/// forward or explain, an entry waiting for the modals to clear) is acted on after it. The one reset every such
+/// boundary calls.
+- (void)resetUnlockHolders {
+    self.showsInvitationAfterUnlock = NO;
+    self.heldPaymentEntry = nil;
+#if DASHPAY
+    [DWInvitationEntry discardHeldNotice];
+#endif
+    [DWExternalSendLauncher cancelPendingRoute];
+}
+
 /// Whether the app is locked now: an entry routed while it locked is held for the unlock instead.
 - (BOOL (^)(void))lockCheck {
     __weak typeof(self) weakSelf = self;
@@ -319,13 +331,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             return;
         }
 
-        // reset main controller stack. Nothing received before the switch is acted on after it.
-        strongSelf.showsInvitationAfterUnlock = NO;
-        strongSelf.heldPaymentEntry = nil;
-#if DASHPAY
-        [DWInvitationEntry discardHeldNotice];
-#endif
-        [DWExternalSendLauncher cancelPendingRoute];
+        // reset main controller stack
+        [strongSelf resetUnlockHolders];
         strongSelf->_mainController = nil;
 
         UIViewController *controller = [strongSelf mainController];
@@ -395,12 +402,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 #pragma mark - DWWipeDelegate
 
 - (void)didWipeWallet {
-    // Nothing received before the wipe may be acted on after it.
-    self.showsInvitationAfterUnlock = NO;
-    self.heldPaymentEntry = nil;
-#if DASHPAY
-    [DWInvitationEntry discardHeldNotice];
-#endif
+    [self resetUnlockHolders];
 
     UIViewController *setupController = [self setupController];
     [self transitionToController:setupController
@@ -409,7 +411,6 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
     [self.model.homeModel walletDidWipe];
     // reset main controller stack
-    [DWExternalSendLauncher cancelPendingRoute];
     _mainController = nil;
 }
 
@@ -455,13 +456,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                   transitionType:DWContainerTransitionType_WithoutAnimation];
 
     [self.model.homeModel walletDidWipe];
-    // Nothing received before the wipe may be acted on after it.
-    self.showsInvitationAfterUnlock = NO;
-    self.heldPaymentEntry = nil;
-#if DASHPAY
-    [DWInvitationEntry discardHeldNotice];
-#endif
-    [DWExternalSendLauncher cancelPendingRoute];
+    [self resetUnlockHolders];
     _mainController = nil;
 
     __weak typeof(self) weakSelf = self;
@@ -587,9 +582,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                               [action isKindOfClass:DWURLScanQRAction.class] ||
                               [action isKindOfClass:DWURLDashConnectAction.class];
             }
-            // The router refuses an entry while a send runs and dismisses nothing: the notice then shows.
-            BOOL opensHeldEntry = takesScreen && ![self.model shouldShowLockScreen] &&
-                                  ![DWExternalSendLauncher isAnySendRunning];
+            BOOL opensHeldEntry = takesScreen && ![self.model shouldShowLockScreen];
             if (opensHeldEntry) {
                 openHeldEntry();
             }

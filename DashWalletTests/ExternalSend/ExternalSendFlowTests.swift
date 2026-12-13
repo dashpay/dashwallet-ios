@@ -665,14 +665,20 @@ final class ExternalSendFlowTests: XCTestCase {
     /// Runs `body` with the wallet on `network`, as the in-app switch leaves it, and puts the stored selection back.
     /// The scanner's verdicts read the wallet's network; a clean test host is on mainnet.
     private func onNetwork(_ network: WalletEnvironment.NetworkKind, _ body: () throws -> Void) rethrows {
+        let restore = putHost(on: network)
+        defer { restore() }
+        try body()
+    }
+
+    /// Puts the test host on `network` (`WalletEnvironment.networkKind`); the returned closure puts it back.
+    private func putHost(on network: WalletEnvironment.NetworkKind) -> () -> Void {
         let key = WalletEnvironment.currentChainTypeKey
         let defaults = UserDefaults.standard
         let stored = defaults.object(forKey: key)
         defaults.set(network.rawValue, forKey: key)
-        defer {
+        return {
             if let stored { defaults.set(stored, forKey: key) } else { defaults.removeObject(forKey: key) }
         }
-        try body()
     }
 
     /// O66: the scanner fetches a payment request only for a Core address or a request with no address; an Identity
@@ -1529,7 +1535,6 @@ final class ExternalSendFlowTests: XCTestCase {
         locked.performNFCReadingAction()
         XCTAssertEqual(lockedModel.nfcReads, 1)
         // A routed entry dismisses nothing: the running send keeps its screen.
-        routeOnTestnet()
         let routed = EntryScreen()
         let scanned = DWPaymentInputBuilder().paymentInput(with: coreLink)
         for entry in [ExternalSendEntry.link(coreLink), .scanned(scanned), .scanner] {
@@ -1611,13 +1616,7 @@ final class ExternalSendFlowTests: XCTestCase {
     /// saved network) and the flow it opens is the harness's testnet one: the host is put on testnet until the test
     /// ends, so both read one network, as they do in the app.
     private func routeOnTestnet() {
-        let key = WalletEnvironment.currentChainTypeKey
-        let defaults = UserDefaults.standard
-        let stored = defaults.object(forKey: key)
-        defaults.set(WalletEnvironment.NetworkKind.testnet.rawValue, forKey: key)
-        addTeardownBlock {
-            if let stored { defaults.set(stored, forKey: key) } else { defaults.removeObject(forKey: key) }
-        }
+        addTeardownBlock(putHost(on: .testnet))
     }
 
     /// A link over a sheet in a navigation controller opens Send once the sheet is gone, on Home.
@@ -1828,6 +1827,25 @@ final class ExternalSendFlowTests: XCTestCase {
         }
         for bypass in ["ExternalSendHostController.present(", "performPay(to:", "homeController?.performPay"] {
             XCTAssertFalse(tabBar.contains(bypass), bypass)
+        }
+    }
+
+    /// Every place the root replaces the wallet's tab bar (both wipe paths, a network switch) resets the unlock
+    /// holders first, through one method.
+    func testEveryBoundaryThatReplacesTheWalletResetsTheUnlockHolders() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("DashWallet/Sources/UI")
+        let root = try String(contentsOf: sources.appendingPathComponent("RootNavigation/DWAppRootViewController.m"),
+                              encoding: .utf8)
+        let replacements = root.components(separatedBy: "_mainController = nil;").count - 1
+        let resets = root.components(separatedBy: " resetUnlockHolders];").count - 1
+        XCTAssertEqual(replacements, 3)
+        XCTAssertEqual(resets, replacements)
+        let reset = try XCTUnwrap(root.range(of: "- (void)resetUnlockHolders {")).upperBound
+        let body = String(root[reset...].prefix(400))
+        for holder in ["showsInvitationAfterUnlock = NO", "heldPaymentEntry = nil", "discardHeldNotice",
+                       "cancelPendingRoute"] {
+            XCTAssertTrue(body.contains(holder), holder)
         }
     }
 
