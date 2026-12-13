@@ -2540,8 +2540,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertNil(ShieldedTransferCoordinator.ceilingCredits(of: .waitingForConfirmation(1), feeKind: .withdrawal))
         XCTAssertNil(ShieldedTransferCoordinator.ceilingCredits(of: .unavailable, feeKind: .withdrawal))
         XCTAssertEqual(LivePlatformSendFunding.check(amountDuffs: 1, against: .shieldedCeiling(0)), .aboveShieldedCeiling(0))
-        XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(0, feeKind: .withdrawal),
-                       InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
+        // Any ceiling below one duff carries no amount: the fee words, on Send and at the coordinator.
+        let tooLow = InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)
+        for ceiling: UInt64 in [0, 1, 999] {
+            XCTAssertEqual(SendViewModel.shieldedSpendLimitMessage(ceiling, feeKind: .withdrawal), tooLow, "\(ceiling)")
+            XCTAssertEqual(CoordinatorError.shieldedAmountExceedsBundle(ceiling).errorDescription, tooLow, "\(ceiling)")
+        }
+        XCTAssertNotEqual(CoordinatorError.shieldedAmountExceedsBundle(1_000).errorDescription, tooLow)
         let live = LivePlatformSendFunding()
         let above = await live.fundingCheck(route: .shieldedToCore, amountDuffs: maximum / 1000 + 1, feeDuffs: 1,
                                             isMax: false)

@@ -495,6 +495,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "Your Shielded balance changed. Close this confirmation and tap Max again.",
                     comment: "Shielded sweep changed before submit")
+            // A ceiling below one duff carries no amount: the notes cannot pay their fee.
+            case .shieldedAmountExceedsBundle(let ceiling) where ceiling < PlatformPaymentIdentityFundingPolicy.creditsPerDuff:
+                return InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)
             case .shieldedAmountExceedsBundle(let ceiling):
                 let formatted = (ceiling / 1000).formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.", comment: "Shielded amount above the single-transaction ceiling")

@@ -395,9 +395,10 @@ final class SendViewModel: ObservableObject {
     /// payout Max produces, never above the maximum withdrawal on a withdrawal
     /// (`spendCeilingCredits`). Above the notes the bundle would exceed the
     /// 20 KiB state-transition limit, above the maximum Platform refuses it.
-    /// `nil` while the note set is mid-reconcile (`sweepAvailability` is not
-    /// `.ready`): the amount screen then falls back to the balance envelope,
-    /// bounded by the withdrawal range (`withdrawalRangeError`).
+    /// 0 when no note pays its fee (`.insufficientForFee`); `nil` while the
+    /// notes cannot establish one (an earlier spend confirming, reconciling,
+    /// unread or an unpriced fee): the amount screen then falls back to the
+    /// balance envelope, within the withdrawal range (`withdrawalRangeError`).
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
     /// The SDK's range for a Platform → Core withdrawal, asked with one
@@ -1702,8 +1703,9 @@ final class SendViewModel: ObservableObject {
                 }
                 return creditsPreview > ceiling ? Self.shieldedSpendLimitMessage(ceiling, feeKind: feeKind) : nil
             }
-            // Ceiling unavailable (notes reconciling): fall back to the flat
-            // worst-case reserve, within Platform's withdrawal range (above).
+            // No ceiling now (notes confirming, reconciling, unread or an
+            // unpriced fee): fall back to the flat worst-case reserve, within
+            // Platform's withdrawal range (above).
             guard let reserve = feeReserveCredits else {
                 return Self.feeEstimateUnavailableMessage
             }
@@ -2026,7 +2028,7 @@ final class SendViewModel: ObservableObject {
     }
 
     /// Why an amount within the balance is above a ceiling: the fee above the
-    /// balance for a ceiling of 0, Platform's maximum withdrawal when that is
+    /// balance for a ceiling below one duff, Platform's maximum withdrawal when that is
     /// the ceiling of `feeKind`; otherwise the notes.
     /// A nil `feeKind` here is a ceiling that is no Shielded spend's: only
     /// Identity to Core has one, the maximum withdrawal (unlike
@@ -2035,8 +2037,10 @@ final class SendViewModel: ObservableObject {
         _ ceiling: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind?
     ) -> String {
-        // A pool whose notes cannot pay their fee carries nothing.
-        if ceiling == 0 { return InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded) }
+        // A ceiling below one duff carries no amount: the notes cannot pay their fee.
+        if ceiling < PlatformPaymentIdentityFundingPolicy.creditsPerDuff {
+            return InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)
+        }
         if feeKind.map({ ceiling == ShieldedTransferCoordinator.maximumSpendCredits(feeKind: $0) }) ?? true {
             return IdentityWithdrawViewModel.maximumWithdrawalMessage
         }
