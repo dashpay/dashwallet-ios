@@ -230,6 +230,8 @@ final class ExternalSendFlow: ObservableObject {
         sendViewModel = nil
         confirmViewModel = nil
         step = .address
+        // Address shows again what it handed on: Continue goes on with a field that is not empty, unedited.
+        addressViewModel?.reopen()
     }
 
     func showSelectSource() async {
@@ -394,6 +396,9 @@ final class ExternalSendFlow: ObservableObject {
     private func finishRequestFailed(_ error: Error) {
         DWLogger.log("External send: the payment request could not be fetched (\(type(of: error)))")
         isOpening = false
+        // The holder stays on Address with what it handed on: Continue goes on with a field that is not empty
+        // again, unedited.
+        addressViewModel?.reopen()
         onRequestFailed?(Self.requestFailure(error))
     }
 
@@ -413,6 +418,8 @@ final class ExternalSendFlow: ObservableObject {
             feeEstimator: feeEstimator, maxPlanner: maxPlanner, converter: converter, currentIdentity: currentIdentity,
             initialRestoreSync: initialRestoreSync, initialRestoreSyncNow: initialRestoreSyncNow)
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
+        // A Send this one replaces (a Retry's request fetched again) stops its reads and plans.
+        sendViewModel?.close()
         sendViewModel = send
         step = .send
     }
@@ -519,7 +526,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// Ends the flow once: releases the opening, cancels the open, the Retry's fetch and a preparation still running,
-    /// closes Address and reports `result`. Later calls do nothing.
+    /// discards a Confirm that is not sending, closes Address and reports `result`. Later calls do nothing.
     private func finish(_ result: Finish) {
         guard !isEnded else { return }
         isEnded = true
@@ -527,6 +534,9 @@ final class ExternalSendFlow: ObservableObject {
         openTask?.cancel()
         cancelRefetch()
         abandonPreparation()
+        // A ready Confirm left by a dismissal discards its send; a running send is never discarded (the host
+        // detaches the flow first, so its outcome is still reported).
+        if let confirm = confirmViewModel, !confirm.isDismissLocked { abandon(confirm) }
         // Its reads and plans (the Max planned again behind Send failed, a source pick) end with it.
         sendViewModel?.close()
         addressViewModel?.close()

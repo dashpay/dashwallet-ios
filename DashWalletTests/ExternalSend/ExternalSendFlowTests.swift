@@ -1729,9 +1729,11 @@ final class ExternalSendFlowTests: XCTestCase {
         let refetched = details()
         harness.fetcher.result = .success(refetched)
         paymentRequests.sendError = nil
+        let attemptedSend = try XCTUnwrap(harness.flow.sendViewModel)
 
         harness.flow.retryFromSendFailed()
         await eventually(harness.flow.step == .send, "Retry never returned to Send")
+        XCTAssertTrue(attemptedSend.isClosed, "the Send the new request replaces stops its reads")
         let confirmedAgain = try await confirmThroughTheFlow(harness)
         let again = try XCTUnwrap(confirmedAgain)
         await again.confirm()
@@ -1884,6 +1886,58 @@ final class ExternalSendFlowTests: XCTestCase {
 
         XCTAssertEqual(harness.flow.step, .address)
         XCTAssertTrue(harness.finishes.all.isEmpty)
+    }
+
+    /// Back from Send shows the entry Continue handed on again: Continue goes on with it, unedited.
+    func testContinueGoesOnAgainAfterBackFromSendWithoutAnEdit() async throws {
+        let harness = makeHarness()
+        let first = try await openSend(harness)
+        harness.flow.backFromSend()
+
+        let address = try XCTUnwrap(harness.flow.addressViewModel)
+        XCTAssertTrue(address.canContinue)
+        await address.continueTapped()
+
+        XCTAssertEqual(harness.flow.step, .send)
+        let again = try XCTUnwrap(harness.flow.sendViewModel)
+        XCTAssertFalse(again === first, "a new Send for the same entry")
+    }
+
+    /// A payment request that could not be fetched leaves the holder on Address with the link it entered: Continue
+    /// fetches it again, unedited.
+    func testContinueGoesOnAgainAfterAPaymentRequestFailureWithoutAnEdit() async throws {
+        let harness = makeHarness(fetchResult: .failure(FakeFetchError(message: "Request expired")))
+        harness.flow.start()
+        let address = try XCTUnwrap(harness.flow.addressViewModel)
+        address.setText("dash:?r=\(requestURL.absoluteString)")
+        await address.continueTapped()
+        await eventually(!harness.finishes.requestFailures.isEmpty, "the request never failed")
+        await eventually(address.canContinue, "Continue stayed off on the unchanged link")
+
+        harness.fetcher.result = .success(details())
+        await address.continueTapped()
+
+        await eventually(harness.flow.sendViewModel != nil, "Continue never fetched the request again")
+        XCTAssertEqual(harness.fetcher.fetched, [requestURL, requestURL])
+    }
+
+    /// Closing the host while Confirm is ready discards its prepared send once, which gives a payment request's
+    /// single-use claim back, and the Confirm left behind sends nothing.
+    func testClosingWithConfirmReadyDiscardsItsSendAndItCannotSend() async throws {
+        let paymentRequests = FakePaymentRequestSend()
+        let harness = makeHarness(fetchResult: .success(details()),
+                                  executor: executor(paymentRequestSend: paymentRequests))
+        await scan(harness, "dash:?r=\(requestURL.absoluteString)")
+        let confirmed = try await confirmThroughTheFlow(harness)
+        let confirm = try XCTUnwrap(confirmed)
+        XCTAssertEqual(confirm.state, .ready)
+
+        harness.flow.close()
+        await confirm.confirm()
+
+        XCTAssertEqual(paymentRequests.releases, 1, "the prepared send is discarded once")
+        XCTAssertEqual(paymentRequests.sentCount, 0, "a Confirm left by Close sends nothing")
+        XCTAssertEqual(harness.finishes.all, [.closed])
     }
 
     /// The request behind a resolved link is fetched in a task the flow keeps; leaving Address meanwhile cancels it,
