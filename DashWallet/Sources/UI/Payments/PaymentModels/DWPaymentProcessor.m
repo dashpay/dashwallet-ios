@@ -254,9 +254,10 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
-    // Another send is waiting for the network: refused before the PIN rather than after it.
-    if (DWSendInFlight.isActive) {
-        NSError *refusal = DWSendInFlight.refusalError;
+    // Another send is waiting for the network, or the wallet is stopping: refused before the PIN
+    // rather than after it.
+    NSError *refusal = DWSendInFlight.currentRefusal;
+    if (refusal) {
         [self failedWithError:refusal
                         title:NSLocalizedString(@"Couldn't make payment", nil)
                       message:refusal.localizedDescription];

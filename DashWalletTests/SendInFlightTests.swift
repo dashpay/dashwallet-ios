@@ -69,9 +69,11 @@ final class SendInFlightTests: XCTestCase {
         let releaseFirst = DispatchSemaphore(value: 0)
         let first = prepared(hashByte: 0xa1) {
             firstIsWaiting.signal()
-            releaseFirst.wait()
+            _ = releaseFirst.wait(timeout: .now() + 10)
             return .accepted(txid: String(repeating: "a1", count: 32))
         }
+        // Every exit, a failed assertion's included, lets the first send's worker finish.
+        defer { releaseFirst.signal() }
         var secondReachedTheNetwork = false
         let second = prepared(hashByte: 0xa2) {
             secondReachedTheNetwork = true
@@ -87,7 +89,10 @@ final class SendInFlightTests: XCTestCase {
             }
             firstDone.fulfill()
         }
-        firstIsWaiting.wait()
+        guard firstIsWaiting.wait(timeout: .now() + 5) == .success else {
+            XCTFail("the first send never reached the network")
+            return
+        }
 
         XCTAssertThrowsError(try second.checkSendable()) { XCTAssertTrue(SendInFlight.isRefusal($0 as NSError)) }
         XCTAssertThrowsError(try second.broadcast()) { XCTAssertTrue(SendInFlight.isRefusal($0 as NSError)) }
@@ -103,6 +108,69 @@ final class SendInFlightTests: XCTestCase {
         let send = prepared(hashByte: 0xa3) { .rejected(txid: String(repeating: "a3", count: 32), reason: "not started") }
         XCTAssertThrowsError(try send.broadcast())
         XCTAssertFalse(SendInFlight.isActive)
+    }
+
+    /// A runtime stop waits for the send holding the slot, and no send starts until it is done.
+    func testARuntimeStopWaitsForTheSendAndRefusesNewOnes() async throws {
+        try SendInFlight.begin()
+        guard let inFlight = SendInFlight.currentRefusal else {
+            SendInFlight.end()
+            return XCTFail("a held slot gave no refusal")
+        }
+        let isStopping = { (error: Error) -> Bool in
+            let error = error as NSError
+            return SendInFlight.isRefusal(error) && error.code != inFlight.code
+        }
+        let proceeded = Flag()
+        let stop = Task {
+            await SendInFlight.closeForRuntimeStop()
+            proceeded.set()
+        }
+
+        // Wait (bounded) until the stop has closed the slot.
+        var closed = false
+        for _ in 0..<250 {
+            if let refusal = SendInFlight.currentRefusal, isStopping(refusal) {
+                closed = true
+                break
+            }
+            await Task.yield()
+            usleep(20_000)
+        }
+        XCTAssertTrue(closed, "the stop never closed the slot")
+        XCTAssertFalse(proceeded.isSet, "the stop went on while the send still waited")
+        XCTAssertThrowsError(try SendInFlight.begin()) { error in
+            XCTAssertTrue(isStopping(error), "\(error)")
+        }
+
+        // The send's outcome lets the stop go on; until the stop is done no send starts.
+        SendInFlight.end()
+        await stop.value
+        XCTAssertTrue(proceeded.isSet)
+        XCTAssertThrowsError(try SendInFlight.begin()) { error in
+            XCTAssertTrue(isStopping(error), "\(error)")
+        }
+        XCTAssertThrowsError(try SendInFlight.refuseIfActive()) { error in
+            XCTAssertTrue(isStopping(error), "\(error)")
+        }
+        XCTAssertFalse(SendInFlight.isActive, "a refused send took the slot")
+        SendInFlight.reopenAfterRuntimeStop()
+        XCTAssertNil(SendInFlight.currentRefusal)
+    }
+
+    func testTheSlotOpensAgainWhenTheStopIsDone() async throws {
+        await SendInFlight.closeForRuntimeStop()
+        SendInFlight.reopenAfterRuntimeStop()
+        XCTAssertNil(SendInFlight.currentRefusal)
+        try SendInFlight.begin()
+        SendInFlight.end()
+    }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+        func set() { lock.lock(); value = true; lock.unlock() }
     }
 
     private func prepared(

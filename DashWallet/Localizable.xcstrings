@@ -356928,6 +356928,9 @@
         }
       }
     },
+    "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
+      "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
+    },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
       "localizations" : {
