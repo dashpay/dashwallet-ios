@@ -1837,12 +1837,17 @@ final class ExternalSendFlowTests: XCTestCase {
             .deletingLastPathComponent().appendingPathComponent("DashWallet/Sources/UI")
         let root = try String(contentsOf: sources.appendingPathComponent("RootNavigation/DWAppRootViewController.m"),
                               encoding: .utf8)
-        let replacements = root.components(separatedBy: "_mainController = nil;").count - 1
-        let resets = root.components(separatedBy: " resetUnlockHolders];").count - 1
-        XCTAssertEqual(replacements, 3)
-        XCTAssertEqual(resets, replacements)
+        XCTAssertEqual(root.components(separatedBy: "_mainController = nil;").count - 1, 3)
+        // Each boundary, from its start to the line that drops the tab bar, resets the holders.
+        for boundary in ["currentNetworkDidChangeBlock = ^{", "- (void)didWipeWallet {",
+                         "- (void)beginWipeWalletWithAuthorization:"] {
+            let start = try XCTUnwrap(root.range(of: boundary), boundary).upperBound
+            let end = try XCTUnwrap(root.range(of: "_mainController = nil;", range: start ..< root.endIndex), boundary)
+            XCTAssertTrue(root[start ..< end.lowerBound].contains("resetUnlockHolders];"), boundary)
+        }
         let reset = try XCTUnwrap(root.range(of: "- (void)resetUnlockHolders {")).upperBound
-        let body = String(root[reset...].prefix(400))
+        let bodyEnd = try XCTUnwrap(root.range(of: "\n}\n", range: reset ..< root.endIndex)).lowerBound
+        let body = String(root[reset ..< bodyEnd])
         for holder in ["showsInvitationAfterUnlock = NO", "heldPaymentEntry = nil", "discardHeldNotice",
                        "cancelPendingRoute"] {
             XCTAssertTrue(body.contains(holder), holder)

@@ -331,8 +331,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             return;
         }
 
-        // reset main controller stack
         [strongSelf resetUnlockHolders];
+        // reset main controller stack
         strongSelf->_mainController = nil;
 
         UIViewController *controller = [strongSelf mainController];
@@ -571,16 +571,18 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
-            // saved). A held entry that takes the screen (a scan, a payment or scanqr link, a DashConnect link) goes
-            // first and the notice waits for the next unlock: each dismisses every modal, which would take the notice
-            // away unread. Any other held link (an integration callback, a request) leaves the notice to show first.
+            // saved). A held entry that will dismiss every modal goes first and the notice waits for the next unlock,
+            // as the dismissal would take it away unread: a DashConnect link always; a scan, a payment or scanqr link
+            // only when the router takes it, which it refuses while a send runs. Any other held link (an integration
+            // callback, a request), or a routed one refused, leaves the notice to show first.
             id held = self.heldPaymentEntry;
-            BOOL takesScreen = [held isKindOfClass:[DWPaymentInput class]];
+            BOOL routerTakes = ![DWExternalSendLauncher isAnySendRunning];
+            BOOL takesScreen = [held isKindOfClass:[DWPaymentInput class]] && routerTakes;
             if ([held isKindOfClass:[NSURL class]] && !showsInvitation) {
                 DWURLAction *action = [DWURLParser actionForURL:held];
-                takesScreen = [action isKindOfClass:DWURLPayAction.class] ||
-                              [action isKindOfClass:DWURLScanQRAction.class] ||
-                              [action isKindOfClass:DWURLDashConnectAction.class];
+                BOOL isRouted = [action isKindOfClass:DWURLPayAction.class] ||
+                                [action isKindOfClass:DWURLScanQRAction.class];
+                takesScreen = (isRouted && routerTakes) || [action isKindOfClass:DWURLDashConnectAction.class];
             }
             BOOL opensHeldEntry = takesScreen && ![self.model shouldShowLockScreen];
             if (opensHeldEntry) {

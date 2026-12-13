@@ -408,6 +408,10 @@ final class ExternalSendLauncher: NSObject {
         ExternalSendHostController.present(ScanInput(input), from: presenter)
     }
 
+    /// A send runs: the router refuses every entry (`route`) and dismisses nothing.
+    @objc @MainActor
+    static var isAnySendRunning: Bool { ExternalSendFlow.isAnySendRunning }
+
     /// The entry waiting for the modals to clear; a newer one replaces it (the latest wins).
     private static var pendingRoute: ExternalSendEntry?
     static var isRoutePending: Bool { pendingRoute != nil }
