@@ -45,7 +45,9 @@ struct TxDetailScreen: View {
     @State private var showsExplorerPicker = false
     @State private var showsRawTransaction = false
     @State private var profileContact: ContactItem?
-    @State private var copiedMessage: String?
+    /// The explorer page chosen in the picker, opened once the picker has
+    /// finished closing.
+    @State private var pendingExplorerURL: URL?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,8 +61,9 @@ struct TxDetailScreen: View {
                 LazyVStack(spacing: 15) {
                     ForEach(viewModel.sections, id: \.section) { content in
                         if content.section == .header {
-                            TxDetailHeader(model: viewModel.model)
-                                .id(viewModel.revision)
+                            if let header = viewModel.header {
+                                TxDetailHeader(header: header, model: viewModel.model)
+                            }
                         } else {
                             card(content.rows, separated: content.section != .info)
                         }
@@ -97,18 +100,21 @@ struct TxDetailScreen: View {
         } message: { alert in
             Text(alert.message)
         }
-        .sheet(isPresented: $showsExplorerPicker) {
+        .sheet(isPresented: $showsExplorerPicker, onDismiss: {
+            // Safari is presented from the dismissal's completion: nothing
+            // presents over a sheet that is still leaving. Closing the picker
+            // without a choice leaves nothing to open.
+            guard let url = pendingExplorerURL else { return }
+            pendingExplorerURL = nil
+            openURL(url)
+        }) {
             DashUIKit.BottomSheet(
                 title: String(localized: "Select block explorer", comment: "Block explorer picker"),
                 showBackButton: .constant(false)
             ) {
                 BlockExplorerSelectionView { explorer in
+                    pendingExplorerURL = viewModel.model.getExplorerURL(explorer: explorer)
                     showsExplorerPicker = false
-                    if let url = viewModel.model.getExplorerURL(explorer: explorer) {
-                        // After the picker has gone: nothing presents over a
-                        // sheet that is still dismissing.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openURL(url) }
-                    }
                 }
             }
             .presentationDetents([.height(240)])
@@ -252,20 +258,19 @@ struct TxDetailScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
                 .transition(.opacity)
+                // Each toast is its own event: a newer one, even with the same
+                // text, restarts the timer, and a replaced toast's timer ends
+                // without clearing its successor.
                 .task(id: toast.id) {
-                    try? await Task.sleep(nanoseconds: 3_500_000_000)
+                    let seconds: UInt64 = toast.style == .copied ? 2 : 3
+                    do {
+                        try await Task.sleep(nanoseconds: seconds * 1_000_000_000 + 500_000_000)
+                    } catch {
+                        return
+                    }
                     if viewModel.toast == toast {
                         withAnimation { viewModel.toast = nil }
                     }
-                }
-        } else if let copiedMessage {
-            DashUIKit.Toast(style: .success, message: copiedMessage)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-                .transition(.opacity)
-                .task(id: copiedMessage) {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    withAnimation { self.copiedMessage = nil }
                 }
         }
     }
@@ -277,9 +282,11 @@ struct TxDetailScreen: View {
     private func copyRawTransaction() {
         if let hex = viewModel.rawTransactionHex() {
             UIPasteboard.general.string = hex
-            withAnimation { copiedMessage = String(localized: "Copied", comment: "") }
+            withAnimation { viewModel.toast = .init(style: .copied, message: String(localized: "Copied", comment: "")) }
         } else {
-            withAnimation { copiedMessage = String(localized: "Raw transaction unavailable", comment: "Raw transaction inspector") }
+            withAnimation {
+                viewModel.toast = .init(style: .info, message: String(localized: "Raw transaction unavailable", comment: "Raw transaction inspector"))
+            }
         }
     }
 
@@ -292,7 +299,9 @@ struct TxDetailScreen: View {
             return
         }
         guard let contact = SwiftDashSDKContactsService.shared.contactItem(for: party.identityId) else {
-            withAnimation { copiedMessage = String(localized: "Contact is no longer available", comment: "DashPay Contacts") }
+            withAnimation {
+                viewModel.toast = .init(style: .info, message: String(localized: "Contact is no longer available", comment: "DashPay Contacts"))
+            }
             return
         }
         profileContact = contact
@@ -302,12 +311,14 @@ struct TxDetailScreen: View {
 // MARK: - Header
 
 private struct TxDetailHeader: View {
+    let header: TxDetailViewModel.Header
+    /// For the Dash amount only, which is formatted in memory.
     let model: TxDetailModel
 
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.title)
+                Text(header.title)
                     .font(Font(UIFont.dw_font(forTextStyle: .subheadline)).weight(.medium))
                     .foregroundColor(Color(uiColor: .dw_label()))
 
@@ -315,7 +326,7 @@ private struct TxDetailHeader: View {
                     text: model.dashAmountString(
                         with: UIFont.preferredFont(forTextStyle: .largeTitle).withWeight(UIFont.Weight.medium.rawValue)))
 
-                Text(model.fiatAmount)
+                Text(header.fiatAmount)
                     .font(Font(UIFont.dw_font(forTextStyle: .footnote)))
                     .foregroundColor(Color(uiColor: .dw_secondaryText()))
             }
@@ -324,13 +335,13 @@ private struct TxDetailHeader: View {
             Spacer(minLength: 0)
 
             Group {
-                if let contact = model.contactParty {
-                    TxDetailContactAvatar(contact: contact, directionIcon: model.icon)
+                if let contact = header.contactParty {
+                    TxDetailContactAvatar(contact: contact, directionIcon: header.icon)
                         .frame(width: 62, height: 62)
                 } else {
-                    Image(uiImage: model.icon)
-                        .renderingMode(model.icon.renderingMode == .alwaysTemplate ? .template : .original)
-                        .foregroundColor(Color(uiColor: model.tintColor))
+                    Image(uiImage: header.icon)
+                        .renderingMode(header.icon.renderingMode == .alwaysTemplate ? .template : .original)
+                        .foregroundColor(Color(uiColor: header.tintColor))
                         .frame(width: 50, height: 50)
                 }
             }

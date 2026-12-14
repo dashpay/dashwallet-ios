@@ -1166,6 +1166,9 @@ struct TransactionDetailsSheet: View {
     /// The transaction opened from a CoinJoin group, shown over the group.
     @State private var groupedTransaction: Transaction? = nil
     @AccessibilityFocusState private var focusedGroupRow: String?
+    /// While a transaction's removal is running, or its outcome is still
+    /// unread, the detail must stay up: only it can say what the removal did.
+    @State private var detailHoldsScreen = false
     
     var item: TransactionListDataItem
     
@@ -1174,7 +1177,9 @@ struct TransactionDetailsSheet: View {
             showBackButton: .constant(groupedTransaction != nil),
             onBackButtonPressed: {
                 closeGroupedTransaction()
-            }
+            },
+            isDismissalEnabled: .constant(!detailHoldsScreen),
+            isCloseButtonEnabled: !detailHoldsScreen
         ) {
             TxDetailsDestination(from: item)
         }
@@ -1184,7 +1189,7 @@ struct TransactionDetailsSheet: View {
         .accessibilityAction(.escape) {
             if groupedTransaction != nil {
                 closeGroupedTransaction()
-            } else {
+            } else if !detailHoldsScreen {
                 dismiss()
             }
         }
@@ -1201,6 +1206,7 @@ struct TransactionDetailsSheet: View {
             groupedTransactionsDestination(model: set)
         case .tx(let txItem, _):
             TXDetailVCWrapper(tx: txItem, navigateBack: .constant(false))
+                .whenHoldingScreen { detailHoldsScreen = $0 }
         case .shieldedActivity(let item):
             ShieldedActivityDetailsView(item: item)
         case .platformActivity(let item):
@@ -1208,6 +1214,7 @@ struct TransactionDetailsSheet: View {
         case .swapOrder(let item):
             // No Dash transaction yet: the standard screen, with what the order knows.
             TXDetailVCWrapper(swapOrder: item, navigateBack: .constant(false))
+                .whenHoldingScreen { detailHoldsScreen = $0 }
         }
     }
     
@@ -1231,6 +1238,7 @@ struct TransactionDetailsSheet: View {
                     return true
                 }
             )
+            .whenHoldingScreen { detailHoldsScreen = $0 }
             // The table runs under the home indicator and insets its own content, so the
             // detail's colour reaches the bottom edge as the group's does.
             .ignoresSafeArea(.container, edges: .bottom)
@@ -1254,7 +1262,7 @@ struct TransactionDetailsSheet: View {
     }
     
     private func closeGroupedTransaction() {
-        guard let closed = groupedTransaction else { return }
+        guard let closed = groupedTransaction, !detailHoldsScreen else { return }
         withAnimation(.inSheetPush(reduceMotion: reduceMotion)) {
             groupedTransaction = nil
         }

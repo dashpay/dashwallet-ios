@@ -17,6 +17,7 @@
 
 import DashUIKit
 import SafariServices
+import Combine
 import SwiftUI
 import UIKit
 
@@ -54,6 +55,7 @@ class TXDetailViewController: UIViewController, NavigationBarDisplayable {
     }
 
     private var host: UIHostingController<TxDetailScreen>?
+    private var removalHoldObservation: AnyCancellable?
 
     @objc
     init(model: TxDetailModel) {
@@ -108,6 +110,17 @@ class TXDetailViewController: UIViewController, NavigationBarDisplayable {
         ])
         host.didMove(toParent: self)
         self.host = host
+
+        // Presented in its own navigation stack, the screen blocks the swipe
+        // that would close it while a removal's outcome is still due. A
+        // SwiftUI sheet host does the same through `TXDetailVCWrapper`.
+        removalHoldObservation = viewModel.$holdsScreenForRemoval
+            .removeDuplicates()
+            .sink { [weak self] holds in
+                guard let navigationController = self?.navigationController,
+                      navigationController.viewControllers.first === self else { return }
+                navigationController.isModalInPresentation = holds
+            }
     }
 
     override func accessibilityPerformEscape() -> Bool {
@@ -177,6 +190,10 @@ struct TXDetailVCWrapper: UIViewControllerRepresentable {
     
     /// See `TXDetailViewController.contactReturn`.
     var contactReturn: TXDetailViewController.ContactReturn? = nil
+    /// Told when the detail starts and stops needing to stay on screen (see
+    /// `TxDetailViewModel.holdsScreenForRemoval`), so the sheet around it can
+    /// block its close button and swipe.
+    var onHoldsScreenChange: ((Bool) -> Void)? = nil
 
     init(tx: Transaction,
          navigateBack: Binding<Bool>,
@@ -213,6 +230,14 @@ struct TXDetailVCWrapper: UIViewControllerRepresentable {
         self.onAccessibilityEscape = onAccessibilityEscape
     }
 
+    /// This wrapper, telling `action` when the detail starts and stops
+    /// needing to stay on screen.
+    func whenHoldingScreen(_ action: @escaping (Bool) -> Void) -> Self {
+        var copy = self
+        copy.onHoldsScreenChange = action
+        return copy
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -221,10 +246,18 @@ struct TXDetailVCWrapper: UIViewControllerRepresentable {
         let vc = TXDetailViewController(model: makeModel())
         vc.contactReturn = contactReturn
         vc.onAccessibilityEscape = onAccessibilityEscape
+        let coordinator = context.coordinator
+        coordinator.holdObservation = vc.viewModel.$holdsScreenForRemoval
+            .removeDuplicates()
+            .dropFirst()
+            // Outside the view update that published it.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak coordinator] holds in coordinator?.parent.onHoldsScreenChange?(holds) }
         return vc
     }
 
     func updateUIViewController(_ uiViewController: UIViewControllerType, context: Context) {
+        context.coordinator.parent = self
         uiViewController.contactReturn = contactReturn
         uiViewController.onAccessibilityEscape = onAccessibilityEscape
         if navigateBack {
@@ -236,6 +269,7 @@ struct TXDetailVCWrapper: UIViewControllerRepresentable {
     
     class Coordinator: NSObject {
         var parent: TXDetailVCWrapper
+        var holdObservation: AnyCancellable?
         
         init(_ parent: TXDetailVCWrapper) {
             self.parent = parent
