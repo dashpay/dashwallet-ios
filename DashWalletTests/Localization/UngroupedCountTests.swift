@@ -93,6 +93,7 @@ final class UngroupedCountTests: XCTestCase {
         "%lld key(s)",
         "%lld masternodes that vote with this key are registered to a wallet in this app and were not added. "
             + "Their voting key cannot be added separately.",
+        "%lld of %lld",
         "%lld receive",
         "%lld requests",
         "%lld sec",

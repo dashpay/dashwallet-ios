@@ -159,8 +159,8 @@ private struct OnboardingPageView: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                if dynamicTypeSize.isAccessibilitySize {
-                    // At accessibility sizes the copy takes the height it
+                if dynamicTypeSize >= .xxxLarge {
+                    // From the largest standard size up the copy takes the height it
                     // needs, over the lower part of the decorative mini
                     // wallet on a dark backdrop that keeps it legible there,
                     // and scrolls if even that is not enough.
