@@ -983,12 +983,16 @@ final class SwiftDashSDKWalletRuntime: NSObject {
 
     private func enqueueStopCoreSPV() {
         enqueue {
+            await SendInFlight.closeForRuntimeStop()
+            defer { SendInFlight.reopenAfterRuntimeStop() }
             await SwiftDashSDKSPVCoordinator.shared.stopCoreAsync()
         }
     }
 
     private func enqueueRestartCoreSPV() {
         enqueue {
+            await SendInFlight.closeForRuntimeStop()
+            defer { SendInFlight.reopenAfterRuntimeStop() }
             do {
                 try await SwiftDashSDKSPVCoordinator.shared.restartAsync()
             } catch {
@@ -1192,6 +1196,10 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     private func fullReset(
         lastError: Error?, forWipe: Bool, preservingShieldedRecovery: Bool = false
     ) async {
+        // The first stop step already ends what a waiting send needs (SPV), so the send finishes
+        // before any of them, and none starts until the reset is done.
+        await SendInFlight.closeForRuntimeStop()
+        defer { SendInFlight.reopenAfterRuntimeStop() }
         if forWipe {
             await PlatformAddressSyncCoordinator.stopForWipeAsync()
         } else {

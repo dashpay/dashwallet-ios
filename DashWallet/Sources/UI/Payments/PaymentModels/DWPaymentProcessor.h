@@ -55,12 +55,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)paymentProcessor:(DWPaymentProcessor *)processor
      didSendWithTxidWire:(NSData *)txidWire;
 
-// Progress HUD
-
-- (void)paymentProcessor:(DWPaymentProcessor *)processor
-    showProgressHUDWithMessage:(nullable NSString *)message;
-- (void)paymentInputProcessorHideProgressHUD:(DWPaymentProcessor *)processor;
-
 @end
 
 // Refactored version of old DWSendViewController logic

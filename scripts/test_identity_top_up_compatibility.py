@@ -53,7 +53,12 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     sender = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/SwiftDashSDKTransactionSender.swift").read_text()
     scaffold = scaffold.replace("    // PRODUCTION_SENDER_HELPERS", "\n".join(
         declaration(marker, sender) for marker in (
+            "    static func fee(forBytes", "    static func estimatedSizeBytes(",
             "    static func estimatedFee(", "    static func balancedChunks<T>(")))
+    host = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/SwiftDashSDKHost.swift").read_text()
+    host_sentinel = "    // PRODUCTION_HOST_SIGNER"
+    assert scaffold.count(host_sentinel) == 1
+    scaffold = scaffold.replace(host_sentinel, declaration("    func keychainSigner(over", host))
     sentinel = "    // PRODUCTION_TOP_UP"
     assert scaffold.count(sentinel) == 1
     (source / "IdentityTopUpHarness.swift").write_text(scaffold.replace(sentinel, methods))

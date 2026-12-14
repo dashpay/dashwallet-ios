@@ -356,6 +356,45 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(coordinator.phase, .idle)
     }
 
+    func testFeeRefusalSubmitsAgainAtTheReportedFee() {
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastFailure = ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000)
+        let caller = SendRetryHarness(coordinator)
+        caller.route = .coreToShielded
+        caller.destinationRaw43 = Data(repeating: 2, count: 43)
+        caller.confirmedLockMinerFeeDuffs = 22_600
+        XCTAssertEqual(caller.coreLockMinerFeeDuffs, 30_000, "the sheet shows the fee the SDK reported")
+
+        caller.tryAgain()
+
+        XCTAssertEqual(caller.submittedCeilings, [30_000])
+        XCTAssertEqual(coordinator.phase, .idle)
+        XCTAssertNil(coordinator.lastFailure)
+        XCTAssertEqual(caller.coreLockMinerFeeDuffs, 30_000, "the raised fee outlives the coordinator's reset")
+        XCTAssertEqual(coordinator.authorizations, 0, "no recorded lock is resumed")
+        XCTAssertEqual(manager.calls, 0)
+    }
+
+    func testOtherCoreToShieldedFailureSubmitsAgainAtTheConfirmedFee() {
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastFailure = NSError(domain: "test", code: 1)
+        let caller = SendRetryHarness(coordinator)
+        caller.route = .coreToShielded
+        caller.destinationRaw43 = Data(repeating: 2, count: 43)
+        caller.confirmedLockMinerFeeDuffs = 22_600
+
+        caller.tryAgain()
+
+        XCTAssertEqual(caller.submittedCeilings, [22_600])
+        XCTAssertEqual(manager.calls, 0)
+    }
+
     func testDirectRecoverySheetRecordsSpentProbeUnderOriginatingWallet() async {
         let wallet = Data(repeating: 0x29, count: 32)
         let walletHex = wallet.map { String(format: "%02x", $0) }.joined()

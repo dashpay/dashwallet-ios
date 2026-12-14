@@ -119,8 +119,9 @@ enum PinPromptPresenter {
     }
 
     /// The controller a modal should be presented from: the top of the key
-    /// window's presentation stack.
-    private static func topPresentedController() -> UIViewController? {
+    /// window's presentation stack. Also used for a payment outcome whose own
+    /// screen is gone.
+    static func topPresentedController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
 
