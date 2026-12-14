@@ -2529,9 +2529,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
         Bech32m.shieldedDisplayAddress(raw43: counterparty, mainnet: WalletEnvironment.isMainnet)
     }
 
-    /// True when `address` is one of the ACTIVE wallet's own DIP-17
-    /// Platform Payment addresses (same active-wallet scoping rationale
-    /// as `isActiveWalletCoreAddress`).
+    /// True when `address` is one of wallet `walletId`'s own DIP-17
+    /// Platform Payment addresses (same per-wallet scoping rationale
+    /// as `isActiveWalletCoreAddress`). History passes the active wallet;
+    /// the credit-send ledger passes the wallet that spent.
     static func isActiveWalletPlatformAddress(
         _ address: String,
         walletId: Data,
@@ -2613,8 +2614,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
         return ScriptAddressCodec.address(forScript: counterparty, network: network)
     }
 
-    /// True when `address` belongs to the ACTIVE wallet's Core address
-    /// pools. Scoped to the active wallet on purpose: a withdrawal to
+    /// True when `address` belongs to wallet `walletId`'s Core address
+    /// pools. Scoped to that one wallet on purpose: a withdrawal to
     /// another on-device wallet's address is still external from this
     /// wallet's perspective (this wallet gets no Core receipt row).
     static func isActiveWalletCoreAddress(
