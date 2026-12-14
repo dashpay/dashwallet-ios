@@ -21,6 +21,8 @@ import SwiftUI
 import DashUIKit
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "home-view-controller-shortcuts")
+
 extension HomeViewController {
     func performAction(for action: ShortcutAction, sender: UIView?) {
         switch action.type {
@@ -371,10 +373,11 @@ extension HomeViewController {
                 self.view.dw_showInfoHUD(
                     withText: String(localized: "\(dash) tDash requested — it will arrive shortly", comment: "Testnet faucet"),
                     offsetForNavBar: true)
-            case .rateLimited(let message):
-                self.openWebFaucetFallback(address: address, reason: message)
-            case .failed(let reason):
-                self.openWebFaucetFallback(address: address, reason: reason)
+            // The server's and the SDK's texts are not logged: they can quote the address.
+            case .rateLimited:
+                self.openWebFaucetFallback(address: address, reason: "rate limited")
+            case .failed:
+                self.openWebFaucetFallback(address: address, reason: "request failed")
             }
         }
     }
@@ -384,7 +387,7 @@ extension HomeViewController {
     /// reason is logged, not toasted — the Safari sheet covers the HUD.
     private func openWebFaucetFallback(address: String?, reason: String?) {
         if let reason {
-            DWLogger.log("Faucet: falling back to web — \(reason)")
+            logger.error("Faucet: falling back to web — \(reason, privacy: .public)")
         }
         if let address {
             UIPasteboard.general.string = address

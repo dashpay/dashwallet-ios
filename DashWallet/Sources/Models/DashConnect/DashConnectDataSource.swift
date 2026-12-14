@@ -56,25 +56,12 @@ struct DisconnectedConnection: Equatable, Identifiable {
 protocol DashConnectDataSource {
     var listing: AnyPublisher<DashConnectListing, Never> { get }
 
-    func parseQR(_ content: String) async throws -> DashConnectQr
+    func parseQR(_ content: String) async throws -> DashKeyRequest
     func makeConnectionRequest(from loginRequest: DashKeyRequest) async -> ConnectionRequest
     /// `consent` is the request as the approval sheet showed it. A login
     /// that would give the app something else, or act for another identity,
     /// wallet or network than it was resolved for, is refused.
     func approveLogin(_ request: DashKeyRequest, consent: ConnectionRequest) async throws -> DAppConnection
-    /// Parses a scanned `dash-st:` payload and returns the token purchase it
-    /// carries, which awaits explicit user approval via
-    /// `approveTokenPurchase(_:)`. Any other transition is refused. With
-    /// `refusesTokenPurchase`, a token purchase throws
-    /// `DashConnectPlatformError.tokenPurchaseNeedsUsername` once parsed,
-    /// before anything about it is read from the network.
-    func handleStateTransition(_ request: DashStRequest, refusesTokenPurchase: Bool) async throws -> DashConnectStAction
-    /// Rebuilds, signs and submits a token purchase the user approved.
-    ///
-    /// Throws `DashConnectTokenPurchaseFailure`, which says whether the
-    /// transition could already have reached Platform — the caller must not
-    /// offer a retry when it could have.
-    func approveTokenPurchase(_ request: DashConnectTokenPurchaseRequest) async throws
     /// Turns a connection off. For an App Connect connection this turns off
     /// every key the wallet's approvals of the app gave on the active
     /// identity, puts a key of the wallet's own under each id an approval
@@ -128,42 +115,11 @@ extension DashConnectDataSource {
     func connectionFunding(for basis: ConnectionBasis, scope: String?) async -> ConnectionFundingRead { .notRead }
 }
 
-/// Why a token purchase failed, and — the part that decides what the UI may
-/// offer next — whether the transition could already have reached Platform.
-///
-/// A purchase is not idempotent: each approval builds and signs a new direct
-/// purchase against the identity's next nonce. Retrying after a failure that
-/// only looked like a failure buys the tokens a second time and debits the
-/// credits a second time, so "did this reach Platform?" has to survive as far
-/// as the screen.
-enum DashConnectTokenPurchaseFailure: LocalizedError {
-    /// Refused before anything was signed or submitted — a wrong identity, a
-    /// mismatched token id, a cancelled authentication, a missing runtime.
-    /// Nothing was charged and approving again is safe.
-    case beforeSubmission(Error)
-    /// The transition was signed and handed to Platform, and the failure came
-    /// out of that call. Platform may have accepted it anyway (a finality
-    /// timeout, a dropped DAPI response), so the purchase must be treated as
-    /// possibly complete.
-    case outcomeUnknown(Error)
-
-    var underlying: Error {
-        switch self {
-        case .beforeSubmission(let error), .outcomeUnknown(let error):
-            return error
-        }
-    }
-
-    var errorDescription: String? { underlying.localizedDescription }
-}
-
 enum DashConnectMockError: LocalizedError, Equatable {
     case parseFailed
     case approveFailed
     case notDashConnectQrCode
     case needsNewerWallet
-    case unsupportedNetwork(expected: DashConnectNetwork, actual: DashConnectNetwork)
-    case stateTransitionNotSupported
 
     var errorDescription: String? {
         switch self {
@@ -175,10 +131,6 @@ enum DashConnectMockError: LocalizedError, Equatable {
             return String(localized: "This QR code is not a DashConnect QR code.", comment: "DashConnect error")
         case .needsNewerWallet:
             return String(localized: "This link needs a newer version of the wallet.", comment: "DashConnect")
-        case let .unsupportedNetwork(expected, actual):
-            return String(localized: "This DashConnect QR is for \(actual.displayName), but this wallet currently supports \(expected.displayName) only.", comment: "DashConnect error: the QR code's network name, then the wallet's")
-        case .stateTransitionNotSupported:
-            return String(localized: "State transitions are not supported by the mock.", comment: "DashConnect error")
         }
     }
 }
@@ -197,7 +149,6 @@ final class MockDashConnectDataSource: DashConnectDataSource {
         label: "Login to Yappr",
         network: .testnet
     )
-    static let sampleLoginQRCode = DashConnectSampleQR.keyUri(for: sampleLoginRequest)
     static let sampleRequest: ConnectionRequest = {
         var request = ConnectionRequest(loginRequest: sampleLoginRequest)
         request.login = .appConnect(AppConnect.GrantPlan(
@@ -234,7 +185,6 @@ final class MockDashConnectDataSource: DashConnectDataSource {
     var shouldFailNextParse = false
     var shouldFailNextApprove = false
 
-    private let supportedNetwork: DashConnectNetwork
     private let store: any DashConnectStore
     private let subject: CurrentValueSubject<[DAppConnection], Never>
 
@@ -243,7 +193,6 @@ final class MockDashConnectDataSource: DashConnectDataSource {
         supportedNetwork: DashConnectNetwork = .testnet,
         store: (any DashConnectStore)? = nil
     ) {
-        self.supportedNetwork = supportedNetwork
         self.store = store ?? UserDefaultsDashConnectStore(network: supportedNetwork)
         let restored = initial.isEmpty ? self.store.load() : initial
         self.subject = CurrentValueSubject(restored)
@@ -258,7 +207,7 @@ final class MockDashConnectDataSource: DashConnectDataSource {
         subject.value
     }
 
-    func parseQR(_ content: String) async throws -> DashConnectQr {
+    func parseQR(_ content: String) async throws -> DashKeyRequest {
         if shouldFailNextParse {
             shouldFailNextParse = false
             throw DashConnectMockError.parseFailed
@@ -266,17 +215,7 @@ final class MockDashConnectDataSource: DashConnectDataSource {
 
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if DashConnectUri.isKeyUri(trimmed) {
-            let request = try DashConnectUri.parseKeyRequest(trimmed)
-            try validateNetwork(request.network)
-            throw AppConnect.v1Refusal
-        }
-
-        if DashConnectUri.isStUri(trimmed) {
-            let request = try DashConnectUri.parseStRequest(trimmed)
-            try validateNetwork(request.network)
-            return .stateTransition(request)
-        }
+        guard !DashConnectUri.isLegacyUri(trimmed) else { throw AppConnect.legacyCodeRefusal }
 
         throw DashConnectMockError.notDashConnectQrCode
     }
@@ -313,19 +252,8 @@ final class MockDashConnectDataSource: DashConnectDataSource {
             appUrl: fallback.appUrl,
             walletUsername: nil,
             walletIdentityId: nil,
-            existingConnection: existingConnection(for: fallback.appContractId),
-            login: .refused(AppConnect.v1Refusal)
+            existingConnection: existingConnection(for: fallback.appContractId)
         )
-    }
-
-    func handleStateTransition(_ request: DashStRequest, refusesTokenPurchase: Bool) async throws -> DashConnectStAction {
-        try await Task.sleep(nanoseconds: 400_000_000)
-        throw DashConnectMockError.stateTransitionNotSupported
-    }
-
-    func approveTokenPurchase(_ request: DashConnectTokenPurchaseRequest) async throws {
-        throw DashConnectTokenPurchaseFailure.beforeSubmission(
-            DashConnectMockError.stateTransitionNotSupported)
     }
 
     @discardableResult
@@ -344,12 +272,6 @@ final class MockDashConnectDataSource: DashConnectDataSource {
         return ConnectionDetails(appId: id, identityId: nil, username: nil)
     }
 
-    private func validateNetwork(_ network: DashConnectNetwork) throws {
-        guard network == supportedNetwork else {
-            throw DashConnectMockError.unsupportedNetwork(expected: supportedNetwork, actual: network)
-        }
-    }
-
     private func persistAndSend(_ connections: [DAppConnection]) {
         let sorted = connections.sorted(by: { $0.updatedAt > $1.updatedAt })
         store.save(sorted)
@@ -358,51 +280,5 @@ final class MockDashConnectDataSource: DashConnectDataSource {
 
     private func existingConnection(for contractId: String) -> DAppConnection? {
         subject.value.first { $0.id == contractId }
-    }
-}
-
-private enum DashConnectSampleQR {
-    static func keyUri(for request: DashKeyRequest) -> String {
-        let labelData = Data(request.label.utf8)
-        let payload = Data([0x01])
-            + request.appEphemeralPubKey
-            + request.contractId
-            + Data([UInt8(labelData.count)])
-            + labelData
-        return "dash-key:\(base58Encode(payload))?n=\(request.network.rawValue)&v=1"
-    }
-
-    private static func base58Encode(_ data: Data) -> String {
-        let alphabet = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".utf8)
-        let bytes = [UInt8](data)
-        var leadingZeros = 0
-        while leadingZeros < bytes.count, bytes[leadingZeros] == 0 {
-            leadingZeros += 1
-        }
-
-        let size = (bytes.count - leadingZeros) * 138 / 100 + 1
-        var buffer = [UInt8](repeating: 0, count: size)
-
-        for i in leadingZeros ..< bytes.count {
-            var carry = Int(bytes[i])
-            for j in stride(from: size - 1, through: 0, by: -1) {
-                carry += 256 * Int(buffer[j])
-                buffer[j] = UInt8(carry % 58)
-                carry /= 58
-            }
-        }
-
-        var start = 0
-        while start < size, buffer[start] == 0 {
-            start += 1
-        }
-
-        var result = [UInt8]()
-        result.reserveCapacity(leadingZeros + size - start)
-        result.append(contentsOf: repeatElement(alphabet[0], count: leadingZeros))
-        for i in start ..< size {
-            result.append(alphabet[Int(buffer[i])])
-        }
-        return String(decoding: result, as: UTF8.self)
     }
 }

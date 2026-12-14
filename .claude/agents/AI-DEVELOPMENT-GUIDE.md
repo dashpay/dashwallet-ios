@@ -490,7 +490,7 @@ func testUserFlow() {
 2. **String formatting** - Use localized string formats
 3. **Date/number formatting** - Use locale-appropriate formatting
 4. **RTL support** - Consider right-to-left language support
-5. **Translation sync pause** - Main-app texts are not pushed to or pulled from the translation service until the owner decides how the Catalog travels; do not run `tx` for them
+5. **Translation sync** - Main-app texts travel to and from the translation service only by hand before a release, with `scripts/localization/translation_sync.py`; do not run `tx` for them
 
 ## Debugging Tools and Techniques
 

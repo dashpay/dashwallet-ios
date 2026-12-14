@@ -200,7 +200,7 @@ final class WalletsViewModel: ObservableObject {
                 targetName: targetName,
                 previousId: previousId,
                 message: error.localizedDescription))
-            DWLogger.log("🔁 WALLETOP [\(opID)] switch FAILED after \(ms)ms: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🔁 WALLETOP [\(opID, privacy: .public)] switch FAILED after \(ms)ms: \(error)")
             throw error
         }
         if thenFinish {
@@ -296,7 +296,7 @@ final class WalletsViewModel: ObservableObject {
             // blocking overlay with no owner.
             state.finish()
             let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
-            DWLogger.log("🔁 WALLETOP [\(opID)] add FAILED after \(ms)ms: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🔁 WALLETOP [\(opID, privacy: .public)] add FAILED after \(ms)ms: \(error)")
             errorMessage = error.localizedDescription
             return nil
         }
@@ -481,7 +481,7 @@ final class WalletsViewModel: ObservableObject {
             // this screen, so only the overlay window can still surface the
             // failure. The wiper leaves wallet state retryable by design.
             state.fail(.failedWalletRemoval(message: error.localizedDescription))
-            DWLogger.log("🔁 WALLETOP [\(opID)] remove FAILED after \(ms)ms: \(AppLogMessage.errorSummary(error))")
+            Self.logger.error("🔁 WALLETOP [\(opID, privacy: .public)] remove FAILED after \(ms)ms: \(error)")
             reload()
             return
         }

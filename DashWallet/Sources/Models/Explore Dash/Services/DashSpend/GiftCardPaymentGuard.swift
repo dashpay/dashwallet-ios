@@ -7,6 +7,8 @@
 
 import Foundation
 
+private let logger = AppLogger(category: "gift-card-payment-guard")
+
 /// Compares a provider-quoted gift-card payment with the price the buyer confirmed.
 ///
 /// The buyer confirms a fiat price and the Dash amount it comes to at the wallet's rate. The
@@ -73,7 +75,7 @@ enum GiftCardPaymentGuard {
         /// the buyer to accept or decline. A request for no Dash throws `invalidAmountError`.
         func assess(requested: UInt64) throws -> Assessment {
             guard requested > 0 else {
-                DWLogger.log("Gift card payment refused: the provider requested no Dash")
+                logger.error("Gift card payment refused: the provider requested no Dash")
                 throw GiftCardPaymentGuard.invalidAmountError
             }
             guard requested > amount,

@@ -232,7 +232,8 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
             title: title,
             details: Self.statusLabel(for: order.status),
             iconName: .custom(DashIcon.Transaction.convert.assetName, bundle: .dashUIKit),
-            secondaryIcon: Self.secondaryIcon(for: order.status)
+            secondaryIcon: Self.secondaryIcon(for: order.status),
+            secondaryIconLabel: Self.secondaryIconLabel(for: order.status)
         )
     }
 
@@ -244,6 +245,22 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
         switch status {
         case .refunded, .failed, .expired:
             return .custom(DashIcon.AdditionalInfo.error.assetName, bundle: .dashUIKit)
+        case .notStarted, .pending, .swapping, .unknown, .completed:
+            return nil
+        }
+    }
+
+    /// What VoiceOver reads for the error badge: the row has no text label in these states, so the
+    /// badge is the only place that names them. Worded as the swap-order row's status text, so an
+    /// expired order, whose outcome is unknown, does not read as failed.
+    static func secondaryIconLabel(for status: SwapOrderStatus) -> String? {
+        switch status {
+        case .refunded:
+            return String(localized: "Refunded", comment: "Dash DEX")
+        case .failed:
+            return String(localized: "Failed", comment: "Dash DEX / tx history row: the error badge of a failed swap")
+        case .expired:
+            return String(localized: "Not confirmed", comment: "Dash DEX")
         case .notStarted, .pending, .swapping, .unknown, .completed:
             return nil
         }

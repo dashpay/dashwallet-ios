@@ -51,9 +51,13 @@ final class PaymentController: NSObject {
     @objc weak var delegate: PaymentControllerDelegate?
     @objc weak var presentationContextProvider: PaymentControllerPresentationContextProviding?
 
-    @objc public var locksBalance = false
+    /// Set on the lock screen: the balance stays hidden behind a prompt, and no payment counts
+    /// the PIN or biometric given this session.
+    @objc public var locksBalance = false {
+        didSet { paymentProcessor.onLockScreen = locksBalance }
+    }
 
-    private var paymentProcessor: DWPaymentProcessor
+    private(set) var paymentProcessor: DWPaymentProcessor
     private var fiatCurrency: String = App.fiatCurrency
     private weak var paymentOutput: DWPaymentOutput?
     private weak var confirmViewController: ConfirmPaymentViewController?
@@ -94,9 +98,27 @@ extension PaymentController {
         show(modalController: alert)
     }
 
+    /// A send's outcome can arrive after the screen it ran on is gone (the screen was closed or
+    /// the wallet wiped while the send waited for the network). An alert — a refused or failed
+    /// payment, which leaves nothing in the history — is then shown on whatever screen is on top.
     private func show(modalController: UIViewController) {
-        precondition(presentationAnchor != nil)
-        presentationAnchor!.topController().present(modalController, animated: true)
+        // An anchor whose stack is no longer in a window cannot present. One covered by a pushed
+        // step is still on screen through its navigation stack.
+        let anchor = presentationAnchor.flatMap { anchor in
+            (anchor.navigationController?.viewIfLoaded?.window ?? anchor.viewIfLoaded?.window) == nil ? nil : anchor
+        }
+        // From the stack's top: a covered anchor's own top stops under the pushed step.
+        guard let presenter = anchor.map({ ($0.navigationController ?? $0).topController() })
+            ?? MainActor.assumeIsolated({ PinPromptPresenter.topPresentedController() }) else {
+            DWLogger.log("PaymentController: no screen to show \(type(of: modalController)) on (\(modalController.title ?? "untitled")); dropped")
+            return
+        }
+        let fallback = anchor == nil
+        presenter.present(modalController, animated: true) {
+            if fallback {
+                DWLogger.log("PaymentController: the send's screen is gone; \(modalController.title ?? "untitled") shown on the top screen")
+            }
+        }
     }
 }
 
@@ -198,14 +220,6 @@ extension PaymentController: DWPaymentProcessorDelegate {
         vc.dismiss(animated: true) {
             finishBlock()
         }
-    }
-
-    func paymentInputProcessorHideProgressHUD(_ processor: DWPaymentProcessor) {
-        presentationAnchor?.topController().view.dw_hideProgressHUD()
-    }
-
-    func paymentProcessor(_ processor: DWPaymentProcessor, showProgressHUDWithMessage message: String?) {
-        presentationAnchor?.topController().view.dw_showProgressHUD(withMessage: message)
     }
 }
 

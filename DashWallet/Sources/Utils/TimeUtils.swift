@@ -1,6 +1,8 @@
 import Foundation
 import Network
 
+private let logger = AppLogger(category: "time-utils")
+
 @objc(DWDurationFormatter)
 final class DWDurationFormatter: NSObject {
     @objc(stringFromTimeInterval:)
@@ -162,8 +164,13 @@ class TimeUtils {
         lastTimeWhenSkewChecked = currentTimeMillis
         lastTimeSkew = newSkew
         
-        print("CoinJoin: timeskew: \(currentTimeMillis)-\(networkTime!) = \(newSkew) s; source: \(timeSource)")
+        logTimeSkew(currentMillis: currentTimeMillis, networkMillis: networkTime!, skew: newSkew, source: timeSource)
         return newSkew
+    }
+
+    /// Info level, so the measurement is in the Log export on every build.
+    static func logTimeSkew(currentMillis: Int64, networkMillis: Int64, skew: TimeInterval, source: String) {
+        logger.info("CoinJoin: timeskew: \(currentMillis)-\(networkMillis) = \(skew) s; source: \(source, privacy: .public)")
     }
 }
 

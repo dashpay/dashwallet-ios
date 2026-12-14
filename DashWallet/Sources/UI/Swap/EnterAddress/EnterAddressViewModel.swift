@@ -267,8 +267,8 @@ class EnterAddressViewModel: ObservableObject {
 
     private func fetchAddressAfterLogin(_ kind: AddressSourceKind) async -> String? {
         switch kind {
-        case .uphold: return await addressProvider.fetchAndCacheUpholdAddress(for: coin)
-        case .coinbase: return await addressProvider.createAndCacheCoinbaseAddress(for: coin)
+        case .uphold: return await addressProvider.fetchAndCacheUpholdAddress(for: coin, origin: .userAction)
+        case .coinbase: return await addressProvider.createAndCacheCoinbaseAddress(for: coin, origin: .userAction)
         }
     }
 

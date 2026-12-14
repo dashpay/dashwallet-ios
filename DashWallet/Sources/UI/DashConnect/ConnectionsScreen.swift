@@ -74,10 +74,30 @@ struct ConnectionsScreen: View {
                     }
                 )
 
-                content
+                ZStack {
+                    VStack(alignment: .leading, spacing: 0) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                    let showsResolvingOverlay = viewModel.isResolvingRequest
+                        || (!viewModel.isPresentationReady && viewModel.pendingRequest != nil)
+                    if showsResolvingOverlay, !viewModel.isDisconnecting, !viewModel.isWaitingForUsername {
+                        Color.black.opacity(0.08)
+                            .ignoresSafeArea(edges: .bottom)
+
+                        // The app declares its own `ProgressView: UIView`, which shadows
+                        // SwiftUI's in any file importing both.
+                        SwiftUI.ProgressView(String(localized: "Checking connection request…", comment: "DashConnect"))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(Color.primaryBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                }
             }
 
-            if viewModel.isProcessingStateTransition || viewModel.isDisconnecting {
+            if viewModel.isDisconnecting || viewModel.isWaitingForUsername {
                 Color.black.opacity(0.08)
                     .ignoresSafeArea()
 
@@ -118,11 +138,6 @@ struct ConnectionsScreen: View {
                     onOpen: { viewModel.openPendingReturn() },
                     onStay: { viewModel.stayInWallet() })
                     .approveSheetPresentation()
-            }
-        }
-        .sheet(isPresented: isTokenPurchaseSheetPresented) {
-            if let purchase = viewModel.pendingTokenPurchase {
-                tokenPurchaseSheet(for: purchase)
             }
         }
         .sheet(item: shownConnectionBinding, onDismiss: {
@@ -183,7 +198,7 @@ struct ConnectionsScreen: View {
                 kind: .noUsername(onCreateUsername: onCreateUsername == nil ? nil : startCreatingUsername))
         } else if !viewModel.hasConnectionsOrHistory {
             title
-            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner, onMockScan: mockScan))
+            ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner))
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -299,7 +314,7 @@ struct ConnectionsScreen: View {
         ApproveConnectionSheet(
             request: request,
             isLoading: viewModel.isApproving,
-            errorText: viewModel.approveError,
+            errorText: ConnectionsViewModel.sheetNote(anotherRequest: viewModel.anotherRequestNote, own: viewModel.approveError),
             onApprove: { viewModel.approvePendingRequest() },
             onRetry: { viewModel.retryPendingRequest() },
             onDeny: { viewModel.denyPendingRequest(asksToReturn: true) }
@@ -309,22 +324,11 @@ struct ConnectionsScreen: View {
         .approveSheetPresentation(isTall: false)
     }
 
-    private func tokenPurchaseSheet(for purchase: DashConnectTokenPurchaseRequest) -> some View {
-        ApproveTokenPurchaseSheet(
-            request: purchase,
-            isLoading: viewModel.isApprovingPurchase,
-            errorText: viewModel.purchaseApproveError,
-            onApprove: { viewModel.approvePendingTokenPurchase() },
-            onDeny: { viewModel.denyPendingTokenPurchase() }
-        )
-        .approveSheetPresentation()
-    }
-
     // MARK: - Presentation bindings
 
     private var isApproveSheetPresented: Binding<Bool> {
         Binding(
-            get: { viewModel.pendingRequest != nil || viewModel.pendingReturn != nil },
+            get: { viewModel.isPresentationReady && (viewModel.pendingRequest != nil || viewModel.pendingReturn != nil) },
             set: { isPresented in
                 guard !isPresented else { return }
                 if viewModel.pendingRequest == nil {
@@ -339,17 +343,6 @@ struct ConnectionsScreen: View {
         )
     }
 
-    private var isTokenPurchaseSheetPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.pendingTokenPurchase != nil },
-            set: { isPresented in
-                if !isPresented && !viewModel.isApprovingPurchase {
-                    viewModel.denyPendingTokenPurchase()
-                }
-            }
-        )
-    }
-
     private var shownConnectionBinding: Binding<ConnectionSheetItem?> {
         Binding(
             get: { viewModel.shownConnection },
@@ -359,7 +352,7 @@ struct ConnectionsScreen: View {
 
     private var messageBinding: Binding<ConnectionsScreenMessage?> {
         Binding(
-            get: { viewModel.message },
+            get: { viewModel.isPresentationReady ? viewModel.message : nil },
             set: { viewModel.message = $0 }
         )
     }
@@ -382,10 +375,6 @@ struct ConnectionsScreen: View {
         }
 
         vc?.present(scanner, animated: true)
-    }
-
-    private func mockScan() {
-        viewModel.onQRScanned(MockDashConnectDataSource.sampleLoginQRCode)
     }
 }
 

@@ -370,7 +370,7 @@ private let dashConnectTruncateMiddleCheck: Bool = {
             walletUsername: "dashuser",
             walletIdentityId: "5DbLwAxEWR695MsqP4KybNQD5n7CUDWydJYNg63FzUo8",
             existingConnection: MockDashConnectDataSource.sample(.active),
-            login: .refused(AppConnect.v1Refusal)
+            login: .refused(AppConnect.legacyCodeRefusal)
         ),
         onApprove: {},
         onDeny: {}
