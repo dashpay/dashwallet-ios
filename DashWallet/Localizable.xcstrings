@@ -70428,6 +70428,9 @@
         }
       }
     },
+    "Another payment is being sent. Try again when it has finished." : {
+      "comment" : "Send refused while an earlier payment waits for the network"
+    },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
       "localizations" : {
@@ -356924,6 +356927,9 @@
           }
         }
       }
+    },
+    "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
+      "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
     },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",

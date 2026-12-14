@@ -26,6 +26,145 @@ enum CoreTxConstants {
     }
 }
 
+/// The one confirmed send that is waiting for the network, app-wide. While it waits, no other
+/// send starts: its screen stays covered by a "Sending" state until the outcome
+/// (`DWAppRootViewController` shows it on `didBegin` and hides it on `didEnd`), and links that
+/// would replace the screen are refused.
+///
+/// Claimed around the wait itself — a standard send's broadcast, a merchant request's
+/// build, acknowledgement and awaited broadcast, a contact payment's send — with `end()` in a
+/// `defer`. A merchant request sent without waiting for the verdict (gift cards) releases it once
+/// the merchant has acknowledged: the merchant holds the signed transaction from then on, and the
+/// broadcast that follows in the background decides nothing the user waits for.
+///
+/// The wallet runtime stops only between sends: every stop (a reset, a switch, a wipe's teardown,
+/// an SPV stop or restart, the host's own stop) closes the slot first (`closeForRuntimeStop`),
+/// waits for the send holding it to get its outcome, and reopens it when the stop is done. A send
+/// that tries to start while the slot is closed is refused as well, with its own text.
+@objc(DWSendInFlight)
+final class SendInFlight: NSObject {
+    @objc static let didBeginNotification = Notification.Name("DWSendInFlightDidBegin")
+    @objc static let didEndNotification = Notification.Name("DWSendInFlightDidEnd")
+
+    private static let lock = NSLock()
+    private static var active = false
+    /// Runtime stops in progress; while above zero no send starts.
+    private static var closures = 0
+    /// Runtime stops waiting for the active send's outcome.
+    private static var drainWaiters: [CheckedContinuation<Void, Never>] = []
+
+    @objc static var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active
+    }
+
+    /// Claims the slot, or throws the refusal when another send already holds it.
+    static func begin() throws {
+        lock.lock()
+        if let refusal = refusalUnderLock() {
+            lock.unlock()
+            throw refusal
+        }
+        active = true
+        // Queued under the lock, so "began" and "ended" reach the main queue in claim order.
+        post(didBeginNotification)
+        lock.unlock()
+    }
+
+    /// Releases the slot. The "ended" notification is queued on the main queue before the
+    /// caller queues the outcome there, so the Sending state is gone before the outcome shows.
+    static func end() {
+        lock.lock()
+        active = false
+        post(didEndNotification)
+        let waiters = drainWaiters
+        drainWaiters = []
+        lock.unlock()
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Throws the refusal while another send waits or the wallet is stopping, for the checks
+    /// that run before the PIN.
+    static func refuseIfActive() throws {
+        if let refusal = currentRefusal { throw refusal }
+    }
+
+    /// Why a send may not start now, or nil: another send waits, or the wallet is stopping.
+    @objc static var currentRefusal: NSError? {
+        lock.lock()
+        defer { lock.unlock() }
+        return refusalUnderLock()
+    }
+
+    /// Called with `lock` held.
+    private static func refusalUnderLock() -> NSError? {
+        if closures > 0 { return stoppingRefusal }
+        if active { return refusal }
+        return nil
+    }
+
+    /// Closes the slot for a runtime stop, and returns once no send holds it. Pair with
+    /// `reopenAfterRuntimeStop()`.
+    static func closeForRuntimeStop() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            closures += 1
+            if active {
+                drainWaiters.append(waiter)
+                lock.unlock()
+            } else {
+                lock.unlock()
+                waiter.resume()
+            }
+        }
+    }
+
+    static func reopenAfterRuntimeStop() {
+        lock.lock()
+        closures = max(0, closures - 1)
+        lock.unlock()
+    }
+
+    /// Runs `work` holding the slot, and releases it as soon as `work` returns or throws —
+    /// before the caller reports the outcome.
+    static func holding<T>(_ work: () async throws -> T) async throws -> T {
+        try begin()
+        defer { end() }
+        return try await work()
+    }
+
+    /// Either refusal: nothing was sent and nothing stays reserved.
+    @objc(isRefusalError:)
+    static func isRefusal(_ error: NSError) -> Bool {
+        guard error.domain == WalletSendService.errorDomain else { return false }
+        return error.code == WalletSendService.ErrorCode.sendInFlight.rawValue
+            || error.code == WalletSendService.ErrorCode.walletStopping.rawValue
+    }
+
+    private static var refusal: NSError {
+        WalletSendService.makeError(
+            code: .sendInFlight,
+            description: String(
+                localized: "Another payment is being sent. Try again when it has finished.",
+                comment: "Send refused while an earlier payment waits for the network"))
+    }
+
+    private static var stoppingRefusal: NSError {
+        WalletSendService.makeError(
+            code: .walletStopping,
+            description: String(
+                localized: "Nothing was sent: the wallet is stopping or restarting. Try again once it is running.",
+                comment: "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"))
+    }
+
+    private static func post(_ name: Notification.Name) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: name, object: nil)
+        }
+    }
+}
+
 @objc(DWPreparedStandardSend)
 final class PreparedStandardSend: NSObject {
     @objc let txData: Data
@@ -128,6 +267,7 @@ final class PreparedStandardSend: NSObject {
     /// neither asks nor uses up the biometric allowance; `broadcast()` runs them again.
     @objc(checkSendableAndReturnError:)
     func checkSendable() throws {
+        try SendInFlight.refuseIfActive()
         try checkSendableAction()
     }
 
@@ -153,6 +293,8 @@ final class PreparedStandardSend: NSObject {
 
         let outcome: CoreTransactionBroadcastOutcome
         do {
+            try SendInFlight.begin()
+            defer { SendInFlight.end() }
             // Catches airplane mode toggled on the confirm sheet after the tx
             // was prepared. Claiming the state first ensures a stored unknown
             // result is returned without consulting changing network state.
@@ -708,6 +850,7 @@ final class WalletSendService: NSObject {
         // that cannot go out does not ask for the PIN or use up the
         // biometric allowance.
         do {
+            try SendInFlight.refuseIfActive()
             try refuseContactWithUnknownOutcome(contactIdentityId)
             try Self.ensureInitialRestoreSyncCompleted()
             try Self.ensureOnline()
@@ -729,10 +872,23 @@ final class WalletSendService: NSObject {
             throw error
         }
 
+        do {
+            try SendInFlight.refuseIfActive()
+        } catch {
+            await abandonContactPayment(prepared)
+            throw error
+        }
         let (txid, feeDuffs): (Data, UInt64)
         do {
-            (txid, feeDuffs) = try await prepared.wallet.sendPreparedDashPayPayment(prepared.payment)
+            (txid, feeDuffs) = try await SendInFlight.holding {
+                try await prepared.wallet.sendPreparedDashPayPayment(prepared.payment)
+            }
         } catch {
+            // Another send took the slot after the check above: nothing was sent.
+            if SendInFlight.isRefusal(error as NSError) {
+                await abandonContactPayment(prepared)
+                throw error
+            }
             let mapped = Self.contactPaymentError(from: error)
             if Self.isBroadcastUnknownError(mapped as NSError) {
                 unknownContactPaymentOutcomes.record(contactIdentityId: contactIdentityId)
@@ -1168,6 +1324,8 @@ private extension WalletSendService {
         case broadcastUnknown = 10
         case invalidSwapMemo = 11
         case coinJoinSweepPartial = 12
+        case sendInFlight = 13
+        case walletStopping = 14
     }
 
     static let errorDomain = "org.dashfoundation.dash.wallet-send-service"
