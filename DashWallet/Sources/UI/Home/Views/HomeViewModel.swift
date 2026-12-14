@@ -2533,11 +2533,13 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// True when `address` is one of the ACTIVE wallet's own DIP-17
     /// Platform Payment addresses (same active-wallet scoping rationale
     /// as `isActiveWalletCoreAddress`).
-    private static func isActiveWalletPlatformAddress(
+    static func isActiveWalletPlatformAddress(
         _ address: String,
         walletId: Data,
         in context: ModelContext
     ) -> Bool {
+        // Bech32m in either case names the same address; the wallet's rows hold the lowercase form.
+        let address = CreditSend.canonicalDestination(address, kind: .platform)
         var descriptor = FetchDescriptor<PersistentPlatformAddress>(
             predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1

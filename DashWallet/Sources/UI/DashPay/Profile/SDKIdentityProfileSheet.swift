@@ -839,9 +839,9 @@ struct IdentityCreditsTopUp {
 // MARK: - IdentityTopUpFromAddresses
 
 /// The identity top-up from the wallet's Platform addresses that History shows: it runs the SDK call and records the
-/// send (`CreditSendLedger`) with the credits the inputs supply. Used by `IdentityCreditsTopUp.fromPlatform` and by the
-/// second leg of `fromShielded`. The registration's top-ups from Platform addresses
-/// (`DWIdentityRegistrationCoordinator`) call the SDK directly and are not recorded.
+/// send (`CreditSendLedger`) for `wallet`, with the credits the inputs supply. Used by
+/// `IdentityCreditsTopUp.fromPlatform` and by the second leg of `fromShielded`. The registration's top-ups from Platform
+/// addresses (`DWIdentityRegistrationCoordinator`) call the SDK directly and are not recorded.
 @MainActor
 enum IdentityTopUpFromAddresses {
     static func recordedTopUp(
@@ -857,11 +857,32 @@ enum IdentityTopUpFromAddresses {
         let send = CreditSend(
             source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
             amountCredits: credits)
-        return try await CreditSendLedger.recording(send) {
+        return try await CreditSendLedger.recording(
+            send, owner: { CreditSendLedger.owner(spendingWalletId: wallet.walletId) }, classify: outcome(of:)
+        ) {
             try await wallet.topUpIdentityFromAddresses(
                 identityId: identityId,
                 inputs: inputs,
                 addressSigner: signer)
+        }
+    }
+
+    /// What a failed top-up from Platform addresses did: the one reading the ledger and the new Send's executor
+    /// (`LiveIdentityTopUpFromCredits`) share. A wallet removed or re-created before the broadcast
+    /// (`isRemovedBeforeSend`) sent nothing; every other error is read by `SendOutcome(error:)`.
+    static func outcome(of error: Error) -> SendOutcome {
+        if let error = error as? PlatformWalletError, isRemovedBeforeSend(error) { return .notSent(.failed) }
+        return SendOutcome(error: error)
+    }
+
+    /// FFI 98 on this path is `WalletRemovedBeforeSend`: the wallet was removed or re-created before the top-up was
+    /// broadcast (signing may already have run), so nothing was sent and the send starts over from preparation. The
+    /// wallet's class decides first: a 98 it classes maybe sent or lock held is not this.
+    nonisolated static func isRemovedBeforeSend(_ error: PlatformWalletError) -> Bool {
+        guard case .notFound = error else { return false }
+        switch error.delivery {
+        case .notSent?, nil: return true
+        case .maybeSent?, .lockHeld?: return false
         }
     }
 }

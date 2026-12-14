@@ -357,17 +357,107 @@ final class CreditSendHistoryTests: XCTestCase {
         let activity = { PlatformAddressActivityDAO.shared.activities(walletId: wallet, networkRaw: networkRaw) }
         observe(0)
         insert(send(.identity, .platform, amountCredits: 1_000_000), "a", into: dao, walletId: wallet,
-               scope: Network.testnet.persistenceScope, status: .submitting)
+               scope: Network.testnet.persistenceScope, status: .submitting, sentAt: Date())
         observe(1_000_000)
         XCTAssertTrue(activity().isEmpty, "the send's own row covers it")
 
         insert(send(.platform, .platform, amountCredits: 1_000_000), "b", into: dao, walletId: wallet,
-               scope: Network.testnet.persistenceScope)
+               scope: Network.testnet.persistenceScope, sentAt: Date())
         observe(2_500_000)
         XCTAssertEqual(activity().map(\.amountDuffs), [500], "the rest of the increase is received")
 
         observe(4_500_000)
         XCTAssertEqual(activity().map(\.amountDuffs).sorted(), [500, 2_000], "an unrelated increase is received")
+    }
+
+    func testOneIncreaseClaimsEverySendItHolds() throws {
+        let dao = try makeDAO()
+        insert(send(.platform, .platform, amountCredits: 1_000), "a", into: dao, status: .pending)
+        insert(send(.identity, .platform, amountCredits: 5_000), "b", into: dao, status: .pending,
+               sentAt: sentAt.addingTimeInterval(1))
+        insert(send(.platform, .platform, amountCredits: 2_000), "c", into: dao, status: .submitting,
+               sentAt: sentAt.addingTimeInterval(2))
+        XCTAssertEqual(dao.claimIncrease(walletId: walletId, scope: scope, address: platformAddress,
+                                         increaseCredits: 3_500, now: sentAt), 500,
+                       "the oldest sends that fit together; one that no longer fits is skipped")
+        XCTAssertEqual(records(dao).filter { $0.status == .sent }.map(\.operationId).sorted(), ["a", "c"])
+        XCTAssertNil(dao.claimIncrease(walletId: walletId, scope: scope, address: platformAddress,
+                                       increaseCredits: 4_999, now: sentAt),
+                     "less than the send: part of it was spent before the pass, so it reads as received")
+    }
+
+    /// A row claims an increase or binds a payout only within 24 hours of its send.
+    func testARowMatchesOnlyWithinADayOfItsSend() throws {
+        let dao = try makeDAO()
+        insert(send(.platform, .platform, amountCredits: 1_000), "p", into: dao)
+        insert(send(.platform, .core), "c", into: dao)
+        let late = sentAt.addingTimeInterval(CreditSendActivityDAO.matchWindow + 1)
+        XCTAssertNil(dao.claimIncrease(walletId: walletId, scope: scope, address: platformAddress,
+                                       increaseCredits: 1_000, now: late))
+        XCTAssertNil(source(of: payout(1, time: late), in: dao))
+        let inTime = sentAt.addingTimeInterval(CreditSendActivityDAO.matchWindow - 1)
+        XCTAssertEqual(dao.claimIncrease(walletId: walletId, scope: scope, address: platformAddress,
+                                         increaseCredits: 1_000, now: inTime), 0)
+        XCTAssertEqual(source(of: payout(2, time: inTime), in: dao), .platform)
+    }
+
+    /// A Platform address is stored, claimed and told own in one form, whatever case it was typed in.
+    @MainActor
+    func testAnUppercasePlatformAddressIsOneAddress() throws {
+        let upper = platformAddress.uppercased()
+        let typed = CreditSend(source: .identity, destinationKind: .platform, destination: upper, amountCredits: 1_000)
+        XCTAssertEqual(typed.destination, platformAddress)
+        XCTAssertEqual(CreditSend(source: .identity, destinationKind: .core, destination: coreAddress,
+                                  amountCredits: 1).destination, coreAddress, "Base58 keeps its case")
+        let dao = try makeDAO()
+        insert(typed, "a", into: dao)
+        XCTAssertEqual(records(dao).first?.send.destination, platformAddress)
+        XCTAssertEqual(dao.claimIncrease(walletId: walletId, scope: scope, address: upper, increaseCredits: 1_000,
+                                         now: sentAt), 0)
+
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        container.mainContext.insert(PersistentPlatformAddress(
+            address: platformAddress, addressType: 0, addressHash: Data([1]), accountIndex: 0, addressIndex: 0,
+            derivationPath: "test", balance: 0, walletId: walletId))
+        try container.mainContext.save()
+        XCTAssertTrue(SwiftDashSDKWalletSource.isActiveWalletPlatformAddress(
+            upper, walletId: walletId, in: container.mainContext))
+    }
+
+    /// The top-up from Platform addresses settles its row by the reading the new Send's executor uses: a wallet
+    /// removed before the broadcast sent nothing.
+    @MainActor
+    func testATopUpRemovedBeforeTheBroadcastLeavesNoRow() async throws {
+        let table: [(error: Error, statuses: [CreditSendStatus])] = [
+            (PlatformWalletError.notFound("removed"), []),
+            (PlatformWalletError.notFound(
+                "removed", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), []),
+            (PlatformWalletError.notFound("removed", payment: .maybeSent), [.pending]),
+            (SDKError.stateTransitionResultUnconfirmed("test"), [.pending]),
+        ]
+        for (error, statuses) in table {
+            let dao = try makeDAO()
+            do {
+                try await record(send(.platform, .identity), into: dao,
+                                 classify: IdentityTopUpFromAddresses.outcome(of:)) { throw error }
+                XCTFail("rethrows")
+            } catch {}
+            XCTAssertEqual(records(dao).map(\.status), statuses, "\(error)")
+        }
+    }
+
+    /// The row belongs to the wallet read before the spend, even when another wallet is active by the time the
+    /// spend returns.
+    @MainActor
+    func testAWalletSwitchDuringTheSpendDoesNotMoveTheRow() async throws {
+        let dao = try makeDAO()
+        var spending = walletId
+        try await CreditSendLedger.recording(
+            send(.identity, .identity), owner: { CreditSendLedger.owner(spendingWalletId: spending, network: .testnet) },
+            dao: dao, now: { self.sentAt }) { spending = self.otherWalletId }
+        XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope).map(\.status), [.sent])
+        XCTAssertTrue(dao.records(walletId: otherWalletId, scope: Network.testnet.persistenceScope).isEmpty)
+        XCTAssertNil(CreditSendLedger.owner(spendingWalletId: walletId, network: nil), "no network runs")
     }
 
     // MARK: - History rows
