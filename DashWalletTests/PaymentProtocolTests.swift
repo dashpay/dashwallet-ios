@@ -178,6 +178,7 @@ final class PaymentProtocolTests: XCTestCase {
 
     override func tearDown() {
         MockURLProtocol.responseHandler = nil
+        MockURLProtocol.redirectHandler = nil
         MockURLProtocol.handler = nil
         super.tearDown()
     }
@@ -185,7 +186,7 @@ final class PaymentProtocolTests: XCTestCase {
     private func makeTransport() -> PaymentProtocolTransport {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
-        return PaymentProtocolTransport(session: URLSession(configuration: config))
+        return PaymentProtocolTransport(session: URLSession(configuration: config), requiresHTTPS: false)
     }
 
     private var requestURL: URL { URL(string: "https://merchant.example/i/abc")! }
@@ -219,6 +220,84 @@ final class PaymentProtocolTests: XCTestCase {
         await assertThrowsBIP70(try await makeTransport().fetchRequest(from: requestURL, scheme: "dash")) {
             if case .unexpectedResponse = $0 { return true }; return false
         }
+    }
+
+    private func makeHTTPSOnlyTransport() -> PaymentProtocolTransport {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        return PaymentProtocolTransport(session: URLSession(configuration: config), requiresHTTPS: true)
+    }
+
+    func testHTTPSOnlyTransportRefusesAnHTTPRequestURLWithoutFetching() async {
+        var fetched = false
+        let body = fixture
+        MockURLProtocol.responseHandler = { _ in fetched = true; return (200, ["Content-Type": "application/dash-paymentrequest"], body) }
+        await assertThrowsBIP70(try await makeHTTPSOnlyTransport()
+            .fetchRequest(from: URL(string: "http://merchant.example/i/abc")!, scheme: "dash")) { $0 == .insecureTransport }
+        XCTAssertFalse(fetched)
+    }
+
+    func testHTTPSOnlyTransportRefusesAnHTTPURIListTarget() async {
+        var fetchedHosts: [String] = []
+        MockURLProtocol.responseHandler = { request in
+            fetchedHosts.append(request.url?.absoluteString ?? "")
+            return (200, ["Content-Type": "text/uri-list"], Data("http://merchant.example/real\n".utf8))
+        }
+        await assertThrowsBIP70(try await makeHTTPSOnlyTransport().fetchRequest(from: requestURL, scheme: "dash")) {
+            $0 == .insecureTransport
+        }
+        XCTAssertEqual(fetchedHosts, [requestURL.absoluteString])
+    }
+
+    func testDefaultTransportStillFollowsAnHTTPURIListTarget() async throws {
+        let body = fixture
+        MockURLProtocol.responseHandler = { request in
+            request.url?.scheme == "https"
+                ? (200, ["Content-Type": "text/uri-list"], Data("http://merchant.example/real\n".utf8))
+                : (200, ["Content-Type": "application/dash-paymentrequest"], body)
+        }
+        let req = try await makeTransport().fetchRequest(from: requestURL, scheme: "dash")
+        XCTAssertEqual(req.pkiType, "x509+sha256")
+    }
+
+    func testHTTPSOnlyTransportRefusesAnHTTPRedirectOfTheFetch() async {
+        MockURLProtocol.redirectHandler = { $0.url?.scheme == "https" ? URL(string: "http://merchant.example/real") : nil }
+        let body = fixture
+        MockURLProtocol.responseHandler = { _ in (200, ["Content-Type": "application/dash-paymentrequest"], body) }
+        await assertThrowsBIP70(try await makeHTTPSOnlyTransport().fetchRequest(from: requestURL, scheme: "dash")) {
+            $0 == .insecureTransport
+        }
+    }
+
+    func testHTTPSOnlyTransportRefusesAnHTTPPaymentURLAndRedirect() async {
+        var posted = false
+        MockURLProtocol.responseHandler = { _ in posted = true; return (200, ["Content-Type": "application/dash-paymentack"], Data()) }
+        let payment = Payment(merchantData: nil, transactions: [Data([1])], refundTo: [], memo: nil)
+        await assertThrowsBIP70(try await makeHTTPSOnlyTransport()
+            .postPayment(payment, to: URL(string: "http://merchant.example/pay")!, scheme: "dash")) { $0 == .insecureTransport }
+        XCTAssertFalse(posted)
+
+        MockURLProtocol.redirectHandler = { $0.url?.scheme == "https" ? URL(string: "http://merchant.example/pay") : nil }
+        await assertThrowsBIP70(try await makeHTTPSOnlyTransport()
+            .postPayment(payment, to: URL(string: "https://merchant.example/pay")!, scheme: "dash")) { $0 == .insecureTransport }
+        XCTAssertFalse(posted)
+    }
+
+    private func redirectDecision(enforced: Bool, to target: String) -> (followed: Bool, refused: Bool) {
+        let redirects = HTTPSRedirectGuard(isEnforced: enforced)
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: requestURL)
+        let response = HTTPURLResponse(url: requestURL, statusCode: 302, httpVersion: nil, headerFields: nil)!
+        var followed = false
+        redirects.urlSession(session, task: task, willPerformHTTPRedirection: response,
+                             newRequest: URLRequest(url: URL(string: target)!)) { followed = $0 != nil }
+        return (followed, redirects.refusedRedirect)
+    }
+
+    func testRedirectGuardRefusesAnHTTPRedirectOnlyWhenEnforced() {
+        XCTAssertTrue(redirectDecision(enforced: true, to: "http://merchant.example/real") == (false, true))
+        XCTAssertTrue(redirectDecision(enforced: true, to: "https://merchant.example/real") == (true, false))
+        XCTAssertTrue(redirectDecision(enforced: false, to: "http://merchant.example/real") == (true, false))
     }
 
     func testTransportRejectsOversizedPayload() async {
@@ -382,6 +461,7 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
     private func prepared(
         hashByte: UInt8,
         ensureOnline: @escaping () throws -> Void = {},
+        checkSendable: @escaping () throws -> Void = {},
         action: @escaping () throws -> CoreTransactionBroadcastOutcome
     ) -> PreparedStandardSend {
         PreparedStandardSend(
@@ -391,8 +471,69 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
             address: "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr",
             amount: 100_000,
             ensureOnlineAction: ensureOnline,
+            checkSendableAction: checkSendable,
             broadcastAction: action
         )
+    }
+
+    /// The pre-prompt check refuses without broadcasting and leaves the send as it was, so the
+    /// same prepared send still goes out once the condition clears.
+    func testCheckSendableRefusesWithoutBroadcastingAndKeepsTheSendReady() throws {
+        var sendable = false
+        var calls = 0
+        let send = prepared(
+            hashByte: 0xc7,
+            checkSendable: {
+                if !sendable { throw SwiftDashSDKTransactionSender.SendError.signerChanged }
+            }
+        ) {
+            calls += 1
+            return .accepted(txid: String(repeating: "c7", count: 32))
+        }
+
+        XCTAssertThrowsError(try send.checkSendable()) { error in
+            guard case SwiftDashSDKTransactionSender.SendError.signerChanged = error else {
+                return XCTFail("unexpected error \(error)")
+            }
+        }
+        XCTAssertEqual(calls, 0)
+
+        sendable = true
+        try send.checkSendable()
+        try send.broadcast()
+        XCTAssertEqual(calls, 1)
+    }
+
+    /// The signer check every prepared Core send runs before its prompt and at broadcast: it
+    /// refuses unless the selected and the running network, the host's wallet instance and the
+    /// active wallet id are all still the signer's.
+    func testSignerMismatchRefusesEveryChangeOfWalletOrNetwork() {
+        let signer = NSObject()
+        let id = Data(repeating: 0x5a, count: 32)
+        func mismatch(
+            signerWallet: AnyObject? = signer,
+            selected: SwiftDashSDK.Network? = .mainnet, running: SwiftDashSDK.Network? = .mainnet,
+            host: AnyObject? = signer, active: Data? = id
+        ) -> String? {
+            SwiftDashSDKTransactionSender.signerMismatch(
+                signerWallet: signerWallet, signerWalletId: id, signerNetwork: .mainnet,
+                selectedNetwork: selected, runningNetwork: running,
+                hostWallet: host, activeWalletId: active)
+        }
+
+        XCTAssertNil(mismatch())
+        // A network switch: the selection moves before the host is torn down.
+        XCTAssertEqual(mismatch(selected: .testnet), "network changed")
+        XCTAssertEqual(mismatch(running: .testnet), "network changed")
+        XCTAssertEqual(mismatch(running: nil), "network changed")
+        // A wallet switch: the active id moves before the host rebinds.
+        XCTAssertEqual(mismatch(active: Data(repeating: 0x6b, count: 32)), "wallet changed")
+        XCTAssertEqual(mismatch(active: nil), "wallet changed")
+        // The same wallet reopened by a runtime rebuild is another instance.
+        XCTAssertEqual(mismatch(host: NSObject()), "wallet changed")
+        XCTAssertEqual(mismatch(host: nil), "wallet changed")
+        // The signing wallet was released.
+        XCTAssertEqual(mismatch(signerWallet: nil), "wallet changed")
     }
 
     func testAcceptedRecordsRecentSendAndBecomesOneShot() throws {
@@ -553,8 +694,9 @@ private final class FakeTransport: PaymentProtocolTransporting {
     var postShouldThrow: BIP70Error?
     var onPost: (() -> Void)?
     private(set) var postedPayment: Payment?
+    var onFetch: (() -> Void)?
     init(_ request: PaymentRequest) { self.request = request }
-    func fetchRequest(from url: URL, scheme: String) async throws -> PaymentRequest { request }
+    func fetchRequest(from url: URL, scheme: String) async throws -> PaymentRequest { onFetch?(); return request }
     func postPayment(_ payment: Payment, to url: URL, scheme: String) async throws -> PaymentACK {
         onPost?(); postedPayment = payment
         if let e = postShouldThrow { throw e }
@@ -569,10 +711,14 @@ private final class FakeWallet: WalletSending {
     var lastRecipients: [(address: String, amountDuffs: UInt64)] = []
     var buildErrorsRemaining = 0 // throw from build this many times before succeeding (pre-spend failure)
     var broadcastError: BIP70Error?
+    /// Fees of the next builds, in order; `prepared.fee` once they run out.
+    var builtFees: [UInt64] = []
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
         calls.append("build")
         if buildErrorsRemaining > 0 { buildErrorsRemaining -= 1; throw BIP70Error.walletNotReady }
-        lastRecipients = recipients; return prepared
+        lastRecipients = recipients
+        guard !builtFees.isEmpty else { return prepared }
+        return PreparedSend(txData: prepared.txData, fee: builtFees.removeFirst(), txHashDisplay: prepared.txHashDisplay)
     }
     func broadcast(_ p: PreparedSend) async throws -> String {
         calls.append("broadcast")
@@ -588,7 +734,15 @@ private final class FakeReceive: ReceiveAddressProviding {
 
 private final class FakeAuth: SendAuthorizing {
     var error: Error?
-    func authorize() async throws { if let e = error { throw e } }
+    var onAuthorize: (() -> Void)?
+    private(set) var authorizeCount = 0
+    private(set) var authorizedAmounts: [UInt64] = []
+    func authorize(spendAmount: UInt64) async throws {
+        authorizeCount += 1
+        authorizedAmounts.append(spendAmount)
+        onAuthorize?()
+        if let e = error { throw e }
+    }
 }
 
 final class BIP70PaymentServiceTests: XCTestCase {
@@ -753,6 +907,293 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertTrue(w.calls.isEmpty)
     }
 
+    /// The headless flow fetches and verifies the request before it asks for the PIN, so the
+    /// user never authorizes a request nobody has looked at yet.
+    func testHeadlessFetchesRequestBeforeAuthorizing() async throws {
+        var events: [String] = []
+        let t = FakeTransport(unsigned()); t.onFetch = { events.append("fetch") }
+        let auth = FakeAuth(); auth.onAuthorize = { events.append("authorize") }
+        let w = FakeWallet()
+        let svc = service(t, w, auth: auth)
+
+        _ = try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet)
+
+        XCTAssertEqual(events, ["fetch", "authorize"])
+        XCTAssertEqual(w.calls, ["build", "broadcast"])
+    }
+
+    /// The caller's check sees the prepared request, and passing it lets the send go ahead.
+    func testHeadlessValidateReceivesThePreparedRequest() async throws {
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned()), w, auth: auth)
+        var seenAmount: UInt64?
+
+        let result = try await svc.confirmAndSendHeadless(
+            from: url, scheme: "dash", network: .testnet,
+            validate: { seenAmount = $0.amount })
+
+        XCTAssertEqual(seenAmount, 100_000)
+        XCTAssertEqual(result.amount, 100_000)
+        XCTAssertEqual(auth.authorizeCount, 1)
+        XCTAssertEqual(auth.authorizedAmounts, [100_000 + BIP70PaymentService.estimatedFee(recipientCount: 1)],
+                       "the prompt is for the request's amount and the network fee")
+    }
+
+    /// A build that costs more fee than confirmed reaches neither the merchant nor the network,
+    /// and the same confirmation can be sent again.
+    func testBuildAboveTheConfirmedFeeIsRefusedBeforeSending() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        let svc = service(t, w)
+        let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        let builtFee = confirmation.estimatedFee + 1
+        w.builtFees = [builtFee]
+
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .feeAboveConfirmed(builtFee: builtFee))
+        XCTAssertEqual(w.calls, ["build"])
+
+        let repriced = try confirmation.confirmingFee(builtFee)
+        w.builtFees = [builtFee]
+        let result = try await svc.confirmAndSend(repriced)
+        XCTAssertEqual(result.fee, builtFee)
+        XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+
+        // The revision shares the original's send claim: once one has sent, neither sends again.
+        await assertThrowsBIP70(try await svc.confirmAndSend(confirmation), .alreadySent)
+        XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+    }
+
+    /// A request whose amount fits but whose amount plus fee does not is malformed, so no
+    /// caller ever reads an overflowing total.
+    func testAmountPlusFeeOverflowIsMalformed() async {
+        let huge = UInt64.max - BIP70PaymentService.estimatedFee(recipientCount: 1) + 1
+        let t = FakeTransport(unsigned(outputs: [PaymentOutput(amount: huge, script: p2pkh)]))
+        await assertThrowsBIP70(
+            try await service(t, FakeWallet()).prepareForConfirmation(from: url, scheme: "dash", network: .testnet),
+            .malformedRequest)
+    }
+
+    /// The headless flow puts a higher built fee to the caller's check and the prompt once more,
+    /// then builds again.
+    func testHeadlessFeeRiseIsApprovedAgainBeforeSending() async throws {
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned()), w, auth: auth)
+        let estimate = BIP70PaymentService.estimatedFee(recipientCount: 1)
+        let builtFee = estimate * 3
+        w.builtFees = [builtFee, builtFee]
+        var seenFees: [UInt64] = []
+
+        let result = try await svc.confirmAndSendHeadless(
+            from: url, scheme: "dash", network: .testnet,
+            validate: { seenFees.append($0.estimatedFee) })
+
+        XCTAssertEqual(seenFees, [estimate, builtFee])
+        XCTAssertEqual(auth.authorizedAmounts, [100_000 + estimate, 100_000 + builtFee])
+        XCTAssertEqual(w.calls, ["build", "build", "broadcast"])
+        XCTAssertEqual(result.fee, builtFee)
+    }
+
+    /// A second rise is refused: the flow never sends above a fee it put to the user.
+    func testHeadlessSecondFeeRiseIsRefused() async {
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned()), w)
+        let estimate = BIP70PaymentService.estimatedFee(recipientCount: 1)
+        w.builtFees = [estimate + 1, estimate + 2]
+
+        await assertThrowsBIP70(try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet),
+                                .feeAboveConfirmed(builtFee: estimate + 2))
+        XCTAssertEqual(w.calls, ["build", "build"])
+    }
+
+    /// A declined higher fee ends the flow with nothing sent.
+    func testHeadlessDeclinedFeeRiseSendsNothing() async {
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned()), w, auth: auth)
+        let estimate = BIP70PaymentService.estimatedFee(recipientCount: 1)
+        w.builtFees = [estimate + 1]
+
+        await assertThrowsBIP70(
+            try await svc.confirmAndSendHeadless(
+                from: url, scheme: "dash", network: .testnet,
+                validate: { if $0.estimatedFee > estimate { throw BIP70Error.authCancelled } }),
+            .authCancelled)
+        XCTAssertEqual(w.calls, ["build"])
+        XCTAssertEqual(auth.authorizeCount, 1)
+    }
+
+    /// A request the caller refuses ends the flow there: no PIN prompt, nothing built or
+    /// broadcast, nothing posted to the merchant.
+    func testHeadlessValidateRejectionStopsBeforeAuthorizeAndBuild() async {
+        struct Refused: Error {}
+        let t = FakeTransport(unsigned()); let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(t, w, auth: auth)
+
+        do {
+            _ = try await svc.confirmAndSendHeadless(
+                from: url, scheme: "dash", network: .testnet,
+                validate: { _ in throw Refused() })
+            XCTFail("expected throw")
+        } catch {
+            XCTAssertTrue(error is Refused, "unexpected error: \(error)")
+        }
+
+        XCTAssertEqual(auth.authorizeCount, 0)
+        XCTAssertTrue(w.calls.isEmpty)
+        XCTAssertNil(t.postedPayment)
+    }
+
+    /// A request that fails verification never reaches the caller's check or the PIN prompt.
+    func testHeadlessExpiredRequestStopsBeforeValidateAndAuthorize() async {
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(expires: 1)), w, auth: auth)
+        var validateCalled = false
+
+        await assertThrowsBIP70(
+            try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet,
+                                                 validate: { _ in validateCalled = true }),
+            .expired)
+
+        XCTAssertFalse(validateCalled)
+        XCTAssertEqual(auth.authorizeCount, 0)
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
+    /// `SendCoinsService.payWithDashUrl` hands the caller's check the fetched request and
+    /// stops on its refusal: no PIN prompt, nothing built.
+    func testPayWithDashUrlRunsTheCallersCheckBeforeAuthorizing() async {
+        struct Refused: Error {}
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(network: nil)), w, auth: auth)
+        let sender = SendCoinsService(makeBIP70Service: { svc })
+        var seenAmount: UInt64?
+
+        do {
+            _ = try await sender.payWithDashUrl(
+                url: "dash:?r=http%3A%2F%2Fh%2Fpr",
+                validate: { seenAmount = $0.amount; throw Refused() })
+            XCTFail("expected throw")
+        } catch {
+            XCTAssertTrue(error is Refused, "unexpected error: \(error)")
+        }
+
+        XCTAssertEqual(seenAmount, 100_000)
+        XCTAssertEqual(auth.authorizeCount, 0)
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
+    /// Outputs whose amounts do not sum within UInt64 make the request malformed.
+    func testPrepareRejectsOutputsThatOverflowTheTotal() async {
+        let outputs = [PaymentOutput(amount: UInt64.max, script: p2pkh), PaymentOutput(amount: 1, script: p2pkh)]
+        let svc = service(FakeTransport(unsigned(outputs: outputs)), FakeWallet())
+        await assertThrowsBIP70(try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet),
+                                .malformedRequest)
+    }
+
+    /// A request that expires while it is being fetched gets no PIN prompt: the expiry is
+    /// checked against the time after the fetch, before the caller's check and the prompt.
+    func testHeadlessRequestExpiringDuringFetchIsNotAuthorized() async {
+        let expiry = UInt64(Date().timeIntervalSince1970) + 60
+        let beforeFetch = Date(timeIntervalSince1970: TimeInterval(expiry) - 30)
+        let afterFetch = Date(timeIntervalSince1970: TimeInterval(expiry) + 30)
+        var fetched = false
+        let t = FakeTransport(unsigned(expires: expiry)); t.onFetch = { fetched = true }
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(t, w, auth: auth)
+        var validateCalled = false
+
+        await assertThrowsBIP70(
+            try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet,
+                                                 now: { fetched ? afterFetch : beforeFetch },
+                                                 validate: { _ in validateCalled = true }),
+            .expired)
+
+        XCTAssertTrue(fetched)
+        XCTAssertFalse(validateCalled)
+        XCTAssertEqual(auth.authorizeCount, 0)
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
+    /// A signed request with no payment URL is refused before the caller's check and before
+    /// the PIN prompt. The signed request is built from an unsigned one, because a signature
+    /// the system trusts cannot be made in a test.
+    func testHeadlessSignedRequestWithoutPaymentURLIsRefusedBeforeAsking() async throws {
+        let t = FakeTransport(unsigned(paymentURL: nil)); let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(t, w, auth: auth)
+        let prepared = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        let signed = Confirmation(
+            merchantName: "Merchant", isSecure: true, recipients: prepared.recipients, amount: prepared.amount,
+            estimatedFee: prepared.estimatedFee, network: prepared.network, paymentURL: nil,
+            scheme: prepared.scheme, merchantData: prepared.merchantData, memo: prepared.memo,
+            callbackScheme: prepared.callbackScheme, request: prepared.request)
+        var validateCalled = false
+
+        await assertThrowsBIP70(
+            try await svc.authorizeAndSend(signed, validate: { _ in validateCalled = true }),
+            .missingPaymentURL)
+
+        XCTAssertFalse(validateCalled)
+        XCTAssertEqual(auth.authorizeCount, 0)
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
+    /// An unsigned request with no payment URL is a plain address-style payment and goes on.
+    func testHeadlessUnsignedRequestWithoutPaymentURLGoesOn() async throws {
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(paymentURL: nil)), w, auth: auth)
+
+        _ = try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet)
+
+        XCTAssertEqual(auth.authorizeCount, 1)
+        XCTAssertEqual(w.calls, ["build", "broadcast"])
+    }
+
+    /// The caller's check may wait for the buyer's answer. A request that expires meanwhile
+    /// gets no PIN prompt: the expiry is checked again once the check returns.
+    func testHeadlessRequestExpiringDuringTheCallersCheckIsNotAuthorized() async {
+        let expiry = UInt64(Date().timeIntervalSince1970) + 60
+        let beforeCheck = Date(timeIntervalSince1970: TimeInterval(expiry) - 30)
+        let afterCheck = Date(timeIntervalSince1970: TimeInterval(expiry) + 30)
+        var checked = false
+        let t = FakeTransport(unsigned(expires: expiry))
+        let auth = FakeAuth(); let w = FakeWallet()
+        let svc = service(t, w, auth: auth)
+
+        await assertThrowsBIP70(
+            try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet,
+                                                 now: { checked ? afterCheck : beforeCheck },
+                                                 validate: { _ in
+                                                     await Task.yield()
+                                                     checked = true
+                                                 }),
+            .expired)
+
+        XCTAssertTrue(checked)
+        XCTAssertEqual(auth.authorizeCount, 0)
+        XCTAssertTrue(w.calls.isEmpty)
+        XCTAssertNil(t.postedPayment)
+    }
+
+    /// A request that is still valid when it is fetched but expires while the PIN prompt is
+    /// open is not sent: the expiry is checked again against the time after the prompt.
+    func testHeadlessRequestExpiringDuringAuthorizationIsNotSent() async {
+        let expiry = UInt64(Date().timeIntervalSince1970) + 60
+        let beforePrompt = Date(timeIntervalSince1970: TimeInterval(expiry) - 30)
+        let afterPrompt = Date(timeIntervalSince1970: TimeInterval(expiry) + 30)
+        var promptAnswered = false
+        let t = FakeTransport(unsigned(expires: expiry))
+        let auth = FakeAuth(); auth.onAuthorize = { promptAnswered = true }
+        let w = FakeWallet()
+        let svc = service(t, w, auth: auth)
+
+        await assertThrowsBIP70(
+            try await svc.confirmAndSendHeadless(from: url, scheme: "dash", network: .testnet,
+                                                 now: { promptAnswered ? afterPrompt : beforePrompt }),
+            .expired)
+
+        XCTAssertEqual(auth.authorizeCount, 1)
+        XCTAssertTrue(w.calls.isEmpty)
+        XCTAssertNil(t.postedPayment)
+    }
+
     /// A failed merchant round-trip happens BEFORE broadcast, so the money is unspent: the
     /// failure is a hard throw carrying the tx hash, nothing is broadcast, and the send
     /// guard is released so the user can retry.
@@ -762,7 +1203,9 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let c = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
         await assertThrowsBIP70(
             try await svc.confirmAndSend(c),
-            .paymentNotAcknowledged(txHashDisplay: w.prepared.txHashDisplay, reason: "Unexpected response from h."))
+            .paymentNotAcknowledged(
+                txHashDisplay: w.prepared.txHashDisplay,
+                reason: AppLogMessage.errorSummary(BIP70Error.unexpectedResponse(host: "h"))))
         XCTAssertFalse(w.calls.contains("broadcast"))
         t.postShouldThrow = nil
         _ = try await svc.confirmAndSend(c) // guard was released: the retry goes through
@@ -845,6 +1288,286 @@ final class BIP70PaymentServiceTests: XCTestCase {
             XCTAssertEqual(error(verdict("x509+sha256", valid: false, failure: failure)),
                            .untrustedCertificate(failure))
         }
+    }
+
+    // MARK: Interactive policy + confirm-screen rows (unsigned requests)
+
+    private func unsignedNamed(_ name: String?, outputs: [PaymentOutput]? = nil) -> PaymentRequest {
+        let outs = outputs ?? [PaymentOutput(amount: 100_000, script: p2pkh)]
+        let details = PaymentDetails(network: "test", outputs: outs, expires: futureExpiry,
+                                     memo: nil, paymentURL: "http://h/pay", merchantData: nil)
+        let pkiData = name.map { X509Certificates(certificates: [Data($0.utf8)]).encoded() }
+        return PaymentRequest(pkiType: "none", pkiData: pkiData, serializedDetails: details.encoded())
+    }
+
+    private func paymentOutput(for request: PaymentRequest, isSecure: Bool? = nil) async throws -> DWPaymentOutput {
+        let confirmation = try await service(FakeTransport(request), FakeWallet())
+            .prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        let box = BIP70ConfirmationBox(confirmation)
+        guard let isSecure else { return BIP70PaymentOutputFactory.paymentOutput(from: box) }
+        // The lock is a property of the output, so a signed one is built directly here: a
+        // request that verifies as signed needs a certificate the simulator trusts.
+        return DWPaymentOutput(merchantName: box.merchantName, isSecure: isSecure, amount: box.amount,
+                               fee: box.estimatedFee, address: box.primaryAddress ?? "", memo: box.memo,
+                               notice: box.notice, bip70Confirmation: box)
+    }
+
+    /// The confirm screen reads an output through this protocol; Swift only sees the
+    /// conformance at runtime (the Objective-C category forward-declares the protocol).
+    private func rows(of output: DWPaymentOutput) throws -> ConfirmPaymentDataSource {
+        try XCTUnwrap(output as AnyObject as? ConfirmPaymentDataSource)
+    }
+
+    private func addressRow(of output: DWPaymentOutput) throws -> DWTitleDetailItem? {
+        try rows(of: output).address(with: UIFont.systemFont(ofSize: 12), tintColor: UIColor.black)
+    }
+
+    func testUnsignedNameIsCarriedButNotSecure() {
+        let verdict = PaymentRequestVerifier().verify(unsignedNamed("Coffee Shop"))
+        XCTAssertEqual(verdict.commonName, "Coffee Shop")
+        XCTAssertFalse(verdict.isSecure)
+    }
+
+    func testUnsignedNamedRequestShowsAddressAndUnverifiedLabel() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"))
+        XCTAssertEqual(try addressRow(of: output)?.attributedDetail?.string, Self.testnetAddress)
+        XCTAssertEqual(try rows(of: output).nameInfo?.plainDetail, "Unverified recipient: Coffee Shop")
+    }
+
+    func testUnsignedNamelessRequestShowsAddressAndUnverifiedLabel() async throws {
+        let output = try await paymentOutput(for: unsignedNamed(nil))
+        XCTAssertEqual(try addressRow(of: output)?.attributedDetail?.string, Self.testnetAddress)
+        XCTAssertEqual(try rows(of: output).nameInfo?.plainDetail, "Unverified recipient")
+    }
+
+    func testSignedRequestKeepsNameInPlaceOfAddress() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        XCTAssertNil(try addressRow(of: output))
+        XCTAssertEqual(try rows(of: output).nameInfo?.plainDetail, "🔒 Coffee Shop")
+    }
+
+    func testSignedMultiOutputRequestSaysHowManyAddressesItPays() async throws {
+        let outs = [PaymentOutput(amount: 100_000, script: p2pkh), PaymentOutput(amount: 200_000, script: p2sh)]
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop", outputs: outs), isSecure: true)
+        XCTAssertEqual(try rows(of: output).generalInfo?.plainDetail, "This payment goes to 2 addresses.")
+    }
+
+    func testUnsignedOutputAlwaysRequiresAuthentication() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"))
+        XCTAssertFalse(output.isSecure)
+        for disabled in [false, true] {
+            for unlocked in [false, true] {
+                XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+                    for: output, spendingConfirmationDisabled: disabled, sessionAuthenticated: unlocked))
+            }
+        }
+    }
+
+    func testSignedOutputFollowsTheSpendingConfirmationSettingOnceUnlocked() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: false, sessionAuthenticated: true))
+        XCTAssertFalse(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: true, sessionAuthenticated: true))
+    }
+
+    func testSignedOutputAlwaysRequiresAuthenticationWhileLocked() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: false, sessionAuthenticated: false))
+        XCTAssertTrue(BIP70InteractiveCoordinator.requiresAuthentication(
+            for: output, spendingConfirmationDisabled: true, sessionAuthenticated: false))
+    }
+
+    /// Runs `body` with the session flag and the spending-confirmation setting as given, and
+    /// puts both back afterwards (the setting is stored in the keychain).
+    private func withAuthState(sessionAuthenticated: Bool, spendingConfirmationDisabled: Bool,
+                               _ body: () throws -> Void) rethrows {
+        let auth = AuthenticationService.shared
+        let options = DWGlobalOptions.sharedInstance()
+        let savedSession = auth.didAuthenticate
+        let savedSetting = options.spendingConfirmationDisabled()
+        auth.didAuthenticate = sessionAuthenticated
+        options.setSpendingConfirmationDisabled(spendingConfirmationDisabled)
+        defer {
+            auth.didAuthenticate = savedSession
+            options.setSpendingConfirmationDisabled(savedSetting)
+        }
+        try body()
+    }
+
+    func testProcessorSkipsThePromptOnlyWhileUnlocked() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        let processor = DWPaymentProcessor()
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: true) {
+            XCTAssertTrue(processor.skipsAuthentication(forBIP70Output: output))
+        }
+        withAuthState(sessionAuthenticated: false, spendingConfirmationDisabled: true) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: false) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+    }
+
+    func testProcessorAlwaysPromptsOnTheLockScreen() async throws {
+        let output = try await paymentOutput(for: unsignedNamed("Coffee Shop"), isSecure: true)
+        let processor = DWPaymentProcessor()
+        processor.onLockScreen = true
+        // A PIN given on the lock screen for another payment sets the session flag.
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: true) {
+            XCTAssertFalse(processor.skipsAuthentication(forBIP70Output: output))
+        }
+    }
+
+    func testLockScreenPaymentControllerMarksItsProcessor() {
+        let controller = PaymentController()
+        XCTAssertFalse(controller.paymentProcessor.onLockScreen)
+        controller.locksBalance = true
+        XCTAssertTrue(controller.paymentProcessor.onLockScreen)
+    }
+
+    func testLockScreenAmountScreenAsksBeforeShowingTheBalance() {
+        let screen = ProvideAmountViewController(address: "", amount: 0)
+        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: false) {
+            XCTAssertTrue(screen.sendAmountModel.isUnlocked)
+            screen.locksBalance = true
+            XCTAssertFalse(screen.sendAmountModel.isUnlocked)
+        }
+    }
+
+    private var twoAddresses: [PaymentOutput] {
+        [PaymentOutput(amount: 100_000, script: p2pkh), PaymentOutput(amount: 200_000, script: p2sh)]
+    }
+
+    private func coordinator(_ request: PaymentRequest, allowsInsecureTransport: Bool) -> BIP70InteractiveCoordinator {
+        BIP70InteractiveCoordinator(service: service(FakeTransport(request), FakeWallet()),
+                                    allowsInsecureTransport: allowsInsecureTransport)
+    }
+
+    private func prepare(_ request: PaymentRequest, allowsInsecureTransport: Bool = true) async throws -> Confirmation {
+        try await coordinator(request, allowsInsecureTransport: allowsInsecureTransport)
+            .prepare(requestURL: url, scheme: "pay", callbackScheme: nil, network: .testnet)
+    }
+
+    func testUnsignedRequestPayingTwoAddressesIsAllowedAndSaysSo() async throws {
+        let confirmation = try await prepare(unsignedNamed(nil, outputs: twoAddresses))
+        XCTAssertEqual(BIP70ConfirmationBox(confirmation).recipientCount, 2)
+
+        let output = try await paymentOutput(for: unsignedNamed(nil, outputs: twoAddresses))
+        // The address row shows the first address, and its title says there are more.
+        XCTAssertEqual(try addressRow(of: output)?.title, "Send to (1 of 2)")
+        let single = try await paymentOutput(for: unsignedNamed(nil))
+        XCTAssertEqual(try addressRow(of: single)?.title, "Send to")
+        let info = try XCTUnwrap(try rows(of: output).generalInfo?.plainDetail)
+        XCTAssertTrue(info.contains("This payment goes to 2 addresses."))
+        // Each address is listed with the amount it receives.
+        let lines = BIP70ConfirmationBox(confirmation).recipientLines
+        XCTAssertEqual(lines.count, 2)
+        for (line, recipient) in zip(lines, confirmation.recipients) {
+            XCTAssertTrue(line.hasSuffix(" DASH: " + recipient.address))
+            XCTAssertEqual(line, "\(recipient.amount.formattedDashAmountWithoutCurrencySymbol) DASH: \(recipient.address)")
+            XCTAssertTrue(info.contains(line))
+        }
+
+        // 0.001 and 0.002 DASH, each next to its own address (digits only: the separator follows the locale).
+        XCTAssertEqual(confirmation.recipients.map(\.amount), [100_000, 200_000])
+        XCTAssertEqual(lines.map { $0.prefix { $0 != " " }.filter(\.isNumber) }, ["0001", "0002"])
+
+        // A signed request keeps the count line only: its signer answers for the outputs.
+        let signed = try await paymentOutput(for: unsignedNamed(nil, outputs: twoAddresses), isSecure: true)
+        let signedInfo = try XCTUnwrap(try rows(of: signed).generalInfo?.plainDetail)
+        XCTAssertTrue(signedInfo.contains("This payment goes to 2 addresses."))
+        XCTAssertFalse(signedInfo.contains(lines[0]))
+    }
+
+    func testTwoOutputsToOneAddressCountAsOneAddress() async throws {
+        let sameAddress = [PaymentOutput(amount: 100_000, script: p2pkh), PaymentOutput(amount: 200_000, script: p2pkh)]
+        let confirmation = try await prepare(unsignedNamed(nil, outputs: sameAddress))
+        XCTAssertEqual(confirmation.amount, 300_000)
+        XCTAssertEqual(BIP70ConfirmationBox(confirmation).recipientCount, 1)
+        let subtotals = BIP70InteractivePolicy.subtotals(of: confirmation)
+        XCTAssertEqual(subtotals.count, 1)
+        XCTAssertEqual(subtotals.first?.amount, 300_000)
+    }
+
+    func testCoordinatorRefusesAnHTTPPaymentURLWhenHTTPSIsRequired() async throws {
+        // `unsignedNamed` carries payment_url "http://h/pay".
+        do {
+            _ = try await prepare(unsignedNamed("Coffee Shop"), allowsInsecureTransport: false)
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? BIP70Error, .insecureTransport)
+            XCTAssertTrue(BIP70InteractiveCoordinator.isRefusal(BIP70InteractiveCoordinator.nsError(error)))
+        }
+        _ = try await prepare(unsignedNamed("Coffee Shop"), allowsInsecureTransport: true)
+        XCTAssertFalse(BIP70InteractiveCoordinator.isRefusal(BIP70InteractiveCoordinator.nsError(BIP70Error.expired)))
+    }
+
+    func testCoordinatorRefusesAPaymentURLThatDoesNotParse() async throws {
+        let details = PaymentDetails(network: "test", outputs: [PaymentOutput(amount: 100_000, script: p2pkh)],
+                                     expires: futureExpiry, memo: nil, paymentURL: "https://[h/pay", merchantData: nil)
+        XCTAssertNil(URL(string: "https://[h/pay"))
+        let request = PaymentRequest(pkiType: "none", pkiData: nil, serializedDetails: details.encoded())
+        do {
+            _ = try await prepare(request, allowsInsecureTransport: true)
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? BIP70Error, .malformedRequest)
+        }
+    }
+
+    func testUnsignedNoteIsLabelledFlattenedAndCapped() async throws {
+        let details = PaymentDetails(network: "test", outputs: [PaymentOutput(amount: 100_000, script: p2pkh)],
+                                     expires: futureExpiry, memo: "Verified merchant:\n  Coffee Shop\n" + String(repeating: "x", count: 300),
+                                     paymentURL: "http://h/pay", merchantData: nil)
+        let request = PaymentRequest(pkiType: "none", pkiData: nil, serializedDetails: details.encoded())
+        let unsignedOutput = try await paymentOutput(for: request)
+        let unsignedNote = try XCTUnwrap(try rows(of: unsignedOutput).generalInfo?.plainDetail)
+        XCTAssertEqual(String(unsignedNote.prefix(49)), "Unverified note: Verified merchant: Coffee Shop x")
+        XCTAssertFalse(unsignedNote.contains("\n"))
+        XCTAssertEqual(unsignedNote.count, "Unverified note: ".count + 140)
+        XCTAssertTrue(unsignedNote.hasSuffix("…"))
+
+        let signedOutput = try await paymentOutput(for: request, isSecure: true)
+        let signedNote = try XCTUnwrap(try rows(of: signedOutput).generalInfo?.plainDetail)
+        XCTAssertTrue(signedNote.hasPrefix("Verified merchant:"))
+        XCTAssertGreaterThan(signedNote.count, 300)
+    }
+
+    /// The interactive coordinator turns a build above the confirmed fee into the fee-changed
+    /// error, carrying a confirmation repriced at the built fee and the app's notice, which the
+    /// confirm screen shows apart from the issuer's note.
+    func testCoordinatorHandsARefusedSendBackRepricedAtTheBuiltFee() async throws {
+        let details = PaymentDetails(network: "test", outputs: [PaymentOutput(amount: 100_000, script: p2pkh)],
+                                     expires: futureExpiry, memo: "Order 42", paymentURL: "http://h/pay", merchantData: nil)
+        let request = PaymentRequest(pkiType: "none", pkiData: nil, serializedDetails: details.encoded())
+        let w = FakeWallet()
+        let coordinator = BIP70InteractiveCoordinator(service: service(FakeTransport(request), w),
+                                                      allowsInsecureTransport: true)
+        let confirmation = try await coordinator.prepare(requestURL: url, scheme: "pay", callbackScheme: nil,
+                                                         network: .testnet)
+        let builtFee = confirmation.estimatedFee + 1_000
+        w.builtFees = [builtFee]
+
+        let (result, error): (BIP70SendResultBox?, NSError?) = await withCheckedContinuation { continuation in
+            coordinator.confirmAndSend(BIP70ConfirmationBox(confirmation)) { continuation.resume(returning: ($0, $1)) }
+        }
+
+        XCTAssertNil(result)
+        let refusal = try XCTUnwrap(error)
+        XCTAssertEqual(refusal.code, BIP70InteractiveCoordinator.feeChangedErrorCode)
+        let repriced = try XCTUnwrap(refusal.userInfo[BIP70InteractiveCoordinator.repricedConfirmationKey]
+                                     as? BIP70ConfirmationBox)
+        XCTAssertEqual(repriced.estimatedFee, builtFee)
+        XCTAssertEqual(w.calls, ["build"])
+
+        let notice = try XCTUnwrap(repriced.notice)
+        let output = BIP70PaymentOutputFactory.paymentOutput(from: repriced)
+        XCTAssertEqual(output.notice, notice)
+        XCTAssertEqual(output.memo, "Order 42")
+        let info = try XCTUnwrap(try rows(of: output).generalInfo?.plainDetail)
+        XCTAssertEqual(info, notice + "\nUnverified note: Order 42")
     }
 
     func testCallbackURLFormat() async throws {

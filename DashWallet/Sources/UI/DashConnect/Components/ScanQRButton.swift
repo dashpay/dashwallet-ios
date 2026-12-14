@@ -21,32 +21,25 @@ import DashUIKit
 import SwiftUI
 
 /// The single "Scan QR" call to action, so the button reads the same wherever
-/// it appears and the debug shortcut lives in one place.
-///
-/// In debug builds a long press feeds a mock payload, which lets the connect
-/// flow be exercised without a second device showing a real login QR.
+/// it appears.
 struct ScanQRButton: View {
     var size: DashUIKit.DashButtonSize = .large
     let onScanQR: () -> Void
-    let onMockScan: () -> Void
 
     var body: some View {
         DashUIKit.DashButton(
-            text: NSLocalizedString("Scan QR", comment: "DashConnect"),
+            text: String(localized: "Scan QR", comment: "DashConnect"),
             size: size,
             style: .filledBlue,
             action: onScanQR
         )
-        #if DEBUG
-        .onLongPressGesture(perform: onMockScan)
-        #endif
     }
 }
 
 #Preview {
     VStack(spacing: 20) {
-        ScanQRButton(onScanQR: {}, onMockScan: {})
-        ScanQRButton(size: .small, onScanQR: {}, onMockScan: {})
+        ScanQRButton(onScanQR: {})
+        ScanQRButton(size: .small, onScanQR: {})
     }
     .padding()
     .background(Color.primaryBackground)

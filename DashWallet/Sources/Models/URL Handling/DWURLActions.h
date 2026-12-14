@@ -62,7 +62,7 @@ typedef NS_ENUM(NSUInteger, DWURLRequestActionType) {
 
 @interface DWURLDashConnectAction : DWURLAction
 
-/// The `dash-key:` / `dash-st:` URI exactly as the app that opened it wrote it.
+/// The DashConnect URI exactly as the app that opened it wrote it.
 @property (nonatomic, copy) NSString *uri;
 
 @end

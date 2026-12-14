@@ -35,8 +35,9 @@ final class RootEditProfileViewController: UIHostingController<EditProfileScreen
     weak var delegate: RootEditProfileViewControllerDelegate?
     private let viewModel: EditProfileViewModel
 
-    init() {
-        let viewModel = EditProfileViewModel()
+    /// `viewModel` defaults to the current identity's profile.
+    init(viewModel: EditProfileViewModel? = nil) {
+        let viewModel = viewModel ?? EditProfileViewModel()
         self.viewModel = viewModel
         // The closures need `self`, which exists only after `super.init`.
         super.init(rootView: EditProfileScreen(
@@ -53,7 +54,7 @@ final class RootEditProfileViewController: UIHostingController<EditProfileScreen
             onCrop: { [weak self] image, url in self?.showCrop(image, url: url) },
             onCopyUsername: { [weak self] name in
                 UIPasteboard.general.string = name
-                self?.view.dw_showInfoHUD(withText: NSLocalizedString("Copied", comment: ""), offsetForNavBar: true)
+                self?.view.dw_showInfoHUD(withText: String(localized: "Copied", comment: ""), offsetForNavBar: true)
             })
     }
 
@@ -67,11 +68,16 @@ final class RootEditProfileViewController: UIHostingController<EditProfileScreen
     }
 
     private func save() {
+        // Both Save and the close dialog end here; a draft over a limit
+        // would be rejected by Platform after the editor is gone.
+        guard viewModel.isValid else { return }
+        // Only a newly picked avatar: without a URL the SDK keeps the saved
+        // one, which may have changed since this editor read it.
         delegate?.editProfileViewController(
             self,
             updateDisplayName: viewModel.displayName,
             aboutMe: viewModel.aboutMe,
-            avatarURLString: viewModel.avatarURLString,
+            avatarURLString: viewModel.pickedAvatarURL,
             avatarImage: viewModel.pickedAvatarImage)
     }
 

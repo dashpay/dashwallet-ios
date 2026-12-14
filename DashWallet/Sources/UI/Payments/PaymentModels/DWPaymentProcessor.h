@@ -53,12 +53,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)paymentProcessor:(DWPaymentProcessor *)processor
      didSendWithTxidWire:(NSData *)txidWire;
 
-// Progress HUD
-
-- (void)paymentProcessor:(DWPaymentProcessor *)processor
-    showProgressHUDWithMessage:(nullable NSString *)message;
-- (void)paymentInputProcessorHideProgressHUD:(DWPaymentProcessor *)processor;
-
 @end
 
 // Refactored version of old DWSendViewController logic
@@ -67,6 +61,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nullable, nonatomic, weak) id<DWPaymentProcessorDelegate> delegate;
 
+/// The payment is made from the lock screen. The PIN / biometric given this session does not
+/// count there: the wallet stays locked until the lock screen itself is unlocked.
+@property (nonatomic, assign) BOOL onLockScreen;
+
 - (void)processPaymentInput:(DWPaymentInput *)paymentInput;
 
 - (void)provideAmount:(uint64_t)amount;
@@ -74,6 +72,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)confirmPaymentOutput:(DWPaymentOutput *)paymentOutput;
 
 - (void)reset;
+
+/// Whether a payment request is sent without asking for the PIN / biometric: only a signed one,
+/// with spending confirmation turned off, while the wallet is unlocked (PIN or biometric given
+/// this session, and not on the lock screen).
+- (BOOL)skipsAuthenticationForBIP70Output:(DWPaymentOutput *)paymentOutput;
 
 @end
 

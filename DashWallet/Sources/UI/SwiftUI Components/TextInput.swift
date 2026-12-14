@@ -29,6 +29,8 @@ struct TextInput: View {
     var isEnabled: Bool = true
     var trailingIcon: Image?
     var trailingAction: (() -> Void)?
+    /// What VoiceOver calls the trailing button; "Clear" when it clears.
+    var trailingAccessibilityLabel: String?
     var onSubmit: (() -> Void)?
     var focus: FocusState<Bool>.Binding? = nil
     
@@ -41,8 +43,10 @@ struct TextInput: View {
                     .offset(y: labelOffset)
                     .scaleEffect(labelScale, anchor: .leading)
                     .animation(.spring(response: 0.2, dampingFraction: 0.8), value: hasFocus || !text.isEmpty)
+                    // Spoken as the field's own label instead.
+                    .accessibilityHidden(true)
                 
-                TextField("", text: $text)
+                TextField("" as String, text: $text)
                     .keyboardType(keyboardType)
                     .textInputAutocapitalization(autocapitalization)
                     .focused(focusBinding)
@@ -50,6 +54,7 @@ struct TextInput: View {
                     .font(.subhead)
                     .padding(.top, 15)
                     .disabled(!isEnabled)
+                    .accessibilityLabel(Text(label))
                     .onSubmit {
                         onSubmit?()
                     }
@@ -63,6 +68,8 @@ struct TextInput: View {
                             .foregroundColor(.dash.tertiaryText)
                     }
                     .opacity(text.isEmpty ? 0 : 1)
+                    .accessibilityLabel(Text(trailingAccessibilityLabel ?? NSLocalizedString("Clear", comment: "")))
+                    .accessibilityHidden(text.isEmpty)
                 }
             }
         }
@@ -134,21 +141,27 @@ struct TextInput: View {
     }
 }
 
-// Preview
-struct TextInput_Previews: PreviewProvider {
-    static var previews: some View {
-        VStack(spacing: 20) {
-            TextInput(label: "Username", text: .constant(""))
-            TextInput(label: "Password", text: .constant("password"))
-            TextInput(
-                label: "Email", 
-                text: .constant("user@example.com"), 
-                isError: true,
-                onSubmit: {
-                    print("Submit pressed on email field")
-                }
-            )
-        }
+#Preview("Empty") {
+    TextInput(label: "Username", text: .constant(""))
         .padding()
-    }
+}
+
+#Preview("Filled") {
+    TextInput(label: "Password", text: .constant("password"))
+        .padding()
+}
+
+#Preview("Error") {
+    TextInput(
+        label: "Email",
+        text: .constant("user@example.com"),
+        isError: true,
+        onSubmit: {}
+    )
+    .padding()
+}
+
+#Preview("Long text") {
+    TextInput(label: "Email", text: .constant("a.very.long.email.address.that.does.not.fit@example.com"))
+        .padding()
 }

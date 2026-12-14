@@ -67,7 +67,9 @@ private final class ScriptedPoolsProvider: SwapProvider {
     }
 
     func validateAddress(destination: String, toAsset: String) async -> String? { nil }
-    func fetchQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
+    func fetchQuote(
+        dashSatoshis: Int64, toAsset: String, destination: String, origin: SwapActionOrigin
+    ) async throws -> SwapQuoteResult {
         throw SwapProviderError.unsupportedBuyOrder
     }
     func fetchSwapStatus(txid: String, depositAddress: String?) async throws -> SwapStatusResult {

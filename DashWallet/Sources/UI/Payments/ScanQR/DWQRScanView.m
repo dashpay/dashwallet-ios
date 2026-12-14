@@ -196,7 +196,7 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     if (self.sampleBufferDisplayLayer.status == AVQueuedSampleBufferRenderingStatusFailed) {
-        DWLog(@"Failed to display frame: %@", self.sampleBufferDisplayLayer.error);
+        DWLog(@"Failed to display frame: %@ %ld", self.sampleBufferDisplayLayer.error.domain, (long)self.sampleBufferDisplayLayer.error.code);
         [self.sampleBufferDisplayLayer flush];
     }
 

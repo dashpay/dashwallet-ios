@@ -36,12 +36,17 @@ struct AvatarSourceSheet: View {
 
     @State private var page: Page = .sources
     @StateObject private var model = ExternalAvatarSourceModel()
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        // A download is cancelled before the sheet goes: Close cancels it
+        // first, and the swipe is blocked while it runs.
         DashUIKit.BottomSheet.selfSizing(
             title: title,
             showBackButton: Binding(get: { page != .sources }, set: { _ in }),
             onBackButtonPressed: showSources,
+            isDismissalEnabled: Binding(get: { !model.isLoading }, set: { _ in }),
+            onClose: close,
             animatesHeightChanges: true
         ) {
             switch page {
@@ -87,6 +92,11 @@ struct AvatarSourceSheet: View {
         withAnimation { self.page = page }
     }
 
+    private func close() {
+        model.cancel()
+        dismiss()
+    }
+
     private func showSources() {
         model.cancel()
         withAnimation { page = .sources }
@@ -116,6 +126,9 @@ private struct ExternalAvatarSourceForm: View {
                 isEnabled: !model.isLoading,
                 onSubmit: load,
                 focus: $isFocused)
+                // The Clear button too: an edit must not outlive the request
+                // that was started for the old value.
+                .disabled(model.isLoading)
 
             Text(model.kind.description)
                 .dashFont(.footnote)
@@ -123,13 +136,17 @@ private struct ExternalAvatarSourceForm: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             DashUIKit.DashButton(
-                text: model.isLoading ? NSLocalizedString("Fetching Image", comment: "") : NSLocalizedString("OK", comment: ""),
+                text: NSLocalizedString("OK", comment: ""),
                 isEnabled: !model.isLoading,
                 isLoading: model.isLoading,
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue,
                 action: load)
+                // DashButton shows only a spinner while loading.
+                .accessibilityLabel(Text(model.isLoading
+                        ? NSLocalizedString("Fetching Image", comment: "")
+                        : NSLocalizedString("OK", comment: "")))
                 .padding(.top, 8)
         }
         .padding(.horizontal, 20)
@@ -188,6 +205,11 @@ final class ExternalAvatarSourceModel: ObservableObject {
     }
 
     static let maxURLLength = 256
+    /// The query item `DWCropAvatarViewController` appends to a cropped
+    /// external avatar.
+    static let cropParameterName = DPCropParameterName
+    /// More than enough for a 200px Gravatar or any sensible avatar.
+    static let maxImageBytes = 10 * 1024 * 1024
 
     @Published private(set) var kind: Kind = .gravatar
     @Published var input = ""
@@ -204,7 +226,9 @@ final class ExternalAvatarSourceModel: ObservableObject {
             input = ""
         case .publicURL(let current):
             kind = .publicURL
-            input = current ?? ""
+            // The saved link carries the app's crop of it; the cropper starts
+            // from the whole picture and adds its own.
+            input = current.map(Self.removingCropParameter) ?? ""
         }
     }
 
@@ -218,6 +242,7 @@ final class ExternalAvatarSourceModel: ObservableObject {
             return
         }
 
+        error = nil
         isLoading = true
         task = Task { [weak self] in
             let image = await Self.download(url)
@@ -253,17 +278,23 @@ final class ExternalAvatarSourceModel: ObservableObject {
                 return .failure(InputError(message: NSLocalizedString("Please enter a valid gravatar email ID.", comment: "")))
             }
             // 200px, and a 404 instead of a default picture when there is none.
-            return .success(URL(string: "https://www.gravatar.com/avatar/\(md5(trimmed))?s=200&d=404")!)
+            // Gravatar hashes the lowercased address.
+            return .success(URL(string: "https://www.gravatar.com/avatar/\(md5(trimmed.lowercased()))?s=200&d=404")!)
 
         case .publicURL:
             let invalid = InputError(message: NSLocalizedString("Please enter a valid image URL.", comment: ""))
             guard !trimmed.isEmpty else { return .failure(invalid) }
-            guard trimmed.count <= maxURLLength else {
+            // UTF-16 units, as the Objective-C form counted them.
+            guard trimmed.utf16.count <= maxURLLength else {
                 return .failure(InputError(message: String(
                     format: NSLocalizedString("Image URL can't be longer than %ld characters.", comment: ""),
                     maxURLLength)))
             }
-            guard let url = directImageURL(trimmed) else { return .failure(invalid) }
+            // DashPay only shows contacts an https avatar.
+            guard let url = directImageURL(removingCropParameter(trimmed)),
+                  url.scheme?.lowercased() == "https", url.host?.isEmpty == false else {
+                return .failure(invalid)
+            }
             return .success(url)
         }
     }
@@ -293,12 +324,62 @@ final class ExternalAvatarSourceModel: ObservableObject {
         return URL(string: link)
     }
 
+    /// Drops the app's crop item from a saved avatar link and keeps the rest
+    /// of it as it is.
+    static func removingCropParameter(_ link: String) -> String {
+        guard var components = URLComponents(string: link),
+              let items = components.queryItems,
+              items.contains(where: { $0.name == cropParameterName }) else {
+            return link
+        }
+        let kept = items.filter { $0.name != cropParameterName }
+        components.queryItems = kept.isEmpty ? nil : kept
+        return components.string ?? link
+    }
+
+    /// No cookies in or out: what contacts load is the picture anyone gets
+    /// from the link.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 30
+        return URLSession(configuration: configuration)
+    }()
+
+    /// The picture at `url`, or `nil`. A response that cannot be a usable
+    /// image is refused from its headers, and the body is read only up to
+    /// `maxImageBytes`.
     private static func download(_ url: URL) async -> UIImage? {
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        var request = URLRequest(url: url)
+        request.setValue("image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        guard let (bytes, response) = try? await session.bytes(for: request) else { return nil }
+        defer { bytes.task.cancel() }
+        guard isAcceptable(response) else { return nil }
+
+        var data = Data()
+        if response.expectedContentLength > 0 {
+            data.reserveCapacity(Int(response.expectedContentLength))
+        }
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > maxImageBytes { return nil }
+            }
+        } catch {
             return nil
         }
         return UIImage(data: data)
+    }
+
+    static func isAcceptable(_ response: URLResponse) -> Bool {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
+        if http.expectedContentLength > Int64(maxImageBytes) { return false }
+        // A web page instead of a picture.
+        if let type = http.mimeType?.lowercased(), type.hasPrefix("text/") || type.hasSuffix("json") { return false }
+        return true
     }
 }
 

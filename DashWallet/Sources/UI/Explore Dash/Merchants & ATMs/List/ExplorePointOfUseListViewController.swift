@@ -218,11 +218,20 @@ class ExplorePointOfUseListViewController: UIViewController, NavigationBarDispla
         // The request may finish after a filter, search or location update
         // has replaced the data source. Reconcile from the current rows rather
         // than applying stale pager indexes in a batch update.
-        tableView.reloadSections([ExplorePointOfUseSections.items.rawValue, ExplorePointOfUseSections.nextPage.rawValue],
-                                 with: .none)
+        reloadItemSections()
 
         if update == .replaced {
             updateEmptyResultsForFilters()
+        }
+    }
+
+    /// Redraws the rows at once. Even with `.none` the table animates the old
+    /// rows collapsing, which leaves them visible under the empty results view
+    /// for a moment.
+    internal func reloadItemSections() {
+        UIView.performWithoutAnimation {
+            tableView.reloadSections([ExplorePointOfUseSections.items.rawValue, ExplorePointOfUseSections.nextPage.rawValue],
+                                     with: .none)
         }
     }
 
@@ -387,7 +396,7 @@ extension ExplorePointOfUseListViewController {
 
         let titleLabel = UILabel()
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.text = NSLocalizedString("Filtered by:", comment: "Explore Dash/Merchants/Filters")
+        titleLabel.text = String(localized: "Filtered by:", comment: "Explore Dash/Merchants/Filters")
         titleLabel.font = .dw_font(forTextStyle: .footnote)
         appliedFiltersStackView.addArrangedSubview(titleLabel)
 
@@ -492,7 +501,7 @@ extension ExplorePointOfUseListViewController {
         showMapButton.imageEdgeInsets = .init(top: 0, left: -10, bottom: 0, right: 0)
         showMapButton.addTarget(self, action: #selector(showMapAction), for: .touchUpInside)
         showMapButton.setImage(UIImage(systemName: "map.fill"), for: .normal)
-        showMapButton.setTitle(NSLocalizedString("Map", comment: ""), for: .normal)
+        showMapButton.setTitle(String(localized: "Map", comment: ""), for: .normal)
         showMapButton.layer.masksToBounds = true
         showMapButton.layer.cornerRadius = 20
         showMapButton.layer.backgroundColor = UIColor.black.cgColor
@@ -568,11 +577,15 @@ extension ExplorePointOfUseListViewController {
             return
         }
 
+        // A list scrolled to its top stays there when the inset grows, as
+        // when the map closes; otherwise its first rows go under the bar.
+        let wasAtTop = tableView.contentOffset.y <= -tableView.contentInset.top + 1
+
         tableView.contentInset.top = topInset
         tableView.verticalScrollIndicatorInsets.top = topInset
         tableView.contentInset.bottom = bottomInset
 
-        if tableView.contentOffset.y < -topInset {
+        if wasAtTop || tableView.contentOffset.y < -topInset {
             tableView.contentOffset.y = -topInset
         }
     }
