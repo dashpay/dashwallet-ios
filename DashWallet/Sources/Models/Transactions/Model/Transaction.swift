@@ -678,11 +678,12 @@ class Transaction: TransactionDataItem, Identifiable {
         // Shielded → Transparent payout (which would read "Received").
         // A lock paying someone else's Shielded address, proven: Core
         // confirms the lock before Platform credits the recipient, so "Sent"
-        // waits for Platform to consume the lock. An undecided owner reads as
+        // waits for the lock to be complete. An undecided owner reads as
         // an own lock.
         switch shieldedLockInfo?.recipient {
         case .external?:
-            return shieldedLockInfo?.statusRaw == AssetLockRecoveryService.consumedStatus
+            // The one terminal predicate: consumed, or a proven Max drain (DrainCompleted).
+            return shieldedLockInfo.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
                 ? String(localized: "Sent", comment: "")
                 : String(localized: "Sending", comment: "")
         case .own?, .undecided?, nil:

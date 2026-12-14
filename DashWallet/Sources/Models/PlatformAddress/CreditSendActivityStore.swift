@@ -46,10 +46,19 @@
 //  that wallet's id (the wallet's store may not hold an address it just
 //  handed out), honoured only when it is the spending wallet; a site whose
 //  screen named the destination someone else's says so. Otherwise the ledger
-//  reads the spending wallet's store. When that read fails (no store, a
-//  failed fetch) the owner is unknown: the send is recorded as someone
-//  else's, and an own destination then shows twice. The answer is stored with
-//  the row (`own_destination`); History reads it and decides nothing again.
+//  reads the spending wallet's store. When that read fails (a failed fetch)
+//  the owner is unknown: the send is recorded as someone else's, and an own
+//  destination then shows twice. The answer is stored with the row
+//  (`own_destination`); History reads it and decides nothing again.
+//
+//  A removed wallet keeps no row: the wiper deletes a wallet's rows before it
+//  deletes the wallet, and a failed delete stops the removal for a retry
+//  (`CreditSendActivityDAO.beginRemoval`; the full wipe's `deleteAll` before
+//  its commit point). Writes are fenced against removal: none lands while the
+//  wallet is being removed, nor once it is gone from its store
+//  (`CreditSendLedger.isWallet`), so a send that captured its wallet before
+//  the removal writes nothing after it, while a send after a mere wallet
+//  switch still writes. A settle only updates a row that exists.
 //
 //  Known limit: a Core address the SDK handed out but has not persisted yet
 //  (`nextReceiveAddress` can derive one in memory), copied into Send, reads as
@@ -220,8 +229,18 @@ struct AddCreditSendActivityTable: Migration {
 final class CreditSendActivityDAO {
     static let shared = CreditSendActivityDAO()
 
+    private struct ScopeKey: Hashable {
+        let walletId: Data
+        let scope: String
+    }
+
     private let connection: () -> Connection
     private let postWrite: () -> Void
+    /// Serializes a write's removal check with the write, and a removal's fence with its delete.
+    private let lock = NSLock()
+    /// Wallets and scopes being removed (`beginRemoval` … `endRemoval` / `cancelRemoval`), with how many removals
+    /// hold each: no send of theirs is written meanwhile.
+    private var removals: [ScopeKey: Int] = [:]
 
     init(
         connection: @escaping () -> Connection = { DatabaseConnection.shared.db },
@@ -240,14 +259,23 @@ final class CreditSendActivityDAO {
         }
     }
 
-    /// Writes one send. False when the statement failed, an operation id already recorded included: the result is
-    /// the statement's own, not a later read of the shared connection.
+    /// Writes one send, unless its wallet is being removed (`beginRemoval`) or `isWalletPresent` says the wallet is
+    /// no longer in its store (a removal finished): a send that captured its wallet before the removal writes nothing
+    /// after it. Both are checked under the lock a removal takes, so a removal deletes any row written before it.
+    /// False when nothing was written; a failed statement, an operation id already recorded included, is decided by
+    /// the statement itself, not a later read of the shared connection.
     @discardableResult
     func insert(
         _ send: CreditSend, operationId: String, walletId: Data, scope: String, isOwnDestination: Bool = false,
-        status: CreditSendStatus, sentAt: Date
+        status: CreditSendStatus, sentAt: Date, isWalletPresent: () -> Bool
     ) -> Bool {
         typealias S = CreditSendActivitySchema
+        lock.lock()
+        defer { lock.unlock() }
+        guard removals[ScopeKey(walletId: walletId, scope: scope)] == nil, isWalletPresent() else {
+            DWLogger.log("Credit send not recorded in History: its wallet was removed")
+            return false
+        }
         let inserted: Bool
         do {
             try db.run(S.table.insert(
@@ -313,17 +341,50 @@ final class CreditSendActivityDAO {
         }
     }
 
-    /// Removes one wallet's sends on `scope` (the per-wallet Remove flow and each scope's deletion of the full wipe,
-    /// the sweep of another devnet's scope included).
-    func delete(walletId: Data, scope: String) {
+    /// Starts removing the wallet's sends on `scope`: fences new writes for it, then deletes its rows. Throws when the
+    /// delete failed; the fence is then lifted and the removal can be retried. Every successful call is ended by
+    /// `endRemoval` (the wallet is gone from its store) or `cancelRemoval` (it stays).
+    func beginRemoval(walletId: Data, scope: String) throws {
+        let key = ScopeKey(walletId: walletId, scope: scope)
+        lock.lock()
+        defer { lock.unlock() }
+        removals[key, default: 0] += 1
+        do {
+            try delete(walletId: walletId, scope: scope)
+        } catch {
+            release(key)
+            throw error
+        }
+    }
+
+    /// Ends a removal whose wallet is gone from its store: the fence is lifted, and the store's answer
+    /// (`isWalletPresent`) keeps a late write out.
+    func endRemoval(walletId: Data, scope: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        release(ScopeKey(walletId: walletId, scope: scope))
+    }
+
+    /// Ends a removal whose wallet stayed (its deletion failed): the wallet's sends are written again.
+    func cancelRemoval(walletId: Data, scope: String) {
+        endRemoval(walletId: walletId, scope: scope)
+    }
+
+    private func release(_ key: ScopeKey) {
+        guard let count = removals[key] else { return }
+        removals[key] = count > 1 ? count - 1 : nil
+    }
+
+    /// Removes one wallet's sends on `scope`. Throws when the delete failed.
+    func delete(walletId: Data, scope: String) throws {
         typealias S = CreditSendActivitySchema
-        let changes = (try? db.run(S.table.filter(S.colWalletId == walletId && S.colScope == scope).delete())) ?? 0
+        let changes = try db.run(S.table.filter(S.colWalletId == walletId && S.colScope == scope).delete())
         if changes > 0 { postWrite() }
     }
 
-    /// Removes every wallet's sends (the full wipe, once wallet ids are gone).
-    func deleteAll() {
-        let changes = (try? db.run(CreditSendActivitySchema.table.delete())) ?? 0
+    /// Removes every wallet's sends (the full wipe). Throws when the delete failed.
+    func deleteAll() throws {
+        let changes = try db.run(CreditSendActivitySchema.table.delete())
         if changes > 0 { postWrite() }
     }
 }
@@ -359,6 +420,15 @@ enum CreditSendLedger {
     static func owner(spendingWalletId: Data, network: Network?) -> Owner? {
         guard let network else { return nil }
         return Owner(walletId: spendingWalletId, scope: network.persistenceScope)
+    }
+
+    /// Whether the wallet `walletId` is in `container`, the store of its network: false once its removal deleted it,
+    /// and when there is no store or it cannot be read (no row is written then).
+    static func isWallet(_ walletId: Data, in container: ModelContainer?) -> Bool {
+        guard let container else { return false }
+        var descriptor = FetchDescriptor<PersistentWallet>(predicate: #Predicate { $0.walletId == walletId })
+        descriptor.fetchLimit = 1
+        return ((try? container.mainContext.fetchCount(descriptor)) ?? 0) > 0
     }
 
     /// Whether `send` pays the wallet `walletId` itself, read from `container`: one of its Platform or Core
@@ -421,8 +491,9 @@ enum CreditSendLedger {
         }
         let owner = owner(spendingWalletId: spendingWalletId, network: context.network)
         return try await recording(
-            send, isOwnDestination: isOwn, owner: { owner }, dao: context.dao, now: context.now, classify: classify,
-            spend)
+            send, isOwnDestination: isOwn, owner: { owner },
+            isWalletPresent: { isWallet(spendingWalletId, in: context.modelContainer) },
+            dao: context.dao, now: context.now, classify: classify, spend)
     }
 
     /// Writes `send` as `submitting`, runs `spend`, then settles that row: sent when `spend` returns; when it throws,
@@ -436,6 +507,7 @@ enum CreditSendLedger {
         _ send: CreditSend,
         isOwnDestination: Bool = false,
         owner currentOwner: () -> Owner?,
+        isWalletPresent: () -> Bool,
         dao: CreditSendActivityDAO = .shared,
         now: () -> Date = Date.init,
         classify: (Error) -> SendOutcome = SendOutcome.init(error:),
@@ -446,7 +518,7 @@ enum CreditSendLedger {
         if let owner = currentOwner() {
             recorded = dao.insert(
                 send, operationId: operationId, walletId: owner.walletId, scope: owner.scope,
-                isOwnDestination: isOwnDestination, status: .submitting, sentAt: now())
+                isOwnDestination: isOwnDestination, status: .submitting, sentAt: now(), isWalletPresent: isWalletPresent)
             DWLogger.log(
                 "Credit send \(recorded ? "recorded" : "not recorded") in History: source=\(send.source) "
                     + "destination=\(send.destinationKind)")

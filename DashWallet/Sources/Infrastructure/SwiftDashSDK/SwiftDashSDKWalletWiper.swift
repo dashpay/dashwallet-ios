@@ -312,6 +312,15 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 "Core drain marker cleanup failed; preserving app state for retry: \(error)")
             return false
         }
+        // History's record of every wallet's Platform and identity sends,
+        // including rows of a wallet the inventory no longer named. Same
+        // contract: a failure stops before the commit point for a retry.
+        do {
+            try CreditSendActivityDAO.shared.deleteAll()
+        } catch {
+            logger.error("credit-send history cleanup failed; preserving app state for retry")
+            return false
+        }
 
         // The SDK wallet deletion is now known to have succeeded for every
         // network. Clear every global app-owned store only at this commit
@@ -327,8 +336,6 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
 
         resetUserDefaultsStoresForWipe()
-        // History's record of the wallets' Platform and identity sends (SQLite).
-        CreditSendActivityDAO.shared.deleteAll()
         // Marker files behind their own lock; safe on this queue too.
         SPVChainStoreRebuild.clearAll()
         // Without this a contested submission outlived the wallet that made it:
@@ -975,7 +982,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
         keepsWalletOnAnotherScope: Bool = false,
         leavesDashConnectToWipe: Bool = false,
         scope: String,
-        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore()
+        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore(),
+        creditSends: CreditSendActivityDAO = .shared
     ) throws {
         let deleteWallet = deleteWallet ?? { walletId in
             guard let manager = SwiftDashSDKHost.shared.manager else {
@@ -994,12 +1002,27 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
 #endif
 
+        // Also first: History's record of the wallet's Platform and identity
+        // sends on this scope. A failed delete refuses the removal, so a retry
+        // repeats it; from here no send of this wallet is written, including
+        // one still running that captured the wallet earlier.
+        do {
+            try creditSends.beginRemoval(walletId: walletId, scope: scope)
+        } catch {
+            logger.error("credit-send history could not be deleted; refusing the removal")
+            throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
+        }
+
         do {
             try deleteWallet(walletId)
         } catch {
             logger.error("deleteWallet failed: \(error)")
+            // The wallet stays: its sends are recorded again.
+            creditSends.cancelRemoval(walletId: walletId, scope: scope)
             throw error
         }
+        // The wallet is gone from its store, which keeps a late write out.
+        creditSends.endRemoval(walletId: walletId, scope: scope)
 
         // Clear this wallet's per-wallet app-side state that lives outside the
         // SDK/SwiftData/Keychain teardown above: the retired CrowdNode keys
@@ -1016,9 +1039,6 @@ final class SwiftDashSDKWalletWiper: NSObject {
             RetiredCrowdNodeDefaults.removePerWalletKeys(forWalletIdHex: walletIdHex)
             CoinJoinWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             ShieldedWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
-            // History's record of the wallet's Platform and identity sends on
-            // this scope only: a devnet scope swept here leaves the others'.
-            CreditSendActivityDAO.shared.delete(walletId: walletId, scope: scope)
             // The full wipe can continue after another scope's deletion fails.
             // Clear only this successfully deleted scope, regardless of order.
             // A failure does not fail the removal: the SDK deletion above has

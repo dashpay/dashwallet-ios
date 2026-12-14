@@ -198,6 +198,29 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
         }
     }
 
+    /// A complete lock, consumed (4) or a proven Max drain (DrainCompleted, 6), reads as a payment sent at every
+    /// reader, whichever way the SDK reports the funding transaction.
+    @MainActor
+    func testACompleteExternalLockReadsSentEverywhere() {
+        for status in [AssetLockStatus.consumed, .drainCompleted] {
+            for shape in Shape.allCases {
+                withLock(resolved(lock(recipient: recipient, status: status.rawValue), isOwn: false), shape: shape) { tx in
+                    let label = "\(status) \(shape)"
+                    XCTAssertEqual(tx.stateTitle, String(localized: "Sent", comment: ""), label)
+                    XCTAssertEqual(tx.direction, .sent, label)
+                    XCTAssertFalse(tx.isPendingShieldedTransfer, label)
+                    XCTAssertTrue(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.sent), label)
+                    XCTAssertTrue(TaxReportGenerator.isReported(tx), label)
+                    XCTAssertEqual(HomeTransactionRoute.details(of: tx),
+                                   recipientAddress.map { String($0.prefix(6)) + "…" + String($0.suffix(6)) }, label)
+                    let model = QuietDetailModel(transaction: tx)
+                    XCTAssertEqual(model.title, String(localized: "Amount locked", comment: ""), label)
+                    XCTAssertEqual(toRow(of: model), recipientAddress, label)
+                }
+            }
+        }
+    }
+
     /// An undecided owner reads exactly as a lock without a recorded recipient (the reading before recipients were
     /// recorded) at every History reader, whichever way the SDK reports the funding transaction.
     @MainActor

@@ -47,7 +47,8 @@ final class CreditSendHistoryTests: XCTestCase {
     ) async throws {
         let owner = hasWallet ? self.owner : nil
         try await CreditSendLedger.recording(
-            send, owner: { owner }, dao: dao, now: { self.sentAt }, classify: classify, spend)
+            send, owner: { owner }, isWalletPresent: { true }, dao: dao, now: { self.sentAt }, classify: classify,
+            spend)
     }
 
     private func makeDAO(path: String? = nil) throws -> CreditSendActivityDAO {
@@ -83,7 +84,7 @@ final class CreditSendHistoryTests: XCTestCase {
         scope: String? = nil, status: CreditSendStatus = .sent, sentAt: Date? = nil
     ) -> Bool {
         dao.insert(send, operationId: operationId, walletId: walletId ?? self.walletId, scope: scope ?? self.scope,
-                   status: status, sentAt: sentAt ?? self.sentAt)
+                   status: status, sentAt: sentAt ?? self.sentAt, isWalletPresent: { true })
     }
 
     // MARK: - The ledger
@@ -173,7 +174,7 @@ final class CreditSendHistoryTests: XCTestCase {
             let dao = try makeDAO()
             do {
                 try await record(send(.platform, .core), into: dao, classify: { _ in .inFlight }) {
-                    dao.delete(walletId: self.walletId, scope: self.scope)
+                    try dao.delete(walletId: self.walletId, scope: self.scope)
                     if fails { throw Unrelated() }
                 }
             } catch is Unrelated {}
@@ -230,12 +231,12 @@ final class CreditSendHistoryTests: XCTestCase {
         insert(send(.platform, .core), "a", into: dao, scope: "devnet-a")
         insert(send(.platform, .core), "b", into: dao, scope: "devnet-b")
         insert(send(.identity, .core), "c", into: dao, walletId: otherWalletId, scope: "devnet-a")
-        dao.delete(walletId: walletId, scope: "devnet-a")
+        try dao.delete(walletId: walletId, scope: "devnet-a")
         XCTAssertTrue(dao.records(walletId: walletId, scope: "devnet-a").isEmpty)
         XCTAssertEqual(dao.records(walletId: walletId, scope: "devnet-b").map(\.operationId), ["b"])
         XCTAssertEqual(dao.records(walletId: otherWalletId, scope: "devnet-a").map(\.operationId), ["c"])
 
-        dao.deleteAll()
+        try dao.deleteAll()
         XCTAssertTrue(dao.records(walletId: walletId, scope: "devnet-b").isEmpty)
         XCTAssertTrue(dao.records(walletId: otherWalletId, scope: "devnet-a").isEmpty)
     }
@@ -272,6 +273,8 @@ final class CreditSendHistoryTests: XCTestCase {
     @MainActor
     private func siteContext(dao: CreditSendActivityDAO) throws -> (CreditSendLedger.Context, ModelContainer) {
         let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
+        // Another wallet on the device, which owns none of the addresses below.
+        container.mainContext.insert(PersistentWallet(walletId: otherWalletId))
         let wallet = PersistentWallet(walletId: walletId)
         let account = PersistentAccount(wallet: wallet, accountType: 0, accountIndex: 0, accountTypeName: "BIP44")
         let core = PersistentCoreAddress(address: ownCoreAddress, poolTypeTag: 0, addressIndex: 0, derivationPath: "t")
@@ -395,17 +398,136 @@ final class CreditSendHistoryTests: XCTestCase {
         }
     }
 
-    /// Without the wallet's store, ownership cannot be read: the send is recorded.
+    /// Without the wallet's store there is no wallet to record for: the send runs and nothing is written.
     @MainActor
-    func testASiteWithoutTheStoreRecordsTheSend() async throws {
+    func testASiteWithoutTheStoreWritesNothing() async throws {
         for site in sites {
-            guard let own = site.ownDestination else { continue }
             let dao = try makeDAO()
             let context = CreditSendLedger.Context(network: .testnet, modelContainer: nil, dao: dao, now: { self.sentAt })
-            try await site(walletId, own, context) {}
-            XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
-                .map(\.isOwnDestination), [false], "\(site.name): an unknown owner reads as someone else's")
+            var ran = false
+            try await site(walletId, foreignDestination(site.kind), context) { ran = true }
+            XCTAssertTrue(ran, site.name)
+            XCTAssertTrue(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope).isEmpty, site.name)
         }
+    }
+
+    // MARK: - Removal
+
+    @MainActor
+    private func removeWallet(_ id: Data, from container: ModelContainer) throws {
+        for wallet in try container.mainContext.fetch(FetchDescriptor<PersistentWallet>()) where wallet.walletId == id {
+            container.mainContext.delete(wallet)
+        }
+        try container.mainContext.save()
+    }
+
+    /// A send that captured its wallet before the removal writes nothing after it, at every site: not while the
+    /// removal runs, not once the wallet is gone; a removal during the send's call deletes its row and the settle
+    /// writes nothing back.
+    @MainActor
+    func testASendAcrossRemovalLeavesNoRowAtEverySite() async throws {
+        let scope = Network.testnet.persistenceScope
+        for site in sites {
+            // Removal under way when the send starts.
+            var dao = try makeDAO()
+            var (context, container) = try siteContext(dao: dao)
+            try dao.beginRemoval(walletId: walletId, scope: scope)
+            try await site(walletId, foreignDestination(site.kind), context) {}
+            XCTAssertTrue(dao.records(walletId: walletId, scope: scope).isEmpty, "\(site.name): during removal")
+            try removeWallet(walletId, from: container)
+            dao.endRemoval(walletId: walletId, scope: scope)
+            try await site(walletId, foreignDestination(site.kind), context) {}
+            XCTAssertTrue(dao.records(walletId: walletId, scope: scope).isEmpty, "\(site.name): after removal")
+
+            // Removal during the send's call.
+            dao = try makeDAO()
+            (context, container) = try siteContext(dao: dao)
+            let removingDAO = dao
+            let removingContainer = container
+            try await site(walletId, foreignDestination(site.kind), context) {
+                try removingDAO.beginRemoval(walletId: self.walletId, scope: scope)
+                try self.removeWallet(self.walletId, from: removingContainer)
+                removingDAO.endRemoval(walletId: self.walletId, scope: scope)
+            }
+            XCTAssertTrue(dao.records(walletId: walletId, scope: scope).isEmpty, "\(site.name): removed meanwhile")
+        }
+    }
+
+    /// A removal that does not happen (its deletion failed) lifts the fence, and a wallet switch, which removes
+    /// nothing, never fences: the wallet's sends are written.
+    @MainActor
+    func testAWalletThatStaysKeepsWriting() async throws {
+        let scope = Network.testnet.persistenceScope
+        for site in sites {
+            let dao = try makeDAO()
+            let (context, _) = try siteContext(dao: dao)
+            try dao.beginRemoval(walletId: walletId, scope: scope)
+            dao.cancelRemoval(walletId: walletId, scope: scope)
+            try await site(walletId, foreignDestination(site.kind), context) {}
+            // The other wallet spends while this one is active elsewhere: nothing was removed.
+            try await site(otherWalletId, foreignDestination(site.kind), context) {}
+            XCTAssertEqual(dao.records(walletId: walletId, scope: scope).count, 1, site.name)
+            XCTAssertEqual(dao.records(walletId: otherWalletId, scope: scope).count, 1, site.name)
+        }
+    }
+
+    /// The full wipe fences every wallet: once their rows and the wallets are gone, no wallet's send is written.
+    @MainActor
+    func testAFullWipeFencesEveryWallet() async throws {
+        let scope = Network.testnet.persistenceScope
+        let dao = try makeDAO()
+        let (context, container) = try siteContext(dao: dao)
+        for id in [walletId, otherWalletId] { try dao.beginRemoval(walletId: id, scope: scope) }
+        try dao.deleteAll()
+        for id in [walletId, otherWalletId] {
+            try removeWallet(id, from: container)
+            dao.endRemoval(walletId: id, scope: scope)
+        }
+        for site in sites {
+            for id in [walletId, otherWalletId] {
+                try await site(id, foreignDestination(site.kind), context) {}
+                XCTAssertTrue(dao.records(walletId: id, scope: scope).isEmpty, site.name)
+            }
+        }
+    }
+
+    /// A delete that fails is reported: the removal throws, the fence is lifted, and the rows are still there for a
+    /// retry.
+    func testAFailedDeleteIsReported() throws {
+        let connection = try Connection(.inMemory)
+        let dao = CreditSendActivityDAO(connection: { connection }, postWrite: {})
+        XCTAssertThrowsError(try dao.beginRemoval(walletId: walletId, scope: scope), "no table: the delete fails")
+        XCTAssertThrowsError(try dao.deleteAll())
+        try AddCreditSendActivityTable().migrateDatabase(connection)
+        XCTAssertTrue(insert(send(.platform, .core), "a", into: dao), "the failed removal left no fence")
+    }
+
+    /// The wiper refuses a wallet's removal when its credit-send history cannot be deleted, before the wallet is
+    /// touched, so a retry repeats it.
+    @MainActor
+    func testTheWiperReportsAFailedHistoryDelete() throws {
+        let connection = try Connection(.inMemory)
+        let dao = CreditSendActivityDAO(connection: { connection }, postWrite: {})
+        let wallet = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        var deleted = false
+        XCTAssertThrowsError(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            wallet, deleteWallet: { _ in deleted = true }, clearAppState: { _ in }, scope: "testnet",
+            creditSends: dao)) { error in
+            guard case SwiftDashSDKWalletDeletionError.walletDeletionIncomplete? =
+                error as? SwiftDashSDKWalletDeletionError else { return XCTFail("\(error)") }
+        }
+        XCTAssertFalse(deleted, "the wallet is left for a retry")
+
+        try AddCreditSendActivityTable().migrateDatabase(connection)
+        insert(send(.platform, .core), "a", into: dao, walletId: wallet, scope: "testnet")
+        XCTAssertThrowsError(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            wallet, deleteWallet: { _ in throw Unrelated() }, clearAppState: { _ in }, scope: "testnet",
+            creditSends: dao))
+        XCTAssertTrue(insert(send(.platform, .core), "b", into: dao, walletId: wallet, scope: "testnet"),
+                      "a failed wallet deletion lifts the fence")
+        try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            wallet, deleteWallet: { _ in }, clearAppState: { _ in }, scope: "testnet", creditSends: dao)
+        XCTAssertTrue(dao.records(walletId: wallet, scope: "testnet").isEmpty, "a removal leaves no row")
     }
 
     /// Each site settles a failure by its classifier: the top-up from Platform addresses reads a wallet removed before
@@ -441,7 +563,7 @@ final class CreditSendHistoryTests: XCTestCase {
         var spending = walletId
         try await CreditSendLedger.recording(
             send(.identity, .identity), owner: { CreditSendLedger.owner(spendingWalletId: spending, network: .testnet) },
-            dao: dao, now: { self.sentAt }) { spending = self.otherWalletId }
+            isWalletPresent: { true }, dao: dao, now: { self.sentAt }) { spending = self.otherWalletId }
         XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope).map(\.status), [.sent])
         XCTAssertTrue(dao.records(walletId: otherWalletId, scope: Network.testnet.persistenceScope).isEmpty)
         XCTAssertNil(CreditSendLedger.owner(spendingWalletId: walletId, network: nil), "no network runs")
@@ -492,7 +614,7 @@ final class CreditSendHistoryTests: XCTestCase {
             let dao = try makeDAO()
             let (context, container) = try siteContext(dao: dao)
             let identityId = try XCTUnwrap(ScriptAddressCodec.base58Decode(identity))
-            let wallet = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PersistentWallet>()).first)
+            let wallet = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PersistentWallet>()).first { $0.walletId == walletId })
             let ownIdentity = PersistentIdentity(identityId: identityId, network: .testnet)
             ownIdentity.wallet = wallet
             container.mainContext.insert(ownIdentity)
@@ -511,7 +633,7 @@ final class CreditSendHistoryTests: XCTestCase {
             let dao = try makeDAO()
             let (context, container) = try siteContext(dao: dao)
             let identityId = try XCTUnwrap(ScriptAddressCodec.base58Decode(identity))
-            let wallet = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PersistentWallet>()).first)
+            let wallet = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PersistentWallet>()).first { $0.walletId == walletId })
             let ownIdentity = PersistentIdentity(identityId: identityId, network: .testnet)
             ownIdentity.wallet = wallet
             container.mainContext.insert(ownIdentity)
