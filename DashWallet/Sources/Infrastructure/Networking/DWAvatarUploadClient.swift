@@ -10,6 +10,8 @@ import Foundation
 import Moya
 import UIKit
 
+private let logger = AppLogger(category: "avatar-upload-client")
+
 /// Imgur anonymous-upload credentials.
 ///
 /// Read from a bundled `Imgur-Info.plist`, mirroring how `SwapKitConstants` and
@@ -191,14 +193,14 @@ final class DWAvatarUploadClient: NSObject {
         let task = DWAvatarUploadTask()
 
         guard DWAvatarUploadConfiguration.isConfigured else {
-            DWLogger.log("AvatarUpload: no Imgur CLIENT_ID in this build — upload refused up front")
+            logger.error("AvatarUpload: no Imgur CLIENT_ID in this build — upload refused up front")
             finish(
                 task: task,
                 link: nil,
                 deleteHash: nil,
                 error: Self.error(
-                    NSLocalizedString(
-                        "Picture upload is not available in this build.",
+                    String(
+                        localized: "Picture upload is not available in this build.",
                         comment: "Avatar upload has no configured credentials"),
                     code: Self.errorCodeNotConfigured),
                 completion: completion)
@@ -241,9 +243,8 @@ final class DWAvatarUploadClient: NSObject {
                 // Logged separately from the upload: the delete runs first and
                 // retries four times, so without its own tag a stale delete
                 // hash is indistinguishable from a failing upload in the log.
-                DWLogger.log(
-                    "AvatarUpload: DELETE /3/image failed (\(attemptsRemaining) attempt(s) left) — "
-                        + Self.failureDetail(error))
+                logger.warning(
+                    "AvatarUpload: DELETE /3/image failed (\(attemptsRemaining) attempt(s) left) — \(Self.failureDetail(error), privacy: .public)")
                 if attemptsRemaining > 1 {
                     self.deletePreviousImage(
                         deleteHash: deleteHash,
@@ -299,12 +300,10 @@ final class DWAvatarUploadClient: NSObject {
                         guard let json = object as? [String: Any],
                               (json["success"] as? NSNumber)?.boolValue == true
                         else {
-                            // The status code and Imgur's own error string are the
-                            // only way to tell a bad Client-ID from a rate limit or
-                            // a rejected image, and neither reaches the UI.
-                            DWLogger.log(
-                                "AvatarUpload: Imgur rejected the upload — status \(response.statusCode), "
-                                    + "body \(String(data: response.data, encoding: .utf8) ?? "<non-utf8>")")
+                            // The status code tells a bad Client-ID from a rate limit
+                            // or a rejected image. Imgur's error string is not logged:
+                            // it can quote request values. Neither reaches the UI.
+                            logger.error("AvatarUpload: Imgur rejected the upload — status \(response.statusCode)")
                             throw Self.error("Imgur rejected the avatar upload")
                         }
                         let data = json["data"] as? [String: Any]
@@ -323,7 +322,7 @@ final class DWAvatarUploadClient: NSObject {
                             completion: completion)
                     }
                 case .failure(let error):
-                    DWLogger.log("AvatarUpload: POST /3/upload failed — \(Self.failureDetail(error))")
+                    logger.error("AvatarUpload: POST /3/upload failed — \(Self.failureDetail(error), privacy: .public)")
                     self.finish(
                         task: task,
                         link: nil,
@@ -349,18 +348,15 @@ final class DWAvatarUploadClient: NSObject {
         }
     }
 
-    /// Imgur states the reason for a refusal in the response BODY. `HTTPClient`
-    /// maps a non-2xx into `.statusCode(response)`, which carries it — but
-    /// `localizedDescription` renders only "Status Code: 400, Data Length: 78",
-    /// which is exactly enough to know something is wrong and nothing about
-    /// what. Pull the body out whenever it is there.
+    /// A failed request as it may be exported: the HTTP status of a non-2xx
+    /// (`.statusCode(response)`), then the error's type and code. Imgur's
+    /// response body is never written: it can quote the request's values.
     private static func failureDetail(_ error: Error) -> String {
         if let clientError = error as? HTTPClientError,
            case .statusCode(let response) = clientError {
-            let body = String(data: response.data, encoding: .utf8) ?? "<non-utf8 body>"
-            return "status \(response.statusCode), body \(body)"
+            return "status \(response.statusCode), \(AppLogMessage.errorSummary(error))"
         }
-        return error.localizedDescription
+        return AppLogMessage.errorSummary(error)
     }
 
     /// Classify a failed upload. A 4xx other than 429 is Imgur declining the
@@ -376,8 +372,8 @@ final class DWAvatarUploadClient: NSObject {
             return error as NSError
         }
         return self.error(
-            NSLocalizedString(
-                "Imgur refused the upload, so picture upload is unavailable right now.",
+            String(
+                localized: "Imgur refused the upload, so picture upload is unavailable right now.",
                 comment: "Avatar upload rejected by the image host"),
             code: errorCodeRefused)
     }

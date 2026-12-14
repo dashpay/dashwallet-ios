@@ -100,7 +100,7 @@ enum SwapProviderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedBuyOrder:
-            return NSLocalizedString("Buy flow is not supported by this swap backend", comment: "Swap")
+            return String(localized: "Buy flow is not supported by this swap backend", comment: "Swap")
         }
     }
 }
@@ -125,7 +125,7 @@ extension SwapProvider {
     /// Indicative quote used by the amount screen. Providers that do not have a cheaper
     /// quote-only path can fall back to the full quote implementation.
     func fetchIndicativeQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
-        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination)
+        try await fetchQuote(dashSatoshis: dashSatoshis, toAsset: toAsset, destination: destination, origin: .refresh)
     }
 
     /// Direction-aware pool fetch. Defaults to `.sell` (all pools) for providers that
@@ -154,6 +154,21 @@ extension SwapProvider {
     /// Directions whose live route availability changed. Default: never.
     var routeAvailabilityChanges: AnyPublisher<SwapDirection, Never> {
         Empty().eraseToAnyPublisher()
+    }
+}
+
+/// Who started a swap request: the user's tap (Submit, Retry) or a quote the app asks for on its
+/// own (a refresh, the amount screen while typing). A failure is logged as an error for the first
+/// and as a warning for the second.
+enum SwapActionOrigin {
+    case userAction
+    case refresh
+
+    func log(_ message: AppLogMessage, to logger: AppLogger) {
+        switch self {
+        case .userAction: logger.error(message)
+        case .refresh: logger.warning(message)
+        }
     }
 }
 
@@ -196,8 +211,11 @@ protocol SwapProvider {
     /// Returns `nil` if the destination address is valid, otherwise an error string.
     func validateAddress(destination: String, toAsset: String) async -> String?
 
-    /// Quote for a DASH→toAsset swap. `dashSatoshis` is in 1e8 base units.
-    func fetchQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult
+    /// Quote for a DASH→toAsset swap. `dashSatoshis` is in 1e8 base units. `origin` sets the level
+    /// of a failure's log line.
+    func fetchQuote(
+        dashSatoshis: Int64, toAsset: String, destination: String, origin: SwapActionOrigin
+    ) async throws -> SwapQuoteResult
 
     /// Indicative quote for the amount screen: expected output + execution network only.
     /// Must not perform heavy swap-build work because it runs on every keystroke.

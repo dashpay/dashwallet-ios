@@ -53,7 +53,7 @@ final class RootEditProfileViewController: UIHostingController<EditProfileScreen
             onEditAvatar: { [weak self] in self?.showAvatarSourceSelector() },
             onCopyUsername: { [weak self] name in
                 UIPasteboard.general.string = name
-                self?.view.dw_showInfoHUD(withText: NSLocalizedString("Copied", comment: ""), offsetForNavBar: true)
+                self?.view.dw_showInfoHUD(withText: String(localized: "Copied", comment: ""), offsetForNavBar: true)
             })
     }
 

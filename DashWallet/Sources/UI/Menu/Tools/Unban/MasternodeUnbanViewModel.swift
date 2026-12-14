@@ -93,19 +93,24 @@ final class MasternodeUnbanViewModel: ObservableObject {
     @Published private(set) var terminal = false
 
     @Published private(set) var spendableDuffs: UInt64 = 0
-    @Published private(set) var shieldedBalanceCredits: UInt64 = 0
+    /// The largest amount a Shielded → Core withdrawal can deliver now, the
+    /// pool fee and the Core fee already taken off
+    /// (`ShieldedTransferCoordinator.spendCeilingCredits`). `nil` while the
+    /// note set cannot be planned (mid-reconcile or unconfirmed notes).
+    @Published private(set) var shieldedTopUpCeilingCredits: UInt64?
     @Published private(set) var isShieldedBalanceAvailable = false
 
     /// Drives the shielded→L1 top-up; same coordinator the transfer screens
     /// use, constructed per flow.
     let topUpCoordinator = ShieldedTransferCoordinator()
 
-    /// Spendable floor that comfortably covers a ~500-byte ProUpServTx at
-    /// the default fee rate, with headroom for the wallet's input shapes.
-    static let feeFloorDuffs: UInt64 = 10_000
-    /// Shielded top-up amount: 0.001 DASH — small, but far above dust and
+    /// Spendable floor that covers a ~500-byte ProUpServTx at the SDK's Core
+    /// fee rate with room for a few more inputs: the fee of 1,000 bytes. A
+    /// top-up of the size earlier versions requested still meets it.
+    static var feeFloorDuffs: UInt64 { SwiftDashSDKTransactionSender.fee(forBytes: 1_000) }
+    /// Shielded top-up amount: ten fee floors — small, but far above dust and
     /// enough for many unban fees.
-    static let topUpDuffs: UInt64 = 100_000
+    static var topUpDuffs: UInt64 { feeFloorDuffs * 10 }
 
     static var topUpCredits: UInt64 {
         topUpDuffs * EvonodeWithdrawalViewModel.creditsPerDuff
@@ -117,9 +122,13 @@ final class MasternodeUnbanViewModel: ObservableObject {
     init(record: PlatformMasternode, keySource: UnbanOperatorKeySource) {
         self.record = record
         self.keySource = keySource
+        // `@Published` emits before it stores, and the coordinator finishes a
+        // reconcile after publishing the balance: read the ceiling on the next
+        // run-loop turn, once both are in place, as the transfer screens do.
         shieldedBalanceObserver = PlatformAddressSyncCoordinator.shared.$shieldedBalanceState
+            .receive(on: RunLoop.main)
             .sink { [weak self] state in
-                self?.shieldedBalanceCredits = state.credits ?? 0
+                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
                 self?.isShieldedBalanceAvailable = state.isAvailable
             }
         if let pending = PendingMasternodeUnbanStore.shared.pending(forProTxHash: record.proTxHash) {
@@ -157,8 +166,12 @@ final class MasternodeUnbanViewModel: ObservableObject {
         String(format: "%.4f DASH", Double(Self.topUpDuffs) / 100_000_000.0)
     }
 
+    /// The withdrawal carries the top-up plus the Core fee and pays the pool
+    /// fee on top (`ShieldedTransferCoordinator.performWithdraw`), so the
+    /// offer needs a note-aware ceiling that covers the top-up.
     var canTopUp: Bool {
-        isShieldedBalanceAvailable && shieldedBalanceCredits >= Self.topUpCredits
+        guard isShieldedBalanceAvailable, let ceiling = shieldedTopUpCeilingCredits else { return false }
+        return ceiling >= Self.topUpCredits
     }
 
     /// Refresh the funding preflight: spendable L1 balance vs the fee floor,
@@ -168,7 +181,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let balance = (try? SwiftDashSDKHost.shared.wallet?.balance()) ?? nil
         spendableDuffs = balance?.spendable ?? 0
         let shieldedState = PlatformAddressSyncCoordinator.shared.shieldedBalanceState
-        shieldedBalanceCredits = shieldedState.credits ?? 0
+        shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
         isShieldedBalanceAvailable = shieldedState.isAvailable
         switch phase {
         case .ready, .needsFunds:
@@ -198,7 +211,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
     // MARK: Top-up (D3: guided, resumable)
 
     /// Withdraw the buffer from the shielded pool to the wallet's own
-    /// receive address and wait for the L1 payout. The intent persists only
+    /// receive address and wait for the L1 payout. The coordinator withdraws
+    /// `topUpCredits` plus the Core fee, so the address receives the
+    /// `topUpAmountText` the sheet names. The intent persists only
     /// once the withdrawal was actually submitted (or its outcome is
     /// ambiguous, when the payout can still arrive) — persisting earlier
     /// would leave a phantom "Complete unban" behind if the app dies during
@@ -259,7 +274,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         guard canSubmit else { return }
         guard let manager = SwiftDashSDKHost.shared.manager,
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
-            errorText = NSLocalizedString("Wallet is not ready. Try again in a moment.", comment: "Masternode unban")
+            errorText = String(localized: "Wallet is not ready. Try again in a moment.", comment: "Masternode unban")
             return
         }
         errorText = nil
@@ -300,8 +315,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
                     operatorPayoutAddress: payout)
             case .tracked(let vault):
                 guard let keyText = vault.key(for: record.proTxHash, role: .operator) else {
-                    errorText = NSLocalizedString(
-                        "The operator key is missing from the keychain — re-add it and try again.",
+                    errorText = String(
+                        localized: "The operator key is missing from the keychain — re-add it and try again.",
                         comment: "Masternode unban")
                     phase = .ready
                     return
@@ -330,30 +345,25 @@ final class MasternodeUnbanViewModel: ObservableObject {
             // Ambiguous outcome: the transaction may be on the network, so a
             // retry risks paying twice. Terminal — the DML refresh tells.
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
-            errorText = NSLocalizedString(
-                "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
+            errorText = String(
+                localized: "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
                 comment: "Masternode unban")
             terminal = true
             phase = .ready
         case .masternodeListUnavailable:
-            errorText = NSLocalizedString(
-                "The masternode list hasn't synced yet. Wait for sync to finish and try again.",
+            errorText = String(
+                localized: "The masternode list hasn't synced yet. Wait for sync to finish and try again.",
                 comment: "Masternode unban")
             phase = .ready
-        case .invalidParameter(let message) where message.contains("operator reward"):
+        case .invalidParameter(let message, _) where message.contains("operator reward"):
+            // TODO(platform-error-codes): the payout-address confirmation
+            // is a generic invalid-parameter failure with no result code of
+            // its own, so its text is matched.
             // D2: the node pays an operator reward, so the payout address
             // must be confirmed explicitly. Reveal the field; the Rust
             // message carries the reward percentage.
             payoutAddressRequired = true
             errorText = message
-            phase = .ready
-        case .invalidParameter(let message) where message.contains("extended network info"):
-            // v3 extended entries can't be re-asserted by a v2 payload —
-            // fail closed rather than downgrade the node's endpoint map.
-            errorText = NSLocalizedString(
-                "This masternode uses extended (v3) network info, which this wallet can't re-assert yet. Unban it with dash-cli instead.",
-                comment: "Masternode unban")
-            terminal = true
             phase = .ready
         default:
             errorText = error.errorDescription
@@ -384,8 +394,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
                     operatorPayoutAddress: payout)
             case .tracked(let vault):
                 guard let keyText = vault.key(for: record.proTxHash, role: .operator) else {
-                    errorText = NSLocalizedString(
-                        "The operator key is missing from the keychain — re-add it and try again.",
+                    errorText = String(
+                        localized: "The operator key is missing from the keychain — re-add it and try again.",
                         comment: "Masternode unban")
                     phase = .ready
                     return
@@ -419,7 +429,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let network: PaymentNetwork = WalletEnvironment.isMainnet ? .mainnet : .testnet
         let outputs = parsed.outputs.map { output in
             (address: ScriptAddressCodec.address(forScript: output.scriptPubKey, network: network)
-                ?? NSLocalizedString("Non-standard output", comment: "Masternode unban"),
+                ?? String(localized: "Non-standard output", comment: "Masternode unban"),
              amountDuffs: output.valueDuffs)
         }
         return Preview(
@@ -440,7 +450,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
         phase = .submitting
         prepared = nil
         do {
-            let outcome = try SwiftDashSDKTransactionSender.broadcast(transaction)
+            // No signer check yet: dashwallet-ios#1624.
+            let outcome = try SwiftDashSDKTransactionSender.broadcast(transaction, signedBy: nil)
             let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
             preview = nil

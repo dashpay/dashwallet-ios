@@ -18,6 +18,8 @@
 import Combine
 import UIKit
 
+private let logger = AppLogger(category: "settings-menu-view-model")
+
 enum SettingsMenuNavigationDestination {
     case currencySelector
     case network
@@ -70,8 +72,16 @@ class SettingsMenuViewModel: ObservableObject {
 
     /// Formatted leftover amount for the confirmation dialog.
     var coinJoinLeftoverFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinLeftoverDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinLeftoverDuffs)
     }
+
+    /// The coins, fee and payout the move confirmation was opened with; its
+    /// move spends exactly these coins.
+    @Published private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    /// What the move confirmation says about `coinJoinMoveQuote`.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
     
     var networkName: String {
         return WalletEnvironment.networkDisplayName
@@ -183,7 +193,7 @@ class SettingsMenuViewModel: ObservableObject {
     private func refreshMenuItems() {
         self.items = [
             MenuItemModel(
-                title: NSLocalizedString("Local Currency", comment: ""),
+                title: String(localized: "Local Currency", comment: ""),
                 subtitle: localCurrencyCode,
                 icon: .custom("image.currency", maxHeight: 30),
                 action: { [weak self] in
@@ -192,7 +202,7 @@ class SettingsMenuViewModel: ObservableObject {
             ),
             notificationsMenuItem(),
             MenuItemModel(
-                title: NSLocalizedString("Network", comment: ""),
+                title: String(localized: "Network", comment: ""),
                 subtitle: networkName,
                 icon: .custom("image.network.monitor", maxHeight: 30),
                 action: { [weak self] in
@@ -206,8 +216,8 @@ class SettingsMenuViewModel: ObservableObject {
         if WalletEnvironment.isDevnetAvailable {
             items.append(
                 MenuItemModel(
-                    title: NSLocalizedString("Devnet Settings", comment: "Devnet"),
-                    subtitle: NSLocalizedString("Quorum URL, name and contract ids", comment: "Devnet"),
+                    title: String(localized: "Devnet Settings", comment: "Devnet"),
+                    subtitle: String(localized: "Quorum URL, name and contract ids", comment: "Devnet"),
                     icon: .custom("image.network.monitor", maxHeight: 30),
                     action: { [weak self] in
                         self?.navigationDestination = .devnetSettings
@@ -218,7 +228,7 @@ class SettingsMenuViewModel: ObservableObject {
 
         items.append(
             MenuItemModel(
-                title: NSLocalizedString("About", comment: ""),
+                title: String(localized: "About", comment: ""),
                 icon: .custom("image.about", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .about
@@ -230,8 +240,8 @@ class SettingsMenuViewModel: ObservableObject {
         if hasCoinJoinLeftover {
             items.append(
                 MenuItemModel(
-                    title: NSLocalizedString("Move CoinJoin Funds", comment: "CoinJoin"),
-                    subtitle: NSLocalizedString("CoinJoin is no longer supported", comment: "CoinJoin"),
+                    title: String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+                    subtitle: String(localized: "CoinJoin is no longer supported", comment: "CoinJoin"),
                     icon: .custom("image.coinjoin.menu", maxHeight: 22),
                     action: { [weak self] in
                         guard let self else { return }
@@ -244,7 +254,7 @@ class SettingsMenuViewModel: ObservableObject {
         #if DASHPAY
         items.append(contentsOf: [
             MenuItemModel(
-                title: NSLocalizedString("Enable Voting", comment: "Voting"),
+                title: String(localized: "Enable Voting", comment: "Voting"),
                 showToggle: true,
                 isToggled: VotingPrefs.shared.votingEnabled,
                 action: { [weak self] in
@@ -261,7 +271,7 @@ class SettingsMenuViewModel: ObservableObject {
         // one of them.
         items.append(
             MenuItemModel(
-                title: NSLocalizedString("Advanced mode", comment: "Settings"),
+                title: String(localized: "Advanced mode", comment: "Settings"),
                 icon: .custom("image.about", maxHeight: 30),
                 showInfo: true,
                 showToggle: true,
@@ -286,9 +296,9 @@ class SettingsMenuViewModel: ObservableObject {
     private func notificationsMenuItem() -> MenuItemModel {
         if notificationPermissionState == .blockedBySystem {
             return MenuItemModel(
-                title: NSLocalizedString("Notifications", comment: ""),
-                subtitle: NSLocalizedString("Turned off in iOS Settings", comment: "Notifications"),
-                details: NSLocalizedString("Open Settings", comment: "Notifications"),
+                title: String(localized: "Notifications", comment: ""),
+                subtitle: String(localized: "Turned off in iOS Settings", comment: "Notifications"),
+                details: String(localized: "Open Settings", comment: "Notifications"),
                 icon: .custom("image.notifications", maxHeight: 30),
                 action: {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -298,7 +308,7 @@ class SettingsMenuViewModel: ObservableObject {
             )
         }
         return MenuItemModel(
-            title: NSLocalizedString("Notifications", comment: ""),
+            title: String(localized: "Notifications", comment: ""),
             icon: .custom("image.notifications", maxHeight: 30),
             showToggle: true,
             // `.awaitingAuthorization` renders like `.on`: the user's
@@ -340,11 +350,12 @@ class SettingsMenuViewModel: ObservableObject {
     /// BIP44 address → sweep → balance refresh). The "Move CoinJoin Funds"
     /// row self-removes once the refreshed balance drops below the threshold.
     func performCoinJoinSweep() async {
-        DWLogger.log("SettingsMenuViewModel: sweep invoked from Settings menu (\(coinJoinLeftoverFormatted))")
+        DWLogger.log("SettingsMenuViewModel: sweep invoked from Settings menu")
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
         } catch {
-            DWLogger.log("SettingsMenuViewModel: sweep failed: \(WalletSendService.coinJoinSweepLogLine(for: error))")
+            WalletSendService.logCoinJoinSweepFailure(error, at: "SettingsMenuViewModel: sweep", to: logger)
             // Auth-cancel is an expected no-op (nil message); a real failure
             // surfaces an alert. The row stays visible so the user can retry.
             coinJoinSweepErrorMessage = WalletSendService.coinJoinSweepUserMessage(for: error)
@@ -365,6 +376,7 @@ class SettingsMenuViewModel: ObservableObject {
         case .destinationChoice:
             showCoinJoinMoveFundsSheet = true
         case .transparentConfirmation:
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepConfirmation = true
         case nil:
             DWLogger.log("SettingsMenuViewModel: move-funds tap ignored — chain not synced")
@@ -403,7 +415,7 @@ class SettingsMenuViewModel: ObservableObject {
                 SwiftDashSDKWalletRuntime.SwitchError.devnetNotConfigured.localizedDescription
             return false
         } catch {
-            DWLogger.log("SettingsMenuViewModel: network switch failed: \(error)")
+            logger.error("SettingsMenuViewModel: network switch failed: \(error)")
             return false
         }
     }

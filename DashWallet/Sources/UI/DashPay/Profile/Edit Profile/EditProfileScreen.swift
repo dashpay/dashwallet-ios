@@ -109,7 +109,7 @@ struct EditProfileScreen: View {
                     DashUIKit.NavigationBarElement.close.button(action: close)
                 },
                 central: {
-                    Text(NSLocalizedString("Edit Profile", comment: ""))
+                    Text(String(localized: "Edit Profile", comment: ""))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 })
@@ -122,7 +122,7 @@ struct EditProfileScreen: View {
                         .padding(.bottom, 64)
 
                     ProfileTextField(
-                        title: NSLocalizedString("Display Name", comment: ""),
+                        title: String(localized: "Display Name", comment: ""),
                         text: $viewModel.displayName,
                         limit: EditProfileViewModel.displayNameLimit,
                         isMultiline: false,
@@ -132,7 +132,7 @@ struct EditProfileScreen: View {
                         .onSubmit { focusedField = .aboutMe }
 
                     ProfileTextField(
-                        title: NSLocalizedString("About me", comment: ""),
+                        title: String(localized: "About me", comment: ""),
                         text: $viewModel.aboutMe,
                         limit: EditProfileViewModel.aboutMeLimit,
                         isMultiline: true,
@@ -151,7 +151,7 @@ struct EditProfileScreen: View {
             // it, it would cover the field's character counter.
             if focusedField == nil || !isSoftwareKeyboardShown {
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Save", comment: ""),
+                    text: String(localized: "Save", comment: ""),
                     isEnabled: viewModel.isValid,
                     fillsWidth: true,
                     size: .large,
@@ -191,13 +191,13 @@ struct EditProfileScreen: View {
                 Image("dp_avatar_edit")
                     .frame(width: 46, height: 45)
             }
-            .accessibilityLabel(Text(NSLocalizedString("Change profile picture", comment: "Edit profile: VoiceOver label of the button on the avatar")))
+            .accessibilityLabel(Text(String(localized: "Change profile picture", comment: "Edit profile: VoiceOver label of the button on the avatar")))
         }
     }
 
     private var usernames: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(NSLocalizedString("DPNS Names", comment: "Edit profile — usernames list section header"))
+            Text(String(localized: "DPNS Names", comment: "Edit profile — usernames list section header"))
                 .font(.footnote)
                 .foregroundColor(Color(uiColor: .dw_secondaryText()))
 
@@ -217,7 +217,7 @@ struct EditProfileScreen: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(Text(NSLocalizedString("Copy", comment: "")))
+                    .accessibilityHint(Text(String(localized: "Copy", comment: "")))
                 }
             }
             .padding(.horizontal, 16)
@@ -236,24 +236,24 @@ struct EditProfileScreen: View {
             Group {
                 if viewModel.isValid {
                     DashUIKit.ModalDialog(
-                        heading: NSLocalizedString("Save Changes", comment: ""),
-                        paragraphs: [NSLocalizedString("Would you like to save the changes you made to your profile?", comment: "")],
-                        primaryAction: .init(title: NSLocalizedString("Yes", comment: "")) {
+                        heading: String(localized: "Save Changes", comment: ""),
+                        paragraphs: [String(localized: "Would you like to save the changes you made to your profile?", comment: "")],
+                        primaryAction: .init(title: String(localized: "Yes", comment: "")) {
                             showsSaveDialog = false
                             onSave()
                         },
-                        secondaryAction: .init(title: NSLocalizedString("No", comment: "")) {
+                        secondaryAction: .init(title: String(localized: "No", comment: "")) {
                             showsSaveDialog = false
                             onClose()
                         })
                 } else {
                     DashUIKit.ModalDialog(
-                        heading: NSLocalizedString("Save Changes", comment: ""),
-                        paragraphs: [NSLocalizedString("Your display name or about me is too long to save. Shorten it or discard your changes.", comment: "Edit profile: closing with a draft over a length limit")],
-                        primaryAction: .init(title: NSLocalizedString("Keep editing", comment: "Edit profile: stay in the editor to fix the draft")) {
+                        heading: String(localized: "Save Changes", comment: ""),
+                        paragraphs: [String(localized: "Your display name or about me is too long to save. Shorten it or discard your changes.", comment: "Edit profile: closing with a draft over a length limit")],
+                        primaryAction: .init(title: String(localized: "Keep editing", comment: "Edit profile: stay in the editor to fix the draft")) {
                             showsSaveDialog = false
                         },
-                        secondaryAction: .init(title: NSLocalizedString("Discard", comment: ""), role: .destructive) {
+                        secondaryAction: .init(title: String(localized: "Discard", comment: ""), role: .destructive) {
                             showsSaveDialog = false
                             onClose()
                         })
@@ -332,7 +332,7 @@ private struct ProfileTextField: View {
     }
 
     private var counter: String {
-        String(format: NSLocalizedString("%ld/%ld Characters", comment: "10/20 Characters"), length, limit)
+        String(format: String(localized: "%ld/%ld Characters", comment: "10/20 Characters"), length, limit)
     }
 }
 

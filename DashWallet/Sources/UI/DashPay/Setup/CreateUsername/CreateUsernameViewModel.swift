@@ -18,6 +18,8 @@
 import Combine
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "create-username-view-model")
+
 struct CreateUsernameUIState {
     var lengthRule: UsernameValidationRuleResult
     var allowedCharactersRule: UsernameValidationRuleResult
@@ -503,19 +505,14 @@ class CreateUsernameViewModel: ObservableObject {
     /// The cost row when nothing but the price stops the name: the price,
     /// stated as the least the source must hold.
     nonisolated static func minimumCostMessage(requiredDuffs: UInt64) -> String {
-        String.localizedStringWithFormat(
-            NSLocalizedString("You need at least %@ Dash to create this username", comment: "Usernames"),
-            requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol)
+        String(localized: "You need at least \(requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash to create this username", comment: "Usernames")
     }
 
     /// Why a private registration waits on the shared pool rather than on
     /// the user's own funds. One wording for every screen that says it.
     nonisolated static func shieldedPoolTooSmallMessage(current: UInt64) -> String {
         let count: (UInt64) -> String = { NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal) }
-        return String.localizedStringWithFormat(
-            NSLocalizedString("The shared privacy pool holds %@ of the %@ notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later.", comment: "Usernames"),
-            count(current),
-            count(ShieldedIdentityFundingReadiness.minimumPoolNotes))
+        return String(localized: "The shared privacy pool holds \(count(current)) of the \(count(ShieldedIdentityFundingReadiness.minimumPoolNotes)) notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later.", comment: "Usernames")
     }
 
     /// What a ready Shielded balance pays for, where it changes what the
@@ -843,7 +840,7 @@ class CreateUsernameViewModel: ObservableObject {
         if let fiatAmount = try? CurrencyExchanger.shared.convertDash(amount: DWDP_MIN_BALANCE_TO_CREATE_USERNAME.dashAmount, to: App.fiatCurrency) {
             fiat = NumberFormatter.fiatFormatter.string(from: fiatAmount as NSNumber)!
         } else {
-            fiat = NSLocalizedString("Syncing…", comment: "Balance")
+            fiat = String(localized: "Syncing…", comment: "Balance")
         }
 
         return fiat
@@ -1020,8 +1017,8 @@ class CreateUsernameViewModel: ObservableObject {
             // The form's rule again, on the name actually submitted: the
             // voucher cannot pay for a name that goes to a vote.
             guard Self.invitationPays(for: submittedUsername, tier: invitationTier) else {
-                return .failure(NSLocalizedString(
-                    "You can only create a non-contested username using this invitation",
+                return .failure(String(
+                    localized: "You can only create a non-contested username using this invitation",
                     comment: "DashPay Invitations"))
             }
             // The card's check again, right before the claim: an identity
@@ -1042,7 +1039,7 @@ class CreateUsernameViewModel: ObservableObject {
                 }
                 if let verdict, verdict.isDefinitive {
                     // The case only: the verdict carries the inviter's name.
-                    DWLogger.log("CreateUsername: invitation refused before the claim")
+                    logger.error("CreateUsername: invitation refused before the claim")
                     PendingInvitationViewModel.shared.recheck()
                     return .failure(InvitationClaimFailure.refused.message)
                 }
@@ -1079,12 +1076,11 @@ class CreateUsernameViewModel: ObservableObject {
                 // `DWCurrentUserIdentityInfo.reconcileRecoveredIdentity()` does
                 // for identities that arrive outside the bridge's flow.
                 // This wallet has its username, so its copy of the
-                // invitation is done with. A claim that created the identity
-                // already retired every copy; one that finished on an identity
-                // the wallet already had (an earlier claim, or a paid Core
-                // lock) removes nothing, and the card would then read the new
-                // username as "already has one". Only this wallet's copy: on
-                // that route the voucher may still be unspent.
+                // invitation is done with. The coordinator already retired
+                // every copy, both after a new claim and after finishing the
+                // invitation's own earlier claim; this removes this wallet's
+                // copy if that removal failed, so the card does not read the
+                // new username as "already has one".
                 if let pendingInvitation {
                     PendingInvitationStore.shared.retireFinished(pendingInvitation)
                 }
@@ -1095,12 +1091,35 @@ class CreateUsernameViewModel: ObservableObject {
             } catch DWIdentityRegistrationCoordinator.CoordinatorError.authCancelled {
                 return .cancelled
             } catch {
+                // The coordinator stopped the claim on what this wallet holds
+                // or on the claim's typed refusal: caught before `classify`,
+                // which would call it a generic refusal.
+                if let stopped = error as? DWIdentityRegistrationCoordinator.CoordinatorError,
+                   let outcome = Self.invitationOutcome(of: stopped) {
+                    DWLogger.log("CreateUsername: invitation not claimed (\(outcome))")
+                    switch outcome {
+                    case .endsThisWalletsCopy:
+                        // Final for this wallet, and decided before anything
+                        // was broadcast: by its own identities, or by the
+                        // claim's proved lookup of the keys' owner.
+                        if let pendingInvitation {
+                            PendingInvitationViewModel.shared.concludeClaimRefusal(
+                                .alreadyHasOtherIdentity, for: pendingInvitation)
+                        }
+                    case .recheck:
+                        // The card's next check says what to do (finish the
+                        // paid registration, finish this wallet's own claim,
+                        // retry).
+                        PendingInvitationViewModel.shared.recheck()
+                    }
+                    return .failure(stopped.localizedDescription)
+                }
                 // A failure about the invitation itself, in its own words;
                 // anything else keeps the generic wording and the invitation.
                 // The registration-activity sink of the Home card re-checks
                 // the invitation once this attempt has ended.
                 if let failure = InvitationClaimFailure.classify(error) {
-                    DWLogger.log("CreateUsername: invitation claim refused (\(failure)): \(String(describing: error))")
+                    logger.error("CreateUsername: invitation claim refused (\(failure, privacy: .public)): \(error)")
                     return .failure(failure.message)
                 }
                 return .failure(
@@ -1131,15 +1150,48 @@ class CreateUsernameViewModel: ObservableObject {
                     if error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError {
                         continuation.resume(returning: .cancelled)
                     } else if let check = AssetLockInputLimit.check(for: error) {
-                        DWLogger.log("CreateUsername: registration refused over the asset-lock input limit for '\(submittedUsername)'")
+                        logger.error("CreateUsername: registration refused over the asset-lock input limit")
                         continuation.resume(returning: .needsCoinConsolidation(check))
                     } else {
+                        let paidFromShielded = DWIdentityRegistrationCoordinator.shared.currentFundingSource == .shielded
                         continuation.resume(
                             returning: .failure(
-                                Self.registrationFailureMessage(error, username: submittedUsername)))
+                                Self.registrationFailureMessage(
+                                    error, username: submittedUsername, paidFromShielded: paidFromShielded)))
                     }
                 }
             }
+        }
+    }
+
+    /// What an invitation claim the coordinator stopped means for the stored
+    /// invitation; nil for every other failure.
+    enum InvitationClaimOutcome: Equatable {
+        /// This wallet cannot take the invitation: its copy goes.
+        case endsThisWalletsCopy
+        /// The invitation stays; the card checks it again.
+        case recheck
+    }
+
+    nonisolated static func invitationOutcome(
+        of error: DWIdentityRegistrationCoordinator.CoordinatorError
+    ) -> InvitationClaimOutcome? {
+        switch error {
+        case .invitationOtherIdentity, .invitationKeysTaken:
+            return .endsThisWalletsCopy
+        case .invitationRegistrationPending, .invitationUndetermined, .invitationNotSynced,
+             .invitationOwnClaimRecorded:
+            return .recheck
+        case .noWallet, .noNetwork, .noModelContainer, .noSDK, .authCancelled, .authFailed, .keyDerivation,
+             .identityRegistration, .dpnsRegistration, .availabilityCheck, .purchase,
+             .purchaseCompletedInOriginalContext, .insufficientPlatformCredits, .insufficientShieldedBalance,
+             .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress, .shieldedCreateUnconfirmed,
+             .platformWriteUnconfirmed, .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
+             .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
+             .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed,
+             .shieldedRegistrationCharged, .shieldedRegistrationNotClassified, .usernameAvailabilityUnknown,
+             .contestFundUnavailable:
+            return nil
         }
     }
 
@@ -1160,7 +1212,7 @@ class CreateUsernameViewModel: ObservableObject {
             // The gate (`canPurchaseListedNameDirectly`) shouldn't let a
             // priceless state reach here; answer with the marketplace's
             // canonical wording rather than crashing.
-            return .failure(NSLocalizedString("This username is not for sale.", comment: "Username marketplace"))
+            return .failure(String(localized: "This username is not for sale.", comment: "Username marketplace"))
         }
         do {
             _ = try await DWIdentityRegistrationCoordinator.shared.startPurchaseUsername(
@@ -1184,7 +1236,7 @@ class CreateUsernameViewModel: ObservableObject {
             purchaseSubmissionUnconfirmed = true
             return .submittedUnconfirmed(error.localizedDescription)
         }
-        DWLogger.log("CreateUsername: purchase failed: \(error.localizedDescription)")
+        logger.error("CreateUsername: purchase failed: \(error)")
         if let check = AssetLockInputLimit.check(for: error) {
             return .needsCoinConsolidation(check)
         }
@@ -1193,14 +1245,15 @@ class CreateUsernameViewModel: ObservableObject {
 
     /// Human wording for a failed registration — the shared mapping
     /// (`UsernameRegistrationFailureWording`) the Home / More row reports with
-    /// too. The raw text always reaches the log.
-    private static func registrationFailureMessage(
+    /// too. The log gets the error's summary, never its text.
+    static func registrationFailureMessage(
         _ error: Error,
-        username: String
+        username: String,
+        paidFromShielded: Bool = false
     ) -> String {
-        let raw = error.localizedDescription
-        DWLogger.log("CreateUsername: registration failed for '\(username)': \(raw)")
-        return UsernameRegistrationFailureWording.message(forRaw: raw, username: username)
+        logger.error("CreateUsername: registration failed: \(error)")
+        return UsernameRegistrationFailureWording.message(
+            for: error, username: username, paidFromShielded: paidFromShielded)
     }
 
     private func registrationOutcome(for username: String) -> UsernameRegistrationOutcome {
@@ -1314,7 +1367,7 @@ class CreateUsernameViewModel: ObservableObject {
         // What each source spends: Core, BIP44 UTXOs via
         // `registerIdentityWithFunding` (or `topUpIdentityWithFunding`);
         // Platform Payment, DIP-17 credits via `registerIdentityFromAddresses`
-        // (or `topUpFromAddresses`); Shielded, a fixed exit denomination via
+        // (or `topUpIdentityFromAddresses`); Shielded, a fixed exit denomination via
         // `shieldedIdentityCreateFromPool`, viable only when its readiness
         // gates (funding, maturity, pool) all pass — and never for a top-up.
         // All three are measured here; `activeFundingSource` decides which
@@ -1414,12 +1467,11 @@ class CreateUsernameViewModel: ObservableObject {
         // Log the funding verdict only after typing settles. Logging it from
         // the local validator did synchronous file work for every keystroke.
         let isContested = DWContestedNameStatusService.isContestedLabel(username)
-        let requiredCost = requiredFundingDuffs(isContested: isContested)
         DWLogger.log(
-            "CreateUsername: checking '\(username)' "
-                + "(contested=\(isContested), required=\(requiredCost) duffs"
+            "CreateUsername: checking "
+                + "(contested=\(isContested)"
                 + "\(identityTopUpDuffs != nil ? " top-up of existing identity" : "")) — "
-                + "core=\(hasMinimumRequiredCoreBalance) [spendable \(coreSpendableDuffs) duffs], "
+                + "core=\(hasMinimumRequiredCoreBalance), "
                 + "platform=\(hasMinimumRequiredPlatformBalance), "
                 + "shielded=\(hasReadyShieldedFunding), "
                 + "recovery=\(hasPendingRegistrationRecovery), voucher=\(isInvitationMode) — "
@@ -1479,7 +1531,7 @@ class CreateUsernameViewModel: ObservableObject {
                     result = .invalidCritical
                 case let .activeContest(contenders, endsAt):
                     DWLogger.log(
-                        "CreateUsername: '\(username)' is in an active vote "
+                        "CreateUsername: the name is in an active vote "
                             + "(\(contenders) contenders, ends \(endsAt.map { "\($0)" } ?? "unknown"))")
                     // Our own running vote shows as "in voting", not as a
                     // joinable contest. The submission bookmark answers first;
@@ -1766,7 +1818,12 @@ class CreateUsernameViewModel: ObservableObject {
     private func refreshRegistrationRecoverySnapshot() {
         let snapshot = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
         isIdentityLoading = snapshot.isLoading
-        registrationRecovery = DWIdentityRegistrationCoordinator.shared.registrationRecovery()
+        // An invitation never finishes another registration: the coordinator
+        // finishes only the invitation's own identity, so the form offers no
+        // recovery of its own (no banner, no "Finish registration").
+        registrationRecovery = isInvitationMode
+            ? .none
+            : DWIdentityRegistrationCoordinator.shared.registrationRecovery()
         existingIdentityCredits = snapshot.hasIdentity && !isInvitationMode
             ? (snapshot.balanceCredits ?? 0)
             : nil

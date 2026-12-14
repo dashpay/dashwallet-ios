@@ -19,6 +19,8 @@
 import Combine
 import Foundation
 
+private let logger = AppLogger(category: "core-coin-consolidation-view-model")
+
 @MainActor
 final class CoreCoinConsolidationViewModel: ObservableObject {
 
@@ -82,7 +84,7 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
         isRunning = true
         defer { isRunning = false }
         guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
-            Self.log("refused — the active wallet changed")
+            Self.logFailure("refused — the active wallet changed")
             stage = .failed(Self.genericFailureMessage)
             return
         }
@@ -139,7 +141,7 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
             Self.log("authorization cancelled")
             return false
         } catch {
-            Self.log("authorization failed")
+            Self.logFailure("authorization failed")
             stage = .failed(
                 ShieldedTransferCoordinator.CoordinatorError.authFailed.errorDescription ?? Self.genericFailureMessage)
             return false
@@ -171,7 +173,7 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
         _ binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding
     ) async throws(Stop) -> [Data] {
         guard let state = SwiftDashSDKTransactionSender.bip44UtxoState(expecting: binding) else {
-            Self.log("the active wallet changed, or its coins could not be read")
+            Self.logFailure("the active wallet changed, or its coins could not be read")
             throw Stop(message: Self.genericFailureMessage)
         }
         let outpoints = state.finalOutpoints
@@ -182,7 +184,7 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
         guard let destination = SwiftDashSDKReceiveAddressReader.receiveDestination(),
               destination.walletId == binding.walletId
         else {
-            Self.log("no receive address for the consolidation")
+            Self.logFailure("no receive address for the consolidation")
             throw Stop(message: Self.genericFailureMessage)
         }
         let chunks = SwiftDashSDKTransactionSender.balancedChunks(
@@ -204,10 +206,10 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
             // The broadcasts may have reached peers; the next attempt waits
             // until their outputs show.
             unobservedTxids = error.unknownTxids
-            Self.log("consolidation outcome unknown")
+            Self.logFailure("consolidation outcome unknown")
             throw Stop(message: Self.stillCombiningMessage)
         } catch {
-            Self.log("consolidation failed, nothing accepted: \(WalletSendService.logSummary(of: error))")
+            Self.logFailure("consolidation failed, nothing accepted: \(WalletSendService.logSummary(of: error))")
             throw Stop(message: Self.genericFailureMessage)
         }
         unobservedTxids = outcome.unknownTxids
@@ -249,7 +251,7 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
             throw Stop(message: Self.stillCombiningMessage)
         }
         guard let result else {
-            Self.log("the active wallet changed, or its coins could not be read, while waiting for finality")
+            Self.logFailure("the active wallet changed, or its coins could not be read, while waiting for finality")
             throw Stop(message: Self.genericFailureMessage)
         }
         let waitedSeconds = Int(Date().timeIntervalSince(waitStart).rounded())
@@ -276,47 +278,52 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
     // MARK: Strings
 
     static var combineButtonTitle: String {
-        NSLocalizedString("Combine coins", comment: "Asset-lock input limit")
+        String(localized: "Combine coins", comment: "Asset-lock input limit")
     }
 
     static var combiningLabel: String {
-        NSLocalizedString("Combining coins…", comment: "Asset-lock input limit")
+        String(localized: "Combining coins…", comment: "Asset-lock input limit")
     }
 
     static var doneMessage: String {
-        NSLocalizedString("Your coins are combined. You can try again now.", comment: "Asset-lock input limit")
+        String(localized: "Your coins are combined. You can try again now.", comment: "Asset-lock input limit")
     }
 
     static var doneShortMessage: String {
-        NSLocalizedString(
-            "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount.",
+        String(
+            localized: "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount.",
             comment: "Asset-lock input limit")
     }
 
     /// The estimated fee of combining, shown before the PIN prompt.
     static func feeLine(duffs: UInt64) -> String {
-        String(format: NSLocalizedString("Network fee: %@ DASH", comment: ""), duffs.formattedDashAmountWithoutCurrencySymbol)
+        String(localized: "Network fee: \(duffs.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "")
     }
 
     static var cannotCombineMessage: String {
-        NSLocalizedString(
-            "Combining the coins in this wallet won't make this transfer fit. Try a smaller amount.",
+        String(
+            localized: "Combining the coins in this wallet won't make this transfer fit. Try a smaller amount.",
             comment: "Asset-lock input limit")
     }
 
     private static var stillCombiningMessage: String {
-        NSLocalizedString(
-            "Your coins are still being combined. Please try again in a few minutes.",
+        String(
+            localized: "Your coins are still being combined. Please try again in a few minutes.",
             comment: "Asset-lock input limit")
     }
 
     private static var genericFailureMessage: String {
-        NSLocalizedString("Couldn't combine your coins. Please try again.", comment: "Asset-lock input limit")
+        String(localized: "Couldn't combine your coins. Please try again.", comment: "Asset-lock input limit")
     }
 
-    /// Exported-log line (DWLogger reaches "Share logs"; os.Logger does not).
+    /// Exported-log line.
     private static func log(_ message: String) {
         DWLogger.log("🔒 COMBINE-COINS :: \(message)", className: "CoreCoinConsolidationViewModel")
+    }
+
+    /// Exported-log line of a failed combine: the user started it.
+    private static func logFailure(_ message: String) {
+        logger.error("🔒 COMBINE-COINS :: \(message, privacy: .public)")
     }
 }
 

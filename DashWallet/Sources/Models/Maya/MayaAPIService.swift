@@ -19,6 +19,8 @@
 
 import Foundation
 
+private let logger = AppLogger(category: "maya-api-service")
+
 final class MayaAPIService: HTTPClient<MayaEndpoint> {
     static let shared = MayaAPIService()
 
@@ -65,16 +67,30 @@ final class MayaAPIService: HTTPClient<MayaEndpoint> {
                     destination: destination
                 )
             )
+            logRefusal(quote.error, toAsset: toAsset)
             return quote.error
         } catch {
             // Non-200 responses may still carry a structured error body with the validation message.
             if case HTTPClientError.statusCode(let response) = error,
                let body = try? JSONDecoder().decode(MayaSwapQuote.self, from: response.data) {
+                if body.error != nil, HTTPClientError.isVerdictOnTheRequest(error) {
+                    logRefusal(body.error, toAsset: toAsset)
+                } else {
+                    logger.error(
+                        "Maya: address check failed for \(toAsset, privacy: .public) — code: \(SwapKitErrorCopy.logCode(of: body.error), privacy: .public): \(error)")
+                }
                 return body.error
             }
-            DWLogger.log("Maya: Address validation request failed: \(error)")
-            return NSLocalizedString("Address validation unavailable — please check your connection", comment: "Maya")
+            logger.error("Maya: Address validation request failed: \(error)")
+            return String(localized: "Address validation unavailable — please check your connection", comment: "Maya")
         }
+    }
+
+    /// A refused address is a verdict on the input, so it is info, as on the SwapKit check.
+    private func logRefusal(_ refusal: String?, toAsset: String) {
+        guard let refusal else { return }
+        logger.info(
+            "Maya: address check for \(toAsset, privacy: .public) refused — code: \(SwapKitErrorCopy.logCode(of: refusal), privacy: .public)")
     }
 }
 

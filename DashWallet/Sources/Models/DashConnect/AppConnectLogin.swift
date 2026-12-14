@@ -1,12 +1,10 @@
 import CryptoKit
 import Foundation
-import os
 import SwiftDashSDK
 
 /// App Connect (DashConnect from protocol version 14): the wallet registers
 /// the keys a request asks for on the identity, then publishes them,
-/// encrypted, to the App Connect system contract. There is no `dash-st:`
-/// step.
+/// encrypted, to the App Connect system contract.
 ///
 /// `AppConnect` holds the rules and is pure; `PlatformDashConnectDataSource`
 /// owns the Platform calls and their order. The intent store is at the end
@@ -52,11 +50,11 @@ enum AppConnect {
         }
     }
 
-    /// The answer to a `dash-key:` v1 request: only a v2 request says what
-    /// it asks for, and the wallet answers no other.
-    static var v1Refusal: Refusal { Refusal(.unsupported, NSLocalizedString(
-        "This app uses an older sign-in that this wallet no longer supports. Ask the app for a new code.",
-        comment: "DashConnect App Connect v1")) }
+    /// The answer to every `dash-key:` and `dash-st:` code, on every network:
+    /// a request reaches the wallet through `dashpay://connect` only.
+    static var legacyCodeRefusal: Refusal { Refusal(.unsupported, String(
+        localized: "This app uses an older kind of code that this wallet no longer accepts. Ask the app for a DashPay connect link or code.",
+        comment: "DashConnect: a dash-key or dash-st code or link")) }
 
     /// What the wallet's store of identity keys says about one key: its
     /// payload, whether it is disabled there, and the contract it is bound to
@@ -335,9 +333,7 @@ final class UserDefaultsAppConnectIntentStore: AppConnectIntentStore {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "dashconnect.app-connect-store")
+    private static let logger = AppLogger(category: "dashconnect.app-connect-store")
 
     /// Where the scope comes from.
     enum Scope {
