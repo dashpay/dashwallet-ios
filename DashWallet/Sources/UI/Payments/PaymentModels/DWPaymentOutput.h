@@ -19,11 +19,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, DWPaymentOutputBroadcastAuthorizationState) {
-    DWPaymentOutputBroadcastAuthorizationStateNeedsAuthentication = 0,
-    DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized = 1,
-};
-
 @interface DWPaymentOutput : NSObject
 
 @property (readonly, nonatomic, assign) uint64_t amount;
@@ -36,7 +31,6 @@ typedef NS_ENUM(NSInteger, DWPaymentOutputBroadcastAuthorizationState) {
 @property (readonly, nullable, nonatomic, copy) NSString *notice;
 @property (readonly, nonatomic, assign) BOOL isSecure;
 @property (readonly, nullable, nonatomic, copy) NSString *localCurrency;
-@property (readonly, nonatomic, assign) DWPaymentOutputBroadcastAuthorizationState broadcastAuthorizationState;
 
 /// YES for an app-side BIP70 merchant request (built from a verified `Confirmation`). The
 /// confirm screen renders the merchant name + lock instead of the "send to" address only when

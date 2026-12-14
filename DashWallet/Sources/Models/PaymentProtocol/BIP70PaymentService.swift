@@ -421,11 +421,17 @@ final class BIP70PaymentService {
                                 callbackScheme: String? = nil,
                                 now: () -> Date = { Date() },
                                 awaitAcceptance: Bool = true,
-                                validate: ((Confirmation) async throws -> Void)? = nil) async throws -> SendResult {
+                                validate: ((Confirmation) async throws -> Void)? = nil,
+                                holdingSend: SendHolding = { try await $0() }) async throws -> SendResult {
         let confirmation = try await prepareForConfirmation(from: requestURL, scheme: scheme,
                                                             network: network, callbackScheme: callbackScheme, now: now())
-        return try await authorizeAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate)
+        return try await authorizeAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate,
+                                          holdingSend: holdingSend)
     }
+
+    /// Wraps the send itself — build, acknowledgement and broadcast — after `validate` and the
+    /// prompt, so a caller can hold app state (the app's one send in flight) for exactly that.
+    typealias SendHolding = (() async throws -> SendResult) async throws -> SendResult
 
     /// The headless flow from a prepared request on: the checks that need no prompt, the
     /// caller's `validate`, the PIN/biometric prompt, then the send.
@@ -439,27 +445,31 @@ final class BIP70PaymentService {
     func authorizeAndSend(_ confirmation: Confirmation,
                           now: () -> Date = { Date() },
                           awaitAcceptance: Bool = true,
-                          validate: ((Confirmation) async throws -> Void)? = nil) async throws -> SendResult {
+                          validate: ((Confirmation) async throws -> Void)? = nil,
+                          holdingSend: SendHolding = { try await $0() }) async throws -> SendResult {
         try Self.assertNotExpired(confirmation.request.details.expires, now: now())
         try Self.assertSignedRequestHasPaymentURL(confirmation)
         do {
-            return try await approveAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate)
+            return try await approveAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate,
+                                            holdingSend: holdingSend)
         } catch BIP70Error.feeAboveConfirmed(let builtFee) {
             return try await approveAndSend(try confirmation.confirmingFee(builtFee), now: now,
-                                            awaitAcceptance: awaitAcceptance, validate: validate)
+                                            awaitAcceptance: awaitAcceptance, validate: validate, holdingSend: holdingSend)
         }
     }
 
     private func approveAndSend(_ confirmation: Confirmation,
                                 now: () -> Date,
                                 awaitAcceptance: Bool,
-                                validate: ((Confirmation) async throws -> Void)?) async throws -> SendResult {
+                                validate: ((Confirmation) async throws -> Void)?,
+                                holdingSend: SendHolding) async throws -> SendResult {
         if let validate {
             try await validate(confirmation)
             try Self.assertNotExpired(confirmation.request.details.expires, now: now())
         }
         try await auth.authorize(spendAmount: confirmation.estimatedTotal)
-        return try await confirmAndSend(confirmation, now: now(), awaitAcceptance: awaitAcceptance)
+        let sentAt = now()
+        return try await holdingSend { try await self.confirmAndSend(confirmation, now: sentAt, awaitAcceptance: awaitAcceptance) }
     }
 
     // MARK: Helpers

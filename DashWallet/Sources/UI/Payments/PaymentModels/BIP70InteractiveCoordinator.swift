@@ -211,7 +211,7 @@ final class BIP70InteractiveCoordinator: NSObject {
                         completion: @escaping (BIP70SendResultBox?, NSError?) -> Void) {
         Task {
             do {
-                let result = try await service.confirmAndSend(box.confirmation)
+                let result = try await SendInFlight.holding { try await service.confirmAndSend(box.confirmation) }
                 // Record BEFORE the ObjC completion fires the send-success
                 // delegate, so the success screen's registry fallback is
                 // already populated. The pure BIP70 layer can't write the
