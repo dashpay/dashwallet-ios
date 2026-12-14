@@ -78,8 +78,11 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         detachRunningSend()
         guard !isDetached else { return }
         flow.onRequestFailed = nil
+        // A host that left the screen handles no finish (it would dismiss screens that are no longer its own): a
+        // held-lock sheet still up ends as `leftHeldLock`, whose notice is posted now that the screens are gone.
         flow.onFinish = nil
-        flow.close()
+        if let ended = flow.close(), case .leftHeldLock = ended { pendingHeldLockNotice = ended }
+        postHeldLockNotice()
     }
 
     /// The "in progress" Toast of this host's send, overtaken by the send's definite outcome: not shown once that
@@ -211,7 +214,29 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     // MARK: - Finishing
 
+    /// A held lock's notice kept until the screens are gone (`postHeldLockNotice`): posted over a screen about to be
+    /// dismissed, it would go with it.
+    private var pendingHeldLockNotice: ExternalSendFlow.Finish?
+
+    /// Posts the held lock's notice once the screens are gone: from the dismissal's completion and from
+    /// `viewDidDisappear`, whichever comes first; the other finds nothing.
+    private func postHeldLockNotice() {
+        guard let pending = pendingHeldLockNotice, let notice = pending.heldLockNotice else { return }
+        pendingHeldLockNotice = nil
+        var progress: ProgressNotice?
+        if case .leftHeldLock(finishing: true) = pending { progress = progressNotice }
+        Self.reportAfterLeaving(
+            notice, walletGeneration: flow.sendWalletGeneration ?? SwiftDashSDKWalletRuntime.activeWalletGeneration,
+            progressNotice: progress)
+    }
+
     private func handle(_ finish: ExternalSendFlow.Finish) {
+        // The held-lock sheet ended without a Finish result: whatever ended it, its notice shows once the screens are
+        // gone, waiting in `DetachedSendOutcomes` when the app is not on screen.
+        if case .leftHeldLock = finish {
+            pendingHeldLockNotice = finish
+            return dismissAll { [weak self] _ in self?.postHeldLockNotice() }
+        }
         // The unlocked app is not active on screen (locked, in the background, or inactive: on the way back the root
         // decides the lock only once the app is active) while the send ran with this host still up: nothing of the outcome (a
         // Toast, the transaction screen, the merchant's callback, which iOS would not open from the background) shows
@@ -227,7 +252,8 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             leave()
         case .closed:
             switch flow.step {
-            case .sent, .sendFailed: dismissAll()
+            // A held-lock sheet ends as `leftHeldLock`, never `.closed` (`ExternalSendFlow.finish`).
+            case .sent, .sendFailed, .lockHeld: dismissAll()
             case .none, .address, .send, .selectSource, .confirm: leave()
             }
         case let .toast(title, message):
@@ -243,6 +269,9 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         case let .success(view, txidWire, callbackURL):
             if let callbackURL { UIApplication.shared.open(callbackURL) }
             showSuccess(view, txidWire: txidWire)
+        case .leftHeldLock:
+            // Kept for after the dismissal, above (`postHeldLockNotice`).
+            break
         case .failedAfterLeaving:
             // Reported only by a detached flow, whose finish goes to `reportAfterLeaving`, never here.
             Self.reportAfterLeaving(
@@ -273,13 +302,19 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         case .failedAfterLeaving(let content):
             toast = (.error, toastText(
                 title: content.title, message: SendOutcomeText.joined(title: content.reason, message: content.info)))
+        case .leftHeldLock(let finishing):
+            // A lock held once the host had left: its notice, the in-progress one tied to the send's progress notice.
+            guard let notice = finish.heldLockNotice else { return }
+            return reportAfterLeaving(
+                notice, walletGeneration: walletGeneration, progressNotice: finishing ? progressNotice : nil)
         }
         DWLogger.log("External send: outcome after the screen closed: \(finish.logLabel)")
         var callbackURL: URL?
         if case .success(_, _, let url) = finish { callbackURL = url }
         guard toast != nil || callbackURL != nil else { return }
+        // Only the in-progress Toast is the one a definite outcome supersedes; a held lock's notice always shows.
         var progress: ProgressNotice?
-        if case .toast = finish { progress = progressNotice }
+        if case .toast(let title, _) = finish, title == SendOutcomeText.inProgressTitle { progress = progressNotice }
         DetachedSendOutcomes.post(.init(
             style: toast?.style ?? .success, text: toast?.text, callbackURL: callbackURL,
             walletGeneration: walletGeneration, progress: progress))

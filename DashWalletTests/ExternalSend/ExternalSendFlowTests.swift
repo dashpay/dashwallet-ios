@@ -105,7 +105,8 @@ final class ExternalSendFlowTests: XCTestCase {
 
     private func makeHarness(
         balances: [SendSource: UInt64]? = nil, fetchResult: Result<PaymentRequestDetails, Error>? = nil,
-        executor customExecutor: ExternalSendExecuting? = nil
+        executor customExecutor: ExternalSendExecuting? = nil, lockResumer: HeldAssetLockResuming? = nil,
+        proverWarmUp: ShieldedProverWarmUp? = nil
     ) -> Harness {
         let table = balances ?? [.core: 5 * oneDash, .shielded: 3 * oneDash, .platform: 2 * oneDash]
         let fakeBalances = FakeBalances(values: table)
@@ -122,13 +123,48 @@ final class ExternalSendFlowTests: XCTestCase {
             feeEstimator: estimator, maxPlanner: FakeMaxPlanner(), converter: FakeConverter(),
             currentIdentity: identity, paymentRequests: fetcher, clipboard: clipboard,
             initialRestoreSync: Just(false).eraseToAnyPublisher(),
-            initialRestoreSyncNow: { restoreSync.isRunning })
+            initialRestoreSyncNow: { restoreSync.isRunning }, lockResumer: lockResumer ?? FakeLockResumer(),
+            proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
+                isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }))
         let log = FinishLog()
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
         return Harness(flow: flow, executor: executor, estimator: estimator, lookup: lookup, fetcher: fetcher,
                        clipboard: clipboard, balances: fakeBalances, identity: identity, restoreSync: restoreSync,
                        finishes: log)
+    }
+
+    // MARK: - Shielded prover warm-up
+
+    func testOpeningTheFlowWithShieldedMoneyBuildsTheProverKeyOnceAcrossOpens() async {
+        let prover = ShieldedProverWarmUpTests.FakeProver()
+        var release: CheckedContinuation<Void, Never>?
+        prover.suspension = { await withCheckedContinuation { release = $0 } }
+        let warmUp = prover.warmUp()
+
+        makeHarness(proverWarmUp: warmUp).flow.start()
+        while release == nil { await Task.yield() }
+        makeHarness(proverWarmUp: warmUp).flow.start(pinned: .core)
+        XCTAssertEqual(prover.builds, 1, "a second open while the build runs starts none")
+
+        release?.resume()
+        while !prover.ready { await Task.yield() }
+        makeHarness(proverWarmUp: warmUp).flow.start()
+        XCTAssertEqual(prover.builds, 1, "an open after the build starts none")
+    }
+
+    func testOpeningTheFlowBuildsNothingWhenTheKeyIsBuiltOrShieldedIsEmpty() async {
+        let prover = ShieldedProverWarmUpTests.FakeProver()
+        prover.ready = true
+        makeHarness(proverWarmUp: prover.warmUp()).flow.start()
+
+        prover.ready = false
+        prover.shieldedCredits = 0
+        makeHarness(proverWarmUp: prover.warmUp()).flow.start()
+
+        await Task.yield()
+        XCTAssertEqual(prover.builds, 0)
+        XCTAssertTrue(prover.lines.isEmpty)
     }
 
     private func details(amount: UInt64? = nil, isSecure: Bool = false) -> PaymentRequestDetails {
@@ -140,7 +176,7 @@ final class ExternalSendFlowTests: XCTestCase {
     private func executor(paymentRequestSend: FakePaymentRequestSend) -> ExternalSendExecutor {
         ExternalSendExecutor(
             paymentRequestSend: paymentRequestSend,
-            balances: FakeBalances(values: [.core: 5 * oneDash]), logOutcome: { _ in },
+            balances: FakeBalances(values: [.core: 5 * oneDash]), logOutcome: { _, _ in },
             paymentNetwork: { .testnet })
     }
 
@@ -893,8 +929,8 @@ final class ExternalSendFlowTests: XCTestCase {
         let harness = makeHarness(
             fetchResult: .failure(FakeFetchError(message: "Request expired")),
             executor: ExternalSendExecutor(
-                standardSend: standardSend, balances: FakeBalances(values: [.core: 5 * oneDash]), logOutcome: { _ in },
-                paymentNetwork: { .testnet }))
+                standardSend: standardSend, balances: FakeBalances(values: [.core: 5 * oneDash]),
+                logOutcome: { _, _ in }, paymentNetwork: { .testnet }))
 
         await scan(
             harness, "dash:\(coreAddress)?amount=1&r=\(requestURL.absoluteString)&sender=merchantapp",
@@ -1250,6 +1286,202 @@ final class ExternalSendFlowTests: XCTestCase {
             message: "Don't send it again. It can take a few minutes to finish.")])
     }
 
+    func testLockHeldOpensTheLockHeldSheetAndKeepsTheFlowOpen() async throws {
+        let lock = HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x0C, count: 32), vout: 0)
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .lockHeld(lock)
+        let confirm = try await openConfirm(harness)
+
+        await confirm.confirm()
+
+        XCTAssertEqual(harness.flow.step, .lockHeld)
+        XCTAssertEqual(harness.flow.lockHeldViewModel?.lock, lock)
+        XCTAssertTrue(harness.finishes.all.isEmpty, "the flow stays open for Finish or Close")
+    }
+
+    func testFinishOnALockHeldSendResumesTheLockAndShowsTheSentToast() async throws {
+        let lock = HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x0D, count: 32), vout: 3)
+        let resumer = FakeLockResumer()
+        let harness = makeHarness(lockResumer: resumer)
+        harness.executor.sendOutcome = .lockHeld(lock)
+        let confirm = try await openConfirm(harness)
+        await confirm.confirm()
+
+        await harness.flow.lockHeldViewModel?.finish()
+
+        XCTAssertEqual(resumer.resumed, [lock])
+        XCTAssertEqual(harness.finishes.all, [.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil)],
+                       "as a Core to Shielded send that finished at once")
+    }
+
+    /// Every way the held-lock sheet ends without a Finish result is one exit, `leftHeldLock`: the sheet's Close (and
+    /// SwiftUI writing it closed as the host is dismissed) and `close()` from the host.
+    func testEveryWayTheHeldLockSheetEndsIsOneExit() async throws {
+        for end in ["closeFromLockHeld", "close"] {
+            let resumer = FakeLockResumer()
+            let harness = makeHarness(lockResumer: resumer)
+            harness.executor.sendOutcome = .lockHeld(
+                HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x0E, count: 32), vout: 0))
+            let confirm = try await openConfirm(harness)
+            await confirm.confirm()
+
+            if end == "close" { harness.flow.close() } else { harness.flow.closeFromLockHeld() }
+
+            XCTAssertTrue(resumer.resumed.isEmpty, end)
+            XCTAssertEqual(harness.finishes.all, [.leftHeldLock(finishing: false)], end)
+        }
+    }
+
+    /// Holds the flow as its host does while the sheet is up; `leave()` closes the sheet and lets the flow go, as the
+    /// host's dismissal does, so the late path is proven with the flow gone.
+    private final class HeldFlow {
+        var flow: ExternalSendFlow?
+        weak var weakFlow: ExternalSendFlow?
+        init(_ flow: ExternalSendFlow) {
+            self.flow = flow
+            weakFlow = flow
+        }
+        @MainActor func leave() {
+            flow?.closeFromLockHeld()
+            flow = nil
+        }
+    }
+
+    private func heldLockFlow(
+        _ resumer: FakeLockResumer, late: @escaping (ExternalSendFlow.Finish, UInt64) -> Void
+    ) async throws -> (lockHeld: SendLockHeldViewModel, held: HeldFlow, finishes: FinishLog) {
+        var harness: Harness? = makeHarness(lockResumer: resumer)
+        let flow = try XCTUnwrap(harness?.flow)
+        flow.onLateFinish = late
+        harness?.executor.sendOutcome = .lockHeld(
+            HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x0F, count: 32), vout: 0))
+        let confirm = try await openConfirm(try XCTUnwrap(harness))
+        await confirm.confirm()
+        let lockHeld = try XCTUnwrap(flow.lockHeldViewModel)
+        let finishes = try XCTUnwrap(harness?.finishes)
+        harness = nil
+        return (lockHeld, HeldFlow(flow), finishes)
+    }
+
+    /// The resume can wait for a proof without a deadline, so Close stays available while Finish runs. Leaving ends
+    /// the flow as `leftHeldLock(finishing: true)` ("in progress"); the resume is not cancelled and blocks no other
+    /// payment, and its result is reported once after the flow and its host are gone.
+    func testAFinishLeftWhileRunningReportsItsResultAfterTheFlowIsGone() async throws {
+        let resumer = FakeLockResumer()
+        var late: [(ExternalSendFlow.Finish, UInt64)] = []
+        let setup = try await heldLockFlow(resumer) { late.append(($0, $1)) }
+        var cancelledAfterClose: Bool?
+        resumer.onResume = {
+            XCTAssertFalse(ExternalSendFlow.isAnySendRunning, "a Finish blocks only its own lock")
+            setup.held.leave()
+            cancelledAfterClose = Task.isCancelled
+        }
+
+        await setup.lockHeld.finish()
+
+        XCTAssertFalse(try XCTUnwrap(cancelledAfterClose), "leaving does not cancel the resume")
+        XCTAssertEqual(setup.finishes.all, [.leftHeldLock(finishing: true)])
+        XCTAssertNil(setup.held.weakFlow, "the flow is gone; the late result does not need it")
+        XCTAssertEqual(late.map(\.0), [.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil)])
+    }
+
+    /// A Finish that fails, or whose authentication is cancelled, after the holder left says where to finish the lock:
+    /// the money is still in it, and "in progress" is not the last word.
+    func testAFinishThatEndsWithoutPayingAfterTheHolderLeftSaysWhereToFinishIt() async throws {
+        let endings: [Error] = [AssetLockRecoveryService.RecoveryError.failed("x"),
+                                DWIdentityAuthorizer.AuthError.cancelled,
+                                AssetLockRecoveryService.RecoveryError.inProgress("busy")]
+        for ending in endings {
+            let resumer = FakeLockResumer()
+            resumer.failure = ending
+            var late: [ExternalSendFlow.Finish] = []
+            let setup = try await heldLockFlow(resumer) { finish, _ in late.append(finish) }
+            resumer.onResume = { setup.held.leave() }
+
+            await setup.lockHeld.finish()
+
+            XCTAssertEqual(late, [SendLockHeldViewModel.leftFinish], "\(ending)")
+        }
+    }
+
+    /// The host's side of a held lock: replaces `DetachedSendOutcomes`' seams so what it shows, and when, is recorded.
+    private func recordDetachedOutcomes(canShow: @escaping () -> Bool, over presenter: @escaping () -> UIViewController?)
+        -> () -> [String?] {
+        let saved = (DetachedSendOutcomes.canShow, DetachedSendOutcomes.presenter,
+                     DetachedSendOutcomes.currentWalletGeneration, DetachedSendOutcomes.show)
+        var shown: [String?] = []
+        DetachedSendOutcomes.resetForTests()
+        DetachedSendOutcomes.canShow = canShow
+        DetachedSendOutcomes.presenter = presenter
+        DetachedSendOutcomes.currentWalletGeneration = { SwiftDashSDKWalletRuntime.activeWalletGeneration }
+        DetachedSendOutcomes.show = { notice, _ in shown.append(notice.text) }
+        addTeardownBlock { @MainActor in
+            DetachedSendOutcomes.resetForTests()
+            (DetachedSendOutcomes.canShow, DetachedSendOutcomes.presenter,
+             DetachedSendOutcomes.currentWalletGeneration, DetachedSendOutcomes.show) = saved
+        }
+        return { shown }
+    }
+
+    /// A host showing a held-lock sheet, in a visible window.
+    private func hostOnAHeldLock(_ resumer: FakeLockResumer) async throws -> (Harness, UIViewController) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+        let harness = makeHarness(lockResumer: resumer)
+        harness.executor.sendOutcome = .lockHeld(
+            HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0x1F, count: 32), vout: 0))
+        let host = ExternalSendHostController(flow: harness.flow)
+        root.present(host, animated: false)
+        await eventually(host.view.window != nil && !host.isBeingPresented, "the host was never presented")
+        let confirm = try await openConfirm(harness)
+        await confirm.confirm()
+        XCTAssertEqual(harness.flow.step, .lockHeld)
+        return (harness, root)
+    }
+
+    private var leftFinishText: String {
+        "Transfer not finished. Your Dash is held for this transfer. Finish it from the transaction details."
+    }
+
+    /// The held lock's notice shows once, after the screens it would otherwise sit on are gone.
+    func testTheHeldLockNoticeShowsOnceAfterTheScreensAreGone() async throws {
+        let (harness, root) = try await hostOnAHeldLock(FakeLockResumer())
+        let shown = recordDetachedOutcomes(canShow: { true }, over: { root })
+
+        harness.flow.closeFromLockHeld()
+
+        await eventually(root.presentedViewController == nil && shown().count == 1, "the notice never showed")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(shown().count, 1, "posted once, whichever of the dismissal and viewDidDisappear came first")
+        XCTAssertEqual(shown().first, leftFinishText)
+    }
+
+    /// A Finish left while it runs: "in progress" is superseded by its result, which alone shows.
+    func testTheInProgressNoticeIsSupersededByTheFinishResult() async throws {
+        let resumer = FakeLockResumer()
+        let (harness, root) = try await hostOnAHeldLock(resumer)
+        var unlocked = false
+        let shown = recordDetachedOutcomes(canShow: { unlocked }, over: { root })
+        let lockHeld = try XCTUnwrap(harness.flow.lockHeldViewModel)
+        resumer.onResume = { [flow = harness.flow] in flow.closeFromLockHeld() }
+
+        await lockHeld.finish()
+        await eventually(root.presentedViewController == nil, "the host never left")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        unlocked = true
+        DetachedSendOutcomes.deliver()
+
+        XCTAssertEqual(shown(), ["Sent"], "the result alone shows; the in-progress notice was superseded")
+    }
+
     func testNotSentOpensSendFailedWithTheReason() async throws {
         let harness = makeHarness()
         harness.executor.sendOutcome = .notSent(.offline)
@@ -1288,6 +1520,22 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.finishes.all.count, 1)
         XCTAssertEqual(content.reason, NotSentReason.offline.localizedMessage)
         XCTAssertNotEqual(harness.flow.step, .sendFailed(content), "no sheet opens for a host that is gone")
+    }
+
+    /// A lock held while the host was gone: no sheet opens for it; a Toast says to finish it from the transaction
+    /// details.
+    func testALockHeldAfterItsHostLeftIsReportedAsAToast() async throws {
+        let harness = makeHarness()
+        harness.executor.sendOutcome = .lockHeld(
+            HeldAssetLock(fundingTypeRaw: 5, txidWire: Data(repeating: 0xAB, count: 32), vout: 1))
+        let confirm = try await openConfirm(harness)
+        harness.executor.onSend = { [flow = harness.flow] in flow.detach() }
+
+        await confirm.confirm()
+
+        XCTAssertEqual(harness.finishes.all, [.leftHeldLock(finishing: false)])
+        XCTAssertNotEqual(harness.flow.step, .lockHeld, "no sheet opens for a host that is gone")
+        XCTAssertNil(harness.flow.lockHeldViewModel)
     }
 
     /// The money moved while the host was gone: the success is reported, with the merchant's callback data.
@@ -2735,6 +2983,22 @@ private struct FakeConverter: SendAmountConverting {
 
 /// The executor at its protocol. A Core to Core prepare carries a standard plan with `coreTxHash`, as the live one
 /// does, so the flow can read the txid the success screen needs.
+@MainActor
+private final class FakeLockResumer: HeldAssetLockResuming {
+    private(set) var resumed: [HeldAssetLock] = []
+    /// Runs inside `resume`, before it answers.
+    var onResume: (() async -> Void)?
+    /// Thrown by `resume` once `onResume` ran; nil answers completed.
+    var failure: Error?
+
+    func resume(_ lock: HeldAssetLock) async throws -> AssetLockRecoveryService.Outcome {
+        resumed.append(lock)
+        await onResume?()
+        if let failure { throw failure }
+        return .completed
+    }
+}
+
 @MainActor
 private final class FakeExecutor: ExternalSendExecuting {
     var prepareResults: [Result<UInt64, ExternalSendError>] = []

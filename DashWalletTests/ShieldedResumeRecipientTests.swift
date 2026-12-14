@@ -202,6 +202,13 @@ final class ShieldedResumeRecipientTests: XCTestCase {
         // Same txid, another output: no row.
         XCTAssertNil(ShieldedTransferCoordinator.resumeRow(
             outPointTxidWire: drainTxid, vout: 1, walletId: walletId, in: container))
+        // A lock with no row is told apart from one whose row could not be read: it is missing, not unavailable.
+        guard case .missing = ShieldedTransferCoordinator.resumeRowLookup(
+            outPointTxidWire: drainTxid, vout: 1, walletId: walletId, in: container)
+        else { return XCTFail("a lock with no row reads as missing") }
+        guard case .found = ShieldedTransferCoordinator.resumeRowLookup(
+            outPointTxidWire: drainTxid, vout: 0, walletId: walletId, in: container)
+        else { return XCTFail("a stored row is found") }
     }
 
     /// AC-19: ExternalSend's non-Max Core → Shielded lock is a plain row (no drain operation) with the SDK's recorded

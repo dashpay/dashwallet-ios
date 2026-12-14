@@ -351,7 +351,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Matches `PersistentAssetLock.fundingTypeRaw` for
     /// `AssetLockShieldedAddressTopUp` (see
     /// `rs-platform-wallet-ffi/src/asset_lock_persistence.rs`).
-    private static let shieldedAssetLockFundingType: Int = 5
+    static let shieldedAssetLockFundingType: Int = 5
 
     /// `PersistentAssetLock.fundingTypeRaw` for `AssetLockAddressTopUp` —
     /// the Core → Platform address-funding lock (same Rust source).
@@ -439,6 +439,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case drainRecipientUnknown
         /// A Max drain's marker could not be read right now.
         case drainRecipientUnavailable
+        /// The store has no row for the lock a resume names (yet: a restore's batched drain can write it later).
+        case assetLockRowMissing
         /// A resume named a different recipient than the one its lock was
         /// built for. Nothing was sent; the lock stays tracked.
         case resumeRecipientMismatch
@@ -524,6 +526,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     comment: "InternalTransfer recovery: drain recipient unknown")
             case .drainRecipientUnavailable:
                 return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
+            case .assetLockRowMissing:
+                return String(
+                    localized: "This transfer's record is not on this device yet. Try again later; your funds remain locked.",
+                    comment: "InternalTransfer recovery: no stored row for the asset lock")
             case .resumeRecipientMismatch:
                 return String(
                     localized: "This transfer can only be finished to the recipient it was started with. Nothing was sent. Your funds remain locked and safe.",
@@ -1128,10 +1134,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // only the recipient it recorded on the row; a row with no recorded
         // recipient falls back to the Max drain marker, the caller's
         // recipient, then the wallet's own address (`ShieldedResumeRecipient`).
-        guard let row = Self.resumeRow(
+        let row: ResumeRow
+        switch Self.resumeRowLookup(
             outPointTxidWire: outPointTxidWire, vout: outPointVout,
-            walletId: env.walletId, in: env.modelContainer)
-        else {
+            walletId: env.walletId, in: env.modelContainer) {
+        case .found(let found):
+            row = found
+        case .missing:
+            // No row for this lock now. After a restore a row can land later (the persister's batched drain), so the
+            // transaction details may try again; the held-lock sheet sends the holder there.
+            failBeforeResume(CoordinatorError.assetLockRowMissing)
+            return
+        case .unreadable:
             failBeforeResume(CoordinatorError.drainRecipientUnavailable)
             return
         }
@@ -1334,6 +1348,26 @@ final class ShieldedTransferCoordinator: ObservableObject {
         walletId: Data,
         in modelContainer: ModelContainer
     ) -> ResumeRow? {
+        guard case .found(let row) = resumeRowLookup(
+            outPointTxidWire: outPointTxidWire, vout: vout, walletId: walletId, in: modelContainer)
+        else { return nil }
+        return row
+    }
+
+    /// A lock's resume row: found, missing (the store has none for it now; after a restore the persister's batched
+    /// drain can still write it), or unreadable (the fetch failed).
+    enum ResumeRowLookup {
+        case found(ResumeRow)
+        case missing
+        case unreadable
+    }
+
+    static func resumeRowLookup(
+        outPointTxidWire: Data,
+        vout: UInt32,
+        walletId: Data,
+        in modelContainer: ModelContainer
+    ) -> ResumeRowLookup {
         let outPointHex = outPointTxidWire.reversed().map { String(format: "%02x", $0) }.joined() + ":\(vout)"
         var descriptor = FetchDescriptor<PersistentAssetLock>(
             predicate: #Predicate { row in row.outPointHex == outPointHex && row.walletId == walletId })
@@ -1341,14 +1375,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             guard let row = try modelContainer.mainContext.fetch(descriptor).first else {
                 logger.error("🛡️ SHIELD-TX :: asset-lock row missing for resume")
-                return nil
+                return .missing
             }
-            return ResumeRow(
+            return .found(ResumeRow(
                 identity: CoreShieldedDrainRowIdentity(operationIdBytes: row.operationId),
-                recordedRecipientRaw43: row.shieldedRecipientRaw43)
+                recordedRecipientRaw43: row.shieldedRecipientRaw43))
         } catch {
             logger.error("🛡️ SHIELD-TX :: asset-lock row unreadable \(error)")
-            return nil
+            return .unreadable
         }
     }
 

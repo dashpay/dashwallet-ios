@@ -70,6 +70,8 @@ enum SendOutcomeDestination: Equatable {
     case success(SendSuccessView)
     /// The sheet closes and an info Toast shows over Home; no Retry.
     case infoToast(title: String, message: String)
+    /// The lock-held sheet: Finish resumes the lock, Close leaves it for the transaction details.
+    case lockHeld(HeldAssetLock)
     /// The only destination with Retry (ADR-0040).
     case sendFailed(SendFailedContent)
 }
@@ -82,6 +84,8 @@ struct SendOutcomeRouter {
             return .success(request.route.source == .core ? .transactionDetails : .sentToast)
         case .inFlight:
             return .infoToast(title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage)
+        case .lockHeld(let lock):
+            return .lockHeld(lock)
         case .notSent(let reason):
             return .sendFailed(SendFailedContent(
                 title: String(localized: "Send failed", comment: "External send"),
