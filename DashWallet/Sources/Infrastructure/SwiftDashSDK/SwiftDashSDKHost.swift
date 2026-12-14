@@ -1135,15 +1135,6 @@ final class SwiftDashSDKHost {
                 throw HostError.walletCreationFailed(error)
             }
         }
-        // An earlier removal of this wallet may have left History rows owed
-        // an erase or hidden by an unresolved marker: they are erased before
-        // the phrase is stored, so the old wallet's sends never come back.
-        do {
-            try CreditSendActivityDAO.shared.prepareImport(walletId: walletId, scope: network.persistenceScope)
-        } catch {
-            DWLogger.log("HOST credit-send history of a removed wallet not erased; refusing the import")
-            throw HostError.walletCreationFailed(error)
-        }
 
         let storage = WalletStorage()
         let previousMnemonic: String?
@@ -1731,8 +1722,6 @@ final class SwiftDashSDKHost {
             } catch {
                 DWLogger.log("HOST keychain recovery: chain store rebuild marker not persisted: \(WalletPreparationFailure(error: error).codes.joined(separator: ","))")
             }
-            // A removal the Keychain outlived is rolled back for History.
-            CreditSendActivityDAO.shared.prepareRecovery(walletId: entry.walletId, scope: scope)
             do {
                 let created = try rows.createWallet(
                     mnemonic: entry.mnemonic,

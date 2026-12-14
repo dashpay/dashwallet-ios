@@ -449,7 +449,7 @@ import Foundation
 import OSLog
 // Only unrelated app state and SDK deletion are substituted. Tests inject
 // deletion success/failure and use the real drain store on temporary files.
-enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable, walletDeletionIncomplete }
+enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
 @MainActor final class SwiftDashSDKHost {
     static let shared = SwiftDashSDKHost()
     var manager: Manager? { nil }
@@ -468,14 +468,11 @@ typealias AssetLockProbeStore = UnrelatedPerWalletState
 enum GeneratedWalletIdentityMarker { static func clear(walletId: Data) {} }
 enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults: UserDefaults) {} }
 enum SPVChainStoreRebuild { static func finish(walletIds: [Data], scope: String) {} }
+enum DWLogger { static func log(_ message: String) {} }
 final class CreditSendActivityDAO {
     static let shared = CreditSendActivityDAO()
-    func resolveRemovals(isPhraseKept: (Data) -> Bool?) {}
-    func armRemoval(walletId: Data, scope: String) throws {}
-    func rollBackRemoval(walletId: Data, scope: String) {}
-    func commitRemoval(walletId: Data, scope: String) -> Bool { true }
+    func delete(walletId: Data, scope: String) throws {}
 }
 @MainActor enum SwiftDashSDKWalletWiper {
     static let logger = Logger(subsystem: "core-drain-tests", category: "deletion")
-    nonisolated static func isRecoveryPhraseKept(_ walletId: Data) -> Bool? { nil }
 ''' + deletion + "\n}\n")

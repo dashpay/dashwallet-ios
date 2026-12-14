@@ -173,10 +173,6 @@ NS_ASSUME_NONNULL_BEGIN
         DWLog(@"Database migration failed: %@", databaseMigrationError);
     }
 
-    // After migrateIfNeeded: History's credit-send ledger resolves what an
-    // interrupted or failed wallet removal left (see CreditSendRemovalMarkers).
-    [DWCreditSendRemovals resolveAtLaunch];
-
     // After migrateIfNeeded: the tracking service reads `swap_orders` as soon as it starts,
     // so on a fresh install it must not race the migration that creates the table.
     [SwapTrackingServiceObjcWrapper start];

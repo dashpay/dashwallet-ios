@@ -42,12 +42,11 @@ enum SPVChainStoreRebuild {
         try WalletLocalStoreRoots.inDocuments().chainStoreRebuilds
     }
 
-    /// A wallet id as a marker file name (lowercase hex); `CreditSendRemovalMarkers` names its files the same way.
-    static func name(for walletId: Data) -> String {
+    private static func name(for walletId: Data) -> String {
         walletId.map { String(format: "%02x", $0) }.joined()
     }
 
-    static func walletId(named name: String) -> Data? {
+    private static func walletId(named name: String) -> Data? {
         guard !name.isEmpty, name.count.isMultiple(of: 2) else { return nil }
         var bytes: [UInt8] = []
         var index = name.startIndex
@@ -60,7 +59,7 @@ enum SPVChainStoreRebuild {
         return Data(bytes)
     }
 
-    static func isMissingFile(_ error: Error) -> Bool {
+    private static func isMissingFile(_ error: Error) -> Bool {
         let error = error as NSError
         return error.domain == NSCocoaErrorDomain
             && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(error.code)

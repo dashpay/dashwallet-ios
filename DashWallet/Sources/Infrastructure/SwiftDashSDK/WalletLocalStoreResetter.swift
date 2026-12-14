@@ -26,9 +26,6 @@ struct WalletLocalStoreRoots: Equatable, Sendable {
     /// pending import rebuilds (see `SPVChainStoreRebuild`), outside every
     /// deleted directory.
     let chainStoreRebuilds: URL
-    /// `Documents/SwiftDashSDK/CreditSendRemovals/<scope>/<wallet id>` — the History ledger's pending wallet
-    /// removals (see `CreditSendRemovalMarkers`), outside every deleted directory.
-    let creditSendRemovals: URL
 
     init(documents: URL) {
         let sdk = documents.appendingPathComponent("SwiftDashSDK", isDirectory: true)
@@ -37,7 +34,6 @@ struct WalletLocalStoreRoots: Equatable, Sendable {
         spv = documents.appendingPathComponent("SPV", isDirectory: true)
         resetIntents = sdk.appendingPathComponent("ResetIntents", isDirectory: true)
         chainStoreRebuilds = sdk.appendingPathComponent("ChainStoreRebuilds", isDirectory: true)
-        creditSendRemovals = sdk.appendingPathComponent("CreditSendRemovals", isDirectory: true)
     }
 
     /// The roots under the user's Documents directory (created if missing,
