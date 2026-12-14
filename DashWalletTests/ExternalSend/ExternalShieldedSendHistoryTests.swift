@@ -232,6 +232,24 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
         }
     }
 
+    /// A payment to someone else's Shielded address is in the tax CSV also when its lock drew on CoinJoin funds (the
+    /// mixing flag is set on such a lock); an own or undecided lock from CoinJoin funds stays out.
+    @MainActor
+    func testACoinJoinFundedExternalSendIsInTheTaxReport() {
+        for shape in Shape.allCases {
+            withLock(resolved(lock(recipient: recipient), isOwn: false), shape: shape) { tx in
+                tx.sdkCoinJoinMixing = true
+                XCTAssertTrue(TaxReportGenerator.isReported(tx), "\(shape)")
+            }
+            for isOwn in [true, nil] as [Bool?] {
+                withLock(resolved(lock(recipient: recipient), isOwn: isOwn), shape: shape) { tx in
+                    tx.sdkCoinJoinMixing = true
+                    XCTAssertFalse(TaxReportGenerator.isReported(tx), "\(shape) own=\(String(describing: isOwn))")
+                }
+            }
+        }
+    }
+
     // MARK: - Home row
 
     @MainActor

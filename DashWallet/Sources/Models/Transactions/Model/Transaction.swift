@@ -311,9 +311,10 @@ class Transaction: TransactionDataItem, Identifiable {
     /// The recorded recipient of a "to Shielded" asset lock, in its display
     /// form, when it is proven someone else's. Nil for an own recipient, one
     /// whose owner cannot be told now (it reads as an own lock: an Internal
-    /// Transfer), a lock that recorded none, and every other transaction. The
-    /// one read that takes such a lock out of the Internal Transfer reading
-    /// (`ShieldedTxLookup.resolvingRecipients`).
+    /// Transfer), a lock that recorded none, and every other transaction.
+    /// Drives the route, the recipient pill, the details' To row and "Amount
+    /// locked"; `direction` reads `isExternalShieldedSend` and `stateTitle`
+    /// the recipient itself, all from `ShieldedTxLookup.resolvingRecipients`.
     var shieldedRecipientAddress: String? {
         switch shieldedLockInfo?.recipient {
         case .external(let address)?: return address
