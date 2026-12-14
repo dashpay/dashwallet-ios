@@ -76,7 +76,12 @@ class ConfirmPaymentViewController: SheetViewController {
         let model = self.model
         let sheet = DashUIKit.BottomSheet.selfSizing(
             title: String(localized: "Confirm", comment: "Payment confirmation"),
-            showBackButton: .constant(false)
+            showBackButton: .constant(false),
+            // No X: Cancel below closes the sheet through `cancel()`, which
+            // tells the delegate. `BottomSheet`'s X dismisses through SwiftUI's
+            // `dismiss()`, which reaches neither `cancel()` nor the
+            // presentation delegate.
+            showsCloseButton: false
         ) { [weak self] in
             ConfirmPaymentSheet(
                 model: model,
@@ -202,6 +207,7 @@ extension ConfirmPaymentViewController {
 
 extension ConfirmPaymentViewController: UIAdaptivePresentationControllerDelegate {
     func presentationControllerWillDismiss(_ presentationController: UIPresentationController) {
+        model.stopPayment()
         delegate?.confirmPaymentViewControllerDidCancel(self)
     }
 
