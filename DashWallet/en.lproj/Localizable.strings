@@ -2957,6 +2957,9 @@
 /* CoinJoin */
 "Keep these coins private. Network and privacy fees apply." = "Keep these coins private. Network and privacy fees apply.";
 
+/* Edit profile: stay in the editor to fix the draft */
+"Keep editing" = "Keep editing";
+
 /* No comment provided by engineer. */
 "Keep Wallets" = "Keep Wallets";
 
@@ -7813,6 +7816,9 @@
 
 /* Asset-lock input limit */
 "Your coins are still being combined. Please try again in a few minutes." = "Your coins are still being combined. Please try again in a few minutes.";
+
+/* Edit profile: closing with a draft over a length limit */
+"Your display name or about me is too long to save. Shorten it or discard your changes." = "Your display name or about me is too long to save. Shorten it or discard your changes.";
 
 /* Credits */
 "Your credit balance could not be read. Check your connection and try again." = "Your credit balance could not be read. Check your connection and try again.";
