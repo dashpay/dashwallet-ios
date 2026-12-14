@@ -49,8 +49,13 @@ final class AvatarUploadModel: ObservableObject {
     /// attempt is dropped.
     private var generation = 0
 
+    /// For the current DashPay identity.
+    convenience init(image: UIImage) {
+        self.init(image: image, identityId: DWCurrentUserIdentityInfo.shared.snapshotForReading.identityId)
+    }
+
     init(image: UIImage,
-         identityId: Data? = DWCurrentUserIdentityInfo.shared.snapshotForReading.identityId,
+         identityId: Data?,
          client: DWAvatarUploadClient = DWAvatarUploadClient(),
          defaults: UserDefaults = .standard) {
         self.image = image
