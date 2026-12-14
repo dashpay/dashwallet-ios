@@ -247,7 +247,7 @@ final class ConfirmViewModel: ObservableObject {
         do {
             let result = try await executor.prepare(
                 route: request.route, destination: request.destination, amount: amount, isMax: request.isMax,
-                sweepCredits: request.sweepCredits)
+                sweepCredits: request.sweepCredits, destinationOwner: request.destinationOwner)
             guard !isClosed else {
                 executor.discard(result)
                 return

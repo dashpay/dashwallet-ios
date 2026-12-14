@@ -45,11 +45,37 @@ final class ConfirmViewModelTests: XCTestCase {
         outcomes = []
     }
 
+    /// Confirm names the identity and History's row records its owner from one read, Send's: the Current identity is
+    /// "Your identity" and the wallet's own (with the wallet it was read for); any other identity is named by its
+    /// username and someone else's; an own identity read without a wallet is left to the ledger.
+    func testConfirmsNameAndTheRowsOwnerAgree() async {
+        let walletId = Data(repeating: 9, count: 32)
+        let own = IdentityRecipient(id: "OwnIdentityA", username: "alice", isOwnCurrentIdentity: true)
+        let other = IdentityRecipient(id: "OtherIdentityB", username: "bob", isOwnCurrentIdentity: false)
+        let cases: [(IdentityRecipient, Data?, String, CreditSendDestinationOwner)] = [
+            (own, walletId, String(localized: "Your identity", comment: ""), .spendingWallet(walletId)),
+            (other, walletId, "bob", .someoneElse),
+            (own, nil, String(localized: "Your identity", comment: ""), .unknownToSite),
+        ]
+        for (route, (recipient, wallet, name, owner)) in zip([SendRoute.platformToIdentity, .identityToIdentity,
+                                                              .platformToIdentity], cases) {
+            executor = FakeExecutor()
+            executor.prepareResults = [.success(fee)]
+            let vm = makeVM(route: route, recipient: recipient, ownIdentityWalletId: wallet)
+            await vm.start()
+            XCTAssertTrue(vm.toAccessibilityValue.hasPrefix(name + " · "), vm.toAccessibilityValue)
+            XCTAssertEqual(executor.owners, [owner], "\(name)")
+        }
+        let address = SendAmountRequest(route: .platformToPlatform, destination: Destination(
+            type: .platformAddress, text: "x"), amount: 1, isMax: false, isOwnIdentityDestination: false)
+        XCTAssertEqual(address.destinationOwner, .unknownToSite, "addresses are left to the ledger")
+    }
+
     private func makeVM(
         route: SendRoute, destination: Destination? = nil, amount: UInt64? = nil, isMax: Bool = false,
         sweepCredits: UInt64? = nil, recipient: IdentityRecipient? = nil, identityCredits: UInt64 = 500_000_000_000,
         converter: SendAmountConverting = FakeConverter(rate: 25), balances: ExternalSendBalanceReading? = nil,
-        isOwnIdentityDestination: Bool? = nil
+        isOwnIdentityDestination: Bool? = nil, ownIdentityWalletId: Data? = nil
     ) -> ConfirmViewModel {
         let target = destination ?? defaultDestination(for: route)
         let balances = balances ?? FakeBalances(values: [
@@ -57,7 +83,8 @@ final class ConfirmViewModelTests: XCTestCase {
         let request = SendAmountRequest(route: route, destination: target, amount: amount ?? oneDash, isMax: isMax,
                                         sweepCredits: sweepCredits,
                                         isOwnIdentityDestination: isOwnIdentityDestination
-                                            ?? (recipient?.isOwnCurrentIdentity == true))
+                                            ?? (recipient?.isOwnCurrentIdentity == true),
+                                        ownIdentityWalletId: ownIdentityWalletId)
         let vm = ConfirmViewModel(
             request: request, recipient: recipient, executor: executor, balances: balances, converter: converter)
         vm.onBackToSend = { [unowned self] reason in backToSend.append(reason) }
@@ -822,9 +849,13 @@ private final class FakeExecutor: ExternalSendExecuting {
     private(set) var discarded = 0
     private var gate: CheckedContinuation<Void, Never>?
 
+    private(set) var owners: [CreditSendDestinationOwner] = []
+
     func prepare(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend {
+        owners.append(destinationOwner)
         prepareCalls.append(PrepareCall(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits))
         guard !prepareResults.isEmpty else { throw ExternalSendError.feeUnavailable }

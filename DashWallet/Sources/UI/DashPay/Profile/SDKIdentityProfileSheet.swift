@@ -679,11 +679,13 @@ final class IdentityTopUpViewModel: ObservableObject {
                 }
 
             case .platform:
+                // `requireActiveWallet` above proved the wallet manages it.
                 return try await IdentityCreditsTopUp().fromPlatform(
                     identityId: identityId,
                     amountDuffs: amountDuffs,
                     wallet: wallet,
-                    modelContainer: modelContainer)
+                    modelContainer: modelContainer,
+                    destinationOwner: .spendingWallet(wallet.walletId))
 
             case .shielded:
                 return try await IdentityCreditsTopUp(stepChanged: { [weak self] in self?.stepLabel = $0 })
@@ -731,11 +733,14 @@ struct IdentityCreditsTopUp {
     /// Progress text of the shielded route's two steps.
     var stepChanged: (String) -> Void = { _ in }
 
+    /// `destinationOwner` is the caller's reading of whose `identityId` is: the Top Up sheet proved it the wallet's,
+    /// the new Send passes what its Confirm showed.
     func fromPlatform(
         identityId: Data,
         amountDuffs: UInt64,
         wallet: ManagedPlatformWallet,
-        modelContainer: ModelContainer
+        modelContainer: ModelContainer,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> UInt64 {
         let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
         let candidates = try PlatformPaymentIdentityFundingPolicy.candidates(
@@ -748,10 +753,8 @@ struct IdentityCreditsTopUp {
         // The SDK wrapper hands the FFI a non-owning handle to the signer, so
         // it must outlive the awaited call (dashpay/platform#5939).
         defer { withExtendedLifetime(signer) {} }
-        return try await wallet.topUpIdentityFromAddresses(
-            identityId: identityId,
-            inputs: inputs,
-            addressSigner: signer)
+        return try await IdentityTopUpFromAddresses.recordedTopUp(
+            wallet: wallet, identityId: identityId, inputs: inputs, destinationOwner: destinationOwner, signer: signer)
     }
 
     /// The privacy-default two-step: Shielded → own Platform address →
@@ -811,10 +814,11 @@ struct IdentityCreditsTopUp {
         let newBalance: UInt64
         do {
             try Self.requireActiveWallet(wallet, manages: identityId)
-            newBalance = try await wallet.topUpIdentityFromAddresses(
-                identityId: identityId,
-                inputs: [input],
-                addressSigner: signer)
+            // `requireActiveWallet` above proved the wallet manages it.
+            newBalance = try await IdentityTopUpFromAddresses.recordedTopUp(
+                wallet: wallet, identityId: identityId, inputs: [input],
+                destinationOwner: .spendingWallet(wallet.walletId),
+                signer: signer)
         } catch {
             // An ambiguous second leg may already have credited the identity.
             // Never suggest another top-up when its result is unknown.
@@ -836,6 +840,71 @@ struct IdentityCreditsTopUp {
         guard SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId,
               (try? wallet.managedIdentity(identityId: identityId)) != nil else {
             throw IdentityTopUpViewModel.TopUpError.walletChanged
+        }
+    }
+}
+
+// MARK: - IdentityTopUpFromAddresses
+
+/// The identity top-up from the wallet's Platform addresses that History shows: it runs the SDK call and records the
+/// send (`CreditSendLedger`) for `wallet`, with the credits the inputs supply. Used by
+/// `IdentityCreditsTopUp.fromPlatform` and by the second leg of `fromShielded`. The registration's top-ups from Platform
+/// addresses (`DWIdentityRegistrationCoordinator`) call the SDK directly and are not recorded.
+@MainActor
+enum IdentityTopUpFromAddresses {
+    static func recordedTopUp(
+        wallet: ManagedPlatformWallet,
+        identityId: Data,
+        inputs: [ManagedPlatformWallet.IdentityAddressInput],
+        destinationOwner: CreditSendDestinationOwner,
+        signer: KeychainSigner
+    ) async throws -> UInt64 {
+        let credits = inputs.reduce(UInt64(0)) { total, input in
+            let (sum, overflow) = total.addingReportingOverflow(input.credits)
+            return overflow ? .max : sum
+        }
+        return try await recordedTopUp(
+            spendingWalletId: wallet.walletId, identityId: identityId, amountCredits: credits,
+            destinationOwner: destinationOwner, ledger: .live
+        ) {
+            try await wallet.topUpIdentityFromAddresses(
+                identityId: identityId,
+                inputs: inputs,
+                addressSigner: signer)
+        }
+    }
+
+    /// The recording of the top-up around its SDK call (`spend`): an identity destination, so always a row
+    /// (`CreditSendLedger.recordingExternal`), settled by `outcome(of:)`.
+    static func recordedTopUp(
+        spendingWalletId: Data, identityId: Data, amountCredits: UInt64,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> UInt64
+    ) async throws -> UInt64 {
+        let send = CreditSend(
+            source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
+            amountCredits: amountCredits)
+        return try await CreditSendLedger.recordingExternal(
+            send, spendingWalletId: spendingWalletId, destinationOwner: destinationOwner, context: ledger,
+            classify: outcome(of:), spend)
+    }
+
+    /// What a failed top-up from Platform addresses did: the one reading the ledger and the new Send's executor
+    /// (`LiveIdentityTopUpFromCredits`) share. A wallet removed or re-created before the broadcast
+    /// (`isRemovedBeforeSend`) sent nothing; every other error is read by `SendOutcome(error:)`.
+    static func outcome(of error: Error) -> SendOutcome {
+        if let error = error as? PlatformWalletError, isRemovedBeforeSend(error) { return .notSent(.failed) }
+        return SendOutcome(error: error)
+    }
+
+    /// FFI 98 on this path is `WalletRemovedBeforeSend`: the wallet was removed or re-created before the top-up was
+    /// broadcast (signing may already have run), so nothing was sent and the send starts over from preparation. The
+    /// wallet's class decides first: a 98 it classes maybe sent or lock held is not this.
+    nonisolated static func isRemovedBeforeSend(_ error: PlatformWalletError) -> Bool {
+        guard case .notFound = error else { return false }
+        switch error.delivery {
+        case .notSent?, nil: return true
+        case .maybeSent?, .lockHeld?: return false
         }
     }
 }

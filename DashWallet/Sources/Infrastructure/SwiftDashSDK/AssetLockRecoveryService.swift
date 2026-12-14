@@ -512,10 +512,12 @@ struct AssetLockRecoveryService {
         return result
     }
 
-    /// A transfer finished this lock after the list was taken.
-    private func isReportedConsumed(_ item: PendingRecovery) -> Bool {
-        ShieldedTxLookup.shared.info(forTxidHex: Transaction.displayHex(item.txidWire))?.statusRaw
-            == Self.consumedStatus
+    /// A transfer finished this lock after the list was taken: `lookup` reports it complete, consumed or a proven
+    /// Max drain (`AssetLockStatus.isComplete`).
+    @MainActor
+    static func isReportedComplete(txidWire: Data, in lookup: ShieldedTxLookup = .shared) -> Bool {
+        lookup.info(forTxidHex: Transaction.displayHex(txidWire))
+            .flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
     }
 
     /// The pass after authorization. Internal for tests, which drive it with
@@ -552,9 +554,9 @@ struct AssetLockRecoveryService {
                 progress(index + 1, pending.count)
                 continue
             }
-            if isReportedConsumed(item) {
+            if Self.isReportedComplete(txidWire: item.txidWire) {
                 AssetLockRetryLog.logOutcome(
-                    "outcome=skipped reason=consumed-since-listed",
+                    "outcome=skipped reason=complete-since-listed",
                     event: event,
                     txidWire: item.txidWire,
                     vout: item.vout,

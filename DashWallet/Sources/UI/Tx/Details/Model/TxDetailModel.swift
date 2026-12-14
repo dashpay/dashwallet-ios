@@ -89,6 +89,12 @@ class TxDetailModel: NSObject {
         if let route = transaction.internalTransferRoute, route != .coreToCore {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
+        // The amount is the Core lock, which also carries the Shielded pool
+        // fee Platform takes before it credits the recipient: it is what was
+        // locked, not what the recipient received.
+        if transaction.shieldedRecipientAddress != nil {
+            return String(localized: "Amount locked", comment: "Transaction details: the Core asset lock of a send to a Shielded address, pool fee included")
+        }
         // A DashPay contact payment keeps the plain "Amount Sent" heading: the
         // counterparty is carried by the header avatar and named in full by
         // the Sent to / Received from row, so repeating it here would say the
@@ -698,9 +704,13 @@ extension TxDetailModel {
             let source = transaction.isCoinJoinFundedTransfer
                 ? String(localized: "CoinJoin balance", comment: "The wallet's mixed (CoinJoin) funds as the source of an internal transfer")
                 : transparent
+            // A lock paying someone else's Shielded address, proven, names the
+            // recorded recipient; an own or undecided recipient reads as the
+            // wallet's own Shielded balance.
             var rows: [DWTitleDetailItem] = [
                 DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: source),
-                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: shielded),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""),
+                                       plainDetail: transaction.shieldedRecipientAddress ?? shielded),
             ]
             if let status = shieldedStatusText {
                 rows.append(DWTitleDetailCellModel(
@@ -794,13 +804,15 @@ extension TxDetailModel {
     /// User-facing name of an asset-lock status (shared by the shielded and
     /// platform funding routes).
     static func lockStatusText(_ statusRaw: Int) -> String? {
+        // Consumed, or a Max drain recorded as completed: the one terminal predicate.
+        if AssetLockStatus(rawValue: statusRaw)?.isComplete == true {
+            return String(localized: "Completed", comment: "Shielded transfer status")
+        }
         switch statusRaw {
         case 0, 1:
             return String(localized: "Broadcasting", comment: "")
         case 2, 3:
             return String(localized: "Funds locked — finishing transfer", comment: "Shielded transfer status")
-        case 4, 6: // Consumed, or a Max drain recorded as completed
-            return String(localized: "Completed", comment: "Shielded transfer status")
         case 5:
             // RecoveredFromChain: the lock is final on Core, but whether it
             // completed on Platform is unknown after a restore or an

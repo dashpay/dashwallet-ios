@@ -118,20 +118,22 @@ protocol ShieldedPlatformSending {
     ) async -> CreditsSendResult
 }
 
-/// The Platform-source route to an Identity ID (a top-up from the Platform addresses' credits).
+/// The Platform-source route to an Identity ID (a top-up from the Platform addresses' credits). `destinationOwner` is
+/// whose the identity is on the read Confirm showed (`PreparedExternalSend.destinationOwner`), for History's row.
 protocol IdentityTopUpFromCreditsSending {
     func run(
-        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64
+        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64,
+        destinationOwner: CreditSendDestinationOwner
     ) async -> CreditsSendResult
 }
 
 /// The Identity-source routes (the Current identity's credits to Core, a Platform address or an Identity ID). Amounts,
 /// the binding fee and the identity balance are credits. `identityId` is the source identity the send was prepared
-/// for.
+/// for. `destinationOwner` is whose the destination is on the read Confirm showed, for History's row.
 protocol IdentityCreditsSending {
     func run(
         route: SendRoute, destination: Destination, identityId: Data, amountCredits: UInt64, bindingFeeCredits: UInt64,
-        isMax: Bool
+        isMax: Bool, destinationOwner: CreditSendDestinationOwner
     ) async -> CreditsSendResult
 }
 
@@ -332,6 +334,8 @@ final class PreparedExternalSend {
     /// The Current identity an Identity-source send was prepared for, read before its balance check; nil on the other
     /// routes, or when there was no Current identity.
     fileprivate(set) var sourceIdentityId: Data?
+    /// Whose the destination is on Send's read, the one Confirm shows (`SendAmountRequest.destinationOwner`).
+    fileprivate(set) var destinationOwner: CreditSendDestinationOwner = .unknownToSite
     private var plan: Plan?
     /// Whether a `send` took the plan, as opposed to `discard`.
     private var planTakenBySend = false
@@ -385,8 +389,11 @@ final class PreparedExternalSend {
 @MainActor
 protocol ExternalSendExecuting: AnyObject {
     /// `sweepCredits`: the Shielded sweep plan's exact credits on a Shielded Max (`SendAmountRequest.sweepCredits`).
+    /// `destinationOwner`: whose the destination is on Send's read, the one Confirm shows
+    /// (`SendAmountRequest.destinationOwner`); History's row of a credit send keeps it.
     func prepare(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome
     func discard(_ prepared: PreparedExternalSend)
@@ -469,7 +476,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     func prepare(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend {
         if route.source == .core, isBlockedByInitialRestoreSync() {
             throw ExternalSendError.initialRestoreSync
@@ -480,6 +488,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
         prepared.context = context
         prepared.sourceIdentityId = sourceIdentityId
+        prepared.destinationOwner = destinationOwner
         return prepared
     }
 
@@ -801,7 +810,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return await runCredits {
                 await identityTopUp.run(
                     route: prepared.route, destination: destination, amount: prepared.amount,
-                    bindingFeeDuffs: prepared.fee)
+                    bindingFeeDuffs: prepared.fee, destinationOwner: prepared.destinationOwner)
             }
         case .identityToCore, .identityToPlatform, .identityToIdentity:
             // `send` refuses an Identity-source send prepared without a Current identity.
@@ -811,7 +820,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return await runCredits {
                 await identityCredits.run(
                     route: prepared.route, destination: destination, identityId: identityId,
-                    amountCredits: prepared.amount, bindingFeeCredits: prepared.fee, isMax: prepared.isMax)
+                    amountCredits: prepared.amount, bindingFeeCredits: prepared.fee, isMax: prepared.isMax,
+                    destinationOwner: prepared.destinationOwner)
             }
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform:
@@ -1601,26 +1611,33 @@ struct LiveIdentityTopUpFromCredits: IdentityTopUpFromCreditsSending {
     /// The wallet or its store is not open, so nothing was planned or sent.
     struct WalletNotOpen: Error {}
 
-    /// Tops up `identityId` with `amountDuffs` from the Platform addresses.
-    var topUp: @MainActor (_ identityId: Data, _ amountDuffs: UInt64) async throws -> Void = Self.topUpFromPlatform
+    /// Tops up `identityId` with `amountDuffs` from the Platform addresses; `owner` is whose the identity is, for
+    /// History's row.
+    var topUp: @MainActor (
+        _ identityId: Data, _ amountDuffs: UInt64, _ owner: CreditSendDestinationOwner
+    ) async throws -> Void = Self.topUpFromPlatform
 
     func run(
-        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64
+        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64,
+        destinationOwner: CreditSendDestinationOwner
     ) async -> CreditsSendResult {
-        await topUp(route: route, destination: destination, amount: amount)
+        await topUp(route: route, destination: destination, amount: amount, owner: destinationOwner)
     }
 
     @MainActor
-    private func topUp(route: SendRoute, destination: Destination, amount: UInt64) async -> CreditsSendResult {
+    private func topUp(
+        route: SendRoute, destination: Destination, amount: UInt64, owner: CreditSendDestinationOwner
+    ) async -> CreditsSendResult {
         guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32
         else { return .notStarted }
         precondition(route == .platformToIdentity, "\(route) is not an identity top-up from credits route")
         do {
-            try await topUp(identityId, amount)
+            try await topUp(identityId, amount, owner)
             return .completed
         } catch is WalletNotOpen {
             return .notStarted
-        } catch let error as PlatformWalletError where Self.isRemovedBeforeSend(error) {
+        } catch let error as PlatformWalletError where IdentityTopUpFromAddresses.isRemovedBeforeSend(error) {
+            // The reading History's row of this top-up settles by too (`IdentityTopUpFromAddresses.outcome(of:)`).
             return .notStarted
         } catch {
             // A `PlanningError` is thrown before any credits moved; `SendOutcome(error:)` reports it not sent.
@@ -1628,19 +1645,10 @@ struct LiveIdentityTopUpFromCredits: IdentityTopUpFromCreditsSending {
         }
     }
 
-    /// FFI 98 on this path is `WalletRemovedBeforeSend`: the wallet was removed or re-created before the top-up was
-    /// broadcast (signing may already have run), so nothing was sent and the send starts over from preparation. The
-    /// wallet's class decides first: a 98 it classes maybe sent or lock held is left to `SendOutcome(error:)`.
-    static func isRemovedBeforeSend(_ error: PlatformWalletError) -> Bool {
-        guard case .notFound = error else { return false }
-        switch error.delivery {
-        case .notSent?, nil: return true
-        case .maybeSent?, .lockHeld?: return false
-        }
-    }
-
     @MainActor
-    private static func topUpFromPlatform(identityId: Data, amountDuffs: UInt64) async throws {
+    private static func topUpFromPlatform(
+        identityId: Data, amountDuffs: UInt64, owner: CreditSendDestinationOwner
+    ) async throws {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let network = SwiftDashSDKHost.shared.runningNetwork,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
@@ -1651,19 +1659,20 @@ struct LiveIdentityTopUpFromCredits: IdentityTopUpFromCreditsSending {
             walletId: wallet.walletId, network: network, identityId: identityId,
             suppliedCredits: amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
             try await IdentityCreditsTopUp().fromPlatform(
-                identityId: identityId, amountDuffs: amountDuffs, wallet: wallet, modelContainer: modelContainer)
+                identityId: identityId, amountDuffs: amountDuffs, wallet: wallet, modelContainer: modelContainer,
+                destinationOwner: owner)
         }
     }
 }
 
-/// The Current identity's credit spends the app already makes: `withdrawCredits` as
-/// `IdentityWithdrawViewModel.withdraw`, `transferCreditsToAddresses` and `transferCredits`, signed by
+/// The Current identity's credit spends the app already makes (`IdentityCreditSpend`: `withdrawCredits` as
+/// `IdentityWithdrawViewModel.withdraw`, `transferCreditsToAddresses` and `transferCredits`), signed by
 /// `KeychainSigner`. None of these calls reports a handed-over transition or a Max flag:
 /// a failure is `handedOver: false` and `SendOutcome(error:)` decides.
 struct LiveIdentityCreditsSend: IdentityCreditsSending {
     func run(
         route: SendRoute, destination: Destination, identityId: Data, amountCredits: UInt64, bindingFeeCredits: UInt64,
-        isMax: Bool
+        isMax: Bool, destinationOwner: CreditSendDestinationOwner
     ) async -> CreditsSendResult {
         // A withdrawal to Core within Platform's range (`withdrawalCreditsRange`), checked first in this seam.
         if let range = ExternalSendExecutor.withdrawalCreditsRange(route), !range.contains(amountCredits) {
@@ -1672,12 +1681,15 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
                 : ShieldedTransferCoordinator.CoordinatorError.withdrawalAboveMaximum
             return .failed(refusal, handedOver: false)
         }
-        return await spend(route: route, destination: destination, identityId: identityId, amountCredits: amountCredits)
+        return await spend(
+            route: route, destination: destination, identityId: identityId, amountCredits: amountCredits,
+            destinationOwner: destinationOwner)
     }
 
     @MainActor
     private func spend(
-        route: SendRoute, destination: Destination, identityId: Data, amountCredits: UInt64
+        route: SendRoute, destination: Destination, identityId: Data, amountCredits: UInt64,
+        destinationOwner: CreditSendDestinationOwner
     ) async -> CreditsSendResult {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
@@ -1688,21 +1700,24 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
         do {
             switch route {
             case .identityToCore:
-                try await wallet.withdrawCredits(
-                    identityId: identityId, amount: amountCredits, toAddress: destination.text, signer: signer)
+                try await IdentityCreditSpend.withdraw(
+                    wallet: wallet, identityId: identityId, amountCredits: amountCredits,
+                    toCoreAddress: destination.text, destinationOwner: destinationOwner, signer: signer)
             case .identityToPlatform:
                 guard let recipient = PlatformAddressCreditOutput(
                     bech32mAddress: destination.text, credits: amountCredits, onMainnet: WalletEnvironment.isMainnet)
                 else { return .failed(PlatformAddressSyncCoordinator.SendError.invalidDestination, handedOver: false) }
-                _ = try await wallet.transferCreditsToAddresses(
-                    fromIdentityId: identityId, recipients: [recipient], signer: signer)
+                try await IdentityCreditSpend.transfer(
+                    wallet: wallet, identityId: identityId, to: recipient, platformAddress: destination.text,
+                    destinationOwner: destinationOwner, signer: signer)
             case .identityToIdentity:
                 guard let toIdentityId = ScriptAddressCodec.base58Decode(destination.text),
                       toIdentityId.count == 32 else {
                     return .failed(PlatformAddressSyncCoordinator.SendError.invalidDestination, handedOver: false)
                 }
-                try await wallet.transferCredits(
-                    fromIdentityId: identityId, toIdentityId: toIdentityId, amount: amountCredits, signer: signer)
+                try await IdentityCreditSpend.transfer(
+                    wallet: wallet, identityId: identityId, toIdentityId: toIdentityId, amountCredits: amountCredits,
+                    destinationOwner: destinationOwner, signer: signer)
             default:
                 preconditionFailure("\(route) is not an Identity-source route")
             }

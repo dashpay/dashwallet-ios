@@ -40,15 +40,19 @@ struct SendPairFacts: Equatable {
     let ownIdentityID: String?
     /// The Current identity has a DPNS username: only then can it pay (Identity is a DashPay source).
     let ownIdentityHasUsername: Bool
+    /// The wallet the Current identity was read for; nil without one.
+    let ownIdentityWalletId: Data?
 
-    init(ownIdentityID: String?, ownIdentityHasUsername: Bool) {
+    init(ownIdentityID: String?, ownIdentityHasUsername: Bool, ownIdentityWalletId: Data? = nil) {
         self.ownIdentityID = ownIdentityID
         self.ownIdentityHasUsername = ownIdentityHasUsername
+        self.ownIdentityWalletId = ownIdentityWalletId
     }
 
     /// The facts of one read of the Current identity.
     init(identity: SelectSourceIdentity?) {
-        self.init(ownIdentityID: identity?.id, ownIdentityHasUsername: identity?.username?.isEmpty == false)
+        self.init(ownIdentityID: identity?.id, ownIdentityHasUsername: identity?.username?.isEmpty == false,
+                  ownIdentityWalletId: identity?.walletId)
     }
 }
 

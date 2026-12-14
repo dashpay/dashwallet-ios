@@ -222,8 +222,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // which networks hold material is about to be wrong.
         defer { WalletEnvironment.invalidateWalletMaterialCache() }
         #if DASHPAY
-        // Invitation receipt is suspended by the first erase and stays so
-        // until the wipe — registry reset and teardown included — is over.
+        // Invitation receipt is suspended by the invitation erase (which runs
+        // right after the credit-send ledger's) and stays so until the wipe —
+        // registry reset and teardown included — is over.
         defer {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { PendingInvitationStore.shared.resumeReceipt() }
@@ -243,7 +244,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                     return false
                 }
 
-                guard eraseInvitationsBeforeDestruction() else { return false }
+                guard eraseCreditSendHistory(), eraseInvitationsBeforeDestruction() else { return false }
 
                 try SwiftDashSDKKeyMigrator.removeLegacyMnemonicAccountsBeforeWipe(
                     matching: authorizedMnemonic)
@@ -264,7 +265,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 return false
             }
         } else {
-            guard eraseInvitationsBeforeDestruction() else { return false }
+            guard eraseCreditSendHistory(), eraseInvitationsBeforeDestruction() else { return false }
 
             if authorization.removesAllLegacyMnemonicAccounts {
                 do {
@@ -410,8 +411,31 @@ final class SwiftDashSDKWalletWiper: NSObject {
         return true
     }
 
+    /// History's record of every wallet's Platform and identity sends. Runs
+    /// before anything else the wipe destroys and before any SDK deletion:
+    /// false when the delete failed, which fails the wipe with nothing
+    /// destroyed, so a retry with the same authorization repeats it. Once it
+    /// succeeded the rows are gone even when the wipe fails later in the SDK
+    /// deletion: the wipe's intent is to erase everything, and a wipe aborted
+    /// after the erase leaves the surviving wallets without their History
+    /// rows. Each wallet's deletion erases its scope's rows again, so a row
+    /// written in between goes too (a failure there is logged, not fatal).
+    static func eraseCreditSendHistory(_ creditSends: CreditSendActivityDAO = .shared) -> Bool {
+        do {
+            try creditSends.deleteAll()
+            DWLogger.log("Wallet wipe: credit-send history erased")
+            return true
+        } catch {
+            DWLogger.log(
+                "Wallet wipe: credit-send history not erased; nothing destroyed, retry "
+                    + "error=\(AppLogMessage.errorSummary(error))")
+            return false
+        }
+    }
+
     /// Erase every pending DashPay invitation (each holds a voucher key)
-    /// before anything else is destroyed: once the mnemonics are gone a
+    /// before anything else is destroyed except the credit-send ledger, which
+    /// `eraseCreditSendHistory` erases just before: once the mnemonics are gone a
     /// phrase-authorized wipe can no longer be retried, and a surviving
     /// pre-onboarding copy would bind to the next wallet. On failure the wipe
     /// stops here with nothing deleted, so a retry repeats it.
@@ -955,9 +979,12 @@ final class SwiftDashSDKWalletWiper: NSObject {
 
     /// Full per-wallet SwiftDashSDK deletion of a single wallet: the Rust
     /// manager state + this wallet's SwiftData rows and Keychain mnemonic via
-    /// `PlatformWalletManager.deleteWallet(walletId:)`. The app-side cleanup
-    /// runs only after that complete SDK operation succeeds. On failure the
-    /// error is propagated and no additional destructive cleanup runs.
+    /// `PlatformWalletManager.deleteWallet(walletId:)`. Before it, while a
+    /// failure still leaves the wallet for a retry, the wallet's pending
+    /// invitation and its credit-send History rows on `scope` are erased; the
+    /// rest of the app-side cleanup runs only after the SDK operation
+    /// succeeds. On failure the error is propagated and no further
+    /// destructive cleanup runs.
     ///
     /// The single per-wallet deletion primitive shared by the full wipe
     /// (`deleteWalletsFromSDK`) and the Wallets screen's per-wallet Remove
@@ -973,7 +1000,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
         keepsWalletOnAnotherScope: Bool = false,
         leavesDashConnectToWipe: Bool = false,
         scope: String,
-        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore()
+        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore(),
+        creditSends: CreditSendActivityDAO = .shared
     ) throws {
         let deleteWallet = deleteWallet ?? { walletId in
             guard let manager = SwiftDashSDKHost.shared.manager else {
@@ -991,6 +1019,24 @@ final class SwiftDashSDKWalletWiper: NSObject {
             throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
         }
 #endif
+
+        // Also before the SDK deletion, fail-closed like the full wipe:
+        // History's record of the wallet's Platform and identity sends on this
+        // scope. A delete that fails refuses the removal with nothing
+        // destroyed, so it can be retried; an SDK deletion that then fails
+        // leaves the wallet without those rows. Inside the full wipe
+        // (`leavesDashConnectToWipe`) the wipe erased every row first, so a
+        // failure here is logged and does not fail the wipe.
+        do {
+            try creditSends.delete(walletId: walletId, scope: scope)
+        } catch {
+            DWLogger.log(
+                "Wallet removal: credit-send history not erased scope=\(scope) "
+                    + "error=\(AppLogMessage.errorSummary(error))")
+            if !leavesDashConnectToWipe {
+                throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
+            }
+        }
 
         do {
             try deleteWallet(walletId)

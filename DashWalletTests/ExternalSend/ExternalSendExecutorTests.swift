@@ -175,9 +175,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         private(set) var runs: [FakeCreditsSend.Run] = []
         private(set) var sawPreauthorized: [Bool] = []
 
+        private(set) var owners: [CreditSendDestinationOwner] = []
+
         func run(
-            route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64
+            route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64,
+            destinationOwner: CreditSendDestinationOwner
         ) async -> CreditsSendResult {
+            owners.append(destinationOwner)
             runs.append(FakeCreditsSend.Run(
                 route: route, destination: destination, amount: amount, fee: bindingFeeDuffs))
             sawPreauthorized.append(DWIdentityAuthorizer.isPreauthorized)
@@ -202,10 +206,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         private(set) var runs: [Run] = []
         private(set) var sawPreauthorized: [Bool] = []
 
+        private(set) var owners: [CreditSendDestinationOwner] = []
+
         func run(
             route: SendRoute, destination: Destination, identityId: Data, amountCredits: UInt64,
-            bindingFeeCredits: UInt64, isMax: Bool
+            bindingFeeCredits: UInt64, isMax: Bool, destinationOwner: CreditSendDestinationOwner
         ) async -> CreditsSendResult {
+            owners.append(destinationOwner)
             runs.append(Run(
                 route: route, destination: destination, identityId: identityId, amountCredits: amountCredits,
                 feeCredits: bindingFeeCredits, isMax: isMax))
@@ -2219,6 +2226,22 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(credits.runs.isEmpty, "never the coordinator seam")
     }
 
+    /// The identity routes hand History's row the owner Confirm's read gave at preparation; the executor reads none
+    /// of its own.
+    func testTheIdentityRoutesPassTheOwnerConfirmGave() async throws {
+        scriptIdentity()
+        let walletId = Data(repeating: 9, count: 32)
+        let executor = makeExecutor()
+        _ = await executor.send(try await executor.prepare(
+            route: .platformToIdentity, destination: destination(for: .platformToIdentity), amount: Self.amount,
+            isMax: false, sweepCredits: nil, destinationOwner: .spendingWallet(walletId)))
+        _ = await executor.send(try await executor.prepare(
+            route: .identityToIdentity, destination: destination(for: .identityToIdentity),
+            amount: Self.identityAmount, isMax: false, sweepCredits: nil, destinationOwner: .someoneElse))
+        XCTAssertEqual(identityTopUp.owners, [.spendingWallet(walletId)])
+        XCTAssertEqual(identityCredits.owners, [.someoneElse])
+    }
+
     func testCreditSourceCompletedIsSentOncePerRoute() async throws {
         let executor = makeExecutor()
         for route in creditRoutes {
@@ -2533,7 +2556,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for amount in [maximum + 1, IdentityWithdrawViewModel.minimumWithdrawalCredits - 1] {
             let result = await send.run(
                 route: .identityToCore, destination: destination(for: .identityToCore), identityId: Self.identityA,
-                amountCredits: amount, bindingFeeCredits: 0, isMax: false)
+                amountCredits: amount, bindingFeeCredits: 0, isMax: false, destinationOwner: .unknownToSite)
             guard case .failed(let refusal, handedOver: false) = result else { return XCTFail("\(amount): \(result)") }
             XCTAssertEqual(refusal is MinimumAmountRefusal, amount < maximum, "\(amount)")
             XCTAssertEqual(refusal.localizedDescription == IdentityWithdrawViewModel.maximumWithdrawalMessage,
@@ -2547,7 +2570,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for (route, amount) in passing {
             let result = await send.run(
                 route: route, destination: destination(for: route), identityId: Self.identityA,
-                amountCredits: amount, bindingFeeCredits: 0, isMax: false)
+                amountCredits: amount, bindingFeeCredits: 0, isMax: false, destinationOwner: .unknownToSite)
             guard case .notStarted = result else { return XCTFail("\(route) \(amount): \(result)") }
         }
     }
@@ -3542,7 +3565,7 @@ extension ExternalSendExecutorTests {
 
     private func makeTopUp(_ recorder: TopUpCalls, error: Error? = nil) -> LiveIdentityTopUpFromCredits {
         LiveIdentityTopUpFromCredits(
-            topUp: { identityId, amountDuffs in
+            topUp: { identityId, amountDuffs, _ in
                 recorder.calls.append(TopUpCall(identityId: identityId, amountDuffs: amountDuffs))
                 if let error { throw error }
             })
@@ -3551,7 +3574,7 @@ extension ExternalSendExecutorTests {
     private func run(_ topUp: LiveIdentityTopUpFromCredits, to identityId: Data) async -> CreditsSendResult {
         await topUp.run(route: .platformToIdentity,
                         destination: Destination(type: .identityID, text: identityId.toBase58String()),
-                        amount: 50_000, bindingFeeDuffs: 100)
+                        amount: 50_000, bindingFeeDuffs: 100, destinationOwner: .unknownToSite)
     }
 
     /// The route hands every identity, the holder's own too, to the top-up seam. Which SDK call the top-up makes is
@@ -3677,5 +3700,16 @@ extension PlatformWithdrawalAmountCheck {
         PlatformWithdrawalAmountCheck(
             amountCredits: amountCredits, canWithdraw: canWithdraw, estimatedFeeCredits: canWithdraw ? feeCredits : 0,
             reason: canWithdraw ? nil : reason, minWithdrawableCredits: minCredits, maxWithdrawableCredits: maxCredits)
+    }
+}
+
+/// The executor's tests prepare sends whose owner History's row does not read.
+extension ExternalSendExecutor {
+    func prepare(
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+    ) async throws -> PreparedExternalSend {
+        try await prepare(
+            route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits,
+            destinationOwner: .unknownToSite)
     }
 }

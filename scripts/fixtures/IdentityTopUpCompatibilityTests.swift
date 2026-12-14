@@ -194,6 +194,18 @@ import XCTest
         XCTAssertEqual(host.wallet!.topUpCalls, 2)
     }
 
+    /// The Top Up sheet proved the identity is the wallet's (`requireActiveWallet`) on both credit routes, and hands
+    /// History that proof with the wallet's id.
+    func testTheSheetHandsHistoryItsOwnIdentityProof() async {
+        for source in [IdentityTopUpViewModel.FundingSource.platform, .shielded] {
+            host.wallet = ManagedPlatformWallet()
+            host.manager = NativeManager()
+            IdentityTopUpFromAddresses.owners = []
+            _ = await IdentityTopUpViewModel().topUp(identityId: Data([2]), amountDuffs: 100, source: source)
+            XCTAssertEqual(IdentityTopUpFromAddresses.owners, [.spendingWallet(host.wallet!.walletId)], "\(source)")
+        }
+    }
+
     func testSuccessfulTopUpCompletesBothLegs() async throws {
         let balance = try await topUp()
         XCTAssertEqual(balance, 97)

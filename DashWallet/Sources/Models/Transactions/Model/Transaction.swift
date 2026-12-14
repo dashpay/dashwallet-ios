@@ -225,6 +225,10 @@ class Transaction: TransactionDataItem, Identifiable {
         if let payment = dashPayPayment {
             return payment.isOutgoing ? .sent : .received
         }
+        // The net-change view reads an asset lock as a move of own funds; one
+        // paying someone else's Shielded address, proven, is money leaving the
+        // Transparent balance. An undecided owner reads as an own lock.
+        if isExternalShieldedSend { return .sent }
         return _direction
     }
     private lazy var _direction: TransactionDirection = {
@@ -299,8 +303,34 @@ class Transaction: TransactionDataItem, Identifiable {
 
     private var shieldedTransferAmountDuffs: UInt64? { shieldedLockInfo?.amountDuffs }
 
-    /// True when this is the funding tx of a "to Shielded" transfer.
+    /// True when this is the funding tx of a "to Shielded" asset lock: a
+    /// transfer to the wallet's own Shielded balance, or a send to someone
+    /// else's Shielded address (`shieldedRecipientAddress`).
     var isShieldedTransfer: Bool { shieldedLockInfo != nil }
+
+    /// The recorded recipient of a "to Shielded" asset lock, in its display
+    /// form, when it is proven someone else's. Nil for an own recipient, one
+    /// whose owner cannot be told now (it reads as an own lock: an Internal
+    /// Transfer), a lock that recorded none, and every other transaction.
+    /// Drives the route, the recipient pill, the details' To row and "Amount
+    /// locked"; `direction` and `TaxReportGenerator.isReported` read
+    /// `isExternalShieldedSend` and `stateTitle` the recipient itself, all
+    /// from `ShieldedTxLookup.resolvingRecipients`.
+    var shieldedRecipientAddress: String? {
+        switch shieldedLockInfo?.recipient {
+        case .external(let address)?: return address
+        case .own?, .undecided?, nil: return nil
+        }
+    }
+
+    /// The lock pays someone else's Shielded address, proven: what makes it a
+    /// send in `direction` and a payment in `TaxReportGenerator.isReported`.
+    var isExternalShieldedSend: Bool {
+        switch shieldedLockInfo?.recipient {
+        case .external?: return true
+        case .own?, .undecided?, nil: return false
+        }
+    }
 
     /// Live info for this tx as a Core → Platform address funding (a Type-8
     /// asset lock with funding type 4). Same live-read rationale as
@@ -376,7 +406,7 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     var internalTransferRoute: InternalTransferRoute? {
-        if isShieldedTransfer { return .coreToShielded }
+        if isShieldedTransfer { return shieldedRecipientAddress != nil ? nil : .coreToShielded }
         if isShieldedWithdrawalReceipt { return .shieldedToCore }
         if isPlatformFundingTransfer { return .coreToPlatform }
         if isIdentityFundingTransfer { return .coreToIdentity }
@@ -646,6 +676,19 @@ class Transaction: TransactionDataItem, Identifiable {
         // Covers the asset-lock fundings (which the generic .moved logic
         // would also label "Internal Transfer", but with a 0 amount) and the
         // Shielded → Transparent payout (which would read "Received").
+        // A lock paying someone else's Shielded address, proven: Core
+        // confirms the lock before Platform credits the recipient, so "Sent"
+        // waits for the lock to be complete. An undecided owner reads as
+        // an own lock.
+        switch shieldedLockInfo?.recipient {
+        case .external?:
+            // The one terminal predicate: consumed, or a proven Max drain (DrainCompleted).
+            return shieldedLockInfo.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
+                ? String(localized: "Sent", comment: "")
+                : String(localized: "Sending", comment: "")
+        case .own?, .undecided?, nil:
+            break
+        }
         if let route = internalTransferRoute, route != .coreToCore {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }

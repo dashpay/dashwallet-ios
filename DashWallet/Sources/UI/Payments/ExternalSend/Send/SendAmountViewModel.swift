@@ -33,15 +33,32 @@ struct SendAmountRequest: Equatable {
     /// The destination is the holder's own Current identity, as Send decided the route from it: Confirm's name and
     /// top-up notice read this same fact (`recipientName(for:isOwn:)`, `recipientNotice(isOwnIdentity:)`).
     let isOwnIdentityDestination: Bool
+    /// The wallet the Current identity was read for, when the destination is that identity; nil otherwise or when
+    /// the read named no wallet.
+    let ownIdentityWalletId: Data?
 
     init(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64? = nil,
-         isOwnIdentityDestination: Bool) {
+         isOwnIdentityDestination: Bool, ownIdentityWalletId: Data? = nil) {
         self.route = route
         self.destination = destination
         self.amount = amount
         self.isMax = isMax
         self.sweepCredits = sweepCredits
         self.isOwnIdentityDestination = isOwnIdentityDestination
+        self.ownIdentityWalletId = isOwnIdentityDestination ? ownIdentityWalletId : nil
+    }
+
+    /// Whose the destination is for History's row of the send, on the read Confirm shows: an Identity ID is the
+    /// wallet's own when it is the Current identity (with the wallet it was read for), someone else's otherwise;
+    /// every other destination is left to the ledger.
+    var destinationOwner: CreditSendDestinationOwner {
+        switch destination.type {
+        case .identityID:
+            guard isOwnIdentityDestination else { return .someoneElse }
+            return ownIdentityWalletId.map { .spendingWallet($0) } ?? .unknownToSite
+        case .coreAddress, .shieldedAddress, .platformAddress, .paymentRequest:
+            return .unknownToSite
+        }
     }
 }
 
@@ -703,7 +720,8 @@ final class SendAmountViewModel: ObservableObject {
         if case .planned(let credits, _) = facts.max { sweepCredits = credits }
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
                                             sweepCredits: sweepCredits,
-                                            isOwnIdentityDestination: isOwnIdentityDestination))
+                                            isOwnIdentityDestination: isOwnIdentityDestination,
+                                            ownIdentityWalletId: pairFacts.ownIdentityWalletId))
         isContinuing = false
         if rereadsWhenContinueEnds {
             rereadsWhenContinueEnds = false
