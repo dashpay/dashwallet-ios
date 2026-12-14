@@ -25,7 +25,7 @@ import UIKit
 /// stand in for the keychain.
 @MainActor
 protocol LockScreenAuthenticating: AnyObject {
-    func hasPin() -> Bool
+    var pinRecord: AuthenticationService.PinRecord { get }
     func verifyPin(_ inputPin: String) -> AuthenticationService.PinVerification
     func authenticationPrecheck() -> AuthenticationService.Precheck
     var failCount: UInt64 { get }
@@ -70,10 +70,10 @@ final class LockScreenViewModel: ObservableObject {
     private var isRejecting = false
     /// Clears the boxes once the shake ends; cancelled if the screen goes away.
     private var rejectionReset: DispatchWorkItem?
-    /// The PIN record exists but could not be read back. No entry can be
+    /// Checking a full entry found the PIN record unreadable. No entry can be
     /// checked then, so the keypad stays off until the screen comes back;
     /// Forgot PIN, behind the recovery phrase, still sets a new one.
-    private var isPinStoreUnavailable = false
+    private var verificationFoundPinUnreadable = false
     private var biometricsAttemptWasMade = false
     private let rejectionFeedback = UINotificationFeedbackGenerator()
 
@@ -87,7 +87,15 @@ final class LockScreenViewModel: ObservableObject {
     /// A wallet can be left without a PIN record (a partial keychain restore,
     /// an interrupted setup). No entry could ever match then, so the screen
     /// says so and offers Set PIN, behind the recovery phrase, instead.
-    var hasPinSet: Bool { service.hasPin() }
+    /// A record that exists but cannot be read is not missing: the screen
+    /// says authentication is unavailable and keeps Forgot PIN.
+    var hasPinSet: Bool { service.pinRecord != .missing }
+
+    /// No PIN can be checked: the record cannot be read now, or could not be
+    /// when the last full entry was checked.
+    private func isPinUnreadable(_ record: AuthenticationService.PinRecord) -> Bool {
+        verificationFoundPinUnreadable || record == .unreadable
+    }
 
     var biometryType: LABiometryType {
         #if targetEnvironment(simulator)
@@ -121,11 +129,13 @@ final class LockScreenViewModel: ObservableObject {
     }
 
     private func refresh() {
-        showsBiometricButton = hasPinSet && !isPinStoreUnavailable && isBiometricAuthenticationAllowed
+        let record = service.pinRecord
+        let pinUnreadable = isPinUnreadable(record)
+        showsBiometricButton = record != .missing && !pinUnreadable && isBiometricAuthenticationAllowed
 
         // No PIN record wins over a stale lockout too: there is nothing to
         // guess, and setting a PIN resets the counters.
-        guard hasPinSet else {
+        guard record != .missing else {
             isKeypadEnabled = false
             isScanEnabled = false
             title = String(localized: "PIN Not Set", comment: "")
@@ -135,7 +145,7 @@ final class LockScreenViewModel: ObservableObject {
         }
 
         let precheck = service.authenticationPrecheck()
-        let canEnterPin = precheck.shouldContinueAuthentication && !isPinStoreUnavailable
+        let canEnterPin = precheck.shouldContinueAuthentication && !pinUnreadable
         isKeypadEnabled = canEnterPin
         isScanEnabled = canEnterPin
 
@@ -146,7 +156,7 @@ final class LockScreenViewModel: ObservableObject {
         } else {
             title = String(localized: "Wallet disabled", comment: "")
             attemptsText = nil
-            errorText = precheck.shouldLockout && !isPinStoreUnavailable
+            errorText = precheck.shouldLockout && !pinUnreadable
                 ? service.lockoutErrorMessage
                 : String(localized: "Authentication is unvailable", comment: "")
         }
@@ -185,7 +195,7 @@ final class LockScreenViewModel: ObservableObject {
             // Not a wrong PIN: no attempt was counted, so no shake. Say that
             // the PIN cannot be checked instead of inviting another try.
             pin = ""
-            isPinStoreUnavailable = true
+            verificationFoundPinUnreadable = true
             startCheckingAuthState()
             return
         case .wrongPinTryAgain, .wrongPinLockout:
@@ -213,7 +223,7 @@ final class LockScreenViewModel: ObservableObject {
         rejectionReset?.cancel()
         rejectionReset = nil
         isRejecting = false
-        isPinStoreUnavailable = false
+        verificationFoundPinUnreadable = false
         pin = ""
     }
 
@@ -237,7 +247,8 @@ final class LockScreenViewModel: ObservableObject {
     func authenticateUsingBiometrics() {
         // Not without a PIN record: biometrics would let the user into a
         // wallet where every later PIN check fails. Set PIN repairs it first.
-        guard hasPinSet, !isPinStoreUnavailable, isBiometricAuthenticationAllowed else { return }
+        let record = service.pinRecord
+        guard record == .set, !isPinUnreadable(record), isBiometricAuthenticationAllowed else { return }
 
         service.authenticateUsingBiometricsOnly { [weak self] authenticated in
             guard let self else { return }

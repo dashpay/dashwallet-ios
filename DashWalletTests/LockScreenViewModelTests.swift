@@ -24,7 +24,7 @@ import XCTest
 /// Answers the lock screen from a script instead of the keychain.
 @MainActor
 private final class ScriptedAuthentication: LockScreenAuthenticating {
-    var pinIsSet = true
+    var pinRecord: AuthenticationService.PinRecord = .set
     var verification: AuthenticationService.PinVerification = .wrongPinTryAgain
     var precheck = AuthenticationService.Precheck(shouldContinueAuthentication: true,
                                                   shouldLockout: false, attemptsMessage: nil)
@@ -34,8 +34,6 @@ private final class ScriptedAuthentication: LockScreenAuthenticating {
     var lockoutErrorMessage: String { "Try again later" }
     var biometryType: LABiometryType { .none }
     var isBiometricAuthenticationAllowed: Bool { false }
-
-    func hasPin() -> Bool { pinIsSet }
 
     func verifyPin(_ inputPin: String) -> AuthenticationService.PinVerification {
         verifiedPins.append(inputPin)
@@ -118,7 +116,7 @@ final class LockScreenViewModelTests: XCTestCase {
     }
 
     func testNoPinRecordDisablesEntryAndOffersSetPin() {
-        auth.pinIsSet = false
+        auth.pinRecord = .missing
         recheck()
         XCTAssertFalse(model.hasPinSet)
         XCTAssertFalse(model.isKeypadEnabled)
@@ -127,6 +125,43 @@ final class LockScreenViewModelTests: XCTestCase {
 
         type([1, 2, 3, 4])
         XCTAssertTrue(auth.verifiedPins.isEmpty)
+    }
+
+    /// The once-a-second check, left running, brings the keypad back when a
+    /// lockout ends.
+    func testRunningCheckRestoresEntryWhenTheLockoutEnds() {
+        auth.precheck = .init(shouldContinueAuthentication: false, shouldLockout: true, attemptsMessage: nil)
+        recheck()
+        XCTAssertFalse(model.isKeypadEnabled)
+
+        auth.precheck = .init(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: nil)
+        XCTAssertFalse(model.isKeypadEnabled, "nothing re-reads before the timer fires")
+
+        let tick = expectation(description: "the check has fired at least once")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { tick.fulfill() }
+        wait(for: [tick], timeout: 3)
+        XCTAssertTrue(model.isKeypadEnabled)
+        XCTAssertTrue(model.isScanEnabled)
+        XCTAssertNil(model.errorText)
+    }
+
+    func testUnreadablePinRecordSaysUnavailableNotPinNotSet() {
+        auth.pinRecord = .unreadable
+        recheck()
+
+        XCTAssertTrue(model.hasPinSet, "Forgot PIN stays, behind the recovery phrase")
+        XCTAssertFalse(model.isKeypadEnabled)
+        XCTAssertFalse(model.isScanEnabled)
+        XCTAssertFalse(model.showsBiometricButton)
+        XCTAssertNotEqual(model.title, String(localized: "PIN Not Set", comment: ""))
+        XCTAssertNotNil(model.errorText)
+
+        type([1, 2, 3, 4])
+        XCTAssertTrue(auth.verifiedPins.isEmpty)
+
+        auth.pinRecord = .set
+        recheck()
+        XCTAssertTrue(model.isKeypadEnabled)
     }
 
     func testWipeIsOfferedFromSixFailures() {

@@ -142,6 +142,26 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         PinStore.hasValue(for: .pin)
     }
 
+    /// What the keychain holds for the PIN. `hasPin()` reads a record it
+    /// cannot read back as no record; this keeps the two apart.
+    enum PinRecord {
+        case set
+        case missing
+        /// There is a record, but reading or decoding it failed.
+        case unreadable
+    }
+
+    var pinRecord: PinRecord {
+        switch PinStore.read(account: .pin) {
+        case .missing:
+            return .missing
+        case .failed:
+            return .unreadable
+        case .found(let data):
+            return KeychainCodec.decodeString(data) == nil ? .unreadable : .set
+        }
+    }
+
     /// The stored PIN, or nil when none is set. The pod's `getPin:` for the
     /// callers that need the digits directly (wallet create/recover, which
     /// hand the PIN to SwiftDashSDK).
