@@ -456,12 +456,50 @@ final class CreditSendHistoryTests: XCTestCase {
             let dao = try makeDAO()
             let (context, _) = try siteContext(dao: dao)
             // Not in the store: only the caller knows it is own.
-            try await site.run(walletId, foreignDestination(site.kind), .spendingWallet, context) {}
+            try await site.run(walletId, foreignDestination(site.kind), .spendingWallet(walletId), context) {}
             let rows = dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
             switch site.kind {
             case .platform, .core: XCTAssertTrue(rows.isEmpty, site.name)
             case .identity: XCTAssertEqual(rows.map(\.isOwnDestination), [true], site.name)
             }
+        }
+    }
+
+    /// A hint read for another wallet than the one that spends is not taken: the ledger reads the spending wallet's
+    /// store instead.
+    @MainActor
+    func testAHintForAnotherWalletFallsBackToTheStore() async throws {
+        for site in sites {
+            let dao = try makeDAO()
+            let (context, _) = try siteContext(dao: dao)
+            try await site.run(walletId, foreignDestination(site.kind), .spendingWallet(otherWalletId), context) {}
+            XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
+                .map(\.isOwnDestination), [false], "\(site.name): not in the store, so someone else's")
+            guard let own = site.ownDestination else { continue }
+            let ownDAO = try makeDAO()
+            let (ownContext, _) = try siteContext(dao: ownDAO)
+            try await site.run(walletId, own, .spendingWallet(otherWalletId), ownContext) {}
+            XCTAssertTrue(ownDAO.records(walletId: walletId, scope: Network.testnet.persistenceScope).isEmpty,
+                          "\(site.name): the store says own")
+        }
+    }
+
+    /// A site whose screen named the destination someone else's is followed, even when the store says own: the row
+    /// agrees with what the user confirmed.
+    @MainActor
+    func testASitesForeignReadingIsFollowed() async throws {
+        for site in sites where site.kind == .identity {
+            let dao = try makeDAO()
+            let (context, container) = try siteContext(dao: dao)
+            let identityId = try XCTUnwrap(ScriptAddressCodec.base58Decode(identity))
+            let wallet = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PersistentWallet>()).first)
+            let ownIdentity = PersistentIdentity(identityId: identityId, network: .testnet)
+            ownIdentity.wallet = wallet
+            container.mainContext.insert(ownIdentity)
+            try container.mainContext.save()
+            try await site.run(walletId, identity, .someoneElse, context) {}
+            XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
+                .map(\.isOwnDestination), [false], site.name)
         }
     }
 

@@ -173,6 +173,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var sdk: SDK?
     private var walletManager: PlatformWalletManager?
     private var wallet: ManagedPlatformWallet?
+    /// The wallet `derivedAddresses` belong to; nil while none is bound.
+    var derivedAddressesWalletId: Data? { wallet?.walletId }
     private var platformAddressWallet: ManagedPlatformAddressWallet?
     private var modelContainer: ModelContainer?
 

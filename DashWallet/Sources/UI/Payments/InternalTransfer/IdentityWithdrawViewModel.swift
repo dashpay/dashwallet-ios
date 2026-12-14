@@ -191,14 +191,14 @@ final class IdentityWithdrawViewModel: ObservableObject {
             let signer = KeychainSigner(modelContainer: modelContainer)
             switch target {
             case .transparent:
-                guard let address = SwiftDashSDKReceiveAddressReader.receiveAddress(),
-                      !address.isEmpty else {
+                guard let own = SwiftDashSDKReceiveAddressReader.receiveDestination(),
+                      !own.address.isEmpty else {
                     throw WithdrawError.noCoreReceiveAddress
                 }
-                // The wallet's own receive address: own by construction.
+                // The receive address is own by construction, for the wallet it was read from.
                 try await IdentityCreditSpend.withdraw(
-                    wallet: wallet, identityId: identityId, amountCredits: amountCredits, toCoreAddress: address,
-                    destinationOwner: .spendingWallet, signer: signer)
+                    wallet: wallet, identityId: identityId, amountCredits: amountCredits, toCoreAddress: own.address,
+                    destinationOwner: .spendingWallet(own.walletId), signer: signer)
 
             case .platform:
                 try await transferToOwnPlatformAddress(
@@ -242,8 +242,9 @@ final class IdentityWithdrawViewModel: ObservableObject {
         wallet: ManagedPlatformWallet,
         signer: KeychainSigner
     ) async throws {
-        guard let destination = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address,
+        let coordinator = PlatformAddressSyncCoordinator.shared
+        guard let destination = coordinator.derivedAddresses.nextReceiveAddress?.address,
+            let addressesWalletId = coordinator.derivedAddressesWalletId,
             !destination.isEmpty,
             let recipient = PlatformAddressCreditOutput(
                 bech32mAddress: destination, credits: amountCredits, onMainnet: WalletEnvironment.isMainnet) else {
@@ -253,7 +254,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
         try await IdentityCreditSpend.transfer(
             wallet: wallet, identityId: identityId, to: recipient, platformAddress: destination,
-            destinationOwner: .spendingWallet, signer: signer)
+            destinationOwner: .spendingWallet(addressesWalletId), signer: signer)
         Task { await PlatformAddressSyncCoordinator.shared.syncNow() }
     }
 }

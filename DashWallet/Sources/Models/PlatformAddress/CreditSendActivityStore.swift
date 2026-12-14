@@ -40,14 +40,23 @@
 //  is the one History row, the Platform-address sync's Received or the Core
 //  transaction. Pairing that arrival with the send is
 //  dashpay/dashwallet-ios#1688. Whose a destination is is decided once per
-//  send, at the choke point (`CreditSendLedger.recordingExternal`): a site
-//  that built the destination from the spending wallet's own addresses or
-//  identities says so (`CreditSendDestinationOwner.spendingWallet`), since the
-//  wallet's store may not hold an address it just handed out; otherwise the
-//  ledger reads the spending wallet's store. When that read fails (no store,
-//  a failed fetch) the owner is unknown: the send is recorded as someone
+//  send, at the choke point (`CreditSendLedger.recordingExternal`), from the
+//  site's reading when it has one (`CreditSendDestinationOwner`): a site that
+//  took the destination from a wallet's own addresses or identities passes
+//  that wallet's id (the wallet's store may not hold an address it just
+//  handed out), honoured only when it is the spending wallet; a site whose
+//  screen named the destination someone else's says so. Otherwise the ledger
+//  reads the spending wallet's store. When that read fails (no store, a
+//  failed fetch) the owner is unknown: the send is recorded as someone
 //  else's, and an own destination then shows twice. The answer is stored with
 //  the row (`own_destination`); History reads it and decides nothing again.
+//
+//  Known limit: a Core address the SDK handed out but has not persisted yet
+//  (`nextReceiveAddress` can derive one in memory), copied into Send, reads as
+//  someone else's and is recorded, so it shows as Sent and, when it arrives,
+//  as Received; the SDK's own ownership check is dashpay/platform#6951.
+//  Platform addresses are handed out only from the store, so they have no
+//  such gap.
 //
 //  One row per SDK call, keyed by an operation id made for that call. The row
 //  is written as `submitting` before the call and settled by its outcome after
@@ -143,9 +152,12 @@ struct CreditSendRecord: Equatable {
 }
 
 /// What a recording site knows about whose a send's destination is.
-enum CreditSendDestinationOwner {
-    /// The site took the destination from the spending wallet's own addresses or identities.
-    case spendingWallet
+enum CreditSendDestinationOwner: Equatable {
+    /// The site took the destination from the own addresses or identities of the wallet `walletId`. Honoured only
+    /// when that is the spending wallet; otherwise the ledger reads the spending wallet's store.
+    case spendingWallet(Data)
+    /// The site's screen named the destination someone else's (the new Send's Confirm), and the row follows it.
+    case someoneElse
     /// The site does not know: the ledger reads the spending wallet's store.
     case unknownToSite
 }
@@ -378,8 +390,16 @@ enum CreditSendLedger {
     ) async throws -> T {
         let answer: Bool?
         switch destinationOwner {
-        case .spendingWallet: answer = true
-        case .unknownToSite: answer = paysSpendingWallet(send, walletId: spendingWalletId, in: context.modelContainer)
+        case .spendingWallet(let walletId) where walletId == spendingWalletId:
+            answer = true
+        case .spendingWallet:
+            DWLogger.log(
+                "Credit send owner hint is for another wallet: \(send.destinationKind) destination read from the store")
+            answer = paysSpendingWallet(send, walletId: spendingWalletId, in: context.modelContainer)
+        case .someoneElse:
+            answer = false
+        case .unknownToSite:
+            answer = paysSpendingWallet(send, walletId: spendingWalletId, in: context.modelContainer)
         }
         let isOwn: Bool
         switch answer {

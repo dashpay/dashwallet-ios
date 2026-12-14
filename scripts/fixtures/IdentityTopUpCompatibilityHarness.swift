@@ -29,11 +29,9 @@ enum PlatformPaymentIdentityFundingPolicy {
     static let creditsPerDuff: UInt64 = 1_000
     static let feeHeadroomCredits: UInt64 = 5
     enum PlanningError: Error { case insufficient(UInt64, UInt64) }
-    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [Int] {
-        throw TestBoundaryError.unusedRoute
-    }
+    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [Int] { [1] }
     static func makeInputs(candidates: [Int], targetCredits: UInt64) throws -> [ManagedPlatformWallet.IdentityAddressInput] {
-        throw TestBoundaryError.unusedRoute
+        [ManagedPlatformWallet.IdentityAddressInput(addressType: 0, hash: Data([1]), credits: targetCredits)]
     }
 }
 
@@ -129,13 +127,17 @@ enum CoinJoinShieldPlanner { static let maxAssetLockInputs = 100 }
 
 // History's record of the top-up from Platform addresses runs the SDK call it wraps; recording it is not under test
 // here.
-enum CreditSendDestinationOwner { case spendingWallet, unknownToSite }
+enum CreditSendDestinationOwner: Equatable { case spendingWallet(Data), someoneElse, unknownToSite }
 @MainActor enum IdentityTopUpFromAddresses {
+    /// The owner reading each top-up handed to History's record.
+    static var owners: [CreditSendDestinationOwner] = []
+
     static func recordedTopUp(
         wallet: ManagedPlatformWallet, identityId: Data, inputs: [ManagedPlatformWallet.IdentityAddressInput],
         destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
     ) async throws -> UInt64 {
-        try await wallet.topUpIdentityFromAddresses(identityId: identityId, inputs: inputs, addressSigner: signer)
+        owners.append(destinationOwner)
+        return try await wallet.topUpIdentityFromAddresses(identityId: identityId, inputs: inputs, addressSigner: signer)
     }
 }
 

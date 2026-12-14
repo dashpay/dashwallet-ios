@@ -175,9 +175,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         private(set) var runs: [FakeCreditsSend.Run] = []
         private(set) var sawPreauthorized: [Bool] = []
 
+        private(set) var owners: [CreditSendDestinationOwner] = []
+
         func run(
-            route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64
+            route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64,
+            destinationOwner: CreditSendDestinationOwner
         ) async -> CreditsSendResult {
+            owners.append(destinationOwner)
             runs.append(FakeCreditsSend.Run(
                 route: route, destination: destination, amount: amount, fee: bindingFeeDuffs))
             sawPreauthorized.append(DWIdentityAuthorizer.isPreauthorized)
@@ -202,10 +206,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         private(set) var runs: [Run] = []
         private(set) var sawPreauthorized: [Bool] = []
 
+        private(set) var owners: [CreditSendDestinationOwner] = []
+
         func run(
             route: SendRoute, destination: Destination, identityId: Data, amountCredits: UInt64,
-            bindingFeeCredits: UInt64, isMax: Bool
+            bindingFeeCredits: UInt64, isMax: Bool, destinationOwner: CreditSendDestinationOwner
         ) async -> CreditsSendResult {
+            owners.append(destinationOwner)
             runs.append(Run(
                 route: route, destination: destination, identityId: identityId, amountCredits: amountCredits,
                 feeCredits: bindingFeeCredits, isMax: isMax))
@@ -2219,6 +2226,34 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(credits.runs.isEmpty, "never the coordinator seam")
     }
 
+    /// The identity routes hand the ledger the reading Confirm showed: the Current identity is the wallet's own, any
+    /// other identity someone else's; addresses are left to the ledger.
+    func testTheIdentityRoutesPassConfirmsReadingOfTheOwner() async throws {
+        let walletId = try XCTUnwrap(context.walletId)
+        XCTAssertEqual(ExternalSendExecutor.destinationOwner(
+            of: Destination(type: .identityID, text: Self.identityA.toBase58String()),
+            currentIdentityId: Self.identityA, walletId: walletId), .spendingWallet(walletId))
+        XCTAssertEqual(ExternalSendExecutor.destinationOwner(
+            of: Destination(type: .identityID, text: "identity-id-recipient"),
+            currentIdentityId: Self.identityA, walletId: walletId), .someoneElse)
+        XCTAssertEqual(ExternalSendExecutor.destinationOwner(
+            of: Destination(type: .identityID, text: Self.identityA.toBase58String()),
+            currentIdentityId: Self.identityA, walletId: nil), .unknownToSite)
+        for type in [Destination.Kind.coreAddress, .platformAddress, .shieldedAddress] {
+            XCTAssertEqual(ExternalSendExecutor.destinationOwner(
+                of: Destination(type: type, text: "x"), currentIdentityId: Self.identityA, walletId: walletId),
+                .unknownToSite)
+        }
+
+        scriptIdentity()
+        let executor = makeExecutor()
+        _ = await executor.send(try await prepare(executor, .platformToIdentity))
+        _ = await executor.send(try await prepare(executor, .identityToIdentity, amount: Self.identityAmount))
+        _ = await executor.send(try await prepare(executor, .identityToCore, amount: Self.identityAmount))
+        XCTAssertEqual(identityTopUp.owners, [.someoneElse], "another identity than the Current one")
+        XCTAssertEqual(identityCredits.owners, [.someoneElse, .unknownToSite])
+    }
+
     func testCreditSourceCompletedIsSentOncePerRoute() async throws {
         let executor = makeExecutor()
         for route in creditRoutes {
@@ -2533,7 +2568,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for amount in [maximum + 1, IdentityWithdrawViewModel.minimumWithdrawalCredits - 1] {
             let result = await send.run(
                 route: .identityToCore, destination: destination(for: .identityToCore), identityId: Self.identityA,
-                amountCredits: amount, bindingFeeCredits: 0, isMax: false)
+                amountCredits: amount, bindingFeeCredits: 0, isMax: false, destinationOwner: .unknownToSite)
             guard case .failed(let refusal, handedOver: false) = result else { return XCTFail("\(amount): \(result)") }
             XCTAssertEqual(refusal is MinimumAmountRefusal, amount < maximum, "\(amount)")
             XCTAssertEqual(refusal.localizedDescription == IdentityWithdrawViewModel.maximumWithdrawalMessage,
@@ -2547,7 +2582,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for (route, amount) in passing {
             let result = await send.run(
                 route: route, destination: destination(for: route), identityId: Self.identityA,
-                amountCredits: amount, bindingFeeCredits: 0, isMax: false)
+                amountCredits: amount, bindingFeeCredits: 0, isMax: false, destinationOwner: .unknownToSite)
             guard case .notStarted = result else { return XCTFail("\(route) \(amount): \(result)") }
         }
     }
@@ -3542,7 +3577,7 @@ extension ExternalSendExecutorTests {
 
     private func makeTopUp(_ recorder: TopUpCalls, error: Error? = nil) -> LiveIdentityTopUpFromCredits {
         LiveIdentityTopUpFromCredits(
-            topUp: { identityId, amountDuffs in
+            topUp: { identityId, amountDuffs, _ in
                 recorder.calls.append(TopUpCall(identityId: identityId, amountDuffs: amountDuffs))
                 if let error { throw error }
             })
@@ -3551,7 +3586,7 @@ extension ExternalSendExecutorTests {
     private func run(_ topUp: LiveIdentityTopUpFromCredits, to identityId: Data) async -> CreditsSendResult {
         await topUp.run(route: .platformToIdentity,
                         destination: Destination(type: .identityID, text: identityId.toBase58String()),
-                        amount: 50_000, bindingFeeDuffs: 100)
+                        amount: 50_000, bindingFeeDuffs: 100, destinationOwner: .unknownToSite)
     }
 
     /// The route hands every identity, the holder's own too, to the top-up seam. Which SDK call the top-up makes is

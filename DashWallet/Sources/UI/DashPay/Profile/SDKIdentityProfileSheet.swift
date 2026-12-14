@@ -679,11 +679,13 @@ final class IdentityTopUpViewModel: ObservableObject {
                 }
 
             case .platform:
+                // `requireActiveWallet` above proved the wallet manages it.
                 return try await IdentityCreditsTopUp().fromPlatform(
                     identityId: identityId,
                     amountDuffs: amountDuffs,
                     wallet: wallet,
-                    modelContainer: modelContainer)
+                    modelContainer: modelContainer,
+                    destinationOwner: .spendingWallet(wallet.walletId))
 
             case .shielded:
                 return try await IdentityCreditsTopUp(stepChanged: { [weak self] in self?.stepLabel = $0 })
@@ -731,11 +733,14 @@ struct IdentityCreditsTopUp {
     /// Progress text of the shielded route's two steps.
     var stepChanged: (String) -> Void = { _ in }
 
+    /// `destinationOwner` is the caller's reading of whose `identityId` is: the Top Up sheet proved it the wallet's,
+    /// the new Send passes what its Confirm showed.
     func fromPlatform(
         identityId: Data,
         amountDuffs: UInt64,
         wallet: ManagedPlatformWallet,
-        modelContainer: ModelContainer
+        modelContainer: ModelContainer,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> UInt64 {
         let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
         let candidates = try PlatformPaymentIdentityFundingPolicy.candidates(
@@ -748,10 +753,8 @@ struct IdentityCreditsTopUp {
         // The SDK wrapper hands the FFI a non-owning handle to the signer, so
         // it must outlive the awaited call (dashpay/platform#5939).
         defer { withExtendedLifetime(signer) {} }
-        // Any identity (the new Send tops up someone else's too): the ledger
-        // reads whose it is.
         return try await IdentityTopUpFromAddresses.recordedTopUp(
-            wallet: wallet, identityId: identityId, inputs: inputs, destinationOwner: .unknownToSite, signer: signer)
+            wallet: wallet, identityId: identityId, inputs: inputs, destinationOwner: destinationOwner, signer: signer)
     }
 
     /// The privacy-default two-step: Shielded → own Platform address →
@@ -813,7 +816,8 @@ struct IdentityCreditsTopUp {
             try Self.requireActiveWallet(wallet, manages: identityId)
             // `requireActiveWallet` above proved the wallet manages it.
             newBalance = try await IdentityTopUpFromAddresses.recordedTopUp(
-                wallet: wallet, identityId: identityId, inputs: [input], destinationOwner: .spendingWallet,
+                wallet: wallet, identityId: identityId, inputs: [input],
+                destinationOwner: .spendingWallet(wallet.walletId),
                 signer: signer)
         } catch {
             // An ambiguous second leg may already have credited the identity.

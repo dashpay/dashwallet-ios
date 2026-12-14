@@ -2216,7 +2216,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             switch row.kindTag {
             case ShieldedActivityItem.Kind.withdrawal.rawValue:
                 let address = withdrawalDestinationAddress(counterparty: row.counterparty)
-                if let address, isCoreAddress(address, ofWallet: walletId, in: context) == true {
+                if let address, owned(isCoreAddress(address, ofWallet: walletId, in: context), kind: "Core") {
                     if let item = ownWithdrawalHistoryItem(
                         row: row, amountCredits: reconstructedAmountCredits, address: address,
                         coreTransactions: coreTransactions, observeDestination: observeDestination) {
@@ -2242,7 +2242,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // unknown" for an own-initiated operation.
                 let address = unshieldDestinationAddress(counterparty: row.counterparty)
                 let isExternal = address.map {
-                    isPlatformAddress($0, ofWallet: walletId, in: context) != true
+                    !owned(isPlatformAddress($0, ofWallet: walletId, in: context), kind: "Platform")
                 } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -2264,7 +2264,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits))
             case ShieldedActivityItem.Kind.shieldedSpend.rawValue:
                 if let address = unshieldDestinationAddress(counterparty: row.counterparty) {
-                    let isExternal = isPlatformAddress(address, ofWallet: walletId, in: context) != true
+                    let isExternal = !owned(isPlatformAddress(address, ofWallet: walletId, in: context), kind: "Platform")
                     items.append(ShieldedActivityItem(
                         row: row,
                         kindOverride: .unshield,
@@ -2275,10 +2275,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 }
 
                 if let address = withdrawalDestinationAddress(counterparty: row.counterparty) {
-                    let isOwnAddress = isCoreAddress(
-                        address,
-                        ofWallet: walletId,
-                        in: context) == true
+                    let isOwnAddress = owned(
+                        isCoreAddress(address, ofWallet: walletId, in: context), kind: "Core")
                     if isOwnAddress {
                         if let item = ownWithdrawalHistoryItem(
                             row: row, amountCredits: reconstructedAmountCredits, address: address,
@@ -2546,6 +2544,18 @@ class SwiftDashSDKWalletSource: TransactionSource {
         descriptor.fetchLimit = 1
         guard let rows = try? context.fetch(descriptor) else { return nil }
         return !rows.isEmpty
+    }
+
+    /// History's reading of an ownership answer: an unknown one (the store
+    /// could not be read) counts as not owned, as before, and is logged.
+    private static func owned(_ answer: Bool?, kind: String) -> Bool {
+        switch answer {
+        case true?: return true
+        case false?: return false
+        case nil:
+            DWLogger.log("History: owner of a \(kind) address unknown, read as someone else's")
+            return false
+        }
     }
 
     /// True when the Base58 identity id `identity` is one of wallet
