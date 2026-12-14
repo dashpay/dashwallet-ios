@@ -102,7 +102,8 @@ enum BarcodeFormat: String {
     }
 
     /// The format a barcode image link's query names, keyed by lowercased parameter name.
-    /// `format` and `type` may hold the image's file type or a placeholder, which are skipped.
+    /// `format` and `type` may hold the image's file type or a placeholder, which are skipped there;
+    /// `symbology` names nothing else, so any nonblank value of it counts.
     /// The first other value decides, recognised or not; Code 128 when there is none.
     static func named(inLinkParameters parameters: [String: String]) -> BarcodeFormat {
         let notSymbologies: Set<String> = [
@@ -111,15 +112,17 @@ enum BarcodeFormat: String {
         ]
         // URLComponents leaves a form-encoded space as a plus.
         let name = ["format", "type", "symbology"]
-            .compactMap {
-                parameters[$0]?
-                    .replacingOccurrences(of: "+", with: " ")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            .compactMap { key -> (key: String, value: String)? in
+                guard let value = parameters[key] else { return nil }
+                return (key, value.replacingOccurrences(of: "+", with: " ")
+                    .trimmingCharacters(in: .whitespacesAndNewlines))
             }
-            .first {
-                let value = $0.lowercased()
-                return !value.isEmpty && !notSymbologies.contains(value) && !value.hasPrefix("image/")
-            }
+            .first { key, value in
+                let lowered = value.lowercased()
+                guard !lowered.isEmpty else { return false }
+                return key == "symbology" || (!notSymbologies.contains(lowered) && !lowered.hasPrefix("image/"))
+            }?
+            .value
         return normalized(name)
     }
 
@@ -150,16 +153,11 @@ struct BarcodeResult {
 /// Utility for downloading and scanning barcodes from URLs
 class BarcodeScanner {
 
-    /// Download barcode image from URL and scan it to extract value and format
+    /// Download barcode image from URL and scan it to extract value and format. A value in the
+    /// link's query is read by `GiftCardDetailsViewModel.parseBarcodePayload` before this is called.
     /// - Parameter url: The URL of the barcode image
     /// - Returns: BarcodeResult containing the value and format, or nil if scanning failed
     static func downloadAndScan(from url: String) async -> BarcodeResult? {
-        // First try to extract barcode value from URL query parameters (faster and more reliable)
-        if let extractedValue = extractBarcodeFromURL(url) {
-            return BarcodeResult(value: extractedValue, format: .code128)
-        }
-
-        // Fallback: Download and scan the image
         guard let imageUrl = URL(string: url) else {
             return nil
         }
@@ -176,25 +174,6 @@ class BarcodeScanner {
         } catch {
             return nil
         }
-    }
-
-    /// Extract barcode value from URL query parameters
-    /// - Parameter url: The URL that may contain barcode data
-    /// - Returns: Barcode value if found in URL parameters
-    private static func extractBarcodeFromURL(_ url: String) -> String? {
-        guard let urlComponents = URLComponents(string: url) else {
-            return nil
-        }
-
-        // Check common parameter names for barcode data
-        let parameterNames = ["text", "data", "code", "barcode"]
-        for paramName in parameterNames {
-            if let value = urlComponents.queryItems?.first(where: { $0.name == paramName })?.value {
-                return value
-            }
-        }
-
-        return nil
     }
 
     /// Scan barcode from image data

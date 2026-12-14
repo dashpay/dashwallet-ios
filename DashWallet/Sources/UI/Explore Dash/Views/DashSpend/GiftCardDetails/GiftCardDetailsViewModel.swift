@@ -30,7 +30,8 @@ struct GiftCardDetailsCardItem: Identifiable {
 
     /// The card has a number to show at the till and no barcode to scan.
     var needsNumberAtCashier: Bool {
-        !isClaimLink && barcodeImage == nil && !(cardNumber ?? "").isEmpty
+        !isClaimLink && barcodeImage == nil
+            && cardNumber?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
 }
 
@@ -552,8 +553,8 @@ class GiftCardDetailsViewModel: ObservableObject {
                         barcodeFormat = parsed.format
                         barcodeSource = "link"
                     } else if let result = await BarcodeScanner.downloadAndScan(from: barcodeLink) {
-                        barcodeValue = result.value.replacingOccurrences(of: " ", with: "")
-                            .replacingOccurrences(of: "-", with: "")
+                        // What the image encodes is the value to encode again, separators included.
+                        barcodeValue = result.value
                         barcodeFormat = result.format.rawValue
                         barcodeSource = "image"
                     }
@@ -659,10 +660,9 @@ class GiftCardDetailsViewModel: ObservableObject {
             return nil
         }
 
-        let normalizedValue = rawValue
-            .replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: "-", with: "")
-        return (normalizedValue, BarcodeFormat.named(inLinkParameters: loweredItems).rawValue)
+        // The provider's payload is encoded as delivered: a space or a hyphen in it can be part of
+        // the value. Separators are stripped only from a card number used as the fallback barcode.
+        return (rawValue, BarcodeFormat.named(inLinkParameters: loweredItems).rawValue)
     }
 
 

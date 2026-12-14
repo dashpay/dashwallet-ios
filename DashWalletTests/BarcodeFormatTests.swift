@@ -95,6 +95,57 @@ final class BarcodeFormatTests: XCTestCase {
         XCTAssertEqual(linkFormat(""), "CODE_128")
     }
 
+    func testAnExplicitSymbologyIsNeverSkipped() {
+        XCTAssertEqual(linkFormat("format=png&symbology=unknown"), "UNKNOWN")
+        XCTAssertEqual(linkFormat("format=png&symbology=png"), "UNKNOWN")
+    }
+
+    func testLinkPayloadIsKeptAsDelivered() {
+        let qr = GiftCardDetailsViewModel.parseBarcodePayload(
+            from: "https://example.com/barcode?type=QR+Code&data=GIFT%2D123%2045"
+        )
+        XCTAssertEqual(qr?.value, "GIFT-123 45")
+        XCTAssertEqual(qr?.format, "QR_CODE")
+        XCTAssertEqual(
+            GiftCardDetailsViewModel.parseBarcodePayload(from: "https://example.com/b?format=code128&text=AB-12")?.value,
+            "AB-12"
+        )
+    }
+
+    func testAnEmptyLinkPayloadLeavesTheImageToBeScanned() {
+        XCTAssertNil(GiftCardDetailsViewModel.parseBarcodePayload(from: "https://example.com/barcode.png?data="))
+    }
+
+    // MARK: - PiggyCards order cards
+
+    private func orderCard(_ json: String) throws -> PiggyCardsOrderGiftCard {
+        try JSONDecoder().decode(PiggyCardsOrderGiftCard.self, from: Data(json.utf8))
+    }
+
+    func testThePiggyCardsBarcodeLinkIsReadUnderTheKeyTheApiSends() throws {
+        let card = try orderCard("""
+            {"name": "Test", "claimCode": "6006-1234", "claimPin": "1", "cardStatus": "complete",
+             "barcodelink": "https://example.com/barcode?type=QR+Code&data=GIFT-1"}
+            """)
+        XCTAssertEqual(card.barcodeLink, "https://example.com/barcode?type=QR+Code&data=GIFT-1")
+        XCTAssertEqual(card.claimCode, "6006-1234")
+    }
+
+    func testTheCamelCaseBarcodeLinkIsStillRead() throws {
+        let card = try orderCard("""
+            {"name": "Test", "cardStatus": "complete", "barcodeLink": "https://example.com/b?data=1"}
+            """)
+        XCTAssertEqual(card.barcodeLink, "https://example.com/b?data=1")
+    }
+
+    func testAnOrderCardSurvivesAnEncodeAndDecode() throws {
+        let card = try orderCard("""
+            {"name": "Test", "cardStatus": "complete", "barcodelink": "https://example.com/b?data=1"}
+            """)
+        let decoded = try JSONDecoder().decode(PiggyCardsOrderGiftCard.self, from: JSONEncoder().encode(card))
+        XCTAssertEqual(decoded.barcodeLink, card.barcodeLink)
+    }
+
     // MARK: - Cashier hint
 
     func testOnlyACardWithANumberAndNoBarcodeNeedsItsNumberAtTheCashier() {
@@ -108,6 +159,7 @@ final class BarcodeFormatTests: XCTestCase {
         XCTAssertFalse(card("6006", UIImage()).needsNumberAtCashier)
         XCTAssertFalse(card(nil, nil).needsNumberAtCashier)
         XCTAssertFalse(card("", nil).needsNumberAtCashier)
+        XCTAssertFalse(card(" \n", nil).needsNumberAtCashier)
         XCTAssertFalse(card("https://example.com", nil, isClaimLink: true).needsNumberAtCashier)
     }
 }
