@@ -2022,8 +2022,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // transfer, the wallet's own receive address (same resolution as the
         // shielded withdraw route).
         let coreAddress: String
+        // The wallet's own receive address is own by construction: the
+        // ledger is told, since the store may not hold it yet.
+        let destinationOwner: CreditSendDestinationOwner
         if let destinationOverride, !destinationOverride.isEmpty {
             coreAddress = destinationOverride
+            destinationOwner = .unknownToSite
         } else {
             guard let ownAddress = SwiftDashSDKReceiveAddressReader.receiveAddress(),
                   !ownAddress.isEmpty else {
@@ -2031,6 +2035,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return
             }
             coreAddress = ownAddress
+            destinationOwner = .spendingWallet
         }
 
         do {
@@ -2045,7 +2050,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
                 amountCredits: amountCredits,
-                address: coreAddress)
+                address: coreAddress,
+                destinationOwner: destinationOwner)
         } catch {
             handlePlatformSpendError(error)
             return

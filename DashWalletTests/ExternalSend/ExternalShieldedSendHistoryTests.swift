@@ -165,6 +165,34 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
         }
     }
 
+    /// An undecided owner is neither a payment nor an own transfer at every reader: not sent (no sign, no Sent
+    /// filter, not in the tax report), not an Internal Transfer, and it shows the recorded address.
+    @MainActor
+    func testAnUndecidedOwnerIsNotASendAnywhere() {
+        withLock(resolved(lock(recipient: recipient), isOwn: nil)) { tx in
+            XCTAssertTrue(tx.isUndecidedShieldedRecipient)
+            XCTAssertFalse(tx.isExternalShieldedSend)
+            XCTAssertNotEqual(tx.direction, .sent)
+            XCTAssertGreaterThanOrEqual(tx.signedDashAmount, 0, "no minus")
+            XCTAssertTrue(HomeTransactionRoute.isUnsignedAmount(of: tx), "no plus either")
+            XCTAssertFalse(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.sent))
+            XCTAssertFalse(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.received))
+            XCTAssertFalse(TaxReportGenerator.isReported(tx))
+            XCTAssertEqual(HomeTransactionRoute.details(of: tx),
+                           recipientAddress.map { String($0.prefix(6)) + "…" + String($0.suffix(6)) })
+            XCTAssertNotNil(HomeTransactionRoute.symbols(of: tx), "the Core → Shielded movement, not the sent arrow")
+            XCTAssertNotEqual(tx.stateTitle, String(localized: "Internal Transfer", comment: ""))
+            XCTAssertNotEqual(QuietDetailModel(transaction: tx).title,
+                              String(localized: "Internal Transfer", comment: ""))
+        }
+        withLock(resolved(lock(recipient: recipient), isOwn: false)) { tx in
+            XCTAssertEqual(tx.direction, .sent)
+            XCTAssertFalse(HomeTransactionRoute.isUnsignedAmount(of: tx))
+            XCTAssertTrue(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.sent))
+            XCTAssertTrue(TaxReportGenerator.isReported(tx))
+        }
+    }
+
     // MARK: - Home row
 
     @MainActor

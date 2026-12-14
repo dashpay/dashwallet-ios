@@ -39,9 +39,15 @@
 //  spending wallet's own Platform or Core addresses writes no row: its arrival
 //  is the one History row, the Platform-address sync's Received or the Core
 //  transaction. Pairing that arrival with the send is
-//  dashpay/dashwallet-ios#1688. When the wallet's addresses cannot be read
-//  (no store open), the send is recorded as if the destination were foreign,
-//  and an own destination then shows twice.
+//  dashpay/dashwallet-ios#1688. Whose a destination is is decided once per
+//  send, at the choke point (`CreditSendLedger.recordingExternal`): a site
+//  that built the destination from the spending wallet's own addresses or
+//  identities says so (`CreditSendDestinationOwner.spendingWallet`), since the
+//  wallet's store may not hold an address it just handed out; otherwise the
+//  ledger reads the spending wallet's store. When that read fails (no store,
+//  a failed fetch) the owner is unknown: the send is recorded as someone
+//  else's, and an own destination then shows twice. The answer is stored with
+//  the row (`own_destination`); History reads it and decides nothing again.
 //
 //  One row per SDK call, keyed by an operation id made for that call. The row
 //  is written as `submitting` before the call and settled by its outcome after
@@ -129,8 +135,19 @@ struct CreditSendRecord: Equatable {
     /// `Network.persistenceScope` of the network the send ran on: one per devnet.
     let scope: String
     let send: CreditSend
+    /// The destination is the spending wallet's own (an own identity: an own address writes no row), as the ledger
+    /// decided when it wrote the row.
+    let isOwnDestination: Bool
     let status: CreditSendStatus
     let sentAt: Date
+}
+
+/// What a recording site knows about whose a send's destination is.
+enum CreditSendDestinationOwner {
+    /// The site took the destination from the spending wallet's own addresses or identities.
+    case spendingWallet
+    /// The site does not know: the ledger reads the spending wallet's store.
+    case unknownToSite
 }
 
 /// How a send's row ends once its SDK call is over.
@@ -156,6 +173,8 @@ enum CreditSendActivitySchema {
     static let colDestinationKind = SQLite.Expression<Int64>("destination_kind")
     static let colDestination = SQLite.Expression<String>("destination")
     static let colAmountCredits = SQLite.Expression<Int64>("amount_credits")
+    /// 1 when the destination is the spending wallet's own (`CreditSendRecord.isOwnDestination`).
+    static let colOwnDestination = SQLite.Expression<Int64>("own_destination")
     static let colStatus = SQLite.Expression<Int64>("status")
     static let colSentAt = SQLite.Expression<Double>("sent_at")
 }
@@ -174,6 +193,7 @@ struct AddCreditSendActivityTable: Migration {
             t.column(S.colDestinationKind)
             t.column(S.colDestination)
             t.column(S.colAmountCredits)
+            t.column(S.colOwnDestination)
             t.column(S.colStatus)
             t.column(S.colSentAt)
         })
@@ -208,16 +228,17 @@ final class CreditSendActivityDAO {
         }
     }
 
-    /// Writes one send. False when the operation id is already recorded or the write failed.
+    /// Writes one send. False when the statement failed, an operation id already recorded included: the result is
+    /// the statement's own, not a later read of the shared connection.
     @discardableResult
     func insert(
-        _ send: CreditSend, operationId: String, walletId: Data, scope: String, status: CreditSendStatus, sentAt: Date
+        _ send: CreditSend, operationId: String, walletId: Data, scope: String, isOwnDestination: Bool = false,
+        status: CreditSendStatus, sentAt: Date
     ) -> Bool {
         typealias S = CreditSendActivitySchema
         let inserted: Bool
         do {
-            let rowId = try db.run(S.table.insert(
-                or: .ignore,
+            try db.run(S.table.insert(
                 S.colOperationId <- operationId,
                 S.colWalletId <- walletId,
                 S.colScope <- scope,
@@ -225,9 +246,10 @@ final class CreditSendActivityDAO {
                 S.colDestinationKind <- send.destinationKind.rawValue,
                 S.colDestination <- send.destination,
                 S.colAmountCredits <- Int64(clamping: send.amountCredits),
+                S.colOwnDestination <- isOwnDestination ? 1 : 0,
                 S.colStatus <- status.rawValue,
                 S.colSentAt <- sentAt.timeIntervalSince1970))
-            inserted = rowId > 0 && db.changes > 0
+            inserted = true
         } catch {
             inserted = false
         }
@@ -273,6 +295,7 @@ final class CreditSendActivityDAO {
                 send: CreditSend(
                     source: source, destinationKind: kind, destination: row[S.colDestination],
                     amountCredits: UInt64(max(0, row[S.colAmountCredits]))),
+                isOwnDestination: row[S.colOwnDestination] != 0,
                 status: status,
                 sentAt: Date(timeIntervalSince1970: row[S.colSentAt]))
         }
@@ -326,41 +349,60 @@ enum CreditSendLedger {
         return Owner(walletId: spendingWalletId, scope: network.persistenceScope)
     }
 
-    /// Whether `send` pays one of the wallet `walletId`'s own Platform or Core addresses, read from `container`.
-    /// False for an identity destination. Nil when the addresses cannot be read (no store).
-    static func paysOwnAddress(_ send: CreditSend, walletId: Data, in container: ModelContainer?) -> Bool? {
+    /// Whether `send` pays the wallet `walletId` itself, read from `container`: one of its Platform or Core
+    /// addresses, or one of its identities. Nil when that cannot be read: no store, or a failed fetch.
+    static func paysSpendingWallet(_ send: CreditSend, walletId: Data, in container: ModelContainer?) -> Bool? {
+        guard let container else { return nil }
+        let context = container.mainContext
         switch send.destinationKind {
-        case .identity:
-            return false
         case .platform:
-            guard let container else { return nil }
-            return SwiftDashSDKWalletSource.isActiveWalletPlatformAddress(
-                send.destination, walletId: walletId, in: container.mainContext)
+            return SwiftDashSDKWalletSource.isPlatformAddress(send.destination, ofWallet: walletId, in: context)
         case .core:
-            guard let container else { return nil }
-            return SwiftDashSDKWalletSource.isActiveWalletCoreAddress(
-                send.destination, walletId: walletId, in: container.mainContext)
+            return SwiftDashSDKWalletSource.isCoreAddress(send.destination, ofWallet: walletId, in: context)
+        case .identity:
+            return SwiftDashSDKWalletSource.isIdentity(send.destination, ofWallet: walletId, in: context)
         }
     }
 
-    /// The recording choke point every site calls: records `send` for the spending wallet (`recording`) unless it
-    /// pays one of that wallet's own Platform or Core addresses, which writes no row (dashpay/dashwallet-ios#1688).
-    /// `spend` runs either way.
+    /// The recording choke point every site calls. Decides once whose the destination is: `destinationOwner` when
+    /// the site knows, else the spending wallet's store (`paysSpendingWallet`), an unknown answer counting as someone
+    /// else's. A send to the wallet's own Platform or Core address writes no row (dashpay/dashwallet-ios#1688); every
+    /// other send is recorded for the spending wallet (`recording`) with that answer. `spend` runs either way.
     static func recordingExternal<T>(
         _ send: CreditSend,
         spendingWalletId: Data,
+        destinationOwner: CreditSendDestinationOwner,
         context: Context,
         classify: (Error) -> SendOutcome = SendOutcome.init(error:),
         _ spend: () async throws -> T
     ) async throws -> T {
-        if paysOwnAddress(send, walletId: spendingWalletId, in: context.modelContainer) == true {
-            // Its arrival on the wallet is the History row (#1688).
-            DWLogger.log("Credit send not recorded in History: own \(send.destinationKind) address")
-            return try await spend()
+        let answer: Bool?
+        switch destinationOwner {
+        case .spendingWallet: answer = true
+        case .unknownToSite: answer = paysSpendingWallet(send, walletId: spendingWalletId, in: context.modelContainer)
+        }
+        let isOwn: Bool
+        switch answer {
+        case true?: isOwn = true
+        case false?: isOwn = false
+        case nil:
+            DWLogger.log("Credit send owner unknown: \(send.destinationKind) destination recorded as someone else's")
+            isOwn = false
+        }
+        if isOwn {
+            switch send.destinationKind {
+            case .platform, .core:
+                // Its arrival on the wallet is the History row (#1688).
+                DWLogger.log("Credit send not recorded in History: own \(send.destinationKind) address")
+                return try await spend()
+            case .identity:
+                break
+            }
         }
         let owner = owner(spendingWalletId: spendingWalletId, network: context.network)
         return try await recording(
-            send, owner: { owner }, dao: context.dao, now: context.now, classify: classify, spend)
+            send, isOwnDestination: isOwn, owner: { owner }, dao: context.dao, now: context.now, classify: classify,
+            spend)
     }
 
     /// Writes `send` as `submitting`, runs `spend`, then settles that row: sent when `spend` returns; when it throws,
@@ -372,6 +414,7 @@ enum CreditSendLedger {
     /// errors as a failure with Retry; that divergence is tracked in dashpay/dashwallet-ios#1687.
     static func recording<T>(
         _ send: CreditSend,
+        isOwnDestination: Bool = false,
         owner currentOwner: () -> Owner?,
         dao: CreditSendActivityDAO = .shared,
         now: () -> Date = Date.init,
@@ -382,8 +425,8 @@ enum CreditSendLedger {
         let recorded: Bool
         if let owner = currentOwner() {
             recorded = dao.insert(
-                send, operationId: operationId, walletId: owner.walletId, scope: owner.scope, status: .submitting,
-                sentAt: now())
+                send, operationId: operationId, walletId: owner.walletId, scope: owner.scope,
+                isOwnDestination: isOwnDestination, status: .submitting, sentAt: now())
             DWLogger.log(
                 "Credit send \(recorded ? "recorded" : "not recorded") in History: source=\(send.source) "
                     + "destination=\(send.destinationKind)")

@@ -748,8 +748,10 @@ struct IdentityCreditsTopUp {
         // The SDK wrapper hands the FFI a non-owning handle to the signer, so
         // it must outlive the awaited call (dashpay/platform#5939).
         defer { withExtendedLifetime(signer) {} }
+        // Any identity (the new Send tops up someone else's too): the ledger
+        // reads whose it is.
         return try await IdentityTopUpFromAddresses.recordedTopUp(
-            wallet: wallet, identityId: identityId, inputs: inputs, signer: signer)
+            wallet: wallet, identityId: identityId, inputs: inputs, destinationOwner: .unknownToSite, signer: signer)
     }
 
     /// The privacy-default two-step: Shielded → own Platform address →
@@ -809,8 +811,10 @@ struct IdentityCreditsTopUp {
         let newBalance: UInt64
         do {
             try Self.requireActiveWallet(wallet, manages: identityId)
+            // `requireActiveWallet` above proved the wallet manages it.
             newBalance = try await IdentityTopUpFromAddresses.recordedTopUp(
-                wallet: wallet, identityId: identityId, inputs: [input], signer: signer)
+                wallet: wallet, identityId: identityId, inputs: [input], destinationOwner: .spendingWallet,
+                signer: signer)
         } catch {
             // An ambiguous second leg may already have credited the identity.
             // Never suggest another top-up when its result is unknown.
@@ -848,6 +852,7 @@ enum IdentityTopUpFromAddresses {
         wallet: ManagedPlatformWallet,
         identityId: Data,
         inputs: [ManagedPlatformWallet.IdentityAddressInput],
+        destinationOwner: CreditSendDestinationOwner,
         signer: KeychainSigner
     ) async throws -> UInt64 {
         let credits = inputs.reduce(UInt64(0)) { total, input in
@@ -855,7 +860,8 @@ enum IdentityTopUpFromAddresses {
             return overflow ? .max : sum
         }
         return try await recordedTopUp(
-            spendingWalletId: wallet.walletId, identityId: identityId, amountCredits: credits, ledger: .live
+            spendingWalletId: wallet.walletId, identityId: identityId, amountCredits: credits,
+            destinationOwner: destinationOwner, ledger: .live
         ) {
             try await wallet.topUpIdentityFromAddresses(
                 identityId: identityId,
@@ -867,14 +873,16 @@ enum IdentityTopUpFromAddresses {
     /// The recording of the top-up around its SDK call (`spend`): an identity destination, so always a row
     /// (`CreditSendLedger.recordingExternal`), settled by `outcome(of:)`.
     static func recordedTopUp(
-        spendingWalletId: Data, identityId: Data, amountCredits: UInt64, ledger: CreditSendLedger.Context,
+        spendingWalletId: Data, identityId: Data, amountCredits: UInt64,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
         _ spend: () async throws -> UInt64
     ) async throws -> UInt64 {
         let send = CreditSend(
             source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
             amountCredits: amountCredits)
         return try await CreditSendLedger.recordingExternal(
-            send, spendingWalletId: spendingWalletId, context: ledger, classify: outcome(of:), spend)
+            send, spendingWalletId: spendingWalletId, destinationOwner: destinationOwner, context: ledger,
+            classify: outcome(of:), spend)
     }
 
     /// What a failed top-up from Platform addresses did: the one reading the ledger and the new Send's executor

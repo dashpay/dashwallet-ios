@@ -129,10 +129,11 @@ enum CoinJoinShieldPlanner { static let maxAssetLockInputs = 100 }
 
 // History's record of the top-up from Platform addresses runs the SDK call it wraps; recording it is not under test
 // here.
+enum CreditSendDestinationOwner { case spendingWallet, unknownToSite }
 @MainActor enum IdentityTopUpFromAddresses {
     static func recordedTopUp(
         wallet: ManagedPlatformWallet, identityId: Data, inputs: [ManagedPlatformWallet.IdentityAddressInput],
-        signer: KeychainSigner
+        destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
     ) async throws -> UInt64 {
         try await wallet.topUpIdentityFromAddresses(identityId: identityId, inputs: inputs, addressSigner: signer)
     }

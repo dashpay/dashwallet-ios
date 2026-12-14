@@ -29,20 +29,21 @@ struct CreditSendActivityItem: Identifiable, Equatable {
     let recordId: Int64
     let send: CreditSend
     let isPending: Bool
-    /// The destination is one of the wallet's own addresses or identities: a transfer of own funds, not a send.
+    /// The destination is the wallet's own identity, as the ledger decided when it wrote the row: a transfer of own
+    /// funds, not a send.
     let isOwnDestination: Bool
     let date: Date
 
-    init(record: CreditSendRecord, isOwnDestination: Bool) {
+    init(record: CreditSendRecord) {
         recordId = record.id
         send = record.send
         switch record.status {
         case .sent: isPending = false
-        // A send whose call has not returned, or whose result was not confirmed: it stays Pending until a synced
-        // reading proves it arrived.
+        // A send whose call has not returned, or whose result was not confirmed. Nothing settles a pending row
+        // later: it stays Pending.
         case .pending, .submitting: isPending = true
         }
-        self.isOwnDestination = isOwnDestination
+        isOwnDestination = record.isOwnDestination
         date = record.sentAt
     }
 
@@ -235,8 +236,7 @@ private func previewItem(
             id: 1, operationId: "preview", walletId: Data(repeating: 1, count: 32), scope: "testnet",
             send: CreditSend(
                 source: source, destinationKind: kind, destination: destination, amountCredits: amountCredits),
-            status: status, sentAt: Date(timeIntervalSince1970: 1_800_000_000)),
-        isOwnDestination: own)
+            isOwnDestination: own, status: status, sentAt: Date(timeIntervalSince1970: 1_800_000_000)))
 }
 
 #Preview("Sent to a Platform address") {

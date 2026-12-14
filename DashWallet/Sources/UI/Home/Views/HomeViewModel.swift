@@ -1536,7 +1536,7 @@ extension HomeViewModel {
         if selected.isSuperset(of: offered) {
             return true
         }
-        return !selected.isDisjoint(with: categories(of: transaction, giftCardTxIds: giftCardTxIds))
+        return !selected.isDisjoint(with: Self.categories(of: transaction, giftCardTxIds: giftCardTxIds))
     }
 
     /// Filter check for a pure-shielded history item — the counterpart of
@@ -1592,7 +1592,7 @@ extension HomeViewModel {
     /// purchase is also a sent tx); rewards and shielded receipts are carved
     /// out of received, mirroring how the old single-select filter separated
     /// rewards from receives.
-    private func categories(of transaction: Transaction, giftCardTxIds: Set<Data>? = nil) -> Set<TransactionFilterCategory> {
+    static func categories(of transaction: Transaction, giftCardTxIds: Set<Data>? = nil) -> Set<TransactionFilterCategory> {
         if transaction.isCoinbaseTransaction {
             return [.rewards]
         }
@@ -2216,7 +2216,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             switch row.kindTag {
             case ShieldedActivityItem.Kind.withdrawal.rawValue:
                 let address = withdrawalDestinationAddress(counterparty: row.counterparty)
-                if let address, isActiveWalletCoreAddress(address, walletId: walletId, in: context) {
+                if let address, isCoreAddress(address, ofWallet: walletId, in: context) == true {
                     if let item = ownWithdrawalHistoryItem(
                         row: row, amountCredits: reconstructedAmountCredits, address: address,
                         coreTransactions: coreTransactions, observeDestination: observeDestination) {
@@ -2242,7 +2242,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // unknown" for an own-initiated operation.
                 let address = unshieldDestinationAddress(counterparty: row.counterparty)
                 let isExternal = address.map {
-                    !isActiveWalletPlatformAddress($0, walletId: walletId, in: context)
+                    isPlatformAddress($0, ofWallet: walletId, in: context) != true
                 } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -2264,7 +2264,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits))
             case ShieldedActivityItem.Kind.shieldedSpend.rawValue:
                 if let address = unshieldDestinationAddress(counterparty: row.counterparty) {
-                    let isExternal = !isActiveWalletPlatformAddress(address, walletId: walletId, in: context)
+                    let isExternal = isPlatformAddress(address, ofWallet: walletId, in: context) != true
                     items.append(ShieldedActivityItem(
                         row: row,
                         kindOverride: .unshield,
@@ -2275,10 +2275,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 }
 
                 if let address = withdrawalDestinationAddress(counterparty: row.counterparty) {
-                    let isOwnAddress = isActiveWalletCoreAddress(
+                    let isOwnAddress = isCoreAddress(
                         address,
-                        walletId: walletId,
-                        in: context)
+                        ofWallet: walletId,
+                        in: context) == true
                     if isOwnAddress {
                         if let item = ownWithdrawalHistoryItem(
                             row: row, amountCredits: reconstructedAmountCredits, address: address,
@@ -2531,19 +2531,32 @@ class SwiftDashSDKWalletSource: TransactionSource {
 
     /// True when `address` is one of wallet `walletId`'s own DIP-17
     /// Platform Payment addresses (same per-wallet scoping rationale
-    /// as `isActiveWalletCoreAddress`). History passes the active wallet;
-    /// the credit-send ledger passes the wallet that spent.
-    static func isActiveWalletPlatformAddress(
+    /// as `isCoreAddress`). History passes the active wallet;
+    /// the credit-send ledger passes the wallet that spent. Nil when the
+    /// store cannot be read.
+    static func isPlatformAddress(
         _ address: String,
-        walletId: Data,
+        ofWallet walletId: Data,
         in context: ModelContext
-    ) -> Bool {
+    ) -> Bool? {
         // Bech32m in either case names the same address; the wallet's rows hold the lowercase form.
         let address = CreditSend.canonicalDestination(address, kind: .platform)
         var descriptor = FetchDescriptor<PersistentPlatformAddress>(
             predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1
-        return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
+        guard let rows = try? context.fetch(descriptor) else { return nil }
+        return !rows.isEmpty
+    }
+
+    /// True when the Base58 identity id `identity` is one of wallet
+    /// `walletId`'s identities. Nil when the store cannot be read; false for
+    /// text that is not an identity id.
+    static func isIdentity(_ identity: String, ofWallet walletId: Data, in context: ModelContext) -> Bool? {
+        guard let identityId = ScriptAddressCodec.base58Decode(identity) else { return false }
+        var descriptor = FetchDescriptor<PersistentIdentity>(predicate: #Predicate { $0.identityId == identityId })
+        descriptor.fetchLimit = 1
+        guard let rows = try? context.fetch(descriptor) else { return nil }
+        return rows.first?.wallet?.walletId == walletId
     }
 
     /// The active wallet's observed incoming Platform-address payments
@@ -2563,45 +2576,17 @@ class SwiftDashSDKWalletSource: TransactionSource {
             .map { PlatformAddressActivityItem(record: $0) }
     }
 
-    /// The active wallet's recorded Platform and identity sends (`CreditSendActivityStore`), each decided own or
-    /// someone else's against the wallet's addresses and identities.
+    /// The active wallet's recorded Platform and identity sends (`CreditSendActivityStore`), each read as own or
+    /// someone else's by what the ledger decided when it wrote it.
     static func fetchCreditSendActivity() -> [CreditSendActivityItem] {
-        let handles: (container: ModelContainer, walletId: Data, scope: String)? = onMain {
-            guard let container = SwiftDashSDKHost.shared.modelContainer,
-                  let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
+        let handles: (walletId: Data, scope: String)? = onMain {
+            guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
                   let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }
-            return (container, walletId, network.persistenceScope)
+            return (walletId, network.persistenceScope)
         }
         guard let handles else { return [] }
-        let context = ModelContext(handles.container)
-        let records = CreditSendActivityDAO.shared.records(walletId: handles.walletId, scope: handles.scope)
-        return creditSendItems(records: records) { send in
-            isActiveWalletDestination(send, walletId: handles.walletId, in: context)
-        }
-    }
-
-    /// History's rows for `records`.
-    static func creditSendItems(
-        records: [CreditSendRecord],
-        isOwn: (CreditSend) -> Bool
-    ) -> [CreditSendActivityItem] {
-        records.map { CreditSendActivityItem(record: $0, isOwnDestination: isOwn($0.send)) }
-    }
-
-    /// Whether a send's destination is one of the active wallet's own Core or Platform addresses or identities.
-    private static func isActiveWalletDestination(_ send: CreditSend, walletId: Data, in context: ModelContext) -> Bool {
-        switch send.destinationKind {
-        case .core:
-            return isActiveWalletCoreAddress(send.destination, walletId: walletId, in: context)
-        case .platform:
-            return isActiveWalletPlatformAddress(send.destination, walletId: walletId, in: context)
-        case .identity:
-            guard let identityId = ScriptAddressCodec.base58Decode(send.destination) else { return false }
-            var descriptor = FetchDescriptor<PersistentIdentity>(
-                predicate: #Predicate { $0.identityId == identityId })
-            descriptor.fetchLimit = 1
-            return (try? context.fetch(descriptor))?.first?.wallet?.walletId == walletId
-        }
+        return CreditSendActivityDAO.shared.records(walletId: handles.walletId, scope: handles.scope)
+            .map(CreditSendActivityItem.init(record:))
     }
 
     /// Decode a withdrawal entry's counterparty (a Core scriptPubKey)
@@ -2617,16 +2602,18 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// True when `address` belongs to wallet `walletId`'s Core address
     /// pools. Scoped to that one wallet on purpose: a withdrawal to
     /// another on-device wallet's address is still external from this
-    /// wallet's perspective (this wallet gets no Core receipt row).
-    static func isActiveWalletCoreAddress(
+    /// wallet's perspective (this wallet gets no Core receipt row). Nil when
+    /// the store cannot be read.
+    static func isCoreAddress(
         _ address: String,
-        walletId: Data,
+        ofWallet walletId: Data,
         in context: ModelContext
-    ) -> Bool {
+    ) -> Bool? {
         var descriptor = FetchDescriptor<PersistentCoreAddress>(
             predicate: #Predicate { $0.address == address })
         descriptor.fetchLimit = 1
-        guard let row = (try? context.fetch(descriptor))?.first else { return false }
+        guard let rows = try? context.fetch(descriptor) else { return nil }
+        guard let row = rows.first else { return false }
         return row.account?.wallet.walletId == walletId
     }
 

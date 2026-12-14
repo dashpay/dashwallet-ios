@@ -226,9 +226,10 @@ class Transaction: TransactionDataItem, Identifiable {
             return payment.isOutgoing ? .sent : .received
         }
         // The net-change view reads an asset lock as a move of own funds; one
-        // whose recipient is not provably the wallet's own is money leaving
-        // the Transparent balance.
-        if shieldedRecipientAddress != nil { return .sent }
+        // paying someone else's Shielded address is money leaving the
+        // Transparent balance. An undecided owner keeps the net-change
+        // reading: it is not named a payment.
+        if isExternalShieldedSend { return .sent }
         return _direction
     }
     private lazy var _direction: TransactionDirection = {
@@ -321,10 +322,24 @@ class Transaction: TransactionDataItem, Identifiable {
         }
     }
 
-    /// The lock pays someone else's Shielded address, proven.
+    /// The lock pays someone else's Shielded address, proven: the one reading
+    /// that makes it a send (`direction`).
     var isExternalShieldedSend: Bool {
-        if case .external? = shieldedLockInfo?.recipient { return true }
-        return false
+        switch shieldedLockInfo?.recipient {
+        case .external?: return true
+        case .own?, .undecided?, nil: return false
+        }
+    }
+
+    /// The lock pays a Shielded address whose owner the wallet cannot tell
+    /// now: neither a payment nor an own transfer. It reads "Shielded
+    /// transfer" with the recorded address, unsigned, in no Sent or Received
+    /// filter and outside the tax report.
+    var isUndecidedShieldedRecipient: Bool {
+        switch shieldedLockInfo?.recipient {
+        case .undecided?: return true
+        case .own?, .external?, nil: return false
+        }
     }
 
     /// Live info for this tx as a Core → Platform address funding (a Type-8

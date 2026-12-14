@@ -1680,14 +1680,14 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
             case .identityToCore:
                 try await IdentityCreditSpend.withdraw(
                     wallet: wallet, identityId: identityId, amountCredits: amountCredits,
-                    toCoreAddress: destination.text, signer: signer)
+                    toCoreAddress: destination.text, destinationOwner: .unknownToSite, signer: signer)
             case .identityToPlatform:
                 guard let recipient = PlatformAddressCreditOutput(
                     bech32mAddress: destination.text, credits: amountCredits, onMainnet: WalletEnvironment.isMainnet)
                 else { return .failed(PlatformAddressSyncCoordinator.SendError.invalidDestination, handedOver: false) }
                 try await IdentityCreditSpend.transfer(
                     wallet: wallet, identityId: identityId, to: recipient, platformAddress: destination.text,
-                    signer: signer)
+                    destinationOwner: .unknownToSite, signer: signer)
             case .identityToIdentity:
                 guard let toIdentityId = ScriptAddressCodec.base58Decode(destination.text),
                       toIdentityId.count == 32 else {
@@ -1695,7 +1695,7 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
                 }
                 try await IdentityCreditSpend.transfer(
                     wallet: wallet, identityId: identityId, toIdentityId: toIdentityId, amountCredits: amountCredits,
-                    signer: signer)
+                    destinationOwner: .unknownToSite, signer: signer)
             default:
                 preconditionFailure("\(route) is not an Identity-source route")
             }

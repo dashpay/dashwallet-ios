@@ -846,6 +846,7 @@ struct HomeViewContent<Content: View>: View {
             // Same precedence for the amount treatment: only a metadata-less
             // internal move drops the +/- sign for the circulating-arrows glyph.
             let isInternalAmount = metadata == nil && txItem.internalTransferRoute != nil
+            let isUnsignedAmount = metadata == nil && HomeTransactionRoute.isUnsignedAmount(of: txItem)
             let isShieldingInFlight = txItem.isShieldedLockInFlight(in: shieldedLocksInFlight)
             // A transfer still running reads as an ordinary internal transfer
             // (its route chip); only a stuck one offers "tap to finish".
@@ -894,7 +895,7 @@ struct HomeViewContent<Content: View>: View {
                 dashAmount: txItem.signedDashAmount,
                 // Internal moves carry no direction: no +/- sign, a
                 // circulating-arrows glyph qualifies the amount instead.
-                amountSign: isInternalAmount ? .none : .always,
+                amountSign: isUnsignedAmount ? .none : .always,
                 amountAccessorySystemImage: isInternalAmount ? "arrow.triangle.2.circlepath" : nil,
                 fiat: txItem.fiatAmount,
                 trailingStatusText: txItem.state == .locked ? String(localized: "Locked", comment: "Transaction state: coinbase reward locked until 100 confirmations") : nil
@@ -1279,8 +1280,19 @@ enum HomeTransactionRoute {
         case .shieldedToCore: return ("shield.fill", "d.circle.fill")
         case .coreToPlatform: return ("d.circle.fill", "creditcard.fill")
         case .coreToIdentity: return ("d.circle.fill", "person.crop.circle.fill")
-        case .coreToCore, nil: return nil
+        case .coreToCore: return nil
+        case nil:
+            // A lock to a Shielded address whose owner is undecided: the
+            // movement, Core → Shielded, without naming it a payment.
+            return txItem.isUndecidedShieldedRecipient ? ("d.circle.fill", "shield.fill") : nil
         }
+    }
+
+    /// The amount carries no +/- sign: an internal transfer, or a lock to a
+    /// Shielded address whose owner is undecided (neither a payment nor an
+    /// own transfer).
+    static func isUnsignedAmount(of txItem: Transaction) -> Bool {
+        txItem.internalTransferRoute != nil || txItem.isUndecidedShieldedRecipient
     }
 
     /// Route pill text for an internal transfer row ("Transparent →

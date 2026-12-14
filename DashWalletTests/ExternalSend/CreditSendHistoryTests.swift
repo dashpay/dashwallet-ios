@@ -107,7 +107,7 @@ final class CreditSendHistoryTests: XCTestCase {
         var during: [CreditSendRecord] = []
         try await record(send(.platform, .platform), into: dao) { during = self.records(dao) }
         XCTAssertEqual(during.map(\.status), [.submitting])
-        let item = SwiftDashSDKWalletSource.creditSendItems(records: during) { _ in false }.first
+        let item = during.first.map(CreditSendActivityItem.init(record:))
         XCTAssertEqual(item?.trailingStatusText, String(localized: "Pending", comment: ""))
     }
 
@@ -259,8 +259,8 @@ final class CreditSendHistoryTests: XCTestCase {
             address: platformAddress, addressType: 0, addressHash: Data([1]), accountIndex: 0, addressIndex: 0,
             derivationPath: "test", balance: 0, walletId: walletId))
         try container.mainContext.save()
-        XCTAssertTrue(SwiftDashSDKWalletSource.isActiveWalletPlatformAddress(
-            upper, walletId: walletId, in: container.mainContext))
+        XCTAssertEqual(SwiftDashSDKWalletSource.isPlatformAddress(
+            upper, ofWallet: walletId, in: container.mainContext), true)
     }
 
     // MARK: - Recording sites
@@ -297,9 +297,18 @@ final class CreditSendHistoryTests: XCTestCase {
         let kind: CreditSendDestinationKind
         let ownDestination: String?
         let run: @MainActor (
+            _ walletId: Data, _ destination: String, _ owner: CreditSendDestinationOwner,
+            _ context: CreditSendLedger.Context, _ spend: () async throws -> Void
+        ) async throws -> Void
+
+        /// Runs the site with a destination the caller does not know the owner of.
+        @MainActor
+        func callAsFunction(
             _ walletId: Data, _ destination: String, _ context: CreditSendLedger.Context,
             _ spend: () async throws -> Void
-        ) async throws -> Void
+        ) async throws {
+            try await run(walletId, destination, .unknownToSite, context, spend)
+        }
     }
 
     @MainActor
@@ -307,29 +316,32 @@ final class CreditSendHistoryTests: XCTestCase {
         [
             Site(name: "Platform transfer", source: .platform, kind: .platform, ownDestination: ownPlatformAddress) {
                 try await PlatformAddressSyncCoordinator.recordingTransfer(
-                    destination: $1, amountCredits: 1_000, spendingWalletId: $0, ledger: $2, $3)
+                    destination: $1, amountCredits: 1_000, spendingWalletId: $0, destinationOwner: $2, ledger: $3, $4)
             },
             Site(name: "Platform withdrawal", source: .platform, kind: .core, ownDestination: ownCoreAddress) {
                 try await PlatformAddressSyncCoordinator.recordingWithdrawal(
-                    coreAddress: $1, amountCredits: 1_000, spendingWalletId: $0, ledger: $2, $3)
+                    coreAddress: $1, amountCredits: 1_000, spendingWalletId: $0, destinationOwner: $2, ledger: $3, $4)
             },
             Site(name: "identity withdrawal", source: .identity, kind: .core, ownDestination: ownCoreAddress) {
                 try await IdentityCreditSpend.withdraw(
-                    spendingWalletId: $0, amountCredits: 1_000, toCoreAddress: $1, ledger: $2, $3)
+                    spendingWalletId: $0, amountCredits: 1_000, toCoreAddress: $1, destinationOwner: $2, ledger: $3,
+                    $4)
             },
             Site(name: "identity → Platform", source: .identity, kind: .platform, ownDestination: ownPlatformAddress) {
                 try await IdentityCreditSpend.transfer(
-                    spendingWalletId: $0, amountCredits: 1_000, toPlatformAddress: $1, ledger: $2, $3)
+                    spendingWalletId: $0, amountCredits: 1_000, toPlatformAddress: $1, destinationOwner: $2,
+                    ledger: $3, $4)
             },
             Site(name: "identity → identity", source: .identity, kind: .identity, ownDestination: nil) {
                 try await IdentityCreditSpend.transfer(
                     spendingWalletId: $0, amountCredits: 1_000, toIdentityId: ScriptAddressCodec.base58Decode($1)!,
-                    ledger: $2, $3)
+                    destinationOwner: $2, ledger: $3, $4)
             },
-            Site(name: "identity top-up", source: .platform, kind: .identity, ownDestination: nil) { walletId, id, ctx, spend in
+            Site(name: "identity top-up", source: .platform, kind: .identity, ownDestination: nil) {
+                walletId, id, owner, ctx, spend in
                 _ = try await IdentityTopUpFromAddresses.recordedTopUp(
                     spendingWalletId: walletId, identityId: ScriptAddressCodec.base58Decode(id)!, amountCredits: 1_000,
-                    ledger: ctx) { try await spend(); return 0 }
+                    destinationOwner: owner, ledger: ctx) { try await spend(); return 0 }
             },
         ]
     }
@@ -349,7 +361,7 @@ final class CreditSendHistoryTests: XCTestCase {
             let dao = try makeDAO()
             let (context, _) = try siteContext(dao: dao)
             var ran = false
-            try await site.run(walletId, foreignDestination(site.kind), context) { ran = true }
+            try await site(walletId, foreignDestination(site.kind), context) { ran = true }
             XCTAssertTrue(ran, site.name)
             let rows = dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
             XCTAssertEqual(rows.map(\.send), [CreditSend(
@@ -370,14 +382,14 @@ final class CreditSendHistoryTests: XCTestCase {
                 let dao = try makeDAO()
                 let (context, _) = try siteContext(dao: dao)
                 var ran = false
-                try await site.run(walletId, typed, context) { ran = true }
+                try await site(walletId, typed, context) { ran = true }
                 XCTAssertTrue(ran, site.name)
                 XCTAssertTrue(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope).isEmpty,
                               "\(site.name) \(typed)")
             }
             let dao = try makeDAO()
             let (context, _) = try siteContext(dao: dao)
-            try await site.run(otherWalletId, own, context) {}
+            try await site(otherWalletId, own, context) {}
             XCTAssertEqual(dao.records(walletId: otherWalletId, scope: Network.testnet.persistenceScope).count, 1,
                            "\(site.name): another wallet's address")
         }
@@ -390,8 +402,9 @@ final class CreditSendHistoryTests: XCTestCase {
             guard let own = site.ownDestination else { continue }
             let dao = try makeDAO()
             let context = CreditSendLedger.Context(network: .testnet, modelContainer: nil, dao: dao, now: { self.sentAt })
-            try await site.run(walletId, own, context) {}
-            XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope).count, 1, site.name)
+            try await site(walletId, own, context) {}
+            XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
+                .map(\.isOwnDestination), [false], "\(site.name): an unknown owner reads as someone else's")
         }
     }
 
@@ -411,7 +424,7 @@ final class CreditSendHistoryTests: XCTestCase {
                 let dao = try makeDAO()
                 let (context, _) = try siteContext(dao: dao)
                 do {
-                    try await site.run(walletId, foreignDestination(site.kind), context) { throw error }
+                    try await site(walletId, foreignDestination(site.kind), context) { throw error }
                     XCTFail("rethrows")
                 } catch {}
                 XCTAssertEqual(dao.records(walletId: walletId, scope: Network.testnet.persistenceScope).map(\.status),
@@ -434,18 +447,58 @@ final class CreditSendHistoryTests: XCTestCase {
         XCTAssertNil(CreditSendLedger.owner(spendingWalletId: walletId, network: nil), "no network runs")
     }
 
+    /// A site that built the destination from the spending wallet's own addresses says so, and the ledger takes
+    /// that answer over a store that may not hold the address yet: no row for an own address; an own identity is
+    /// recorded as an Internal Transfer.
+    @MainActor
+    func testACallersOwnDestinationReachesTheChokePoint() async throws {
+        for site in sites {
+            let dao = try makeDAO()
+            let (context, _) = try siteContext(dao: dao)
+            // Not in the store: only the caller knows it is own.
+            try await site.run(walletId, foreignDestination(site.kind), .spendingWallet, context) {}
+            let rows = dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
+            switch site.kind {
+            case .platform, .core: XCTAssertTrue(rows.isEmpty, site.name)
+            case .identity: XCTAssertEqual(rows.map(\.isOwnDestination), [true], site.name)
+            }
+        }
+    }
+
+    /// The ledger decides once whose an identity is, from the spending wallet's store, and stores it: History reads
+    /// that answer (`CreditSendActivityItem(record:)`) and decides nothing again.
+    @MainActor
+    func testTheLedgerStoresWhoseTheIdentityIs() async throws {
+        for site in sites where site.kind == .identity {
+            let dao = try makeDAO()
+            let (context, container) = try siteContext(dao: dao)
+            let identityId = try XCTUnwrap(ScriptAddressCodec.base58Decode(identity))
+            let wallet = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PersistentWallet>()).first)
+            let ownIdentity = PersistentIdentity(identityId: identityId, network: .testnet)
+            ownIdentity.wallet = wallet
+            container.mainContext.insert(ownIdentity)
+            try container.mainContext.save()
+            try await site(walletId, identity, context) {}
+            try await site(otherWalletId, identity, context) {}
+            let own = dao.records(walletId: walletId, scope: Network.testnet.persistenceScope)
+            let other = dao.records(walletId: otherWalletId, scope: Network.testnet.persistenceScope)
+            XCTAssertEqual(own.map(\.isOwnDestination), [true], site.name)
+            XCTAssertEqual(other.map(\.isOwnDestination), [false], "\(site.name): another wallet's identity")
+            XCTAssertEqual(own.map { CreditSendActivityItem(record: $0).title },
+                           [String(localized: "Internal Transfer", comment: "")])
+        }
+    }
+
     // MARK: - History rows
 
-    private func record(_ send: CreditSend, status: CreditSendStatus = .sent) -> CreditSendRecord {
+    private func record(_ send: CreditSend, own: Bool = false, status: CreditSendStatus = .sent) -> CreditSendRecord {
         CreditSendRecord(id: 7, operationId: "op", walletId: walletId, scope: scope, send: send,
-                         status: status, sentAt: sentAt)
+                         isOwnDestination: own, status: status, sentAt: sentAt)
     }
 
     func testASendToSomeoneElseReadsSentAndNamesTheRecipient() {
         for route in everyRoute {
-            let items = SwiftDashSDKWalletSource.creditSendItems(records: [record(route)]) { _ in false }
-            XCTAssertEqual(items.count, 1)
-            let item = items[0]
+            let item = CreditSendActivityItem(record: record(route))
             XCTAssertEqual(item.title, String(localized: "Sent", comment: ""))
             XCTAssertEqual(item.detailsText, ShieldedActivityItem.shortAddress(route.destination))
             XCTAssertEqual(item.destinationName, route.destination)
@@ -457,7 +510,7 @@ final class CreditSendHistoryTests: XCTestCase {
 
     func testASendToTheWalletsOwnAccountReadsInternalTransfer() {
         for route in everyRoute {
-            let item = SwiftDashSDKWalletSource.creditSendItems(records: [record(route)]) { _ in true }.first
+            let item: CreditSendActivityItem? = CreditSendActivityItem(record: record(route, own: true))
             XCTAssertEqual(item?.title, String(localized: "Internal Transfer", comment: ""))
             XCTAssertNil(item?.detailsText)
             XCTAssertEqual(item?.signedDashAmount, 1_000_000, "own funds moved: no sign")
@@ -467,15 +520,14 @@ final class CreditSendHistoryTests: XCTestCase {
 
     func testPendingAndSubmittingSendsSayPending() {
         for status in [CreditSendStatus.pending, .submitting] {
-            let item = SwiftDashSDKWalletSource.creditSendItems(
-                records: [record(send(.identity, .identity), status: status)]) { _ in false }.first
+            let item: CreditSendActivityItem? = CreditSendActivityItem(record: record(send(.identity, .identity), status: status))
             XCTAssertEqual(item?.trailingStatusText, String(localized: "Pending", comment: ""))
         }
     }
 
     func testTheSourceIsNamed() {
-        let platform = CreditSendActivityItem(record: record(send(.platform, .core)), isOwnDestination: false)
-        let identity = CreditSendActivityItem(record: record(send(.identity, .core)), isOwnDestination: false)
+        let platform = CreditSendActivityItem(record: record(send(.platform, .core)))
+        let identity = CreditSendActivityItem(record: record(send(.identity, .core)))
         XCTAssertEqual(platform.sourceSymbol, "creditcard.fill")
         XCTAssertEqual(identity.sourceSymbol, "person.crop.circle.fill")
         XCTAssertNotEqual(platform.sourceName, identity.sourceName)
