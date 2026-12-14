@@ -334,9 +334,7 @@ final class PreparedExternalSend {
     /// The Current identity an Identity-source send was prepared for, read before its balance check; nil on the other
     /// routes, or when there was no Current identity.
     fileprivate(set) var sourceIdentityId: Data?
-    /// Whose an Identity ID destination is, on the Current identity read at preparation, the one Confirm shows as
-    /// "Your identity": the wallet's own when it is the Current identity, someone else's otherwise. Unknown to the
-    /// send for every other destination, which the ledger reads itself.
+    /// Whose the destination is on Send's read, the one Confirm shows (`SendAmountRequest.destinationOwner`).
     fileprivate(set) var destinationOwner: CreditSendDestinationOwner = .unknownToSite
     private var plan: Plan?
     /// Whether a `send` took the plan, as opposed to `discard`.
@@ -391,8 +389,11 @@ final class PreparedExternalSend {
 @MainActor
 protocol ExternalSendExecuting: AnyObject {
     /// `sweepCredits`: the Shielded sweep plan's exact credits on a Shielded Max (`SendAmountRequest.sweepCredits`).
+    /// `destinationOwner`: whose the destination is on Send's read, the one Confirm shows
+    /// (`SendAmountRequest.destinationOwner`); History's row of a credit send keeps it.
     func prepare(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome
     func discard(_ prepared: PreparedExternalSend)
@@ -475,35 +476,20 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     func prepare(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend {
         if route.source == .core, isBlockedByInitialRestoreSync() {
             throw ExternalSendError.initialRestoreSync
         }
         let context = currentContext()
         let sourceIdentityId = route.source == .identity ? currentIdentityId() : nil
-        let destinationOwner = Self.destinationOwner(
-            of: destination, currentIdentityId: currentIdentityId(), walletId: context.walletId)
         let prepared = try await prepareRoute(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
         prepared.context = context
         prepared.sourceIdentityId = sourceIdentityId
         prepared.destinationOwner = destinationOwner
         return prepared
-    }
-
-    /// Whose `destination` is for History's row: an Identity ID is the wallet's own when it is the Current identity
-    /// (what Confirm calls "Your identity"), someone else's otherwise; every other destination is left to the ledger.
-    static func destinationOwner(
-        of destination: Destination, currentIdentityId: Data?, walletId: Data?
-    ) -> CreditSendDestinationOwner {
-        switch destination.type {
-        case .identityID:
-            guard let walletId else { return .unknownToSite }
-            return currentIdentityId?.toBase58String() == destination.text ? .spendingWallet(walletId) : .someoneElse
-        case .coreAddress, .shieldedAddress, .platformAddress, .paymentRequest:
-            return .unknownToSite
-        }
     }
 
     /// Whether preparation refuses a typed amount on `route` only by checks Send makes too (the same fee estimate in

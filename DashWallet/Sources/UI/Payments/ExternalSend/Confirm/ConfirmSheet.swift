@@ -298,7 +298,8 @@ private let previewShielded =
 @MainActor
 private final class PreviewExecutor: ExternalSendExecuting {
     func prepare(route: SendRoute, destination: Destination, amount: UInt64,
-                 isMax: Bool, sweepCredits: UInt64?) async throws -> PreparedExternalSend {
+                 isMax: Bool, sweepCredits: UInt64?,
+                 destinationOwner: CreditSendDestinationOwner) async throws -> PreparedExternalSend {
         throw ExternalSendError.feeUnavailable
     }
 

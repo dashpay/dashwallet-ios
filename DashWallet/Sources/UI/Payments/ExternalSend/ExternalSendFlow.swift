@@ -636,10 +636,12 @@ private final class PreparedSendRecorder: ExternalSendExecuting {
     }
 
     func prepare(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend {
         try await base.prepare(
-            route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+            route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits,
+            destinationOwner: destinationOwner)
     }
 
     /// Sends running now in any flow, counted until the executor returns.

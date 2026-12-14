@@ -22,6 +22,8 @@ import Foundation
 struct SelectSourceIdentity: Equatable {
     let id: String
     let username: String?
+    /// The wallet the identity was read for.
+    var walletId: Data? = nil
 }
 
 /// The one place Select source reads the Current identity of the active wallet. Faked in tests.
@@ -38,7 +40,9 @@ struct WalletCurrentIdentityReader: CurrentIdentityReading {
         guard info.isCurrentNetworkContextReady else { return nil }
         let snapshot = info.refreshedSnapshot()
         guard let id = snapshot.identityId?.toBase58String() else { return nil }
-        return SelectSourceIdentity(id: id, username: snapshot.username)
+        // The Current identity is the active wallet's, read in the same main-actor step.
+        return SelectSourceIdentity(
+            id: id, username: snapshot.username, walletId: SwiftDashSDKHost.shared.wallet?.walletId)
     }
 }
 

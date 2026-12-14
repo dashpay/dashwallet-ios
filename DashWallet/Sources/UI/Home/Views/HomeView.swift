@@ -1287,8 +1287,9 @@ enum HomeTransactionRoute {
     /// Platform"), shown in the small badge next to the time. Nil for plain
     /// self-sends and non-transfers.
     static func details(of txItem: Transaction) -> String? {
-        // A lock paying a Shielded address that is not provably the wallet's
-        // own names where the money went, as the Shielded history's Sent rows do.
+        // A lock paying someone else's Shielded address, proven, names where
+        // the money went, as the Shielded history's Sent rows do; an own or
+        // undecided recipient keeps the route.
         if let recipient = txItem.shieldedRecipientAddress {
             return ShieldedActivityItem.shortAddress(recipient)
         }

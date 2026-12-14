@@ -2205,6 +2205,23 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 nonFailedWithdrawalDestinations.insert(address)
             }
         }
+        // An ownership answer the store could not give counts as not owned,
+        // as before; the rebuild logs how many there were, once.
+        var unknownOwners = 0
+        defer {
+            if unknownOwners > 0 {
+                DWLogger.log("History: \(unknownOwners) address owner(s) unknown, read as someone else's")
+            }
+        }
+        func owned(_ answer: Bool?) -> Bool {
+            switch answer {
+            case true?: return true
+            case false?: return false
+            case nil:
+                unknownOwners += 1
+                return false
+            }
+        }
         var items: [ShieldedActivityItem] = []
         for row in byEntry.values {
             let reconstructedAmountCredits = projectedShieldedAmountCredits(
@@ -2216,7 +2233,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             switch row.kindTag {
             case ShieldedActivityItem.Kind.withdrawal.rawValue:
                 let address = withdrawalDestinationAddress(counterparty: row.counterparty)
-                if let address, owned(isCoreAddress(address, ofWallet: walletId, in: context), kind: "Core") {
+                if let address, owned(isCoreAddress(address, ofWallet: walletId, in: context)) {
                     if let item = ownWithdrawalHistoryItem(
                         row: row, amountCredits: reconstructedAmountCredits, address: address,
                         coreTransactions: coreTransactions, observeDestination: observeDestination) {
@@ -2242,7 +2259,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // unknown" for an own-initiated operation.
                 let address = unshieldDestinationAddress(counterparty: row.counterparty)
                 let isExternal = address.map {
-                    !owned(isPlatformAddress($0, ofWallet: walletId, in: context), kind: "Platform")
+                    !owned(isPlatformAddress($0, ofWallet: walletId, in: context))
                 } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -2264,7 +2281,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits))
             case ShieldedActivityItem.Kind.shieldedSpend.rawValue:
                 if let address = unshieldDestinationAddress(counterparty: row.counterparty) {
-                    let isExternal = !owned(isPlatformAddress(address, ofWallet: walletId, in: context), kind: "Platform")
+                    let isExternal = !owned(isPlatformAddress(address, ofWallet: walletId, in: context))
                     items.append(ShieldedActivityItem(
                         row: row,
                         kindOverride: .unshield,
@@ -2275,8 +2292,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 }
 
                 if let address = withdrawalDestinationAddress(counterparty: row.counterparty) {
-                    let isOwnAddress = owned(
-                        isCoreAddress(address, ofWallet: walletId, in: context), kind: "Core")
+                    let isOwnAddress = owned(isCoreAddress(address, ofWallet: walletId, in: context))
                     if isOwnAddress {
                         if let item = ownWithdrawalHistoryItem(
                             row: row, amountCredits: reconstructedAmountCredits, address: address,
@@ -2544,18 +2560,6 @@ class SwiftDashSDKWalletSource: TransactionSource {
         descriptor.fetchLimit = 1
         guard let rows = try? context.fetch(descriptor) else { return nil }
         return !rows.isEmpty
-    }
-
-    /// History's reading of an ownership answer: an unknown one (the store
-    /// could not be read) counts as not owned, as before, and is logged.
-    private static func owned(_ answer: Bool?, kind: String) -> Bool {
-        switch answer {
-        case true?: return true
-        case false?: return false
-        case nil:
-            DWLogger.log("History: owner of a \(kind) address unknown, read as someone else's")
-            return false
-        }
     }
 
     /// True when the Base58 identity id `identity` is one of wallet

@@ -571,6 +571,58 @@ final class CreditSendHistoryTests: XCTestCase {
         XCTAssertNotEqual(platform.sourceName, identity.sourceName)
     }
 
+    // MARK: - Own-destination hints
+
+    /// Every site that tells the ledger a destination is a wallet's own passes the id of the wallet its address or
+    /// identity was read for, read in the same step: the receive address with its wallet (Internal Transfer's and the
+    /// identity withdrawal's Transparent target), the Platform snapshot with the wallet it was read for (the identity
+    /// withdrawal's Platform target), the wallet the Top Up sheet proved manages the identity (Platform and Shielded
+    /// routes) and Send's read of the Current identity (the new Send). No other site passes one.
+    func testEveryOwnDestinationHintCarriesTheWalletItWasReadFor() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DashWallet/Sources")
+        func code(_ file: String) throws -> String {
+            try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+        }
+        let expected: [(file: String, hints: [String], reads: [String])] = [
+            ("UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift",
+             [".spendingWallet(own.walletId)"],
+             ["let own = SwiftDashSDKReceiveAddressReader.receiveDestination()", "coreAddress = own.address"]),
+            ("UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift",
+             [".spendingWallet(own.walletId)", ".spendingWallet(addressesWalletId)"],
+             ["let own = SwiftDashSDKReceiveAddressReader.receiveDestination()", "toCoreAddress: own.address",
+              "guard let destination = coordinator.derivedAddresses.nextReceiveAddress?.address,\n"
+                + "            let addressesWalletId = coordinator.derivedAddressesWalletId,"]),
+            ("UI/DashPay/Profile/SDKIdentityProfileSheet.swift",
+             [".spendingWallet(wallet.walletId)", ".spendingWallet(wallet.walletId)"],
+             ["try IdentityCreditsTopUp.requireActiveWallet(wallet, manages: identityId)",
+              "try Self.requireActiveWallet(wallet, manages: identityId)"]),
+            ("UI/Payments/ExternalSend/Send/SendAmountViewModel.swift",
+             [".spendingWallet($0)"],
+             ["ownIdentityWalletId: pairFacts.ownIdentityWalletId"]),
+        ]
+        var found: [String: Int] = [:]
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let count = text.components(separatedBy: ".spendingWallet(").count - 1
+            if count > 0 { found[file.lastPathComponent] = count }
+        }
+        found["CreditSendActivityStore.swift"] = nil // the choke point that reads the hint
+        XCTAssertEqual(found, Dictionary(uniqueKeysWithValues: expected.map {
+            (URL(fileURLWithPath: $0.file).lastPathComponent, $0.hints.count) }))
+        for (file, hints, reads) in expected {
+            let text = try code(file)
+            for hint in hints { XCTAssertTrue(text.contains(hint), "\(file): \(hint)") }
+            for read in reads { XCTAssertTrue(text.contains(read), "\(file): \(read)") }
+        }
+        // The Platform snapshot's wallet is stored with the snapshot, not read from the bound wallet.
+        let coordinator = try code("Infrastructure/SwiftDashSDK/PlatformAddressSyncCoordinator.swift")
+        XCTAssertTrue(coordinator.contains("derivedAddressesWalletId = session.scope.walletId"))
+        XCTAssertFalse(coordinator.contains("var derivedAddressesWalletId: Data? { wallet?.walletId }"))
+    }
+
     // MARK: - Coverage
 
     /// The SDK calls that spend Platform-address or identity credits are made only inside the recording wrappers, so

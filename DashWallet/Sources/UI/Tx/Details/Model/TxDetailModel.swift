@@ -704,9 +704,9 @@ extension TxDetailModel {
             let source = transaction.isCoinJoinFundedTransfer
                 ? String(localized: "CoinJoin balance", comment: "The wallet's mixed (CoinJoin) funds as the source of an internal transfer")
                 : transparent
-            // A lock paying a Shielded address that is not provably the
-            // wallet's own names the recorded recipient, not the wallet's own
-            // Shielded balance.
+            // A lock paying someone else's Shielded address, proven, names the
+            // recorded recipient; an own or undecided recipient reads as the
+            // wallet's own Shielded balance.
             var rows: [DWTitleDetailItem] = [
                 DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: source),
                 DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""),

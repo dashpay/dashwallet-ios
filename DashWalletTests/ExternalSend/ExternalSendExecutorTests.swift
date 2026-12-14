@@ -2226,32 +2226,20 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(credits.runs.isEmpty, "never the coordinator seam")
     }
 
-    /// The identity routes hand the ledger the reading Confirm showed: the Current identity is the wallet's own, any
-    /// other identity someone else's; addresses are left to the ledger.
-    func testTheIdentityRoutesPassConfirmsReadingOfTheOwner() async throws {
-        let walletId = try XCTUnwrap(context.walletId)
-        XCTAssertEqual(ExternalSendExecutor.destinationOwner(
-            of: Destination(type: .identityID, text: Self.identityA.toBase58String()),
-            currentIdentityId: Self.identityA, walletId: walletId), .spendingWallet(walletId))
-        XCTAssertEqual(ExternalSendExecutor.destinationOwner(
-            of: Destination(type: .identityID, text: "identity-id-recipient"),
-            currentIdentityId: Self.identityA, walletId: walletId), .someoneElse)
-        XCTAssertEqual(ExternalSendExecutor.destinationOwner(
-            of: Destination(type: .identityID, text: Self.identityA.toBase58String()),
-            currentIdentityId: Self.identityA, walletId: nil), .unknownToSite)
-        for type in [Destination.Kind.coreAddress, .platformAddress, .shieldedAddress] {
-            XCTAssertEqual(ExternalSendExecutor.destinationOwner(
-                of: Destination(type: type, text: "x"), currentIdentityId: Self.identityA, walletId: walletId),
-                .unknownToSite)
-        }
-
+    /// The identity routes hand History's row the owner Confirm's read gave at preparation; the executor reads none
+    /// of its own.
+    func testTheIdentityRoutesPassTheOwnerConfirmGave() async throws {
         scriptIdentity()
+        let walletId = Data(repeating: 9, count: 32)
         let executor = makeExecutor()
-        _ = await executor.send(try await prepare(executor, .platformToIdentity))
-        _ = await executor.send(try await prepare(executor, .identityToIdentity, amount: Self.identityAmount))
-        _ = await executor.send(try await prepare(executor, .identityToCore, amount: Self.identityAmount))
-        XCTAssertEqual(identityTopUp.owners, [.someoneElse], "another identity than the Current one")
-        XCTAssertEqual(identityCredits.owners, [.someoneElse, .unknownToSite])
+        _ = await executor.send(try await executor.prepare(
+            route: .platformToIdentity, destination: destination(for: .platformToIdentity), amount: Self.amount,
+            isMax: false, sweepCredits: nil, destinationOwner: .spendingWallet(walletId)))
+        _ = await executor.send(try await executor.prepare(
+            route: .identityToIdentity, destination: destination(for: .identityToIdentity),
+            amount: Self.identityAmount, isMax: false, sweepCredits: nil, destinationOwner: .someoneElse))
+        XCTAssertEqual(identityTopUp.owners, [.spendingWallet(walletId)])
+        XCTAssertEqual(identityCredits.owners, [.someoneElse])
     }
 
     func testCreditSourceCompletedIsSentOncePerRoute() async throws {
@@ -3712,5 +3700,16 @@ extension PlatformWithdrawalAmountCheck {
         PlatformWithdrawalAmountCheck(
             amountCredits: amountCredits, canWithdraw: canWithdraw, estimatedFeeCredits: canWithdraw ? feeCredits : 0,
             reason: canWithdraw ? nil : reason, minWithdrawableCredits: minCredits, maxWithdrawableCredits: maxCredits)
+    }
+}
+
+/// The executor's tests prepare sends whose owner History's row does not read.
+extension ExternalSendExecutor {
+    func prepare(
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+    ) async throws -> PreparedExternalSend {
+        try await prepare(
+            route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits,
+            destinationOwner: .unknownToSite)
     }
 }

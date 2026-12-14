@@ -173,8 +173,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var sdk: SDK?
     private var walletManager: PlatformWalletManager?
     private var wallet: ManagedPlatformWallet?
-    /// The wallet `derivedAddresses` belong to; nil while none is bound.
-    var derivedAddressesWalletId: Data? { wallet?.walletId }
+    /// The wallet the `derivedAddresses` snapshot was read for, set with it; nil while it is empty.
+    private(set) var derivedAddressesWalletId: Data?
     private var platformAddressWallet: ManagedPlatformAddressWallet?
     private var modelContainer: ModelContainer?
 
@@ -363,6 +363,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         platformBalanceSession = nil
         activeAddressCount = 0
         derivedAddresses = []
+        derivedAddressesWalletId = nil
     }
 
     /// Platform recovery must never turn a failed Core start into a periodic
@@ -1233,6 +1234,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformBalanceSession = nil
             activeAddressCount = 0
             derivedAddresses = []
+            derivedAddressesWalletId = nil
         }
         if !preservingShieldedBalance { shieldedBalances.clear() }
         latestObservedShieldedBalance = shieldedBalance
@@ -1941,6 +1943,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     address: row.address, accountIndex: row.accountIndex,
                     addressIndex: row.addressIndex, isUsed: row.isUsed, balance: row.balance)
             }
+            derivedAddressesWalletId = session.scope.walletId
             activeAddressCount = snapshot?.activeAddressCount ?? 0
             return snapshot == nil ? .unavailable : .available
         } catch {

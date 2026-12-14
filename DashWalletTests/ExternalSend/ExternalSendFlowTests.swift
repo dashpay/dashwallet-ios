@@ -3011,7 +3011,8 @@ private final class FakeExecutor: ExternalSendExecuting {
     var onPrepare: (() -> Void)?
 
     func prepare(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend {
         preparedDestinations.append(destination)
         onPrepare?()
