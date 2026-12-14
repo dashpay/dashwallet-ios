@@ -30,7 +30,9 @@ protocol ProvideAmountViewControllerDelegate: AnyObject {
 final class ProvideAmountViewController: SendAmountViewController {
     weak var delegate: ProvideAmountViewControllerDelegate?
 
-    public var locksBalance = false
+    public var locksBalance = false {
+        didSet { sendAmountModel.onLockScreen = locksBalance }
+    }
 
     private let address: String
     /// Pre-fill amount in duffs (0 ⇒ empty). Replaces the old `DSPaymentProtocolDetails` — the only
@@ -91,7 +93,7 @@ final class ProvideAmountViewController: SendAmountViewController {
         stackView.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(stackView)
         
-        let balanceLabel = NSLocalizedString("Dash balance", comment: "")
+        let balanceLabel = String(localized: "Dash balance", comment: "")
 
         let intro = ProvideAmountIntro(
             destination: address,
@@ -187,7 +189,7 @@ struct ProvideAmountIntro<Content: View>: View {
     
     var body: some View {
         SendIntro(
-            title: NSLocalizedString("Send", comment: "Send Screen"),
+            title: String(localized: "Send", comment: "Send Screen"),
             destination: destination,
             dashBalance: model.walletBalance,
             balanceLabel: balanceLabel + ":",

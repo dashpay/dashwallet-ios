@@ -93,6 +93,13 @@ struct JoinDashPayCopy {
     /// Can't register username") left the user nothing to act on once the
     /// create screen, whose alert used to carry the reason, had stepped aside.
     var failureReason: String? = nil
+    /// The failure record's explanation. When set, `.creationFailed` shows it alone.
+    var failureExplanation: String?
+
+    /// The row reports a failure from the failure record rather than from the bridge.
+    var isRecordBackedFailure: Bool {
+        state == .creationFailed && failureExplanation != nil
+    }
 
     /// The legacy status object that owns the "(1/3) Processing Payment" copy
     /// and its failure variants in all 43 locales. Built rather than
@@ -129,67 +136,56 @@ struct JoinDashPayCopy {
     var title: String {
         switch state {
         case .retryLoading:
-            return NSLocalizedString("Retry loading identity", comment: "Identity recovery")
+            return String(localized: "Retry loading identity", comment: "Identity recovery")
         case .loading:
-            return NSLocalizedString("Loading identity…", comment: "DashPay registration recovery")
+            return String(localized: "Loading identity…", comment: "DashPay registration recovery")
         case .none:
-            return NSLocalizedString("Join DashPay", comment: "")
+            return String(localized: "Join DashPay", comment: "")
         case .callToAction:
-            return NSLocalizedString("Upgrade to DashPay", comment: "")
+            return String(localized: "Upgrade to DashPay", comment: "")
         case .creating:
             return isContested
-                ? String.localizedStringWithFormat(
-                    NSLocalizedString("Requesting – %@", comment: "Usernames — Home row title while a contested username is being submitted"),
-                    username)
-                : String.localizedStringWithFormat(
-                    NSLocalizedString("Creating – %@", comment: "Usernames — Home row title while a username is being registered"),
-                    username)
+                ? String(localized: "Requesting – \(username)", comment: "Usernames — Home row title while a contested username is being submitted")
+                : String(localized: "Creating – \(username)", comment: "Usernames — Home row title while a username is being registered")
         case .voting:
-            return String.localizedStringWithFormat(
-                NSLocalizedString("Voting – %@", comment: "Usernames — Home row title while the network votes on a username"),
-                username)
+            return String(localized: "Voting – \(username)", comment: "Usernames — Home row title while the network votes on a username")
         case .usernameRequired:
-            return NSLocalizedString("Finish username registration", comment: "DashPay registration recovery")
+            return String(localized: "Finish username registration", comment: "DashPay registration recovery")
         case .registered, .creationFailed, .interrupted:
             return username
         case .approved:
-            return NSLocalizedString("Your username has been successfully created", comment: "Usernames")
+            return String(localized: "Your username has been successfully created", comment: "Usernames")
         // A request that never completed and a name given to someone else
         // are both "rejected"; a locked name is its own ending, and saying
         // so is the difference between "pick another name" and "this name
         // now exists for nobody".
         case .failed, .contested:
-            return String.localizedStringWithFormat(
-                NSLocalizedString("Rejected – %@", comment: "Usernames — Home row title after a username request was refused"),
-                username)
+            return String(localized: "Rejected – \(username)", comment: "Usernames — Home row title after a username request was refused")
         case .blocked:
-            return String.localizedStringWithFormat(
-                NSLocalizedString("Blocked – %@", comment: "Usernames — Home row title after the network locked a requested username"),
-                username)
+            return String(localized: "Blocked – \(username)", comment: "Usernames — Home row title after the network locked a requested username")
         }
     }
     
     var subtitle: String {
         switch state {
         case .none:
-            return NSLocalizedString("Request your username", comment: "")
+            return String(localized: "Request your username", comment: "")
         case .usernameRequired:
-            return NSLocalizedString("Your identity is ready. Use its existing credits to register a username.", comment: "DashPay registration recovery")
+            return String(localized: "Your identity is ready. Use its existing credits to register a username.", comment: "DashPay registration recovery")
         case .callToAction:
             switch shieldedSnapshot?.state {
             case .maturing(let readyAt):
                 let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
-                return String.localizedStringWithFormat(
-                    NSLocalizedString("Your Shielded balance is resting — you can register privately around %@", comment: "Usernames"),
-                    time)
+                return String(localized: "Your Shielded balance is resting — you can register privately around \(time)", comment: "Usernames")
             case .ready:
-                return NSLocalizedString("Your Shielded balance is ready — register your username privately now", comment: "Usernames")
+                return String(localized: "Your Shielded balance is ready — register your username privately now", comment: "Usernames")
             case .needsFunding, .poolTooSmall, nil:
-                return NSLocalizedString("Add to your Shielded balance now and register your username privately a few hours later", comment: "Usernames")
+                return String(localized: "Add to your Shielded balance now and register your username privately a few hours later", comment: "Usernames")
             }
         case .creating where surface == .more:
-            return NSLocalizedString("Submitting username to the Dash network. It might take a few minutes.", comment: "Usernames")
+            return String(localized: "Submitting username to the Dash network. It might take a few minutes.", comment: "Usernames")
         case .creationFailed:
+            if let failureExplanation { return failureExplanation }
             // The step, then the reason on its own line — the same shape as the
             // voting subtitle's deadline.
             guard let failureReason, !failureReason.isEmpty else {
@@ -199,32 +195,30 @@ struct JoinDashPayCopy {
         case .creating:
             return registrationStatus.stateDescription()
         case .interrupted:
-            return NSLocalizedString(
-                "Registration was interrupted",
+            return String(
+                localized: "Registration was interrupted",
                 comment: "Usernames — the app closed before the registration finished")
         case .voting:
-            let deciding = NSLocalizedString(
-                "Masternode owners are deciding whether you get this username.",
+            let deciding = String(
+                localized: "Masternode owners are deciding whether you get this username.",
                 comment: "Usernames")
             if let endTime = DWContestedNameStatusService.shared.pendingVotingEndTime {
-                return deciding + "\n" + String.localizedStringWithFormat(
-                    NSLocalizedString("Results on %@", comment: "Usernames — when a username vote closes"),
-                    DWDateFormatter.sharedInstance.dateOnly(from: endTime))
+                return deciding + "\n" + String(localized: "Results on \(DWDateFormatter.sharedInstance.dateOnly(from: endTime))", comment: "Usernames — when a username vote closes")
             }
-            return deciding + " " + NSLocalizedString(
-                "We will notify you when voting ends.",
+            return deciding + " " + String(
+                localized: "We will notify you when voting ends.",
                 comment: "Usernames")
         case .approved:
-            return NSLocalizedString("Get started by setting up your profile picture and other information.", comment: "Usernames")
+            return String(localized: "Get started by setting up your profile picture and other information.", comment: "Usernames")
         // One title, three reasons: the request never completed, the network
         // refused the name, or the vote went to someone else. Only the last
         // two are verdicts on the name itself.
         case .failed:
-            return NSLocalizedString("Your username request did not go through. Try again.", comment: "Usernames")
+            return String(localized: "Your username request did not go through. Try again.", comment: "Usernames")
         case .blocked:
-            return NSLocalizedString("The Dash network blocked this username. Nobody can register it — please try a different one.", comment: "Usernames")
+            return String(localized: "The Dash network blocked this username. Nobody can register it — please try a different one.", comment: "Usernames")
         case .contested:
-            return NSLocalizedString("The voting gave this username to someone else. Please try again with a different username.", comment: "Usernames")
+            return String(localized: "The voting gave this username to someone else. Please try again with a different username.", comment: "Usernames")
         case .loading, .retryLoading, .registered:
             return ""
         }
@@ -233,15 +227,15 @@ struct JoinDashPayCopy {
     var actionText: String {
         switch state {
         case .usernameRequired:
-            return NSLocalizedString("Continue", comment: "DashPay registration recovery")
+            return String(localized: "Continue", comment: "DashPay registration recovery")
         case .callToAction:
-            return NSLocalizedString("Upgrade", comment: "")
+            return String(localized: "Upgrade", comment: "")
         case .approved:
-            return NSLocalizedString("Edit profile", comment: "")
+            return String(localized: "Edit profile", comment: "")
         case .failed, .blocked, .contested, .creationFailed:
-            return NSLocalizedString("Try again", comment: "Usernames")
+            return String(localized: "Try again", comment: "Usernames")
         default:
-            return NSLocalizedString("Retry", comment: "")
+            return String(localized: "Retry", comment: "")
         }
     }
 
@@ -318,7 +312,8 @@ struct JoinDashPayMenuItem: View {
             surface: surface,
             shieldedSnapshot: shieldedReadiness.standardSnapshot,
             registrationStep: viewModel.registrationStep,
-            failureReason: viewModel.failureReason)
+            failureReason: viewModel.failureReason,
+            failureExplanation: viewModel.failureExplanation)
     }
 
     var body: some View {
@@ -346,7 +341,7 @@ struct JoinDashPayMenuItem: View {
                 HStack(spacing: 0) {
                     Spacer()
 
-                    Text(NSLocalizedString("Available after sync finishes", comment: "DashPay"))
+                    Text(String(localized: "Available after sync finishes", comment: "DashPay"))
                         .dashFont(.footnote)
                         .foregroundStyle(Color.dash.blue)
                         .padding(.horizontal, 16)
@@ -360,7 +355,8 @@ struct JoinDashPayMenuItem: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if let onDismiss {
+            // A record-backed failure goes only when the next registration starts or one succeeds.
+            if let onDismiss, !copy.isRecordBackedFailure {
                 Button {
                     onDismiss(viewModel.state)
                 } label: {
@@ -461,7 +457,7 @@ struct JoinDashPayMenuItem: View {
                 // A glyph with no text child says nothing to VoiceOver — the
                 // same control on the request-details screen is named, and this
                 // one has to be too.
-                .accessibilityLabel(NSLocalizedString("What is username voting?", comment: "Usernames"))
+                .accessibilityLabel(String(localized: "What is username voting?", comment: "Usernames"))
             }
         }
         .padding(10)
@@ -578,7 +574,7 @@ struct JoinDashPayMenuItem: View {
 #Preview("Menu row — contested reporting") {
     ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Contested — “jordan”")
+            Text(verbatim: "Contested — “jordan”")
                 .dashFont(.footnote)
                 .foregroundStyle(Color.dash.secondaryText)
 
@@ -603,7 +599,7 @@ struct JoinDashPayMenuItem: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
 
-            Text("Auto-approved — “jordan2”")
+            Text(verbatim: "Auto-approved — “jordan2”")
                 .dashFont(.footnote)
                 .foregroundStyle(Color.dash.secondaryText)
                 .padding(.top, 8)
@@ -620,3 +616,40 @@ struct JoinDashPayMenuItem: View {
     }
 }
 
+/// The registration row after a charged Shielded failure, with the texts the failure record gives.
+#Preview("Failure record - checking") {
+    failureRecordRow(
+        "The registration did not go through.\nChecking where the money went…")
+}
+
+#Preview("Failure record - explained") {
+    failureRecordRow(
+        "The registration did not go through.\n"
+            + "0.03 Dash came back to your Platform balance. Add 0.01 Dash there to try again.")
+}
+
+#Preview("Failure record - nothing to add") {
+    failureRecordRow(
+        "The registration did not go through.\n"
+            + "0.03 Dash came back to your Platform balance — enough to register this username from it now.")
+}
+
+#Preview("Failure record - plain") {
+    JoinDashPayMenuItem(
+        viewModel: JoinDashPayViewModel(
+            previewState: .creationFailed, username: "jordan12345",
+            failureReason: "The registration did not go through."),
+        onTap: { _ in },
+        onDismiss: { _ in })
+        .padding(20)
+}
+
+@MainActor
+private func failureRecordRow(_ text: String) -> some View {
+    JoinDashPayMenuItem(
+        viewModel: JoinDashPayViewModel(
+            previewState: .creationFailed, username: "jordan12345", failureExplanation: text),
+        onTap: { _ in },
+        onDismiss: { _ in })
+        .padding(20)
+}

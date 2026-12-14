@@ -19,8 +19,19 @@ with tempfile.TemporaryDirectory(prefix="protocol-observation-") as directory:
     for path in (
         "DashWallet/Sources/Infrastructure/SwiftDashSDK/WalletProtocolCompatibilityController.swift",
         "DashWallet/Sources/UI/Main/ProtocolCompatibilityBanner.swift",
+        "DashWallet/Sources/Infrastructure/AppLogger.swift",
     ):
         (source / Path(path).name).symlink_to(repository / path)
+    # The log sink behind AppLogger is Objective-C; nothing here reads its lines.
+    (source / "DWLoggerStub.swift").write_text('''enum DWLogger {
+    static func log(_ message: String) {}
+    static func log(_ message: String, className: String) {}
+    static func logDebug(_ message: String, className: String) {}
+    static func logWarning(_ message: String, className: String) {}
+    static func logError(_ message: String, className: String) {}
+    static func sharedInstance() -> Any? { nil }
+}
+''')
     (sdk / "ProtocolVersionInfo.swift").symlink_to(
         repository.parent / "platform/packages/swift-sdk/Sources/SwiftDashSDK/ProtocolVersionInfo.swift")
     (tests / "WalletProtocolCompatibilityTests.swift").symlink_to(

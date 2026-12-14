@@ -735,6 +735,28 @@ final class VotingStoreTests: XCTestCase {
         XCTAssertFalse(store.isSendingAny)
     }
 
+    /// A cancelled PIN is the user's choice (info); any other refusal before sending is an error.
+    func testOnlyACancelledPromptWritesTheStoppedRunAsInfo() async {
+        let capture = CapturingLogger(marker: "Voting: Quick voting stopped before sending: ")
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+
+        for refusal in [MasternodeVoteCaster.CastError.authenticationCancelled, .authenticationFailed] {
+            let caster = RunCaster()
+            caster.refusal = refusal
+            let store = await makeRunStore(caster)
+            await store.runQuickVoting(store.quickVotePlan(for: store.contests))
+        }
+        DDLog.flushLog()
+
+        XCTAssertEqual(capture.flags, [.info, .error], "\(capture.texts)")
+        // The error field is the error's summary, not the sentence the screen shows.
+        let summaries = [MasternodeVoteCaster.CastError.authenticationCancelled, .authenticationFailed].map { AppLogMessage.errorSummary($0) }
+        for (text, summary) in zip(capture.texts, summaries) {
+            XCTAssertTrue(text.hasSuffix("before sending: \(summary)"), text)
+        }
+    }
+
     func testARunTheAuthenticationRefusesShowsNoProgress() async {
         let caster = RunCaster()
         caster.refusal = MasternodeVoteCaster.CastError.authenticationCancelled
@@ -1060,6 +1082,21 @@ final class VotingStoreTests: XCTestCase {
         guard case .failure(let reason) = result else { return XCTFail("the run says why it did not start") }
         XCTAssertEqual(reason, "Some of your masternodes may be missing from this list.")
         XCTAssertTrue(caster.runs.isEmpty)
+    }
+
+    /// AC-20: own masternodes that cannot vote are not missing from the list,
+    /// so Quick voting runs with the nodes that can.
+    func testQuickVotingRunsWhenOwnNodesCannotVote() async {
+        let caster = RunCaster()
+        let store = await makeRunStore(caster)
+        let plan = store.quickVotePlan(for: store.contests)
+        nodes.resolution = .init(nodes: [node(1), node(2)], mayBeIncomplete: false, ownNodesCannotVote: true)
+        await store.refresh()
+
+        await store.runQuickVoting(plan)
+
+        XCTAssertEqual(caster.runs.count, 1)
+        XCTAssertEqual(caster.runs.first?.map(\.normalizedLabel), ["alice", "bob"])
     }
 
     /// AC-20: before the wallet's sync is done the registry may answer only
@@ -1496,6 +1533,24 @@ final class VotingStoreTests: XCTestCase {
 
         XCTAssertTrue(store.nodeListMayBeIncomplete)
         XCTAssertEqual(store.votableNodes.map(\.proTxHash), [Data([1])])
+    }
+
+    /// Own masternodes without a voting-key account are a lasting state of
+    /// the wallet, not a missing node: the list stays complete.
+    func testOwnNodesCannotVoteLeavesTheNodeListComplete() async {
+        nodes.resolution = .init(nodes: [node(1)], mayBeIncomplete: false, ownNodesCannotVote: true)
+        let store = makeStore()
+
+        await store.refresh()
+
+        XCTAssertTrue(store.ownNodesCannotVote)
+        XCTAssertFalse(store.nodeListMayBeIncomplete)
+        XCTAssertFalse(store.nodeListMayMissNodes)
+        XCTAssertEqual(store.nodeResolution, .complete)
+
+        nodes.resolution = .init(nodes: [node(1)], mayBeIncomplete: false)
+        await store.refresh()
+        XCTAssertFalse(store.ownNodesCannotVote)
     }
 
     func testNodeListCompleteByDefault() async {

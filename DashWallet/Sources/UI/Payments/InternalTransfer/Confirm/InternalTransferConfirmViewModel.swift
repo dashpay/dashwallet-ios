@@ -79,8 +79,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         networkFeeCredits: UInt64?,
         totalDuffs: Int64?,
         coreToPlatformLockDuffs: UInt64?,
-        withdrawalFeeCredits: UInt64?,
-        isFullPlatformWithdrawal: Bool,
+        coreAssetLockFeeDuffs: UInt64? = nil,
         isFullShieldedSweep: Bool,
         platformShieldAmountWasMax: Bool,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -105,8 +104,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
                 amountDuffsUnsigned: amountDuffsUnsigned,
                 creditsAmount: creditsAmount,
                 coreToPlatformLockDuffs: coreToPlatformLockDuffs,
-                withdrawalFeeCredits: withdrawalFeeCredits,
-                isFullPlatformWithdrawal: isFullPlatformWithdrawal,
+                coreAssetLockFeeDuffs: coreAssetLockFeeDuffs,
                 isFullShieldedSweep: isFullShieldedSweep,
                 platformShieldAmountWasMax: platformShieldAmountWasMax,
                 coreShieldedDrain: coreShieldedDrain))
@@ -135,7 +133,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
     /// than taking a symbol inside the string.
     var dashAmountText: String {
         if let drain = request?.coreShieldedDrain {
-            guard let credits = drain.estimatedRecipientCredits else { return NSLocalizedString("Max", comment: "Whole wallet intent") }
+            guard let credits = drain.estimatedRecipientCredits else { return String(localized: "Max", comment: "Whole wallet intent") }
             return credits < 1000 ? "<0.00000001" : "≈ " + (credits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol
         }
         return (request?.amountDuffsUnsigned ?? 0).dashAmount.formattedDashAmountWithoutCurrencySymbol
@@ -147,8 +145,8 @@ final class InternalTransferConfirmViewModel: ObservableObject {
 
     var coreDrainExplanation: String? {
         guard request?.coreShieldedDrain != nil else { return nil }
-        return NSLocalizedString(
-            "All eligible Core funds available when you confirm will be moved to Shielded. The amount, total and fees shown are estimates. CoinJoin funds are excluded.",
+        return String(
+            localized: "All eligible Core funds available when you confirm will be moved to Shielded. The amount, total and fees shown are estimates. CoinJoin funds are excluded.",
             comment: "Core drain confirmation")
     }
 
@@ -166,7 +164,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         guard let request else { return nil }
         switch request.kind {
         case .route(let route):
-            return .route(route, isFullWithdrawal: request.isFullPlatformWithdrawal)
+            return .route(route)
         case .identityTopUp(let topUp):
             return .identityTopUp(from: topUp.source)
         case .identityWithdrawal(let withdrawal):

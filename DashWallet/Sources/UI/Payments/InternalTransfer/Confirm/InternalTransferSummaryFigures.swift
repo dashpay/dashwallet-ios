@@ -38,8 +38,8 @@ enum InternalTransferSummaryFigures {
     /// out of its lock rather than an L1 network fee, and says so.
     static func feeRowLabel(route: InternalTransferRoute?) -> String {
         route == .coreToPlatform
-            ? NSLocalizedString("Platform fee", comment: "")
-            : NSLocalizedString("Network fee", comment: "")
+            ? String(localized: "Platform fee", comment: "")
+            : String(localized: "Network fee", comment: "")
     }
 
     private static func feeFiatString(credits: UInt64) -> String {
@@ -70,16 +70,16 @@ enum InternalTransferSummaryFigures {
     }
 
     /// Fee for an identity withdrawal to `target`, as fiat: the protocol's
-    /// minimum fee for the transition it runs
-    /// (`IdentityWithdrawViewModel.minimumFeeCredits`). A lower bound, like
-    /// the Shield route's base fee — the SDK exposes no estimator for either
-    /// transition, and the reserve Max holds back is not what the transfer
-    /// costs.
+    /// minimum fee for the transition it runs plus, to Transparent, the Core
+    /// fee (`IdentityWithdrawViewModel.estimatedFeeCredits`). A lower bound,
+    /// like the Shield route's base fee — the SDK exposes no estimator for
+    /// either transition, and the reserve Max holds back is not what the
+    /// transfer costs.
     ///
     /// TODO(SwiftDashSDK): price this from the SDK once an identity-transition
     /// fee estimate is exposed.
     static func identityWithdrawalFeeFiat(target: IdentityWithdrawalTarget) -> String {
-        feeFiatString(credits: IdentityWithdrawViewModel.minimumFeeCredits(target: target))
+        feeFiatString(credits: IdentityWithdrawViewModel.estimatedFeeCredits(target: target))
     }
 
     /// The summary label for the identity endpoint, on whichever side it
@@ -119,11 +119,11 @@ enum InternalTransferSummaryFigures {
     static func balanceName(_ network: ChainNetwork) -> String {
         switch network {
         case .core:
-            return NSLocalizedString("Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+            return String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
         case .platform:
-            return NSLocalizedString("Platform balance", comment: "The Dash Platform credits balance")
+            return String(localized: "Platform balance", comment: "The Dash Platform credits balance")
         case .shielded:
-            return NSLocalizedString("Shielded balance", comment: "")
+            return String(localized: "Shielded balance", comment: "")
         }
     }
 }

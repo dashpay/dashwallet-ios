@@ -18,7 +18,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftDashSDK
 
 // MARK: - VoterNode
@@ -61,8 +60,8 @@ struct VoterNode: Identifiable, Hashable {
 
     var displayName: String {
         let type = isEvonode
-            ? NSLocalizedString("Evonode", comment: "Voting")
-            : NSLocalizedString("Masternode", comment: "Voting")
+            ? String(localized: "Evonode", comment: "Voting")
+            : String(localized: "Masternode", comment: "Voting")
         return "\(type) \(typeIndex)"
     }
 
@@ -84,22 +83,28 @@ struct VoterNode: Identifiable, Hashable {
 @MainActor
 final class MasternodeVoterRegistry {
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.voting")
+    private static let logger = AppLogger(category: "swift-sdk-migration.voting")
 
     init() {}
 
     /// Outcome of a votable-node resolution.
-    ///
-    /// `mayBeIncomplete` says the answer cannot be trusted as exhaustive: the
-    /// running wallet has no provider voting account *and* at least one active
-    /// registration went unmatched, so a node this wallet really can vote with
-    /// may be missing from `nodes`. The UI says so rather than presenting a
-    /// short list as the full picture.
     struct Resolution {
         let nodes: [VoterNode]
+        /// The answer cannot be trusted as exhaustive: the keychain could not
+        /// say whether a tracked node's voting key is stored, so a node this
+        /// wallet can vote with may be missing from `nodes`.
         let mayBeIncomplete: Bool
+        /// The wallet has active masternodes but no provider voting-key
+        /// account, so none of its own nodes can vote from it. A lasting
+        /// state of the wallet: no sync or retry changes it, and the list
+        /// is still complete.
+        let ownNodesCannotVote: Bool
+
+        init(nodes: [VoterNode], mayBeIncomplete: Bool, ownNodesCannotVote: Bool = false) {
+            self.nodes = nodes
+            self.mayBeIncomplete = mayBeIncomplete
+            self.ownNodesCannotVote = ownNodesCannotVote
+        }
 
         static let empty = Resolution(nodes: [], mayBeIncomplete: false)
     }
@@ -174,15 +179,17 @@ final class MasternodeVoterRegistry {
                     keySource: .walletIndex(index))
             }
 
-        // Only a missing provider voting account can hide a node we own. If
-        // every active registration matched, the account did not matter.
-        let mayBeIncomplete = !resolution.hasProviderPool && nodes.count < eligible.count
+        // Without a provider voting account no registration can match. An
+        // unmatched node alone says nothing: its voting key may belong to
+        // someone else.
+        let ownNodesCannotVote = !resolution.hasProviderPool
         Self.logger.info(
             "🗳️ VOTING :: votable nodes=\(nodes.count, privacy: .public) of \(eligible.count, privacy: .public) active registrations providerPool=\(resolution.hasProviderPool, privacy: .public)")
         // Exclusion is by the wallet's ELIGIBLE set (not just the votable
         // subset): a wallet-registered node stays out of the tracked list
         // even when its derived key didn't resolve.
-        return Resolution(nodes: nodes + trackedNodes, mayBeIncomplete: mayBeIncomplete || trackedKeyUnreadable)
+        return Resolution(
+            nodes: nodes + trackedNodes, mayBeIncomplete: trackedKeyUnreadable, ownNodesCannotVote: ownNodesCannotVote)
     }
 
     /// Tracked (wallet-independent) masternodes whose voting key the user

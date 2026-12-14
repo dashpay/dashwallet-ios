@@ -27,8 +27,15 @@ import UIKit
 /// avatar, compared with the identity's saved profile.
 @MainActor
 final class EditProfileViewModel: ObservableObject {
+    /// The DashPay contract's `maxLength` for `displayName` and
+    /// `publicMessage` (the same in all its schema versions).
     static let displayNameLimit = 25
-    static let aboutMeLimit = 250
+    static let aboutMeLimit = 140
+
+    /// Length as Platform counts it: JSON Schema `maxLength` counts Unicode
+    /// code points, not the grapheme clusters `String.count` counts (a flag
+    /// emoji is one character but two code points).
+    static func contractLength(_ text: String) -> Int { text.unicodeScalars.count }
 
     @Published var displayName: String
     @Published var aboutMe: String
@@ -42,21 +49,30 @@ final class EditProfileViewModel: ObservableObject {
     private let savedAboutMe: String
     private let savedAvatarURL: String?
 
-    init(identity: DWCurrentUserIdentityInfo = .shared) {
-        savedDisplayName = identity.displayTitle ?? ""
-        savedAboutMe = identity.publicMessage ?? ""
-        savedAvatarURL = identity.avatarURL
-        displayName = savedDisplayName
-        aboutMe = savedAboutMe
-        usernames = identity.usernames
+    convenience init(identity: DWCurrentUserIdentityInfo = .shared) {
+        self.init(
+            displayName: identity.displayTitle ?? "",
+            aboutMe: identity.publicMessage ?? "",
+            avatarURL: identity.avatarURL,
+            usernames: identity.usernames)
     }
 
-    /// The URL to save: the picked one, or the one already on the profile.
+    init(displayName: String, aboutMe: String, avatarURL: String?, usernames: [String]) {
+        savedDisplayName = displayName
+        savedAboutMe = aboutMe
+        savedAvatarURL = avatarURL
+        self.displayName = displayName
+        self.aboutMe = aboutMe
+        self.usernames = usernames
+    }
+
+    /// The URL shown and offered for editing: the picked one, or the one
+    /// already on the profile.
     var avatarURLString: String? { pickedAvatarURL ?? savedAvatarURL }
     var currentAvatarURL: String? { savedAvatarURL }
 
-    var isDisplayNameTooLong: Bool { displayName.count > Self.displayNameLimit }
-    var isAboutMeTooLong: Bool { aboutMe.count > Self.aboutMeLimit }
+    var isDisplayNameTooLong: Bool { Self.contractLength(displayName) > Self.displayNameLimit }
+    var isAboutMeTooLong: Bool { Self.contractLength(aboutMe) > Self.aboutMeLimit }
     var isValid: Bool { !isDisplayNameTooLong && !isAboutMeTooLong }
 
     var hasChanges: Bool {
@@ -90,6 +106,9 @@ struct EditProfileScreen: View {
     /// What to open once the source sheet has gone: UIKit cannot present
     /// over a sheet that is still dismissing.
     @State private var afterAvatarSources: (() -> Void)?
+    /// Whether an on-screen keyboard takes up the bottom of the screen; with
+    /// a hardware keyboard it does not, and Save stays reachable.
+    @State private var isSoftwareKeyboardShown = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -98,7 +117,7 @@ struct EditProfileScreen: View {
                     DashUIKit.NavigationBarElement.close.button(action: close)
                 },
                 central: {
-                    Text(NSLocalizedString("Edit Profile", comment: ""))
+                    Text(String(localized: "Edit Profile", comment: ""))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 })
@@ -111,7 +130,7 @@ struct EditProfileScreen: View {
                         .padding(.bottom, 64)
 
                     ProfileTextField(
-                        title: NSLocalizedString("Display Name", comment: ""),
+                        title: String(localized: "Display Name", comment: ""),
                         text: $viewModel.displayName,
                         limit: EditProfileViewModel.displayNameLimit,
                         isMultiline: false,
@@ -121,7 +140,7 @@ struct EditProfileScreen: View {
                         .onSubmit { focusedField = .aboutMe }
 
                     ProfileTextField(
-                        title: NSLocalizedString("About me", comment: ""),
+                        title: String(localized: "About me", comment: ""),
                         text: $viewModel.aboutMe,
                         limit: EditProfileViewModel.aboutMeLimit,
                         isMultiline: true,
@@ -136,11 +155,11 @@ struct EditProfileScreen: View {
             }
             .scrollDismissesKeyboard(.interactively)
 
-            // Hidden while typing, as before: above the keyboard it would
-            // cover the field's character counter.
-            if focusedField == nil {
+            // Hidden while typing on the on-screen keyboard, as before: above
+            // it, it would cover the field's character counter.
+            if focusedField == nil || !isSoftwareKeyboardShown {
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Save", comment: ""),
+                    text: String(localized: "Save", comment: ""),
                     isEnabled: viewModel.isValid,
                     fillsWidth: true,
                     size: .large,
@@ -151,6 +170,12 @@ struct EditProfileScreen: View {
             }
         }
         .background(Color(uiColor: .dw_secondaryBackground()).ignoresSafeArea())
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) {
+            isSoftwareKeyboardShown = Self.isSoftwareKeyboard($0)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isSoftwareKeyboardShown = false
+        }
         .overlay {
             if showsSaveDialog {
                 saveDialog
@@ -193,13 +218,13 @@ struct EditProfileScreen: View {
                 Image("dp_avatar_edit")
                     .frame(width: 46, height: 45)
             }
-            .accessibilityLabel(Text(NSLocalizedString("Change profile picture", comment: "Edit profile: VoiceOver label of the button on the avatar")))
+            .accessibilityLabel(Text(String(localized: "Change profile picture", comment: "Edit profile: VoiceOver label of the button on the avatar")))
         }
     }
 
     private var usernames: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(NSLocalizedString("DPNS Names", comment: "Edit profile — usernames list section header"))
+            Text(String(localized: "DPNS Names", comment: "Edit profile — usernames list section header"))
                 .font(.footnote)
                 .foregroundColor(Color(uiColor: .dw_secondaryText()))
 
@@ -219,7 +244,7 @@ struct EditProfileScreen: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(Text(NSLocalizedString("Copy", comment: "")))
+                    .accessibilityHint(Text(String(localized: "Copy", comment: "")))
                 }
             }
             .padding(.horizontal, 16)
@@ -230,47 +255,49 @@ struct EditProfileScreen: View {
         .padding(.bottom, 24)
     }
 
-    /// DashUIKit's `ModalDialog` card, with the two answers side by side.
+    /// DashUIKit's `ModalDialog`. A draft that cannot be saved (over a
+    /// limit) is not offered for saving: the choice is to fix it or drop it.
     private var saveDialog: some View {
         ZStack {
             Color.dash.backgroundOverlay.ignoresSafeArea()
-            VStack(spacing: 30) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(NSLocalizedString("Save Changes", comment: ""))
-                        .dashFont(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(NSLocalizedString("Would you like to save the changes you made to your profile?", comment: ""))
-                        .dashFont(.subhead)
-                }
-                .foregroundStyle(Color.dash.primaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-
-                HStack(spacing: 10) {
-                    DashUIKit.DashButton(
-                        text: NSLocalizedString("No", comment: ""),
-                        fillsWidth: true, size: .medium, style: .tintedGray) {
-                            showsSaveDialog = false
-                            onClose()
-                        }
-                    DashUIKit.DashButton(
-                        text: NSLocalizedString("Yes", comment: ""),
-                        fillsWidth: true, size: .medium, style: .tintedGray) {
+            Group {
+                if viewModel.isValid {
+                    DashUIKit.ModalDialog(
+                        heading: String(localized: "Save Changes", comment: ""),
+                        paragraphs: [String(localized: "Would you like to save the changes you made to your profile?", comment: "")],
+                        primaryAction: .init(title: String(localized: "Yes", comment: "")) {
                             showsSaveDialog = false
                             onSave()
-                        }
+                        },
+                        secondaryAction: .init(title: String(localized: "No", comment: "")) {
+                            showsSaveDialog = false
+                            onClose()
+                        })
+                } else {
+                    DashUIKit.ModalDialog(
+                        heading: String(localized: "Save Changes", comment: ""),
+                        paragraphs: [String(localized: "Your display name or about me is too long to save. Shorten it or discard your changes.", comment: "Edit profile: closing with a draft over a length limit")],
+                        primaryAction: .init(title: String(localized: "Keep editing", comment: "Edit profile: stay in the editor to fix the draft")) {
+                            showsSaveDialog = false
+                        },
+                        secondaryAction: .init(title: String(localized: "Discard", comment: ""), role: .destructive) {
+                            showsSaveDialog = false
+                            onClose()
+                        })
                 }
             }
-            .padding(.top, 30)
-            .padding([.horizontal, .bottom], 20)
-            .frame(maxWidth: 330)
-            .background(Color.dash.secondaryBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-            .accessibilityAddTraits(.isModal)
             .padding(.horizontal, 20)
         }
         .transition(.opacity)
+    }
+
+    private static func isSoftwareKeyboard(_ notification: Notification) -> Bool {
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            return false
+        }
+        // A hardware keyboard leaves at most a short shortcut bar on screen.
+        let screen = UIScreen.main.bounds
+        return screen.intersection(frame).height > 100
     }
 
     /// Asks before dropping unsaved changes.
@@ -295,7 +322,8 @@ private struct ProfileTextField: View {
     let isMultiline: Bool
     let isFocused: Bool
 
-    private var isTooLong: Bool { text.count > limit }
+    private var length: Int { EditProfileViewModel.contractLength(text) }
+    private var isTooLong: Bool { length > limit }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -331,7 +359,7 @@ private struct ProfileTextField: View {
     }
 
     private var counter: String {
-        String(format: NSLocalizedString("%ld/%ld Characters", comment: "10/20 Characters"), text.count, limit)
+        String(format: String(localized: "%ld/%ld Characters", comment: "10/20 Characters"), length, limit)
     }
 }
 
