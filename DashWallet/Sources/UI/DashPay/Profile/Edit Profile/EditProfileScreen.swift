@@ -306,10 +306,10 @@ private struct ProfileTextField: View {
 
             Group {
                 if isMultiline {
-                    TextField("", text: $text, axis: .vertical)
+                    TextField(text: $text, axis: .vertical) { Text(title) }
                         .lineLimit(5...)
                 } else {
-                    TextField("", text: $text)
+                    TextField(text: $text) { Text(title) }
                         .autocorrectionDisabled(true)
                 }
             }
