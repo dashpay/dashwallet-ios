@@ -285,12 +285,10 @@ extension SendScreenViewController: NavigationBarDisplayable {
 /// send waits for the network: leaving the step then would strand the signed
 /// payment, or hide its outcome — the failure, or the "don't send it again"
 /// notice — and leave the recipient one tap from being paid again. The
-/// screen's own back control is held the same way. VoiceOver hears "Sending"
-/// when a send starts waiting.
+/// screen's own back control is held the same way.
 private final class ExternalSendAmountHostingController: UIHostingController<ExternalSendAmountScreen> {
     private let viewModel: SendViewModel
     private var sending: AnyCancellable?
-    private var waitAnnouncement: AnyCancellable?
 
     init(rootView: ExternalSendAmountScreen, viewModel: SendViewModel) {
         self.viewModel = viewModel
@@ -310,20 +308,11 @@ private final class ExternalSendAmountHostingController: UIHostingController<Ext
                 self?.navigationController?.interactivePopGestureRecognizer?.isEnabled = !isSending
                 self?.navigationController?.isModalInPresentation = isSending
             }
-        waitAnnouncement = viewModel.$isSendWaitingForNetwork
-            .removeDuplicates()
-            .filter { $0 }
-            .sink { _ in
-                UIAccessibility.post(
-                    notification: .announcement,
-                    argument: String(localized: "Sending", comment: "VoiceOver: a confirmed payment is waiting for the network"))
-            }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         sending = nil
-        waitAnnouncement = nil
         // The next screen gets the swipe-back, and the sheet its swipe-down,
         // as usual.
         navigationController?.interactivePopGestureRecognizer?.isEnabled = true

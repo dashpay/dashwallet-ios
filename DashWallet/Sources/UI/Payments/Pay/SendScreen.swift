@@ -416,6 +416,10 @@ struct ExternalSendAmountScreen: View {
     /// late dismissal never closes the next one; and the amount step's Send
     /// is ignored while the current review is on screen.
     @State private var shownContactReviewID: Int?
+    /// The amounts on screen when Continue / Send was tapped. While a send is busy they are
+    /// shown instead of a live conversion, so a rate change during the wait does not show an
+    /// amount other than the one being sent.
+    @State private var submittedAmounts: (dash: String, fiat: String)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -495,6 +499,25 @@ struct ExternalSendAmountScreen: View {
         }
         .background(Color.dash.primaryBackground)
         .navigationBarHidden(true)
+        .onChange(of: isSendBusy) { _, busy in
+            if !busy { submittedAmounts = nil }
+        }
+        // A tap that never became a send (a cancelled PIN or review) leaves its snapshot; an
+        // edit makes it stale.
+        .onChange(of: viewModel.amountText) { _, _ in
+            if !isSendBusy { submittedAmounts = nil }
+        }
+        .onChange(of: viewModel.unit) { _, _ in
+            if !isSendBusy { submittedAmounts = nil }
+        }
+        // Only the step whose Continue / Send started the send announces it: another amount
+        // step alive under a sheet hears the same notification.
+        .onChange(of: viewModel.isSendWaitingForNetwork) { _, waiting in
+            guard waiting, submittedAmounts != nil else { return }
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: String(localized: "Sending", comment: "VoiceOver: a confirmed payment is waiting for the network"))
+        }
         // `onDismiss`, not the sheet's own completion closure: leaving the flow
         // pops the steps under this sheet, and doing that while it is still
         // presented tears down the presenter mid-dismissal. A cancel dismisses
@@ -617,6 +640,7 @@ struct ExternalSendAmountScreen: View {
     }
 
     private func continueAction() {
+        submittedAmounts = (dash: dashAmountText, fiat: fiatAmountText)
         if isContactSend {
             // Never straight to the broadcast: this signs the payment and
             // opens the review on its exact fee and total; only the review's
@@ -722,6 +746,7 @@ struct ExternalSendAmountScreen: View {
     }
 
     private var dashAmountText: String {
+        if isSendBusy, let submitted = submittedAmounts { return submitted.dash }
         if let amount = viewModel.coreDrainDashDisplay { return amount }
         switch viewModel.unit {
         case .dash:
@@ -735,6 +760,7 @@ struct ExternalSendAmountScreen: View {
     }
 
     private var fiatAmountText: String {
+        if isSendBusy, let submitted = submittedAmounts { return submitted.fiat }
         if let amount = viewModel.coreDrainFiatDisplay { return amount }
         switch viewModel.unit {
         case .dash:
