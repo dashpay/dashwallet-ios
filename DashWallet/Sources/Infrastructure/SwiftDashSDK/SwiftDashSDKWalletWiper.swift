@@ -218,6 +218,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
         authorization: SwiftDashSDKWalletWipeAuthorization
     ) -> Bool {
         let startedAt = ContinuousClock.now
+        // History's ledger refuses writes from its erase until this wipe, its
+        // runtime teardown included, is over.
+        defer { CreditSendActivityDAO.shared.endWipe() }
         // Whatever this wipe leaves behind, the app-level gate's cached view of
         // which networks hold material is about to be wrong.
         defer { WalletEnvironment.invalidateWalletMaterialCache() }
@@ -411,18 +414,29 @@ final class SwiftDashSDKWalletWiper: NSObject {
         return true
     }
 
-    /// History's record of every wallet's Platform and identity sends, rows of
-    /// a wallet the inventory no longer named included. Runs once every
-    /// wallet's SDK deletion succeeded, so a wipe that fails before keeps the
-    /// rows; false when the delete failed, which fails the wipe before its
-    /// commit point for a retry, as the drain markers do.
+    /// History's record of every wallet's Platform and identity sends and its
+    /// removal markers, rows of a wallet the inventory no longer named
+    /// included. Runs once every wallet's SDK deletion succeeded, so a wipe
+    /// that fails before keeps the rows; from here every write is refused
+    /// until the wipe's runtime teardown (`endWipe`). False when the erase
+    /// failed, which fails the wipe before its commit point for a retry, as
+    /// the drain markers do.
     static func eraseCreditSendHistory(_ creditSends: CreditSendActivityDAO = .shared) -> Bool {
-        do {
-            try creditSends.deleteAll()
-            return true
-        } catch {
+        guard creditSends.eraseAllForWipe() else {
             logger.error("credit-send history cleanup failed; preserving app state for retry")
             return false
+        }
+        return true
+    }
+
+    /// Whether the wallet's recovery phrase is still in the Keychain: true or
+    /// false when the Keychain answered, nil when it could not tell. A
+    /// removal whose outcome an interruption hid is decided by it.
+    static func isRecoveryPhraseKept(_ walletId: Data) -> Bool? {
+        switch WalletStorage().mnemonicAvailability(for: walletId) {
+        case .present: return true
+        case .absent: return false
+        case .unavailable: return nil
         }
     }
 
@@ -990,7 +1004,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
         leavesDashConnectToWipe: Bool = false,
         scope: String,
         drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore(),
-        creditSends: CreditSendActivityDAO = .shared
+        creditSends: CreditSendActivityDAO = .shared,
+        isPhraseKept: (Data) -> Bool? = SwiftDashSDKWalletWiper.isRecoveryPhraseKept
     ) throws {
         let deleteWallet = deleteWallet ?? { walletId in
             guard let manager = SwiftDashSDKHost.shared.manager else {
@@ -1009,31 +1024,34 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
 #endif
 
-        // From here no send of this wallet on this scope is written to
-        // History's record, including one still running that captured the
-        // wallet earlier.
-        creditSends.beginRemoval(walletId: walletId, scope: scope)
+        // History's record of the wallet's Platform and identity sends: what
+        // earlier removals left is resolved first, then this removal is
+        // recorded durably before anything is destroyed. A marker that cannot
+        // be written refuses the removal, with nothing deleted.
+        creditSends.resolveRemovals(isPhraseKept: isPhraseKept)
+        do {
+            try creditSends.armRemoval(walletId: walletId, scope: scope)
+        } catch {
+            logger.error("credit-send history removal marker not written; refusing the removal")
+            throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
+        }
 
         do {
             try deleteWallet(walletId)
         } catch {
             logger.error("deleteWallet failed: \(error)")
-            // The wallet stays, with its rows: its sends are recorded again.
-            creditSends.cancelRemoval(walletId: walletId, scope: scope)
+            // The wallet stays, with every row.
+            creditSends.rollBackRemoval(walletId: walletId, scope: scope)
             throw error
         }
-        // The wallet is gone: its rows go too. A failure does not fail the
-        // removal, like the drain marker below: the SDK deletion has
-        // committed, so a retry never gets back here. The rows' wallet is now
-        // absent from its store, and History's next read of this network
-        // sweeps them (`CreditSendActivityDAO.sweepOrphans`).
-        do {
-            try creditSends.delete(walletId: walletId, scope: scope)
-        } catch {
-            logger.error("credit-send history cleanup failed; its rows are swept on the next History read")
+        // The deletion returned: this scope's rows are erased. An erase that
+        // fails leaves them hidden and owed; the next resolve (the wiper's
+        // next start, or launch) erases them.
+        if creditSends.commitRemoval(walletId: walletId, scope: scope) {
+            logger.info("credit-send history of the removed wallet erased")
+        } else {
+            logger.error("credit-send history of the removed wallet not erased; owed to the next resolve")
         }
-        // Lifted with the wallet gone from its store, which keeps a late write out.
-        creditSends.endRemoval(walletId: walletId, scope: scope)
 
         // Clear this wallet's per-wallet app-side state that lives outside the
         // SDK/SwiftData/Keychain teardown above: the retired CrowdNode keys

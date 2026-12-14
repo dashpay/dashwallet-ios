@@ -51,20 +51,22 @@
 //  destination then shows twice. The answer is stored with the row
 //  (`own_destination`); History reads it and decides nothing again.
 //
-//  A removed wallet keeps no row; a removal that fails keeps them all. The
-//  wiper fences the wallet's writes (`CreditSendActivityDAO.beginRemoval`),
-//  deletes the wallet, and only then its rows; a failed wallet deletion lifts
-//  the fence and leaves the rows. A failed row delete after a successful
-//  wallet deletion is logged, and the rows, whose wallet is then proven absent
-//  from its store, are swept when History next reads that network
-//  (`sweepOrphans`); the full wipe's `deleteAll` runs after every wallet's
-//  deletion and fails the wipe for a retry. Writes are fenced too: none lands
-//  while the wallet is being removed, nor once its store proves it absent
-//  (`CreditSendLedger.isWallet`), so a send that captured its wallet before
-//  the removal writes nothing after it, while a send after a mere wallet
-//  switch still writes. A store that cannot be read is unknown, not absent:
-//  the send is recorded, and a sweep later removes it if the wallet is gone.
-//  A settle only updates a row that exists.
+//  A removed wallet keeps no row; a removal that fails keeps them all. Each
+//  removal of a wallet on a scope is recorded durably before the SDK deletion
+//  (`CreditSendRemovalMarkers`, `removing`): a deletion that throws rolls it
+//  back and keeps the rows; one that returns turns it into `erase-owed`,
+//  deletes the rows and drops the marker. A marked wallet's rows are hidden.
+//  What an interruption or a failed delete leaves is resolved when the wiper
+//  starts and at launch (`resolveRemovals`): `erase-owed` deletes again;
+//  `removing` commits when the wallet's recovery phrase is gone and rolls back
+//  when it is still kept. Importing the phrase again erases any marked rows
+//  first, so the old wallet's sends never come back; the Keychain recovery of
+//  a wallet rolls a `removing` marker back. A send that captured its wallet
+//  before the removal is written while it is `removing` (a commit erases it, a
+//  rollback keeps it) and refused once its rows are owed or erased. The full
+//  wipe erases every row and marker before its commit point, and refuses
+//  every write until its runtime teardown. A settle only updates a row that
+//  exists.
 //
 //  Known limit: a Core address the SDK handed out but has not persisted yet
 //  (`nextReceiveAddress` can derive one in memory), copied into Send, reads as
@@ -228,10 +230,91 @@ struct AddCreditSendActivityTable: Migration {
     }
 }
 
+// MARK: - Removal markers
+
+/// The durable record of a wallet's removal from the ledger on one scope: one file per wallet,
+/// `<directory>/<scope>/<wallet id hex>`, holding its state, written and flushed to stable storage like
+/// `SPVChainStoreRebuild`'s markers so an interruption cannot lose it while keeping what followed.
+struct CreditSendRemovalMarkers {
+    enum State: String {
+        /// Armed before the SDK deletion; its outcome is not known yet.
+        case removing
+        /// The SDK deletion returned: the wallet's rows are to be deleted.
+        case eraseOwed = "erase-owed"
+    }
+
+    struct Entry: Equatable {
+        let walletId: Data
+        let scope: String
+        let state: State
+    }
+
+    /// The marker directory, read when a marker is used.
+    let directory: () throws -> URL
+
+    static let live = CreditSendRemovalMarkers { try WalletLocalStoreRoots.inDocuments().creditSendRemovals }
+
+    func set(_ state: State, walletId: Data, scope: String, fileManager: FileManager = .default) throws {
+        let root = try directory()
+        let scoped = root.appendingPathComponent(scope, isDirectory: true)
+        try fileManager.createDirectory(at: scoped, withIntermediateDirectories: true)
+        let marker = scoped.appendingPathComponent(SPVChainStoreRebuild.name(for: walletId), isDirectory: false)
+        try Data(state.rawValue.utf8).write(to: marker, options: .atomic)
+        try DurableMarkerFile.flushToStableStorage(marker)
+        try DurableMarkerFile.flushDirectories(from: scoped, through: root.deletingLastPathComponent())
+    }
+
+    /// Removes the marker; a missing one is not an error.
+    func remove(walletId: Data, scope: String, fileManager: FileManager = .default) throws {
+        let scoped = try directory().appendingPathComponent(scope, isDirectory: true)
+        do {
+            try fileManager.removeItem(
+                at: scoped.appendingPathComponent(SPVChainStoreRebuild.name(for: walletId), isDirectory: false))
+        } catch where SPVChainStoreRebuild.isMissingFile(error) {
+            return
+        }
+        // Best effort: a removal an interruption undoes is resolved again.
+        try? DurableMarkerFile.flushToStableStorage(scoped)
+    }
+
+    /// Every marker on disk. A marker whose state cannot be read counts as `removing`, which hides the rows and is
+    /// resolved by the recovery phrase.
+    func entries(fileManager: FileManager = .default) throws -> [Entry] {
+        let root = try directory()
+        guard let scopes = try? fileManager.contentsOfDirectory(atPath: root.path) else { return [] }
+        return try scopes.sorted().flatMap { scope -> [Entry] in
+            let scoped = root.appendingPathComponent(scope, isDirectory: true)
+            return try fileManager.contentsOfDirectory(atPath: scoped.path).sorted().compactMap { name in
+                guard let walletId = SPVChainStoreRebuild.walletId(named: name) else { return nil }
+                let text = (try? String(contentsOf: scoped.appendingPathComponent(name), encoding: .utf8)) ?? ""
+                return Entry(walletId: walletId, scope: scope, state: State(rawValue: text) ?? .removing)
+            }
+        }
+    }
+
+    /// Removes every marker (the full wipe); a missing directory is not an error.
+    func clearAll(fileManager: FileManager = .default) throws {
+        do {
+            try fileManager.removeItem(at: try directory())
+        } catch where SPVChainStoreRebuild.isMissingFile(error) {
+            return
+        }
+    }
+}
+
+/// The launch entry for Objective-C: resolves what earlier removals left, by the recovery phrases the Keychain keeps.
+@objc(DWCreditSendRemovals)
+final class CreditSendRemovals: NSObject {
+    @objc static func resolveAtLaunch() {
+        CreditSendActivityDAO.shared.resolveRemovals(isPhraseKept: SwiftDashSDKWalletWiper.isRecoveryPhraseKept)
+    }
+}
+
 // MARK: - DAO
 
 /// Reads and writes the ledger on the app's SQLite store (the connection `PlatformAddressActivityDAO` uses). Shared
-/// like that DAO: the History projection, the ledger and the wipe all read one store.
+/// like that DAO: the History projection, the ledger and the wipe all read one store. It mirrors the removal markers
+/// in memory, so a write and a read check them with a dictionary lookup.
 final class CreditSendActivityDAO {
     static let shared = CreditSendActivityDAO()
 
@@ -242,21 +325,49 @@ final class CreditSendActivityDAO {
 
     private let connection: () -> Connection
     private let postWrite: () -> Void
-    /// Serializes a write's removal check with the write, and a removal's fence with its delete.
+    private let markers: CreditSendRemovalMarkers
+    /// Serializes the marker mirror with the writes that check it.
     private let lock = NSLock()
-    /// Wallets and scopes being removed (`beginRemoval` … `endRemoval` / `cancelRemoval`), with how many removals
-    /// hold each: no send of theirs is written meanwhile.
-    private var removals: [ScopeKey: Int] = [:]
+    /// The markers on disk, read on first use.
+    private var marks: [ScopeKey: CreditSendRemovalMarkers.State]?
+    /// Wallets whose removal erased their rows in this process: their late sends are refused until the phrase is
+    /// imported again.
+    private var removed: Set<ScopeKey> = []
+    /// The full wipe erased every row: every write is refused until its runtime teardown.
+    private var isWiping = false
 
     init(
         connection: @escaping () -> Connection = { DatabaseConnection.shared.db },
-        postWrite: @escaping () -> Void = CreditSendActivityDAO.postRecorded
+        postWrite: @escaping () -> Void = CreditSendActivityDAO.postRecorded,
+        markers: CreditSendRemovalMarkers = .live
     ) {
         self.connection = connection
         self.postWrite = postWrite
+        self.markers = markers
     }
 
     private var db: Connection { connection() }
+
+    /// The marker mirror; the caller holds `lock`.
+    private func currentMarks() -> [ScopeKey: CreditSendRemovalMarkers.State] {
+        if let marks { return marks }
+        let read: [ScopeKey: CreditSendRemovalMarkers.State]
+        do {
+            read = Dictionary(try markers.entries().map { (ScopeKey(walletId: $0.walletId, scope: $0.scope), $0.state) },
+                              uniquingKeysWith: { first, _ in first })
+        } catch {
+            DWLogger.log("History removal markers could not be read; none applied")
+            read = [:]
+        }
+        marks = read
+        return read
+    }
+
+    private func setMark(_ state: CreditSendRemovalMarkers.State?, for key: ScopeKey) {
+        var current = currentMarks()
+        current[key] = state
+        marks = current
+    }
 
     /// Posts `.creditSendActivityRecorded` on the main queue.
     static func postRecorded() {
@@ -265,31 +376,34 @@ final class CreditSendActivityDAO {
         }
     }
 
-    /// Writes one send, unless its wallet is being removed (`beginRemoval`) or `isWalletPresent` proves the wallet is
-    /// no longer in its store (a removal finished): a send that captured its wallet before the removal writes nothing
-    /// after it. An unknown answer (nil) writes, and is logged. Both are checked under the lock a removal takes.
-    /// False when nothing was written; a failed statement, an operation id already recorded included, is decided by
-    /// the statement itself, not a later read of the shared connection.
+    /// Writes one send, unless the full wipe runs, its wallet's rows are owed an erase (`erase-owed`) or were erased
+    /// in this process: a send that captured its wallet before the removal writes nothing after it. While the removal
+    /// is `removing` the send is written; a commit erases it, a rollback keeps it. False when nothing was written; a
+    /// failed statement, an operation id already recorded included, is decided by the statement itself, not a later
+    /// read of the shared connection.
     @discardableResult
     func insert(
         _ send: CreditSend, operationId: String, walletId: Data, scope: String, isOwnDestination: Bool = false,
-        status: CreditSendStatus, sentAt: Date, isWalletPresent: () -> Bool?
+        status: CreditSendStatus, sentAt: Date
     ) -> Bool {
         typealias S = CreditSendActivitySchema
+        let key = ScopeKey(walletId: walletId, scope: scope)
         lock.lock()
         defer { lock.unlock() }
-        guard removals[ScopeKey(walletId: walletId, scope: scope)] == nil else {
-            DWLogger.log("Credit send not recorded in History: its wallet is being removed")
+        if isWiping {
+            DWLogger.log("Credit send not recorded in History: the wallet wipe runs")
             return false
         }
-        switch isWalletPresent() {
-        case true?:
-            break
-        case false?:
-            DWLogger.log("Credit send not recorded in History: its wallet is absent from its store")
+        if removed.contains(key) {
+            DWLogger.log("Credit send not recorded in History: its wallet was removed")
             return false
-        case nil:
-            DWLogger.log("Credit send recorded in History with its wallet's presence unknown")
+        }
+        switch currentMarks()[key] {
+        case .eraseOwed?:
+            DWLogger.log("Credit send not recorded in History: its wallet's rows are owed an erase")
+            return false
+        case .removing?, nil:
+            break
         }
         let inserted: Bool
         do {
@@ -331,13 +445,24 @@ final class CreditSendActivityDAO {
         return changes > 0
     }
 
-    /// The wallet's sends on `scope`, newest first.
+    /// The wallet's sends on `scope`, newest first; none while its removal is marked.
     func records(walletId: Data, scope: String) -> [CreditSendRecord] {
         typealias S = CreditSendActivitySchema
+        let key = ScopeKey(walletId: walletId, scope: scope)
+        lock.lock()
+        let isHidden = currentMarks()[key] != nil || removed.contains(key)
+        lock.unlock()
+        guard !isHidden else { return [] }
         let query = S.table
             .filter(S.colWalletId == walletId && S.colScope == scope)
             .order(S.colSentAt.desc, S.colId.desc)
-        guard let rows = try? db.prepare(query) else { return [] }
+        let rows: [SQLite.Row]
+        do {
+            rows = try db.prepareRowIterator(query).map { $0 }
+        } catch {
+            DWLogger.log("History credit sends could not be read")
+            return []
+        }
         return rows.compactMap { row in
             guard let source = CreditSendSource(rawValue: row[S.colSource]),
                   let kind = CreditSendDestinationKind(rawValue: row[S.colDestinationKind]),
@@ -356,30 +481,149 @@ final class CreditSendActivityDAO {
         }
     }
 
-    /// Starts removing the wallet on `scope`: fences new writes of its sends. Ended by `endRemoval` once the wallet is
-    /// deleted (its rows are then deleted) or `cancelRemoval` when it stays (its rows are kept).
-    func beginRemoval(walletId: Data, scope: String) {
+    /// Records, durably, that the wallet is being removed on `scope`, before its SDK deletion. Throws when the marker
+    /// could not be written: nothing is destroyed yet, and the removal stops.
+    func armRemoval(walletId: Data, scope: String) throws {
         lock.lock()
         defer { lock.unlock() }
-        removals[ScopeKey(walletId: walletId, scope: scope), default: 0] += 1
+        try markers.set(.removing, walletId: walletId, scope: scope)
+        setMark(.removing, for: ScopeKey(walletId: walletId, scope: scope))
     }
 
-    /// Ends a removal whose wallet is gone from its store: the fence is lifted, and the store's answer
-    /// (`isWalletPresent`) keeps a late write out.
-    func endRemoval(walletId: Data, scope: String) {
+    /// The SDK deletion threw: the wallet stays, with every row. A marker that cannot be removed stays and is resolved
+    /// later by the recovery phrase, which the wallet still has.
+    func rollBackRemoval(walletId: Data, scope: String) {
         lock.lock()
         defer { lock.unlock() }
-        release(ScopeKey(walletId: walletId, scope: scope))
+        rollBack(ScopeKey(walletId: walletId, scope: scope))
     }
 
-    /// Ends a removal whose wallet stayed (its deletion failed): the wallet's sends are written again.
-    func cancelRemoval(walletId: Data, scope: String) {
-        endRemoval(walletId: walletId, scope: scope)
+    /// The SDK deletion returned: the wallet's rows are erased. True when they are; false when the erase failed, which
+    /// leaves the marker `erase-owed` (the rows hidden) for the next resolve.
+    @discardableResult
+    func commitRemoval(walletId: Data, scope: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return commit(ScopeKey(walletId: walletId, scope: scope))
     }
 
-    private func release(_ key: ScopeKey) {
-        guard let count = removals[key] else { return }
-        removals[key] = count > 1 ? count - 1 : nil
+    /// Resolves what earlier removals left: `erase-owed` erases again; `removing` commits when the wallet's recovery
+    /// phrase is gone (`isPhraseKept` false) and rolls back when it is kept (true); an unknown answer (nil) leaves it.
+    /// Run when the wiper starts and at launch.
+    func resolveRemovals(isPhraseKept: (Data) -> Bool?) {
+        lock.lock()
+        defer { lock.unlock() }
+        var committed = 0, rolledBack = 0, left = 0
+        for (key, state) in currentMarks() {
+            switch state {
+            case .eraseOwed:
+                if commit(key) { committed += 1 } else { left += 1 }
+            case .removing:
+                switch isPhraseKept(key.walletId) {
+                case false?:
+                    if commit(key) { committed += 1 } else { left += 1 }
+                case true?:
+                    rollBack(key)
+                    rolledBack += 1
+                case nil:
+                    left += 1
+                }
+            }
+        }
+        if committed + rolledBack + left > 0 {
+            DWLogger.log("History removals resolved: erased=\(committed) kept=\(rolledBack) left=\(left)")
+        }
+    }
+
+    /// The recovery phrase of the wallet is being imported on `scope`: rows a removal marked are erased first, so the
+    /// old wallet's sends never come back, and the wallet's sends are written again. Throws when the erase failed;
+    /// the import then stops before it stores the phrase.
+    func prepareImport(walletId: Data, scope: String) throws {
+        let key = ScopeKey(walletId: walletId, scope: scope)
+        lock.lock()
+        defer { lock.unlock() }
+        if currentMarks()[key] != nil {
+            try delete(walletId: walletId, scope: scope)
+            try markers.remove(walletId: walletId, scope: scope)
+            setMark(nil, for: key)
+        }
+        removed.remove(key)
+    }
+
+    /// The wallet is recreated from the phrase its Keychain kept: a `removing` marker is rolled back (its rows kept);
+    /// rows owed an erase are erased (logged when they cannot be). Its sends are written again once no marker is left.
+    func prepareRecovery(walletId: Data, scope: String) {
+        let key = ScopeKey(walletId: walletId, scope: scope)
+        lock.lock()
+        defer { lock.unlock() }
+        switch currentMarks()[key] {
+        case .removing?:
+            rollBack(key)
+        case .eraseOwed?:
+            _ = commit(key)
+        case nil:
+            break
+        }
+        if currentMarks()[key] == nil { removed.remove(key) }
+    }
+
+    /// The caller holds `lock`.
+    private func rollBack(_ key: ScopeKey) {
+        do {
+            try markers.remove(walletId: key.walletId, scope: key.scope)
+            setMark(nil, for: key)
+        } catch {
+            DWLogger.log("History removal marker not removed on rollback; resolved later")
+        }
+    }
+
+    /// The caller holds `lock`.
+    private func commit(_ key: ScopeKey) -> Bool {
+        removed.insert(key)
+        do {
+            try markers.set(.eraseOwed, walletId: key.walletId, scope: key.scope)
+            setMark(.eraseOwed, for: key)
+        } catch {
+            DWLogger.log("History removal marker not advanced; erasing anyway")
+        }
+        do {
+            try delete(walletId: key.walletId, scope: key.scope)
+        } catch {
+            DWLogger.log("History rows of a removed wallet not erased; erased at the next resolve")
+            return false
+        }
+        do {
+            try markers.remove(walletId: key.walletId, scope: key.scope)
+            setMark(nil, for: key)
+        } catch {
+            DWLogger.log("History removal marker not removed after the erase; resolved again later")
+        }
+        return true
+    }
+
+    /// The full wipe: refuses every write until `endWipe`, then erases every row and marker. False when either could
+    /// not be erased; writes are then allowed again and the rows stay for a retry.
+    func eraseAllForWipe() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        isWiping = true
+        do {
+            try deleteAll()
+            try markers.clearAll()
+            marks = [:]
+            removed = []
+            return true
+        } catch {
+            isWiping = false
+            return false
+        }
+    }
+
+    /// The wipe's runtime teardown is over: writes are allowed again.
+    func endWipe() {
+        lock.lock()
+        defer { lock.unlock() }
+        isWiping = false
     }
 
     /// Removes one wallet's sends on `scope`. Throws when the delete failed.
@@ -387,29 +631,6 @@ final class CreditSendActivityDAO {
         typealias S = CreditSendActivitySchema
         let changes = try db.run(S.table.filter(S.colWalletId == walletId && S.colScope == scope).delete())
         if changes > 0 { postWrite() }
-    }
-
-    /// Removes the rows on `scope` of every wallet `isWalletPresent` proves absent from that scope's store: rows a
-    /// removal could not delete after its wallet was gone. An unknown answer keeps them. Returns how many wallets'
-    /// rows were removed; throws when a read or delete failed.
-    @discardableResult
-    func sweepOrphans(scope: String, isWalletPresent: (Data) -> Bool?) throws -> Int {
-        typealias S = CreditSendActivitySchema
-        lock.lock()
-        defer { lock.unlock() }
-        let walletIds = Set(try db.prepare(S.table.select(distinct: S.colWalletId).filter(S.colScope == scope))
-            .map { $0[S.colWalletId] })
-        var swept = 0
-        for walletId in walletIds where removals[ScopeKey(walletId: walletId, scope: scope)] == nil {
-            switch isWalletPresent(walletId) {
-            case false?:
-                try delete(walletId: walletId, scope: scope)
-                swept += 1
-            case true?, nil:
-                continue
-            }
-        }
-        return swept
     }
 
     /// Removes every wallet's sends (the full wipe). Throws when the delete failed.
@@ -450,17 +671,6 @@ enum CreditSendLedger {
     static func owner(spendingWalletId: Data, network: Network?) -> Owner? {
         guard let network else { return nil }
         return Owner(walletId: spendingWalletId, scope: network.persistenceScope)
-    }
-
-    /// Whether the wallet `walletId` is in `container`, the store of one network scope (each network and devnet has
-    /// its own, and wallet ids are derived per network, so no other network's wallet is in it): false once its
-    /// removal deleted it; nil when there is no store or it cannot be read.
-    nonisolated static func isWallet(_ walletId: Data, in container: ModelContainer?) -> Bool? {
-        guard let container else { return nil }
-        var descriptor = FetchDescriptor<PersistentWallet>(predicate: #Predicate { $0.walletId == walletId })
-        descriptor.fetchLimit = 1
-        guard let count = try? ModelContext(container).fetchCount(descriptor) else { return nil }
-        return count > 0
     }
 
     /// Whether `send` pays the wallet `walletId` itself, read from `container`: one of its Platform or Core
@@ -524,7 +734,6 @@ enum CreditSendLedger {
         let owner = owner(spendingWalletId: spendingWalletId, network: context.network)
         return try await recording(
             send, isOwnDestination: isOwn, owner: { owner },
-            isWalletPresent: { isWallet(spendingWalletId, in: context.modelContainer) },
             dao: context.dao, now: context.now, classify: classify, spend)
     }
 
@@ -539,7 +748,6 @@ enum CreditSendLedger {
         _ send: CreditSend,
         isOwnDestination: Bool = false,
         owner currentOwner: () -> Owner?,
-        isWalletPresent: () -> Bool?,
         dao: CreditSendActivityDAO = .shared,
         now: () -> Date = Date.init,
         classify: (Error) -> SendOutcome = SendOutcome.init(error:),
@@ -550,7 +758,7 @@ enum CreditSendLedger {
         if let owner = currentOwner() {
             recorded = dao.insert(
                 send, operationId: operationId, walletId: owner.walletId, scope: owner.scope,
-                isOwnDestination: isOwnDestination, status: .submitting, sentAt: now(), isWalletPresent: isWalletPresent)
+                isOwnDestination: isOwnDestination, status: .submitting, sentAt: now())
             DWLogger.log(
                 "Credit send \(recorded ? "recorded" : "not recorded") in History: source=\(send.source) "
                     + "destination=\(send.destinationKind)")

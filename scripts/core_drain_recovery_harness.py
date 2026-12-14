@@ -470,11 +470,12 @@ enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults:
 enum SPVChainStoreRebuild { static func finish(walletIds: [Data], scope: String) {} }
 final class CreditSendActivityDAO {
     static let shared = CreditSendActivityDAO()
-    func beginRemoval(walletId: Data, scope: String) {}
-    func delete(walletId: Data, scope: String) throws {}
-    func endRemoval(walletId: Data, scope: String) {}
-    func cancelRemoval(walletId: Data, scope: String) {}
+    func resolveRemovals(isPhraseKept: (Data) -> Bool?) {}
+    func armRemoval(walletId: Data, scope: String) throws {}
+    func rollBackRemoval(walletId: Data, scope: String) {}
+    func commitRemoval(walletId: Data, scope: String) -> Bool { true }
 }
 @MainActor enum SwiftDashSDKWalletWiper {
     static let logger = Logger(subsystem: "core-drain-tests", category: "deletion")
+    nonisolated static func isRecoveryPhraseKept(_ walletId: Data) -> Bool? { nil }
 ''' + deletion + "\n}\n")
