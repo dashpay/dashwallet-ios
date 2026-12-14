@@ -235,7 +235,7 @@ private func previewItem(
             id: 1, operationId: "preview", walletId: Data(repeating: 1, count: 32), scope: "testnet",
             send: CreditSend(
                 source: source, destinationKind: kind, destination: destination, amountCredits: amountCredits),
-            status: status, sentAt: Date(timeIntervalSince1970: 1_800_000_000), matchedTxid: nil),
+            status: status, sentAt: Date(timeIntervalSince1970: 1_800_000_000)),
         isOwnDestination: own)
 }
 
@@ -250,9 +250,9 @@ private func previewItem(
         own: false, status: .pending))
 }
 
-#Preview("Internal transfer to Core") {
+#Preview("Top-up of an own identity") {
     CreditSendActivityDetailsView(item: previewItem(
-        source: .platform, kind: .core, destination: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr", own: true))
+        source: .platform, kind: .identity, destination: "8kSGh4JiXHrswkG5ckapT6zkJ3qrH1V9X2ELYrQo4Jdy", own: true))
 }
 
 #Preview("Large amount") {

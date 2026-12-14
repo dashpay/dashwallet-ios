@@ -257,7 +257,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
 }
 
 /// The identity credit transfers and withdrawals: each runs the SDK call and records the send for History
-/// (`CreditSendLedger`), for the wallet that spends. Used by the Internal transfer's withdrawal and by the new Send.
+/// (`CreditSendLedger.recordingExternal`) for the wallet that spends, unless it pays one of that wallet's own Platform
+/// or Core addresses (dashpay/dashwallet-ios#1688). Used by the Internal transfer's withdrawal and by the new Send.
 /// Other identity credit spends (name purchases, registration) call the SDK elsewhere and are not recorded.
 @MainActor
 enum IdentityCreditSpend {
@@ -266,7 +267,9 @@ enum IdentityCreditSpend {
         wallet: ManagedPlatformWallet, identityId: Data, amountCredits: UInt64, toCoreAddress address: String,
         signer: KeychainSigner
     ) async throws {
-        try await CreditSendLedger.recording(send(.core, address, amountCredits), owner: owner(of: wallet)) {
+        try await withdraw(
+            spendingWalletId: wallet.walletId, amountCredits: amountCredits, toCoreAddress: address, ledger: .live
+        ) {
             try await wallet.withdrawCredits(
                 identityId: identityId, amount: amountCredits, toAddress: address, signer: signer)
         }
@@ -277,8 +280,9 @@ enum IdentityCreditSpend {
         wallet: ManagedPlatformWallet, identityId: Data, to recipient: PlatformAddressCreditOutput,
         platformAddress: String, signer: KeychainSigner
     ) async throws {
-        try await CreditSendLedger.recording(
-            send(.platform, platformAddress, recipient.credits), owner: owner(of: wallet)
+        try await transfer(
+            spendingWalletId: wallet.walletId, amountCredits: recipient.credits, toPlatformAddress: platformAddress,
+            ledger: .live
         ) {
             _ = try await wallet.transferCreditsToAddresses(
                 fromIdentityId: identityId, recipients: [recipient], signer: signer)
@@ -290,17 +294,39 @@ enum IdentityCreditSpend {
         wallet: ManagedPlatformWallet, identityId: Data, toIdentityId: Data, amountCredits: UInt64,
         signer: KeychainSigner
     ) async throws {
-        try await CreditSendLedger.recording(
-            send(.identity, toIdentityId.toBase58String(), amountCredits), owner: owner(of: wallet)
+        try await transfer(
+            spendingWalletId: wallet.walletId, amountCredits: amountCredits, toIdentityId: toIdentityId, ledger: .live
         ) {
             try await wallet.transferCredits(
                 fromIdentityId: identityId, toIdentityId: toIdentityId, amount: amountCredits, signer: signer)
         }
     }
 
-    /// The spending wallet as the row's owner, read once before the call.
-    private static func owner(of wallet: ManagedPlatformWallet) -> () -> CreditSendLedger.Owner? {
-        { CreditSendLedger.owner(spendingWalletId: wallet.walletId) }
+    // The recording of each spend around its SDK call (`spend`).
+
+    static func withdraw(
+        spendingWalletId: Data, amountCredits: UInt64, toCoreAddress address: String, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> Void
+    ) async throws {
+        try await CreditSendLedger.recordingExternal(
+            send(.core, address, amountCredits), spendingWalletId: spendingWalletId, context: ledger, spend)
+    }
+
+    static func transfer(
+        spendingWalletId: Data, amountCredits: UInt64, toPlatformAddress address: String,
+        ledger: CreditSendLedger.Context, _ spend: () async throws -> Void
+    ) async throws {
+        try await CreditSendLedger.recordingExternal(
+            send(.platform, address, amountCredits), spendingWalletId: spendingWalletId, context: ledger, spend)
+    }
+
+    static func transfer(
+        spendingWalletId: Data, amountCredits: UInt64, toIdentityId: Data, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> Void
+    ) async throws {
+        try await CreditSendLedger.recordingExternal(
+            send(.identity, toIdentityId.toBase58String(), amountCredits), spendingWalletId: spendingWalletId,
+            context: ledger, spend)
     }
 
     private static func send(

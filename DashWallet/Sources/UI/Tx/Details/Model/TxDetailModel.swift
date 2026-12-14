@@ -726,15 +726,6 @@ extension TxDetailModel {
                 DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
             ]
         }
-        if let source = transaction.creditWithdrawalSource {
-            let from = source == .platform
-                ? String(localized: "Platform balance", comment: "The Dash Platform credits balance")
-                : String(localized: "Identity credits", comment: "Destination of an identity funding asset lock")
-            return [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: from),
-                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
-            ]
-        }
         if transaction.isPlatformFundingTransfer {
             var rows: [DWTitleDetailItem] = [
                 DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),

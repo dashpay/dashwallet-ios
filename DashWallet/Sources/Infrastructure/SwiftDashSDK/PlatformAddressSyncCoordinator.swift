@@ -765,12 +765,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // No change routing since the SDK's credit-balance transfer model:
         // the Rust auto-selector partially consumes the last input and the
         // surplus stays on the source address (no change output exists).
-        // History's row for the send (`CreditSendLedger`), written for the
-        // wallet this transfer spends from.
-        let send = CreditSend(
-            source: .platform, destinationKind: .platform, destination: destination, amountCredits: amount)
-        let updated = try await CreditSendLedger.recording(
-            send, owner: { .init(walletId: walletId, scope: network.persistenceScope) }
+        let updated = try await Self.recordingTransfer(
+            destination: destination, amountCredits: amount, spendingWalletId: walletId,
+            ledger: .init(network: network, modelContainer: container)
         ) {
             try await addressWallet.transfer(
                 accountIndex: senderAccountIndex,
@@ -781,6 +778,30 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         applyUpdatedBalances(updated, context: context)
 
         Task { await self.syncNow() }
+    }
+
+    /// History's record of a Platform transfer (`CreditSendLedger.recordingExternal`) around `spend`, the transfer's
+    /// SDK call, for the wallet that spends: a row unless `destination` is one of that wallet's own addresses.
+    static func recordingTransfer<T>(
+        destination: String, amountCredits: UInt64, spendingWalletId: Data, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> T
+    ) async throws -> T {
+        let send = CreditSend(
+            source: .platform, destinationKind: .platform, destination: destination, amountCredits: amountCredits)
+        return try await CreditSendLedger.recordingExternal(
+            send, spendingWalletId: spendingWalletId, context: ledger, spend)
+    }
+
+    /// History's record of a Platform → Core withdrawal (`CreditSendLedger.recordingExternal`) around `spend`, the
+    /// withdrawal's SDK call, for the wallet that spends: a row unless `coreAddress` is one of that wallet's own.
+    static func recordingWithdrawal<T>(
+        coreAddress: String, amountCredits: UInt64, spendingWalletId: Data, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> T
+    ) async throws -> T {
+        let send = CreditSend(
+            source: .platform, destinationKind: .core, destination: coreAddress, amountCredits: amountCredits)
+        return try await CreditSendLedger.recordingExternal(
+            send, spendingWalletId: spendingWalletId, context: ledger, spend)
     }
 
     /// The credits `transfer` can draw on: every funded row of the account
@@ -926,12 +947,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Self.logger.info(
             "🛰️ PLATFORM-WITHDRAW :: amount=\(amountCredits, privacy: .private) account=\(accountIndex)")
 
-        // History's row for the withdrawal (`CreditSendLedger`); its Core
-        // payout to an own address is bound to it and becomes its row.
-        let send = CreditSend(
-            source: .platform, destinationKind: .core, destination: coreAddress, amountCredits: amountCredits)
-        let updated = try await CreditSendLedger.recording(
-            send, owner: { .init(walletId: walletId, scope: network.persistenceScope) }
+        let updated = try await Self.recordingWithdrawal(
+            coreAddress: coreAddress, amountCredits: amountCredits, spendingWalletId: walletId,
+            ledger: .init(network: network, modelContainer: container)
         ) {
             try await addressWallet.withdraw(
                 accountIndex: accountIndex,

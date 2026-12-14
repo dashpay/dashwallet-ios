@@ -33,13 +33,10 @@
 //    that lands while the app is closed is recorded at next launch.
 //  - Increases caused by the wallet's own internal moves are
 //    suppressed so they don't double-show next to their existing
-//    history rows (shielded-unshield row / core top-up row / the
-//    credit send's row in `CreditSendActivityStore`). The unshield
-//    match is exact (destination address + net amount); the asset-lock
-//    top-up match is by recipient address hash; a credit send claims
-//    an increase on its destination address that covers its amount, in
-//    credits, and the rest of that increase records as received.
-//    Anything not attributable to an own operation records as received.
+//    history rows (shielded-unshield row / core top-up row). The
+//    unshield match is exact (destination address + net amount); the
+//    asset-lock top-up match is by recipient address hash. Anything
+//    not attributable to an own operation records as received.
 //
 
 import Foundation
@@ -357,8 +354,7 @@ enum PlatformAddressActivityRecorder {
         addresses: [DerivedPlatformAddress],
         walletId: Data,
         network: Network,
-        container: ModelContainer,
-        creditSends: CreditSendActivityDAO = .shared
+        container: ModelContainer
     ) {
         guard !addresses.isEmpty else { return }
         let networkRaw = Int64(network.rawValue)
@@ -379,7 +375,7 @@ enum PlatformAddressActivityRecorder {
             return
         }
 
-        var increases: [(address: String, delta: Int64, after: Int64, credits: UInt64)] = []
+        var increases: [(address: String, delta: Int64, after: Int64)] = []
         var netChange: Int64 = 0
         for entry in addresses {
             let after = PlatformAddressActivityUnitPolicy.duffs(fromCredits: entry.balance)
@@ -388,9 +384,7 @@ enum PlatformAddressActivityRecorder {
             if delta == 0 { continue }
             netChange += delta
             if delta > 0 {
-                // The increase in credits over the baseline, which keeps whole duffs only.
-                let credits = entry.balance - UInt64(max(0, before)) * PlatformAddressActivityUnitPolicy.creditsPerDuff
-                increases.append((entry.address, delta, after, credits))
+                increases.append((entry.address, delta, after))
             } else {
                 // Decrease: own spend (transfer/shield/withdrawal) — those
                 // flows have their own history representations. Baseline
@@ -416,19 +410,10 @@ enum PlatformAddressActivityRecorder {
                 || matchesOwnAssetLockTopUp(
                     address: increase.address, deltaDuffs: increase.delta,
                     walletId: walletId, container: container)
-            var receivedDuffs = internallyExplained ? 0 : increase.delta
-            // A Platform or identity send to this own address: History shows it as the send's row, and only what
-            // the increase holds beyond the send is received.
-            if !internallyExplained,
-               let remainderCredits = creditSends.claimIncrease(
-                   walletId: walletId, scope: network.persistenceScope, address: increase.address,
-                   increaseCredits: increase.credits) {
-                receivedDuffs = PlatformAddressActivityUnitPolicy.duffs(fromCredits: remainderCredits)
-            }
-            if receivedDuffs > 0 {
+            if !internallyExplained {
                 dao.insertActivity(
                     walletId: walletId, networkRaw: networkRaw,
-                    address: increase.address, amountDuffs: receivedDuffs,
+                    address: increase.address, amountDuffs: increase.delta,
                     balanceAfterDuffs: increase.after)
                 recorded = true
             }

@@ -1279,8 +1279,6 @@ enum HomeTransactionRoute {
         case .shieldedToCore: return ("shield.fill", "d.circle.fill")
         case .coreToPlatform: return ("d.circle.fill", "creditcard.fill")
         case .coreToIdentity: return ("d.circle.fill", "person.crop.circle.fill")
-        case .platformToCore: return ("creditcard.fill", "d.circle.fill")
-        case .identityToCore: return ("person.crop.circle.fill", "d.circle.fill")
         case .coreToCore, nil: return nil
         }
     }
@@ -1307,9 +1305,6 @@ enum HomeTransactionRoute {
         case .coreToIdentity, .coreToCore, nil:
             // Identity fundings carry their purpose in the title
             // ("Identity registration"), so no route pill.
-            return nil
-        case .platformToCore, .identityToCore:
-            // The icon pair carries the route.
             return nil
         }
     }

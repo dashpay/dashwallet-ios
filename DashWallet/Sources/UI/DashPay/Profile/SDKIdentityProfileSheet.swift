@@ -854,17 +854,27 @@ enum IdentityTopUpFromAddresses {
             let (sum, overflow) = total.addingReportingOverflow(input.credits)
             return overflow ? .max : sum
         }
-        let send = CreditSend(
-            source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
-            amountCredits: credits)
-        return try await CreditSendLedger.recording(
-            send, owner: { CreditSendLedger.owner(spendingWalletId: wallet.walletId) }, classify: outcome(of:)
+        return try await recordedTopUp(
+            spendingWalletId: wallet.walletId, identityId: identityId, amountCredits: credits, ledger: .live
         ) {
             try await wallet.topUpIdentityFromAddresses(
                 identityId: identityId,
                 inputs: inputs,
                 addressSigner: signer)
         }
+    }
+
+    /// The recording of the top-up around its SDK call (`spend`): an identity destination, so always a row
+    /// (`CreditSendLedger.recordingExternal`), settled by `outcome(of:)`.
+    static func recordedTopUp(
+        spendingWalletId: Data, identityId: Data, amountCredits: UInt64, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> UInt64
+    ) async throws -> UInt64 {
+        let send = CreditSend(
+            source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
+            amountCredits: amountCredits)
+        return try await CreditSendLedger.recordingExternal(
+            send, spendingWalletId: spendingWalletId, context: ledger, classify: outcome(of:), spend)
     }
 
     /// What a failed top-up from Platform addresses did: the one reading the ledger and the new Send's executor

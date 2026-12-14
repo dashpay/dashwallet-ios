@@ -1615,8 +1615,7 @@ extension HomeViewModel {
         case .sent:
             categories.insert(.sent)
         case .received:
-            // A Platform or identity withdrawal's payout is an own transfer, like a `.moved` transaction.
-            if !isShieldedReceipt && transaction.creditWithdrawalSource == nil {
+            if !isShieldedReceipt {
                 categories.insert(.received)
             }
         case .moved, .notAccountFunds:
@@ -2580,16 +2579,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
         }
     }
 
-    /// History's rows for `records`. A withdrawal bound to its Core payout (`CreditSendRecord.matchedTxid`) has no row
-    /// of its own: the payout is the row (`Transaction.creditWithdrawalSource`), so a send keeps one row.
+    /// History's rows for `records`.
     static func creditSendItems(
         records: [CreditSendRecord],
         isOwn: (CreditSend) -> Bool
     ) -> [CreditSendActivityItem] {
-        records.compactMap { record in
-            guard record.matchedTxid == nil else { return nil }
-            return CreditSendActivityItem(record: record, isOwnDestination: isOwn(record.send))
-        }
+        records.map { CreditSendActivityItem(record: $0, isOwnDestination: isOwn($0.send)) }
     }
 
     /// Whether a send's destination is one of the active wallet's own Core or Platform addresses or identities.
@@ -2622,7 +2617,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// pools. Scoped to the active wallet on purpose: a withdrawal to
     /// another on-device wallet's address is still external from this
     /// wallet's perspective (this wallet gets no Core receipt row).
-    private static func isActiveWalletCoreAddress(
+    static func isActiveWalletCoreAddress(
         _ address: String,
         walletId: Data,
         in context: ModelContext
