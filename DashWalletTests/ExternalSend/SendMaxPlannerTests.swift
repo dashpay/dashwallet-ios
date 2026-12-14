@@ -116,9 +116,30 @@ final class SendMaxPlannerTests: XCTestCase {
         }
     }
 
+    /// Stands for `shieldedPlanSpend`'s sweep: `answer` for every plan, recording the route and amount asked.
+    private final class FakeShieldedPlans: ShieldedSpendPlanning {
+        var answer: Result<PlannedShieldedSpend, ShieldedPlanRefusal> = .failure(.unreadable)
+        private(set) var calls: [(route: SendRoute, amount: ShieldedSpendAmount)] = []
+
+        func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+            calls.append((route, amount))
+            return try answer.get()
+        }
+    }
+
+    private let shieldedPlans = FakeShieldedPlans()
+    /// The published Shielded balance while an earlier spend confirms; nil when none waits.
+    private var shieldedWaiting: UInt64?
+
     private func livePlanner() -> LiveSendMaxPlanner {
         LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
-                           platformFunding: platformFunding)
+                           platformFunding: platformFunding, shieldedPlans: shieldedPlans,
+                           shieldedSpendWaiting: { [unowned self] in shieldedWaiting })
+    }
+
+    private static func planned(_ credits: UInt64, fee: UInt64 = 1) -> PlannedShieldedSpend {
+        PlannedShieldedSpend(amountCredits: credits, recipientCredits: credits, feeCredits: fee,
+                             totalDebitedCredits: credits + fee, digest: Data([0x01]))
     }
 
     /// The Core read the live planner gets: the fake balances' Core figure, and a fixed zero reason.
@@ -169,10 +190,31 @@ final class SendMaxPlannerTests: XCTestCase {
     func testTheLivePlannerSizesShieldedToIdentityByTheSweepPlanNotTheBalanceLessTheFee() async {
         balances.table = [.shielded: 3_000_000]
         estimator.results = [.shieldedToIdentity: .fee(13_001)]
+        shieldedPlans.answer = .success(Self.planned(2_000_000_000))
         let live = livePlanner()
         let plan = await live.maxPlan(route: .shieldedToIdentity)
-        XCTAssertNotEqual(plan.plan?.duffs, 3_000_000 - 13_001)
+        XCTAssertEqual(plan.plan?.duffs, 2_000_000)
         XCTAssertTrue(estimator.calls.isEmpty, "\(estimator.calls)")
+    }
+
+    /// Every Shielded route's Max is the SDK's sweep plan of that route's own spend; while an earlier spend still
+    /// confirms, the planner says so without asking the SDK.
+    func testTheLivePlannerAsksTheSDKForEachShieldedRoutesSweep() async {
+        let routes: [SendRoute] = [.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity]
+        shieldedPlans.answer = .success(Self.planned(6_082_800, fee: 7_000_001))
+        let live = livePlanner()
+        for route in routes {
+            let plan = await live.maxPlan(route: route)
+            XCTAssertEqual(plan, .planned(SendMaxPlan(duffs: 6_082, sweepCredits: 6_082_800,
+                                                      sweepFeeCredits: 7_000_001)), "\(route)")
+        }
+        XCTAssertEqual(shieldedPlans.calls.map(\.route), routes)
+        XCTAssertEqual(shieldedPlans.calls.map(\.amount), routes.map { _ in .sweepAll })
+
+        shieldedWaiting = 5_000_000
+        let waiting = await live.maxPlan(route: .shieldedToCore)
+        XCTAssertEqual(waiting, .unavailable(reason: SendViewModel.shieldedConfirmingMessage(5_000_000)))
+        XCTAssertEqual(shieldedPlans.calls.count, routes.count)
     }
 
     /// The sweep answer from the notes: with the fee priced but no note prefix paying more than it, too little for the
@@ -194,18 +236,21 @@ final class SendMaxPlannerTests: XCTestCase {
     /// under one duff, a pool it cannot read; a pending drain, a drain without enough funds, one of too many inputs
     /// (planned, with its notice); a Core Max of 0; a Platform balance that cannot shield anything.
     func testTheLivePlannerSaysWhyThereIsNoMaxOnEachRoute() async {
-        func sweep(_ credits: UInt64) -> ShieldedSweepAvailability {
-            .ready(ShieldedSweepPlan(amountCredits: credits, feeCredits: 1, inputCredits: credits + 1,
-                                     remainingCredits: 0, followUpCredits: 0))
+        func sweep(_ credits: UInt64) -> Result<PlannedShieldedSpend, ShieldedPlanRefusal> {
+            .success(Self.planned(credits))
         }
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.waitingForConfirmation(5_000_000), feeKind: .withdrawal),
-                       .unavailable(reason: SendViewModel.shieldedConfirmingMessage(5_000_000)))
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999), feeKind: .withdrawal),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable, feeKind: .withdrawal), .unavailable(reason: nil))
-        // Priced, but no note pays more than its fee: too little for the fee, not the fee failure.
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.insufficientForFee, feeKind: .withdrawal),
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.unreadable), feeKind: .withdrawal),
+                       .unavailable(reason: nil))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.tooManyNotes), feeKind: .withdrawal),
+                       .unavailable(reason: nil))
+        // The notes cannot pay their fee: too little for the fee, not the fee failure.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.notesShort), feeKind: .withdrawal),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
+        // The SDK caps a withdrawal sweep at the maximum, so its own bounds refuse one below the minimum.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.outsideWithdrawalRange), feeKind: .withdrawal),
+                       .unavailable(reason: IdentityWithdrawViewModel.minimumWithdrawalMessage))
         // The plan's fee for the notes it spends goes with the Max, for Send to show.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500), feeKind: .transfer),
                        .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))

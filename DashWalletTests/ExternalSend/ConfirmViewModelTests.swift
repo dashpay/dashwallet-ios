@@ -195,7 +195,6 @@ final class ConfirmViewModelTests: XCTestCase {
 
     private let estimateRoutes: [SendRoute] = [
         .coreToShielded, .coreToIdentity,
-        .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -274,6 +273,43 @@ final class ConfirmViewModelTests: XCTestCase {
         await vm.start()
         XCTAssertEqual(backToSend, [.authenticationNotCompleted])
         XCTAssertFalse(vm.isConfirmEnabled)
+    }
+
+    /// A Shielded spend runs the SDK plan made at Continue, so its fee and total are exact; a withdrawal shows what
+    /// the recipient receives after the Core fee, which the fee carries, so the total is what leaves the pool.
+    func testAShieldedSpendShowsThePlansExactFeeAndAWithdrawalsRecipientAmount() async {
+        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+            executor = FakeExecutor()
+            executor.recipientShortfall = route == .shieldedToCore ? 226 : 0
+            executor.prepareResults = [.success(fee + executor.recipientShortfall)]
+            let vm = makeVM(route: route)
+            await vm.start()
+            XCTAssertTrue(vm.isFeeExact, "\(route)")
+            XCTAssertEqual(vm.amountDuffs, Int64(oneDash - executor.recipientShortfall), "\(route)")
+            XCTAssertEqual(vm.feeText, (fee + executor.recipientShortfall).formattedDashAmount, "\(route)")
+            XCTAssertEqual(vm.totalText, (oneDash + fee).formattedDashAmount, "\(route)")
+        }
+    }
+
+    /// A withdrawal amount outside Platform's bounds for its Core fee (the SDK plan's code 79) is not sent: Send failed
+    /// says why, and Confirm does not go back to Send.
+    func testAWithdrawalOutsidePlatformsBoundsIsNotSent() async {
+        executor.prepareResults = [.failure(.amountOutOfRange)]
+        let vm = makeVM(route: .shieldedToCore)
+        await vm.start()
+        XCTAssertEqual(outcomes.map(\.logName), [SendOutcome.notSent(.amountOutOfRange).logName])
+        XCTAssertEqual(backToSend, [])
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// A Shielded Max whose plan no longer holds at send is a Max not confirmed: Send failed says so (the flow plans
+    /// the Max again behind it), as for every Max.
+    func testAShieldedMaxWhosePlanChangedAtSendIsSendFailed() async {
+        let vm = await readyVM(route: .shieldedToShielded, isMax: true)
+        executor.sendOutcome = .notSent(.balanceChanged)
+        await vm.confirm()
+        XCTAssertEqual(outcomes.map(\.logName), [SendOutcome.notSent(.balanceChanged).logName])
+        XCTAssertEqual(backToSend, [])
     }
 
     func testBalanceNotEnoughGoesBackToSend() async {
@@ -839,6 +875,8 @@ private final class FakeExecutor: ExternalSendExecuting {
 
     var prepareResults: [Result<UInt64, ExternalSendError>] = []
     var sendOutcome: SendOutcome = .sent
+    /// Taken from the amount for what the recipient receives, as a Shielded withdrawal's Core fee is.
+    var recipientShortfall: UInt64 = 0
     var holdSend = false
     /// The send reports a late lock proof (as the executor does past its delay) before it holds.
     var reportsSlowNetwork = false
@@ -862,7 +900,8 @@ private final class FakeExecutor: ExternalSendExecuting {
         switch prepareResults.removeFirst() {
         case .success(let fee):
             return PreparedExternalSend(
-                route: route, amount: amount, fee: fee, isMax: isMax, plan: .routed(destination: destination))
+                route: route, amount: amount, recipientAmount: amount - recipientShortfall, fee: fee, isMax: isMax,
+                plan: .routed(destination: destination))
         case .failure(let error):
             throw error
         }

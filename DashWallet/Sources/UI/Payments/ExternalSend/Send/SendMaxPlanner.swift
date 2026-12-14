@@ -71,11 +71,12 @@ struct CoreMaxRead {
 }
 
 /// Today's per-route Max of the old Send, asked once per route: the fee-aware Core maximum, the Core drain
-/// preview, the Platform and Shielded planners the internal transfer shares. Platform to Platform is the credits of
-/// the account the transfer pays from, less the fee reserve, as preparation checks it. Platform to an Identity is the
-/// most the top-up's input planning can fund (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`); Shielded to
-/// an Identity is the sweep plan of the pool top-up. The other route the old Send has no Max for (Core to an Identity) sends
-/// exactly the amount, so their Max is the source balance less the Send screen's fee estimate.
+/// preview, the Platform planners the internal transfer shares. Platform to Platform is the credits of the account the
+/// transfer pays from, less the fee reserve, as preparation checks it. Platform to an Identity is the most the
+/// top-up's input planning can fund (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`). A Shielded source's Max
+/// is the SDK's sweep plan for the route's spend (`shieldedPlanSpend`, a withdrawal's capped at Platform's largest
+/// withdrawal), which Continue plans again for exactly those credits. The other route the old Send has no Max for (Core
+/// to an Identity) sends exactly the amount, so their Max is the source balance less the Send screen's fee estimate.
 /// The Identity source's Max is the ViewModel's (`AmountRules.identityMax`). A route with no Max now says why, in the
 /// old screens' words, or that what it plans from could not be read (`SendMaxPlanResult.unavailable`).
 struct LiveSendMaxPlanner: SendMaxPlanning {
@@ -83,22 +84,31 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     private let coreRead: @MainActor () -> CoreMaxRead
     private let fundingCandidates: PlatformFundingCandidatesReading
     private let platformFunding: PlatformSendFundingChecking
+    private let shieldedPlans: ShieldedSpendPlanning
+    /// The published Shielded balance while an earlier spend is still confirming; nil when none waits.
+    private let shieldedSpendWaiting: @MainActor () -> UInt64?
 
     nonisolated init(fees: SendFeeEstimating = ExternalSendFeeEstimator(),
                      coreRead: @escaping @MainActor () -> CoreMaxRead = { CoreMaxRead.live() },
                      fundingCandidates: PlatformFundingCandidatesReading = LivePlatformFundingCandidates(),
-                     platformFunding: PlatformSendFundingChecking = LivePlatformSendFunding()) {
+                     platformFunding: PlatformSendFundingChecking = LivePlatformSendFunding(),
+                     shieldedPlans: ShieldedSpendPlanning = LiveShieldedSpendPlanner(),
+                     shieldedSpendWaiting: @escaping @MainActor () -> UInt64? = {
+                         ShieldedTransferCoordinator.spendWaitingForConfirmation()
+                     }) {
         self.fees = fees
         self.coreRead = coreRead
         self.fundingCandidates = fundingCandidates
         self.platformFunding = platformFunding
+        self.shieldedPlans = shieldedPlans
+        self.shieldedSpendWaiting = shieldedSpendWaiting
     }
 
     func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
-            return await sweepPlan(feeKind)
+            return await sweepPlan(route, feeKind: feeKind)
         case .coreToShielded:
             return await coreDrainMax()
         // One SDK answer gives the Max or says why there is none, as on the old Send.
@@ -223,34 +233,46 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil, notice: notice))
     }
 
-    /// The Shielded sweep plan; a sweep waiting for an earlier spend to confirm says so, as the old Send does. A pool
-    /// the planner cannot read or price is the fee failure. A sweep outside the withdrawal range of `kind`
-    /// (`withdrawalRangeError`) is no Max: the coordinator sends a sweep only as an exact spend of every note it takes,
-    /// so it cannot be cut to that range; Send says why.
-    @MainActor
-    private func sweepPlan(_ kind: PlatformWalletManager.ShieldedFeeKind) -> SendMaxPlanResult {
-        Self.sweepPlan(ShieldedTransferCoordinator.sweepAvailability(feeKind: kind), feeKind: kind)
+    /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says so, as the old
+    /// Send does, without asking the SDK.
+    private func sweepPlan(_ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind) async -> SendMaxPlanResult {
+        if let reason = await MainActor.run(body: { shieldedSpendWaiting().map(SendViewModel.shieldedConfirmingMessage) }) {
+            return .unavailable(reason: reason)
+        }
+        let planned: Result<PlannedShieldedSpend, ShieldedPlanRefusal>
+        do {
+            planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll))
+        } catch {
+            planned = .failure(error as? ShieldedPlanRefusal ?? .unreadable)
+        }
+        return await Self.sweepPlan(planned, feeKind: feeKind)
     }
 
+    /// The Max of a sweep plan, or why there is none: notes that cannot pay their fee are too little for the fee, not
+    /// a fee failure; a plan the SDK could not make or read is the fee failure. A sweep outside the withdrawal range of
+    /// `kind` (`withdrawalRangeError`, or the SDK's own bounds for its Core fee) is no Max; Send says why.
     @MainActor
-    static func sweepPlan(_ availability: ShieldedSweepAvailability, feeKind: PlatformWalletManager.ShieldedFeeKind)
-        -> SendMaxPlanResult {
-        switch availability {
-        case .ready(let plan):
+    static func sweepPlan(_ planned: Result<PlannedShieldedSpend, ShieldedPlanRefusal>,
+                          feeKind: PlatformWalletManager.ShieldedFeeKind) -> SendMaxPlanResult {
+        switch planned {
+        case .success(let plan):
             guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
                 return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
             }
             if let outside = ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) {
                 return .unavailable(reason: outside.errorDescription)
             }
-            return .planned(SendMaxPlan(duffs: plan.amountCredits / 1000, sweepCredits: plan.amountCredits,
-                                        sweepFeeCredits: plan.feeCredits))
-        case .waitingForConfirmation(let credits):
-            return .unavailable(reason: SendViewModel.shieldedConfirmingMessage(credits))
-        // Priced, but the fee takes everything: too little for the fee, not a fee failure.
-        case .insufficientForFee:
+            return .planned(SendMaxPlan(
+                duffs: plan.amountCredits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
+                sweepCredits: plan.amountCredits, sweepFeeCredits: plan.feeCredits))
+        case .failure(.notesShort):
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
-        case .unavailable:
+        // The SDK caps a withdrawal sweep at the largest withdrawal, so a sweep outside its bounds is below the least.
+        case .failure(.outsideWithdrawalRange):
+            return .unavailable(
+                reason: ShieldedTransferCoordinator.CoordinatorError.withdrawalBelowMinimum.errorDescription)
+        // A sweep takes at most the notes one transition spends; the SDK refusing it anyway is a plan not made.
+        case .failure(.tooManyNotes), .failure(.unreadable):
             return .unavailable(reason: nil)
         }
     }

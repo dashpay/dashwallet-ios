@@ -68,6 +68,10 @@ a prepared figure that no longer fits sends the holder back to Send.
   if it lands, this ADR is superseded for those routes.
 - Asset-lock routes stay "~": the L1 fee is chosen by coin selection at Confirm, and the pool-sized
   estimate is designed to stay above it.
+- The Shielded binding is `shieldedPlanSpend` and the spends' `plan:` overloads
+  (dashpay/platform#5865). Continue plans the exact credits, Confirm shows the plan's fee without "~",
+  and the spend runs that plan or is refused with `shieldedPlanChanged`. The Send screen still shows
+  a typed Shielded amount's fee as the two-action estimate; a Max shows its sweep plan's fee.
 
 ## Links
 

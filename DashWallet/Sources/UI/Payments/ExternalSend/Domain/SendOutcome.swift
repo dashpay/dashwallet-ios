@@ -279,6 +279,13 @@ enum SendOutcome {
         // The SDK documents it as definitively not executed, with any note reservations released and retry safe.
         case .shieldedBroadcastFailed:
             return .notSent(.failed)
+        // Refusals of a Shielded spend's SDK plan, before any note is reserved or anything built: notes that moved
+        // since the plan (a Max's the executor reads as a Max not confirmed), notes one transition cannot carry, a
+        // withdrawal outside Platform's bounds for its Core fee.
+        case .shieldedPlanChanged, .shieldedSpendTooManyNotes:
+            return .notSent(.failed)
+        case .shieldedWithdrawalAmountOutOfRange:
+            return .notSent(.amountOutOfRange)
         // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
@@ -291,7 +298,6 @@ enum SendOutcome {
              .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired, .protocolVersionNotActive,
              .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
              .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
-             .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
              .networkProtocolVersionUnsupported, .balanceHistoryInconsistentHeights,
              .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
              .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
@@ -411,9 +417,11 @@ enum NotSentReason {
     case signingKeyUnavailable
     case identityNotFound
     case belowMinimum
+    /// A Shielded withdrawal's amount is outside what Platform accepts for its Core fee.
+    case amountOutOfRange
     case expired
-    /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it, or could not be read
-    /// again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
+    /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it (for a Shielded Max,
+    /// the notes its SDK plan selected), or could not be read again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
     case balanceChanged
     case failed
 
@@ -425,6 +433,7 @@ enum NotSentReason {
         case .signingKeyUnavailable: return "signingKeyUnavailable"
         case .identityNotFound: return "identityNotFound"
         case .belowMinimum: return "belowMinimum"
+        case .amountOutOfRange: return "amountOutOfRange"
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
         case .failed: return "failed"
@@ -456,6 +465,10 @@ enum NotSentReason {
         case .belowMinimum:
             return String(
                 localized: "The amount is below the minimum for this payment. Your funds were not sent.",
+                comment: "External send")
+        case .amountOutOfRange:
+            return String(
+                localized: "The amount is outside the limits for a withdrawal to Core. Your funds were not sent.",
                 comment: "External send")
         case .expired:
             return String(

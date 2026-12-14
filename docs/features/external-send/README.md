@@ -31,9 +31,12 @@ this section describes the flow as it works once all three are in.
   [ADR-0092](../../adr/0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md).
 - **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue authenticates and
   prepares the send, Confirm shows the prepared fee and total, and its tap only broadcasts. A fee
-  that no longer fits sends the holder back to Send. The fee is exact only where the send is built
-  before Confirm (Core → Core and payment requests); every other route marks it with "~" as an
-  estimate, because Platform meters it while it runs the transition.
+  that no longer fits sends the holder back to Send. The fee is exact where the send is built
+  before Confirm (Core → Core and payment requests) and on a Shielded source, whose spend the SDK
+  plans at Continue (`shieldedPlanSpend`: the notes and their fee) and runs exactly at Confirm; a
+  Shielded withdrawal shows what the recipient receives after the Core fee, which the fee carries.
+  Every other route marks it with "~" as an estimate, because Platform meters it while it runs the
+  transition.
   [ADR-0043](../../adr/0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md),
   superseding [ADR-0039](../../adr/0039-estimate-the-fee-on-send-and-recompute-it-on-confirm.md).
 - **Four outcomes:** sent; not sent (nothing left the source, Retry returns to Send with the same
@@ -53,6 +56,10 @@ this section describes the flow as it works once all three are in.
   [ADR-0036](../../adr/0036-ship-the-ios-screens-and-the-sdk-binding-as-two-surfaces.md).
 - **Max** fills the source balance minus the fee on every route; on Identity it also keeps the
   DashPay reserve (the low-credit threshold), so contact requests and profile updates keep working.
+  A Shielded Max is the SDK's sweep plan for the route's spend (a withdrawal's capped at Platform's
+  largest withdrawal). Notes that moved between Confirm and the tap are refused by the SDK with
+  nothing reserved: for a Max, Send failed says the maximum could not be confirmed and Send plans it
+  again; a typed amount fails with nothing sent.
 - **Callbacks:** a dash: link's `sender` is called back after a payment request only when another
   app opened the link ([ADR-0007](../../adr/0007-call-a-payment-links-sender-back-only-when-another-app-opened-the-link.md)).
 
