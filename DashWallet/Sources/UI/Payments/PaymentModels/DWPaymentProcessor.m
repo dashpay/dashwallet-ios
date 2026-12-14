@@ -294,8 +294,6 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
-    // No screen HUD: the send's own "Sending" window covers the app for the wait.
-
     DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
     self.bip70Coordinator = coordinator; // retain for the duration of the async send
     // Kept until the outcome, as for a standard send.

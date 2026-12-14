@@ -104,6 +104,28 @@ final class SendInFlightTests: XCTestCase {
         XCTAssertNoThrow(try second.checkSendable())
     }
 
+    /// The Send screen shows the wait on its button exactly while a send waits for the network,
+    /// and holds the step for that time.
+    @MainActor
+    func testTheSendScreenShowsTheWaitWhileASendWaits() throws {
+        // Notifications an earlier test queued on the main queue are delivered first.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let viewModel = SendViewModel()
+        var busy: [Bool] = []
+        let watching = viewModel.isSendBusyPublisher.sink { busy.append($0) }
+        defer { watching.cancel() }
+        XCTAssertFalse(viewModel.isSendWaitingForNetwork)
+
+        try SendInFlight.begin()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(viewModel.isSendWaitingForNetwork)
+
+        SendInFlight.end()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertFalse(viewModel.isSendWaitingForNetwork)
+        XCTAssertEqual(busy, [false, true, false])
+    }
+
     func testAFailedBroadcastReleasesTheSlot() {
         let send = prepared(hashByte: 0xa3) { .rejected(txid: String(repeating: "a3", count: 32), reason: "not started") }
         XCTAssertThrowsError(try send.broadcast())

@@ -27,9 +27,9 @@ enum CoreTxConstants {
 }
 
 /// The one confirmed send that is waiting for the network, app-wide. While it waits, no other
-/// send starts: its screen stays covered by a "Sending" state until the outcome
-/// (`DWAppRootViewController` shows it on `didBegin` and hides it on `didEnd`), and links that
-/// would replace the screen are refused.
+/// send starts, and links that would replace the screen are refused. The Send screen shows the
+/// wait on its Continue button and stays until the outcome (`SendViewModel` follows `didBegin`
+/// and `didEnd`).
 ///
 /// Claimed around the wait itself — a standard send's broadcast, a merchant request's
 /// build, acknowledgement and awaited broadcast, a contact payment's send — with `end()` in a
@@ -73,7 +73,7 @@ final class SendInFlight: NSObject {
     }
 
     /// Releases the slot. The "ended" notification is queued on the main queue before the
-    /// caller queues the outcome there, so the Sending state is gone before the outcome shows.
+    /// caller queues the outcome there, so the button's progress is gone before the outcome shows.
     static func end() {
         lock.lock()
         active = false

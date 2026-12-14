@@ -58,27 +58,6 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 - (void)presentWalletWipeFailureForAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization;
 
 @property (nonatomic, assign) BOOL launchingWasDeferred;
-/// Covers the app while a send waits for the network (`DWSendInFlight`).
-@property (nullable, nonatomic, strong) UIWindow *sendingWindow;
-
-@end
-
-/// The root of the "Sending" window. It keeps the status bar as it was on screen when the send
-/// started, so the bar does not change while the send waits.
-@interface DWSendingWindowController : UIViewController
-@property (nonatomic, assign) UIStatusBarStyle shownStatusBarStyle;
-@property (nonatomic, assign) BOOL shownStatusBarHidden;
-@end
-
-@implementation DWSendingWindowController
-
-- (UIStatusBarStyle)preferredStatusBarStyle {
-    return self.shownStatusBarStyle;
-}
-
-- (BOOL)prefersStatusBarHidden {
-    return self.shownStatusBarHidden;
-}
 
 @end
 
@@ -319,10 +298,6 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     [notificationCenter addObserver:self
                            selector:@selector(windowDidBecomeKeyNotification:)
                                name:UIWindowDidBecomeKeyNotification
-                             object:nil];
-    [notificationCenter addObserver:self
-                           selector:@selector(sendInFlightDidBeginNotification)
-                               name:DWSendInFlight.didBeginNotification
                              object:nil];
     [notificationCenter addObserver:self
                            selector:@selector(sendInFlightDidEndNotification)
@@ -573,47 +548,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 #pragma mark - Send in flight
 
-/// A window of its own, above the app and the lock screen and below the lifecycle overlay: the
-/// screen the send runs on may be covered or gone, and no touch may reach any screen until the
-/// outcome. It never becomes key.
-- (void)sendInFlightDidBeginNotification {
-    if (self.sendingWindow) {
-        return;
-    }
-    UIWindowScene *scene = self.view.window.windowScene;
-    UIWindow *window = scene ? [[UIWindow alloc] initWithWindowScene:scene]
-                             : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    window.windowLevel = UIWindowLevelNormal + 1;
-    window.backgroundColor = [UIColor clearColor];
-    DWSendingWindowController *root = [[DWSendingWindowController alloc] init];
-    UIStatusBarManager *statusBar = scene.statusBarManager;
-    root.shownStatusBarStyle = statusBar ? statusBar.statusBarStyle : UIStatusBarStyleDefault;
-    root.shownStatusBarHidden = statusBar ? statusBar.isStatusBarHidden : NO;
-    root.view.backgroundColor = [UIColor clearColor];
-    window.rootViewController = root;
-    window.accessibilityViewIsModal = YES;
-    window.hidden = NO;
-    self.sendingWindow = window;
-
-    NSString *message = NSLocalizedString(@"Sending", nil);
-    UIViewController *sending = [DWSendingViewFactory makeControllerWithMessage:message];
-    [root addChildViewController:sending];
-    sending.view.frame = root.view.bounds;
-    sending.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [root.view addSubview:sending.view];
-    [sending didMoveToParentViewController:root];
-    // A screen change moves VoiceOver onto the new window and speaks the message.
-    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, message);
-}
-
 - (void)sendInFlightDidEndNotification {
-    if (!self.sendingWindow) {
-        return;
-    }
-    self.sendingWindow.hidden = YES;
-    self.sendingWindow = nil;
-    // VoiceOver goes back to the screen under it; an outcome shown next moves it on.
-    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
 #if DASHPAY
     // An invitation refused during the wait, once unlocked, is explained after the outcome:
     // late enough for the outcome's own presentation to have settled. While locked it stays
