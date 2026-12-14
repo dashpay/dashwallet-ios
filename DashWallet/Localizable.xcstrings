@@ -482160,9 +482160,6 @@
         }
       }
     },
-    "Shielded transfer" : {
-      "comment" : "Transaction to a Shielded address whose owner the wallet cannot tell now"
-    },
     "Shielded wallet starting…" : {
       "localizations" : {
         "ar" : {

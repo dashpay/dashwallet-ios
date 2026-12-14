@@ -2218,8 +2218,9 @@ final class ShieldedTxLookup {
         /// it) and for other types, which keep the Internal Transfer reading.
         var recipient: Recipient? = nil
 
-        /// Own, someone else's, or not decidable now: the three are told apart,
-        /// so an undecided owner is never shown as either. The address is the
+        /// Own, someone else's, or not decidable now. Only a proven external
+        /// recipient reads as a send; an undecided one reads as an own lock
+        /// (`Transaction.shieldedRecipientAddress`). The address is the
         /// recipient's display form.
         enum Recipient: Equatable, Sendable {
             case own

@@ -24,9 +24,9 @@ private final class QuietDetailModel: TxDetailModel {
     override func observeSwapOrderPlaceholder(onChange: @escaping () -> Void) {}
 }
 
-/// A Core → Shielded asset lock pays someone else's Shielded address, moves the wallet's own funds, or pays an address
-/// whose owner cannot be told now; History tells the three apart. A payment reads "Sent" only once Platform consumed
-/// the lock, and its amount is named as what was locked. The decision is made once, in
+/// A Core → Shielded asset lock pays someone else's Shielded address, proven, or moves the wallet's own funds; a lock
+/// whose recipient's owner cannot be told now reads as an own one (as before recipients were recorded). A payment reads
+/// "Sent" only once Platform consumed the lock, and its amount is named as what was locked. The decision is made once, in
 /// `ShieldedTxLookup.resolvingRecipients`; the home row and the details read it through `Transaction`.
 final class ExternalShieldedSendHistoryTests: XCTestCase {
     private typealias Info = ShieldedTxLookup.ShieldedLockInfo
@@ -55,13 +55,64 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
     /// Runs `body` on the lock's funding transaction with `info` in the shared lookup that History and the details
     /// read, and puts the lookup back afterwards. The net-change view reads an asset lock as a move.
     @MainActor
-    private func withLock(_ info: Info, _ body: (Transaction) -> Void) {
+    private func withLock(_ info: Info, shape: Shape = .withChange, _ body: (Transaction) -> Void) {
         let lookup = ShieldedTxLookup.shared
         let saved = Dictionary(uniqueKeysWithValues: lookup.allEntries().map { ($0.txidHex, $0.info) })
         defer { lookup.store(saved) }
         lookup.store([txidHex: info])
-        body(Transaction(syntheticTxid: txidWire, directionRaw: 2, netAmount: -1_000, fee: 1_000, contextRaw: 3,
-                         date: Date(timeIntervalSince1970: 1_800_000_000)))
+        body(Transaction(syntheticTxid: txidWire, directionRaw: shape.directionRaw, netAmount: shape.netAmount(amount),
+                         fee: 1_000, contextRaw: 3, date: Date(timeIntervalSince1970: 1_800_000_000)))
+    }
+
+    /// The two ways the SDK reports a lock's funding transaction.
+    private enum Shape: CaseIterable {
+        /// Internal (2): the lock left change to the wallet.
+        case withChange
+        /// Outgoing (1) with no change output: a Max or an exact lock.
+        case noChange
+
+        var directionRaw: UInt32 {
+            switch self {
+            case .withChange: return 2
+            case .noChange: return 1
+            }
+        }
+
+        func netAmount(_ amount: UInt64) -> Int64 {
+            switch self {
+            case .withChange: return -1_000
+            case .noChange: return -Int64(amount) - 1_000
+            }
+        }
+    }
+
+    /// What every History reader makes of a transaction, for comparing two readings.
+    private struct Reading: Equatable {
+        let direction: TransactionDirection
+        let signedAmount: Int64
+        let watchAmount: Int64
+        let categories: Set<TransactionFilterCategory>
+        let isReported: Bool
+        let taxCategory: TxMetadataTaxCategory
+        let route: Transaction.InternalTransferRoute?
+        let title: String
+        let details: String?
+        let symbols: [String]?
+        let detailTitle: String
+        let detailIcon: Data?
+        let recipientAddress: String?
+    }
+
+    @MainActor
+    private func reading(of tx: Transaction) -> Reading {
+        let model = QuietDetailModel(transaction: tx)
+        return Reading(
+            direction: tx.direction, signedAmount: tx.signedDashAmount, watchAmount: tx.appleWatchSignedAmount,
+            categories: HomeViewModel.categories(of: tx, giftCardTxIds: []),
+            isReported: TaxReportGenerator.isReported(tx), taxCategory: Taxes.shared.taxCategory(for: tx),
+            route: tx.internalTransferRoute, title: tx.stateTitle, details: HomeTransactionRoute.details(of: tx),
+            symbols: HomeTransactionRoute.symbols(of: tx).map { [$0.source, $0.destination] },
+            detailTitle: model.title, detailIcon: model.icon.pngData(), recipientAddress: tx.shieldedRecipientAddress)
     }
 
     // MARK: - The choke point
@@ -147,49 +198,37 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
         }
     }
 
-    /// An owner that cannot be told now is named neither a payment nor an own transfer, with the recorded address;
-    /// a later answer gives the reading it decides.
+    /// An undecided owner reads exactly as a lock without a recorded recipient (the reading before recipients were
+    /// recorded) at every History reader, whichever way the SDK reports the funding transaction.
     @MainActor
-    func testAnUndecidedOwnerShowsTheAddressNeutrallyUntilItIsDecided() {
-        withLock(resolved(lock(recipient: recipient), isOwn: nil)) { tx in
-            XCTAssertEqual(tx.shieldedRecipientAddress, recipientAddress)
-            XCTAssertNil(tx.internalTransferRoute)
-            XCTAssertEqual(tx.stateTitle, String(localized: "Shielded transfer", comment: ""))
-            XCTAssertEqual(QuietDetailModel(transaction: tx).title, String(localized: "Amount locked", comment: ""))
-        }
-        withLock(resolved(lock(recipient: recipient), isOwn: false)) { tx in
-            XCTAssertEqual(tx.stateTitle, String(localized: "Sent", comment: ""))
-        }
-        withLock(resolved(lock(recipient: recipient), isOwn: true)) { tx in
-            XCTAssertEqual(tx.stateTitle, String(localized: "Internal Transfer", comment: ""))
+    func testAnUndecidedOwnerReadsAsAnOwnLockEverywhere() {
+        for shape in Shape.allCases {
+            var base: Reading?
+            withLock(lock(recipient: nil), shape: shape) { base = reading(of: $0) }
+            withLock(resolved(lock(recipient: recipient), isOwn: nil), shape: shape) { tx in
+                XCTAssertEqual(reading(of: tx), base, "\(shape)")
+                XCTAssertEqual(tx.internalTransferRoute, .coreToShielded, "\(shape)")
+                XCTAssertTrue(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.shieldedSent), "\(shape)")
+            }
+            withLock(resolved(lock(recipient: recipient), isOwn: true), shape: shape) { tx in
+                XCTAssertEqual(reading(of: tx), base, "\(shape): own")
+            }
         }
     }
 
-    /// An undecided owner is neither a payment nor an own transfer at every reader: not sent (no sign, no Sent
-    /// filter, not in the tax report), not an Internal Transfer, and it shows the recorded address.
+    /// A proven external recipient reads as a send whichever way the SDK reports the funding transaction.
     @MainActor
-    func testAnUndecidedOwnerIsNotASendAnywhere() {
-        withLock(resolved(lock(recipient: recipient), isOwn: nil)) { tx in
-            XCTAssertTrue(tx.isUndecidedShieldedRecipient)
-            XCTAssertFalse(tx.isExternalShieldedSend)
-            XCTAssertNotEqual(tx.direction, .sent)
-            XCTAssertGreaterThanOrEqual(tx.signedDashAmount, 0, "no minus")
-            XCTAssertTrue(HomeTransactionRoute.isUnsignedAmount(of: tx), "no plus either")
-            XCTAssertFalse(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.sent))
-            XCTAssertFalse(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.received))
-            XCTAssertFalse(TaxReportGenerator.isReported(tx))
-            XCTAssertEqual(HomeTransactionRoute.details(of: tx),
-                           recipientAddress.map { String($0.prefix(6)) + "…" + String($0.suffix(6)) })
-            XCTAssertNotNil(HomeTransactionRoute.symbols(of: tx), "the Core → Shielded movement, not the sent arrow")
-            XCTAssertNotEqual(tx.stateTitle, String(localized: "Internal Transfer", comment: ""))
-            XCTAssertNotEqual(QuietDetailModel(transaction: tx).title,
-                              String(localized: "Internal Transfer", comment: ""))
-        }
-        withLock(resolved(lock(recipient: recipient), isOwn: false)) { tx in
-            XCTAssertEqual(tx.direction, .sent)
-            XCTAssertFalse(HomeTransactionRoute.isUnsignedAmount(of: tx))
-            XCTAssertTrue(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.sent))
-            XCTAssertTrue(TaxReportGenerator.isReported(tx))
+    func testAnExternalRecipientIsASendInEveryShape() {
+        for shape in Shape.allCases {
+            withLock(resolved(lock(recipient: recipient), isOwn: false), shape: shape) { tx in
+                XCTAssertEqual(tx.direction, .sent, "\(shape)")
+                XCTAssertLessThan(tx.signedDashAmount, 0, "\(shape)")
+                XCTAssertNil(tx.internalTransferRoute, "\(shape)")
+                XCTAssertEqual(tx.stateTitle, String(localized: "Sent", comment: ""), "\(shape)")
+                XCTAssertTrue(HomeViewModel.categories(of: tx, giftCardTxIds: []).contains(.sent), "\(shape)")
+                XCTAssertTrue(TaxReportGenerator.isReported(tx), "\(shape)")
+                XCTAssertEqual(tx.shieldedRecipientAddress, recipientAddress, "\(shape)")
+            }
         }
     }
 

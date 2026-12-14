@@ -108,8 +108,7 @@ enum TaxReportGenerator {
             .sorted(by: { $0.date < $1.date })
     }
 
-    /// Whether the CSV lists `transaction`: not a move of own funds (`.moved`, which a lock to a Shielded address
-    /// whose owner is undecided also reads as) and not a mixing operation.
+    /// Whether the CSV lists `transaction`: not a move of own funds (`.moved`) and not a mixing operation.
     static func isReported(_ transaction: Transaction) -> Bool {
         transaction.direction != .moved && !transaction.sdkCoinJoinMixing
     }

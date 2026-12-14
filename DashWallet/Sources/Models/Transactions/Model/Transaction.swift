@@ -226,9 +226,8 @@ class Transaction: TransactionDataItem, Identifiable {
             return payment.isOutgoing ? .sent : .received
         }
         // The net-change view reads an asset lock as a move of own funds; one
-        // paying someone else's Shielded address is money leaving the
-        // Transparent balance. An undecided owner keeps the net-change
-        // reading: it is not named a payment.
+        // paying someone else's Shielded address, proven, is money leaving the
+        // Transparent balance. An undecided owner reads as an own lock.
         if isExternalShieldedSend { return .sent }
         return _direction
     }
@@ -305,20 +304,20 @@ class Transaction: TransactionDataItem, Identifiable {
     private var shieldedTransferAmountDuffs: UInt64? { shieldedLockInfo?.amountDuffs }
 
     /// True when this is the funding tx of a "to Shielded" asset lock: a
-    /// transfer to the wallet's own Shielded balance, or a send to a Shielded
-    /// address that is not provably the wallet's own (`shieldedRecipientAddress`).
+    /// transfer to the wallet's own Shielded balance, or a send to someone
+    /// else's Shielded address (`shieldedRecipientAddress`).
     var isShieldedTransfer: Bool { shieldedLockInfo != nil }
 
     /// The recorded recipient of a "to Shielded" asset lock, in its display
-    /// form, when it is not provably the wallet's own: someone else's address,
-    /// or one whose owner cannot be told now. Nil for an own recipient, a lock
-    /// that recorded none, and every other transaction. The one read that
-    /// takes such a lock out of the Internal Transfer reading
+    /// form, when it is proven someone else's. Nil for an own recipient, one
+    /// whose owner cannot be told now (it reads as an own lock: an Internal
+    /// Transfer), a lock that recorded none, and every other transaction. The
+    /// one read that takes such a lock out of the Internal Transfer reading
     /// (`ShieldedTxLookup.resolvingRecipients`).
     var shieldedRecipientAddress: String? {
         switch shieldedLockInfo?.recipient {
-        case .external(let address)?, .undecided(let address)?: return address
-        case .own?, nil: return nil
+        case .external(let address)?: return address
+        case .own?, .undecided?, nil: return nil
         }
     }
 
@@ -328,17 +327,6 @@ class Transaction: TransactionDataItem, Identifiable {
         switch shieldedLockInfo?.recipient {
         case .external?: return true
         case .own?, .undecided?, nil: return false
-        }
-    }
-
-    /// The lock pays a Shielded address whose owner the wallet cannot tell
-    /// now: neither a payment nor an own transfer. It reads "Shielded
-    /// transfer" with the recorded address, unsigned, in no Sent or Received
-    /// filter and outside the tax report.
-    var isUndecidedShieldedRecipient: Bool {
-        switch shieldedLockInfo?.recipient {
-        case .undecided?: return true
-        case .own?, .external?, nil: return false
         }
     }
 
@@ -686,18 +674,16 @@ class Transaction: TransactionDataItem, Identifiable {
         // Covers the asset-lock fundings (which the generic .moved logic
         // would also label "Internal Transfer", but with a 0 amount) and the
         // Shielded → Transparent payout (which would read "Received").
-        // A lock paying a Shielded address that is not provably the wallet's
-        // own: Core confirms the lock before Platform credits the recipient, so
-        // "Sent" waits for Platform to consume the lock. An undecided owner is
-        // named neither a payment nor an own transfer.
+        // A lock paying someone else's Shielded address, proven: Core
+        // confirms the lock before Platform credits the recipient, so "Sent"
+        // waits for Platform to consume the lock. An undecided owner reads as
+        // an own lock.
         switch shieldedLockInfo?.recipient {
         case .external?:
             return shieldedLockInfo?.statusRaw == AssetLockRecoveryService.consumedStatus
                 ? String(localized: "Sent", comment: "")
                 : String(localized: "Sending", comment: "")
-        case .undecided?:
-            return String(localized: "Shielded transfer", comment: "Transaction to a Shielded address whose owner the wallet cannot tell now")
-        case .own?, nil:
+        case .own?, .undecided?, nil:
             break
         }
         if let route = internalTransferRoute, route != .coreToCore {
