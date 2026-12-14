@@ -26,7 +26,7 @@ private final class QuietDetailModel: TxDetailModel {
 
 /// A Core → Shielded asset lock pays someone else's Shielded address, proven, or moves the wallet's own funds; a lock
 /// whose recipient's owner cannot be told now reads as an own one (as before recipients were recorded). A payment reads
-/// "Sent" only once Platform consumed the lock, and its amount is named as what was locked. The decision is made once, in
+/// "Sent" only once the lock is complete (consumed, or a proven Max drain), and its amount is named as what was locked. The decision is made once, in
 /// `ShieldedTxLookup.resolvingRecipients`; the home row and the details read it through `Transaction`.
 final class ExternalShieldedSendHistoryTests: XCTestCase {
     private typealias Info = ShieldedTxLookup.ShieldedLockInfo
@@ -219,6 +219,22 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Every other reader of a lock's completion uses the same predicate: the recovery pass skips a lock reported
+    /// complete since it was listed, the details' status reads Completed, for a consumed and a drained lock alike.
+    @MainActor
+    func testEveryCompletionReaderTakesADrainedLockAsComplete() {
+        for status in [AssetLockStatus.consumed, .drainCompleted] {
+            let lookup = ShieldedTxLookup()
+            lookup.store([txidHex: lock(recipient: nil, status: status.rawValue)])
+            XCTAssertTrue(AssetLockRecoveryService.isReportedComplete(txidWire: txidWire, in: lookup), "\(status)")
+            XCTAssertEqual(TxDetailModel.lockStatusText(status.rawValue),
+                           String(localized: "Completed", comment: ""), "\(status)")
+        }
+        let lookup = ShieldedTxLookup()
+        lookup.store([txidHex: lock(recipient: nil, status: AssetLockStatus.chainLocked.rawValue)])
+        XCTAssertFalse(AssetLockRecoveryService.isReportedComplete(txidWire: txidWire, in: lookup))
     }
 
     /// An undecided owner reads exactly as a lock without a recorded recipient (the reading before recipients were

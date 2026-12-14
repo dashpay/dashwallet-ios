@@ -71,7 +71,7 @@
 //  Removal: a wallet's rows on a scope are deleted after its SDK deletion
 //  succeeded; a failed SDK deletion leaves them, and a failed row delete is
 //  logged without failing the removal. The full wipe deletes every row before
-//  its commit point and fails for a retry when it cannot. Known gaps, tracked
+//  any SDK deletion and fails, with nothing destroyed, when it cannot. Known gaps, tracked
 //  in dashpay/dashwallet-ios#1694: a send in flight across a removal can still
 //  write a row after it; rows a failed delete left after a successful
 //  deletion stay, and a re-import of the phrase shows them; an SDK deletion

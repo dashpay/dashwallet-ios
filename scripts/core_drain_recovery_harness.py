@@ -469,6 +469,7 @@ enum GeneratedWalletIdentityMarker { static func clear(walletId: Data) {} }
 enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults: UserDefaults) {} }
 enum SPVChainStoreRebuild { static func finish(walletIds: [Data], scope: String) {} }
 enum DWLogger { static func log(_ message: String) {} }
+enum AppLogMessage { static func errorSummary(_ error: Error) -> String { "" } }
 final class CreditSendActivityDAO {
     static let shared = CreditSendActivityDAO()
     func delete(walletId: Data, scope: String) throws {}

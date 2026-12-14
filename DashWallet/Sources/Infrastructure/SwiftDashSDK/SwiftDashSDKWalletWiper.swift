@@ -243,7 +243,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                     return false
                 }
 
-                guard eraseInvitationsBeforeDestruction() else { return false }
+                guard eraseCreditSendHistory(), eraseInvitationsBeforeDestruction() else { return false }
 
                 try SwiftDashSDKKeyMigrator.removeLegacyMnemonicAccountsBeforeWipe(
                     matching: authorizedMnemonic)
@@ -264,7 +264,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 return false
             }
         } else {
-            guard eraseInvitationsBeforeDestruction() else { return false }
+            guard eraseCreditSendHistory(), eraseInvitationsBeforeDestruction() else { return false }
 
             if authorization.removesAllLegacyMnemonicAccounts {
                 do {
@@ -312,7 +312,6 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 "Core drain marker cleanup failed; preserving app state for retry: \(error)")
             return false
         }
-        guard eraseCreditSendHistory() else { return false }
 
         // The SDK wallet deletion is now known to have succeeded for every
         // network. Clear every global app-owned store only at this commit
@@ -412,16 +411,20 @@ final class SwiftDashSDKWalletWiper: NSObject {
     }
 
     /// History's record of every wallet's Platform and identity sends. Runs
-    /// once every wallet's SDK deletion succeeded, before the commit point:
-    /// false when the delete failed, which fails the wipe for a retry with the
-    /// rows kept, as the drain markers do.
+    /// before anything else the wipe destroys and before any SDK deletion:
+    /// false when the delete failed, which fails the wipe with nothing
+    /// destroyed, so a retry with the same authorization repeats it. Once it
+    /// succeeded the rows are gone even when the wipe fails later in the SDK
+    /// deletion: the wipe's intent is to erase everything.
     static func eraseCreditSendHistory(_ creditSends: CreditSendActivityDAO = .shared) -> Bool {
         do {
             try creditSends.deleteAll()
             DWLogger.log("Wallet wipe: credit-send history erased")
             return true
         } catch {
-            DWLogger.log("Wallet wipe: credit-send history not erased; preserving app state for retry")
+            DWLogger.log(
+                "Wallet wipe: credit-send history not erased; nothing destroyed, retry "
+                    + "error=\(AppLogMessage.errorSummary(error))")
             return false
         }
     }
@@ -1032,14 +1035,14 @@ final class SwiftDashSDKWalletWiper: NSObject {
             CoinJoinWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             ShieldedWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             // History's record of the wallet's Platform and identity sends on
-            // this scope only: a devnet scope swept here leaves the others'.
-            // History's record of the wallet's Platform and identity sends on
             // this scope only, now that the SDK deletion succeeded. A failure
-            // does not fail the removal; the rows stay (dashpay/dashwallet-ios#1694).
+            // does not fail the removal (dashpay/dashwallet-ios#1694).
             do {
                 try creditSends.delete(walletId: walletId, scope: scope)
             } catch {
-                DWLogger.log("Wallet removal: credit-send history not erased; the rows stay")
+                DWLogger.log(
+                    "Wallet removal: credit-send history not erased scope=\(scope) "
+                        + "error=\(AppLogMessage.errorSummary(error))")
             }
             // The full wipe can continue after another scope's deletion fails.
             // Clear only this successfully deleted scope, regardless of order.

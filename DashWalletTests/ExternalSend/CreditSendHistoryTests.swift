@@ -290,7 +290,46 @@ final class CreditSendHistoryTests: XCTestCase {
         XCTAssertEqual(dao.records(walletId: otherWalletId, scope: scope).map(\.operationId), ["other"])
     }
 
-    /// The full wipe's erase fails the wipe and keeps every row when the delete throws, and leaves none when it works.
+    /// A row delete that throws after the SDK deletion succeeded does not fail the removal; the rows stay.
+    @MainActor
+    func testAFailedRowDeleteDoesNotFailTheRemoval() throws {
+        let connection = try Connection(.inMemory)
+        try AddCreditSendActivityTable().migrateDatabase(connection)
+        let dao = CreditSendActivityDAO(connection: { connection }, postWrite: {})
+        insert(send(.platform, .core), "a", into: dao)
+        try failDeletes(connection)
+        var deleted = false
+        XCTAssertNoThrow(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            walletId, deleteWallet: { _ in deleted = true }, scope: scope, creditSends: dao))
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(records(dao).map(\.operationId), ["a"])
+    }
+
+    /// The full wipe erases the ledger before anything else it destroys and before any SDK deletion, on both
+    /// authorization branches: an erase that fails returns false with every wallet untouched, so the same
+    /// authorization can retry.
+    func testTheWipeErasesTheLedgerBeforeAnySDKDeletion() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DashWallet/Sources/Infrastructure/SwiftDashSDK/SwiftDashSDKWalletWiper.swift")
+        let code = try String(contentsOf: file, encoding: .utf8)
+        let wipe = try XCTUnwrap(code.range(of: "private static func performWipe("))
+        let body = String(code[wipe.lowerBound...])
+        let erase = "guard eraseCreditSendHistory(), eraseInvitationsBeforeDestruction() else { return false }"
+        XCTAssertEqual(body.components(separatedBy: erase).count - 1, 2, "both branches")
+        let firstErase = try XCTUnwrap(body.range(of: erase)).lowerBound
+        for destructive in ["removeLegacyMnemonicAccountsBeforeWipe", "removeAllLegacyMnemonicAccounts()",
+                            "deleteWalletsFromSDK(walletIdsByNetwork)"] {
+            let site = try XCTUnwrap(body.range(of: destructive), destructive).lowerBound
+            XCTAssertLessThan(firstErase, site, destructive)
+        }
+        let second = try XCTUnwrap(body.range(of: erase, range: body.index(after: firstErase)..<body.endIndex))
+        let removeAll = try XCTUnwrap(body.range(of: "removeAllLegacyMnemonicAccounts()")).lowerBound
+        XCTAssertLessThan(second.lowerBound, removeAll)
+    }
+
+    /// The full wipe's erase returns false and keeps every row when the delete throws (the wipe then stops before any
+    /// SDK deletion), and leaves none when it works.
     func testTheWipesEraseFailsAndKeepsTheRowsWhenTheDeleteFails() throws {
         let connection = try Connection(.inMemory)
         try AddCreditSendActivityTable().migrateDatabase(connection)

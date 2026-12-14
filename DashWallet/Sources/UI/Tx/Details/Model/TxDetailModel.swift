@@ -804,13 +804,15 @@ extension TxDetailModel {
     /// User-facing name of an asset-lock status (shared by the shielded and
     /// platform funding routes).
     static func lockStatusText(_ statusRaw: Int) -> String? {
+        // Consumed, or a Max drain recorded as completed: the one terminal predicate.
+        if AssetLockStatus(rawValue: statusRaw)?.isComplete == true {
+            return String(localized: "Completed", comment: "Shielded transfer status")
+        }
         switch statusRaw {
         case 0, 1:
             return String(localized: "Broadcasting", comment: "")
         case 2, 3:
             return String(localized: "Funds locked — finishing transfer", comment: "Shielded transfer status")
-        case 4, 6: // Consumed, or a Max drain recorded as completed
-            return String(localized: "Completed", comment: "Shielded transfer status")
         case 5:
             // RecoveredFromChain: the lock is final on Core, but whether it
             // completed on Platform is unknown after a restore or an
