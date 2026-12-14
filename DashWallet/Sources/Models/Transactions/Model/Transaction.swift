@@ -313,8 +313,9 @@ class Transaction: TransactionDataItem, Identifiable {
     /// whose owner cannot be told now (it reads as an own lock: an Internal
     /// Transfer), a lock that recorded none, and every other transaction.
     /// Drives the route, the recipient pill, the details' To row and "Amount
-    /// locked"; `direction` reads `isExternalShieldedSend` and `stateTitle`
-    /// the recipient itself, all from `ShieldedTxLookup.resolvingRecipients`.
+    /// locked"; `direction` and `TaxReportGenerator.isReported` read
+    /// `isExternalShieldedSend` and `stateTitle` the recipient itself, all
+    /// from `ShieldedTxLookup.resolvingRecipients`.
     var shieldedRecipientAddress: String? {
         switch shieldedLockInfo?.recipient {
         case .external(let address)?: return address
@@ -322,8 +323,8 @@ class Transaction: TransactionDataItem, Identifiable {
         }
     }
 
-    /// The lock pays someone else's Shielded address, proven: the one reading
-    /// that makes it a send (`direction`).
+    /// The lock pays someone else's Shielded address, proven: what makes it a
+    /// send in `direction` and a payment in `TaxReportGenerator.isReported`.
     var isExternalShieldedSend: Bool {
         switch shieldedLockInfo?.recipient {
         case .external?: return true
