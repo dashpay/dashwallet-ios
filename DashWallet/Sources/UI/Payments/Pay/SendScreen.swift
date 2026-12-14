@@ -424,19 +424,17 @@ struct ExternalSendAmountScreen: View {
                 DashUIKit.NavigationBar(leading: {
                     // Leaving mid-broadcast would hide the outcome — the
                     // success, or the "don't send it again" notice.
-                    DashUIKit.NavigationBarElement.back.button(action: {
-                        if !isContactSendInFlight { onBack() }
-                    })
+                    DashUIKit.NavigationBarElement.back.button(action: leaveStep)
                 })
                 SendContactIntro(
                     contact: contact,
                     balanceDuffs: viewModel.coreToCoreSpendableDuffs)
                     .padding(.horizontal, 20)
             } else {
-                SendStepHeader(onBack: onBack)
+                SendStepHeader(onBack: leaveStep)
             }
             #else
-            SendStepHeader(onBack: onBack)
+            SendStepHeader(onBack: leaveStep)
             #endif
 
             ScrollView {
@@ -445,7 +443,7 @@ struct ExternalSendAmountScreen: View {
                     // above; only the address route repeats it as a card,
                     // where tapping it is also the way back to editing.
                     if !isContactSend {
-                        SendAddressSummary(viewModel: viewModel, onEdit: onBack)
+                        SendAddressSummary(viewModel: viewModel, onEdit: leaveStep)
                             .padding(.top, 12)
                     }
 
@@ -472,7 +470,7 @@ struct ExternalSendAmountScreen: View {
                     }
                     if let action = viewModel.coreDrainActionTitle {
                         Button(action) { viewModel.performCoreDrainAction() }
-                            .disabled(viewModel.isCoreDrainLoading)
+                            .disabled(viewModel.isCoreDrainLoading || isSendBusy)
                     }
 
                     if let message = viewModel.amountValidationMessage {
@@ -596,6 +594,8 @@ struct ExternalSendAmountScreen: View {
             onCurrencyTap: toggleAmountUnit,
             onSelectInputType: selectAmountCurrency
         )
+        // The amount being sent is signed: it does not change on screen while the send waits.
+        .disabled(isSendBusy)
     }
 
     // MARK: - Keyboard
@@ -611,7 +611,7 @@ struct ExternalSendAmountScreen: View {
                 ? String(localized: "Send", comment: "")
                 : String(localized: "Continue", comment: ""),
             actionEnabled: viewModel.canContinue,
-            inProgress: isContactSendInFlight || viewModel.isCoreDrainLoading,
+            inProgress: isSendBusy || viewModel.isCoreDrainLoading,
             actionHandler: continueAction
         )
     }
@@ -668,12 +668,23 @@ struct ExternalSendAmountScreen: View {
         #endif
     }
 
+    /// A contact payment in flight, or any confirmed send waiting for the network.
+    private var isSendBusy: Bool {
+        isContactSendInFlight || viewModel.isSendWaitingForNetwork
+    }
+
+    /// Leaving mid-send would hide the outcome — the success, or the "don't send it again"
+    /// notice — so the step stays until it.
+    private func leaveStep() {
+        if !isSendBusy { onBack() }
+    }
+
     /// The source picked on the previous step, read-only. Tapping goes back —
     /// except on the contact route, where the transparent balance is the only
     /// possible source and there is no From step behind this screen, so the
     /// card is a fact rather than a way back.
     private var fromSummary: some View {
-        Button(action: onBack) {
+        Button(action: leaveStep) {
             HStack(spacing: 10) {
                 Image(systemName: sourceIconName(viewModel.source))
                     .font(.system(size: 15, weight: .semibold))

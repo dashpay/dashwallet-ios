@@ -472971,7 +472971,7 @@
       }
     },
     "Sending" : {
-      "comment" : "1 out of 4 in the Sending Animation\nSend confirm sheet: drain in progress\nVoting",
+      "comment" : "1 out of 4 in the Sending Animation\nSend confirm sheet: drain in progress\nVoiceOver: a confirmed payment is waiting for the network\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
