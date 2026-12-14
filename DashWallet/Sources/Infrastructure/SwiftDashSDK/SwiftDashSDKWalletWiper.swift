@@ -979,9 +979,12 @@ final class SwiftDashSDKWalletWiper: NSObject {
 
     /// Full per-wallet SwiftDashSDK deletion of a single wallet: the Rust
     /// manager state + this wallet's SwiftData rows and Keychain mnemonic via
-    /// `PlatformWalletManager.deleteWallet(walletId:)`. The app-side cleanup
-    /// runs only after that complete SDK operation succeeds. On failure the
-    /// error is propagated and no additional destructive cleanup runs.
+    /// `PlatformWalletManager.deleteWallet(walletId:)`. Before it, while a
+    /// failure still leaves the wallet for a retry, the wallet's pending
+    /// invitation and its credit-send History rows on `scope` are erased; the
+    /// rest of the app-side cleanup runs only after the SDK operation
+    /// succeeds. On failure the error is propagated and no further
+    /// destructive cleanup runs.
     ///
     /// The single per-wallet deletion primitive shared by the full wipe
     /// (`deleteWalletsFromSDK`) and the Wallets screen's per-wallet Remove
