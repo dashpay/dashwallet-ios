@@ -1243,6 +1243,14 @@ final class SwiftDashSDKHost {
     /// invariant doesn't hold here.
     @discardableResult
     func stopAsync() async -> PlatformWalletShutdownMetrics? {
+        // A send waiting for the network finishes on the wallet it was signed with first; no
+        // send starts until the stop is done.
+        if SendInFlight.isActive {
+            DWLogger.log("HOST stop: waiting for the payment being sent")
+        }
+        await SendInFlight.closeForRuntimeStop()
+        defer { SendInFlight.reopenAfterRuntimeStop() }
+
         protocolCompatibility.detach()
         let drainWatch = contactCryptoDrainWatch
         contactCryptoDrainWatch = nil
