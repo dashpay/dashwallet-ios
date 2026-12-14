@@ -106,7 +106,7 @@ extension Notification.Name {
 @MainActor
 final class ShieldedTransferCoordinator {
     enum CoordinatorError: Error {
-        case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
+        case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, assetLockRowMissing, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {
@@ -143,8 +143,23 @@ final class ShieldedTransferCoordinator {
     /// before the SDK recorded recipients.
     static var recordedRecipient: Data?
     static func resumeRow(outPointTxidWire: Data, vout: UInt32, walletId: Data, in container: Void) -> ResumeRow? {
+        guard case .found(let row) = resumeRowLookup(
+            outPointTxidWire: outPointTxidWire, vout: vout, walletId: walletId, in: container)
+        else { return nil }
+        return row
+    }
+    enum ResumeRowLookup {
+        case found(ResumeRow)
+        case missing
+        case unreadable
+    }
+    /// The configured row, or missing; the store's own read stays out of the harness.
+    static func resumeRowLookup(
+        outPointTxidWire: Data, vout: UInt32, walletId: Data, in container: Void
+    ) -> ResumeRowLookup {
         guard let rowLookup else { preconditionFailure("Test must configure the asset-lock row") }
-        return rowLookup().map { ResumeRow(identity: $0, recordedRecipientRaw43: recordedRecipient) }
+        guard let identity = rowLookup() else { return .missing }
+        return .found(ResumeRow(identity: identity, recordedRecipientRaw43: recordedRecipient))
     }
     typealias BasicEnvironment = Environment
     var basicEnvironmentOverride: Environment?
