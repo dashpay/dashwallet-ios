@@ -29,6 +29,9 @@ NS_ASSUME_NONNULL_BEGIN
 NSNotificationName const DWAppDidUnlockNotification = @"DWAppDidUnlockNotification";
 
 static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
+// After a send's outcome is up (every outcome is shown within a main-queue hop or two of the
+// slot's release) and past its presentation's animation, so a dialog goes on top of it.
+static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 @interface DWAppRootViewController () <DWSetupViewControllerDelegate,
                                        DWWipeDelegate,
@@ -54,6 +57,27 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 - (void)presentWalletWipeFailureForAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization;
 
 @property (nonatomic, assign) BOOL launchingWasDeferred;
+/// Covers the app while a send waits for the network (`DWSendInFlight`).
+@property (nullable, nonatomic, strong) UIWindow *sendingWindow;
+
+@end
+
+/// The root of the "Sending" window. It keeps the status bar as it was on screen when the send
+/// started, so the bar does not change while the send waits.
+@interface DWSendingWindowController : UIViewController
+@property (nonatomic, assign) UIStatusBarStyle shownStatusBarStyle;
+@property (nonatomic, assign) BOOL shownStatusBarHidden;
+@end
+
+@implementation DWSendingWindowController
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return self.shownStatusBarStyle;
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return self.shownStatusBarHidden;
+}
 
 @end
 
@@ -95,6 +119,14 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     // screen be followed by the erased invitation being written back.
     // Deferring navigation also avoids an issue with too fast unlocking via
     // Face ID.
+    // While a send waits for the network its screen stays: the invitation is stored, and Home
+    // is not brought forward.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"Invitation: stored without switching to Home, a send is waiting for the network");
+        [DWInvitationEntry receive:url presenter:nil];
+        return;
+    }
+
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
     if (isLocked) {
         if ([DWInvitationEntry receive:url presenter:nil]) {
@@ -111,6 +143,13 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 - (void)handleURL:(NSURL *)url {
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
+
+    // While a send waits for the network, a link would replace the screen its outcome shows on,
+    // or start a second payment. It is refused; the wait is usually under a second.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
+        return;
+    }
 
     // Defer URL until unlocked. Only the first one is kept; any later URL
     // that arrives while locked is dropped, never handled behind the lock.
@@ -279,6 +318,14 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     [notificationCenter addObserver:self
                            selector:@selector(windowDidBecomeKeyNotification:)
                                name:UIWindowDidBecomeKeyNotification
+                             object:nil];
+    [notificationCenter addObserver:self
+                           selector:@selector(sendInFlightDidBeginNotification)
+                               name:DWSendInFlight.didBeginNotification
+                             object:nil];
+    [notificationCenter addObserver:self
+                           selector:@selector(sendInFlightDidEndNotification)
+                               name:DWSendInFlight.didEndNotification
                              object:nil];
 
     __weak typeof(self) weakSelf = self;
@@ -489,6 +536,13 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             self.lockWindow.alpha = 1.0;
             [DWWalletLifecycleOverlayBridge setLockScreenVisible:NO];
 
+            // A Face ID unlock needs no touch, so it can end while a send still waits for the
+            // network: the held link is then dropped like one that arrives during the wait.
+            if (DWSendInFlight.isActive && (self.deferredURLToProcess || self.showsInvitationAfterUnlock)) {
+                DWLog(@"URL: held link dropped at unlock, a send is waiting for the network");
+                self.deferredURLToProcess = nil;
+                self.showsInvitationAfterUnlock = NO;
+            }
             BOOL showsInvitation = NO;
 #if DASHPAY
             showsInvitation = self.showsInvitationAfterUnlock;
@@ -497,8 +551,11 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                 [self.mainController showHomeForInvitation];
             }
             // Explain a link refused while locked (already has a username,
-            // another invitation pending, could not be saved).
-            [DWInvitationEntry presentHeldNoticeFrom:self];
+            // another invitation pending, could not be saved). Not over a send that waits for the
+            // network: the notice stays held for the next unlock.
+            if (!DWSendInFlight.isActive) {
+                [DWInvitationEntry presentHeldNoticeFrom:self];
+            }
 #endif
             // The lock check is skipped on purpose: the lock controller may
             // still be alive here, and the URL was already held for this unlock.
@@ -511,6 +568,65 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];
         }];
+}
+
+#pragma mark - Send in flight
+
+/// A window of its own, above the app and the lock screen and below the lifecycle overlay: the
+/// screen the send runs on may be covered or gone, and no touch may reach any screen until the
+/// outcome. It never becomes key.
+- (void)sendInFlightDidBeginNotification {
+    if (self.sendingWindow) {
+        return;
+    }
+    UIWindowScene *scene = self.view.window.windowScene;
+    UIWindow *window = scene ? [[UIWindow alloc] initWithWindowScene:scene]
+                             : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    window.windowLevel = UIWindowLevelNormal + 1;
+    window.backgroundColor = [UIColor clearColor];
+    DWSendingWindowController *root = [[DWSendingWindowController alloc] init];
+    UIStatusBarManager *statusBar = scene.statusBarManager;
+    root.shownStatusBarStyle = statusBar ? statusBar.statusBarStyle : UIStatusBarStyleDefault;
+    root.shownStatusBarHidden = statusBar ? statusBar.isStatusBarHidden : NO;
+    root.view.backgroundColor = [UIColor clearColor];
+    window.rootViewController = root;
+    window.accessibilityViewIsModal = YES;
+    window.hidden = NO;
+    self.sendingWindow = window;
+
+    NSString *message = NSLocalizedString(@"Sending", nil);
+    UIViewController *sending = [DWSendingViewFactory makeControllerWithMessage:message];
+    [root addChildViewController:sending];
+    sending.view.frame = root.view.bounds;
+    sending.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [root.view addSubview:sending.view];
+    [sending didMoveToParentViewController:root];
+    // A screen change moves VoiceOver onto the new window and speaks the message.
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, message);
+}
+
+- (void)sendInFlightDidEndNotification {
+    if (!self.sendingWindow) {
+        return;
+    }
+    self.sendingWindow.hidden = YES;
+    self.sendingWindow = nil;
+    // VoiceOver goes back to the screen under it; an outcome shown next moves it on.
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
+#if DASHPAY
+    // An invitation refused during the wait, once unlocked, is explained after the outcome:
+    // late enough for the outcome's own presentation to have settled. While locked it stays
+    // held for the unlock.
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(SEND_OUTCOME_SETTLE_DELAY * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       __strong typeof(weakSelf) strongSelf = weakSelf;
+                       if (strongSelf == nil || DWSendInFlight.isActive || strongSelf.displayedLockNavigationController) {
+                           return;
+                       }
+                       [DWInvitationEntry presentHeldNoticeFrom:strongSelf];
+                   });
+#endif
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {

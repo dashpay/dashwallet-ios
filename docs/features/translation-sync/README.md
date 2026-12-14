@@ -21,7 +21,7 @@ about 3,000 translations made on the service never reached the app.
 - **The push never removes a key**; it lists the keys the Catalog lacks, and a person removes the obsolete ones in the service's editor.
   [ADR-0078](../../adr/0078-never-remove-a-key-in-a-source-push.md).
 - **The routine downloads with `tx` from a throwaway folder and uploads the English source through the REST
-  API**, the whole file on every attempt; the repository's `.tx/config` keeps only the Watch and App Store resources. [ADR-0088](../../adr/0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md).
+  API**, the whole file on every attempt; the repository's `.tx/config` keeps only the Watch and App Store resources. [ADR-0090](../../adr/0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md).
 
 ## Design
 

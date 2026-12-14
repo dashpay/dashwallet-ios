@@ -18,5 +18,7 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>4</string>
+	<key>DWAppObjectFilesDir</key>
+	<string>$(CONFIGURATION_TEMP_DIR)/dashpay.build/Objects-normal</string>
 </dict>
 </plist>

@@ -38,6 +38,10 @@ struct InternalTransferRequest: Equatable {
     /// never recomputes the reserve, so the Total the user confirmed is
     /// exactly the lock that is broadcast. `nil` fails the transfer closed.
     let coreToPlatformLockDuffs: UInt64?
+    /// Core-funded routes: the asset lock's miner fee the user confirmed,
+    /// passed to the SDK as the lock's fee ceiling. `nil` fails the transfer
+    /// closed.
+    var coreAssetLockFeeDuffs: UInt64? = nil
     /// Shielded reverse routes only: execute the note-aware Max plan.
     let isFullShieldedSweep: Bool
     /// Frozen with the submitted amount, so a capacity refresh only rewrites
@@ -428,7 +432,9 @@ final class InternalTransferRunner: ObservableObject {
             if let drain = request.coreShieldedDrain {
                 await coordinator.performWalletDrain(drain)
             } else {
-                await coordinator.performAssetLock(recipientAmountDuffs: request.amountDuffsUnsigned)
+                await coordinator.performAssetLock(
+                    recipientAmountDuffs: request.amountDuffsUnsigned,
+                    maxFeeDuffs: request.coreAssetLockFeeDuffs)
             }
         case .platformToShielded:
             await coordinator.performShield(amountCredits: request.creditsAmount)
@@ -447,7 +453,8 @@ final class InternalTransferRunner: ObservableObject {
             // missing or does not exceed the amount.
             await coordinator.performFundPlatform(
                 recipientAmountDuffs: request.amountDuffsUnsigned,
-                lockValueDuffs: request.coreToPlatformLockDuffs)
+                lockValueDuffs: request.coreToPlatformLockDuffs,
+                maxFeeDuffs: request.coreAssetLockFeeDuffs)
         case .platformToCore:
             await coordinator.performPlatformWithdraw(
                 amountCredits: request.creditsAmount)
