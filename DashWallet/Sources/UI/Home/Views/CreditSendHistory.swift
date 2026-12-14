@@ -36,7 +36,12 @@ struct CreditSendActivityItem: Identifiable, Equatable {
     init(record: CreditSendRecord, isOwnDestination: Bool) {
         recordId = record.id
         send = record.send
-        isPending = record.status == .pending
+        switch record.status {
+        case .sent: isPending = false
+        // A send whose call has not returned, or whose result was not confirmed: it stays Pending until a synced
+        // reading proves it arrived.
+        case .pending, .submitting: isPending = true
+        }
         self.isOwnDestination = isOwnDestination
         date = record.sentAt
     }
@@ -223,13 +228,14 @@ struct CreditSendActivityDetailsView: View {
 
 private func previewItem(
     source: CreditSendSource, kind: CreditSendDestinationKind, destination: String, own: Bool,
-    status: CreditSendStatus = .sent, amountDuffs: UInt64 = 1_000_000
+    status: CreditSendStatus = .sent, amountCredits: UInt64 = 1_000_000_000
 ) -> CreditSendActivityItem {
     CreditSendActivityItem(
         record: CreditSendRecord(
-            id: 1, operationId: "preview", walletId: Data(repeating: 1, count: 32), networkRaw: 1,
-            send: CreditSend(source: source, destinationKind: kind, destination: destination, amountDuffs: amountDuffs),
-            status: status, sentAt: Date(timeIntervalSince1970: 1_800_000_000)),
+            id: 1, operationId: "preview", walletId: Data(repeating: 1, count: 32), scope: "testnet",
+            send: CreditSend(
+                source: source, destinationKind: kind, destination: destination, amountCredits: amountCredits),
+            status: status, sentAt: Date(timeIntervalSince1970: 1_800_000_000), matchedTxid: nil),
         isOwnDestination: own)
 }
 
@@ -252,5 +258,5 @@ private func previewItem(
 #Preview("Large amount") {
     CreditSendActivityDetailsView(item: previewItem(
         source: .identity, kind: .core, destination: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr", own: false,
-        amountDuffs: 2_100_000_000_000_000))
+        amountCredits: 2_100_000_000_000_000_000))
 }

@@ -748,15 +748,8 @@ struct IdentityCreditsTopUp {
         // The SDK wrapper hands the FFI a non-owning handle to the signer, so
         // it must outlive the awaited call (dashpay/platform#5939).
         defer { withExtendedLifetime(signer) {} }
-        let send = CreditSend(
-            source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
-            amountDuffs: amountDuffs)
-        return try await CreditSendLedger.recording(send) {
-            try await wallet.topUpIdentityFromAddresses(
-                identityId: identityId,
-                inputs: inputs,
-                addressSigner: signer)
-        }
+        return try await IdentityTopUpFromAddresses.recordedTopUp(
+            wallet: wallet, identityId: identityId, inputs: inputs, signer: signer)
     }
 
     /// The privacy-default two-step: Shielded → own Platform address →
@@ -816,10 +809,8 @@ struct IdentityCreditsTopUp {
         let newBalance: UInt64
         do {
             try Self.requireActiveWallet(wallet, manages: identityId)
-            newBalance = try await wallet.topUpIdentityFromAddresses(
-                identityId: identityId,
-                inputs: [input],
-                addressSigner: signer)
+            newBalance = try await IdentityTopUpFromAddresses.recordedTopUp(
+                wallet: wallet, identityId: identityId, inputs: [input], signer: signer)
         } catch {
             // An ambiguous second leg may already have credited the identity.
             // Never suggest another top-up when its result is unknown.
@@ -841,6 +832,36 @@ struct IdentityCreditsTopUp {
         guard SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId,
               (try? wallet.managedIdentity(identityId: identityId)) != nil else {
             throw IdentityTopUpViewModel.TopUpError.walletChanged
+        }
+    }
+}
+
+// MARK: - IdentityTopUpFromAddresses
+
+/// The identity top-up from the wallet's Platform addresses that History shows: it runs the SDK call and records the
+/// send (`CreditSendLedger`) with the credits the inputs supply. Used by `IdentityCreditsTopUp.fromPlatform` and by the
+/// second leg of `fromShielded`. The registration's top-ups from Platform addresses
+/// (`DWIdentityRegistrationCoordinator`) call the SDK directly and are not recorded.
+@MainActor
+enum IdentityTopUpFromAddresses {
+    static func recordedTopUp(
+        wallet: ManagedPlatformWallet,
+        identityId: Data,
+        inputs: [ManagedPlatformWallet.IdentityAddressInput],
+        signer: KeychainSigner
+    ) async throws -> UInt64 {
+        let credits = inputs.reduce(UInt64(0)) { total, input in
+            let (sum, overflow) = total.addingReportingOverflow(input.credits)
+            return overflow ? .max : sum
+        }
+        let send = CreditSend(
+            source: .platform, destinationKind: .identity, destination: identityId.toBase58String(),
+            amountCredits: credits)
+        return try await CreditSendLedger.recording(send) {
+            try await wallet.topUpIdentityFromAddresses(
+                identityId: identityId,
+                inputs: inputs,
+                addressSigner: signer)
         }
     }
 }

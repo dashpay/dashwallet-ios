@@ -296,9 +296,7 @@ enum IdentityCreditSpend {
     private static func send(
         _ kind: CreditSendDestinationKind, _ destination: String, _ credits: UInt64
     ) -> CreditSend {
-        CreditSend(
-            source: .identity, destinationKind: kind, destination: destination,
-            amountDuffs: credits / PlatformAddressActivityUnitPolicy.creditsPerDuff)
+        CreditSend(source: .identity, destinationKind: kind, destination: destination, amountCredits: credits)
     }
 }
 

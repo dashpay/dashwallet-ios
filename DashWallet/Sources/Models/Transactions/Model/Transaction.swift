@@ -75,6 +75,10 @@ class Transaction: TransactionDataItem, Identifiable {
         /// intentionally keeps its existing net-change presentation.
         let ownedInputAmount: UInt64
         let ownedOutputAmount: UInt64
+        /// Wallet-owned outputs with an address, each with its value: what a
+        /// Platform or identity withdrawal's payout is bound by
+        /// (`creditWithdrawalSource`).
+        let ownedOutputs: [CorePayoutOutput]
         /// External recipient addresses of a *sent* tx. Persisted rows can't
         /// recover these (persistence stores owned outputs only), so this is
         /// always empty for them; only synthetic snapshots populate it, from
@@ -103,6 +107,9 @@ class Transaction: TransactionDataItem, Identifiable {
             } ?? p.outputs
             ownedInputAmount = Self.totalAmount(ownedInputs)
             ownedOutputAmount = Self.totalAmount(ownedOutputs)
+            self.ownedOutputs = ownedOutputs
+                .filter { !$0.address.isEmpty }
+                .map { CorePayoutOutput(address: $0.address, valueDuffs: $0.amount) }
             externalSentAddresses = []
         }
 
@@ -126,6 +133,7 @@ class Transaction: TransactionDataItem, Identifiable {
             inputCount = 0
             ownedInputAmount = 0
             ownedOutputAmount = 0
+            ownedOutputs = []
             self.externalSentAddresses = externalSentAddresses
         }
 
@@ -380,18 +388,17 @@ class Transaction: TransactionDataItem, Identifiable {
             && snapshot.outputAddresses.contains { ShieldedWithdrawalStore.shared.contains($0) }
     }
 
-    /// The source of the Platform or identity withdrawal this incoming tx is the Core payout of: it pays an address
-    /// the app recorded a withdrawal to (`CreditSendActivityDAO`; the SDK's withdrawal returns no txid). Nil for
-    /// every other tx. A withdrawal to someone else's address never pays this wallet, so a payout is an own transfer.
+    /// The source of the Platform or identity withdrawal this incoming tx is the Core payout of, nil for every other
+    /// tx. The ledger binds a payout to one recorded withdrawal of the active wallet once, by address, amount and
+    /// time (`CreditSendActivityDAO.withdrawalSource(boundTo:)`; the SDK's withdrawal returns no txid). A withdrawal
+    /// to someone else's address never pays this wallet, so a bound payout is an own transfer.
     var creditWithdrawalSource: CreditSendSource? {
         guard direction == .received,
+              let network = WalletEnvironment.network,
               let walletId = WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind) else { return nil }
-        for address in snapshot.outputAddresses {
-            if let source = CreditSendActivityDAO.shared.withdrawalSource(toCoreAddress: address, walletId: walletId) {
-                return source
-            }
-        }
-        return nil
+        return CreditSendActivityDAO.shared.withdrawalSource(
+            boundTo: CorePayout(txid: snapshot.txid, outputs: snapshot.ownedOutputs, time: date),
+            walletId: walletId, scope: network.persistenceScope)
     }
 
     /// The balance-to-balance route of an internal transfer, driving the

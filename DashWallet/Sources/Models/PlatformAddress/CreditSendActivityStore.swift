@@ -22,14 +22,29 @@
 //  observes only balance increases. So the app records each such send where it
 //  makes it (`CreditSendLedger.recording`), and Home History shows the record.
 //
-//  One row per SDK call, keyed by an operation id made for that call. Two
-//  sync-derived readings of the same send defer to the row:
+//  Recorded sites: the Platform transfer and withdrawal
+//  (`PlatformAddressSyncCoordinator.transfer` / `withdrawToCore`: the new Send,
+//  the old Send and the Internal Transfer), the identity credit spends
+//  (`IdentityCreditSpend`) and the identity top-up from Platform addresses
+//  (`IdentityTopUpFromAddresses`: `IdentityCreditsTopUp.fromPlatform` and the
+//  second leg of `fromShielded`). Not recorded, by decision: the registration
+//  and name-purchase top-ups and the registration from Platform addresses
+//  (`DWIdentityRegistrationCoordinator`), and Platform → Shielded, which the
+//  SDK's shielded activity shows.
+//
+//  One row per SDK call, keyed by an operation id made for that call. The row
+//  is written as `submitting` before the call and settled by its outcome after
+//  it. Two sync-derived readings of the same send defer to the row:
 //  - the balance increase the BLAST recorder observes on the wallet's own
 //    Platform address claims the row (`claimIncrease`) instead of recording a
 //    "Received";
-//  - the Core payout of a withdrawal to the wallet's own Core address replaces
-//    the row in History (`SwiftDashSDKWalletSource.creditSendItems`) and reads
-//    as an Internal Transfer (`Transaction.creditWithdrawalSource`).
+//  - the Core payout of a withdrawal to the wallet's own Core address is bound
+//    to the row once (`withdrawalSource(boundTo:)`, `matched_txid`); the bound
+//    payout is the send's History row and reads as an Internal Transfer
+//    (`Transaction.creditWithdrawalSource`), and the row itself is hidden.
+//
+//  The ledger is local: a restored wallet has none, so its own earlier payouts
+//  and Platform increases read as Received.
 //
 
 import Foundation
@@ -38,7 +53,8 @@ import SQLiteMigrationManager
 import SwiftDashSDK
 
 extension Notification.Name {
-    /// Posted on the main actor after the ledger wrote a row; the home history reloads on it.
+    /// Posted on the main actor after the ledger wrote: a row inserted, settled or bound to a Core payout. The home
+    /// history reloads on it.
     static let creditSendActivityRecorded = Notification.Name("DWCreditSendActivityRecorded")
 }
 
@@ -60,8 +76,11 @@ enum CreditSendDestinationKind: Int64 {
 enum CreditSendStatus: Int64 {
     /// The SDK call returned: the transition executed.
     case sent = 0
-    /// Submitted, its result not confirmed (ADR-0040 `inFlight`).
+    /// Submitted, its result not confirmed (`SendOutcome.inFlight` / `.lockHeld`). It stays so until a sync-derived
+    /// reading proves the send arrived.
     case pending = 1
+    /// Written before the SDK call, which has not returned yet.
+    case submitting = 2
 }
 
 /// What a send is, handed to the ledger before it runs.
@@ -71,17 +90,47 @@ struct CreditSend: Equatable {
     /// The destination in its display form: a Base58Check Core address, a bech32m Platform address or a Base58
     /// identity id.
     let destination: String
-    let amountDuffs: UInt64
+    let amountCredits: UInt64
+
+    /// The amount in whole duffs, truncated.
+    var amountDuffs: UInt64 { amountCredits / PlatformAddressActivityUnitPolicy.creditsPerDuff }
 }
 
 struct CreditSendRecord: Equatable {
     let id: Int64
     let operationId: String
     let walletId: Data
-    let networkRaw: Int64
+    /// `Network.persistenceScope` of the network the send ran on: one per devnet.
+    let scope: String
     let send: CreditSend
     let status: CreditSendStatus
     let sentAt: Date
+    /// The Core payout this withdrawal is bound to (`withdrawalSource(boundTo:)`); nil while none is.
+    let matchedTxid: Data?
+}
+
+/// How a send's row ends once its SDK call is over.
+enum CreditSendSettlement: Equatable {
+    /// The call returned.
+    case sent
+    /// The call failed after the send may have been submitted.
+    case pending
+    /// The call failed before anything was submitted: the row is removed.
+    case removed
+}
+
+/// One wallet-owned output of a Core transaction.
+struct CorePayoutOutput: Equatable {
+    let address: String
+    let valueDuffs: UInt64
+}
+
+/// A Core transaction the wallet received, as the withdrawal binding reads it.
+struct CorePayout: Equatable {
+    /// The txid in wire order.
+    let txid: Data
+    let outputs: [CorePayoutOutput]
+    let time: Date
 }
 
 // MARK: - Table
@@ -92,15 +141,17 @@ enum CreditSendActivitySchema {
     static let colId = SQLite.Expression<Int64>("id")
     static let colOperationId = SQLite.Expression<String>("operation_id")
     static let colWalletId = SQLite.Expression<Data>("wallet_id")
-    static let colNetwork = SQLite.Expression<Int64>("network")
+    static let colScope = SQLite.Expression<String>("scope")
     static let colSource = SQLite.Expression<Int64>("source")
     static let colDestinationKind = SQLite.Expression<Int64>("destination_kind")
     static let colDestination = SQLite.Expression<String>("destination")
-    static let colAmount = SQLite.Expression<Int64>("amount")
+    static let colAmountCredits = SQLite.Expression<Int64>("amount_credits")
     static let colStatus = SQLite.Expression<Int64>("status")
     /// 1 once a sync-derived balance increase on the destination was attributed to this send.
     static let colClaimed = SQLite.Expression<Int64>("claimed")
     static let colSentAt = SQLite.Expression<Double>("sent_at")
+    /// The wire txid of the Core payout bound to this withdrawal; unique, so one payout binds one row.
+    static let colMatchedTxid = SQLite.Expression<Data?>("matched_txid")
 }
 
 struct AddCreditSendActivityTable: Migration {
@@ -112,16 +163,17 @@ struct AddCreditSendActivityTable: Migration {
             t.column(S.colId, primaryKey: .autoincrement)
             t.column(S.colOperationId, unique: true)
             t.column(S.colWalletId)
-            t.column(S.colNetwork)
+            t.column(S.colScope)
             t.column(S.colSource)
             t.column(S.colDestinationKind)
             t.column(S.colDestination)
-            t.column(S.colAmount)
+            t.column(S.colAmountCredits)
             t.column(S.colStatus)
             t.column(S.colClaimed, defaultValue: 0)
             t.column(S.colSentAt)
+            t.column(S.colMatchedTxid, unique: true)
         })
-        try db.run(S.table.createIndex(S.colWalletId, S.colNetwork, ifNotExists: true))
+        try db.run(S.table.createIndex(S.colWalletId, S.colScope, ifNotExists: true))
     }
 }
 
@@ -132,22 +184,48 @@ struct AddCreditSendActivityTable: Migration {
 final class CreditSendActivityDAO {
     static let shared = CreditSendActivityDAO()
 
-    private let connection: () -> Connection
-    private let lock = NSLock()
-    /// Core destinations by wallet: `Transaction` asks once per row render, off the main thread.
-    private var withdrawalDestinations: [Data: [String: CreditSendSource]] = [:]
+    /// How much later than its payout a withdrawal's row may say it was sent: the row is written before the SDK
+    /// call, so this covers only a clock that moved between the two.
+    static let payoutTimeSkew: TimeInterval = 10 * 60
+    /// The largest Core fee Platform takes out of a withdrawal's output, in duffs: from protocol version 14 the
+    /// asset unlock output is the amount minus the fee, the fee being at most `ASSET_UNLOCK_TX_SIZE` (190 bytes) ×
+    /// `max_core_fee_per_byte` (6 765). Before version 14 the output is the whole amount.
+    static let maxPayoutCoreFeeDuffs: UInt64 = 190 * 6_765
 
-    init(connection: @escaping () -> Connection = { DatabaseConnection.shared.db }) {
+    private struct BindingKey: Hashable {
+        let walletId: Data
+        let scope: String
+        let txid: Data
+    }
+
+    private let connection: () -> Connection
+    private let postWrite: () -> Void
+    private let lock = NSLock()
+    /// `withdrawalSource(boundTo:)` answers, nil included: `Transaction` asks once per row render, off the main thread.
+    /// Every write clears it.
+    private var bindings: [BindingKey: CreditSendSource?] = [:]
+
+    init(
+        connection: @escaping () -> Connection = { DatabaseConnection.shared.db },
+        postWrite: @escaping () -> Void = CreditSendActivityDAO.postRecorded
+    ) {
         self.connection = connection
+        self.postWrite = postWrite
     }
 
     private var db: Connection { connection() }
 
+    /// Posts `.creditSendActivityRecorded` on the main queue.
+    static func postRecorded() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .creditSendActivityRecorded, object: nil)
+        }
+    }
+
     /// Writes one send. False when the operation id is already recorded or the write failed.
     @discardableResult
     func insert(
-        _ send: CreditSend, operationId: String, walletId: Data, networkRaw: Int64, status: CreditSendStatus,
-        sentAt: Date
+        _ send: CreditSend, operationId: String, walletId: Data, scope: String, status: CreditSendStatus, sentAt: Date
     ) -> Bool {
         typealias S = CreditSendActivitySchema
         let inserted: Bool
@@ -156,11 +234,11 @@ final class CreditSendActivityDAO {
                 or: .ignore,
                 S.colOperationId <- operationId,
                 S.colWalletId <- walletId,
-                S.colNetwork <- networkRaw,
+                S.colScope <- scope,
                 S.colSource <- send.source.rawValue,
                 S.colDestinationKind <- send.destinationKind.rawValue,
                 S.colDestination <- send.destination,
-                S.colAmount <- Int64(clamping: send.amountDuffs),
+                S.colAmountCredits <- Int64(clamping: send.amountCredits),
                 S.colStatus <- status.rawValue,
                 S.colClaimed <- 0,
                 S.colSentAt <- sentAt.timeIntervalSince1970))
@@ -168,76 +246,133 @@ final class CreditSendActivityDAO {
         } catch {
             inserted = false
         }
-        invalidateCache()
+        didWrite(inserted)
         return inserted
     }
 
-    /// The wallet's sends on `networkRaw`, newest first.
-    func records(walletId: Data, networkRaw: Int64) -> [CreditSendRecord] {
+    /// Ends the row of `operationId` by its call's outcome: `sent` marks it sent; `pending` marks a still submitting
+    /// row pending (a row a sync-derived reading already proved stays sent); `removed` deletes it unless such a
+    /// reading already proved it. False when nothing changed, a wiped row included.
+    @discardableResult
+    func settle(operationId: String, as settlement: CreditSendSettlement) -> Bool {
+        typealias S = CreditSendActivitySchema
+        let row = S.table.filter(S.colOperationId == operationId)
+        let changes: Int
+        switch settlement {
+        case .sent:
+            changes = (try? db.run(row.update(S.colStatus <- CreditSendStatus.sent.rawValue))) ?? 0
+        case .pending:
+            changes = (try? db.run(row
+                .filter(S.colStatus == CreditSendStatus.submitting.rawValue)
+                .update(S.colStatus <- CreditSendStatus.pending.rawValue))) ?? 0
+        case .removed:
+            changes = (try? db.run(row.filter(S.colClaimed == 0 && S.colMatchedTxid == nil).delete())) ?? 0
+        }
+        didWrite(changes > 0)
+        return changes > 0
+    }
+
+    /// The wallet's sends on `scope`, newest first.
+    func records(walletId: Data, scope: String) -> [CreditSendRecord] {
         typealias S = CreditSendActivitySchema
         let query = S.table
-            .filter(S.colWalletId == walletId && S.colNetwork == networkRaw)
+            .filter(S.colWalletId == walletId && S.colScope == scope)
             .order(S.colSentAt.desc, S.colId.desc)
         return records(for: query)
     }
 
     /// Attributes a balance increase the BLAST recorder observed on the wallet's own Platform `address` to the oldest
-    /// send sent there since `since` that the increase fits under and no earlier increase claimed. That send now
-    /// reads as executed. True when one was claimed: the increase is the send arriving, not a payment received.
-    func claimIncrease(
-        walletId: Data, networkRaw: Int64, address: String, deltaDuffs: Int64, since: Date
-    ) -> Bool {
+    /// unclaimed send there, of any status, whose amount the increase covers. That send now reads as sent. Returns
+    /// the credits of the increase the send does not explain (0 or more) when one was claimed, nil when none was: an
+    /// increase smaller than every unclaimed send there is a payment received.
+    func claimIncrease(walletId: Data, scope: String, address: String, increaseCredits: UInt64) -> UInt64? {
         typealias S = CreditSendActivitySchema
         let candidate = S.table
-            .select(S.colId)
-            .filter(S.colWalletId == walletId && S.colNetwork == networkRaw
+            .select(S.colId, S.colAmountCredits)
+            .filter(S.colWalletId == walletId && S.colScope == scope
                 && S.colDestinationKind == CreditSendDestinationKind.platform.rawValue
                 && S.colDestination == address && S.colClaimed == 0
-                && S.colAmount >= deltaDuffs && S.colSentAt >= since.timeIntervalSince1970)
+                && S.colAmountCredits <= Int64(clamping: increaseCredits))
             .order(S.colSentAt.asc, S.colId.asc)
             .limit(1)
-        guard let id = (try? db.pluck(candidate))?[S.colId] else { return false }
-        let claimed = (try? db.run(S.table.filter(S.colId == id).update(
+        guard let row = try? db.pluck(candidate) else { return nil }
+        let claimed = (try? db.run(S.table.filter(S.colId == row[S.colId] && S.colClaimed == 0).update(
             S.colClaimed <- 1, S.colStatus <- CreditSendStatus.sent.rawValue))) ?? 0
-        return claimed > 0
+        didWrite(claimed > 0)
+        guard claimed > 0 else { return nil }
+        return increaseCredits - UInt64(max(0, row[S.colAmountCredits]))
     }
 
-    /// The source of a withdrawal the wallet sent to the Core `address`, nil when none did. Read from a per-wallet
-    /// cache that every write refreshes.
-    func withdrawalSource(toCoreAddress address: String, walletId: Data) -> CreditSendSource? {
-        lock.lock(); defer { lock.unlock() }
-        if let cached = withdrawalDestinations[walletId] { return cached[address] }
-        typealias S = CreditSendActivitySchema
-        let query = S.table
-            .select(S.colDestination, S.colSource)
-            .filter(S.colWalletId == walletId
-                && S.colDestinationKind == CreditSendDestinationKind.core.rawValue)
-        var destinations: [String: CreditSendSource] = [:]
-        if let rows = try? db.prepare(query) {
-            for row in rows {
-                destinations[row[S.colDestination]] = CreditSendSource(rawValue: row[S.colSource])
-            }
+    /// The source of the Platform or identity withdrawal `payout` is the Core payout of, nil when it is none. The one
+    /// read every consumer of that fact uses. A payout already bound returns its row's source. Otherwise the oldest
+    /// unbound withdrawal of the wallet on `scope` is bound to it, once, when the payout pays its Core address an
+    /// output that fits its amount (at most the amount, at least the amount minus `maxPayoutCoreFeeDuffs`) and the
+    /// row was sent no later than the payout's time plus `payoutTimeSkew`. Answers are cached until the next write.
+    func withdrawalSource(boundTo payout: CorePayout, walletId: Data, scope: String) -> CreditSendSource? {
+        lock.lock()
+        let key = BindingKey(walletId: walletId, scope: scope, txid: payout.txid)
+        if let cached = bindings[key] {
+            lock.unlock()
+            return cached
         }
-        withdrawalDestinations[walletId] = destinations
-        return destinations[address]
+        let (source, bound) = bind(payout, walletId: walletId, scope: scope)
+        if bound { bindings = [:] }
+        bindings[key] = .some(source)
+        lock.unlock()
+        if bound { postWrite() }
+        return source
     }
 
-    /// Removes one wallet's sends (the per-wallet Remove flow and each deletion of the full wipe).
-    func delete(walletId: Data) {
+    private func bind(_ payout: CorePayout, walletId: Data, scope: String) -> (CreditSendSource?, bound: Bool) {
         typealias S = CreditSendActivitySchema
-        _ = try? db.run(S.table.filter(S.colWalletId == walletId).delete())
-        invalidateCache()
+        let ownedRows = S.table.filter(S.colWalletId == walletId && S.colScope == scope)
+        if let row = try? db.pluck(ownedRows.select(S.colSource).filter(S.colMatchedTxid == payout.txid)) {
+            return (CreditSendSource(rawValue: row[S.colSource]), false)
+        }
+        let addresses = Array(Set(payout.outputs.map(\.address)))
+        guard !addresses.isEmpty else { return (nil, false) }
+        let candidates = ownedRows
+            .select(S.colId, S.colSource, S.colDestination, S.colAmountCredits)
+            .filter(S.colDestinationKind == CreditSendDestinationKind.core.rawValue && S.colMatchedTxid == nil
+                && addresses.contains(S.colDestination)
+                && S.colSentAt <= payout.time.timeIntervalSince1970 + Self.payoutTimeSkew)
+            .order(S.colSentAt.asc, S.colId.asc)
+        guard let rows = try? Array(db.prepare(candidates)) else { return (nil, false) }
+        for row in rows {
+            let amountDuffs = UInt64(max(0, row[S.colAmountCredits])) / PlatformAddressActivityUnitPolicy.creditsPerDuff
+            let fits = payout.outputs.contains { output in
+                output.address == row[S.colDestination] && output.valueDuffs <= amountDuffs
+                    && output.valueDuffs + Self.maxPayoutCoreFeeDuffs >= amountDuffs
+            }
+            guard fits else { continue }
+            let written = (try? db.run(S.table.filter(S.colId == row[S.colId] && S.colMatchedTxid == nil)
+                .update(S.colMatchedTxid <- payout.txid))) ?? 0
+            guard written > 0 else { continue }
+            return (CreditSendSource(rawValue: row[S.colSource]), true)
+        }
+        return (nil, false)
+    }
+
+    /// Removes one wallet's sends on `scope` (the per-wallet Remove flow and each scope's deletion of the full wipe,
+    /// the sweep of another devnet's scope included).
+    func delete(walletId: Data, scope: String) {
+        typealias S = CreditSendActivitySchema
+        let changes = (try? db.run(S.table.filter(S.colWalletId == walletId && S.colScope == scope).delete())) ?? 0
+        didWrite(changes > 0)
     }
 
     /// Removes every wallet's sends (the full wipe, once wallet ids are gone).
     func deleteAll() {
-        _ = try? db.run(CreditSendActivitySchema.table.delete())
-        invalidateCache()
+        let changes = (try? db.run(CreditSendActivitySchema.table.delete())) ?? 0
+        didWrite(changes > 0)
     }
 
-    private func invalidateCache() {
-        lock.lock(); defer { lock.unlock() }
-        withdrawalDestinations = [:]
+    private func didWrite(_ changed: Bool) {
+        guard changed else { return }
+        lock.lock()
+        bindings = [:]
+        lock.unlock()
+        postWrite()
     }
 
     private func records(for query: Table) -> [CreditSendRecord] {
@@ -251,85 +386,81 @@ final class CreditSendActivityDAO {
                 id: row[S.colId],
                 operationId: row[S.colOperationId],
                 walletId: row[S.colWalletId],
-                networkRaw: row[S.colNetwork],
+                scope: row[S.colScope],
                 send: CreditSend(
                     source: source, destinationKind: kind, destination: row[S.colDestination],
-                    amountDuffs: UInt64(max(0, row[S.colAmount]))),
+                    amountCredits: UInt64(max(0, row[S.colAmountCredits]))),
                 status: status,
-                sentAt: Date(timeIntervalSince1970: row[S.colSentAt]))
+                sentAt: Date(timeIntervalSince1970: row[S.colSentAt]),
+                matchedTxid: row[S.colMatchedTxid])
         }
     }
 }
 
 // MARK: - Ledger
 
-/// Where the app records a credit send it makes. Every spend of Platform-address or identity credits runs through
-/// `recording`: the Platform transfer and withdrawal (`ShieldedTransferCoordinator.performPlatformSend` /
-/// `performPlatformWithdraw`), the identity top-up from Platform (`IdentityCreditsTopUp.fromPlatform`) and the
-/// identity credit spends (`IdentityCreditSpend`).
+/// Where the app records a credit send it makes (the sites are listed at the top of this file).
 @MainActor
 enum CreditSendLedger {
     /// Who a send is recorded for: read before the send runs, so a wallet switch during it cannot move the row.
     struct Owner: Equatable {
         let walletId: Data
-        let networkRaw: Int64
+        /// `Network.persistenceScope`: one per devnet.
+        let scope: String
     }
 
     static func currentOwner() -> Owner? {
         guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
               let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }
-        return Owner(walletId: walletId, networkRaw: Int64(network.rawValue))
+        return Owner(walletId: walletId, scope: network.persistenceScope)
     }
 
-    /// Runs `spend` and records `send` once: as sent when it returns, as pending when it throws a submitted-but-
-    /// unconfirmed error (`isSubmittedUnconfirmed`). Any other error recorded nothing: the SDK refused before or at
-    /// the submission. The error is rethrown unchanged.
+    /// Writes `send` as `submitting`, runs `spend`, then settles that row: sent when `spend` returns; when it throws,
+    /// by what `classify` reads from the error (`settlement(for:)`). The error is rethrown unchanged. Without an
+    /// owner nothing is recorded and `spend` still runs.
     static func recording<T>(
         _ send: CreditSend,
         owner currentOwner: () -> Owner? = currentOwner,
         dao: CreditSendActivityDAO = .shared,
         now: () -> Date = Date.init,
+        classify: (Error) -> SendOutcome = SendOutcome.init(error:),
         _ spend: () async throws -> T
     ) async throws -> T {
-        let owner = currentOwner()
+        let operationId = UUID().uuidString
+        let recorded: Bool
+        if let owner = currentOwner() {
+            recorded = dao.insert(
+                send, operationId: operationId, walletId: owner.walletId, scope: owner.scope, status: .submitting,
+                sentAt: now())
+            DWLogger.log(
+                "Credit send \(recorded ? "recorded" : "not recorded") in History: source=\(send.source) "
+                    + "destination=\(send.destinationKind)")
+        } else {
+            recorded = false
+            DWLogger.log("Credit send not recorded in History: no wallet")
+        }
         do {
             let result = try await spend()
-            record(send, status: .sent, owner: owner, dao: dao, at: now())
+            if recorded { settle(operationId, as: .sent, dao: dao) }
             return result
         } catch {
-            if isSubmittedUnconfirmed(error) {
-                record(send, status: .pending, owner: owner, dao: dao, at: now())
-            }
+            if recorded { settle(operationId, as: settlement(for: classify(error)), dao: dao) }
             throw error
         }
     }
 
-    /// The SDK's "submitted, result not confirmed" errors, after which a send must not be retried.
-    nonisolated static func isSubmittedUnconfirmed(_ error: Error) -> Bool {
-        switch error {
-        case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-             PlatformWalletError.shieldedSpendUnconfirmed:
-            return true
-        default:
-            return false
+    /// How a failed spend's row ends: an error after which the send may have been submitted keeps it pending; one
+    /// before anything was submitted removes it.
+    nonisolated static func settlement(for outcome: SendOutcome) -> CreditSendSettlement {
+        switch outcome {
+        case .sent: return .sent
+        case .inFlight, .lockHeld: return .pending
+        case .notSent: return .removed
         }
     }
 
-    private static func record(
-        _ send: CreditSend, status: CreditSendStatus, owner: Owner?, dao: CreditSendActivityDAO, at date: Date
-    ) {
-        guard let owner else {
-            DWLogger.log("Credit send not recorded in History: no wallet")
-            return
-        }
-        let written = dao.insert(
-            send, operationId: UUID().uuidString, walletId: owner.walletId, networkRaw: owner.networkRaw,
-            status: status, sentAt: date)
-        DWLogger.log(
-            "Credit send \(written ? "recorded" : "not recorded") in History: source=\(send.source) "
-                + "destination=\(send.destinationKind) status=\(status)")
-        if written {
-            NotificationCenter.default.post(name: .creditSendActivityRecorded, object: nil)
-        }
+    private static func settle(_ operationId: String, as settlement: CreditSendSettlement, dao: CreditSendActivityDAO) {
+        let changed = dao.settle(operationId: operationId, as: settlement)
+        DWLogger.log("Credit send settled in History: \(settlement) changed=\(changed)")
     }
 }

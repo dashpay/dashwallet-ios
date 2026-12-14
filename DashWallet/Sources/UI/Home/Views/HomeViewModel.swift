@@ -864,8 +864,7 @@ class HomeViewModel: ObservableObject {
         // row that resolves once that day is paged in.
         let shieldedItems = SwiftDashSDKWalletSource.fetchShieldedActivity(
             coreTransactions: transactions)
-        // An own withdrawal's row gives way to its Core payout in the same loaded window.
-        let creditSendItems = SwiftDashSDKWalletSource.fetchCreditSendActivity(coreTransactions: transactions)
+        let creditSendItems = SwiftDashSDKWalletSource.fetchCreditSendActivity()
         self.coinJoinTxSets = [:]
         self.coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet()
 
@@ -2564,37 +2563,30 @@ class SwiftDashSDKWalletSource: TransactionSource {
 
     /// The active wallet's recorded Platform and identity sends (`CreditSendActivityStore`), each decided own or
     /// someone else's against the wallet's addresses and identities.
-    static func fetchCreditSendActivity(coreTransactions: [Transaction]) -> [CreditSendActivityItem] {
-        let handles: (container: ModelContainer, walletId: Data, networkRaw: Int64)? = onMain {
+    static func fetchCreditSendActivity() -> [CreditSendActivityItem] {
+        let handles: (container: ModelContainer, walletId: Data, scope: String)? = onMain {
             guard let container = SwiftDashSDKHost.shared.modelContainer,
                   let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
                   let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }
-            return (container, walletId, Int64(network.rawValue))
+            return (container, walletId, network.persistenceScope)
         }
         guard let handles else { return [] }
         let context = ModelContext(handles.container)
-        let records = CreditSendActivityDAO.shared.records(walletId: handles.walletId, networkRaw: handles.networkRaw)
-        return creditSendItems(records: records, coreTransactions: coreTransactions) { send in
+        let records = CreditSendActivityDAO.shared.records(walletId: handles.walletId, scope: handles.scope)
+        return creditSendItems(records: records) { send in
             isActiveWalletDestination(send, walletId: handles.walletId, in: context)
         }
     }
 
-    /// History's rows for `records`. A withdrawal to an own Core address whose payout is among `coreTransactions`
-    /// has no row of its own: the payout is the row (`Transaction.creditWithdrawalSource`), so a send keeps one row.
+    /// History's rows for `records`. A withdrawal bound to its Core payout (`CreditSendRecord.matchedTxid`) has no row
+    /// of its own: the payout is the row (`Transaction.creditWithdrawalSource`), so a send keeps one row.
     static func creditSendItems(
         records: [CreditSendRecord],
-        coreTransactions: [Transaction],
         isOwn: (CreditSend) -> Bool
     ) -> [CreditSendActivityItem] {
         records.compactMap { record in
-            let own = isOwn(record.send)
-            if own, record.send.destinationKind == .core,
-               matchingCoreReceipt(
-                   amountDuffs: record.send.amountDuffs, address: record.send.destination, around: record.sentAt,
-                   in: coreTransactions) != nil {
-                return nil
-            }
-            return CreditSendActivityItem(record: record, isOwnDestination: own)
+            guard record.matchedTxid == nil else { return nil }
+            return CreditSendActivityItem(record: record, isOwnDestination: isOwn(record.send))
         }
     }
 

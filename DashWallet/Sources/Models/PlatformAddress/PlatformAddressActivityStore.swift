@@ -37,7 +37,8 @@
 //    credit send's row in `CreditSendActivityStore`). The unshield
 //    match is exact (destination address + net amount); the asset-lock
 //    top-up match is by recipient address hash; a credit send claims
-//    an increase on its destination address that its amount covers.
+//    an increase on its destination address that covers its amount, in
+//    credits, and the rest of that increase records as received.
 //    Anything not attributable to an own operation records as received.
 //
 
@@ -378,7 +379,7 @@ enum PlatformAddressActivityRecorder {
             return
         }
 
-        var increases: [(address: String, delta: Int64, after: Int64)] = []
+        var increases: [(address: String, delta: Int64, after: Int64, credits: UInt64)] = []
         var netChange: Int64 = 0
         for entry in addresses {
             let after = PlatformAddressActivityUnitPolicy.duffs(fromCredits: entry.balance)
@@ -387,7 +388,9 @@ enum PlatformAddressActivityRecorder {
             if delta == 0 { continue }
             netChange += delta
             if delta > 0 {
-                increases.append((entry.address, delta, after))
+                // The increase in credits over the baseline, which keeps whole duffs only.
+                let credits = entry.balance - UInt64(max(0, before)) * PlatformAddressActivityUnitPolicy.creditsPerDuff
+                increases.append((entry.address, delta, after, credits))
             } else {
                 // Decrease: own spend (transfer/shield/withdrawal) — those
                 // flows have their own history representations. Baseline
@@ -413,14 +416,19 @@ enum PlatformAddressActivityRecorder {
                 || matchesOwnAssetLockTopUp(
                     address: increase.address, deltaDuffs: increase.delta,
                     walletId: walletId, container: container)
-                // A Platform or identity send to this own address: History shows it as the send's row.
-                || creditSends.claimIncrease(
-                    walletId: walletId, networkRaw: networkRaw, address: increase.address,
-                    deltaDuffs: increase.delta, since: Date().addingTimeInterval(-ownOperationWindow))
-            if !internallyExplained {
+            var receivedDuffs = internallyExplained ? 0 : increase.delta
+            // A Platform or identity send to this own address: History shows it as the send's row, and only what
+            // the increase holds beyond the send is received.
+            if !internallyExplained,
+               let remainderCredits = creditSends.claimIncrease(
+                   walletId: walletId, scope: network.persistenceScope, address: increase.address,
+                   increaseCredits: increase.credits) {
+                receivedDuffs = PlatformAddressActivityUnitPolicy.duffs(fromCredits: remainderCredits)
+            }
+            if receivedDuffs > 0 {
                 dao.insertActivity(
                     walletId: walletId, networkRaw: networkRaw,
-                    address: increase.address, amountDuffs: increase.delta,
+                    address: increase.address, amountDuffs: receivedDuffs,
                     balanceAfterDuffs: increase.after)
                 recorded = true
             }

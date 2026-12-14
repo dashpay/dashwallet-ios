@@ -1016,7 +1016,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
             RetiredCrowdNodeDefaults.removePerWalletKeys(forWalletIdHex: walletIdHex)
             CoinJoinWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             ShieldedWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
-            CreditSendActivityDAO.shared.delete(walletId: walletId)
+            // History's record of the wallet's Platform and identity sends on
+            // this scope only: a devnet scope swept here leaves the others'.
+            CreditSendActivityDAO.shared.delete(walletId: walletId, scope: scope)
             // The full wipe can continue after another scope's deletion fails.
             // Clear only this successfully deleted scope, regardless of order.
             // A failure does not fail the removal: the SDK deletion above has

@@ -765,10 +765,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // No change routing since the SDK's credit-balance transfer model:
         // the Rust auto-selector partially consumes the last input and the
         // surplus stays on the source address (no change output exists).
-        let updated = try await addressWallet.transfer(
-            accountIndex: senderAccountIndex,
-            outputs: [output],
-            signer: signer)
+        // History's row for the send (`CreditSendLedger`), written for the
+        // wallet this transfer spends from.
+        let send = CreditSend(
+            source: .platform, destinationKind: .platform, destination: destination, amountCredits: amount)
+        let updated = try await CreditSendLedger.recording(
+            send, owner: { .init(walletId: walletId, scope: network.persistenceScope) }
+        ) {
+            try await addressWallet.transfer(
+                accountIndex: senderAccountIndex,
+                outputs: [output],
+                signer: signer)
+        }
 
         applyUpdatedBalances(updated, context: context)
 
@@ -918,11 +926,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Self.logger.info(
             "🛰️ PLATFORM-WITHDRAW :: amount=\(amountCredits, privacy: .private) account=\(accountIndex)")
 
-        let updated = try await addressWallet.withdraw(
-            accountIndex: accountIndex,
-            coreAddress: coreAddress,
-            amountCredits: amountCredits,
-            signer: signer)
+        // History's row for the withdrawal (`CreditSendLedger`); its Core
+        // payout to an own address is bound to it and becomes its row.
+        let send = CreditSend(
+            source: .platform, destinationKind: .core, destination: coreAddress, amountCredits: amountCredits)
+        let updated = try await CreditSendLedger.recording(
+            send, owner: { .init(walletId: walletId, scope: network.persistenceScope) }
+        ) {
+            try await addressWallet.withdraw(
+                accountIndex: accountIndex,
+                coreAddress: coreAddress,
+                amountCredits: amountCredits,
+                signer: signer)
+        }
 
         applyUpdatedBalances(updated, context: context)
         Task { await self.syncNow() }

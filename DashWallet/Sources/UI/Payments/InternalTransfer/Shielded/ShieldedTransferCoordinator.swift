@@ -2043,15 +2043,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         phase = .broadcasting
 
         do {
-            // History's one row for the withdrawal (`CreditSendLedger`); its Core payout to an own address replaces it.
-            let send = CreditSend(
-                source: .platform, destinationKind: .core, destination: coreAddress,
-                amountDuffs: amountCredits / PlatformAddressActivityUnitPolicy.creditsPerDuff)
-            try await CreditSendLedger.recording(send) {
-                try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
-                    amountCredits: amountCredits,
-                    address: coreAddress)
-            }
+            try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
+                amountCredits: amountCredits,
+                address: coreAddress)
         } catch {
             handlePlatformSpendError(error)
             return
@@ -2137,14 +2131,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         phase = .broadcasting
 
         do {
-            let send = CreditSend(
-                source: .platform, destinationKind: .platform, destination: destination,
-                amountDuffs: amountCredits / PlatformAddressActivityUnitPolicy.creditsPerDuff)
-            try await CreditSendLedger.recording(send) {
-                try await PlatformSendExecutor.shared.transfer(
-                    destination: destination,
-                    amount: amountCredits)
-            }
+            try await PlatformSendExecutor.shared.transfer(
+                destination: destination,
+                amount: amountCredits)
         } catch {
             handlePlatformSpendError(error)
             return
