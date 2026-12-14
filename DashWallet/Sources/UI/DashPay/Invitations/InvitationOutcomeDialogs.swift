@@ -113,7 +113,7 @@ struct InvitationErrorDialog: View {
                 icon: .warning,
                 heading: title,
                 paragraphs: [message],
-                primaryAction: .init(title: NSLocalizedString("OK", comment: "")) { dismiss() })
+                primaryAction: .init(title: String(localized: "OK", comment: "")) { dismiss() })
                 .padding(.horizontal, 20)
         }
     }

@@ -49,7 +49,7 @@ struct AvatarCropScreen: View {
             // Hidden while a sheet is up, so the picture shows unobstructed.
             if upload == nil {
                 VStack(spacing: 0) {
-                    Text(NSLocalizedString("Move and Zoom your photo to find the perfect fit", comment: ""))
+                    Text(String(localized: "Move and Zoom your photo to find the perfect fit", comment: ""))
                         .font(Font(UIFont.dw_font(forTextStyle: .body)))
                         .foregroundColor(.white)
                         .multilineTextAlignment(.center)
@@ -61,11 +61,11 @@ struct AvatarCropScreen: View {
 
                     VStack(spacing: 8) {
                         DashUIKit.DashButton(
-                            text: NSLocalizedString("Select", comment: ""),
+                            text: String(localized: "Select", comment: ""),
                             fillsWidth: true, size: .large, style: .filledBlue,
                             action: select)
                         DashUIKit.DashButton(
-                            text: NSLocalizedString("Cancel", comment: ""),
+                            text: String(localized: "Cancel", comment: ""),
                             fillsWidth: true, size: .large, style: .plainWhite,
                             action: onCancel)
                     }
@@ -255,7 +255,7 @@ private struct AvatarUploadSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet.selfSizing(
-            title: model == nil ? NSLocalizedString("Images Privacy Policy", comment: "") : "",
+            title: model == nil ? String(localized: "Images Privacy Policy", comment: "") : "",
             showBackButton: .constant(false),
             onClose: cancel,
             animatesHeightChanges: true
@@ -275,16 +275,16 @@ private struct AvatarUploadSheet: View {
 
     private var terms: some View {
         VStack(alignment: .leading, spacing: 20) {
-            term(NSLocalizedString("The image you select will be uploaded to Imgur anonymously.", comment: "Don't translate 'Imgur'"))
-            term(NSLocalizedString("Image uploaded can be viewed publicly by anyone.", comment: ""))
-            term(NSLocalizedString("You can always delete the image uploaded, as long as you have access to this wallet.", comment: ""))
+            term(String(localized: "The image you select will be uploaded to Imgur anonymously.", comment: "Don't translate 'Imgur'"))
+            term(String(localized: "Image uploaded can be viewed publicly by anyone.", comment: ""))
+            term(String(localized: "You can always delete the image uploaded, as long as you have access to this wallet.", comment: ""))
 
             HStack(spacing: 10) {
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Cancel", comment: ""),
+                    text: String(localized: "Cancel", comment: ""),
                     fillsWidth: true, size: .large, style: .tintedGray, action: cancel)
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Agree", comment: ""),
+                    text: String(localized: "Agree", comment: ""),
                     fillsWidth: true, size: .large, style: .filledBlue) {
                         withAnimation { model = AvatarUploadModel(image: flow.image) }
                     }
@@ -337,8 +337,8 @@ private struct AvatarUploadProgress: View {
                     SwiftUI.ProgressView()
                 }
                 Text(model.state == .error
-                     ? NSLocalizedString("Upload Error", comment: "")
-                     : NSLocalizedString("Please Wait", comment: ""))
+                     ? String(localized: "Upload Error", comment: "")
+                     : String(localized: "Please Wait", comment: ""))
                     .dashFont(.headline)
                     .foregroundStyle(Color.dash.primaryText)
             }
@@ -352,11 +352,11 @@ private struct AvatarUploadProgress: View {
             VStack(spacing: 8) {
                 if model.state == .error, model.failureIsRetryable {
                     DashUIKit.DashButton(
-                        text: NSLocalizedString("Try again", comment: ""),
+                        text: String(localized: "Try again", comment: ""),
                         fillsWidth: true, size: .large, style: .filledBlue, action: model.retry)
                 }
                 DashUIKit.DashButton(
-                    text: NSLocalizedString("Cancel", comment: ""),
+                    text: String(localized: "Cancel", comment: ""),
                     fillsWidth: true, size: .large, style: .tintedGray, action: onCancel)
             }
             .padding(.top, 28)
@@ -372,9 +372,9 @@ private struct AvatarUploadProgress: View {
     private var subtitle: String {
         switch model.state {
         case .error:
-            model.failureMessage ?? NSLocalizedString("Unable to upload your picture. Please try again.", comment: "")
+            model.failureMessage ?? String(localized: "Unable to upload your picture. Please try again.", comment: "")
         case .loading, .success:
-            NSLocalizedString("Uploading your picture to the network", comment: "")
+            String(localized: "Uploading your picture to the network", comment: "")
         }
     }
 }
