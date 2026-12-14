@@ -272,37 +272,50 @@ final class CreditSendHistoryTests: XCTestCase {
             """)
     }
 
-    /// The wiper deletes a wallet's rows on its scope only after the SDK deletion succeeded: a failed deletion keeps
-    /// them, a successful one leaves none, and the other wallets' rows stay.
+    /// The wiper erases a wallet's rows on its scope before the SDK deletion: on success they are gone and the SDK
+    /// deletion ran after the erase; an SDK deletion that throws after the erase leaves them gone (documented); the
+    /// other wallets' rows stay.
     @MainActor
-    func testTheWiperErasesTheRowsOnlyWithTheWallet() throws {
+    func testTheWiperErasesTheRowsBeforeTheSDKDeletion() throws {
         let dao = try makeDAO()
         insert(send(.platform, .core), "a", into: dao)
         insert(send(.platform, .core), "other", into: dao, walletId: otherWalletId)
-        func remove(_ deleteWallet: @escaping @MainActor (Data) throws -> Void) throws {
-            try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
-                walletId, deleteWallet: deleteWallet, scope: scope, creditSends: dao)
-        }
-        XCTAssertThrowsError(try remove { _ in throw Unrelated() })
-        XCTAssertEqual(records(dao).map(\.operationId), ["a"], "a failed SDK deletion keeps the rows")
-        try remove { _ in }
-        XCTAssertTrue(records(dao).isEmpty, "a successful one leaves none")
+        var rowsSeenByDeletion: [String]?
+        try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            walletId, deleteWallet: { _ in rowsSeenByDeletion = self.records(dao).map(\.operationId) },
+            scope: scope, creditSends: dao)
+        XCTAssertEqual(rowsSeenByDeletion, [], "the SDK deletion runs after the erase")
+        XCTAssertTrue(records(dao).isEmpty)
         XCTAssertEqual(dao.records(walletId: otherWalletId, scope: scope).map(\.operationId), ["other"])
+
+        insert(send(.platform, .core), "b", into: dao)
+        XCTAssertThrowsError(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            walletId, deleteWallet: { _ in throw Unrelated() }, scope: scope, creditSends: dao))
+        XCTAssertTrue(records(dao).isEmpty, "an SDK deletion failing after the erase leaves the rows gone")
     }
 
-    /// A row delete that throws after the SDK deletion succeeded does not fail the removal; the rows stay.
+    /// A row delete that throws refuses the removal before the SDK deletion, with the rows intact, so it can be
+    /// retried; inside the full wipe, which erased every row first, it is not fatal.
     @MainActor
-    func testAFailedRowDeleteDoesNotFailTheRemoval() throws {
+    func testAFailedRowDeleteRefusesTheRemoval() throws {
         let connection = try Connection(.inMemory)
         try AddCreditSendActivityTable().migrateDatabase(connection)
         let dao = CreditSendActivityDAO(connection: { connection }, postWrite: {})
         insert(send(.platform, .core), "a", into: dao)
         try failDeletes(connection)
         var deleted = false
-        XCTAssertNoThrow(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
-            walletId, deleteWallet: { _ in deleted = true }, scope: scope, creditSends: dao))
-        XCTAssertTrue(deleted)
+        XCTAssertThrowsError(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            walletId, deleteWallet: { _ in deleted = true }, scope: scope, creditSends: dao)) { error in
+            guard case SwiftDashSDKWalletDeletionError.walletDeletionIncomplete? =
+                error as? SwiftDashSDKWalletDeletionError else { return XCTFail("\(error)") }
+        }
+        XCTAssertFalse(deleted, "the SDK deletion is not called")
         XCTAssertEqual(records(dao).map(\.operationId), ["a"])
+
+        XCTAssertNoThrow(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            walletId, deleteWallet: { _ in deleted = true }, leavesDashConnectToWipe: true, scope: scope,
+            creditSends: dao))
+        XCTAssertTrue(deleted, "inside the full wipe the removal goes on")
     }
 
     /// The full wipe erases the ledger before anything else it destroys and before any SDK deletion, on both

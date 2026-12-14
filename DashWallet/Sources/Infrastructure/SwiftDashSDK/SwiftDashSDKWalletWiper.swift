@@ -416,11 +416,10 @@ final class SwiftDashSDKWalletWiper: NSObject {
     /// false when the delete failed, which fails the wipe with nothing
     /// destroyed, so a retry with the same authorization repeats it. Once it
     /// succeeded the rows are gone even when the wipe fails later in the SDK
-    /// deletion: the wipe's intent is to erase everything. Known gaps of this
-    /// order (dashpay/dashwallet-ios#1694): a wipe aborted after the erase
-    /// leaves the surviving wallets without their History rows; a row written
-    /// between the erase and the SDK deletion survives a successful wipe when
-    /// its per-scope delete fails.
+    /// deletion: the wipe's intent is to erase everything, and a wipe aborted
+    /// after the erase leaves the surviving wallets without their History
+    /// rows. Each wallet's deletion erases its scope's rows again, so a row
+    /// written in between goes too (a failure there is logged, not fatal).
     static func eraseCreditSendHistory(_ creditSends: CreditSendActivityDAO = .shared) -> Bool {
         do {
             try creditSends.deleteAll()
@@ -1018,6 +1017,24 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
 #endif
 
+        // Also before the SDK deletion, fail-closed like the full wipe:
+        // History's record of the wallet's Platform and identity sends on this
+        // scope. A delete that fails refuses the removal with nothing
+        // destroyed, so it can be retried; an SDK deletion that then fails
+        // leaves the wallet without those rows. Inside the full wipe
+        // (`leavesDashConnectToWipe`) the wipe erased every row first, so a
+        // failure here is logged and does not fail the wipe.
+        do {
+            try creditSends.delete(walletId: walletId, scope: scope)
+        } catch {
+            DWLogger.log(
+                "Wallet removal: credit-send history not erased scope=\(scope) "
+                    + "error=\(AppLogMessage.errorSummary(error))")
+            if !leavesDashConnectToWipe {
+                throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
+            }
+        }
+
         do {
             try deleteWallet(walletId)
         } catch {
@@ -1040,16 +1057,6 @@ final class SwiftDashSDKWalletWiper: NSObject {
             RetiredCrowdNodeDefaults.removePerWalletKeys(forWalletIdHex: walletIdHex)
             CoinJoinWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             ShieldedWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
-            // History's record of the wallet's Platform and identity sends on
-            // this scope only, now that the SDK deletion succeeded. A failure
-            // does not fail the removal (dashpay/dashwallet-ios#1694).
-            do {
-                try creditSends.delete(walletId: walletId, scope: scope)
-            } catch {
-                DWLogger.log(
-                    "Wallet removal: credit-send history not erased scope=\(scope) "
-                        + "error=\(AppLogMessage.errorSummary(error))")
-            }
             // The full wipe can continue after another scope's deletion fails.
             // Clear only this successfully deleted scope, regardless of order.
             // A failure does not fail the removal: the SDK deletion above has
