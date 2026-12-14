@@ -644,7 +644,9 @@ struct SwiftDashSDKSPVStatusScreen: View {
                         SwiftUI.ProgressView()
                             .controlSize(.small)
                     }
-                    Text(verbatim: coordinator.isRestarting ? "Restarting…" : "Restart")
+                    Text(coordinator.isRestarting
+                        ? String(localized: "Restarting…", comment: "SPV diagnostics: the Restart button while Core sync restarts")
+                        : String(localized: "Restart", comment: "SPV diagnostics: button that restarts Core sync"))
                         .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
                 }
                 .frame(maxWidth: .infinity)

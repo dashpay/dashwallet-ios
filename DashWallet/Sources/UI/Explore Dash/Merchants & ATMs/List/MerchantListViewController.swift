@@ -255,8 +255,7 @@ class MerchantListViewController: ExplorePointOfUseListViewController {
             tableView.reloadData()
             locationOffCell = nil
         } else {
-            tableView.reloadSections([ExplorePointOfUseSections.items.rawValue, ExplorePointOfUseSections.nextPage.rawValue],
-                                     with: .none)
+            reloadItemSections()
         }
 
         updateEmptyResultsForFilters()

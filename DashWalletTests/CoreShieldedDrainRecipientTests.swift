@@ -174,13 +174,14 @@ final class CoreShieldedDrainRecipientTests: XCTestCase {
         XCTAssertEqual(estimate.notice, "none")
     }
 
-    func testInputLimitPreviewConfirmsOnlyWithAnAmount() {
-        // The preview is carried so Continue can read its (absent) figures and
-        // stay disabled; a sub-duff or missing estimate clears the field.
+    func testInputLimitPreviewCarriesNothingToConfirm() {
+        // It has no lock value to hold the build to, so Max cannot be confirmed
+        // from it; a sub-duff or missing estimate clears the field.
         let withoutAmount = CoreShieldedDrainMaxController.estimate(
             from: preview(.inputLimitMayBeExceeded, credits: nil), insufficientFundsMessage: { "none" })
-        XCTAssertTrue(withoutAmount.isConfirmable)
+        XCTAssertFalse(withoutAmount.isConfirmable)
         XCTAssertNil(withoutAmount.amountDuffs)
+        XCTAssertNotEqual(withoutAmount.notice, "none")
         let subDuff = CoreShieldedDrainMaxController.estimate(
             from: preview(.ready, credits: 999), insufficientFundsMessage: { "none" })
         XCTAssertNil(subDuff.amountDuffs)

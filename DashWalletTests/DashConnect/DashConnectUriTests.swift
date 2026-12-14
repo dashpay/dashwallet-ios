@@ -2,121 +2,44 @@ import XCTest
 @testable import dashpay
 
 final class DashConnectUriTests: XCTestCase {
-    private let appPrivateKey = Data(repeating: 0x01, count: 32)
-    private let contractId = Data(repeating: 0xcd, count: 32)
-    private let label = "Login to Yappr"
-
-    func testParsesValidDashKeyRequest() throws {
-        let request = try DashConnectUri.parseKeyRequest(try validKeyUri())
-
-        XCTAssertEqual(request.network, .testnet)
-        XCTAssertEqual(
-            request.appEphemeralPubKey.hexEncodedString(),
-            "031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
-        )
-        XCTAssertEqual(request.contractId, contractId)
-        XCTAssertEqual(request.label, label)
-    }
-
-    func testParsesValidDashStRequest() throws {
-        let request = try DashConnectUri.parseStRequest(validStUri())
-        XCTAssertEqual(request.network, .testnet)
-        XCTAssertEqual(request.transitionBytes, Data([0x01, 0x02, 0x03, 0x04]))
-    }
-
-    func testRecognizesUriKinds() throws {
-        XCTAssertTrue(DashConnectUri.isKeyUri(try validKeyUri()))
-        XCTAssertFalse(DashConnectUri.isKeyUri(validStUri()))
-        XCTAssertTrue(DashConnectUri.isStUri(validStUri()))
-        XCTAssertFalse(DashConnectUri.isStUri(try validKeyUri()))
-    }
-
-    func testParsesAllSupportedNetworks() throws {
-        XCTAssertEqual(try DashConnectUri.parseKeyRequest(try validKeyUri(network: .mainnet)).network, .mainnet)
-        XCTAssertEqual(try DashConnectUri.parseKeyRequest(try validKeyUri(network: .testnet)).network, .testnet)
-        XCTAssertEqual(try DashConnectUri.parseKeyRequest(try validKeyUri(network: .devnet)).network, .devnet)
-    }
-
-    func testRejectsWrongScheme() {
-        assertKeyError("dash:123?n=t&v=1", .invalidKeyScheme)
-        assertStError("dash:123?n=t&v=1", .invalidStScheme)
-    }
-
-    func testRejectsAuthorityComponent() {
-        assertKeyError("dash-key://abc?n=t&v=1", .unexpectedAuthority)
-        assertStError("dash-st://abc?n=t&v=1", .unexpectedAuthority)
-    }
-
-    func testRejectsMissingQueryAndEmptyBody() {
-        assertKeyError("dash-key:abc", .missingQuery)
-        assertKeyError("dash-key:?n=t&v=1", .emptyBody)
-        assertStError("dash-st:abc", .missingQuery)
-        assertStError("dash-st:?n=t&v=1", .emptyBody)
-    }
-
-    func testRejectsMissingNetworkAndMissingVersion() throws {
-        assertKeyError(try validKeyUri(query: "v=1"), .missingNetwork)
-        assertKeyError(try validKeyUri(query: "n=t"), .missingVersion)
-        assertStError(validStUri(query: "v=1"), .missingNetwork)
-        assertStError(validStUri(query: "n=t"), .missingVersion)
-    }
-
-    func testRejectsUnsupportedVersionAndUnknownNetwork() throws {
-        assertKeyError(try validKeyUri(query: "n=t&v=2"), .unsupportedVersion)
-        assertKeyError(try validKeyUri(query: "n=x&v=1"), .unknownNetwork)
-        assertStError(validStUri(query: "n=t&v=2"), .unsupportedVersion)
-        assertStError(validStUri(query: "n=x&v=1"), .unknownNetwork)
-    }
-
-    func testRejectsInvalidBase58() {
-        assertKeyError("dash-key:0OIl?n=t&v=1", .invalidBase58)
-        assertStError("dash-st:0OIl?n=t&v=1", .invalidBase58)
-    }
-
-    func testRejectsShortKeyPayloadAndWrongPayloadVersion() throws {
-        assertKeyError(keyUri(payload: Data(repeating: 0x00, count: 66)), .keyPayloadTooShort)
-
-        var payload = try validKeyPayload()
-        payload[0] = 0x02
-        assertKeyError(keyUri(payload: payload), .invalidKeyPayloadVersion)
-    }
-
-    func testRejectsTooLongAndOverrunningLabelLengths() throws {
-        var tooLong = try validKeyPayload()
-        tooLong[66] = 65
-        assertKeyError(keyUri(payload: tooLong), .keyLabelTooLong)
-
-        var overrunning = try validKeyPayload()
-        overrunning[66] = UInt8(label.utf8.count + 1)
-        assertKeyError(keyUri(payload: overrunning), .keyLabelLengthOverrunsPayload)
-    }
-
-    func testRejectsInvalidEphemeralPoint() throws {
-        var payload = try validKeyPayload()
-        payload.replaceSubrange(1 ..< 34, with: data([Data([0x02]), Data(repeating: 0x00, count: 32)]))
-        assertKeyError(keyUri(payload: payload), .invalidEphemeralPublicKey)
-    }
-
-    func testAllowsEmptyLabel() throws {
-        let ephemeralKey = try validEphemeralPublicKey()
-        let payload = Data([0x01]) + ephemeralKey + contractId + Data([0x00])
-        let request = try DashConnectUri.parseKeyRequest(keyUri(payload: payload))
-        XCTAssertEqual(request.label, "")
-    }
-
-    func testRejectsEmptyTransitionBody() {
-        assertStError("dash-st:?n=t&v=1", .emptyBody)
-    }
-
     // MARK: - Deep links
 
-    func testDeepLinkAcceptsBothDashConnectSchemes() throws {
-        let keyUri = try validKeyUri()
-        let stUri = validStUri()
+    // MARK: - Refused schemes
 
-        XCTAssertEqual(DashConnectDeepLink.uri(from: try url(keyUri)), keyUri)
-        XCTAssertEqual(DashConnectDeepLink.uri(from: try url(stUri)), stUri)
-        XCTAssertTrue(DashConnectDeepLink.canHandle(try url(keyUri)))
+    /// Every spelling of a `dash-key:` / `dash-st:` code: version, network,
+    /// body and case do not matter.
+    static let legacyUris: [String] = {
+        var uris = ["dash-key", "dash-st", "DASH-KEY", "Dash-St"].flatMap { scheme in
+            ["m", "t", "d"].flatMap { network in
+                ["1", "2", "3"].map { "\(scheme):abc?n=\(network)&v=\($0)" }
+            }
+        }
+        uris += ["dash-key:", "dash-key:abc", "dash-key:?n=t&v=2", "dash-key:abc?v=%32&n=t", "dash-st://abc?n=t&v=1",
+                 "dash-key:\u{301}abc?n=t&v=2", "dash-st:abc?" + String(repeating: "x", count: 10_000)]
+        return uris
+    }()
+
+    func testEveryLegacyUriIsRecognised() {
+        for uri in Self.legacyUris {
+            XCTAssertTrue(DashConnectUri.isLegacyUri(uri), uri)
+            XCTAssertFalse(DashConnectUri.isConnectUri(uri), uri)
+        }
+        for uri in [Self.connectVectorUri, "dash:XnhkeQZLtHqzYqbxLXaAvB9RLnKGrRWKgy", "dash-key", "dash-keys:abc", "dash-stx:abc",
+                    "dashpay://sign?v=2", "https://dash-key:80/", ""] {
+            XCTAssertFalse(DashConnectUri.isLegacyUri(uri), uri)
+        }
+    }
+
+    func testEveryLegacyUriIsRoutedToDashConnectToBeRefused() throws {
+        for uri in Self.legacyUris {
+            XCTAssertEqual(DashConnectDeepLink.uri(from: uri), uri)
+            XCTAssertEqual(DashConnectDeepLink.uri(from: " \(uri)\n"), uri)
+        }
+        for uri in ["dash-key:abc?n=t&v=2", "DASH-KEY:abc?n=m&v=1", "dash-st:abc?n=t&v=1", "Dash-St:abc?n=m&v=1"] {
+            let link = try url(uri)
+            XCTAssertTrue(DWURLParser.canHandle(link), uri)
+            XCTAssertTrue(DWURLParser.action(for: link) is DWURLDashConnectAction, uri)
+        }
     }
 
     func testDeepLinkRejectsTheAppsOtherSchemes() throws {
@@ -134,16 +57,6 @@ final class DashConnectUriTests: XCTestCase {
 
     // MARK: - Scanned codes
 
-    func testScannedStringAcceptsEveryDashConnectCarrier() throws {
-        let keyUri = try validKeyUri()
-        let stUri = validStUri()
-
-        XCTAssertEqual(DashConnectDeepLink.uri(from: keyUri), keyUri)
-        XCTAssertEqual(DashConnectDeepLink.uri(from: stUri), stUri)
-        XCTAssertEqual(DashConnectDeepLink.uri(from: Self.connectVectorUri), Self.connectVectorUri)
-        XCTAssertEqual(DashConnectDeepLink.uri(from: " \(keyUri)\n"), keyUri)
-    }
-
     func testScannedStringRejectsPaymentCodes() {
         for code in [
             "XnhkeQZLtHqzYqbxLXaAvB9RLnKGrRWKgy",
@@ -157,157 +70,8 @@ final class DashConnectUriTests: XCTestCase {
         }
     }
 
-    private func assertKeyError(_ uri: String, _ expected: DashConnectUriError) {
-        XCTAssertThrowsError(try DashConnectUri.parseKeyRequest(uri)) { error in
-            XCTAssertEqual(error as? DashConnectUriError, expected)
-        }
-    }
-
-    private func assertStError(_ uri: String, _ expected: DashConnectUriError) {
-        XCTAssertThrowsError(try DashConnectUri.parseStRequest(uri)) { error in
-            XCTAssertEqual(error as? DashConnectUriError, expected)
-        }
-    }
-
-    private func validKeyUri(network: DashConnectNetwork = .testnet, query: String? = nil) throws -> String {
-        keyUri(payload: try validKeyPayload(), network: network, query: query)
-    }
-
-    private func validStUri(network: DashConnectNetwork = .testnet, query: String? = nil) -> String {
-        stUri(payload: Data([0x01, 0x02, 0x03, 0x04]), network: network, query: query)
-    }
-
-    private func keyUri(payload: Data,
-                        network: DashConnectNetwork = .testnet,
-                        query: String? = nil) -> String {
-        "dash-key:\(base58Encode(payload))?\(query ?? "n=\(network.rawValue)&v=1")"
-    }
-
-    private func stUri(payload: Data,
-                       network: DashConnectNetwork = .testnet,
-                       query: String? = nil) -> String {
-        "dash-st:\(base58Encode(payload))?\(query ?? "n=\(network.rawValue)&v=1")"
-    }
-
-    private func validKeyPayload() throws -> Data {
-        let labelData = Data(label.utf8)
-        return data([
-            Data([0x01]),
-            try validEphemeralPublicKey(),
-            contractId,
-            Data([UInt8(labelData.count)]),
-            labelData,
-        ])
-    }
-
-    private func validEphemeralPublicKey() throws -> Data {
-        try Secp256k1.compressedPublicKey(privateKey: appPrivateKey)
-    }
-
-    private func base58Encode(_ data: Data) -> String {
-        let alphabet = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".utf8)
-        let bytes = [UInt8](data)
-        var leadingZeros = 0
-        while leadingZeros < bytes.count, bytes[leadingZeros] == 0 {
-            leadingZeros += 1
-        }
-
-        let size = (bytes.count - leadingZeros) * 138 / 100 + 1
-        var buffer = [UInt8](repeating: 0, count: size)
-
-        for i in leadingZeros ..< bytes.count {
-            var carry = Int(bytes[i])
-            for j in stride(from: size - 1, through: 0, by: -1) {
-                carry += 256 * Int(buffer[j])
-                buffer[j] = UInt8(carry % 58)
-                carry /= 58
-            }
-        }
-
-        var start = 0
-        while start < size, buffer[start] == 0 {
-            start += 1
-        }
-
-        var result = [UInt8]()
-        result.reserveCapacity(leadingZeros + size - start)
-        result.append(contentsOf: repeatElement(alphabet[0], count: leadingZeros))
-        for i in start ..< size {
-            result.append(alphabet[Int(buffer[i])])
-        }
-        return String(decoding: result, as: UTF8.self)
-    }
-
-    private func data(_ chunks: [Data]) -> Data {
-        var result = Data()
-        for chunk in chunks {
-            result.append(chunk)
-        }
-        return result
-    }
-
     private func url(_ string: String) throws -> URL {
         try XCTUnwrap(URL(string: string), "not a URL: \(string)")
-    }
-
-    // MARK: payload size limits
-
-    // The decoder's cost is quadratic in the encoded length. A QR code bounds
-    // that by its own capacity; a link does not, so the bound is enforced here
-    // and every carrier inherits it.
-
-    private func keyUri(body: String) -> String { "dash-key:\(body)?v=1&n=t" }
-    private func stUri(body: String) -> String { "dash-st:\(body)?v=1&n=t" }
-
-    func testOversizedKeyBodyIsRejectedBeforeDecoding() {
-        // 131 bytes is the largest legal dash-key payload; 4096 Base58
-        // characters is far past its encoded ceiling.
-        let body = String(repeating: "z", count: 4096)
-        XCTAssertThrowsError(try DashConnectUri.parseKeyRequest(keyUri(body: body))) { error in
-            XCTAssertEqual(error as? DashConnectUriError, .bodyTooLong)
-        }
-    }
-
-    func testOversizedStBodyIsRejectedBeforeDecoding() {
-        let body = String(repeating: "z", count: 200_000)
-        XCTAssertThrowsError(try DashConnectUri.parseStRequest(stUri(body: body))) { error in
-            XCTAssertEqual(error as? DashConnectUriError, .bodyTooLong)
-        }
-    }
-
-    func testTheLimitIsCheckedCheaply() {
-        // The guard must fire on length alone, not after a decode: a body of
-        // characters that are not even Base58 must still be rejected as too
-        // long, which is only possible if the check precedes the decode.
-        let body = String(repeating: "0", count: 500_000)   // '0' is not in the alphabet
-        XCTAssertThrowsError(try DashConnectUri.parseStRequest(stUri(body: body))) { error in
-            XCTAssertEqual(error as? DashConnectUriError, .bodyTooLong,
-                           "a length check that ran after the decode would report invalidBase58")
-        }
-    }
-
-    func testAnStPayloadAtTheCeilingIsAccepted() throws {
-        // The ceiling is several times what an IdentityUpdateTransition adding
-        // two login keys needs, so a payload sitting exactly on it must parse.
-        let payload = Data(repeating: 0x7f, count: 4 * 1024)
-        let request = try DashConnectUri.parseStRequest(stUri(payload: payload))
-        XCTAssertEqual(request.transitionBytes, payload)
-    }
-
-    func testAnStPayloadOverTheCeilingIsRejected() {
-        let payload = Data(repeating: 0x7f, count: 4 * 1024 + 1)
-        XCTAssertThrowsError(try DashConnectUri.parseStRequest(stUri(payload: payload))) { error in
-            XCTAssertEqual(error as? DashConnectUriError, .bodyTooLong)
-        }
-    }
-
-    func testAKeyBodyWithinTheFormatIsNotRejectedForLength() {
-        // A body that is too short to be a valid payload must fail on its own
-        // merits, never on length — the ceiling must not clip legitimate URIs.
-        let body = String(repeating: "z", count: 32)
-        XCTAssertThrowsError(try DashConnectUri.parseKeyRequest(keyUri(body: body))) { error in
-            XCTAssertNotEqual(error as? DashConnectUriError, .bodyTooLong)
-        }
     }
 
     // MARK: - App Connect request v2
@@ -315,9 +79,9 @@ final class DashConnectUriTests: XCTestCase {
     /// Yappr's published vectors (`vendor/platform-auth/src/app-connect/vectors.json`).
     private enum AppConnectVector {
         static let requestBytes = Data(hex: "0203e83cb927e85f96ae50a95ca3be21cc7a3755139a941b15d99b01af4fecf0d270f8833c7a2d58ab816c24ae915fe2aa94676588b467ba1e9f2b24c1a3df7fdb7805596170707202320201b0590e59269c6885acf71d27ddfce85187e2cc9736c42e958127cd35be6d38e80000000ba43b7400000001a2f7beb400023a0102a2a1b4ac6fef22ea2a1a68e8123644b357875f6b412c18109281c146e7b271bc000000003b9aca00000001a2f7beb4000770726f66696c650310a69b1b4f666681453dec3734667a5ab20421f8833c7a2d58ab816c24ae915fe2aa94676588b467ba1e9f2b24c1a3df7fdb78010608000001a128425c00")!
-        static let requestUri = "dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62"
+        static let requestUri = "dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62"
         static let renewBytes = Data(hex: "0203e83cb927e85f96ae50a95ca3be21cc7a3755139a941b15d99b01af4fecf0d270f8833c7a2d58ab816c24ae915fe2aa94676588b467ba1e9f2b24c1a3df7fdb7805596170707201209296d642338cb3bfceeb554285462719e15f004d0579ce53ea77fb6d86cd9ab902320201b0590e59269c6885acf71d27ddfce85187e2cc9736c42e958127cd35be6d38e80000000ba43b7400000001a2f7beb4000310a69b1b4f666681453dec3734667a5ab20501010608000001a128425c00")!
-        static let renewUri = "dash-key:iJ1PNsQ8ThpuRCEMwQJG9ffSCyMb7vfLJDiYFhU3epnaeTDAZxAdVv9NyHP4CeToE4XT1UYUtTeBzHZ6pFcCRtRnDkeVA32woHqKBGsGrJWYcmVFeTKM5Sip7jKiWC2emRfmekq3qpcrXBmUZon1Ro4vTxztmGCbEdwyMf6DKHbJ9JLuBF3G17bXdjrg32xMMftA36fKEtNr9J2auvn8XBi322CmWUWUgKmwxpAvtwnnvZYTG81eQ73YPiCRX6Soh?n=t&v=2"
+        static let renewUri = "dashpay://connect?v=2&n=t&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByASCSltZCM4yzv87rVUKFRicZ4V8ATQV5zlPqd_tths2auQIyAgGwWQ5ZJpxohaz3HSfd_OhRh-LMlzbELpWBJ801vm046AAAAAukO3QAAAABove-tAADEKabG09mZoFFPew3NGZ6WrIFAQEGCAAAAaEoQlwA"
         static let appEphemeralPubKey = Data(hex: "03e83cb927e85f96ae50a95ca3be21cc7a3755139a941b15d99b01af4fecf0d270")!
         static let appId = Data(hex: "f8833c7a2d58ab816c24ae915fe2aa94676588b467ba1e9f2b24c1a3df7fdb78")!
         static let groupId = Data(hex: "b0590e59269c6885acf71d27ddfce85187e2cc9736c42e958127cd35be6d38e8")!
@@ -350,7 +114,7 @@ final class DashConnectUriTests: XCTestCase {
     }
 
     func testParsesThePublishedAppConnectUri() throws {
-        let parsed = try DashConnectUri.parseAppConnectRequest(AppConnectVector.requestUri)
+        let parsed = try DashConnectUri.parseConnectRequest(AppConnectVector.requestUri)
 
         XCTAssertEqual(parsed.request, try AppConnectRequest.decode(AppConnectVector.requestBytes))
         XCTAssertEqual(parsed.network, .devnet)
@@ -360,7 +124,7 @@ final class DashConnectUriTests: XCTestCase {
     }
 
     func testParsesThePublishedRenewRequest() throws {
-        let parsed = try DashConnectUri.parseAppConnectRequest(AppConnectVector.renewUri)
+        let parsed = try DashConnectUri.parseConnectRequest(AppConnectVector.renewUri)
 
         XCTAssertEqual(parsed.request, try AppConnectRequest.decode(AppConnectVector.renewBytes))
         XCTAssertEqual(parsed.network, .testnet)
@@ -371,35 +135,12 @@ final class DashConnectUriTests: XCTestCase {
         XCTAssertEqual(parsed.request.encryptionBindings, [])
     }
 
-    func testRefusesAMainnetDashKeyAppConnectUri() throws {
-        let mainnetUri = AppConnectVector.renewUri.replacingOccurrences(of: "?n=t&", with: "?n=m&")
-        XCTAssertNotEqual(mainnetUri, AppConnectVector.renewUri)
-
-        XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(mainnetUri)) { error in
-            XCTAssertEqual(error as? AppConnectRequestError, .invalid("dash-key request v2 is not accepted on mainnet"))
-        }
-    }
-
-    func testAVersion1UriIsUnsupportedByTheAppConnectParserAndViceVersa() throws {
-        XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(try validKeyUri())) { error in
-            XCTAssertEqual(error as? AppConnectRequestError, .unsupported("URI version 1"))
-        }
-        // The version 1 parser measures the body before it reads the version,
-        // so a full version 2 request is refused there for its length.
-        XCTAssertThrowsError(try DashConnectUri.parseKeyRequest(AppConnectVector.requestUri)) { error in
-            XCTAssertEqual(error as? DashConnectUriError, .bodyTooLong)
-        }
-        XCTAssertThrowsError(try DashConnectUri.parseKeyRequest(try validKeyUri(query: "n=t&v=2"))) { error in
-            XCTAssertEqual(error as? DashConnectUriError, .unsupportedVersion)
-        }
-    }
-
     func testAppConnectUriQueryRules() {
         let base = AppConnectVector.renewUri
         // `n`, `v` and `cb` may each appear once; other parameters are ignored.
-        XCTAssertNoThrow(try DashConnectUri.parseAppConnectRequest(base + "&x=1&x=2"))
+        XCTAssertNoThrow(try DashConnectUri.parseConnectRequest(base + "&x=1&x=2"))
         for repeated in ["&n=t", "&v=2", "&cb=https%3A%2F%2Fa.example&cb=https%3A%2F%2Fa.example"] {
-            XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(base + repeated), repeated) { error in
+            XCTAssertThrowsError(try DashConnectUri.parseConnectRequest(base + repeated), repeated) { error in
                 guard case .invalid = error as? AppConnectRequestError else { return XCTFail("\(error)") }
             }
         }
@@ -410,47 +151,13 @@ final class DashConnectUriTests: XCTestCase {
             "https%3A%2F%2Fyap.pr%25FF%3A%25FF%40evil.example%2F",
             "yap.pr%2Fconnect", "https%3A%2F%2Fyap.pr%2F" + String(repeating: "a", count: 513 - "https://yap.pr/".count),
         ] {
-            XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(base + "&cb=" + callback), callback) { error in
+            XCTAssertThrowsError(try DashConnectUri.parseConnectRequest(base + "&cb=" + callback), callback) { error in
                 guard case .invalid = error as? AppConnectRequestError else { return XCTFail("\(error)") }
             }
         }
-        XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(base.replacingOccurrences(of: "n=t", with: "n=x"))) { error in
+        XCTAssertThrowsError(try DashConnectUri.parseConnectRequest(base.replacingOccurrences(of: "n=t", with: "n=x"))) { error in
             XCTAssertEqual(error as? AppConnectRequestError, .invalid("unknown network"))
         }
-    }
-
-    func testAnOversizedAppConnectBodyIsRejectedBeforeDecoding() {
-        // `0` is not a Base58 character: a length check that ran after the
-        // decode would report that instead.
-        let uri = "dash-key:" + String(repeating: "0", count: 1500) + "?n=t&v=2"
-        XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(uri)) { error in
-            XCTAssertEqual(error as? AppConnectRequestError, .invalid("request is too long"))
-        }
-        XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest("dash-key:0?n=t&v=2")) { error in
-            XCTAssertEqual(error as? AppConnectRequestError, .invalid("request is not base58"))
-        }
-    }
-
-    /// The query is measured before it is split or decoded, by the router and
-    /// by both parsers; a URI that routes to version 1 is no exception.
-    func testAnOversizedQueryIsRefusedBeforeItIsRead() throws {
-        let padding = "&" + String(repeating: "x", count: 4096)
-        let v2 = AppConnectVector.renewUri + padding
-        let v1 = try validKeyUri() + padding
-
-        XCTAssertFalse(DashConnectUri.isAppConnectUri(v2))
-        XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(v2)) { error in
-            XCTAssertEqual(error as? AppConnectRequestError, .invalid("query is too long"))
-        }
-        XCTAssertThrowsError(try DashConnectUri.parseKeyRequest(v1)) { error in
-            XCTAssertEqual(error as? DashConnectUriError, .queryTooLong)
-        }
-        assertStError(validStUri() + padding, .queryTooLong)
-
-        // A query at the ceiling is read.
-        let atCeiling = AppConnectVector.renewUri + "&" + String(repeating: "x", count: 4096 - "n=t&v=2&".count)
-        XCTAssertTrue(DashConnectUri.isAppConnectUri(atCeiling))
-        XCTAssertNoThrow(try DashConnectUri.parseAppConnectRequest(atCeiling))
     }
 
     func testAnAppConnectPayloadAtTheCeilingIsReadAndOneOverIsNot() {
@@ -466,20 +173,22 @@ final class DashConnectUriTests: XCTestCase {
             }
             return data
         }
-        let uri = { (payload: Data) in "dash-key:\(self.base58Encode(payload))?n=t&v=2" }
+        let uri = { (payload: Data) in
+            Self.connectUri(r: payload.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: ""))
+        }
 
-        XCTAssertNoThrow(try DashConnectUri.parseAppConnectRequest(uri(minimal + padding(1024 - minimal.count))))
-        XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(uri(minimal + padding(1025 - minimal.count)))) { error in
+        XCTAssertNoThrow(try DashConnectUri.parseConnectRequest(uri(minimal + padding(1024 - minimal.count))))
+        XCTAssertThrowsError(try DashConnectUri.parseConnectRequest(uri(minimal + padding(1025 - minimal.count)))) { error in
             XCTAssertEqual(error as? AppConnectRequestError, .invalid("request is too long"))
         }
     }
 
     func testAppConnectQueryIsFormDecodedBeforeItIsRead() throws {
-        let body = String(AppConnectVector.renewUri.dropFirst("dash-key:".count).prefix { $0 != "?" })
-        let parse = { (query: String) in try DashConnectUri.parseAppConnectRequest("dash-key:\(body)?\(query)") }
+        let body = AppConnectVector.renewUri.components(separatedBy: "&r=")[1]
+        let parse = { (query: String) in try DashConnectUri.parseConnectRequest("dashpay://connect?\(query)&r=\(body)") }
 
         XCTAssertEqual(try parse("%6E=t&%76=%32").network, .testnet)
-        XCTAssertEqual(try parse("?n=t&v=2").network, .testnet)
         // An encoded name is still the same parameter.
         XCTAssertThrowsError(try parse("n=t&v=2&%76=1")) { error in
             XCTAssertEqual(error as? AppConnectRequestError, .invalid("query parameter v is repeated"))
@@ -511,7 +220,7 @@ final class DashConnectUriTests: XCTestCase {
     func testAppConnectCallbackHostMustReadAsWritten() throws {
         let base = AppConnectVector.renewUri
         let exact = "https://yap.pr/" + String(repeating: "a", count: 512 - "https://yap.pr/".count)
-        XCTAssertEqual(try DashConnectUri.parseAppConnectRequest(base + "&cb=" + exact).callback?.absoluteString, exact)
+        XCTAssertEqual(try DashConnectUri.parseConnectRequest(base + "&cb=" + exact).callback?.absoluteString, exact)
 
         // Decodes to `https://yap.pr%2F.evil.example/`: a host that only looks like yap.pr.
         for callback in ["https%3A%2F%2Fyap.pr%252F.evil.example%2F", "https%3A%2F%2Fyap.pr%2540evil.example%2F",
@@ -525,11 +234,11 @@ final class DashConnectUriTests: XCTestCase {
                          // A browser lowercases the host: `paypaI.com` opens `paypai.com`.
                          "https%3A%2F%2FpaypaI.com%2F", "https%3A%2F%2FYAP.PR%2F",
                          "https%3A%2F%2Fyap..pr%2F", "https%3A%2F%2Fyap.pr.%2F", "https%3A%2F%2Fyap_pr.example%2F"] {
-            XCTAssertThrowsError(try DashConnectUri.parseAppConnectRequest(base + "&cb=" + callback), callback)
+            XCTAssertThrowsError(try DashConnectUri.parseConnectRequest(base + "&cb=" + callback), callback)
         }
         // An international host is written in its ASCII form.
         XCTAssertEqual(
-            try DashConnectUri.parseAppConnectRequest(base + "&cb=https%3A%2F%2Fxn--bcher-kva.example%3A8443%2F").callback?.port,
+            try DashConnectUri.parseConnectRequest(base + "&cb=https%3A%2F%2Fxn--bcher-kva.example%3A8443%2F").callback?.port,
             8443)
     }
 
@@ -852,17 +561,12 @@ extension DashConnectUriTests {
         XCTAssertEqual(parsed.callback?.absoluteString, Self.connectVectorCallback)
     }
 
-    func testBothCarriersGiveTheSameRequest() throws {
-        let viaDashKey = try DashConnectUri.parseAppConnectRequest(AppConnectVector.requestUri)
-        XCTAssertEqual(try DashConnectUri.parseConnectRequest(Self.connectVectorUri), viaDashKey)
-    }
-
     func testConnectUriIsRecognisedAndOthersAreNot() {
         XCTAssertTrue(DashConnectUri.isConnectUri(Self.connectVectorUri))
         XCTAssertFalse(DashConnectUri.isConnectUri("dashpay://invite?assetlocktx=00"))
         XCTAssertFalse(DashConnectUri.isConnectUri("dashpay://connection?v=2"))
         XCTAssertFalse(DashConnectUri.isConnectUri("dashpay:connect?v=2"))
-        XCTAssertFalse(DashConnectUri.isConnectUri(AppConnectVector.requestUri))
+        XCTAssertTrue(DashConnectUri.isConnectUri(AppConnectVector.requestUri))
         XCTAssertFalse(DashConnectUri.isConnectUri("https://connect/"))
         XCTAssertFalse(DashConnectUri.isConnectUri(""))
     }
@@ -908,7 +612,7 @@ extension DashConnectUriTests {
                 }
             }
         }
-        // Form-decoded first, like the other carrier.
+        // Form-decoded first.
         XCTAssertNoThrow(try DashConnectUri.parseConnectRequest(Self.connectUri(r: r, query: "%76=%32&n=d")))
     }
 
@@ -919,7 +623,7 @@ extension DashConnectUriTests {
                 XCTAssertEqual(error as? AppConnectRequestError, .invalid("unknown network"), query)
             }
         }
-        // Unlike `dash-key:`, the connect URI carries a request for mainnet.
+        // The connect URI carries a request for every network.
         let networks: [(String, DashConnectNetwork)] = [("m", .mainnet), ("t", .testnet), ("d", .devnet)]
         for (code, network) in networks {
             XCTAssertEqual(try DashConnectUri.parseConnectRequest(Self.connectUri(r: r, query: "v=2&n=\(code)")).network, network)
@@ -1050,7 +754,7 @@ extension DashConnectUriTests {
         }
         // Verbs the wallet reads elsewhere, links of another shape, and other schemes.
         for uri in [Self.connectVectorUri, "dashpay://invite?assetlocktx=00", "DashPay://Invite?x=1", "dashpay://user?id=1",
-                    "dashpay://", "dashpay:sign", "dash://sign", "https://sign/", AppConnectVector.requestUri, "dash-st:abc?n=t&v=1", ""] {
+                    "dashpay://", "dashpay:sign", "dash://sign", "https://sign/", "dash-key:abc?n=t&v=2", "dash-st:abc?n=t&v=1", ""] {
             XCTAssertFalse(DashConnectUri.isUnsupportedDashpayVerb(uri), uri)
         }
     }
@@ -1072,9 +776,6 @@ extension DashConnectUriTests {
         XCTAssertNil(DashConnectDeepLink.uri(from: sign))
         XCTAssertTrue(DashConnectDeepLink.isUnsupportedDashpayVerb(sign))
 
-        // The existing carriers are unchanged.
-        XCTAssertEqual(DashConnectDeepLink.uri(from: try XCTUnwrap(URL(string: AppConnectVector.requestUri))), AppConnectVector.requestUri)
-        XCTAssertTrue(DashConnectDeepLink.canHandle(try XCTUnwrap(URL(string: "dash-st:abc?n=t&v=1"))))
         XCTAssertFalse(DashConnectDeepLink.canHandle(try XCTUnwrap(URL(string: "dash:XyZ?amount=1"))))
     }
 

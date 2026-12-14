@@ -221,15 +221,24 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
 - (nullable NSString *)generalInfoString {
     BOOL hasInfo = NO;
     NSString *info = @"";
+    if (self.notice.length > 0) {
+        // The app's own words (a repriced request: nothing was sent), so they come first and
+        // never under the issuer's "Unverified note" label.
+        info = self.notice;
+        hasInfo = YES;
+    }
     if (self.memo.length > 0) {
+        if (info.length > 0) {
+            info = [info stringByAppendingString:@"\n"];
+        }
         if (self.isMerchantRequest && !self.isSecure) {
             // The note of an unsigned request is the issuer's own text: shown on one line,
             // capped, and labelled, so it cannot pass for the app's wording.
             NSString *note = singleLineString(self.memo, kUnverifiedNoteMaxLength);
-            info = [NSString stringWithFormat:NSLocalizedString(@"Unverified note: %@", @"Payment confirmation: note supplied by an unsigned payment request"), note];
+            info = [info stringByAppendingFormat:NSLocalizedString(@"Unverified note: %@", @"Payment confirmation: note supplied by an unsigned payment request"), note];
         }
         else {
-            info = sanitizeString(self.memo);
+            info = [info stringByAppendingString:sanitizeString(self.memo)];
         }
         hasInfo = YES;
     }
