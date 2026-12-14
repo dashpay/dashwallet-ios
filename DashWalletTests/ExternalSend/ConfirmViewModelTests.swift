@@ -275,30 +275,36 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isConfirmEnabled)
     }
 
-    /// A Shielded spend runs the SDK plan made at Continue, so its fee and total are exact; a withdrawal shows what
-    /// the recipient receives after the Core fee, which the fee carries, so the total is what leaves the pool.
-    func testAShieldedSpendShowsThePlansExactFeeAndAWithdrawalsRecipientAmount() async {
+    /// A Shielded spend runs the SDK plan made at Continue, so the amount, its pool fee and the total are exact. A
+    /// withdrawal's Core fee is only the plan's quote: Confirm says what the recipient receives after it, "about".
+    func testAShieldedSpendShowsThePlansExactPoolFeeAndQuotesAWithdrawalsRecipient() async {
         for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
             executor = FakeExecutor()
             executor.recipientShortfall = route == .shieldedToCore ? 226 : 0
-            executor.prepareResults = [.success(fee + executor.recipientShortfall)]
+            executor.prepareResults = [.success(fee)]
             let vm = makeVM(route: route)
             await vm.start()
             XCTAssertTrue(vm.isFeeExact, "\(route)")
-            XCTAssertEqual(vm.amountDuffs, Int64(oneDash - executor.recipientShortfall), "\(route)")
-            XCTAssertEqual(vm.feeText, (fee + executor.recipientShortfall).formattedDashAmount, "\(route)")
+            XCTAssertEqual(vm.amountDuffs, Int64(oneDash), "\(route)")
+            XCTAssertEqual(vm.feeText, fee.formattedDashAmount, "\(route)")
             XCTAssertEqual(vm.totalText, (oneDash + fee).formattedDashAmount, "\(route)")
+            let quote = vm.warnings.filter { $0.contains("The recipient receives about") }
+            if route == .shieldedToCore {
+                XCTAssertEqual(quote, ["The recipient receives about \((oneDash - 226).formattedDashAmount) after the Core network fee."])
+            } else {
+                XCTAssertTrue(quote.isEmpty, "\(route)")
+            }
         }
     }
 
-    /// A withdrawal amount outside Platform's bounds for its Core fee (the SDK plan's code 79) is not sent: Send failed
-    /// says why, and Confirm does not go back to Send.
-    func testAWithdrawalOutsidePlatformsBoundsIsNotSent() async {
+    /// A withdrawal amount outside Platform's bounds after its Core fee (the SDK plan's code 79) goes back to Send,
+    /// which marks it with that reason; nothing is sent.
+    func testAWithdrawalOutsidePlatformsBoundsGoesBackToSend() async {
         executor.prepareResults = [.failure(.amountOutOfRange)]
         let vm = makeVM(route: .shieldedToCore)
         await vm.start()
-        XCTAssertEqual(outcomes.map(\.logName), [SendOutcome.notSent(.amountOutOfRange).logName])
-        XCTAssertEqual(backToSend, [])
+        XCTAssertEqual(backToSend, [.amountOutOfRange])
+        XCTAssertTrue(outcomes.isEmpty)
         XCTAssertEqual(executor.sentCalls, 0)
     }
 

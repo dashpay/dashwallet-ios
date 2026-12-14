@@ -546137,6 +546137,9 @@
         }
       }
     },
+    "The recipient receives about %@ after the Core network fee." : {
+      "comment" : "External send"
+    },
     "The recovery phrases stored on this device could not be read. Please try again." : {
       "comment" : "Recovery phrase",
       "localizations" : {
@@ -567233,6 +567236,9 @@
           }
         }
       }
+    },
+    "This amount is outside what Platform allows for a withdrawal after the Core fee" : {
+      "comment" : "External send"
     },
     "This app asks for more keys than one approval can add. Ask the app to ask for fewer." : {
       "comment" : "DashConnect App Connect v2",

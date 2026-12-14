@@ -220,7 +220,7 @@ enum SendOutcome {
     /// is read as blocked unless the wallet allows running it again. dashpay/platform#6010 tracks the signal from the
     /// wallet that would replace this inference. No other code carries a refusal another payment causes (some are
     /// shared by several refusals of their own).
-    private static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
+    static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
         switch error {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
              .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:

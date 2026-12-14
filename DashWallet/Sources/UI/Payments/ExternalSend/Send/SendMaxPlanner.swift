@@ -249,7 +249,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     }
 
     /// The Max of a sweep plan, or why there is none: notes that cannot pay their fee are too little for the fee, not
-    /// a fee failure; a plan the SDK could not make or read is the fee failure. A sweep outside the withdrawal range of
+    /// a fee failure; a plan another payment may block says an earlier payment is still pending; a plan the SDK could
+    /// not make or read is the fee failure. A sweep outside the withdrawal range of
     /// `kind` (`withdrawalRangeError`, or the SDK's own bounds for its Core fee) is no Max; Send says why.
     @MainActor
     static func sweepPlan(_ planned: Result<PlannedShieldedSpend, ShieldedPlanRefusal>,
@@ -267,6 +268,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                 sweepCredits: plan.amountCredits, sweepFeeCredits: plan.feeCredits))
         case .failure(.notesShort):
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
+        case .failure(.blockedByAnotherPayment):
+            return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
         // The SDK caps a withdrawal sweep at the largest withdrawal, so a sweep outside its bounds is below the least.
         case .failure(.outsideWithdrawalRange):
             return .unavailable(

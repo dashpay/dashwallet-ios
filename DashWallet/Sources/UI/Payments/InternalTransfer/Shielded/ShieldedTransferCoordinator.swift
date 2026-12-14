@@ -700,17 +700,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// The Core fee rate, in duffs per byte, of a shielded withdrawal the external send plans with the SDK: its plan
     /// is made at this rate and the withdrawal runs at the same one. 1 is the SDK's default rate.
-    static let withdrawalCoreFeePerByte: UInt32 = 1
+    nonisolated static let withdrawalCoreFeePerByte: UInt32 = 1
 
     /// The credits a Shielded spend submits. With an SDK plan the SDK checks the plan against the notes when it
-    /// spends, so the planned amount is submitted as is.
+    /// spends, so the planned amount is submitted as is; a sweep still waits while an earlier spend confirms
+    /// (`shieldedSweepWaiting`), as without a plan. nil after the failure is reported.
     private func submittableAmount(
         _ amountCredits: UInt64,
         sweepAll: Bool,
         feeKind: PlatformWalletManager.ShieldedFeeKind,
         plan: ShieldedSpendPlan?
     ) -> UInt64? {
-        if plan != nil { return amountCredits }
+        if plan != nil {
+            if sweepAll, let waiting = Self.spendWaitingForConfirmation() {
+                handleFailure(CoordinatorError.shieldedSweepWaiting(waiting))
+                return nil
+            }
+            return amountCredits
+        }
         return submittableAmount(amountCredits, sweepAll: sweepAll, feeKind: feeKind)
     }
 
@@ -1608,8 +1615,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// withdrawal-store tag (which classifies the incoming L1 tx as
     /// "Shielded received") only applies to the own-wallet payout.
     ///
-    /// `plan` (the external send's) is the SDK plan made for `amountCredits` at `withdrawalCoreFeePerByte`: the
-    /// withdrawal runs exactly it, or fails with `shieldedPlanChanged` and nothing reserved.
+    /// `plan` (the external send's) is the SDK plan made for `amountCredits`: the withdrawal runs exactly it, at the
+    /// Core fee rate the plan was made at, or fails with `shieldedPlanChanged` and nothing reserved.
     func performWithdraw(
         amountCredits: UInt64,
         sweepAll: Bool = false,
@@ -1668,7 +1675,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     account: 0,
                     toCoreAddress: coreAddress,
                     amount: submittedAmount,
-                    coreFeePerByte: Self.withdrawalCoreFeePerByte,
+                    coreFeePerByte: plan.coreFeePerByte,
                     plan: plan)
             } else {
                 try await env.manager.shieldedWithdraw(

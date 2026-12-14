@@ -276,18 +276,26 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// Stands for `shieldedPlanSpend`: by default the exact credits asked for, at `twoStepFee` (in credits), less
-    /// `coreFeeCredits` for the recipient; `answer` answers every plan instead.
+    /// Stands for `shieldedPlanSpend`: by default the exact credits asked for (a sweep: `sweepCredits`), at
+    /// `twoStepFee` (in credits), less `coreFeeCredits` for the recipient; `answer` answers every plan instead.
     private final class FakeShieldedPlans: ShieldedSpendPlanning {
         var answer: Result<PlannedShieldedSpend, ShieldedPlanRefusal>?
         var feeCredits: UInt64 = ExternalSendExecutorTests.twoStepFee * 1000
         var coreFeeCredits: UInt64 = 0
+        /// What a sweep plans now; nil is a sweep the SDK cannot plan.
+        var sweepCredits: UInt64?
         private(set) var calls: [(route: SendRoute, amount: ShieldedSpendAmount)] = []
 
         func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
             calls.append((route, amount))
             if let answer { return try answer.get() }
-            guard case .exact(let credits) = amount else { throw ShieldedPlanRefusal.unreadable }
+            let credits: UInt64
+            switch amount {
+            case .exact(let exact): credits = exact
+            case .sweepAll:
+                guard let sweepCredits else { throw ShieldedPlanRefusal.unreadable }
+                credits = sweepCredits
+            }
             return PlannedShieldedSpend(
                 amountCredits: credits, recipientCredits: credits - coreFeeCredits, feeCredits: feeCredits,
                 totalDebitedCredits: credits + feeCredits, digest: Data([0x01]))
@@ -414,6 +422,10 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var restoreSyncBlocks = false
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
     private let shieldedPlans = FakeShieldedPlans()
+    /// The published Shielded balance while an earlier spend confirms; nil when none waits.
+    private var shieldedWaiting: UInt64?
+    /// The sweep at Continue is `shieldedPlans.sweepCredits` as the test set it, not the Max asked for.
+    private var sweepMoved = false
     private var newDrainOffered = true
     private static let identityA = Data(repeating: 0xA1, count: 32)
     private var currentIdentityId: Data? = identityA
@@ -434,6 +446,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             drainPreview: drainPreview,
             platformFunding: platformFunding,
             shieldedPlans: shieldedPlans,
+            shieldedSpendWaiting: { [unowned self] in shieldedWaiting },
             isNewDrainOffered: { [unowned self] in newDrainOffered },
             prompt: prompt,
             isBlockedByInitialRestoreSync: { [unowned self] in restoreSyncBlocks },
@@ -464,6 +477,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         // A Shielded Max carries its plan's credits, as Send hands them on.
         let isSweep = isMax && ExternalSendExecutor.shieldedFeeKind(route) != nil
         let credits = sweepCredits ?? (isSweep ? amount * 1000 : nil)
+        // The SDK's sweep at Continue is that Max, unless a test moved it.
+        if isSweep, !sweepMoved { shieldedPlans.sweepCredits = credits }
         return try await executor.prepare(
             route: route, destination: destination(for: route), amount: amount, isMax: isMax, sweepCredits: credits)
     }
@@ -752,16 +767,18 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// Every route but Core to Core is refused at preparation only by checks Send makes too; Core to Core builds and
-    /// signs the transaction, whose binding fee Send never sees. Pinned per route.
-    func testPreparationChecksAsSendDoesOnEveryRouteButCoreToCore() {
+    /// Every route but Core to Core and a Shielded source is refused at preparation only by checks Send makes too;
+    /// Core to Core builds and signs the transaction, whose binding fee Send never sees, and a Shielded source is
+    /// refused by the SDK's plan of its notes. Pinned per route.
+    func testPreparationChecksAsSendDoesOnEveryRouteButCoreToCoreAndAShieldedSource() {
         let routes: [SendRoute] = [
             .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
             .identityToCore, .identityToPlatform, .identityToIdentity,
         ]
         for route in routes {
-            XCTAssertEqual(ExternalSendExecutor.preparationChecksAsSendDoes(route), route != .coreToCore, "\(route)")
+            XCTAssertEqual(ExternalSendExecutor.preparationChecksAsSendDoes(route),
+                           route != .coreToCore && route.source != .shielded, "\(route)")
         }
     }
 
@@ -2480,7 +2497,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(credits.runs.map(\.planCredits),
                        shieldedCoordinatorRoutes.flatMap { _ in [planCredits, Self.amount * 1000] })
         XCTAssertEqual(shieldedPlans.calls.map(\.amount),
-                       shieldedCoordinatorRoutes.flatMap { _ in [.exact(planCredits), .exact(Self.amount * 1000)] })
+                       shieldedCoordinatorRoutes.flatMap { _ in [.sweepAll, .exact(Self.amount * 1000)] })
     }
 
     /// Continue plans every Shielded spend, Max and typed, for each route's own spend; Confirm shows the plan's fee as
@@ -2506,30 +2523,31 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertNil(LiveShieldedSpendPlanner.kind(of: .platformToCore))
     }
 
-    /// A Shielded withdrawal's recipient gets the reserve less the Core fee: Confirm shows that amount, and the fee
-    /// carries the Core fee, so the total is what leaves the pool.
-    func testShieldedWithdrawalShowsTheRecipientAmountAfterTheCoreFee() async throws {
+    /// The plan fixes a withdrawal's reserve and its pool fee; the recipient's amount after the Core fee is its quote,
+    /// kept apart from the fee.
+    func testShieldedWithdrawalKeepsThePoolFeeAndQuotesTheRecipientAmount() async throws {
         shieldedPlans.coreFeeCredits = 226_000
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .shieldedToCore)
         XCTAssertEqual(prepared.amount, Self.amount)
+        XCTAssertEqual(prepared.fee, Self.twoStepFee, "the pool fee only")
         XCTAssertEqual(prepared.recipientAmount, Self.amount - 226)
-        XCTAssertEqual(prepared.fee, Self.twoStepFee + 226)
-        XCTAssertEqual(prepared.recipientAmount + prepared.fee, Self.amount + Self.twoStepFee)
     }
 
-    /// The SDK's refusals at Continue, Max and typed: notes that no longer pay the amount (or need more notes than one
-    /// transition) send the holder back to Send, which plans Max again; a withdrawal outside Platform's bounds for its
-    /// Core fee is `amountOutOfRange`; a plan not made blocks Confirm with the fee failure.
+    /// The SDK's refusals at Continue. A Max the SDK no longer plans goes back to Send, which plans it again and says
+    /// why; a plan not made blocks Confirm. A typed amount the notes cannot pay is not enough, one outside a
+    /// withdrawal's bounds after its Core fee is out of range (Send marks both), and one another payment may block, or
+    /// not planned, blocks Confirm with Try again.
     func testShieldedPlanRefusalsAtContinue() async {
-        let answers: [(ShieldedPlanRefusal, ExternalSendError)] = [
-            (.notesShort, .balanceNotEnough), (.tooManyNotes, .balanceNotEnough),
-            (.outsideWithdrawalRange, .amountOutOfRange), (.unreadable, .feeUnavailable),
+        let answers: [(ShieldedPlanRefusal, max: ExternalSendError, typed: ExternalSendError)] = [
+            (.notesShort, .balanceNotEnough, .balanceNotEnough), (.tooManyNotes, .balanceNotEnough, .balanceNotEnough),
+            (.outsideWithdrawalRange, .balanceNotEnough, .amountOutOfRange),
+            (.blockedByAnotherPayment, .balanceNotEnough, .feeUnavailable), (.unreadable, .feeUnavailable, .feeUnavailable),
         ]
         let executor = makeExecutor()
-        for (refusal, expected) in answers {
+        for (refusal, maxError, typedError) in answers {
             shieldedPlans.answer = .failure(refusal)
-            for isMax in [true, false] {
+            for (isMax, expected) in [(true, maxError), (false, typedError)] {
                 do {
                     _ = try await prepare(executor, .shieldedToCore, amount: 6_082, isMax: isMax)
                     XCTFail("\(refusal) isMax=\(isMax)")
@@ -2538,12 +2556,99 @@ final class ExternalSendExecutorTests: XCTestCase {
                 }
             }
         }
+        shieldedPlans.answer = nil
+    }
+
+    /// A Shielded Max goes only while it is still the whole sweep, on every route: an earlier spend still confirming,
+    /// or a fresh sweep plan of other credits (a note arrived or left), sends the holder back to Send, which plans
+    /// the Max again and says why; the SDK is not asked while a spend confirms.
+    func testAShieldedMaxThatIsNoLongerTheWholeSweepIsPlannedAgain() async {
+        let executor = makeExecutor()
+        for route in shieldedCoordinatorRoutes {
+            sweepMoved = true
+            shieldedPlans.sweepCredits = 6_082_800 + 1_000
+            await assertPrepareThrows(route, .balanceNotEnough, amount: 6_082, isMax: true)
+            shieldedPlans.sweepCredits = 6_082_800
+            shieldedWaiting = 5_000
+            let asked = shieldedPlans.calls.count
+            await assertPrepareThrows(route, .balanceNotEnough, amount: 6_082, isMax: true)
+            XCTAssertEqual(shieldedPlans.calls.count, asked, "\(route)")
+            shieldedWaiting = nil
+            sweepMoved = false
+        }
+    }
+
+    /// Each Shielded route's coordinator call carries the plan prepared at Continue and its credits, a Max as a sweep;
+    /// without a plan nothing is called. A withdrawal is planned at the coordinator's Core fee rate, which the
+    /// withdrawal runs at (the rate its plan carries); the other kinds have none.
+    @MainActor
+    func testEachShieldedRoutesCoordinatorCallCarriesThePlanAndItsCredits() throws {
+        let plan = PlannedShieldedSpend(amountCredits: 6_082_800, recipientCredits: 6_082_800, feeCredits: 1,
+                                        totalDebitedCredits: 6_082_801, digest: Data([7]))
+        let identityText = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF"
+        let identityId = ScriptAddressCodec.base58Decode(identityText)
+        let shielded = Destination(type: .shieldedAddress, text: "dash1-shielded-recipient")
+        let shieldedText = try shieldedText(mainnet: WalletEnvironment.isMainnet)
+        let raw43 = try XCTUnwrap(ShieldedDestination.raw43(shieldedText))
+        let calls: [(SendRoute, Destination)] = [
+            (.shieldedToShielded, Destination(type: .shieldedAddress, text: shieldedText)),
+            (.shieldedToCore, Destination(type: .coreAddress, text: Self.coreAddress)),
+            (.shieldedToPlatform, Destination(type: .platformAddress, text: "dash1-platform-recipient")),
+            (.shieldedToIdentity, Destination(type: .identityID, text: identityText)),
+        ]
+        for (route, destination) in calls {
+            for isMax in [true, false] {
+                let step = LiveShieldedPlatformSend.shieldedSpendStep(
+                    route: route, destination: destination, credits: 6_082_800, isMax: isMax, plan: plan)
+                guard case .call(let call) = step else { return XCTFail("\(route)") }
+                switch call {
+                case .withdraw(let credits, let sweepAll, let address, let carried):
+                    XCTAssertEqual(route, .shieldedToCore)
+                    XCTAssertEqual([credits, sweepAll ? 1 : 0], [6_082_800, isMax ? 1 : 0])
+                    XCTAssertEqual(address, Self.coreAddress)
+                    XCTAssertEqual(carried, plan)
+                case .unshield(let credits, let sweepAll, let address, let carried):
+                    XCTAssertEqual(route, .shieldedToPlatform)
+                    XCTAssertEqual([credits, sweepAll ? 1 : 0], [6_082_800, isMax ? 1 : 0])
+                    XCTAssertEqual(address, "dash1-platform-recipient")
+                    XCTAssertEqual(carried, plan)
+                case .identityTopUp(let credits, let sweepAll, let id, let carried):
+                    XCTAssertEqual(route, .shieldedToIdentity)
+                    XCTAssertEqual([credits, sweepAll ? 1 : 0], [6_082_800, isMax ? 1 : 0])
+                    XCTAssertEqual(id, identityId)
+                    XCTAssertEqual(carried, plan)
+                case .transfer(let credits, let sweepAll, let recipient, let carried):
+                    XCTAssertEqual(route, .shieldedToShielded)
+                    XCTAssertEqual([credits, sweepAll ? 1 : 0], [6_082_800, isMax ? 1 : 0])
+                    XCTAssertEqual(recipient, raw43)
+                    XCTAssertEqual(carried, plan)
+                }
+            }
+            guard case .refused(.notStarted) = LiveShieldedPlatformSend.shieldedSpendStep(
+                route: route, destination: destination, credits: 1, isMax: false, plan: nil) else {
+                return XCTFail("\(route) without a plan")
+            }
+        }
+        // Shielded to Shielded needs a recipient it can read before its plan.
+        guard case .refused(.failed) = LiveShieldedPlatformSend.shieldedSpendStep(
+            route: .shieldedToShielded, destination: shielded, credits: 1, isMax: false, plan: plan) else {
+            return XCTFail("an unreadable Shielded recipient")
+        }
+        XCTAssertEqual(LiveShieldedSpendPlanner.coreFeePerByte(.withdrawal),
+                       ShieldedTransferCoordinator.withdrawalCoreFeePerByte)
+        for kind in [ShieldedSpendKind.transfer, .unshield, .identityTopUp] {
+            XCTAssertNil(LiveShieldedSpendPlanner.coreFeePerByte(kind), "\(kind)")
+        }
     }
 
     /// The planner's errors as `shieldedPlanSpend` documents them: `walletOperation` (notes short), code 78, code 79;
     /// every other error is a plan not made.
     func testShieldedPlanRefusalReadsTheSDKsDocumentedErrors() {
-        XCTAssertEqual(ShieldedPlanRefusal(PlatformWalletError.walletOperation("short")), .notesShort)
+        // `walletOperation` is the FFI's code for unnamed failures: notes short only where the wallet allows running it
+        // again, otherwise another payment may block it (`SendOutcome.mayBeBlockedByAnotherPayment`).
+        let again = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        XCTAssertEqual(ShieldedPlanRefusal(PlatformWalletError.walletOperation("short", payment: again)), .notesShort)
+        XCTAssertEqual(ShieldedPlanRefusal(PlatformWalletError.walletOperation("short")), .blockedByAnotherPayment)
         XCTAssertEqual(ShieldedPlanRefusal(PlatformWalletError.shieldedSpendTooManyNotes("78")), .tooManyNotes)
         XCTAssertEqual(ShieldedPlanRefusal(PlatformWalletError.shieldedWithdrawalAmountOutOfRange("79")),
                        .outsideWithdrawalRange)

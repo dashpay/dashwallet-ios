@@ -248,6 +248,9 @@ final class SendMaxPlannerTests: XCTestCase {
         // The notes cannot pay their fee: too little for the fee, not the fee failure.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.notesShort), feeKind: .withdrawal),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
+        // A plan another payment may block: an earlier payment is still pending.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.blockedByAnotherPayment), feeKind: .transfer),
+                       .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
         // The SDK caps a withdrawal sweep at the maximum, so its own bounds refuse one below the minimum.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.outsideWithdrawalRange), feeKind: .withdrawal),
                        .unavailable(reason: IdentityWithdrawViewModel.minimumWithdrawalMessage))

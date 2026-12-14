@@ -1408,6 +1408,31 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .ready)
     }
 
+    /// The SDK's plan refused a typed Shielded amount at Continue, which Send's estimate never asks: Send marks it,
+    /// not enough or (a withdrawal outside Platform's bounds after its Core fee) with that reason, so Continue does
+    /// not loop on it; an edit clears the mark.
+    func testATypedShieldedRefusalAtContinueIsMarkedOnSend() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+
+        await vm.confirmReportedNotEnough()
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
+        XCTAssertFalse(vm.isContinueEnabled)
+
+        await vm.setAmountText("0.5")
+        XCTAssertEqual(vm.state, .ready)
+        await vm.confirmReportedAmountOutOfRange()
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.withdrawalOutOfRangeText)
+        XCTAssertFalse(vm.isContinueEnabled)
+
+        await vm.setAmountText("0.4")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertNil(vm.amountErrorMessage)
+    }
+
     /// Preparation's preflight refused a typed Platform to Core amount: Send shows the fee failure at once and asks the
     /// SDK again, so its reason shows; nothing is marked "not enough".
     func testAPlatformToCoreRefusalAtPreparationShowsTheSDKsReason() async {
@@ -2204,11 +2229,12 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// Preparation refused a typed amount on a route it checks as Send does (the Platform to Shielded capacity, the
-    /// Shielded ceiling, the balance less the estimate): Send's re-check decides, so an amount it now accepts is ready.
+    /// balance less the estimate): Send's re-check decides, so an amount it now accepts is ready. (A Shielded source is
+    /// refused by the SDK's plan and marked: `testATypedShieldedRefusalAtContinueIsMarkedOnSend`.)
     func testARefusalAtPreparationThatSendsReCheckAcceptsIsReady() async {
         let cases: [(SendSource, Destination, SendRoute)] = [
             (.platform, destination(.shieldedAddress, text: "shielded-" + coreText), .platformToShielded),
-            (.shielded, destination(), .shieldedToCore), (.core, destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded),
+            (.core, destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded),
         ]
         for (source, destination, route) in cases {
             let vm = await makeVM(destination, pinned: source)

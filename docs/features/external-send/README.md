@@ -33,8 +33,10 @@ this section describes the flow as it works once all three are in.
   prepares the send, Confirm shows the prepared fee and total, and its tap only broadcasts. A fee
   that no longer fits sends the holder back to Send. The fee is exact where the send is built
   before Confirm (Core → Core and payment requests) and on a Shielded source, whose spend the SDK
-  plans at Continue (`shieldedPlanSpend`: the notes and their fee) and runs exactly at Confirm; a
-  Shielded withdrawal shows what the recipient receives after the Core fee, which the fee carries.
+  plans at Continue (`shieldedPlanSpend`: the notes and their pool fee) and runs exactly at Confirm.
+  A Shielded withdrawal's Core fee is not fixed by the plan: Confirm says what the recipient receives
+  after it as an estimate ("about"). A typed Shielded amount the plan refuses goes back to Send,
+  which marks it (balance not enough, or outside a withdrawal's limits after the Core fee).
   Every other route marks it with "~" as an estimate, because Platform meters it while it runs the
   transition.
   [ADR-0043](../../adr/0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md),
@@ -57,9 +59,11 @@ this section describes the flow as it works once all three are in.
 - **Max** fills the source balance minus the fee on every route; on Identity it also keeps the
   DashPay reserve (the low-credit threshold), so contact requests and profile updates keep working.
   A Shielded Max is the SDK's sweep plan for the route's spend (a withdrawal's capped at Platform's
-  largest withdrawal). Notes that moved between Confirm and the tap are refused by the SDK with
-  nothing reserved: for a Max, Send failed says the maximum could not be confirmed and Send plans it
-  again; a typed amount fails with nothing sent.
+  largest withdrawal). Continue sends it only while it is still the whole sweep (no earlier spend
+  confirming, a fresh sweep plan of the same credits); otherwise Send plans it again. Notes that
+  moved between Confirm and the tap are refused by the SDK with nothing reserved: for a Max, Send
+  failed says the maximum could not be confirmed and Send plans it again; a typed amount fails with
+  nothing sent.
 - **Callbacks:** a dash: link's `sender` is called back after a payment request only when another
   app opened the link ([ADR-0007](../../adr/0007-call-a-payment-links-sender-back-only-when-another-app-opened-the-link.md)).
 

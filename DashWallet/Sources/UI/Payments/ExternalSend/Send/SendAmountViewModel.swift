@@ -367,6 +367,10 @@ final class SendAmountViewModel: ObservableObject {
         localized: "Everything above the DashPay reserve is already spent, so Max is off. You can still type an amount.",
         comment: "External send")
     static let balanceNotEnoughText = String(localized: "Balance not enough", comment: "External send")
+    /// A Shielded withdrawal Confirm refused with Platform's bounds for its Core fee (the SDK plan's code 79).
+    static let withdrawalOutOfRangeText = String(
+        localized: "This amount is outside what Platform allows for a withdrawal after the Core fee",
+        comment: "External send")
 
     /// An Identity amount that can be sent but leaves less than the DashPay reserve (AC-09).
     var reserveWarning: String? {
@@ -395,6 +399,7 @@ final class SendAmountViewModel: ObservableObject {
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
+            if facts.confirmRefusedAmount, let reason = facts.confirmRefusalReason { return reason }
             // Within the balance less the fee but above one transition's ceiling (notes or maximum withdrawal): old Send's words.
             if let ceiling = facts.aboveShieldedCeiling, fitsBalanceLessFee {
                 return SendViewModel.shieldedSpendLimitMessage(
@@ -557,6 +562,7 @@ final class SendAmountViewModel: ObservableObject {
         var next = facts
         next.max = nil
         next.confirmRefusedAmount = false
+        next.confirmRefusalReason = nil
         next.aboveShieldedCeiling = nil
         if route?.isDecidedBySDKPreflight == true {
             next.funding = .pending
@@ -611,7 +617,8 @@ final class SendAmountViewModel: ObservableObject {
         maxNotice = nil
         if !isSameSource { preparationFailed = false }
         await readSource(newSource, max: isSameSource ? rereadIntent : isMaxAmount ? .replanning : nil,
-                         confirmRefusedAmount: isSameSource && self.facts.confirmRefusedAmount) {
+                         confirmRefusedAmount: isSameSource && self.facts.confirmRefusedAmount,
+                         confirmRefusalReason: isSameSource ? self.facts.confirmRefusalReason : nil) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
@@ -625,6 +632,16 @@ final class SendAmountViewModel: ObservableObject {
     /// once, so its reason shows. It carries only refusals before anything is sent (preparation's, Confirm's Identity
     /// reserve check, a Max not confirmed at send); a typed amount refused at send is a Send failed outcome instead.
     func confirmReportedNotEnough() async {
+        await confirmReportedRefusal(reason: nil)
+    }
+
+    /// Confirm refused a Shielded withdrawal outside Platform's bounds after its Core fee: the typed amount is marked
+    /// with that reason, as a refusal of the balance is (`confirmReportedNotEnough`).
+    func confirmReportedAmountOutOfRange() async {
+        await confirmReportedRefusal(reason: Self.withdrawalOutOfRangeText)
+    }
+
+    private func confirmReportedRefusal(reason: String?) async {
         guard !isClosed else { return }
         let wasMax = isMaxAmount
         if route?.isDecidedBySDKPreflight == true, !wasMax {
@@ -633,7 +650,8 @@ final class SendAmountViewModel: ObservableObject {
             return
         }
         let marksRefusal = !(route.map(ExternalSendExecutor.preparationChecksAsSendDoes) ?? false)
-        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: marksRefusal && !wasMax) {
+        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: marksRefusal && !wasMax,
+                         confirmRefusalReason: marksRefusal && !wasMax ? reason : nil) {
             // A typed amount was marked refused when the read began; an amount typed during the read cleared it.
             let isStillMax = self.facts.max == .replanning
             guard await self.replanMaxIfStillMax() else { return }
@@ -921,6 +939,7 @@ final class SendAmountViewModel: ObservableObject {
     /// balance, then runs `work`. A newer source operation cancels it: that one owns the snapshot and what follows,
     /// so `work` ends at the first step that reports it was overtaken, and every later step starts nothing.
     private func readSource(_ newSource: SendSource, max: SourceFacts.Max? = nil, confirmRefusedAmount: Bool = false,
+                            confirmRefusalReason: String? = nil,
                             then work: @escaping @MainActor () async -> Void) async {
         guard !isClosed else { return }
         sourceTask?.cancel()
@@ -928,7 +947,8 @@ final class SendAmountViewModel: ObservableObject {
         // The next answer about the amount replaces a Max line set before this read; a Max planned on it sets its own.
         maxNoticeEndsWithNextAnswer = maxNotice != nil
         let newRoute = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts).route
-        facts = SourceFacts(source: newSource, route: newRoute, max: max, confirmRefusedAmount: confirmRefusedAmount)
+        facts = SourceFacts(source: newSource, route: newRoute, max: max, confirmRefusedAmount: confirmRefusedAmount,
+                            confirmRefusalReason: confirmRefusalReason)
         let planner = maxPlanner
         fundingLimitRead?.cancel()
         fundingLimitRead = newRoute.map { route in Task { await planner.fundingLimit(route: route) } }
@@ -1031,7 +1051,8 @@ final class SendAmountViewModel: ObservableObject {
     /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`: a check still running replaces nothing); a Max
     /// planned again sets its own.
     private func rereadSource() async {
-        await readSource(source, max: rereadIntent, confirmRefusedAmount: facts.confirmRefusedAmount) {
+        await readSource(source, max: rereadIntent, confirmRefusedAmount: facts.confirmRefusedAmount,
+                         confirmRefusalReason: facts.confirmRefusalReason) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
