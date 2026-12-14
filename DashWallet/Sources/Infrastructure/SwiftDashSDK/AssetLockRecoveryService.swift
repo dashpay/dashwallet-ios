@@ -556,7 +556,7 @@ struct AssetLockRecoveryService {
             }
             if Self.isReportedComplete(txidWire: item.txidWire) {
                 AssetLockRetryLog.logOutcome(
-                    "outcome=skipped reason=consumed-since-listed",
+                    "outcome=skipped reason=complete-since-listed",
                     event: event,
                     txidWire: item.txidWire,
                     vout: item.vout,

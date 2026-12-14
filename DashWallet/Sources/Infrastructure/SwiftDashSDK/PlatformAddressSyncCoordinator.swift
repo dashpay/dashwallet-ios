@@ -2468,7 +2468,7 @@ final class ShieldedTxLookup {
                     drainOperation: CoreShieldedDrainRowIdentity(operationIdBytes: row.operationId).operation,
                     recipientRaw43: row.fundingTypeRaw == shieldedFundingType ? row.shieldedRecipientRaw43 : nil)
                 func rank(_ statusRaw: Int) -> Int {
-                    statusRaw == AssetLockRecoveryService.consumedStatus ? .max : statusRaw
+                    AssetLockStatus(rawValue: statusRaw)?.isComplete == true ? .max : statusRaw
                 }
                 if let existing = map[txid], rank(existing.statusRaw) >= rank(info.statusRaw) { continue }
                 map[txid] = info
@@ -2533,11 +2533,12 @@ final class ShieldedTxLookup {
         lock.lock()
         let changed = infoByTxid != map
         infoByTxid = map
-        // A snapshot that shows a lock consumed speaks for it itself. A lock
-        // missing from the snapshot keeps its mark: an empty snapshot is also
-        // what a refresh without a model container stores.
+        // A snapshot that shows a lock complete (consumed, or a proven Max
+        // drain) speaks for it itself. A lock missing from the snapshot keeps
+        // its mark: an empty snapshot is also what a refresh without a model
+        // container stores.
         consumedOverlay = consumedOverlay.filter {
-            map[$0]?.statusRaw != AssetLockRecoveryService.consumedStatus
+            map[$0].flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete != true
         }
         lock.unlock()
         if changed {

@@ -68,15 +68,20 @@
 //
 //  The ledger is local: a restored wallet has none of its earlier sends.
 //
-//  Removal: a wallet's rows on a scope are deleted after its SDK deletion
-//  succeeded; a failed SDK deletion leaves them, and a failed row delete is
-//  logged without failing the removal. The full wipe deletes every row before
-//  any SDK deletion and fails, with nothing destroyed, when it cannot. Known gaps, tracked
-//  in dashpay/dashwallet-ios#1694: a send in flight across a removal can still
+//  Removal: the per-wallet Remove deletes a wallet's rows on a scope after
+//  its SDK deletion succeeded; a failed SDK deletion leaves them, and a
+//  failed row delete is logged without failing the removal. The full wipe
+//  deletes every row before any SDK deletion and fails, with nothing
+//  destroyed, when it cannot; once it erased them, a wipe failing later in
+//  the SDK deletion does not bring them back. Known gaps, tracked in
+//  dashpay/dashwallet-ios#1694: a send in flight across a removal can still
 //  write a row after it; rows a failed delete left after a successful
 //  deletion stay, and a re-import of the phrase shows them; an SDK deletion
 //  that fails after its store commit keeps the rows of a wallet whose store
-//  is gone.
+//  is gone; a wipe aborted after its early erase leaves the surviving
+//  wallets without their History rows; a row written between that erase and
+//  the SDK deletion survives a successful wipe when its per-scope delete
+//  fails.
 //
 
 import Foundation

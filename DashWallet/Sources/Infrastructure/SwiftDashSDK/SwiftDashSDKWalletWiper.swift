@@ -222,8 +222,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // which networks hold material is about to be wrong.
         defer { WalletEnvironment.invalidateWalletMaterialCache() }
         #if DASHPAY
-        // Invitation receipt is suspended by the first erase and stays so
-        // until the wipe — registry reset and teardown included — is over.
+        // Invitation receipt is suspended by the invitation erase (which runs
+        // right after the credit-send ledger's) and stays so until the wipe —
+        // registry reset and teardown included — is over.
         defer {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { PendingInvitationStore.shared.resumeReceipt() }
@@ -415,7 +416,11 @@ final class SwiftDashSDKWalletWiper: NSObject {
     /// false when the delete failed, which fails the wipe with nothing
     /// destroyed, so a retry with the same authorization repeats it. Once it
     /// succeeded the rows are gone even when the wipe fails later in the SDK
-    /// deletion: the wipe's intent is to erase everything.
+    /// deletion: the wipe's intent is to erase everything. Known gaps of this
+    /// order (dashpay/dashwallet-ios#1694): a wipe aborted after the erase
+    /// leaves the surviving wallets without their History rows; a row written
+    /// between the erase and the SDK deletion survives a successful wipe when
+    /// its per-scope delete fails.
     static func eraseCreditSendHistory(_ creditSends: CreditSendActivityDAO = .shared) -> Bool {
         do {
             try creditSends.deleteAll()
@@ -430,7 +435,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
     }
 
     /// Erase every pending DashPay invitation (each holds a voucher key)
-    /// before anything else is destroyed: once the mnemonics are gone a
+    /// before anything else is destroyed except the credit-send ledger, which
+    /// `eraseCreditSendHistory` erases just before: once the mnemonics are gone a
     /// phrase-authorized wipe can no longer be retried, and a surviving
     /// pre-onboarding copy would bind to the next wallet. On failure the wipe
     /// stops here with nothing deleted, so a retry repeats it.

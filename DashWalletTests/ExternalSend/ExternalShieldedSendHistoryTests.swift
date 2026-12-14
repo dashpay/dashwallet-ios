@@ -237,6 +237,20 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
         XCTAssertFalse(AssetLockRecoveryService.isReportedComplete(txidWire: txidWire, in: lookup))
     }
 
+    /// A snapshot that shows the lock complete, consumed or drained, clears the consumed mark: a later snapshot is read
+    /// as it is.
+    @MainActor
+    func testACompleteSnapshotPrunesTheConsumedMark() {
+        for status in [AssetLockStatus.consumed, .drainCompleted] {
+            let lookup = ShieldedTxLookup()
+            lookup.store([txidHex: lock(recipient: nil, status: AssetLockStatus.chainLocked.rawValue)])
+            lookup.markConsumed(txidWire: txidWire)
+            lookup.store([txidHex: lock(recipient: nil, status: status.rawValue)])
+            lookup.store([txidHex: lock(recipient: nil, status: AssetLockStatus.chainLocked.rawValue)])
+            XCTAssertEqual(lookup.info(forTxidHex: txidHex)?.statusRaw, AssetLockStatus.chainLocked.rawValue, "\(status)")
+        }
+    }
+
     /// An undecided owner reads exactly as a lock without a recorded recipient (the reading before recipients were
     /// recorded) at every History reader, whichever way the SDK reports the funding transaction.
     @MainActor
