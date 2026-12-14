@@ -3,10 +3,16 @@
 Same temporary repository as test_zero_loss_check.py. setUp additionally runs a passing pre-merge run
 with --write-key-map, so the key map the release run reads is the one the pre-merge mode wrote.
 Release mode is run with no derived data at all.
+
+After a translation pull (docs/features/translation-sync, AC-13): once a commit at HEAD holds
+scripts/localization/LAST_TRANSLATION_PULL.md, the reference is the Catalog at that commit, key by key,
+and the header reads `baseline: <12-hex> (last translation pull)`; a shallow clone that cut that
+commit off cannot run (exit 2).
 """
 import json
 import os
 import shutil
+import subprocess
 import sys
 import unittest
 
@@ -14,6 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_zero_loss_check import (  # noqa: E402
     CATALOG, KEY_MAP, ZeroLossCase, finding_fields, fixture)
+
+RECORD = "scripts/localization/LAST_TRANSLATION_PULL.md"
 
 
 class ReleaseCase(ZeroLossCase):
@@ -136,6 +144,7 @@ class ReleaseFindingTests(ReleaseCase):
 
     def test_watch_file_change_is_found_in_release_mode(self):
         self.write("WatchApp/de.lproj/Interface.strings", '"title" = "Uhr 2";\n')
+        self.commit("later change")  # a check that reads HEAD instead of the Baseline finds nothing
         res = self.release()
         self.assert_fails_with(res, 1)
         self.assertEqual(self.findings(res)[0], "FAIL watch WatchApp/de.lproj/Interface.strings")
@@ -199,6 +208,121 @@ class ReleaseCannotRunTests(ReleaseCase):
         for flags in (["--baseline", self.baseline], ["--derived-data", self.derived], ["--write-key-map"]):
             with self.subTest(flags=flags):
                 self.assert_cannot_run(self.release(*flags), "release")
+
+
+class ReleaseAfterAPullTests(ReleaseCase):
+    def pull(self, value="Hallo Welt"):
+        """A translation pull that changed the wording of "Hello" in de, committed with its record."""
+        self.cat["strings"]["Hello"]["localizations"]["de"]["stringUnit"]["value"] = value
+        self.install_catalog()
+        self.write(RECORD, "# Last translation pull\n")
+        return self.commit("translation pull")
+
+    def test_the_pulled_wording_passes(self):
+        sha = self.pull()
+        res = self.release()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("baseline: %s (last translation pull)" % sha[:12], res.stdout)
+        self.assertEqual(self.findings(res), [])
+
+    def test_without_the_record_the_pulled_wording_is_a_finding(self):
+        self.cat["strings"]["Hello"]["localizations"]["de"]["stringUnit"]["value"] = "Hallo Welt"
+        self.install_catalog()
+        self.write(RECORD, "# Last translation pull\n")  # written, not committed: does not count
+        res = self.release()
+        self.assert_fails_with(res, 1)
+        self.assertIn("(key map)", res.stdout)
+
+    def test_a_later_wording_change_no_pull_brought_is_a_key_finding(self):
+        self.pull()
+        self.cat["strings"]["Hello"]["localizations"]["de"]["stringUnit"]["value"] = "Servus"
+        self.install_catalog()
+        self.commit("later change")
+        res = self.release()
+        self.assert_fails_with(res, 1)
+        kind, where, f = finding_fields(self.findings(res)[0])
+        self.assertEqual((kind, f["baseline_key"], f["current_key"], f["locale"]), ("key", "Hello", "Hello", "de"))
+        self.assertEqual((f["expected"], f["actual"]), ("Hallo Welt", "Servus"))
+
+    def test_a_counted_phrase_changed_after_the_pull_is_a_key_finding(self):
+        self.pull()
+        counted = [k for k, e in self.cat["strings"].items()
+                   if "variations" in e["localizations"].get("de", {})]
+        self.assertTrue(counted)
+        key = counted[0]
+        forms = self.cat["strings"][key]["localizations"]["de"]["variations"]["plural"]
+        forms["other"]["stringUnit"]["value"] += " (neu)"
+        self.install_catalog()
+        self.commit("later change")
+        res = self.release()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        keys = [finding_fields(line)[2] for line in self.findings(res)]
+        self.assertIn((key, key, "de"), [(f["baseline_key"], f["current_key"], f["locale"]) for f in keys])
+
+    def test_english_that_was_the_key_changed_after_the_pull_is_a_key_finding(self):  # R161, FQ7
+        self.cat["strings"]["Cancel purchase"] = {"localizations": {}}
+        self.pull()
+        res = self.release()
+        self.assertEqual((res.returncode, self.findings(res)), (0, []), res.stdout + res.stderr)
+        self.cat["strings"]["Cancel purchase"]["localizations"]["en"] = {
+            "stringUnit": {"state": "translated", "value": "Stop the purchase"}}
+        self.install_catalog()
+        self.commit("later change")
+        res = self.release()
+        self.assert_fails_with(res, 1)
+        found = [finding_fields(line)[2] for line in self.findings(res)]
+        self.assertIn(("Cancel purchase", "en", "Cancel purchase", "Stop the purchase"),
+                      [(f["baseline_key"], f["locale"], f["expected"], f["actual"]) for f in found])
+
+    def test_every_other_check_compares_with_the_pull(self):  # AC-13
+        # The pull's commit holds what the Baseline does not, so a check that still reads the Baseline finds nothing.
+        interface = os.path.join(self.repo, "WatchApp/de.lproj/Interface.strings")
+        with open(interface, encoding="utf-8") as f:
+            at_baseline = f.read()
+
+        def missing(): del self.cat["strings"]["Pulled"]
+        def unused(): del self.cat["strings"]["Pulled unused"]["localizations"]["de"]
+
+        def unmapped():
+            self.cat["strings"]["Pulled unused"]["extractionState"] = "manual"
+            unused()
+
+        def watch(): self.write("WatchApp/de.lproj/Interface.strings", at_baseline)
+
+        def entry(text):
+            return {"localizations": {l: {"stringUnit": {"state": "translated", "value": text}} for l in ("en", "de")}}
+        self.cat["strings"]["Pulled"] = entry("Pulled")
+        self.cat["strings"]["Pulled unused"] = dict(entry("Pulled unused"), extractionState="stale")
+        self.write("WatchApp/de.lproj/Interface.strings", '"title" = "Uhr 2";\n')
+        self.pull()
+        res = self.release()
+        self.assertEqual((res.returncode, self.findings(res)), (0, []), res.stdout + res.stderr)
+        pulled = json.dumps(self.cat)
+        for change, finding in ((missing, 'FAIL missing-key baseline_key="Pulled"'),
+                                (unused, 'FAIL unused key="Pulled unused" locale=de'),
+                                (unmapped, 'FAIL unmapped key="Pulled unused" locale=de'),
+                                (watch, "FAIL watch WatchApp/de.lproj/Interface.strings")):
+            with self.subTest(change=change.__name__):
+                self.cat = json.loads(pulled)
+                change()
+                self.install_catalog()
+                self.commit("later change")  # a check that reads HEAD instead of the pull's commit finds nothing
+                res = self.release()
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertTrue([line for line in self.findings(res) if line.startswith(finding)], res.stdout)
+
+    def test_a_shallow_clone_that_cut_the_pull_off_cannot_run(self):
+        self.pull()
+        self.write("other.txt", "x\n")
+        self.commit("later")
+        clone = os.path.join(self.tmp, "clone")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "work", "file://" + self.repo, clone],
+                       check=True, capture_output=True)
+        res = self.run_cli("--release", cwd=clone)
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertEqual(res.stderr, "error: shallow clone, the last translation pull's commit cannot be found; "
+                                     "fetch the full history\n")
+        self.assertEqual(res.stdout, "")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,8 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "voting-store")
+
 // MARK: - Dependencies
 
 /// Reads the open contests and one contest's vote state from Platform.
@@ -110,11 +112,17 @@ final class VotingStore: ObservableObject {
     /// ``votableNodes`` was read after the wallet's sync was done, so an empty
     /// one means this wallet has no node to vote with.
     @Published private(set) var nodeListSynced = false
-    /// The wallet's voting-key pool could only be read at its shallow
-    /// fallback depth and some active registration went unmatched, so a node
-    /// you can actually vote with may be missing from ``votableNodes``.
+    /// The keychain could not say whether a tracked node's voting key is
+    /// stored, so a node you can actually vote with may be missing from
+    /// ``votableNodes``. A refresh reads the keys again.
     @Published private(set) var nodeListMayBeIncomplete = false {
         didSet { if nodeListMayBeIncomplete != oldValue { stateDidChange.send() } }
+    }
+    /// The wallet has active masternodes but no masternode voting-key
+    /// account, so none of its own nodes can vote from it. ``votableNodes``
+    /// is still complete: nothing this wallet can vote with is missing.
+    @Published private(set) var ownNodesCannotVote = false {
+        didSet { if ownNodesCannotVote != oldValue { stateDidChange.send() } }
     }
     /// A masternode of this wallet may be missing from ``votableNodes``: the
     /// wallet's sync is not done, or the list may be incomplete. Quick voting
@@ -265,8 +273,8 @@ final class VotingStore: ObservableObject {
     enum NodeResolution: Equatable {
         /// No node resolved: the SDK or the masternode list is not ready.
         case unavailable
-        /// Some nodes resolved; others of this wallet may be missing, as the
-        /// key pool was read only in part or the wallet's sync is not done.
+        /// Some nodes resolved; others of this wallet may be missing, as a
+        /// tracked node's key could not be read or the wallet's sync is not done.
         case partial
         /// Every node of this wallet resolved.
         case complete
@@ -417,7 +425,7 @@ final class VotingStore: ObservableObject {
             didLoadContests = true
         } catch {
             loadFailed = true
-            DWLogger.log("Voting: contest list load failed (\(type(of: error)))")
+            logger.warning("Voting: contest list load failed (\(String(describing: type(of: error)), privacy: .public))")
         }
 
         // After the contests, so every listed contest gets a known history —
@@ -498,13 +506,14 @@ final class VotingStore: ObservableObject {
         nodeListSynced = nodes.isNodeListSynced
         votableNodes = resolution.nodes
         nodeListMayBeIncomplete = resolution.mayBeIncomplete
+        ownNodesCannotVote = resolution.ownNodesCannotVote
 
         // Forget remembered nodes that are no longer votable, so a revoked
         // node does not come back ticked if it ever resolves again.
         //
         // Only from a complete resolution: an unavailable one (SDK starting,
-        // masternode list not synced) or a partial one (a provider pool
-        // unreadable) does not prove a missing node gone, and settling against
+        // masternode list not synced) or a partial one (a tracked
+        // node's key unreadable) does not prove a missing node gone, and settling against
         // it would PERSIST a smaller choice than the user made. The vote never
         // needs the settling: it takes the remembered nodes that resolved
         // (``tickedNodeIDs``). And only once voting is set up: before that the
@@ -537,7 +546,7 @@ final class VotingStore: ObservableObject {
             // The query failed, so we learned nothing about this contest.
             // Leave the cached row exactly as it was rather than treating a
             // network blip as a resolution.
-            DWLogger.log("Voting: tallies of \(normalizedLabel) unreadable (\(type(of: error)))")
+            logger.warning("Voting: tallies of \(normalizedLabel, privacy: .public) unreadable (\(String(describing: type(of: error)), privacy: .public))")
             return
         }
         // Platform's weighted counts (an evonode's vote counts 4), the numbers
@@ -734,7 +743,7 @@ final class VotingStore: ObservableObject {
                 do {
                     links = try await lookup(label, identities.sorted())
                 } catch {
-                    DWLogger.log("Voting: links of \(label) unreadable (\(type(of: error)))")
+                    logger.warning("Voting: links of \(label, privacy: .public) unreadable (\(String(describing: type(of: error)), privacy: .public))")
                     links = nil
                 }
                 self?.linkLookupFinished(label: label, identities: identities, links: links)
@@ -1006,7 +1015,12 @@ final class VotingStore: ObservableObject {
                 DWLogger.log("Voting: Quick voting finished: \(landed) of \(reports.count) names fully landed")
                 result = Self.runOutcome(QuickVoteRunReport(reports: reports))
             case .failure(let refusal):
-                DWLogger.log("Voting: Quick voting stopped before sending: \(refusal.reason)")
+                let line: AppLogMessage = "Voting: Quick voting stopped before sending: \(refusal.logReason, privacy: .public)"
+                if refusal.isUserCancel {
+                    logger.info(line)
+                } else {
+                    logger.error(line)
+                }
                 result = .failure(refusal.reason)
             }
         }
@@ -1015,7 +1029,12 @@ final class VotingStore: ObservableObject {
     }
 
     private struct RunRefused: Error {
+        /// The sentence the screen shows.
         let reason: String
+        /// The error's summary, for the log.
+        let logReason: String
+        /// The user cancelled the PIN prompt.
+        let isUserCancel: Bool
     }
 
     /// The caster's run with every one of its names sending and the progress
@@ -1036,7 +1055,10 @@ final class VotingStore: ObservableObject {
                 self?.quickVotingProgress = QuickVotingProgress(done: done, total: casts.count)
             }
         } catch {
-            return .failure(RunRefused(reason: VoteErrorMessage.plain(for: error)))
+            var isUserCancel = false
+            if case MasternodeVoteCaster.CastError.authenticationCancelled = error { isUserCancel = true }
+            return .failure(RunRefused(
+                reason: VoteErrorMessage.plain(for: error), logReason: AppLogMessage.errorSummary(error), isUserCancel: isUserCancel))
         }
         // As a single vote's closed answer: no vote starts on the name again,
         // through the load queue so an earlier refresh cannot reopen it.

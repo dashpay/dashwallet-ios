@@ -22,6 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface DWReceiveModel : DWBaseReceiveModel <DWReceiveModelProtocol>
 @property (nonatomic, weak) id<DWReceiveModelDelegate> delegate; // NOTE: Temp solution to avoid using mvvm
+
+/// `showsUsername` is NO on the lock screen's Quick Receive, which runs before unlock.
+- (instancetype)initWithAmount:(uint64_t)amount showsUsername:(BOOL)showsUsername;
 @end
 
 NS_ASSUME_NONNULL_END

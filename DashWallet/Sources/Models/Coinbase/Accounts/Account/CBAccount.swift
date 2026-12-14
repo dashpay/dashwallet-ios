@@ -17,6 +17,8 @@
 
 import Foundation
 
+private let logger = AppLogger(category: "cb-account")
+
 extension Notification.Name {
     static let accountDidChangeNotification: Notification.Name = .init(rawValue: "accountDidChangeNotification")
 }
@@ -146,7 +148,7 @@ extension CBAccount {
 
             return (result.data, destination.walletId)
         } catch HTTPClientError.statusCode(let r) where r.statusCode == 400 {
-            DWLogger.log("Tranfer from coinbase: transferToWallet - failure - statusCode - 400")
+            logger.error("Tranfer from coinbase: transferToWallet - failure - statusCode - 400")
             if let err = r.error?.errors.first {
                 if err.id == .twoFactorRequired {
                     throw Coinbase.Error.transactionFailed(.twoFactorRequired(idem: currentIdem))
@@ -157,7 +159,7 @@ extension CBAccount {
 
             throw Coinbase.Error.unknownError
         } catch HTTPClientError.statusCode(let r) where r.statusCode == 400 && verificationCode != nil {
-            DWLogger.log("Tranfer from coinbase: transferToWallet - failure - statusCode - 400")
+            logger.error("Tranfer from coinbase: transferToWallet - failure - statusCode - 400")
             throw Coinbase.Error.transactionFailed(.invalidVerificationCode)
         } catch HTTPClientError.statusCode(let r) where r.error?.errors.first != nil {
             if let error = r.error?.errors.first {
@@ -166,7 +168,7 @@ extension CBAccount {
                 throw HTTPClientError.statusCode(r)
             }
         } catch {
-            DWLogger.log("Tranfer from coinbase: transferToWallet - failure - \(error)")
+            logger.error("Tranfer from coinbase: transferToWallet - failure - \(error)")
             throw Coinbase.Error.transactionFailed(.unknown(error))
         }
     }

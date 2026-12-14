@@ -30,7 +30,9 @@ protocol ProvideAmountViewControllerDelegate: AnyObject {
 final class ProvideAmountViewController: SendAmountViewController {
     weak var delegate: ProvideAmountViewControllerDelegate?
 
-    public var locksBalance = false
+    public var locksBalance = false {
+        didSet { sendAmountModel.onLockScreen = locksBalance }
+    }
 
     private let address: String
     /// Pre-fill amount in duffs (0 ⇒ empty). Replaces the old `DSPaymentProtocolDetails` — the only

@@ -6,8 +6,8 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/dashpay/DashUIKit",
       "state": {
-        "branch": "master",
-        "revision": "66b21a9ef1e0310fbc900937acc4dc3dbb850cbb"
+        "revision": "821e70b8e59bb4c51865d01780a955cfb8493067",
+        "version": "1.1.0"
       }
     }
   ],

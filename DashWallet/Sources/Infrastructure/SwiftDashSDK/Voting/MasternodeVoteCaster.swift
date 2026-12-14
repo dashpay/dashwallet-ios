@@ -20,6 +20,8 @@
 import Foundation
 import SwiftDashSDK
 
+private let logger = AppLogger(category: "swift-sdk-migration.voting")
+
 // MARK: - VoteChoice
 
 /// What a masternode is voting for on a contested username.
@@ -326,8 +328,20 @@ final class MasternodeVoteCaster {
 
     /// One name of a run, after authentication.
     private func castAfterAuthentication(_ cast: QuickVoteCast) async -> VoteCastReport {
-        func notSent(_ reason: String, closed: Bool = false) -> VoteCastReport {
-            DWLogger.log("Voting: Quick voting \(cast.choice.logDescription) on \(cast.normalizedLabel) not sent: \(reason)")
+        // A run the user stopped, or a poll that ended or closed (the rule's
+        // verdict, ADR-0085), is not a failure: info.
+        // `reason` is the screen's sentence; the log gets `logReason`, an error's summary or fixed words.
+        func notSent(_ reason: String, logReason: String, closed: Bool = false, userStopped: Bool = false) -> VoteCastReport {
+            if userStopped {
+                logger.info(
+                    "Voting: Quick voting \(cast.choice.logDescription, privacy: .public) on \(cast.normalizedLabel, privacy: .public) not sent: stopped")
+            } else if closed {
+                logger.info(
+                    "Voting: Quick voting \(cast.choice.logDescription, privacy: .public) on \(cast.normalizedLabel, privacy: .public) not sent: \(logReason, privacy: .public)")
+            } else {
+                logger.error(
+                    "Voting: Quick voting \(cast.choice.logDescription, privacy: .public) on \(cast.normalizedLabel, privacy: .public) not sent: \(logReason, privacy: .public)")
+            }
             return VoteCastReport(
                 normalizedLabel: cast.normalizedLabel, choice: cast.choice,
                 outcomes: cast.nodes.map { VoteOutcome(node: $0, failure: reason) }, contestClosed: closed)
@@ -336,26 +350,29 @@ final class MasternodeVoteCaster {
         let ended = String(localized: "Voting has ended", comment: "Voting")
         // The sheet or "One vote left" may have stayed open past the end.
         func hasEnded() -> Bool { cast.endsAt.map { now() >= $0 } ?? false }
-        guard !Task.isCancelled else { return notSent(stopped) }
-        guard !hasEnded() else { return notSent(ended, closed: true) }
+        guard !Task.isCancelled else { return notSent(stopped, logReason: "stopped", userStopped: true) }
+        guard !hasEnded() else { return notSent(ended, logReason: "voting ended", closed: true) }
         do {
             guard try await isContestOpen(cast.normalizedLabel) else {
-                return notSent(CastError.contestClosed(cast.normalizedLabel).errorDescription ?? stopped, closed: true)
+                let refusal = CastError.contestClosed(cast.normalizedLabel)
+                return notSent(refusal.errorDescription ?? stopped, logReason: AppLogMessage.errorSummary(refusal), closed: true)
             }
         } catch {
-            return notSent(VoteErrorMessage.plain(for: error))
+            return notSent(
+                VoteErrorMessage.plain(for: error), logReason: AppLogMessage.errorSummary(error), userStopped: Task.isCancelled)
         }
         var outcomes: [VoteOutcome] = []
         var endedWhileSending = false
         for node in cast.nodes {
             guard !Task.isCancelled else {
-                DWLogger.log("Voting: Quick voting on \(cast.normalizedLabel) with \(Self.logName(node)) not sent: stopped")
+                logger.info(
+                    "Voting: Quick voting on \(cast.normalizedLabel, privacy: .public) with \(Self.logName(node), privacy: .public) not sent: stopped")
                 outcomes.append(VoteOutcome(node: node, failure: stopped))
                 continue
             }
             guard !hasEnded() else {
-                DWLogger.log(
-                    "Voting: Quick voting on \(cast.normalizedLabel) with \(Self.logName(node)) not sent: voting ended")
+                logger.info(
+                    "Voting: Quick voting on \(cast.normalizedLabel, privacy: .public) with \(Self.logName(node), privacy: .public) not sent: voting ended")
                 outcomes.append(VoteOutcome(node: node, failure: ended))
                 endedWhileSending = true
                 continue
@@ -401,7 +418,7 @@ final class MasternodeVoteCaster {
             // Re-read the count before every cast: Platform refuses the sixth,
             // and an unreadable count is unknown, never zero.
             guard let votes = await history.votes(forContest: normalizedLabel, network: Self.networkKey) else {
-                DWLogger.log("Voting: \(attempt) not sent: vote count unreadable")
+                logger.error("Voting: \(attempt, privacy: .public) not sent: vote count unreadable")
                 outcomes.append(VoteOutcome(
                     node: node,
                     failure: String(
@@ -411,13 +428,13 @@ final class MasternodeVoteCaster {
             }
             let castCount = votes.first { $0.proTxHash == node.proTxHash }?.castCount ?? 0
             guard castCount < VoteLimit.maxCastsPerNode else {
-                DWLogger.log("Voting: \(attempt) not sent: no votes left (\(castCount) cast)")
+                logger.info("Voting: \(attempt, privacy: .public) not sent: no votes left (\(castCount) cast)")
                 outcomes.append(.noVotesLeft(node))
                 continue
             }
 
             guard let votingKey = votingKey(node) else {
-                DWLogger.log("Voting: \(attempt) not sent: no voting key")
+                logger.error("Voting: \(attempt, privacy: .public) not sent: no voting key")
                 outcomes.append(VoteOutcome(
                     node: node,
                     failure: String(
@@ -430,7 +447,7 @@ final class MasternodeVoteCaster {
             // count was being read sends nothing more. Only a Quick voting
             // run is ever stopped.
             guard !Task.isCancelled else {
-                DWLogger.log("Voting: \(attempt) not sent: stopped")
+                logger.info("Voting: \(attempt, privacy: .public) not sent: stopped")
                 outcomes.append(VoteOutcome(
                     node: node,
                     failure: String(localized: "Quick voting stopped before this vote was sent.", comment: "Voting")))
@@ -439,7 +456,7 @@ final class MasternodeVoteCaster {
             // A Quick voting name's known end may have passed while the count
             // was read and the key derived.
             guard !(endsAt.map { now() >= $0 } ?? false) else {
-                DWLogger.log("Voting: \(attempt) not sent: voting ended")
+                logger.info("Voting: \(attempt, privacy: .public) not sent: voting ended")
                 outcomes.append(VoteOutcome(
                     node: node, failure: String(localized: "Voting has ended", comment: "Voting")))
                 ended = true
@@ -460,7 +477,7 @@ final class MasternodeVoteCaster {
                 } else {
                     outcomes.append(VoteOutcome(node: node, failure: VoteErrorMessage.plain(for: error)))
                 }
-                DWLogger.log("Voting: \(attempt) failed: \(String(describing: type(of: error)))")
+                logSendFailure(error, attempt: attempt)
                 continue
             }
 
@@ -477,7 +494,7 @@ final class MasternodeVoteCaster {
                     network: Self.networkKey)
             } catch {
                 historyRecorded = false
-                DWLogger.log("Voting: history write failed on \(normalizedLabel): \(String(describing: type(of: error)))")
+                logger.error("Voting: history write failed on \(normalizedLabel, privacy: .public): \(String(describing: type(of: error)), privacy: .public)")
             }
             outcomes.append(VoteOutcome(node: node, failure: nil, historyRecorded: historyRecorded))
             DWLogger.log("Voting: \(attempt) landed (cast \(castCount + 1) of \(VoteLimit.maxCastsPerNode))")
@@ -488,5 +505,16 @@ final class MasternodeVoteCaster {
             choice: choice,
             outcomes: outcomes,
             contestClosed: ended)
+    }
+
+    /// A send Platform refused by its rule (no votes left, the poll closed,
+    /// the vote already held) is a verdict, not a failure (ADR-0085): info.
+    /// Any other send error is a failure, written as its type only.
+    private func logSendFailure(_ error: Error, attempt: String) {
+        if let refusal = VoteErrorMessage.refusalByRule(error) {
+            logger.info("Voting: \(attempt, privacy: .public) refused: \(String(describing: refusal), privacy: .public)")
+        } else {
+            logger.error("Voting: \(attempt, privacy: .public) failed: \(String(describing: type(of: error)), privacy: .public)")
+        }
     }
 }

@@ -22,10 +22,9 @@ import Foundation
 /// Exposes the DashConnect URI schemes to the app's Objective-C URL routing.
 ///
 /// An app running on the same phone as the wallet cannot present a QR code for
-/// the wallet to scan, so it opens the identical `dash-key:` / `dash-st:`
-/// payload as a link instead. A `dashpay://connect` link carries an App Connect
-/// request the same way. Every carrier hands the same string to
-/// `ConnectionsViewModel`.
+/// the wallet to scan, so it opens the same `dashpay://connect` URI as a link
+/// instead. Both hand the same string to `ConnectionsViewModel`. A `dash-key:`
+/// or `dash-st:` URI goes there too, to be answered with why it is refused.
 ///
 /// ## What this carrier does not establish
 ///
@@ -48,10 +47,9 @@ import Foundation
 final class DashConnectDeepLink: NSObject {
     /// The DashConnect URI `url` carries, or `nil` when it is not one.
     ///
-    /// The payload is Base58 in the opaque part of a `dash-key:` / `dash-st:`
-    /// URI, or base64url in the query of a `dashpay://connect` URI, with the
-    /// `cb` link already percent-encoded. `URL` does not re-encode either, so
-    /// `absoluteString` returns what the app emitted.
+    /// The payload is base64url in the query of a `dashpay://connect` URI,
+    /// with the `cb` link already percent-encoded. `URL` does not re-encode
+    /// either, so `absoluteString` returns what the app emitted.
     @objc(uriFromURL:)
     static func uri(from url: URL) -> String? {
         uri(from: url.absoluteString)
@@ -65,8 +63,7 @@ final class DashConnectDeepLink: NSObject {
     static func uri(from string: String) -> String? {
         let candidate = string.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard DashConnectUri.isKeyUri(candidate) || DashConnectUri.isStUri(candidate)
-            || DashConnectUri.isConnectUri(candidate) else {
+        guard DashConnectUri.isConnectUri(candidate) || DashConnectUri.isLegacyUri(candidate) else {
             return nil
         }
 

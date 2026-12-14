@@ -25,33 +25,69 @@ import UIKit
 /// is routed into it instead of pushing a second copy.
 final class DashConnectHostingController: UIHostingController<ConnectionsScreen> {
     private let viewModel: ConnectionsViewModel
-    /// Held until `viewDidAppear`: the approval sheet is presented from the
-    /// screen, which cannot present while it is still being pushed.
-    private var pendingURI: String?
-    /// Whether `pendingURI` was read off a QR code rather than opened as a
-    /// link. A scanned code goes in as a scan, the way the screen's own
-    /// scanner hands one over.
-    private var pendingURIWasScanned = false
+    /// Initial URI deferred until `viewDidAppear` when the active identity's
+    /// usernames are still loading during `init`, so a name read that completes
+    /// during the push does not drop a valid sign-in.
+    private var deferredInitialRequest: (uri: String, scanned: Bool)?
+    /// Set while a link closes what covers the screen: the dismiss's
+    /// completion delivers the request then, not `viewDidAppear`, which can
+    /// run first and whose answer the completion's cleanup would wipe.
+    private var closingCover = false
+    /// The newest request that came while a cover was closing.
+    private var requestAfterCover: (uri: String, scanned: Bool)?
 
     /// `dashPayModel` tells whether the wallet has a username and starts
     /// creating one; without it the page does not ask.
-    init(
+    convenience init(
         navigationController: UINavigationController,
         uri: String? = nil,
         scanned: Bool = false,
         dashPayModel: DWDashPayProtocol? = nil
     ) {
         let viewModel = ConnectionsViewModel(
-            usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() })
+            usernameState: { dashPayModel == nil ? .present : Self.activeIdentityUsernameState() },
+            rereadUsername: { dashPayModel != nil && Self.rereadActiveIdentityNames() },
+            walletScope: {
+                ConnectionsViewModel.WalletScope(
+                    network: ConnectionsViewModel.WalletScope.activeChain,
+                    walletId: WalletEnvironment.activeWalletIdHex as String?)
+            })
+        self.init(
+            navigationController: navigationController,
+            viewModel: viewModel,
+            uri: uri,
+            scanned: scanned,
+            onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
+            onTopUpIdentity: Self.topUp(over: navigationController))
+    }
+
+    /// `viewModel` and the two actions are injectable for tests.
+    init(
+        navigationController: UINavigationController,
+        viewModel: ConnectionsViewModel,
+        uri: String? = nil,
+        scanned: Bool = false,
+        onCreateUsername: (() -> Void)? = nil,
+        onTopUpIdentity: (() -> Void)? = nil
+    ) {
+        // Gate modal presentation until `viewDidAppear` so UIKit never tries
+        // to present a sheet mid-push, while starting URI resolution at once.
+        viewModel.isPresentationReady = false
         self.viewModel = viewModel
-        pendingURI = uri
-        pendingURIWasScanned = scanned
 
         super.init(rootView: ConnectionsScreen(
             vc: navigationController,
             viewModel: viewModel,
-            onCreateUsername: Self.createUsername(on: navigationController, dashPayModel: dashPayModel),
-            onTopUpIdentity: Self.topUp(over: navigationController)))
+            onCreateUsername: onCreateUsername,
+            onTopUpIdentity: onTopUpIdentity))
+
+        if let uri {
+            handle(uri: uri, scanned: scanned)
+        }
+    }
+
+    private var shouldDeferUntilAppearance: Bool {
+        !viewModel.isPresentationReady && (viewModel.needsUsername || viewModel.usernameUnknown)
     }
 
     /// Whether the active identity owns a username. `registrationCompleted`
@@ -63,12 +99,47 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     private static func activeIdentityUsernameState() -> ConnectionsViewModel.UsernameState {
         #if DASHPAY
         let identity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
-        guard identity.hasIdentity else { return .missing }
-        guard identity.namesAreLoaded else { return .unknown }
-        return identity.usernames.isEmpty ? .missing : .present
+        let recoveryPending = SwiftDashSDKHost.shared.wallet.flatMap { wallet in
+            SwiftDashSDKHost.shared.runningNetwork.map {
+                !DWSameSeedIdentityRecoveryCoordinator.shared.isSettled(walletId: wallet.walletId, network: $0)
+            }
+        } ?? true
+        return usernameState(
+            isLoading: identity.isLoading, recoveryPending: recoveryPending, hasIdentity: identity.hasIdentity,
+            namesAreLoaded: identity.namesAreLoaded, hasUsernames: !identity.usernames.isEmpty)
         #else
         return .present
         #endif
+    }
+
+    @MainActor
+    /// A held login's retry. Without an identity row the identity itself is
+    /// not known yet: identity recovery runs again if its last run on this
+    /// runtime ended without an answer. With one, the names are read again.
+    /// False when no recovery run could be queued and no read started.
+    private static func rereadActiveIdentityNames() -> Bool {
+        #if DASHPAY
+        let identityInfo = DWCurrentUserIdentityInfo.shared
+        if identityInfo.refreshedSnapshot().identityId == nil {
+            return PlatformAddressSyncCoordinator.shared.retryIdentityRecovery()
+        }
+        return identityInfo.syncFromNetwork()
+        #else
+        return false
+        #endif
+    }
+
+    /// No identity counts as missing only once the snapshot is read and
+    /// identity recovery has settled: while either is pending (the SDK not
+    /// started yet on a cold start from a link; a restored wallet whose
+    /// identity row is not recovered yet) the identity is not known to be
+    /// absent, so the state is unknown.
+    nonisolated static func usernameState(
+        isLoading: Bool, recoveryPending: Bool, hasIdentity: Bool, namesAreLoaded: Bool, hasUsernames: Bool
+    ) -> ConnectionsViewModel.UsernameState {
+        guard hasIdentity else { return isLoading || recoveryPending ? .unknown : .missing }
+        guard namesAreLoaded else { return .unknown }
+        return hasUsernames ? .present : .missing
     }
 
     private static func createUsername(
@@ -108,24 +179,146 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        consumePendingURI()
+        viewModel.isPresentationReady = true
+        // A link closing what covered the screen delivers its request from
+        // the dismiss's completion.
+        guard !closingCover, let pending = deferredInitialRequest else { return }
+        deferredInitialRequest = nil
+        viewModel.refreshUsername()
+        handle(uri: pending.uri, scanned: pending.scanned)
     }
 
-    /// Handles a request that arrived for a screen that is already on the
-    /// stack: a link, or with `scanned` a code another screen's scanner read.
-    func handle(uri: String, scanned: Bool = false) {
-        pendingURI = uri
-        pendingURIWasScanned = scanned
-
-        if isViewLoaded, view.window != nil {
-            consumePendingURI()
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            viewModel.isPresentationReady = false
         }
     }
 
-    private func consumePendingURI() {
-        guard let uri = pendingURI else { return }
-        pendingURI = nil
-        if pendingURIWasScanned {
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isMovingFromParent || isBeingDismissed {
+            deferredInitialRequest = nil
+            viewModel.cancelPendingResolution()
+        }
+    }
+
+    /// What kind of code `uri` is, for a log line: one of a few fixed
+    /// labels, so nothing the code carries reaches the log.
+    nonisolated static func logLabel(of uri: String) -> String {
+        if DashConnectUri.isConnectUri(uri) { return "dashpay://connect" }
+        if DashConnectUri.isLegacyUri(uri) { return "dash-key/dash-st" }
+        return "other"
+    }
+
+    /// Opens a DashConnect request (a link, or with `scanned` a code the Home
+    /// scanner read) on the Connections screen of the More tab:
+    /// the one on top of `menuNav`, or a new one (`makeScreen`) pushed there.
+    /// A link opens the screen without animation, so its request is read
+    /// while the screen appears; a scan keeps the push animation.
+    ///
+    /// Only a new screen clears what `tabBar` presents. The open screen
+    /// decides that itself (`handle(uri:)`): dismissing from here closed its
+    /// approval sheet, which declined the request on it without a word, and
+    /// the newcomer was refused onto the closed sheet (#1517).
+    static func route(
+        _ uri: String,
+        scanned: Bool,
+        tabBar: UITabBarController,
+        menuNav: UINavigationController,
+        moreTabIndex: Int?,
+        makeScreen: () -> DashConnectHostingController
+    ) {
+        // A fixed label from the classifiers, never text of the code itself.
+        let scheme = Self.logLabel(of: uri)
+        let source = scanned ? "scan" : "link"
+
+        if let connections = menuNav.topViewController as? DashConnectHostingController {
+            DWLogger.log("🔗 DASHCONNECT :: \(source) (\(scheme)) to the open Connections screen")
+            UIView.performWithoutAnimation {
+                if let moreTabIndex {
+                    tabBar.selectedIndex = moreTabIndex
+                }
+                tabBar.view.layoutIfNeeded()
+            }
+            connections.handle(uri: uri, scanned: scanned)
+            return
+        }
+
+        DWLogger.log("🔗 DASHCONNECT :: \(source) (\(scheme)) opens Connections")
+        tabBar.dismiss(animated: false, completion: nil)
+        let screen = makeScreen()
+        if scanned {
+            if let moreTabIndex {
+                tabBar.selectedIndex = moreTabIndex
+            }
+            menuNav.pushViewController(screen, animated: true)
+        } else {
+            UIView.performWithoutAnimation {
+                menuNav.pushViewController(screen, animated: false)
+                if let moreTabIndex {
+                    tabBar.selectedIndex = moreTabIndex
+                }
+                tabBar.view.layoutIfNeeded()
+            }
+        }
+    }
+
+    /// Handles a request: a link, or with `scanned` a code another screen's
+    /// scanner read. Network resolution begins at once, even while the screen
+    /// is still being pushed; sheets wait for `viewDidAppear`. Before the
+    /// screen first appears, a request waits for it while the identity or its
+    /// username may still be loading.
+    ///
+    /// A sheet of the screen's own stays up and answers the link: closed
+    /// from UIKit, it goes the way a swipe-down takes it, declining the
+    /// request on it without a word (`ConnectionsViewModel.showsOwnSheet`).
+    /// Anything else over the screen (the scanner, another flow's screen, an
+    /// alert) is closed first, so the request can show; a full-screen flow
+    /// takes the screen out of the window, and the request would otherwise
+    /// wait until the user closed that flow.
+    func handle(uri: String, scanned: Bool = false) {
+        // A link that came while a cover is closing replaces the one waiting
+        // for it: the newest is taken.
+        if closingCover {
+            requestAfterCover = (uri, scanned)
+            return
+        }
+
+        // What covers the screen is presented over the tab bar.
+        let presenter: UIViewController = tabBarController ?? self
+        guard isViewLoaded, !viewModel.showsOwnSheet, presenter.presentedViewController != nil else {
+            take(uri: uri, scanned: scanned)
+            return
+        }
+
+        closingCover = true
+        requestAfterCover = (uri, scanned)
+        presenter.dismiss(animated: false) { [weak self] in
+            guard let self else { return }
+            closingCover = false
+            // The page's alert, if that was it, is gone now; cleared before
+            // the request is taken, so its answer stays.
+            viewModel.message = nil
+            guard let request = requestAfterCover else { return }
+            requestAfterCover = nil
+            take(uri: request.uri, scanned: request.scanned)
+        }
+    }
+
+    /// Delivers the request, or before the screen first appears holds it
+    /// while the identity or its username may still be loading.
+    private func take(uri: String, scanned: Bool) {
+        if shouldDeferUntilAppearance {
+            deferredInitialRequest = (uri, scanned)
+            return
+        }
+        deferredInitialRequest = nil
+        deliver(uri: uri, scanned: scanned)
+    }
+
+    private func deliver(uri: String, scanned: Bool) {
+        if scanned {
             viewModel.onQRScanned(uri)
         } else {
             viewModel.onURIReceived(uri)
