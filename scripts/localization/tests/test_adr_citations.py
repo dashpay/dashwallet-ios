@@ -1,8 +1,8 @@
-"""The localization tools and the build's sync phase cite this feature's ADRs by their log numbers.
+"""The localization tools and the build's sync phase cite their features' ADRs by their log numbers.
 
-The feature drafted its decisions under its own numbers and promoted them into `docs/adr/`, where
-the same numbers mean other decisions; after promotion the log copy is the record. A cited number
-must name a log record that links back to this feature.
+The String Catalog migration and the translation sync drafted their decisions under their own numbers
+and promoted them into `docs/adr/`, where the same numbers mean other decisions; after promotion the
+log copy is the record. A cited number must name a log record that links back to one of them.
 
 Run from the repository root:
 
@@ -17,7 +17,7 @@ LOCALIZATION_DIR = os.path.dirname(HERE)
 REPO = os.path.abspath(os.path.join(LOCALIZATION_DIR, "..", ".."))
 ADR_DIR = os.path.join(REPO, "docs", "adr")
 PROJECT = os.path.join(REPO, "DashWallet.xcodeproj", "project.pbxproj")
-FEATURE_LINK = "features/string-catalogs-migration/"
+FEATURE_LINKS = ("features/string-catalogs-migration/", "features/translation-sync/")
 CITATION = re.compile(r"\bADR-(\d{4})\b")
 
 
@@ -27,7 +27,8 @@ def feature_records():
         match = re.match(r"(\d{4})-", name)
         if match:
             with open(os.path.join(ADR_DIR, name), encoding="utf-8") as f:
-                if FEATURE_LINK in f.read():
+                text = f.read()
+                if any(link in text for link in FEATURE_LINKS):
                     numbers.add(match.group(1))
     return numbers
 
@@ -52,9 +53,17 @@ def citing_texts():
 
 
 class AdrCitationTests(unittest.TestCase):
+    def test_every_number_is_held_by_one_record(self):  # git merges two records of one number silently
+        held = {}
+        for name in os.listdir(ADR_DIR):
+            match = re.match(r"(\d{4})-", name)
+            if match:
+                held.setdefault(match.group(1), []).append(name)
+        self.assertEqual([names for _, names in sorted(held.items()) if len(names) > 1], [])
+
     def test_every_cited_adr_is_a_record_of_this_feature(self):
         allowed = feature_records()
-        self.assertTrue(allowed, "no ADR in docs/adr links to " + FEATURE_LINK)
+        self.assertTrue(allowed, "no ADR in docs/adr links to " + " or ".join(FEATURE_LINKS))
         wrong = sorted("%s: ADR-%s" % (where, number)
                        for where, text in citing_texts()
                        for number in set(CITATION.findall(text)) - allowed)

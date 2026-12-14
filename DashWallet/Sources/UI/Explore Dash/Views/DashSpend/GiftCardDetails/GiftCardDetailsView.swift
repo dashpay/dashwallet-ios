@@ -134,6 +134,7 @@ struct GiftCardDetailsView: View {
             isLoadingCardDetails: viewModel.uiState.isLoadingCardDetails,
             hasBeenPollingForLongTime: viewModel.uiState.hasBeenPollingForLongTime,
             loadingError: viewModel.uiState.loadingError,
+            orderEndedMessage: viewModel.uiState.orderEndedMessage,
             onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
             copiesCodeOnRedeem: RedeemLinkPolicy.codeToCopy(
                 route: linkRoute(for: selectedCard?.redeemLink),

@@ -107,6 +107,7 @@ extension Notification.Name {
 final class ShieldedTransferCoordinator {
     enum CoordinatorError: Error {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
+        case assetLockFeeRose(feeDuffs: UInt64)
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {
@@ -204,6 +205,7 @@ final class ShieldedTransferCoordinator {
     static let genericFailureMessage = "test failure"
     nonisolated static var unresumedLockMessage: String { "Resume the existing lock" }
     static func log(_ message: String) {}
+    static func logFailure(_ message: String) {}
     func unobservedConsolidationRefusal() -> String? { preconditionFailure("Unexpected fresh drain") }
     struct Plan {
         struct State { let binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding }
@@ -230,10 +232,15 @@ final class ShieldedTransferCoordinator {
     var destinationRaw43: Data?
     let coordinator: ShieldedTransferCoordinator
     var cancellations = 0
-    var confirmations = 0
+    /// The fee confirmed at Continue, and the fee a refusal raised it to.
+    var confirmedLockMinerFeeDuffs: UInt64?
+    var raisedLockMinerFeeDuffs: UInt64?
+    /// The fee ceiling of every fresh submission.
+    var submittedCeilings: [UInt64?] = []
+    var confirmations: Int { submittedCeilings.count }
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     func onCancel() { cancellations += 1 }
-    func confirm() { confirmations += 1 }
+    func submit(lockMinerFeeDuffs: UInt64?) { submittedCeilings.append(lockMinerFeeDuffs) }
     // SEND_RETRY
 }
 

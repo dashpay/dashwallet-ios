@@ -1,4 +1,4 @@
-# 0076 — Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback
+# 0101 — Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback
 
 - **Status:** Proposed
 - **Date:** 2026-11-27

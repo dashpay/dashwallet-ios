@@ -19,6 +19,8 @@ import Foundation
 import SQLite
 import Combine
 
+private let logger = AppLogger(category: "transaction-metadata-dao")
+
 // MARK: - Metadata Change Event
 
 enum TransactionMetadataChange {
@@ -69,7 +71,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
             try db.run(transactionMetadata)
 
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: create failed: \(error)")
         }
 
         queue.async(flags: .barrier) { [weak self] in
@@ -87,12 +89,12 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         var userInfos: [TransactionMetadata] = []
 
         do {
-            for txInfo in try db.prepare(txUserInfos) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfos)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 userInfos.append(userInfo)
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: all failed: \(error)")
         }
 
         return userInfos
@@ -106,7 +108,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         let txUserInfo = TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == hash)
 
         do {
-            for txInfo in try db.prepare(txUserInfo) {
+            for txInfo in try Array(db.prepareRowIterator(txUserInfo)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 queue.async(flags: .barrier) { [weak self] in
                     self?.cache[hash] = userInfo
@@ -114,7 +116,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 return userInfo
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: get failed: \(error)")
         }
 
         return nil
@@ -125,12 +127,12 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         var userInfos: [TransactionMetadata] = []
 
         do {
-            for txInfo in try db.prepare(customIconsQuery) {
+            for txInfo in try Array(db.prepareRowIterator(customIconsQuery)) {
                 let userInfo = TransactionMetadata(row: txInfo)
                 userInfos.append(userInfo)
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: getCustomIcons failed: \(error)")
         }
 
         return userInfos
@@ -199,7 +201,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 }
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: update failed: \(error)")
         }
     }
 
@@ -217,7 +219,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 }
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: delete failed: \(error)")
         }
     }
 
@@ -233,7 +235,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 }
             }
         } catch {
-            print(error)
+            logger.error("TransactionMetadataDAO: deleteAll failed: \(error)")
         }
     }
 

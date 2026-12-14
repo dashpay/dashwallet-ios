@@ -1,0 +1,69 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ notes" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "%2$#@count@" }, "substitutions" : { "count" : { "argNum" : 2, "formatSpecifier" : "llu", "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ Notiz" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ Notizen" } } } } } } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%2$#@count@" }, "substitutions" : { "count" : { "argNum" : 2, "formatSpecifier" : "llu", "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ note" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ notes" } } } } } } }
+      }
+    },
+    "%d ATM(s) in %@" : {
+      "localizations" : {
+        "en" : { "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "%1$d ATM in %2$@" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%1$d ATMs in %2$@" } } } } }
+      }
+    },
+    "%lld words" : {
+      "localizations" : {
+        "de" : { "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld Wort" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld Wörter" } } } } },
+        "en" : { "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld word" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld words" } } } } },
+        "uk" : { "variations" : { "plural" : { "few" : { "stringUnit" : { "state" : "translated", "value" : "%lld слова" } }, "many" : { "stringUnit" : { "state" : "translated", "value" : "%lld слів" } }, "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld слово" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld слова" } } } } }
+      }
+    },
+    "Continue with %1$d vote(s) across %2$d username(s)?" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Continue with %1$#@votes@ across %2$#@names@?" }, "substitutions" : { "names" : { "argNum" : 2, "formatSpecifier" : "d", "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "%arg username" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%arg usernames" } } } } }, "votes" : { "argNum" : 1, "formatSpecifier" : "d", "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "%arg vote" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "%arg votes" } } } } } } }
+      }
+    },
+    "Escapes" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Line one\nSay \"hi\" to C:\\path\tnow" } }
+      }
+    },
+    "Manual text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Manual text" } }
+      }
+    },
+    "No English entry" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Kein englischer Eintrag" } }
+      }
+    },
+    "Plain in English" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Plain in English" } },
+        "uk" : { "variations" : { "plural" : { "one" : { "stringUnit" : { "state" : "translated", "value" : "Один" } }, "other" : { "stringUnit" : { "state" : "translated", "value" : "Багато" } } } } }
+      }
+    },
+    "Sample title" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Beispieltitel" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sample title" } }
+      }
+    },
+    "settings.title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } }
+      }
+    },
+    "Unused thing" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Unbenutztes Ding" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Unused thing" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

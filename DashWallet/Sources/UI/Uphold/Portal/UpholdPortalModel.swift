@@ -19,6 +19,8 @@ import Foundation
 import Combine
 import AuthenticationServices
 
+private let logger = AppLogger(category: "uphold-portal-model")
+
 private let kWithdrawalsCapability = "crypto_withdrawals"
 private let kProfileUrl = "https://wallet.uphold.com/dashboard/settings/profile"
 
@@ -174,9 +176,8 @@ final class UpholdPortalModel: BaseIntegrationModel {
         DWUpholdClient.sharedInstance().transactionURL(forTransaction: transaction)
     }
 
-    func successMessageText(for transaction: DWUpholdTransactionObject) -> String {
-        String(format: String(localized: "Your transaction was sent and the amount should appear in your wallet in a few minutes.", comment: ""),
-               String(localized: "Transaction id", comment: ""), transaction.identifier)
+    var successMessageText: String {
+        String(localized: "Your transaction was sent and the amount should appear in your wallet in a few minutes.", comment: "")
     }
     
     private func checkCapabilities() {
@@ -190,7 +191,7 @@ final class UpholdPortalModel: BaseIntegrationModel {
                     requirements[capability.key] = capability.requirements
                 }
             } catch {
-                DWLogger.log("Error obtaining capabilities: \(error)")
+                logger.warning("Error obtaining capabilities: \(error)")
             }
         }
     }

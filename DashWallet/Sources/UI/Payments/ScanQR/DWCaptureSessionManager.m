@@ -150,7 +150,7 @@ static NSTimeInterval const SESSION_KEEPALIVE = 6.0;
             [device unlockForConfiguration];
         }
         else {
-            DWLog(@"DWCaptureSessionManager: %@", error);
+            DWLog(@"DWCaptureSessionManager: %@ %ld", error.domain, (long)error.code);
         }
     });
 }
@@ -247,7 +247,7 @@ static NSTimeInterval const SESSION_KEEPALIVE = 6.0;
         AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
         AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&error];
         if (error) {
-            DWLog(@"DWCaptureSessionManager: %@", error);
+            DWLog(@"DWCaptureSessionManager: %@ %ld", error.domain, (long)error.code);
         }
         if ([device lockForConfiguration:&error]) {
             if (device.isAutoFocusRangeRestrictionSupported) {
@@ -261,7 +261,7 @@ static NSTimeInterval const SESSION_KEEPALIVE = 6.0;
             [device unlockForConfiguration];
         }
         else {
-            DWLog(@"DWCaptureSessionManager: %@", error);
+            DWLog(@"DWCaptureSessionManager: %@ %ld", error.domain, (long)error.code);
         }
 
         [self.captureSession beginConfiguration];

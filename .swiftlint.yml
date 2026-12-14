@@ -85,3 +85,17 @@ custom_rules:
       - typeidentifier
     message: "Use AppLogger: os.Logger, os_log and NSLog lines never reach the \"Share application logs\" export"
     severity: error
+  no_print:
+    name: "print"
+    included: "DashWallet/Sources/.*\\.swift"
+    regex: "(?<![A-Za-z0-9_.])(Swift\\.)?(print|debugPrint|dump)\\s*\\("
+    match_kinds:
+      - identifier
+    message: "Use AppLogger: print() goes to stdout only and never reaches the \"Share application logs\" export"
+    severity: error
+  no_raw_error_log:
+    name: "Raw error in log"
+    included: "DashWallet/Sources/.*\\.swift"
+    regex: "(?m)^(?![ \\t]*(//|/\\*|\\*))[^\\n]*?DWLogger\\.log\\w*\\([^\\n]*(\\.localizedDescription|String(\\.init)?\\((describing|reflecting):(?! *\\((\\w+[?!]?\\.)*\\w+ +as[?!]? *[\\w.]+\\??\\) *(\\?*\\.(code|domain)\\b|[!=]=)) *\\(? *(\\w+[?!]?\\.)*(?!(has|is|should|show)[A-Z])(\\w*[eE]rr(or)?|e) *(\\)|!(?!=|\\.(code|domain)\\b)|\\?\\?|[?!]?\\.(description|debugDescription|errorDescription|failureReason|localizedFailureReason|userInfo)\\b|[?!]?\\.map *\\{ *String(\\.init)?\\((describing|reflecting): *\\$0|as\\b(?![?!]? *[\\w.]+\\?? *[!=]=))|\\\\\\((?! *\\((\\w+[?!]?\\.)*\\w+ +as[?!]? *[\\w.]+\\??\\) *(\\?*\\.(code|domain)\\b|[!=]=)) *\\(? *(\\w+[?!]?\\.)*(?!(has|is|should|show)[A-Z])(\\w*[eE]rr(or)?|e) *(\\)|!(?!=|\\.(code|domain)\\b)|\\?\\?|[?!]?\\.(description|debugDescription|errorDescription|failureReason|localizedFailureReason|userInfo)\\b|[?!]?\\.map *\\{ *String(\\.init)?\\((describing|reflecting): *\\$0|as\\b(?![?!]? *[\\w.]+\\?? *[!=]=))|\\+ *\\(? *(\\w+[?!]?\\.)*(?!(has|is|should|show)[A-Z])(\\w*[eE]rr(or)?|e)( *as[?!]? *\\w+\\))?[?!]?\\.(description|debugDescription|errorDescription|failureReason|localizedFailureReason|userInfo)\\b)"
+    message: "Use AppLogger with \\(error), or AppLogMessage.errorSummary(error): an error's text quotes txids, addresses and paths"
+    severity: error

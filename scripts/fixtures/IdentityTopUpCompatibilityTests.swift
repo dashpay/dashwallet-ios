@@ -7,13 +7,15 @@ import XCTest
     override func setUp() async throws {
         host.wallet = ManagedPlatformWallet()
         host.manager = NativeManager()
+        host.modelContainer = ModelContainer()
+        host.runningNetwork = .testnet
         SwiftDashSDKTransactionSender.coins = nil
     }
 
     func topUp() async throws -> UInt64 {
         try await IdentityTopUpViewModel().topUpFromShielded(
             identityId: Data([2]), amountDuffs: 100,
-            wallet: host.wallet!, modelContainer: ModelContainer())
+            wallet: host.wallet!, modelContainer: host.modelContainer!)
     }
 
     func testAmbiguousSecondLegRetainsUnknownOutcome() async {
@@ -136,10 +138,10 @@ import XCTest
 
     func testTransparentInputLimitPreservesConsolidationPresentation() async {
         SwiftDashSDKTransactionSender.coins = (0..<101).map { _ in
-            .init(isFinal: true, valueDuffs: 10_000, isCombinable: true)
+            .init(isFinal: true, valueDuffs: 1_000_000, isCombinable: true)
         }
         let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 990_000, source: .transparent)
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 99_000_000, source: .transparent)
         XCTAssertNil(result)
         XCTAssertNotNil(model.inputLimitCheck)
         XCTAssertFalse(model.submittedUnconfirmed)
@@ -201,6 +203,22 @@ import XCTest
         XCTAssertEqual(host.wallet!.topUpCalls, 1)
     }
 
+    func testCompletedTopUpAnnouncesSuppliedCreditsAndLeavesNothingInFlight() async {
+        var events: [IdentityTopUpDidComplete] = []
+        let observer = NotificationCenter.default.addObserver(
+            forName: IdentityTopUpDidComplete.name, object: nil, queue: nil
+        ) { notification in
+            if let event = IdentityTopUpDidComplete(notification: notification) { events.append(event) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let result = await IdentityTopUpViewModel().topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertEqual(result, 97)
+        XCTAssertEqual(events.map(\.balanceAfter), [97])
+        XCTAssertEqual(events.map(\.suppliedCredits), [100 * 1_000 - 5])
+        XCTAssertFalse(IdentityTopUpsInFlight.shared.contains(
+            .init(walletId: host.wallet!.walletId, network: .testnet, identityId: Data([2]))))
+    }
+
     func testAnIdentityTheWalletDoesNotManageStopsEveryRouteBeforeAnyCall() async {
         let sources: [IdentityTopUpViewModel.FundingSource] = [.shielded, .platform, .transparent]
         for source in sources {
@@ -234,6 +252,28 @@ import XCTest
             IdentityTopUpViewModel.TopUpError.walletChanged.errorDescription!) == true)
         XCTAssertEqual(host.manager!.unshieldCalls, 1)
         XCTAssertEqual(original.topUpCalls, 0)
+        XCTAssertEqual(host.wallet!.topUpCalls, 0)
+    }
+
+    func testTheSecondLegSignsOnTheRunningNetwork() async throws {
+        for network in [Network.mainnet, .testnet] {
+            host.wallet = ManagedPlatformWallet()
+            host.runningNetwork = network
+            _ = try await topUp()
+            XCTAssertEqual(host.wallet!.signerNetworks, [network])
+        }
+    }
+
+    func testAStoreSwitchDuringTheUnshieldStopsTheSecondLeg() async {
+        host.manager!.afterUnshield = { [host] in host.modelContainer = ModelContainer() }
+        let model = IdentityTopUpViewModel()
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNil(result)
+        XCTAssertTrue(model.movedToPlatform)
+        XCTAssertFalse(model.submittedUnconfirmed)
+        XCTAssertTrue(model.errorMessage?.contains(
+            IdentityTopUpViewModel.TopUpError.walletChanged.errorDescription!) == true)
+        XCTAssertEqual(host.manager!.unshieldCalls, 1)
         XCTAssertEqual(host.wallet!.topUpCalls, 0)
     }
 }

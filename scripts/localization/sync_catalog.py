@@ -237,16 +237,25 @@ def main(argv=None):
                     fd, staging = tempfile.mkstemp(prefix=".Localizable.xcstrings.", suffix=".sync",
                                                    dir=catalog_dir)
                     os.close(fd)
+                    named = False
                     try:
                         shutil.copyfile(synced, staging)
                         with open(snapshot, "rb") as f:
                             read = f.read()
                         catalog_io.publish_file(catalog, staging, read)
                     except catalog_io.CatalogIOError as e:
-                        raise SyncError("%s (an edit saved during the build): the sync stopped, build again" % e)
+                        named = staging == e.staged  # it stays for the action the error names
+                        if e.todo:  # the error names files and what to do with them
+                            raise SyncError("%s: %s, then build again" % (e.state, e.todo))
+                        if e.changed:
+                            raise SyncError("%s (an edit saved during the build): the sync stopped, build again" % e)
+                        raise
                     finally:
-                        if os.path.exists(staging):
-                            os.remove(staging)
+                        try:
+                            if not named:
+                                os.remove(staging)
+                        except OSError:  # it holds only the result; the error that stopped the sync goes on
+                            pass
                 # The stamp records what this sync processed: the published result, or the snapshot
                 # when nothing changed (a newer Catalog on disk then differs and syncs next build).
                 processed = synced if changed else snapshot

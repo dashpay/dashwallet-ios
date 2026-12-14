@@ -101,6 +101,22 @@ class CurrentUserProfileModel: NSObject, ObservableObject {
     /// identities that synced in without completing registration on this
     /// install, which kept the banner up on a wallet that already has a
     /// username.
+    /// Whether the selected wallet has a charged-failure record to report. The identity's
+    /// username drops it only while the host is bound to that wallet: during a switch the
+    /// identity read can belong to the wallet being bound.
+    @MainActor
+    private static func reportsChargedFailure() -> Bool {
+        let networkRawValue = WalletEnvironment.networkKind.rawValue
+        let walletIdHex = WalletEnvironment.activeWalletIdHex as String?
+        let isBound = walletIdHex.map {
+            ShieldedChargedFailureExplanationModel.currentBoundScope()
+                == .init(networkRawValue: networkRawValue, walletIdHex: $0)
+        } ?? false
+        return ShieldedChargedFailureStore().liveRecord(
+            networkRawValue: networkRawValue, walletIdHex: walletIdHex,
+            holdsName: isBound && ShieldedChargedFailureStore.activeWalletHoldsName()) != nil
+    }
+
     private func updateShowJoinDashpay() {
         let identityState = MainActor.assumeIsolated {
             let identity = DWCurrentUserIdentityInfo.shared
@@ -151,12 +167,14 @@ class CurrentUserProfileModel: NSObject, ObservableObject {
             // wallet/network-scoped ones the row itself reads. A lost vote
             // counts too: its companion keeps `hasRegisteredUsername` true and
             // the bookmark behind `hasVotePending` is gone, so without it the
-            // rejection was never shown on a wallet that took a companion.
+            // rejection was never shown on a wallet that took a companion. A charged
+            // failure's record counts as well: it outlives a closed running row.
             reportsRegistration: MainActor.assumeIsolated {
                 let prefs = UsernamePrefs.shared
                 return prefs.inFlightRegistrationUsername?.isEmpty == false
                     || prefs.completedTileUsername?.isEmpty == false
                     || prefs.lostContestUsername?.isEmpty == false
+                    || Self.reportsChargedFailure()
             })
     }
 
