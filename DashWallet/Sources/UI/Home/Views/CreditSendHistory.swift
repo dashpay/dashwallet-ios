@@ -128,6 +128,21 @@ struct CreditSendActivityItem: Identifiable, Equatable {
 /// Read-only detail for one recorded Platform or identity send.
 struct CreditSendActivityDetailsView: View {
     let item: CreditSendActivityItem
+    /// The amount in the user's fiat currency and the send's date, as shown.
+    let fiatAmount: String
+    let dateText: String
+
+    init(item: CreditSendActivityItem) {
+        self.init(
+            item: item, fiatAmount: item.fiatAmount,
+            dateText: DWDateFormatter.sharedInstance.longString(from: item.date))
+    }
+
+    init(item: CreditSendActivityItem, fiatAmount: String, dateText: String) {
+        self.item = item
+        self.fiatAmount = fiatAmount
+        self.dateText = dateText
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -155,7 +170,7 @@ struct CreditSendActivityDetailsView: View {
 
             DashAmount(amount: item.signedDashAmount, font: .title2, showDirection: !item.isOwnDestination)
                 .padding(.top, 4)
-            Text(item.fiatAmount)
+            Text(fiatAmount)
                 .font(.footnote)
                 .foregroundColor(.dash.tertiaryText)
                 .padding(.top, 2)
@@ -170,9 +185,7 @@ struct CreditSendActivityDetailsView: View {
                 if let status = item.trailingStatusText {
                     infoRow(String(localized: "Status", comment: "Transaction details"), status)
                 }
-                infoRow(
-                    String(localized: "Date", comment: ""),
-                    DWDateFormatter.sharedInstance.longString(from: item.date))
+                infoRow(String(localized: "Date", comment: ""), dateText)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -239,24 +252,28 @@ private func previewItem(
             isOwnDestination: own, status: status, sentAt: Date(timeIntervalSince1970: 1_800_000_000)))
 }
 
+private func previewView(_ item: CreditSendActivityItem, fiatAmount: String = "US$ 31.42") -> some View {
+    CreditSendActivityDetailsView(item: item, fiatAmount: fiatAmount, dateText: "15 January 2027 at 08:00")
+}
+
 #Preview("Sent to a Platform address") {
-    CreditSendActivityDetailsView(item: previewItem(
+    previewView(previewItem(
         source: .platform, kind: .platform, destination: "tdash1krma5z0gmqlwsr8c7n8ac8c3g2xk9ns0ue2k9yh", own: false))
 }
 
 #Preview("Sent to an identity, pending") {
-    CreditSendActivityDetailsView(item: previewItem(
+    previewView(previewItem(
         source: .identity, kind: .identity, destination: "8kSGh4JiXHrswkG5ckapT6zkJ3qrH1V9X2ELYrQo4Jdy",
         own: false, status: .pending))
 }
 
 #Preview("Top-up of an own identity") {
-    CreditSendActivityDetailsView(item: previewItem(
+    previewView(previewItem(
         source: .platform, kind: .identity, destination: "8kSGh4JiXHrswkG5ckapT6zkJ3qrH1V9X2ELYrQo4Jdy", own: true))
 }
 
 #Preview("Large amount") {
-    CreditSendActivityDetailsView(item: previewItem(
+    previewView(previewItem(
         source: .identity, kind: .core, destination: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr", own: false,
-        amountCredits: 2_100_000_000_000_000_000))
+        amountCredits: 2_100_000_000_000_000_000), fiatAmount: "US$ 659,400,000.00")
 }
