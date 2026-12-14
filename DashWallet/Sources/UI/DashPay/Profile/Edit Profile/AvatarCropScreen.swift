@@ -98,14 +98,18 @@ struct AvatarCropScreen: View {
         }
     }
 
-    /// The crop as fractions of the picture, in the URL:
-    /// `dashpay-profile-pic-zoom=left,top,right,bottom`.
+    /// The crop as fractions of the picture, in the URL's query:
+    /// `dashpay-profile-pic-zoom=left,top,right,bottom`. A crop already in the
+    /// URL is replaced; the rest of the URL, its fragment included, is kept.
     static func urlString(_ url: URL, croppedTo rect: CGRect) -> String {
-        let hasQuery = !(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).isEmpty
-        let parameter = String(format: "%@%@=%f,%f,%f,%f",
-                               hasQuery ? "&" : "?", DPCropParameterName,
-                               rect.minX, rect.minY, rect.maxX, rect.maxY)
-        return url.absoluteString + parameter
+        let value = String(format: "%f,%f,%f,%f", rect.minX, rect.minY, rect.maxX, rect.maxY)
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url.absoluteString
+        }
+        var items = (components.queryItems ?? []).filter { $0.name != DPCropParameterName }
+        items.append(URLQueryItem(name: DPCropParameterName, value: value))
+        components.queryItems = items
+        return components.string ?? url.absoluteString
     }
 }
 
@@ -143,10 +147,13 @@ private struct AvatarCropView: UIViewRepresentable {
 }
 
 /// Lays the crop view out to fill itself and starts it on the first layout
-/// with a size; centres the crop on a face when one is found.
+/// with a size; centres the crop on a face when one is found. A later size
+/// change (rotation, iPad window resize) refits the crop box the way
+/// TOCropViewController does on a rotation.
 private final class CropContainerView: UIView {
     let cropView: TOCropView
     private var didSetUp = false
+    private var laidOutSize: CGSize = .zero
     private var faceRect: CGRect?
 
     init(image: UIImage) {
@@ -166,11 +173,26 @@ private final class CropContainerView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0 else {
+            cropView.frame = bounds
+            return
+        }
+        guard didSetUp else {
+            cropView.frame = bounds
+            laidOutSize = bounds.size
+            didSetUp = true
+            cropView.performInitialSetup()
+            if let faceRect { cropView.imageCropFrame = faceRect }
+            return
+        }
+        guard bounds.size != laidOutSize else {
+            cropView.frame = bounds
+            return
+        }
+        laidOutSize = bounds.size
+        cropView.prepareforRotation()
         cropView.frame = bounds
-        guard !didSetUp, bounds.width > 0, bounds.height > 0 else { return }
-        didSetUp = true
-        cropView.performInitialSetup()
-        if let faceRect { cropView.imageCropFrame = faceRect }
+        cropView.performRelayoutForRotation()
     }
 }
 

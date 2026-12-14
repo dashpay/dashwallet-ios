@@ -22,8 +22,10 @@ import UIKit
 
 // MARK: - AvatarUploadModel
 
-/// Uploads a cropped avatar to Imgur. The previous upload, if this wallet
-/// made one, is deleted first through the delete hash kept in user defaults.
+/// Uploads a cropped avatar to Imgur and records its delete hash for the
+/// identity it is for. Nothing is deleted here: the replaced avatar, and an
+/// upload that is never saved, are deleted by `AvatarUploadRetirement` once a
+/// profile update with a new avatar succeeds.
 @MainActor
 final class AvatarUploadModel: ObservableObject {
     enum State: Equatable {
@@ -32,8 +34,6 @@ final class AvatarUploadModel: ObservableObject {
         case success
     }
 
-    static let deleteHashKey = "ImgurImageDeleteHash"
-
     let image: UIImage
     @Published private(set) var state: State = .loading
     @Published private(set) var resultURLString: String?
@@ -41,15 +41,22 @@ final class AvatarUploadModel: ObservableObject {
     @Published private(set) var failureMessage: String?
     @Published private(set) var failureIsRetryable = true
 
+    private let identityId: Data?
     private let client: DWAvatarUploadClient
+    private let defaults: UserDefaults
     private var operation: DWAvatarUploadCancelling?
     /// Bumped on every retry and cancel: a completion from an earlier
     /// attempt is dropped.
     private var generation = 0
 
-    init(image: UIImage, client: DWAvatarUploadClient = DWAvatarUploadClient()) {
+    init(image: UIImage,
+         identityId: Data? = DWCurrentUserIdentityInfo.shared.snapshotForReading.identityId,
+         client: DWAvatarUploadClient = DWAvatarUploadClient(),
+         defaults: UserDefaults = .standard) {
         self.image = image
+        self.identityId = identityId
         self.client = client
+        self.defaults = defaults
         retry()
     }
 
@@ -61,9 +68,11 @@ final class AvatarUploadModel: ObservableObject {
         failureIsRetryable = true
         state = .loading
 
-        let deleteHash = UserDefaults.standard.string(forKey: Self.deleteHashKey)
-        operation = client.upload(image: image, deleteHash: deleteHash) { [weak self] link, newDeleteHash, error in
-            Task { @MainActor [weak self] in
+        // DWAvatarUploadClient calls back on the main queue. The result is
+        // handled right there: a hop through another task would let a Cancel
+        // in between drop a finished upload and its delete hash.
+        operation = client.upload(image: image, deleteHash: nil) { [weak self] link, newDeleteHash, error in
+            MainActor.assumeIsolated {
                 self?.finish(attempt: attempt, link: link, deleteHash: newDeleteHash, error: error)
             }
         }
@@ -91,13 +100,32 @@ final class AvatarUploadModel: ObservableObject {
             return
         }
 
-        if let deleteHash, !deleteHash.isEmpty {
-            UserDefaults.standard.set(deleteHash, forKey: Self.deleteHashKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.deleteHashKey)
+        // A success without a usable link is a failed upload, and Try again
+        // is offered. Its delete hash is still recorded, so the image is
+        // deleted with the other unsaved uploads.
+        guard let link, let url = URL(string: link), url.scheme != nil, url.host?.isEmpty == false else {
+            record(link: nil, deleteHash: deleteHash)
+            failureIsRetryable = true
+            failureMessage = nil
+            state = .error
+            return
         }
+
+        record(link: link, deleteHash: deleteHash)
         resultURLString = link
         state = .success
+    }
+
+    private func record(link: String?, deleteHash: String?) {
+        guard let deleteHash, !deleteHash.isEmpty else { return }
+        guard let identityId else {
+            // TODO(avatar-upload): an upload without an identity cannot be
+            // tied to a profile, so it is never deleted. Edit Profile is only
+            // reachable with an identity.
+            return
+        }
+        AvatarUploadRecords.add(AvatarUploadRecord(link: link, deleteHash: deleteHash),
+                                forIdentity: identityId, defaults: defaults)
     }
 }
 

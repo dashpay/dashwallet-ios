@@ -205,7 +205,7 @@ final class ExternalAvatarSourceModel: ObservableObject {
     }
 
     static let maxURLLength = 256
-    /// The query item `DWCropAvatarViewController` appends to a cropped
+    /// The query item `AvatarCropScreen` puts in a cropped
     /// external avatar.
     static let cropParameterName = DPCropParameterName
     /// More than enough for a 200px Gravatar or any sensible avatar.
