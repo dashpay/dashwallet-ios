@@ -28,8 +28,9 @@ protocol GiftCardsDAO {
     func get(byTxId txId: Data) async -> GiftCard?
     func observeAll() -> AnyPublisher<[GiftCard], Never>
     func update(dto: GiftCard) async
-    func updateCardDetails(txId: Data, number: String, pin: String?) async
-    func updateBarcode(txId: Data, value: String, format: String) async
+    /// Saves a delivered card's number, PIN and barcode in one write, and clears the order
+    /// reference only with them, so a failed write leaves the order to be fetched again.
+    func updateCardDetails(txId: Data, number: String, pin: String?, barcodeValue: String, barcodeFormat: String) async throws
     func updateRedeemUrl(txId: Data, url: String, challenge: String?) async
     func delete(byTxId txId: Data) async
     func all() async -> [GiftCard]
@@ -128,68 +129,35 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
         await create(dto: dto)
     }
     
-    func updateCardDetails(txId: Data, number: String, pin: String?) async {
-        do {
-            let update = GiftCard.table.filter(GiftCard.txId == txId)
-                .update(GiftCard.number <- number,
-                       GiftCard.pin <- pin,
-                       GiftCard.note <- nil)
-            try await execute(update)
-            
-            // Update cache and notify observers
-            if let existingCard = await get(byTxId: txId) {
-                let updatedCard = GiftCard(
-                    txId: existingCard.txId,
-                    merchantName: existingCard.merchantName,
-                    merchantUrl: existingCard.merchantUrl,
-                    price: existingCard.price,
-                    number: number,
-                    pin: pin,
-                    barcodeValue: existingCard.barcodeValue,
-                    barcodeFormat: existingCard.barcodeFormat,
-                    note: nil,
-                    provider: existingCard.provider,
-                    redeemUrlChallenge: existingCard.redeemUrlChallenge
-                )
-                let key = txId.hexEncodedString()
-                cacheSet(updatedCard, forKey: key)
-                self.giftCardTxId = txId
-                updateAllCardsSubject()
-            }
-        } catch {
-            print(error)
-        }
-    }
-    
-    func updateBarcode(txId: Data, value: String, format: String) async {
-        do {
-            let update = GiftCard.table.filter(GiftCard.txId == txId)
-                .update(GiftCard.barcodeValue <- value,
-                       GiftCard.barcodeFormat <- format)
-            try await execute(update)
-            
-            // Update cache and notify observers
-            if let existingCard = await get(byTxId: txId) {
-                let updatedCard = GiftCard(
-                    txId: existingCard.txId,
-                    merchantName: existingCard.merchantName,
-                    merchantUrl: existingCard.merchantUrl,
-                    price: existingCard.price,
-                    number: existingCard.number,
-                    pin: existingCard.pin,
-                    barcodeValue: value,
-                    barcodeFormat: format,
-                    note: existingCard.note,
-                    provider: existingCard.provider,
-                    redeemUrlChallenge: existingCard.redeemUrlChallenge
-                )
-                let key = txId.hexEncodedString()
-                cacheSet(updatedCard, forKey: key)
-                self.giftCardTxId = txId
-                updateAllCardsSubject()
-            }
-        } catch {
-            print(error)
+    func updateCardDetails(txId: Data, number: String, pin: String?,
+                           barcodeValue: String, barcodeFormat: String) async throws {
+        let update = GiftCard.table.filter(GiftCard.txId == txId)
+            .update(GiftCard.number <- number,
+                    GiftCard.pin <- pin,
+                    GiftCard.barcodeValue <- barcodeValue,
+                    GiftCard.barcodeFormat <- barcodeFormat,
+                    GiftCard.note <- nil)
+        try await execute(update)
+
+        // Update cache and notify observers
+        if let existingCard = await get(byTxId: txId) {
+            let updatedCard = GiftCard(
+                txId: existingCard.txId,
+                merchantName: existingCard.merchantName,
+                merchantUrl: existingCard.merchantUrl,
+                price: existingCard.price,
+                number: number,
+                pin: pin,
+                barcodeValue: barcodeValue,
+                barcodeFormat: barcodeFormat,
+                note: nil,
+                provider: existingCard.provider,
+                redeemUrlChallenge: existingCard.redeemUrlChallenge
+            )
+            let key = txId.hexEncodedString()
+            cacheSet(updatedCard, forKey: key)
+            self.giftCardTxId = txId
+            updateAllCardsSubject()
         }
     }
 

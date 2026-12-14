@@ -147,8 +147,8 @@ private final class StubGiftCardsDAO: GiftCardsDAO, @unchecked Sendable {
     func get(byTxId txId: Data) async -> GiftCard? { nil }
     func observeAll() -> AnyPublisher<[GiftCard], Never> { Empty().eraseToAnyPublisher() }
     func update(dto: GiftCard) async {}
-    func updateCardDetails(txId: Data, number: String, pin: String?) async {}
-    func updateBarcode(txId: Data, value: String, format: String) async {}
+    func updateCardDetails(txId: Data, number: String, pin: String?,
+                           barcodeValue: String, barcodeFormat: String) async throws {}
     func updateRedeemUrl(txId: Data, url: String, challenge: String?) async {}
     func delete(byTxId txId: Data) async {}
     func all() async -> [GiftCard] { [] }

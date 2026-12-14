@@ -379,21 +379,24 @@ class GiftCardDetailsViewModel: ObservableObject {
             switch response.status.lowercased() {
             case "fulfilled":
                 if let cardNumber = response.cardNumber, !cardNumber.isEmpty {
-                    await giftCardsDAO.updateCardDetails(
-                        txId: txId,
-                        number: cardNumber,
-                        pin: response.cardPin
-                    )
-
                     let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
                         .replacingOccurrences(of: "-", with: "")
                     let barcodeValue = response.barcodeContent.flatMap { $0.isEmpty ? nil : $0 } ?? cleanNumber
                     let barcodeFormat = BarcodeFormat.normalized(response.barcodeType).rawValue
-                    await giftCardsDAO.updateBarcode(
-                        txId: txId,
-                        value: barcodeValue,
-                        format: barcodeFormat
-                    )
+                    do {
+                        // One write: the order reference is cleared only together with the
+                        // number and the barcode, so a failed save is fetched again next poll.
+                        try await giftCardsDAO.updateCardDetails(
+                            txId: txId,
+                            number: cardNumber,
+                            pin: response.cardPin,
+                            barcodeValue: barcodeValue,
+                            barcodeFormat: barcodeFormat
+                        )
+                    } catch {
+                        DWLogger.log("DashSpend: CTX gift card details not saved, will fetch again: \(Self.loggableError(error))")
+                        return
+                    }
                     DWLogger.log("DashSpend: CTX barcode format: \(barcodeFormat), "
                         + "content: \(response.barcodeContent?.isEmpty == false)")
                     stopTicker()
