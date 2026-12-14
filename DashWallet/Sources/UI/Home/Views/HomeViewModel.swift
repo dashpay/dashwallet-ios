@@ -2593,12 +2593,21 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// The active wallet's recorded Platform and identity sends (`CreditSendActivityStore`), each read as own or
     /// someone else's by what the ledger decided when it wrote it.
     static func fetchCreditSendActivity() -> [CreditSendActivityItem] {
-        let handles: (walletId: Data, scope: String)? = onMain {
+        let handles: (walletId: Data, scope: String, container: ModelContainer?)? = onMain {
             guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
                   let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }
-            return (walletId, network.persistenceScope)
+            return (walletId, network.persistenceScope, SwiftDashSDKHost.shared.modelContainer)
         }
         guard let handles else { return [] }
+        // Rows of a wallet proven gone from this network's store, which its
+        // removal could not delete.
+        do {
+            try CreditSendActivityDAO.shared.sweepOrphans(scope: handles.scope) {
+                CreditSendLedger.isWallet($0, in: handles.container)
+            }
+        } catch {
+            DWLogger.log("History: removed wallets' credit-send rows could not be swept")
+        }
         return CreditSendActivityDAO.shared.records(walletId: handles.walletId, scope: handles.scope)
             .map(CreditSendActivityItem.init(record:))
     }

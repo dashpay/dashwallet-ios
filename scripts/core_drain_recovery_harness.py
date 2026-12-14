@@ -470,7 +470,8 @@ enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults:
 enum SPVChainStoreRebuild { static func finish(walletIds: [Data], scope: String) {} }
 final class CreditSendActivityDAO {
     static let shared = CreditSendActivityDAO()
-    func beginRemoval(walletId: Data, scope: String) throws {}
+    func beginRemoval(walletId: Data, scope: String) {}
+    func delete(walletId: Data, scope: String) throws {}
     func endRemoval(walletId: Data, scope: String) {}
     func cancelRemoval(walletId: Data, scope: String) {}
 }

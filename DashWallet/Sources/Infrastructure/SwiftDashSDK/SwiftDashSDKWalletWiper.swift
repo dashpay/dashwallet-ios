@@ -312,15 +312,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 "Core drain marker cleanup failed; preserving app state for retry: \(error)")
             return false
         }
-        // History's record of every wallet's Platform and identity sends,
-        // including rows of a wallet the inventory no longer named. Same
-        // contract: a failure stops before the commit point for a retry.
-        do {
-            try CreditSendActivityDAO.shared.deleteAll()
-        } catch {
-            logger.error("credit-send history cleanup failed; preserving app state for retry")
-            return false
-        }
+        guard eraseCreditSendHistory() else { return false }
 
         // The SDK wallet deletion is now known to have succeeded for every
         // network. Clear every global app-owned store only at this commit
@@ -417,6 +409,21 @@ final class SwiftDashSDKWalletWiper: NSObject {
         let teardownMs = Int((CFAbsoluteTimeGetCurrent() - teardownStarted) * 1000)
         DWLogger.log("🧹 WIPE runtime teardown awaited \(teardownMs)ms")
         return true
+    }
+
+    /// History's record of every wallet's Platform and identity sends, rows of
+    /// a wallet the inventory no longer named included. Runs once every
+    /// wallet's SDK deletion succeeded, so a wipe that fails before keeps the
+    /// rows; false when the delete failed, which fails the wipe before its
+    /// commit point for a retry, as the drain markers do.
+    static func eraseCreditSendHistory(_ creditSends: CreditSendActivityDAO = .shared) -> Bool {
+        do {
+            try creditSends.deleteAll()
+            return true
+        } catch {
+            logger.error("credit-send history cleanup failed; preserving app state for retry")
+            return false
+        }
     }
 
     /// Erase every pending DashPay invitation (each holds a voucher key)
@@ -1002,26 +1009,30 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
 #endif
 
-        // Also first: History's record of the wallet's Platform and identity
-        // sends on this scope. A failed delete refuses the removal, so a retry
-        // repeats it; from here no send of this wallet is written, including
-        // one still running that captured the wallet earlier.
-        do {
-            try creditSends.beginRemoval(walletId: walletId, scope: scope)
-        } catch {
-            logger.error("credit-send history could not be deleted; refusing the removal")
-            throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
-        }
+        // From here no send of this wallet on this scope is written to
+        // History's record, including one still running that captured the
+        // wallet earlier.
+        creditSends.beginRemoval(walletId: walletId, scope: scope)
 
         do {
             try deleteWallet(walletId)
         } catch {
             logger.error("deleteWallet failed: \(error)")
-            // The wallet stays: its sends are recorded again.
+            // The wallet stays, with its rows: its sends are recorded again.
             creditSends.cancelRemoval(walletId: walletId, scope: scope)
             throw error
         }
-        // The wallet is gone from its store, which keeps a late write out.
+        // The wallet is gone: its rows go too. A failure does not fail the
+        // removal, like the drain marker below: the SDK deletion has
+        // committed, so a retry never gets back here. The rows' wallet is now
+        // absent from its store, and History's next read of this network
+        // sweeps them (`CreditSendActivityDAO.sweepOrphans`).
+        do {
+            try creditSends.delete(walletId: walletId, scope: scope)
+        } catch {
+            logger.error("credit-send history cleanup failed; its rows are swept on the next History read")
+        }
+        // Lifted with the wallet gone from its store, which keeps a late write out.
         creditSends.endRemoval(walletId: walletId, scope: scope)
 
         // Clear this wallet's per-wallet app-side state that lives outside the
