@@ -68,7 +68,7 @@ struct TextInput: View {
                             .foregroundColor(.dash.tertiaryText)
                     }
                     .opacity(text.isEmpty ? 0 : 1)
-                    .accessibilityLabel(Text(trailingAccessibilityLabel ?? NSLocalizedString("Clear", comment: "")))
+                    .accessibilityLabel(Text(trailingAccessibilityLabel ?? String(localized: "Clear", comment: "")))
                     .accessibilityHidden(text.isEmpty)
                 }
             }

@@ -60,9 +60,9 @@ struct AvatarSourceSheet: View {
 
     private var title: String {
         switch page {
-        case .sources: NSLocalizedString("Change profile picture", comment: "Edit profile: VoiceOver label of the button on the avatar")
+        case .sources: String(localized: "Change profile picture", comment: "Edit profile: VoiceOver label of the button on the avatar")
         case .gravatar: "Gravatar"
-        case .publicURL: NSLocalizedString("Public URL", comment: "")
+        case .publicURL: String(localized: "Public URL", comment: "")
         }
     }
 
@@ -71,15 +71,15 @@ struct AvatarSourceSheet: View {
             DashUIKit.MenuItem(leadingIcon: .custom("dp_avatar_gravatar"), title: "Gravatar") {
                 open(.gravatar)
             }
-            DashUIKit.MenuItem(leadingIcon: .custom("dp_avatar_url"), title: NSLocalizedString("Public URL", comment: "")) {
+            DashUIKit.MenuItem(leadingIcon: .custom("dp_avatar_url"), title: String(localized: "Public URL", comment: "")) {
                 open(.publicURL)
             }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                DashUIKit.MenuItem(leadingIcon: .custom("dp_avatar_photo"), title: NSLocalizedString("Take a Photo from Camera", comment: "")) {
+                DashUIKit.MenuItem(leadingIcon: .custom("dp_avatar_photo"), title: String(localized: "Take a Photo from Camera", comment: "")) {
                     onPickPhoto(.camera)
                 }
             }
-            DashUIKit.MenuItem(leadingIcon: .custom("dp_avatar_gallery"), title: NSLocalizedString("Select from Gallery", comment: "")) {
+            DashUIKit.MenuItem(leadingIcon: .custom("dp_avatar_gallery"), title: String(localized: "Select from Gallery", comment: "")) {
                 onPickPhoto(.photoLibrary)
             }
         }
@@ -136,7 +136,7 @@ private struct ExternalAvatarSourceForm: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             DashUIKit.DashButton(
-                text: NSLocalizedString("OK", comment: ""),
+                text: String(localized: "OK", comment: ""),
                 isEnabled: !model.isLoading,
                 isLoading: model.isLoading,
                 fillsWidth: true,
@@ -145,8 +145,8 @@ private struct ExternalAvatarSourceForm: View {
                 action: load)
                 // DashButton shows only a spinner while loading.
                 .accessibilityLabel(Text(model.isLoading
-                        ? NSLocalizedString("Fetching Image", comment: "")
-                        : NSLocalizedString("OK", comment: "")))
+                        ? String(localized: "Fetching Image", comment: "")
+                        : String(localized: "OK", comment: "")))
                 .padding(.top, 8)
         }
         .padding(.horizontal, 20)
@@ -173,24 +173,24 @@ final class ExternalAvatarSourceModel: ObservableObject {
 
         var subtitle: String {
             switch self {
-            case .gravatar: NSLocalizedString("Enter your Gravatar Email ID", comment: "")
-            case .publicURL: NSLocalizedString("Paste your image URL", comment: "")
+            case .gravatar: String(localized: "Enter your Gravatar Email ID", comment: "")
+            case .publicURL: String(localized: "Paste your image URL", comment: "")
             }
         }
 
         var description: String {
             switch self {
             case .gravatar:
-                NSLocalizedString("Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded.", comment: "")
+                String(localized: "Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded.", comment: "")
             case .publicURL:
-                NSLocalizedString("You can specify any URL which is publicly available on the internet so other users can see it on the Dash network.", comment: "")
+                String(localized: "You can specify any URL which is publicly available on the internet so other users can see it on the Dash network.", comment: "")
             }
         }
 
         var inputLabel: String {
             switch self {
-            case .gravatar: NSLocalizedString("Email", comment: "")
-            case .publicURL: NSLocalizedString("Link", comment: "")
+            case .gravatar: String(localized: "Email", comment: "")
+            case .publicURL: String(localized: "Link", comment: "")
             }
         }
 
@@ -252,8 +252,8 @@ final class ExternalAvatarSourceModel: ObservableObject {
                 onLoad(image, url)
             } else {
                 self.error = self.kind == .gravatar
-                    ? NSLocalizedString("Unable to fetch your Gravatar. Please enter a valid gravatar email ID.", comment: "")
-                    : NSLocalizedString("Unable to fetch image. Please enter a valid image URL or check your connection.", comment: "")
+                    ? String(localized: "Unable to fetch your Gravatar. Please enter a valid gravatar email ID.", comment: "")
+                    : String(localized: "Unable to fetch image. Please enter a valid image URL or check your connection.", comment: "")
             }
         }
     }
@@ -275,19 +275,19 @@ final class ExternalAvatarSourceModel: ObservableObject {
         switch kind {
         case .gravatar:
             guard isValidEmail(trimmed) else {
-                return .failure(InputError(message: NSLocalizedString("Please enter a valid gravatar email ID.", comment: "")))
+                return .failure(InputError(message: String(localized: "Please enter a valid gravatar email ID.", comment: "")))
             }
             // 200px, and a 404 instead of a default picture when there is none.
             // Gravatar hashes the lowercased address.
             return .success(URL(string: "https://www.gravatar.com/avatar/\(md5(trimmed.lowercased()))?s=200&d=404")!)
 
         case .publicURL:
-            let invalid = InputError(message: NSLocalizedString("Please enter a valid image URL.", comment: ""))
+            let invalid = InputError(message: String(localized: "Please enter a valid image URL.", comment: ""))
             guard !trimmed.isEmpty else { return .failure(invalid) }
             // UTF-16 units, as the Objective-C form counted them.
             guard trimmed.utf16.count <= maxURLLength else {
                 return .failure(InputError(message: String(
-                    format: NSLocalizedString("Image URL can't be longer than %ld characters.", comment: ""),
+                    format: String(localized: "Image URL can't be longer than %ld characters.", comment: ""),
                     maxURLLength)))
             }
             // DashPay only shows contacts an https avatar.
