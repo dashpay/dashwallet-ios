@@ -111211,6 +111211,9 @@
         }
       }
     },
+    "Changes the tax category" : {
+      "comment" : "Transaction details: VoiceOver hint of the Tax Category row"
+    },
     "Check date & time settings" : {
       "comment" : "TimeSkew",
       "localizations" : {

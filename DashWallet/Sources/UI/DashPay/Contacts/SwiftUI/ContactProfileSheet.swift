@@ -44,9 +44,15 @@ struct ContactProfileSheet: View {
     @State private var resolvedByTxid: [String: Transaction] = [:]
     /// Tapped payment's txid (display hex) — swaps the sheet's content to
     /// that payment's tx detail and shows the header's back button; clearing
-    /// it returns to the profile. The resolved `Transaction` is looked up
-    /// from `resolvedByTxid`.
+    /// it returns to the profile.
     @State private var selectedPaymentId: String? = nil
+    /// The opened payment's `Transaction`, taken from `resolvedByTxid` on tap.
+    /// Kept apart from the history so a refresh that no longer resolves it
+    /// (a removal deletes it) does not swap the detail out mid-removal.
+    @State private var selectedTransaction: Transaction? = nil
+    /// While the opened payment's removal runs, or its outcome is still
+    /// unread, the detail must stay up: only it can say what the removal did.
+    @State private var detailHoldsScreen = false
     /// Transient confirmation shown at the bottom of the sheet — a saved edit
     /// or a copied identity id. One slot, so a second message replaces the
     /// first instead of stacking.
@@ -72,14 +78,19 @@ struct ContactProfileSheet: View {
             showBackButton: Binding(
                 get: { selectedPaymentId != nil },
                 set: { _ in }),
-            onBackButtonPressed: { selectedPaymentId = nil },
+            onBackButtonPressed: {
+                guard !detailHoldsScreen else { return }
+                selectedPaymentId = nil
+            },
+            isDismissalEnabled: .constant(!detailHoldsScreen),
+            isCloseButtonEnabled: !detailHoldsScreen,
             onClose: { closeProfile() }
         ) {
             // BottomSheet has no navigation container, so the tx detail
             // replaces the profile in place rather than being pushed.
             ZStack {
                 Color.dash.primaryBackground.ignoresSafeArea()
-                if let paymentId = selectedPaymentId, let tx = resolvedByTxid[paymentId] {
+                if selectedPaymentId != nil, let tx = selectedTransaction {
                     // This contact's row leads back to this profile, not to
                     // another one stacked on top.
                     TXDetailVCWrapper(
@@ -87,6 +98,7 @@ struct ContactProfileSheet: View {
                         navigateBack: .constant(false),
                         contactReturn: .init(identityId: contact.contactIdentityId,
                                              goBack: { selectedPaymentId = nil }))
+                        .whenHoldingScreen { detailHoldsScreen = $0 }
                         .transition(.move(edge: .trailing))
                 } else {
                     profile
@@ -414,7 +426,7 @@ struct ContactProfileSheet: View {
 
     /// Close the profile once, however many paths ask; see `isClosing`.
     private func closeProfile() {
-        guard !isClosing else { return }
+        guard !isClosing, !detailHoldsScreen else { return }
         isClosing = true
         dismiss()
     }
@@ -699,7 +711,8 @@ struct ContactProfileSheet: View {
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture {
-            if resolvedTx != nil {
+            if let resolvedTx {
+                selectedTransaction = resolvedTx
                 selectedPaymentId = payment.id
             }
         }
@@ -765,6 +778,9 @@ struct PayContactSheet: View {
     @StateObject private var viewModel: SendViewModel
     /// The sent payment's details, once it is broadcast.
     @State private var sentDetails: TxDetailModel?
+    /// While the sent payment's removal runs, or its outcome is still unread,
+    /// the detail must stay up: only it can say what the removal did.
+    @State private var detailHoldsScreen = false
 
     init(contact: ContactItem, onSent: @escaping () -> Void) {
         self.contact = contact
@@ -781,7 +797,9 @@ struct PayContactSheet: View {
     var body: some View {
         Group {
             if let sentDetails {
-                DashUIKit.BottomSheet(showBackButton: .constant(false)) {
+                DashUIKit.BottomSheet(showBackButton: .constant(false),
+                                      isDismissalEnabled: .constant(!detailHoldsScreen),
+                                      isCloseButtonEnabled: !detailHoldsScreen) {
                     // The contact's profile is right under this sheet, so
                     // its row goes back there rather than stacking another.
                     TXDetailVCWrapper(
@@ -789,6 +807,7 @@ struct PayContactSheet: View {
                         navigateBack: .constant(false),
                         contactReturn: .init(identityId: contact.contactIdentityId,
                                              goBack: { dismiss() }))
+                        .whenHoldingScreen { detailHoldsScreen = $0 }
                 }
             } else {
                 ExternalSendAmountScreen(
@@ -808,7 +827,7 @@ struct PayContactSheet: View {
         // Swiping the sheet away mid-broadcast would hide the outcome — the
         // payment's details, or the "don't send it again" notice of an unknown
         // one.
-        .interactiveDismissDisabled(viewModel.isContactPaymentInFlight)
+        .interactiveDismissDisabled(viewModel.isContactPaymentInFlight || detailHoldsScreen)
     }
 
     // MARK: Pay
