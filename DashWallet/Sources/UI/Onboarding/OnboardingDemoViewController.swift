@@ -112,12 +112,13 @@ final class OnboardingDemoViewController: UIViewController {
 
         case 1:
             navigation.popToRootViewController(animated: true)
-            // The payments screen arrives through `presentModalController`,
-            // which hands interaction back once it is in.
+            // The Send screen arrives through `presentModalController`,
+            // which hands interaction back once it is in. Presented once: it
+            // stays in while this page is up.
             if modalPresentingController == nil {
                 onInteractionChange?(false)
+                rootController.openPaymentsScreen()
             }
-            rootController.openPaymentsScreen()
 
         default:
             onInteractionChange?(false)

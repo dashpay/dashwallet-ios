@@ -670,10 +670,20 @@ extension MainTabbarController {
             })
     }
 
+    /// The onboarding carousel's Pay with Ease page: the Send amount step
+    /// with a demo payment typed in, 2.5 DASH to a shielded address.
     @objc
     public func openPaymentsScreen() {
         assert(isDemoMode, "Invalid usage. Should be used in Demo mode only")
-        showPaymentsController(withActivePage: .pay)
+        let screen = ExternalSendAmountScreen(
+            viewModel: SendViewModel.makeForOnboardingDemo(),
+            onBack: {},
+            onContinueCore: { _, _ in },
+            onContinueContact: {},
+            onSendCompleted: {})
+        let navigationController = BaseNavigationController(rootViewController: UIHostingController(rootView: screen))
+        navigationController.isNavigationBarHidden = true
+        presentModal(navigationController)
     }
 
     @objc

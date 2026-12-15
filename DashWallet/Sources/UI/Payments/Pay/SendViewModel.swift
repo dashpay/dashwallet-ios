@@ -498,10 +498,12 @@ final class SendViewModel: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
 
-    #if DEBUG
-    /// True only for `makeForPreview` instances — see the guard in `deinit`.
+    /// True for `makeForPreview` and `makeForOnboardingDemo` instances, which
+    /// never wire to the wallet — see the guard in `deinit`.
     private var isPreviewInstance = false
-    #endif
+    /// The onboarding carousel's Pay with Ease page: a fixed, display-only
+    /// send with demo fiat values and no checks against a wallet.
+    private(set) var isOnboardingDemo = false
 
     /// Set by the balance-row send sheet: the source is fixed to the tapped
     /// balance instead of being user-pickable, and an address whose type
@@ -510,11 +512,9 @@ final class SendViewModel: ObservableObject {
     let pinnedSource: ChainNetwork?
 
     deinit {
-        #if DEBUG
-        // Preview instances never registered — building the monitor here just
-        // to unregister would start reachability inside the canvas.
+        // Preview and demo instances never registered — building the monitor
+        // here just to unregister would start reachability inside the canvas.
         if isPreviewInstance { return }
-        #endif
         // The monitor holds observers strongly — without this the VM (and
         // its Combine pipelines) outlive the screen.
         SyncingActivityMonitor.shared.remove(observer: self)
@@ -640,8 +640,7 @@ final class SendViewModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    #if DEBUG
-    /// Lightweight initializer used only by SwiftUI previews. Sets the balances
+    /// Lightweight initializer for SwiftUI previews and the onboarding demo. Sets the balances
     /// and the typed destination directly and skips the sync-monitor,
     /// pasteboard and wallet-state wiring the real `init()` sets up.
     ///
@@ -656,7 +655,8 @@ final class SendViewModel: ObservableObject {
         previewCoreDuffs: UInt64,
         previewPlatformCredits: UInt64,
         previewShieldedCredits: UInt64,
-        previewIsChainSynced: Bool
+        previewIsChainSynced: Bool,
+        previewDestination: DestinationKind? = nil
     ) {
         pinnedSource = previewPinnedSource
         isPreviewInstance = true
@@ -667,8 +667,29 @@ final class SendViewModel: ObservableObject {
         platformCredits = previewPlatformCredits
         shieldedBalanceState = .refreshed(previewShieldedCredits)
         isChainSynced = previewIsChainSynced
+        destination = previewDestination
     }
 
+    /// The onboarding carousel's Pay with Ease page: 2.5 DASH typed from
+    /// Dash Wallet to a shielded address, with US dollar values at the demo
+    /// price. Display only — the demo takes no input and never sends.
+    static func makeForOnboardingDemo() -> SendViewModel {
+        let model = SendViewModel(
+            previewPinnedSource: nil,
+            previewSource: .core,
+            previewAddressText: OnboardingDemoFixtures.sendShieldedAddress,
+            previewAmountText: OnboardingDemoFixtures.sendAmountText,
+            previewCoreDuffs: OnboardingDemoFixtures.coreDuffs,
+            previewPlatformCredits: 0,
+            previewShieldedCredits: OnboardingDemoFixtures.shieldedDuffs * 1_000,
+            previewIsChainSynced: true,
+            // Never parsed or paid: the badge only needs the kind.
+            previewDestination: .shielded(raw43: Data(count: 43)))
+        model.isOnboardingDemo = true
+        return model
+    }
+
+    #if DEBUG
     /// Preview view model with stubbed balances. Core is in duffs (1e8 per
     /// DASH), Platform and Shielded in credits (1e11 per DASH); the defaults
     /// are 2.45 / 1.2 / 0.785 DASH.
@@ -1462,11 +1483,14 @@ final class SendViewModel: ObservableObject {
     }
 
     var fiatAmountString: String {
-        CurrencyExchanger.shared.fiatAmountString(for: parsedDashAmount)
+        if isOnboardingDemo {
+            return OnboardingDemoFixtures.usdString(duffs: dashDuffs)
+        }
+        return CurrencyExchanger.shared.fiatAmountString(for: parsedDashAmount)
     }
 
     var fiatCurrencyCode: String {
-        App.fiatCurrency
+        isOnboardingDemo ? OnboardingDemoFixtures.fiatCurrencyCode : App.fiatCurrency
     }
 
     // MARK: - Balance cards
@@ -1557,9 +1581,7 @@ final class SendViewModel: ObservableObject {
     /// change, so the amount, the unit, the fiat rate, the route and the
     /// Platform balance all reach it; an unchanged request is left alone.
     private func syncWithdrawalAmountCheck() {
-        #if DEBUG
         if isPreviewInstance { return }
-        #endif
         // Max was asked about another balance: ask again.
         if route == .platformToCore, preflightTask == nil,
            let asked = withdrawalMaxProbeBalance, asked != platformCredits {
@@ -1579,6 +1601,7 @@ final class SendViewModel: ObservableObject {
 
     /// Only Core-funded routes during a restored wallet's first sync block.
     var isBlockedBySync: Bool {
+        if isOnboardingDemo { return false }
         guard let route else { return false }
         switch route {
         case .coreToCore, .coreToShielded:
@@ -1598,6 +1621,7 @@ final class SendViewModel: ObservableObject {
     /// Inline explanation for an amount rejected before Confirm. Keep zero
     /// quiet until the user types.
     var amountValidationMessage: String? {
+        if isOnboardingDemo { return nil }
         #if DASHPAY
         // Independent of the amount: a contact that is gone, or a channel that
         // can never carry a payment.
@@ -1832,6 +1856,7 @@ final class SendViewModel: ObservableObject {
     }
 
     var canContinue: Bool {
+        if isOnboardingDemo { return true }
         #if DASHPAY
         // Terminal for this contact for the rest of the session: see
         // `contactSendOutcomeIsUnknown`.

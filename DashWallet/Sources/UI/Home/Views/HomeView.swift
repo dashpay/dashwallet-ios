@@ -341,7 +341,8 @@ struct HomeViewContent<Content: View>: View {
                         identitySeed: navIdentitySeed,
                         hasUnreadNotifications: navHasUnreadNotifications,
                         onProfileTap: { openProfileFromNav() },
-                        onNotificationsTap: { openNotificationsFromNav() })
+                        onNotificationsTap: { openNotificationsFromNav() },
+                        isOnboardingDemo: viewModel.isOnboardingDemo)
                     .frame(maxWidth: .infinity)
                     .background(Color.navigationBarColor)
                     .padding(.top, 5)

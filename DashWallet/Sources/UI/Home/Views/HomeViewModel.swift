@@ -73,6 +73,9 @@ class HomeViewModel: ObservableObject {
     }()
 
     private let transactionSource: TransactionSource
+
+    /// The onboarding carousel's demo wallet, which shows fixed amounts.
+    var isOnboardingDemo: Bool { transactionSource is StubTransactionSource }
     private var txByHash: [String: TransactionListDataItem] = [:]
     private var coinJoinTxSets: [String: CoinJoinMixingTxSet] = [:] // Grouped by date
     private var coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet() // Single combined "CoinJoin Withdrawals" group (app's sweep tx)
