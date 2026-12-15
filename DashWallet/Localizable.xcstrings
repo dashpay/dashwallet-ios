@@ -70428,6 +70428,9 @@
         }
       }
     },
+    "Another payment is being sent. Try again when it has finished." : {
+      "comment" : "Send refused while an earlier payment waits for the network"
+    },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
       "localizations" : {
@@ -84623,6 +84626,9 @@
         }
       }
     },
+    "Back" : {
+      "comment" : "Accessibility"
+    },
     "Back home" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -87777,7 +87783,7 @@
       }
     },
     "Balance unavailable" : {
-      "comment" : "Balance not restored\nMax requires a known source balance\nSelected source balance not restored",
+      "comment" : "Balance not restored\nDash DEX\nMax requires a known source balance\nSelected source balance not restored",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -118576,6 +118582,9 @@
         }
       }
     },
+    "Code:" : {
+      "comment" : "DashSpend"
+    },
     "Coinbase" : {
       "comment" : "Buy Sell Dash\nDash Portal\nTranslate it as short as possible! (24 symbols max)",
       "localizations" : {
@@ -139658,6 +139667,12 @@
           }
         }
       }
+    },
+    "Copy challenge code" : {
+      "comment" : "DashSpend"
+    },
+    "Copy code and open link" : {
+      "comment" : "DashSpend"
     },
     "Copy Identity ID" : {
       "comment" : "Receive, Identity option"
@@ -200716,6 +200731,9 @@
         }
       }
     },
+    "Enter the challenge code" : {
+      "comment" : "DashSpend"
+    },
     "Enter the core block height to re-check filters from." : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -208597,6 +208615,9 @@
           }
         }
       }
+    },
+    "External website. Never enter your PIN or recovery phrase here." : {
+      "comment" : "DashSpend"
     },
     "Face ID limit" : {
       "localizations" : {
@@ -253050,6 +253071,9 @@
         }
       }
     },
+    "If the page asks for a challenge code, enter the one shown for this card." : {
+      "comment" : "DashSpend"
+    },
     "If the swap fails, your %@ will be returned to this address. Make sure it's a %@ address from a wallet you control.\n\nYour swap cannot be processed without a refund address." : {
       "comment" : "Dash DEX / dex_refund_address_description",
       "localizations" : {
@@ -285122,6 +285146,9 @@
           }
         }
       }
+    },
+    "Link copied. Contact support to redeem." : {
+      "comment" : "DashSpend"
     },
     "Link included" : {
       "comment" : "Voting",
@@ -356925,6 +356952,9 @@
         }
       }
     },
+    "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
+      "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
+    },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
       "localizations" : {
@@ -362448,6 +362478,9 @@
         }
       }
     },
+    "Open in browser" : {
+      "comment" : "DashSpend"
+    },
     "Open Settings" : {
       "comment" : "Notifications",
       "localizations" : {
@@ -362710,6 +362743,9 @@
           }
         }
       }
+    },
+    "Open the link" : {
+      "comment" : "DashSpend"
     },
     "Open Wallets" : {
       "comment" : "Security — reset wallet",
@@ -422906,6 +422942,9 @@
         }
       }
     },
+    "Redeem gift card" : {
+      "comment" : "DashSpend"
+    },
     "Refresh" : {
       "localizations" : {
         "ar" : {
@@ -458932,6 +458971,7 @@
     },
     "See card details" : {
       "comment" : "DashSpend",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -484970,6 +485010,9 @@
         }
       }
     },
+    "Show the card number to the cashier" : {
+      "comment" : "DashSpend"
+    },
     "Sign in required" : {
       "comment" : "Alert title",
       "localizations" : {
@@ -485758,6 +485801,9 @@
           }
         }
       }
+    },
+    "Sign in to DashSpend and reopen this purchase to see your gift card." : {
+      "comment" : "DashSpend"
     },
     "Signed with" : {
       "comment" : "Evonode withdrawal",
@@ -514162,6 +514208,9 @@
         }
       }
     },
+    "Tap Redeem gift card to open the page where the card is claimed." : {
+      "comment" : "DashSpend"
+    },
     "Tap the address from the clipboard to paste it" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -519944,6 +519993,9 @@
           }
         }
       }
+    },
+    "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again." : {
+      "comment" : "Send refused: another wallet or network became active between the confirmation and the broadcast"
     },
     "The amount is more than what you're sending." : {
       "comment" : "Dash DEX / dex_error_insufficient_balance",
@@ -543393,6 +543445,9 @@
           }
         }
       }
+    },
+    "The payment couldn't be prepared. Unlock the wallet and try again." : {
+      "comment" : "Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures"
     },
     "The payment request could not be read." : {
       "comment" : "BIP70 payment error",
@@ -576876,6 +576931,9 @@
         }
       }
     },
+    "This link can't be opened here." : {
+      "comment" : "DashSpend"
+    },
     "This link needs a newer version of the wallet." : {
       "comment" : "DashConnect",
       "localizations" : {
@@ -580820,6 +580878,12 @@
           }
         }
       }
+    },
+    "This page could not be loaded." : {
+      "comment" : "DashSpend"
+    },
+    "This page says" : {
+      "comment" : "DashSpend"
     },
     "This payment goes to %ld addresses." : {
       "comment" : "Payment confirmation: a payment request with several outputs"

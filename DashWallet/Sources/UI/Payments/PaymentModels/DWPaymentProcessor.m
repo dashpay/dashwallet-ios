@@ -107,29 +107,47 @@ static NSString *DWReversedHexString(NSData *data) {
     [self broadcastSwiftDashSDKPaymentOutput:paymentOutput];
 }
 
-/// Authenticate user, then broadcast the pre-signed SwiftDashSDK transaction.
+/// The confirmation's Send: authenticate (PIN / biometric), then broadcast the pre-signed
+/// SwiftDashSDK transaction. The prompt is given the whole debit (amount plus fee), so the
+/// biometric spending limit covers it. The confirmation is already closed when the prompt shows
+/// (`PaymentController` dismisses it first); a cancelled prompt sends nothing, returns to the
+/// amount step, and the released `paymentOutput` frees the prepared transaction's inputs.
 - (void)broadcastSwiftDashSDKPaymentOutput:(DWPaymentOutput *)paymentOutput {
-    // Authenticate before broadcasting (PIN / biometric).
-    BOOL skipAuth = paymentOutput.broadcastAuthorizationState == DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized;
-
-    if (skipAuth) {
+    DWPreparedStandardSend *preparedSend = paymentOutput.preparedStandardSend;
+    if (preparedSend == nil) {
+        // Fails with the explicit missing-transaction error; nothing to authorize.
         [self performSwiftDashSDKBroadcast:paymentOutput];
         return;
     }
+    // The checks that need no PIN (connection, the wallet and network it was signed with) run
+    // first, so a send that cannot go out neither prompts nor uses up the biometric allowance.
+    NSError *notSendable = nil;
+    if (![preparedSend checkSendableAndReturnError:&notSendable]) {
+        [self failedWithError:notSendable
+                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                      message:notSendable.localizedDescription];
+        return;
+    }
+    [[DWWalletSendService sharedService] authorizeSpendOfAmount:preparedSend.debit
+                                                     completion:^(NSError *_Nullable error) {
+                                                         if (error == nil) {
+                                                             [self performSwiftDashSDKBroadcast:paymentOutput];
+                                                         }
+                                                         else {
+                                                             [self handleAuthorizationError:error];
+                                                         }
+                                                     }];
+}
 
-    [DWWalletSendService authenticateSpendWithCompletion:^(BOOL authenticated, BOOL cancelled) {
-        if (cancelled) {
-            [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-            return;
-        }
-        if (!authenticated) {
-            [self failedWithError:nil
-                            title:NSLocalizedString(@"Couldn't make payment", nil)
-                          message:NSLocalizedString(@"Authentication failed", nil)];
-            return;
-        }
-        [self performSwiftDashSDKBroadcast:paymentOutput];
-    }];
+/// A refused send prompt: a cancel is not an error; a failure (lockout, timeout) is shown.
+- (void)handleAuthorizationError:(NSError *)error {
+    if ([DWWalletSendService isAuthenticationCancelledError:error]) {
+        [self.delegate paymentProcessorDidCancelTransactionSigning:self];
+        return;
+    }
+    [self failedWithError:error
+                    title:NSLocalizedString(@"Couldn't make payment", nil)
+                  message:error.localizedDescription];
 }
 
 - (void)performSwiftDashSDKBroadcast:(DWPaymentOutput *)paymentOutput {
@@ -146,11 +164,15 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
 
+    // Kept until the outcome: the screen that owns the delegate can go away while the send waits
+    // (a Face ID unlock releases the lock screen), and a failure must still be shown.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
         [preparedSend broadcastAndReturnError:&error];
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            (void)delegate;
             if (error) {
                 NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
                 if ([DWWalletSendService isBroadcastUnknownError:error]) {
@@ -232,6 +254,15 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
+    // Another send is waiting for the network, or the wallet is stopping: refused before the PIN
+    // rather than after it.
+    NSError *refusal = DWSendInFlight.currentRefusal;
+    if (refusal) {
+        [self failedWithError:refusal
+                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                      message:refusal.localizedDescription];
+        return;
+    }
     // An unsigned request always asks for the PIN / biometric, even with spending confirmation
     // turned off: nothing vouches for its recipient. So does any request made while the wallet is
     // locked: before the PIN or biometric has been given this session (the first send after
@@ -243,20 +274,15 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
 
-    [DWWalletSendService authenticateSpendOfAmount:paymentOutput.amount + paymentOutput.fee
-                                        completion:^(BOOL authenticated, BOOL cancelled) {
-                                            if (cancelled) {
-                                                [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-                                                return;
-                                            }
-                                            if (!authenticated) {
-                                                [self failedWithError:nil
-                                                                title:NSLocalizedString(@"Couldn't make payment", nil)
-                                                              message:NSLocalizedString(@"Authentication failed", nil)];
-                                                return;
-                                            }
-                                            [self performBIP70Send:paymentOutput];
-                                        }];
+    [[DWWalletSendService sharedService] authorizeSpendOfAmount:paymentOutput.amount + paymentOutput.fee
+                                                     completion:^(NSError *_Nullable error) {
+                                                         if (error == nil) {
+                                                             [self performBIP70Send:paymentOutput];
+                                                         }
+                                                         else {
+                                                             [self handleAuthorizationError:error];
+                                                         }
+                                                     }];
 }
 
 - (BOOL)skipsAuthenticationForBIP70Output:(DWPaymentOutput *)paymentOutput {
@@ -268,14 +294,16 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
-    [self.delegate paymentProcessor:self showProgressHUDWithMessage:NSLocalizedString(@"Sending", nil)];
+    // No screen HUD: the send's own "Sending" window covers the app for the wait.
 
     DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
     self.bip70Coordinator = coordinator; // retain for the duration of the async send
+    // Kept until the outcome, as for a standard send.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
 
     [coordinator confirmAndSend:paymentOutput.bip70Confirmation
                      completion:^(DWBIP70SendResultBox *_Nullable result, NSError *_Nullable error) {
-                         [self.delegate paymentInputProcessorHideProgressHUD:self];
+                         (void)delegate;
                          self.bip70Coordinator = nil;
 
                          // The built fee was above the one confirmed: nothing was sent, so the
@@ -347,7 +375,8 @@ static NSString *DWReversedHexString(NSData *data) {
                               amount:intent.amount];
 }
 
-/// Shared SwiftDashSDK build+sign then show the confirmation UI with the real fee.
+/// Shared SwiftDashSDK build+sign then show the confirmation UI with the real fee. No PIN prompt
+/// here: the confirmation's Send asks for it (`broadcastSwiftDashSDKPaymentOutput:`).
 - (void)confirmSwiftDashSDKSendToAddress:(NSString *)address
                                   amount:(uint64_t)amount
                                     name:(nullable NSString *)name
@@ -358,14 +387,19 @@ static NSString *DWReversedHexString(NSData *data) {
                                                amount:amount
                                            completion:^(DWPreparedStandardSend *_Nullable preparedSend, NSError *_Nullable error) {
                                                if (error || !preparedSend) {
-                                                   if (error && [DWWalletSendService isAuthenticationCancelledError:error]) {
-                                                       [self.delegate paymentProcessorDidCancelTransactionSigning:self];
-                                                       return;
-                                                   }
-
+                                                   // No PIN has been given yet, and on the lock screen the balance is
+                                                   // hidden: the build's error text can carry wallet figures, so a
+                                                   // fixed message stands in for it there. A refusal below the
+                                                   // minimum names only the minimum, and unlocking cannot fix it.
+                                                   BOOL showsOwnText = !self.onLockScreen ||
+                                                                       (error && [DWWalletSendService isOutputBelowMinimumError:error]);
+                                                   NSString *message = !showsOwnText
+                                                                           ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet and try again.",
+                                                                                               @"Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures")
+                                                                           : error.localizedDescription;
                                                    [self failedWithError:error
                                                                    title:NSLocalizedString(@"Couldn't make payment", nil)
-                                                                 message:error.localizedDescription];
+                                                                 message:message];
                                                    return;
                                                }
 
@@ -374,15 +408,14 @@ static NSString *DWReversedHexString(NSData *data) {
                                                // headline (`amount − fee`) shows what the recipient gets and "Total" shows
                                                // the true debit. `preparedSend.amount` keeps the recipient amount.
                                                DWPaymentOutput *paymentOutput = [[DWPaymentOutput alloc]
-                                                               initWithAddress:address
-                                                                        amount:amount + preparedSend.fee
-                                                                           fee:preparedSend.fee
-                                                                          name:name
-                                                                          memo:memo
-                                                                      isSecure:NO
-                                                                 localCurrency:localCurrency
-                                                          preparedStandardSend:preparedSend
-                                                   broadcastAuthorizationState:DWPaymentOutputBroadcastAuthorizationStateAlreadyAuthorized];
+                                                        initWithAddress:address
+                                                                 amount:amount + preparedSend.fee
+                                                                    fee:preparedSend.fee
+                                                                   name:name
+                                                                   memo:memo
+                                                               isSecure:NO
+                                                          localCurrency:localCurrency
+                                                   preparedStandardSend:preparedSend];
 
                                                [self.delegate paymentProcessor:self confirmPaymentOutput:paymentOutput];
                                            }];

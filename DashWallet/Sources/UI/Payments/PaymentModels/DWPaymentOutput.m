@@ -28,8 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
                            memo:(NSString *_Nullable)memo
                        isSecure:(BOOL)isSecure
                   localCurrency:(NSString *_Nullable)localCurrency
-           preparedStandardSend:(DWPreparedStandardSend *_Nullable)preparedStandardSend
-    broadcastAuthorizationState:(DWPaymentOutputBroadcastAuthorizationState)broadcastAuthorizationState {
+           preparedStandardSend:(DWPreparedStandardSend *_Nullable)preparedStandardSend {
     self = [super init];
     if (self) {
         _address = address;
@@ -40,7 +39,6 @@ NS_ASSUME_NONNULL_BEGIN
         _isSecure = isSecure;
         _localCurrency = localCurrency;
         _preparedStandardSend = preparedStandardSend;
-        _broadcastAuthorizationState = broadcastAuthorizationState;
     }
     return self;
 }
@@ -64,8 +62,6 @@ NS_ASSUME_NONNULL_BEGIN
         _isSecure = isSecure;
         _isMerchantRequest = YES;
         _bip70Confirmation = bip70Confirmation;
-        // The tx is built later (inside confirmAndSend); auth is required at the Send tap.
-        _broadcastAuthorizationState = DWPaymentOutputBroadcastAuthorizationStateNeedsAuthentication;
     }
     return self;
 }
