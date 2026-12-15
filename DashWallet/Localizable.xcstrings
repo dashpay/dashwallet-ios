@@ -362750,6 +362750,9 @@
     "Open the link" : {
       "comment" : "DashSpend"
     },
+    "Open the transaction's details and tap Tax Category to change it." : {
+      "comment" : "Reclassify transactions: where to change the tax category screen"
+    },
     "Open Wallets" : {
       "comment" : "Security — reset wallet",
       "localizations" : {

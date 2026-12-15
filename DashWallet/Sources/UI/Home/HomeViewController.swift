@@ -34,6 +34,10 @@ protocol HomeViewControllerDelegate: AnyObject {
 
 class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
     private var cancellableBag = Set<AnyCancellable>()
+    /// Waiting for the screen to clear; see `presentReclassifyTransactionWhenPossible`.
+    private var isWaitingToPresentReclassify = false
+    /// The one-time sheet is up or on its way: never a second one.
+    private var hasPresentedReclassify = false
     var model: DWHomeProtocol!
     var viewModel: HomeViewModel!
     private var homeView: HomeView!
@@ -229,11 +233,37 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         homeView.model = model
     }
 
-    private func showReclassifyTransaction(with transaction: Transaction?) {
-        let vc = TxReclassifyTransactionsInfoViewController.controller()
+    /// Shows the one-time reclassify sheet once nothing else is on screen.
+    /// A new transaction usually lands while another sheet is up (the
+    /// "Received" confirmation, Send, a details sheet); presenting then fails
+    /// silently, and the sheet would be lost because it only shows once. So
+    /// it waits, re-checking every second, and counts as shown only when it
+    /// actually appears (in `present`'s completion).
+    ///
+    /// The transaction is read from the view model on every try, so a wallet
+    /// wipe or switch while it waits drops the old wallet's transaction, and
+    /// a sheet already shown is not offered again.
+    private func presentReclassifyTransactionWhenPossible() {
+        guard !hasPresentedReclassify, let transaction = viewModel.reclassifyCandidate else {
+            isWaitingToPresentReclassify = false
+            return
+        }
+        let somethingIsPresented = presentedViewController != nil
+            || view.window?.rootViewController?.presentedViewController != nil
+        guard view.window != nil, !somethingIsPresented else {
+            isWaitingToPresentReclassify = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.presentReclassifyTransactionWhenPossible()
+            }
+            return
+        }
+        isWaitingToPresentReclassify = false
+        hasPresentedReclassify = true
+        let vc = TxReclassifyTransactionsInfoViewController(transaction: transaction)
         vc.delegate = self
-        vc.transaction = transaction
-        self.present(vc, animated: true, completion: nil)
+        present(vc, animated: true) { [weak self] in
+            self?.viewModel.reclassifyTransactionShown(isShown: true)
+        }
     }
 
     private func presentTransactionDetails(_ transaction: Transaction) {
@@ -304,9 +334,10 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             .removeDuplicates()
             .filter { $0 != nil }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] tx in
-                self?.showReclassifyTransaction(with: tx)
-                self?.viewModel.reclassifyTransactionShown(isShown: true)
+            .sink { [weak self] _ in
+                // A try already waiting picks the transaction up itself.
+                guard let self, !self.isWaitingToPresentReclassify else { return }
+                self.presentReclassifyTransactionWhenPossible()
             }
             .store(in: &cancellableBag)
     }
