@@ -239,13 +239,27 @@ class HomeViewModel: ObservableObject {
     /// and the privacy-preserving range scan.
     private let evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor
     
+    /// Set once, the first time this version reads the activation date: from
+    /// then on the date is that moment, not the first launch of the app.
+    private static let reclassifyRestartedForNewTransactionsKey = "DW_RECLASSIFY_RESTARTED_FOR_NEW_TRANSACTIONS"
+
     /// When the one-time reclassify sheet started watching for transactions.
+    /// The sheet is for a transaction that arrives after the update, not for
+    /// one already in the wallet: the first launch of this version restarts
+    /// the clock, once, even when an older launch set a date years ago.
     /// A wallet reset clears the date and nothing sets it again until the
     /// next launch, so the first read after that starts the clock instead of
     /// returning "now" forever (which hid the sheet for a new wallet's first
     /// transaction).
     private var reclassifyTransactionsActivatedAt: Date {
         let options = DWGlobalOptions.sharedInstance()
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: Self.reclassifyRestartedForNewTransactionsKey) {
+            defaults.set(true, forKey: Self.reclassifyRestartedForNewTransactionsKey)
+            let now = Date()
+            options.dateReclassifyYourTransactionsFlowActivated = now
+            return now
+        }
         if let date = options.dateReclassifyYourTransactionsFlowActivated {
             return date
         }
@@ -254,6 +268,18 @@ class HomeViewModel: ObservableObject {
         return options.dateReclassifyYourTransactionsFlowActivated ?? now
     }
     
+    /// The sheet is offered for the real wallet only: the onboarding demo's
+    /// fixtures must neither show it nor use up the one-time flag.
+    var offersReclassifyTransaction: Bool {
+        transactionSource.isLiveWalletSource && shouldDisplayReclassifyTransaction
+    }
+
+    /// The transaction to show the reclassify sheet for now, if any: `nil`
+    /// once the sheet was shown, or after a wallet wipe or switch.
+    var reclassifyCandidate: Transaction? {
+        offersReclassifyTransaction ? showReclassifyTransaction : nil
+    }
+
     private var shouldDisplayReclassifyTransaction: Bool {
         get { DWGlobalOptions.sharedInstance().shouldDisplayReclassifyYourTransactionsFlow }
         set(value) {
@@ -401,6 +427,9 @@ class HomeViewModel: ObservableObject {
             // loading state rather than claiming the wallet is empty.
             DispatchQueue.main.async {
                 self.txItems = []
+                // A transaction of the previous wallet or network is no
+                // longer the one to offer the reclassify sheet for.
+                self.showReclassifyTransaction = nil
                 self.hasLoadedInitialTxItems = false
                 self.canLoadMoreHistory = false
                 self.isLoadingMoreHistory = false
@@ -729,13 +758,13 @@ class HomeViewModel: ObservableObject {
     /// "Reclassify your transactions" sheet is offered here: for the newest
     /// transaction dated after the flow was activated, until it was shown.
     private func offerReclassifyForNewestTransactionIfNeeded() {
-        guard shouldDisplayReclassifyTransaction else { return }
+        guard offersReclassifyTransaction else { return }
         let activatedAt = reclassifyTransactionsActivatedAt
         guard let newest = windowTxs.values
             .filter({ $0.date > activatedAt })
             .max(by: { $0.date < $1.date }) else { return }
         DispatchQueue.main.async {
-            guard self.shouldDisplayReclassifyTransaction, self.showReclassifyTransaction == nil else { return }
+            guard self.offersReclassifyTransaction, self.showReclassifyTransaction == nil else { return }
             self.showReclassifyTransaction = newest
         }
     }
@@ -1245,7 +1274,7 @@ class HomeViewModel: ObservableObject {
             } else {
                 // New item
                 self.txByHash[itemId] = txItem
-                let shouldShowReclassify = self.shouldDisplayReclassifyTransaction && tx.date > reclassifyTransactionsActivatedAt
+                let shouldShowReclassify = self.offersReclassifyTransaction && tx.date > reclassifyTransactionsActivatedAt
 
                 // Re-check the current data source inside the main-queue hop;
                 // a full reload may replace all groups between these queues.
@@ -1262,14 +1291,18 @@ class HomeViewModel: ObservableObject {
                             self.txItems.append(newGroup)
                         }
                     }
-                    self.showReclassifyTransaction = shouldShowReclassify ? tx : nil
+                    // Re-checked here: the sheet may have been shown since,
+                    // and a transaction already waiting keeps its turn.
+                    if shouldShowReclassify, self.offersReclassifyTransaction, self.showReclassifyTransaction == nil {
+                        self.showReclassifyTransaction = tx
+                    }
                 }
             }
         }
     }
     
     func reclassifyTransactionShown(isShown: Bool) {
-        if isShown {
+        if isShown, transactionSource.isLiveWalletSource {
             shouldDisplayReclassifyTransaction = false
         }
     }

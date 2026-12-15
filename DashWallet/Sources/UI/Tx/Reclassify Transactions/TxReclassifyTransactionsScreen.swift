@@ -250,25 +250,30 @@ struct TxReclassifyWhereToChangeScreen: View {
                 .padding(.top, 8)
 
             GeometryReader { geometry in
-                let width = geometry.size.width - 80
-                let height = geometry.size.height - 40
+                let width = max(0, geometry.size.width - 80)
+                let height = max(0, geometry.size.height - 40)
                 // Laid out at the full sheet width, as the screen itself is,
                 // then scaled down to fit, so nothing truncates.
                 let scale = width / (geometry.size.width + 40)
-                TxDetailScreen(viewModel: preview, chrome: .none, onClose: {}, contactReturn: nil, openURL: { _ in })
-                    // Starts scrolled to the end, where the Tax Category row
-                    // sits above only the action rows, so a long address list
-                    // or a short sheet can't push it out of view. Content
-                    // shorter than the preview stays top-aligned.
-                    .defaultScrollAnchor(.bottom, for: .initialOffset)
-                    .frame(width: width / scale, height: height / scale)
-                    .scaleEffect(scale, anchor: .topLeading)
-                    .frame(width: width, height: height, alignment: .topLeading)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
-                    .padding(.top, 40)
-                    .padding(.horizontal, 40)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                // With too little room (a small phone at an accessibility
+                // text size, where the texts above take the height) the
+                // preview is left out rather than given a negative frame.
+                if width >= 1, height >= 1, scale > 0 {
+                    TxDetailScreen(viewModel: preview, chrome: .none, onClose: {}, contactReturn: nil, openURL: { _ in })
+                        // Starts scrolled to the end, where the Tax Category row
+                        // sits above only the action rows, so a long address list
+                        // or a short sheet can't push it out of view. Content
+                        // shorter than the preview stays top-aligned.
+                        .defaultScrollAnchor(.bottom, for: .initialOffset)
+                        .frame(width: width / scale, height: height / scale)
+                        .scaleEffect(scale, anchor: .topLeading)
+                        .frame(width: width, height: height, alignment: .topLeading)
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
+                        .padding(.top, 40)
+                        .padding(.horizontal, 40)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 30))
             .clipShape(RoundedRectangle(cornerRadius: 30))
