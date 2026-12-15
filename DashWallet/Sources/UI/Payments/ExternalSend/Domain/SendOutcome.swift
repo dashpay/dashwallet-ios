@@ -31,6 +31,12 @@ struct MaxNotConfirmedAtSend: Error {
     let underlying: Error
 }
 
+/// A Shielded Max's sweep plan, made again right before its spend, was refused (`ShieldedRefusal`): only a plan ran,
+/// so nothing was dispatched, and Send failed says `reason`.
+struct ShieldedSpendPlanRefused: Error {
+    let reason: NotSentReason
+}
+
 /// A Core to Shielded transfer that stopped before its SDK lock call (`ShieldedTransferCoordinator.reachedLocking`):
 /// nothing was built or sent, whatever `underlying` is.
 struct TransferStoppedBeforeLock: Error {
@@ -75,6 +81,8 @@ enum SendOutcome {
             self = .notSent(.expired)
         } else if error is MaxNotConfirmedAtSend {
             self = .notSent(.balanceChanged)
+        } else if let refused = error as? ShieldedSpendPlanRefused {
+            self = .notSent(refused.reason)
         } else if error is MinimumAmountRefusal {
             self = .notSent(.belowMinimum)
         } else if let stopped = error as? TransferStoppedBeforeLock {
@@ -212,9 +220,8 @@ enum SendOutcome {
     }
 
     /// Whether a payment the wallet classes not sent may have been refused because another payment blocks it: an
-    /// earlier payment for the same inputs, contact or identity is still settling (Rust's `is_retryable`, which never
-    /// allows running these again). A shielded recovery that cannot run is not one: it is not sent, and its words say
-    /// the wallet needs recovery (`NotSentReason.needsRecovery`). Some have codes of
+    /// earlier payment for the same inputs, contact or identity is still settling, or the shielded recovery that would
+    /// settle it cannot run yet (Rust's `is_retryable`, which never allows running these again). Some have codes of
     /// their own. Others, `InputMidBroadcast` (an input still held by an earlier broadcast) and the token pool's
     /// pending spend among them, reach Swift under the codes the FFI folds unnamed failures into (`walletOperation`,
     /// `unknown`; dashpay/platform#4309), next to refusals proven not sent that the case cannot tell apart: a fold code
@@ -241,7 +248,7 @@ enum SendOutcome {
     private static func blockReading(of error: PlatformWalletError) -> BlockReading {
         switch error {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
-             .publicContactRequestUnconfirmed:
+             .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
             return .named
         case .walletOperation, .unknown:
             return .fold
@@ -265,7 +272,7 @@ enum SendOutcome {
              .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
-             .consensusRejection, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
+             .consensusRejection:
             return .other
         }
     }
@@ -304,21 +311,11 @@ enum SendOutcome {
             return .notSent(.failed)
         case .shieldedWithdrawalAmountOutOfRange:
             return .notSent(.amountOutOfRange)
-        // The wallet's Shielded recovery cannot run (its record damaged, or it needs the account and its keys): the
-        // operation refuses before anything is built.
-        case .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
-            return .notSent(.needsRecovery)
-        // Unclassified, these come only from before any wallet operation: the SDK's Swift side throws them before its
-        // FFI call (admission during shutdown, a manager not configured, an argument it refuses), and the FFI from its
-        // argument checks (a handle it does not know, a pointer or value it refuses); every wallet error the FFI
-        // returns carries a class. Nothing was dispatched.
-        case .invalidHandle, .invalidParameter:
-            return .notSent(.failed)
         // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
         // In progress when unclassified: not proven to be before the payment left.
-        case .nullPointer, .invalidIdentifier, .walletOperation,
+        case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .walletOperation,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
              .memoryAllocation, .arithmeticOverflow, .assetLockNotTracked, .assetLockAlreadyConsumed,
              .assetLockFundingMismatch, .assetLockRecipientMismatch, .assetLockNotChainLocked,
@@ -335,7 +332,8 @@ enum SendOutcome {
              .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
-             .shieldedIdentityDebitPending, .notFound, .consensusRejection, .unknown:
+             .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
+             .consensusRejection, .unknown:
             return .inFlight
         }
     }
@@ -446,7 +444,8 @@ enum NotSentReason {
     case belowMinimum
     /// A Shielded withdrawal's amount is outside what Platform accepts for its Core fee.
     case amountOutOfRange
-    /// The wallet's Shielded recovery cannot run, so a Shielded spend is refused until it does.
+    /// The wallet's Shielded recovery cannot run, so a Shielded spend's plan is refused until it does (read only where
+    /// a plan is made, `ShieldedRefusal`; a spend's own failure keeps the delivery class's reading).
     case needsRecovery
     case expired
     /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it (for a Shielded Max,

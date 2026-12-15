@@ -237,6 +237,8 @@ final class SendOutcomeMappingTests: XCTestCase {
                 .shieldedIdentityDebitPending(Self.rawSdkText, payment: payment),
                 .privateContactRequestPending(Self.rawSdkText, payment: payment),
                 .publicContactRequestUnconfirmed(Self.rawSdkText, payment: payment),
+                .shieldedRecoveryCorrupted(Self.rawSdkText, payment: payment),
+                .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: payment),
             ]
             for error in blocked { assertInFlight(error) }
         }
@@ -323,46 +325,16 @@ final class SendOutcomeMappingTests: XCTestCase {
         }
     }
 
-    /// A Shielded recovery that cannot run is not another payment blocking this one: classed not sent (or with no
-    /// class), it is not sent with its own words, on every route and through the coordinator's wrapper; classed maybe
-    /// sent, it stays in progress.
-    func testAShieldedRecoveryThatCannotRunIsNotSentWithItsOwnWords() {
-        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
-        let maybeSent = PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)
-        for payment in [notSent, nil] {
-            let errors: [PlatformWalletError] = [
-                .shieldedRecoveryCorrupted(Self.rawSdkText, payment: payment),
-                .shieldedRecoveryKeysRequired(Self.rawSdkText, payment: payment),
-            ]
-            for error in errors {
-                XCTAssertFalse(SendOutcome.mayBeBlockedByAnotherPayment(error), "\(error)")
-                XCTAssertEqual(assertNotSent(error), .needsRecovery, "\(error)")
-                XCTAssertEqual(assertNotSent(CoordinatorError.transferFailed(error)), .needsRecovery, "\(error)")
-            }
-        }
-        assertInFlight(PlatformWalletError.shieldedRecoveryKeysRequired(Self.rawSdkText, payment: maybeSent))
+    /// A Shielded spend plan's own refusal (`ShieldedSpendPlanRefused`, only a plan ran) is not sent with its reason;
+    /// the planning reading (`ShieldedRefusal.read`) is the only producer.
+    func testARefusedShieldedSpendPlanIsNotSentWithItsReason() {
+        XCTAssertEqual(assertNotSent(ShieldedSpendPlanRefused(reason: .needsRecovery)), .needsRecovery)
+        XCTAssertEqual(assertNotSent(ShieldedSpendPlanRefused(reason: .failed)), .failed)
         XCTAssertEqual(NotSentReason.needsRecovery.localizedMessage, ShieldedRefusal.needsRecoveryText)
     }
 
-    /// With no class, `invalidHandle` and `invalidParameter` come only from before any wallet operation: the SDK's
-    /// Swift side before its FFI call (shutdown admission, a manager not configured, an argument it refuses) and the
-    /// FFI's argument checks; every wallet error the FFI returns is classed. Not sent, with Retry; classed maybe sent,
-    /// in progress.
-    func testUnclassifiedHandleAndParameterRefusalsAreNotSent() {
-        let errors: [PlatformWalletError] = [
-            .invalidHandle("manager shutdown is in progress; shieldedTransfer rejected"),
-            .invalidHandle("PlatformWalletManager not configured"),
-            .invalidParameter("walletId must be exactly 32 bytes"),
-        ]
-        for error in errors {
-            XCTAssertEqual(assertNotSent(error), .failed, "\(error)")
-            XCTAssertEqual(assertNotSent(CoordinatorError.transferFailed(error)), .failed, "\(error)")
-        }
-        assertInFlight(PlatformWalletError.invalidParameter(
-            Self.rawSdkText, payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)))
-    }
-
     func testRefusalsNotProvenBeforeSubmissionStayInFlight() {
+        assertInFlight(PlatformWalletError.invalidParameter(Self.rawSdkText))
         assertInFlight(PlatformWalletError.invalidIdentifier(Self.rawSdkText))
         assertInFlight(PlatformWalletError.identityBalanceUnavailable(Self.rawSdkText))
         // The Rust `IdentityNotFound` reaches Swift as `.unknown` at the pin; on the Core -> Identity top-up it can

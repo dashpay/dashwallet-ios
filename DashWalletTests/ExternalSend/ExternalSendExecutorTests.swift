@@ -2614,27 +2614,22 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// At execute, every Shielded route reads the spend's failure through `SendOutcome`: a recovery that cannot run is
-    /// not sent with its own words, and a refusal raised before the FFI (shutdown, not configured) is not sent, with
-    /// Retry; the same codes classed maybe sent stay in progress.
-    func testEveryShieldedRouteReadsARecoveryOrAPreFFIRefusalAtExecuteAsNotSent() async throws {
+    /// At execute, every Shielded route reads the spend's failure as the base does (#1642): a recovery code is
+    /// another payment that may block it, and an unclassified handle or parameter refusal is not proven before the
+    /// payment left, so both stay in progress; the planning steps read them apart (`ShieldedRefusal.read`).
+    func testEveryShieldedRouteKeepsTheBaseReadingOfARecoveryOrAnUnclassedRefusalAtExecute() async throws {
         let executor = makeExecutor()
-        let cases: [(PlatformWalletError, String?)] = [
-            (.shieldedRecoveryCorrupted("record", payment: Self.planRefused), "needsRecovery"),
-            (.invalidHandle("manager shutdown is in progress"), "failed"),
-            (.invalidParameter("walletId must be exactly 32 bytes"), "failed"),
-            (.shieldedRecoveryKeysRequired("keys", payment: PlatformPaymentClass(delivery: .maybeSent,
-                                                                                isRetryable: false)), nil),
+        let cases: [PlatformWalletError] = [
+            .shieldedRecoveryCorrupted("record", payment: Self.planRefused),
+            .shieldedRecoveryKeysRequired("keys", payment: Self.planRefused),
+            .invalidHandle("manager shutdown is in progress"),
+            .invalidParameter("walletId must be exactly 32 bytes"),
         ]
         for route in shieldedCoordinatorRoutes {
-            for (error, reason) in cases {
+            for error in cases {
                 credits.result = .failed(CoordinatorError.transferFailed(error), handedOver: false)
                 let outcome = await executor.send(try await prepare(executor, route))
-                if let reason {
-                    XCTAssertTrue(isNotSent(outcome, reason), "\(route) \(error): \(outcome)")
-                } else {
-                    XCTAssertTrue(isInFlight(outcome), "\(route) \(error): \(outcome)")
-                }
+                XCTAssertTrue(isInFlight(outcome), "\(route) \(error): \(outcome)")
             }
         }
         credits.result = .completed
@@ -2743,43 +2738,39 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testAShieldedMaxAtSpendIsReplannedAndComparedByDigest() async throws {
         var asked = 0
         let same = Data([1, 2, 3])
-        func atSpend(waiting: Bool = false, _ replan: () async throws -> Data) async -> CoordinatorError? {
+        func atSpend(waiting: Bool = false, _ replan: () async throws -> Data) async -> Error? {
             await ShieldedTransferCoordinator.sweepRefusalAtSpend(
                 plannedDigest: same, isSpendWaiting: waiting, replan: replan)
         }
+        func coordinatorError(_ error: Error?) -> CoordinatorError? { error as? CoordinatorError }
         let waiting = await atSpend(waiting: true) { asked += 1; return same }
         XCTAssertEqual(asked, 0)
-        guard case .shieldedSweepWaiting(nil)? = waiting else { return XCTFail("\(String(describing: waiting))") }
+        guard case .shieldedSweepWaiting(nil)? = coordinatorError(waiting) else { return XCTFail("\(String(describing: waiting))") }
         let unchanged = await atSpend { same }
         XCTAssertNil(unchanged)
         let moved = await atSpend { Data([9]) }
-        guard case .shieldedSweepChanged? = moved else { return XCTFail("\(String(describing: moved))") }
+        guard case .shieldedSweepChanged? = coordinatorError(moved) else { return XCTFail("\(String(describing: moved))") }
         let short = await atSpend { throw Self.fold }
-        guard case .shieldedSweepChanged? = short else { return XCTFail("\(String(describing: short))") }
+        guard case .shieldedSweepChanged? = coordinatorError(short) else { return XCTFail("\(String(describing: short))") }
         let blocked = await atSpend { throw PlatformWalletError.shieldedTipPending("tip", payment: Self.planRefused) }
-        guard case .shieldedSweepWaiting(nil)? = blocked else { return XCTFail("\(String(describing: blocked))") }
-        // A re-plan the SDK could not make keeps a Retry; one only an update lifts keeps its own not-sent reading.
-        let retryable = await atSpend {
-            throw PlatformWalletError.shieldedNoRecordedAnchor(
-                "19", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
-        }
-        guard let retryable, case .transferFailed = retryable else { return XCTFail("\(String(describing: retryable))") }
-        XCTAssertTrue(isNotSent(SendOutcome(error: retryable), "failed"))
-        let notSDK = await atSpend { throw LiveShieldedSpendPlanner.PlanUnavailable() }
-        guard let notSDK, case .shieldedBalanceUnavailable = notSDK else { return XCTFail("\(String(describing: notSDK))") }
-        XCTAssertTrue(isNotSent(SendOutcome(error: notSDK), "failed"))
-        let permanent = await atSpend {
-            throw PlatformWalletError.networkProtocolVersionUnsupported("81", payment: Self.planRefused)
-        }
-        guard let permanent, case .transferFailed = permanent else { return XCTFail("\(String(describing: permanent))") }
-        XCTAssertTrue(isNotSent(SendOutcome(error: permanent), "failed"))
-        // A recovery that cannot run is not sent with its own words; a Swift-side refusal before the FFI is a Retry.
+        guard case .shieldedSweepWaiting(nil)? = coordinatorError(blocked) else { return XCTFail("\(String(describing: blocked))") }
+        // Only a plan ran, so any other refusal of it is not sent: a recovery to finish with its own words; a retryable
+        // code, a refusal raised in Swift (shutdown) or not the SDK's, and one only an update lifts, with Retry.
         let recovery = await atSpend {
             throw PlatformWalletError.shieldedRecoveryKeysRequired("keys", payment: Self.planRefused)
         }
         XCTAssertTrue(isNotSent(SendOutcome(error: try XCTUnwrap(recovery)), "needsRecovery"))
-        let shutDown = await atSpend { throw PlatformWalletError.invalidHandle("manager shutdown is in progress") }
-        XCTAssertTrue(isNotSent(SendOutcome(error: try XCTUnwrap(shutDown)), "failed"))
+        let failures: [Error] = [
+            PlatformWalletError.shieldedNoRecordedAnchor(
+                "19", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)),
+            PlatformWalletError.invalidHandle("manager shutdown is in progress"),
+            LiveShieldedSpendPlanner.PlanUnavailable(),
+            PlatformWalletError.networkProtocolVersionUnsupported("81", payment: Self.planRefused),
+        ]
+        for failure in failures {
+            let refused = await atSpend { throw failure }
+            XCTAssertTrue(isNotSent(SendOutcome(error: try XCTUnwrap(refused)), "failed"), SendDecision.errorName(failure))
+        }
 
         // Read as the executor reads a Shielded Max's failure: not confirmed (planned again), or an earlier payment.
         for route in shieldedCoordinatorRoutes {

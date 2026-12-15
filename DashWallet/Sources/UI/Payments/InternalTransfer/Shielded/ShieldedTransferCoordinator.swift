@@ -737,20 +737,20 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Why a planned sweep is no longer sent at spend, or nil when it still is. An earlier spend still confirming waits
     /// (`shieldedSweepWaiting`, no amount), without asking the SDK. Otherwise a fresh `.sweepAll` plan (`replan`) must
     /// select the same notes (`plannedDigest`): another selection, or notes the SDK reads as changed (short, too many,
-    /// out of range, changed), is a Max not confirmed (`shieldedSweepChanged`), which Send plans again. A re-plan the
-    /// SDK could not make keeps its own failure (`transferFailed`, read by the delivery class: a Retry where it allows
-    /// one), and an earlier payment that blocks it waits.
+    /// out of range, changed), is a Max not confirmed (`shieldedSweepChanged`), which Send plans again. Any other
+    /// refusal of that plan is not sent, as only a plan ran (`ShieldedSpendPlanRefused`: a recovery to finish, or a
+    /// failure with Retry), and an earlier payment that blocks it waits.
     nonisolated static func sweepRefusalAtSpend(
         plannedDigest: Data, isSpendWaiting: Bool, replan: () async throws -> Data
-    ) async -> CoordinatorError? {
+    ) async -> Error? {
         if isSpendWaiting {
             DWLogger.log("Shielded Max at spend: an earlier spend still confirms")
-            return .shieldedSweepWaiting(nil)
+            return CoordinatorError.shieldedSweepWaiting(nil)
         }
         do {
             guard try await replan() == plannedDigest else {
                 DWLogger.log("Shielded Max at spend: the sweep selects other notes")
-                return .shieldedSweepChanged
+                return CoordinatorError.shieldedSweepChanged
             }
             DWLogger.log("Shielded Max at spend: the sweep still selects the planned notes")
             return nil
@@ -759,15 +759,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
             DWLogger.log("Shielded Max at spend: re-plan refused refusal=\(refusal) cause=\(SendDecision.errorName(error))")
             switch refusal {
             case .earlierPaymentPending:
-                return .shieldedSweepWaiting(nil)
+                return CoordinatorError.shieldedSweepWaiting(nil)
             case .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged:
-                return .shieldedSweepChanged
-            case .needsRecovery, .permanent:
-                return .transferFailed(error)
-            case .unreadable:
-                // Not the SDK's own refusal (no wallet or manager now): nothing was spent, Retry.
-                guard error is PlatformWalletError else { return .shieldedBalanceUnavailable }
-                return .transferFailed(error)
+                return CoordinatorError.shieldedSweepChanged
+            // Only a plan ran: nothing was dispatched.
+            case .needsRecovery:
+                return ShieldedSpendPlanRefused(reason: .needsRecovery)
+            case .permanent, .unreadable:
+                return ShieldedSpendPlanRefused(reason: .failed)
             }
         }
     }
