@@ -162,10 +162,37 @@ struct ExploreMenuScreen: View {
             onInfo: nil)
         merchantVC.payWithDashHandler = { onShowSendPayment() }
         merchantVC.onGiftCardPurchased = { txId in
-            vc?.popToRootViewController(animated: false)
-            onShowGiftCard(txId)
+            Self.popToRootAfterCurrentTransition(vc) {
+                onShowGiftCard(txId)
+            }
         }
         vc?.pushViewController(merchantVC, animated: true)
+    }
+
+    /// Takes the tab back to its root once the pay screen's own dismissal has finished, and only
+    /// then runs `then` (which switches to Home and shows the card).
+    ///
+    /// The pay screen dismisses itself (an animated pop) just before the purchase callback runs.
+    /// Switching tabs while that pop is still running leaves it unfinished while the tab is off
+    /// screen, and the pop to the root asked for meanwhile never happens: the tab kept the whole
+    /// Explore stack, with the tab bar over it when the user came back.
+    static func popToRootAfterCurrentTransition(_ navigationController: UINavigationController?,
+                                                then: @escaping () -> Void) {
+        // The dismissal may only start on the next turn of the run loop.
+        DispatchQueue.main.async { [weak navigationController] in
+            guard let navigationController else { then(); return }
+            let popAndContinue = { [weak navigationController] in
+                navigationController?.popToRootViewController(animated: false)
+                then()
+            }
+            guard let coordinator = navigationController.transitionCoordinator else {
+                popAndContinue()
+                return
+            }
+            coordinator.animate(alongsideTransition: nil) { _ in
+                popAndContinue()
+            }
+        }
     }
 
     /// Same auth gate the row carried in the More menu — the portal

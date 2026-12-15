@@ -127,6 +127,63 @@ final class ExploreListNavigationTests: XCTestCase {
         XCTAssertTrue(sold)
         XCTAssertEqual(purchasedGiftCard, Data([1, 2]))
     }
+
+    // MARK: - After a gift card purchase
+
+    func testPurchaseTakesTheTabBackToItsRootBeforeShowingTheCard() {
+        let root = UIViewController()
+        let navigationController = UINavigationController(rootViewController: root)
+        navigationController.pushViewController(UIViewController(), animated: false)
+        navigationController.pushViewController(UIViewController(), animated: false)
+
+        let shown = expectation(description: "card shown")
+        var stackWhenShown: [UIViewController] = []
+        ExploreMenuScreen.popToRootAfterCurrentTransition(navigationController) {
+            stackWhenShown = navigationController.viewControllers
+            shown.fulfill()
+        }
+        wait(for: [shown], timeout: 1)
+
+        XCTAssertEqual(stackWhenShown, [root])
+    }
+
+    /// The pay screen's own animated dismissal is still running when the purchase callback runs.
+    /// The tab must still end on its root, and the card is shown only after that.
+    func testPurchaseDuringTheDismissalWaitsForItThenTakesTheTabBackToItsRoot() {
+        let root = UIViewController()
+        let navigationController = UINavigationController(rootViewController: root)
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = navigationController
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        navigationController.pushViewController(UIViewController(), animated: false)
+        navigationController.pushViewController(UIViewController(), animated: false)
+        navigationController.pushViewController(UIViewController(), animated: false)
+        waitForMainQueue()
+
+        navigationController.popViewController(animated: true)
+        let shown = expectation(description: "card shown")
+        var stackWhenShown: [UIViewController] = []
+        ExploreMenuScreen.popToRootAfterCurrentTransition(navigationController) {
+            stackWhenShown = navigationController.viewControllers
+            shown.fulfill()
+        }
+        wait(for: [shown], timeout: 5)
+
+        XCTAssertEqual(stackWhenShown, [root])
+    }
+
+    func testPurchaseWithoutANavigationControllerStillShowsTheCard() {
+        let shown = expectation(description: "card shown")
+        ExploreMenuScreen.popToRootAfterCurrentTransition(nil) { shown.fulfill() }
+        wait(for: [shown], timeout: 1)
+    }
+
+    private func waitForMainQueue() {
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 1)
+    }
 }
 
 // MARK: - Test doubles
