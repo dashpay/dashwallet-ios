@@ -567243,7 +567243,7 @@
         }
       }
     },
-    "This amount is outside what Platform allows for a withdrawal after the Core fee" : {
+    "This amount is outside what Platform allows for a withdrawal after the Core fee." : {
       "comment" : "External send"
     },
     "This amount needs more notes than one payment can carry. Send less." : {

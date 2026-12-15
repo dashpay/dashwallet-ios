@@ -81,7 +81,9 @@ struct SourceFacts: Equatable {
     /// Confirm refused the typed amount on its binding fee, which can be above Send's estimate. Holds until the
     /// amount or the source changes.
     var confirmRefusedAmount = false
-    /// Why Confirm refused the typed amount, when it is not the balance (`confirmRefusedAmount`); nil otherwise.
+    /// The reason shown under a typed amount Confirm refused: the reason of a refusal other than the balance
+    /// (`confirmRefusedAmount` is then false), or, for a Shielded source, any reason the SDK's plan gave, the balance
+    /// included; nil when there is none.
     var confirmRefusalReason: String?
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?

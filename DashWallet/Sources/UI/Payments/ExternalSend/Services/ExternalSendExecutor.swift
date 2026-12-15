@@ -266,7 +266,7 @@ enum ShieldedRefusal: Error, Equatable {
         localized: "The Shielded balance is spread over more notes than one payment can carry.",
         comment: "External send")
     static let outsideWithdrawalRangeText = String(
-        localized: "This amount is outside what Platform allows for a withdrawal after the Core fee",
+        localized: "This amount is outside what Platform allows for a withdrawal after the Core fee.",
         comment: "External send")
     static var needsRecoveryText: String { NotSentReason.needsRecovery.localizedMessage }
     static var permanentText: String { NotSentReason.shieldedNeedsUpdate.localizedMessage }

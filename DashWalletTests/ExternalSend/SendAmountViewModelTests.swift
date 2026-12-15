@@ -2253,7 +2253,7 @@ final class SendAmountViewModelTests: XCTestCase {
 
     /// Preparation refused a typed amount on a route it checks as Send does (the Platform to Shielded capacity, the
     /// balance less the estimate): Send's re-check decides, so an amount it now accepts is ready. (A Shielded source is
-    /// refused by the SDK's plan and marked: `testATypedShieldedRefusalAtContinueIsMarkedOnSend`.)
+    /// refused by the SDK's plan, whose reason shows without blocking: `testATypedShieldedRefusalAtContinueShowsItsReasonWithoutBlocking`.)
     func testARefusalAtPreparationThatSendsReCheckAcceptsIsReady() async {
         let cases: [(SendSource, Destination, SendRoute)] = [
             (.platform, destination(.shieldedAddress, text: "shielded-" + coreText), .platformToShielded),

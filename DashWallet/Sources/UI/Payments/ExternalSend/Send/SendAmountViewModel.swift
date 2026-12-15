@@ -622,7 +622,9 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Confirm found the balance no longer covers the binding fee: read the balance again, plan a Max amount
     /// again and estimate once more. A typed Core to Core amount, whose binding fee Send never sees, stays not enough
-    /// until it or the source changes. On every other route preparation refused it only by checks Send makes too
+    /// until it or the source changes. A typed Shielded amount is refused by the SDK's plan, which Send does not run:
+    /// it shows that plan's reason and stays ready (`confirmReportedRefusal`). On every other route preparation refused
+    /// it only by checks Send makes too
     /// (`ExternalSendExecutor.preparationChecksAsSendDoes`): Send's re-check decides it, so an amount it now accepts is
     /// ready, and the next Continue checks it again. A typed Platform to Core amount is asked of the SDK again at
     /// once, so its reason shows. It carries only refusals before anything is sent (preparation's, Confirm's Identity
