@@ -18,6 +18,8 @@
 import Foundation
 import Moya
 
+private let logger = AppLogger(category: "http-client")
+
 typealias CompletionHandler = (Swift.Result<Response, HTTPClientError>) -> ()
 
 private let acceptableCodes = Array(200..<300)
@@ -176,11 +178,12 @@ extension HTTPClient {
                 // Body left unprinted on purpose: the CTX rates response alone
                 // is ~3000 lines of pretty-printed pairs, and dumping it
                 // synchronously here stalls the UI for about a second and
-                // buries every other line in a diagnostic log. Print the size
+                // buries every other line in a diagnostic log. Log the size
                 // instead; uncomment the body when debugging a specific
                 // endpoint's payload.
-                print("HTTP \(response.statusCode) \(target.path) — \(response.data.count) bytes")
-                // print(try? JSONSerialization.jsonObject(with: response.data, options: .allowFragments))
+                let endpoint = AppLogMessage.caseName(of: target) ?? "\(Target.self)"
+                logger.debug("HTTP \(response.statusCode) \(endpoint, privacy: .public) — \(response.data.count) bytes")
+                // logger.debug("\(String(data: response.data, encoding: .utf8) ?? "<non-utf8>", privacy: .public)")
                 #endif
 
                 // Feed the auth stack's monotone clock from the TLS-protected
@@ -204,10 +207,40 @@ extension HTTPClient {
                     completion(.failure(.statusCode(response)))
                 }
             case .failure(let error):
-                DWLogger.log("HTTPClient failure: \(String(describing: error))")
+                let endpoint = AppLogMessage.caseName(of: target) ?? "\(Target.self)"
+                let line: AppLogMessage = "HTTPClient failure: \(endpoint, privacy: .public): \(error)"
+                if error.isRequestCancelled {
+                    logger.info(line)
+                } else {
+                    logger.warning(line)
+                }
                 completion(.failure(.moya(error)))
             }
         }
+    }
+}
+
+// MARK: - Answers about the request
+
+extension HTTPClientError {
+    /// A non-2xx that is the server's verdict on what was sent (400, 404, 422). Any other status is
+    /// a failure of the service or the session, whatever its body says.
+    static func isVerdictOnTheRequest(_ error: Error) -> Bool {
+        guard case HTTPClientError.statusCode(let response) = error else { return false }
+        return [400, 404, 422].contains(response.statusCode)
+    }
+}
+
+// MARK: - Cancelled requests
+
+private extension MoyaError {
+    /// The request was cancelled by the app, as URLSession or Alamofire tells it.
+    var isRequestCancelled: Bool {
+        guard case .underlying(let error, _) = self else { return false }
+        let cause = error.asAFError?.underlyingError ?? error
+        let nsError = cause as NSError
+        return error.asAFError?.isExplicitlyCancelledError == true
+            || (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled)
     }
 }
 

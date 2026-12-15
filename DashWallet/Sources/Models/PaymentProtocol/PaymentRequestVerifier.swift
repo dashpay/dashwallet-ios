@@ -21,6 +21,8 @@
 import Foundation
 import Security
 
+private let logger = AppLogger(category: "payment-request-verifier")
+
 extension PaymentRequestVerifier {
     /// Outcome of verifying a `PaymentRequest`.
     struct Verdict {
@@ -73,9 +75,11 @@ struct PaymentRequestVerifier {
             if !trusted {
                 certificateFailure = certs.isEmpty ? .missingCertificate : .untrustedChain
                 isValid = false
-                // The screen names only the failure kind; the log keeps the system's reason
-                // (expired certificate, unknown root, ...) for a support case.
-                DWLogger.log("BIP70: certificate trust failed, certificates=\(certs.count) create_status=\(createStatus) reason=\(trustError.map { String(describing: $0) } ?? "none")")
+                // The screen names only the failure kind; the log keeps the system's error
+                // domain and code (expired certificate, unknown root, ...) for a support case,
+                // never its text, which quotes certificate names.
+                logger.error(
+                    "BIP70: certificate trust failed, certificates=\(certs.count) create_status=\(createStatus) reason=\(trustError.map { AppLogMessage.errorSummary($0 as Error) } ?? "none", privacy: .public)")
             }
 
             // Verify the signature with the leaf public key (works even if trust failed, matching

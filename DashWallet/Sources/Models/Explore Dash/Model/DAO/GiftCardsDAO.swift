@@ -19,6 +19,8 @@ import Foundation
 import SQLite
 import Combine
 
+private let logger = AppLogger(category: "gift-cards-dao")
+
 // MARK: - GiftCardsDAO
 
 protocol GiftCardsDAO {
@@ -101,7 +103,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
             self.giftCardTxId = dto.txId
             updateAllCardsSubject()
         } catch {
-            print(error)
+            logger.error("GiftCardsDAO: create failed: \(error)")
         }
     }
     
@@ -114,7 +116,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
             cacheSet(results.first, forKey: key)
             return results.first
         } catch {
-            print(error)
+            logger.error("GiftCardsDAO: get failed: \(error)")
         }
         
         return nil
@@ -188,7 +190,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
                 updateAllCardsSubject()
             }
         } catch {
-            print(error)
+            logger.error("GiftCardsDAO: updateRedeemUrl failed: \(error)")
         }
     }
     
@@ -202,7 +204,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
             try await execute(deleteQuery)
             updateAllCardsSubject()
         } catch {
-            print(error)
+            logger.error("GiftCardsDAO: delete failed: \(error)")
         }
     }
     
@@ -210,7 +212,7 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
         do {
             return try await prepare(GiftCard.table)
         } catch {
-            print(error)
+            logger.error("GiftCardsDAO: all failed: \(error)")
         }
         
         return []
@@ -288,7 +290,7 @@ extension GiftCardsDAOImpl {
                 var result: [T] = []
                 
                 do {
-                    for row in try db.prepare(statement) {
+                    for row in try Array(db.prepareRowIterator(statement)) {
                         let rowItem = T(row: row)
                         result.append(rowItem)
                     }

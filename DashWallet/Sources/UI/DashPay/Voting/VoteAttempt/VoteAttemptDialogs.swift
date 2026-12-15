@@ -71,7 +71,7 @@ struct VoteAttemptDialog: View {
                     : String(
                         localized: "If block wins when voting ends, nobody can ever request this username again. You can cancel your vote until voting ends.",
                         comment: "Voting"),
-                positiveButtonText: String(localized: "Block", comment: "Voting"),
+                positiveButtonText: String(localized: "Block (vote)", defaultValue: "Block", comment: "Voting: the button that casts a vote to block a username"),
                 positiveButtonAction: onConfirm,
                 negativeButtonText: String(localized: "Cancel", comment: ""),
                 negativeButtonAction: onDismiss,

@@ -16,10 +16,13 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   approval sheet. From 14 it derives a session key for the request, registers it on the identity
   bound to the app's contract with a budget and an expiry, and publishes the encrypted key to the
   App Connect system contract. Below 14 App Connect is not offered.
-  [ADR-0053](../../adr/0053-open-dashconnect-on-mainnet-and-gate-each-request-by-protocol-14.md).
+  [ADR-0053](../../adr/0053-open-dashconnect-on-mainnet-and-gate-each-request-by-protocol-14.md);
+  its refusal of `dash-key:` on mainnet holds on every network since
+  [ADR-0080](../../adr/0080-refuse-dash-key-and-dash-st-codes-on-every-network.md).
 - **App Connect v2 only** ([#1301](https://github.com/dashpay/dashwallet-ios/pull/1301)). The
-  two-scan (v1) login is removed: a v1 `dash-key` QR is refused with a message asking the app for
-  a new code. [ADR-0028](../../adr/0028-answer-app-connect-v2-only-and-remove-the-two-scan-login.md).
+  two-scan (v1) login is removed. Since [ADR-0080](../../adr/0080-refuse-dash-key-and-dash-st-codes-on-every-network.md)
+  every `dash-key:` code, v1 or v2, is refused with one message that asks for a DashPay connect
+  link. [ADR-0028](../../adr/0028-answer-app-connect-v2-only-and-remove-the-two-scan-login.md).
 - **Connections come from the identity** ([#1301](https://github.com/dashpay/dashwallet-ios/pull/1301)).
   Before each identity update the wallet records an intent: the keys it is about to add or turn
   off, the app and the sealed response. The Connections rows are worked out from one read of the
@@ -45,8 +48,7 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   disconnect's read and that the read after the writes sees are left on and named in the result; a
   failure keeps the row and Disconnect can run again.
 - **DashConnect on mainnet.** The Connections page uses the real data source on every network. A
-  request on a network below protocol 14 is refused; on mainnet a `dash-key:` v2 code is refused and
-  a `dashpay://connect` request is answered
+  request on a network below protocol 14 is refused
   ([ADR-0053](../../adr/0053-open-dashconnect-on-mainnet-and-gate-each-request-by-protocol-14.md)).
 - **App Connect request v2** ([#1210](https://github.com/dashpay/dashwallet-ios/pull/1210)). A `v=2`
   code can name up to four auth bindings (a contract, a contract group or one document type) and
@@ -55,16 +57,17 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   per binding, and registers them in one identity update that also turns off the keys of its
   earlier grant on the same connection. The keys are published sealed on the App Connect contract,
   and for a request that came as a link the wallet asks `Return to <host>?` before it opens the
-  app's callback ([ADR-0056](../../adr/0056-know-no-app-and-ask-before-returning-to-one.md)). A `dash-key:` v2 code for mainnet is refused; a
-  `dashpay://connect` one is answered ([ADR-0053](../../adr/0053-open-dashconnect-on-mainnet-and-gate-each-request-by-protocol-14.md)).
+  app's callback ([ADR-0056](../../adr/0056-know-no-app-and-ask-before-returning-to-one.md)). A request comes as `dashpay://connect` on every
+  network.
   [ADR-0009](../../adr/0009-answer-app-connect-request-v2-with-wallet-derived-keys-under-wallet-limits.md).
 
 - **Connection states and disconnect** ([#1334](https://github.com/dashpay/dashwallet-ios/pull/1334)).
   A connection is Active, Confirming, Not delivered, Refused, Expired or Disconnected, worked out
   from what Platform shows now and the wallet's record, and one state table decides what it shows
   and offers ([ADR-0019](../../adr/0019-let-one-state-table-decide-what-a-connection-shows-and-offers.md)).
-  A request's age and a connection's expiry are judged by Platform's proved block time
-  ([ADR-0020](../../adr/0020-judge-request-age-and-expiry-by-proved-platform-block-time.md)); a
+  A request's age is judged by the wallet's clock, with Platform's proved block time also making it
+  stale, and a connection's expiry by the block time
+  ([ADR-0079](../../adr/0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md)); a
   request is answered at most once
   ([ADR-0017](../../adr/0017-answer-an-app-connect-request-at-most-once.md)). A disconnect turns
   off everything that may give the app access without a further question
@@ -93,6 +96,10 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   sign and whose key updates do not stop, and the next approval whose read of the identity after it
   succeeds, look the response up again and try to delete it.
 
+- **One kind of code.** Every `dash-key:` and `dash-st:` code is refused on every network, with a
+  message that asks for a DashPay connect link, and the token purchase that `dash-st:` carried is
+  removed ([ADR-0080](../../adr/0080-refuse-dash-key-and-dash-st-codes-on-every-network.md)).
+
 ## What it guarantees
 
 - The app gets new keys that only it holds, each bound to the contract, group or document type the
@@ -116,8 +123,10 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   approve sheet with funding limit and expiry pickers that shows every app as unknown and asks
   before returning to it
   ([ADR-0056](../../adr/0056-know-no-app-and-ask-before-returning-to-one.md)). A login request on
-  a wallet without a username opens nothing; the page asks for a username
-  ([ADR-0058](../../adr/0058-answer-a-login-without-a-username-with-the-pages-own-state.md)). The
+  a wallet without a username opens nothing; the page asks for a username. One that comes while the
+  username is still unknown (a cold start from a link) waits until the names are read
+  ([ADR-0089](../../adr/0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md),
+  superseding ADR-0058). The
   rules stay in Swift for now
   ([ADR-0055](../../adr/0055-keep-the-app-connect-rules-in-swift-until-android-shares-the-platform-wallet.md)).
 

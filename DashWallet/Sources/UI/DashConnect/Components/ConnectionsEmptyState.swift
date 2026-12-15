@@ -25,7 +25,7 @@ import SwiftUI
 /// and it offers to create one first.
 struct ConnectionsEmptyState: View {
     enum Kind {
-        case noApps(onScanQR: () -> Void, onMockScan: () -> Void)
+        case noApps(onScanQR: () -> Void)
         /// `onCreateUsername` is `nil` where username creation cannot be
         /// reached from here: the button is left out.
         case noUsername(onCreateUsername: (() -> Void)?)
@@ -94,8 +94,8 @@ struct ConnectionsEmptyState: View {
     @ViewBuilder
     private var action: some View {
         switch kind {
-        case let .noApps(onScanQR, onMockScan):
-            ScanQRButton(onScanQR: onScanQR, onMockScan: onMockScan)
+        case let .noApps(onScanQR):
+            ScanQRButton(onScanQR: onScanQR)
                 .padding(.horizontal, 60)
         case let .noUsername(onCreateUsername):
             if let onCreateUsername {
@@ -109,7 +109,7 @@ struct ConnectionsEmptyState: View {
 }
 
 #Preview("No apps") {
-    ConnectionsEmptyState(kind: .noApps(onScanQR: {}, onMockScan: {}))
+    ConnectionsEmptyState(kind: .noApps(onScanQR: {}))
         .background(Color.primaryBackground)
 }
 

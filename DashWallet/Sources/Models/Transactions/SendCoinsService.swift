@@ -63,11 +63,12 @@ public final class SendCoinsService: NSObject {
     }
 
     /// The gift card error for a payment whose broadcast outcome is unknown. The reason is the
-    /// SDK's diagnostic when the send error carries one; it is logged, never shown.
+    /// SDK's diagnostic when the send error carries one, otherwise the error's summary; it is
+    /// logged, never shown.
     static func paymentStatusUnknown(from unknown: WalletSendService.BroadcastOutcomeUnknown) -> DashSpendError {
         let reason = unknown.underlying.userInfo[WalletSendService.diagnosticKey] as? String
         return .paymentStatusUnknown(
-            txIdWire: unknown.txidWire, reason: reason ?? unknown.underlying.localizedDescription)
+            txIdWire: unknown.txidWire, reason: reason ?? AppLogMessage.errorSummary(unknown.underlying))
     }
 
     /// Submits a DashDEX (SwapKit) deposit. Memo-less routes remain a plain send to the
@@ -130,10 +131,13 @@ public final class SendCoinsService: NSObject {
         let service = makeBIP70Service()
         let result: SendResult
         do {
+            // Refused before the fetch, the price check and the prompt; the send itself holds
+            // the slot only from the build on.
+            try SendInFlight.refuseIfActive()
             result = try await service.confirmAndSendHeadless(
                 from: requestURL, scheme: uri.scheme, network: network,
                 callbackScheme: uri.callbackScheme, awaitAcceptance: awaitAcceptance,
-                validate: validate)
+                validate: validate, holdingSend: { try await SendInFlight.holding($0) })
         } catch BIP70Error.paymentNotAcknowledged(let txHashDisplay, let reason) {
             // The merchant may already hold the signed bytes; hand the caller the txid so the
             // order is recorded rather than dropped on the floor.

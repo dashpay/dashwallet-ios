@@ -384,7 +384,8 @@ struct HomeViewContent<Content: View>: View {
                             isSyncing: viewModel.isSyncing,
                             onCreate: { invitation, amountDuffs in
                                 delegate?.homeViewCreateUsername(with: invitation, amountDuffs: amountDuffs)
-                            })
+                            },
+                            onFinishRegistration: { delegate?.homeViewRequestUsername() })
                         .padding(.horizontal, 20)
                     } else if viewModel.showJoinDashpay {
                         JoinDashPayMenuItem(
@@ -870,6 +871,10 @@ struct HomeViewContent<Content: View>: View {
             
         case .tx(let txItem, let metadata):
             let icons = transactionRowIcons(txItem: txItem, metadata: metadata)
+            // The metadata names its own badge; a route or direction badge repeats the row's text.
+            let badgeLabel = metadata?.secondaryIcon != nil && (metadata?.icon != nil || metadata?.iconName != nil)
+                ? metadata?.secondaryIconLabel
+                : nil
             // Service/merchant metadata wins over the route pair — such rows
             // are external payments, not transfers of own funds.
             let routeSymbols = metadata == nil ? transferRouteSymbols(txItem: txItem) : nil
@@ -946,6 +951,7 @@ struct HomeViewContent<Content: View>: View {
                     self.selectedTxDataItem = txDataItem
                 }
             }
+            .secondaryIconAccessibilityLabel(badgeLabel)
             .frame(minHeight: 66)
 
         case .shieldedActivity(let item):
@@ -1264,5 +1270,14 @@ struct TransactionDetailsSheet: View {
 extension Data: Identifiable {
     public var id: String {
         return self.base64EncodedString()
+    }
+}
+
+private extension DashUIKit.TransactionView {
+    /// The badge's VoiceOver label when the row has one; without it DashUIKit keeps the badge
+    /// hidden from VoiceOver.
+    func secondaryIconAccessibilityLabel(_ label: String?) -> Self {
+        guard let label else { return self }
+        return secondaryIconAccessibilityLabel(Text(verbatim: label))
     }
 }

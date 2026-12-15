@@ -74,7 +74,8 @@ def format_texts(lproj_root, requests):
         rest = lines[len(results):]
         res = subprocess.run([binary, lproj_root], input="\n".join(rest) + "\n",
                              capture_output=True, text=True, encoding="utf-8")
-        done = [json.loads(line) for line in res.stdout.splitlines() if line]
+        # not splitlines(): JSON leaves U+2028, U+2029 and U+0085 unescaped
+        done = [json.loads(line) for line in res.stdout.split("\n") if line]
         results += done
         if res.returncode == 0:
             if len(done) != len(rest):

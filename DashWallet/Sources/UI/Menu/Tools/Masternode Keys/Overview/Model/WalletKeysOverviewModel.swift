@@ -160,7 +160,8 @@ struct MasternodeKeyUsage {
     /// Returns an empty map for key families with no on-chain address
     /// (operator / evonode operator); Rust resolves those instead.
     static func indexByAddress(family: MNKey, targets: Set<String>) -> [String: UInt32] {
-        resolveAddressIndexes(family: family, targets: targets).map
+        guard !targets.isEmpty else { return [:] }
+        return resolveAddressIndexes(family: family, targets: targets).map
     }
 
     /// The address join plus whether the wallet has a provider account of
@@ -174,8 +175,10 @@ struct MasternodeKeyUsage {
         family: MNKey,
         targets: Set<String>
     ) -> (map: [String: UInt32], hasProviderPool: Bool) {
-        guard !targets.isEmpty,
-              let deriver = MasternodeProviderKeyDeriver(key: family) else { return ([:], true) }
+        guard let deriver = MasternodeProviderKeyDeriver(key: family) else { return ([:], true) }
+        // No addresses to join says nothing about the account: report the
+        // pool as it is.
+        guard !targets.isEmpty else { return ([:], deriver.hasProviderPool) }
         var map: [String: UInt32] = [:]
         let upperBound = deriver.highestAddressIndex.map { $0 + 1 } ?? 0
         for index in 0..<upperBound {

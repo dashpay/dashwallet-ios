@@ -645,10 +645,11 @@ private final class PreviewLoadCounter {
 struct PreviewNodes: VotableMasternodeResolving {
     var nodes: [VoterNode] = []
     var mayBeIncomplete = false
+    var ownNodesCannotVote = false
     var isNodeListSynced = true
 
     func votableNodes() -> MasternodeVoterRegistry.Resolution {
-        .init(nodes: nodes, mayBeIncomplete: mayBeIncomplete)
+        .init(nodes: nodes, mayBeIncomplete: mayBeIncomplete, ownNodesCannotVote: ownNodesCannotVote)
     }
 }
 
@@ -703,6 +704,7 @@ private func previewScreen(
     contests: [DPNSContest],
     nodes: [VoterNode] = [],
     mayBeIncomplete: Bool = false,
+    ownNodesCannotVote: Bool = false,
     nodeListSynced: Bool = true,
     failure: Error? = nil,
     failAfterFirstLoad: Bool = false,
@@ -714,7 +716,9 @@ private func previewScreen(
 ) -> some View {
     let store = VotingStore(
         contests: PreviewContests(contests: contests, failure: failure, failAfterFirstLoad: failAfterFirstLoad),
-        nodes: PreviewNodes(nodes: nodes, mayBeIncomplete: mayBeIncomplete, isNodeListSynced: nodeListSynced),
+        nodes: PreviewNodes(
+            nodes: nodes, mayBeIncomplete: mayBeIncomplete, ownNodesCannotVote: ownNodesCannotVote,
+            isNodeListSynced: nodeListSynced),
         caster: PreviewCaster(),
         history: PreviewHistory(records: historyUnreadable ? nil : []),
         prefs: PreviewPrefs(),
@@ -754,6 +758,14 @@ private let previewNode = VoterNode(
 
 #Preview("Node list may be incomplete") {
     previewScreen(contests: previewContests, mayBeIncomplete: true)
+}
+
+#Preview("Own masternodes can't vote") {
+    previewScreen(contests: previewContests, ownNodesCannotVote: true)
+}
+
+#Preview("Own masternodes can't vote, a tracked node listed") {
+    previewScreen(contests: previewContests, nodes: [previewNode], ownNodesCannotVote: true)
 }
 
 #Preview("Load failed") {

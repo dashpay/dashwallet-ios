@@ -183,5 +183,5 @@ Button(action: onClose) {
 - Every label is a user-visible string: use `String(localized:)` (Objective-C:
   `NSLocalizedString`) so it lands in `DashWallet/Localizable.xcstrings`, or it ships
   English-only. The build's "Sync String Catalog" phase adds the entry; commit the
-  Catalog with the code. Translation sync pause: app texts are not pushed to or
-  pulled from the translation service until the owner decides how the Catalog travels.
+  Catalog with the code. App texts travel to and from the translation
+  service by hand before a release (`scripts/localization/TRANSLATION_SYNC.md`).

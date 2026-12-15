@@ -19,6 +19,8 @@ import Foundation
 import Combine
 import UIKit
 
+private let logger = AppLogger(category: "gift-card-details-view-model")
+
 struct GiftCardDetailsCardItem: Identifiable {
     let id: String
     let formattedPrice: String
@@ -296,18 +298,6 @@ class GiftCardDetailsViewModel: ObservableObject {
         }
     }
 
-    /// A poll failure as it may appear in the exported log: the error's kind only, never the
-    /// text a provider put into it.
-    nonisolated static func loggableError(_ error: Error) -> String {
-        if let error = error as? DashSpendError {
-            // A case with a payload reports its label only; one without prints just its name.
-            let label = Mirror(reflecting: error).children.first?.label ?? String(describing: error)
-            return "DashSpendError.\(label)"
-        }
-        let nsError = error as NSError
-        return "\(nsError.domain) \(nsError.code)"
-    }
-
     private func stopTicker() {
         tickerTimer?.invalidate()
         tickerTimer = nil
@@ -394,7 +384,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                             barcodeFormat: barcodeFormat
                         )
                     } catch {
-                        DWLogger.log("DashSpend: CTX gift card details not saved, will fetch again: \(Self.loggableError(error))")
+                        logger.error("DashSpend: CTX gift card details not saved, will fetch again: \(error)")
                         return
                     }
                     DWLogger.log("DashSpend: CTX barcode format: \(barcodeFormat), "
@@ -434,7 +424,7 @@ class GiftCardDetailsViewModel: ObservableObject {
             } else {
                 pollInterval = min(pollInterval * 2, maxPollInterval)
             }
-            DWLogger.log("DashSpend: Failed to fetch gift card info (attempt \(attempt)): \(Self.loggableError(error))")
+            logger.warning("DashSpend: Failed to fetch gift card info (attempt \(attempt)): \(error)")
         }
     }
 
@@ -525,7 +515,7 @@ class GiftCardDetailsViewModel: ObservableObject {
             } else {
                 pollInterval = min(pollInterval * 2, maxPollInterval)
             }
-            DWLogger.log("DashSpend: Failed to fetch PiggyCards order status (attempt \(attempt)): \(Self.loggableError(error))")
+            logger.warning("DashSpend: Failed to fetch PiggyCards order status (attempt \(attempt)): \(error)")
         }
     }
 
@@ -681,7 +671,7 @@ class GiftCardDetailsViewModel: ObservableObject {
         if let customIconId = metadata.customIconId,
            let iconBitmap = await self.customIconDAO.getBitmap(id: customIconId) {
             guard let image = UIImage(data: iconBitmap.imageData) else {
-                DWLogger.log("Failed to create image from data for tx icon: \(metadata.txHash.hexEncodedString())")
+                logger.warning("Failed to create image from data for tx icon: \(metadata.txHash.hexEncodedString(), privacy: .public)")
                 return
             }
 

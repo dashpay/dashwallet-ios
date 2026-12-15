@@ -324,6 +324,12 @@ extension SwiftDashSDKHost {
 
 @MainActor
 final class SwiftDashSDKHost {
+    /// Posted on the main actor once a runtime is published: its wallet,
+    /// network and store can be read from now on. A reader that saw the
+    /// identity as still loading reads it again (DashConnect holds a link
+    /// that cold-started the wallet until then).
+    static let runtimeDidStartNotification = Notification.Name("org.dashfoundation.dash.swiftDashSDKRuntimeDidStart")
+
 
     // MARK: - Singleton
 
@@ -1237,6 +1243,14 @@ final class SwiftDashSDKHost {
     /// invariant doesn't hold here.
     @discardableResult
     func stopAsync() async -> PlatformWalletShutdownMetrics? {
+        // A send waiting for the network finishes on the wallet it was signed with first; no
+        // send starts until the stop is done.
+        if SendInFlight.isActive {
+            DWLogger.log("HOST stop: waiting for the payment being sent")
+        }
+        await SendInFlight.closeForRuntimeStop()
+        defer { SendInFlight.reopenAfterRuntimeStop() }
+
         protocolCompatibility.detach()
         let drainWatch = contactCryptoDrainWatch
         contactCryptoDrainWatch = nil
@@ -1580,8 +1594,8 @@ final class SwiftDashSDKHost {
             DWLogger.log(
                 "DashPay unlock: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) unlocked=\(unlocked) tookMs=\(ms)")
         } catch {
-            DWLogger.log(
-                "DashPay unlock FAILED: wallet=\(idTag) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending) error=\(String(describing: error))")
+            Self.logger.warning(
+                "DashPay unlock FAILED: wallet=\(idTag, privacy: .public) hasMnemonic=\(hasMnemonic) pendingAccountBuilds=\(pending, privacy: .public) error=\(error)")
         }
 
         // A single unlock at load time is not enough: it schedules the drain
@@ -1625,8 +1639,8 @@ final class SwiftDashSDKHost {
                         "DashPay unlock: wallet=\(idTag) draining \(status.pendingAccountBuilds) deferred build(s); unlocked=\(unlocked) tookMs=\(ms)")
                     drained = true
                 } catch {
-                    DWLogger.log(
-                        "DashPay unlock: wallet=\(idTag) re-unlock failed: \(String(describing: error))")
+                    Self.logger.warning(
+                        "DashPay unlock: wallet=\(idTag, privacy: .public) re-unlock failed: \(error)")
                     return
                 }
                 // Let `draining` publish before the next element is considered,
@@ -1971,9 +1985,28 @@ final class SwiftDashSDKHost {
         modelContainer = handles.modelContainer
         runningNetwork = handles.network
         ContestedUsernameFee.shared.runtimeDidStart()
+        NotificationCenter.default.post(name: Self.runtimeDidStartNotification, object: nil)
         protocolCompatibility.attach(
             client: SwiftDashSDKProtocolCompatibilityClient(sdk: handles.sdk),
             network: String(describing: handles.network))
+    }
+
+    // MARK: - Signers
+
+    /// A `KeychainSigner` over `modelContainer` for the network this host
+    /// runs. Returns `nil` when `modelContainer` is not the running wallet's
+    /// store, because no wallet runs or the host moved to another network
+    /// after the caller read the container.
+    ///
+    /// The signer's network decides which derivation path SwiftDashSDK
+    /// accepts for an identity key. It derives a key at the key's stored path
+    /// only when that path is the identity key path of the signer's network
+    /// (dashpay/platform#6572). `KeychainSigner`'s own default network is
+    /// testnet, so a signer built without one fails to sign with every
+    /// mainnet identity key that has no private key stored in the Keychain.
+    func keychainSigner(over modelContainer: ModelContainer) -> KeychainSigner? {
+        guard let runningNetwork, self.modelContainer === modelContainer else { return nil }
+        return KeychainSigner(modelContainer: modelContainer, network: runningNetwork)
     }
 
     // MARK: - ModelContainer

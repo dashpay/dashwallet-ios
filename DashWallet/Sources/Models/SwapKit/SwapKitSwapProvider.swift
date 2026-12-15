@@ -20,6 +20,8 @@
 import Combine
 import Foundation
 
+private let logger = AppLogger(category: "swap-kit-swap-provider")
+
 /// `SwapProvider` backed by `SwapKitAPIService`.
 ///
 /// Strategy mirrors Android's `SwapKitApiAggregator`:
@@ -48,8 +50,11 @@ final class SwapKitSwapProvider: SwapProvider {
     /// The running live-availability refresh per direction, so leaving the picker can stop it.
     private var routeRefreshTasks: [SwapDirection: (id: UUID, task: Task<Void, Never>)] = [:]
 
-    init(routeAvailability: SwapRouteAvailability = .shared) {
+    private let api: SwapKitAPIService
+
+    init(routeAvailability: SwapRouteAvailability = .shared, api: SwapKitAPIService = .shared) {
         self.routeAvailability = routeAvailability
+        self.api = api
     }
 
     /// One event per stored answer that changed something; subscribers batch them.
@@ -100,7 +105,7 @@ final class SwapKitSwapProvider: SwapProvider {
         }
 
         // 1. Discover reachable buy-assets from DASH.
-        let reachable = try await SwapKitAPIService.shared.swapTo(sellAsset: SwapKitConstants.dashAsset)
+        let reachable = try await api.swapTo(sellAsset: SwapKitConstants.dashAsset)
 
         // Add DASH itself so the convert screen can look up DASH's USD price for DASH↔fiat ratio.
         var seenIdentifiers = Set<String>()
@@ -109,7 +114,12 @@ final class SwapKitSwapProvider: SwapProvider {
         }
 
         // 2. Batch price fetch — one call for all assets (AC#3).
-        let priceItems = (try? await SwapKitAPIService.shared.prices(identifiers: identifiers)) ?? []
+        var priceItems: [SwapKitPriceResponse] = []
+        do {
+            priceItems = try await api.prices(identifiers: identifiers)
+        } catch {
+            logger.warning("SwapKit: prices not loaded: \(error)")
+        }
         let priceMap = Dictionary(
             priceItems.compactMap { item -> (String, Double)? in
                 guard let price = item.priceUsd, price > 0 else { return nil }
@@ -246,7 +256,7 @@ final class SwapKitSwapProvider: SwapProvider {
         if !cachedPools.isEmpty {
             identifiers = cachedPools.map { $0.asset }
         } else {
-            identifiers = (try? await SwapKitAPIService.shared.swapTo(sellAsset: SwapKitConstants.dashAsset)) ?? []
+            identifiers = (try? await api.swapTo(sellAsset: SwapKitConstants.dashAsset)) ?? []
         }
 
         let chains = Set(identifiers.compactMap { $0.components(separatedBy: ".").first })
@@ -273,7 +283,7 @@ final class SwapKitSwapProvider: SwapProvider {
         /// Let the user through; the amount screen quotes the real amount.
         case pass
         /// The request itself was refused (`validation_error`, `invalidDestinationAddress`, …);
-        /// the associated value is SwapKit's code for `SwapKitErrorCopy.message(for:coin:)`.
+        /// the associated value is SwapKit's code for `SwapKitErrorCopy.message(for:coin:origin:)`.
         case refused(String)
         /// No asked provider can carry the coin, and these said no-route — which, to the user's own
         /// address, may be about the address: re-ask them without it before deciding.
@@ -372,13 +382,14 @@ final class SwapKitSwapProvider: SwapProvider {
         let request = addressCheckRequest(destination: destination, toAsset: toAsset)
 
         let response: SwapKitQuoteResponse
+        var failed = false
         do {
-            response = try await SwapKitAPIService.shared.quote(request)
+            response = try await api.quote(request)
         } catch {
+            failed = !HTTPClientError.isVerdictOnTheRequest(error)
             // A non-2xx carrying a SwapKit body (404 `noRoutesFound`, 400 `validation_error`) is an
             // answer, not a connection problem.
-            guard let decoded = Self.decodedQuoteResponse(from: error) else {
-                DWLogger.log("SwapKit: address validation request failed: \(error)")
+            guard let decoded = Self.addressCheckAnswer(from: error, asset: toAsset) else {
                 return Self.addressCheckFailureMessage(for: error)
             }
             response = decoded
@@ -390,8 +401,9 @@ final class SwapKitSwapProvider: SwapProvider {
         )
 
         let check = Self.addressCheck(response, requested: requested)
-        if check != .pass {
-            DWLogger.log("SwapKit: address check for \(toAsset) → \(check) — \(response.error ?? SwapKitErrorCopy.providerErrorMessage(response.providerErrors?.first) ?? "no code")")
+        if check != .pass, !failed {
+            logger.info(
+                "SwapKit: address check for \(toAsset, privacy: .public) → \(check, privacy: .public) — \(SwapKitErrorCopy.logCode(of: response.error ?? response.providerErrors?.first?.errorCode), privacy: .public)")
         }
         let coin = SwapCryptoCurrency.knownCoin(for: toAsset)
 
@@ -403,11 +415,11 @@ final class SwapKitSwapProvider: SwapProvider {
             // On this screen the address is the thing to check; the generic deposit copy for
             // `invalidDestinationAddress` would only say "try again".
             if code.lowercased() == "invaliddestinationaddress" {
-                return SwapKitErrorCopy.message(for: "validation_error", coin: coin)
+                return SwapKitErrorCopy.message(for: "validation_error", coin: coin, origin: .userAction)
             }
-            return SwapKitErrorCopy.message(for: code, coin: coin)
+            return SwapKitErrorCopy.message(for: code, coin: coin, origin: .userAction)
         case .unavailable:
-            guard let coin else { return String(localized: "No route available", comment: "SwapKit") }
+            guard let coin else { return SwapKitErrorCopy.noRouteAvailableMessage }
             return SwapKitErrorCopy.unavailableNowMessage(coin: coin)
         case .confirmNoRoute(let noRouteProviders):
             let reAsked = await Self.reCheckNoRoute(noRouteProviders, asset: toAsset, store: routeAvailability)
@@ -456,8 +468,19 @@ final class SwapKitSwapProvider: SwapProvider {
         do {
             return try await SwapKitAPIService.shared.quote(request)
         } catch {
-            return decodedQuoteResponse(from: error)
+            return addressCheckAnswer(from: error, asset: request.buyAsset)
         }
+    }
+
+    /// The SwapKit body of a failed address request, if it has one. Only a verdict on the request
+    /// is left for its caller to log; any other failure is logged here, with its status.
+    static func addressCheckAnswer(from error: Error, asset: String) -> SwapKitQuoteResponse? {
+        let answer = decodedQuoteResponse(from: error)
+        if answer == nil || !HTTPClientError.isVerdictOnTheRequest(error) {
+            let code = SwapKitErrorCopy.logCode(of: answer?.error ?? answer?.providerErrors?.first?.errorCode)
+            logger.error("SwapKit: address validation request failed for \(asset, privacy: .public) — code: \(code, privacy: .public): \(error)")
+        }
+        return answer
     }
 
     /// What a re-check answer says about the address: a route → `.available`; a below-minimum is
@@ -491,12 +514,12 @@ final class SwapKitSwapProvider: SwapProvider {
     nonisolated static func addressReCheckMessage(_ reAsked: [LiveRouteState], coin: SwapCryptoCurrency?) -> String? {
         if reAsked.contains(.available) {
             guard let coin else { return "validation_error" }
-            return SwapKitErrorCopy.message(for: "validation_error", coin: coin)
+            return SwapKitErrorCopy.message(for: "validation_error", coin: coin, origin: .userAction)
         }
         if reAsked.contains(.unknown) {
             return nil
         }
-        guard let coin else { return String(localized: "No route available", comment: "SwapKit") }
+        guard let coin else { return SwapKitErrorCopy.noRouteAvailableMessage }
         return SwapKitErrorCopy.unavailableNowMessage(coin: coin)
     }
 
@@ -524,7 +547,7 @@ final class SwapKitSwapProvider: SwapProvider {
 
         let swapResponse: SwapKitSwapResponse
         do {
-            swapResponse = try await SwapKitAPIService.shared.swap(swapRequest)
+            swapResponse = try await api.swap(swapRequest)
         } catch {
             if let apiError = decodeSwapError(from: error) {
                 throw NSError(domain: "SwapKit", code: 1, userInfo: [NSLocalizedDescriptionKey: apiError])
@@ -588,14 +611,14 @@ final class SwapKitSwapProvider: SwapProvider {
         )
 
         if let err = quoteResponse.error {
-            return errorResult(err)
+            return errorResult(err, origin: .refresh)
         }
 
         guard let best = bestRoute(from: quoteResponse.routes ?? []) else {
             let providerError = quoteResponse.providerErrors?.first
             let msg = SwapKitErrorCopy.providerErrorMessage(providerError)
-                ?? String(localized: "No route available", comment: "SwapKit")
-            return errorResult(msg)
+                ?? SwapKitErrorCopy.noRouteAvailableMessage
+            return errorResult(msg, origin: .refresh)
         }
 
         return SwapQuoteResult(
@@ -609,7 +632,9 @@ final class SwapKitSwapProvider: SwapProvider {
     }
 
     /// Pick the best SwapKit route and build the swap.
-    func fetchQuote(dashSatoshis: Int64, toAsset: String, destination: String) async throws -> SwapQuoteResult {
+    func fetchQuote(
+        dashSatoshis: Int64, toAsset: String, destination: String, origin: SwapActionOrigin
+    ) async throws -> SwapQuoteResult {
         let quoteResponse = try await fetchQuoteResponse(
             dashSatoshis: dashSatoshis,
             toAsset: toAsset,
@@ -617,22 +642,22 @@ final class SwapKitSwapProvider: SwapProvider {
         )
 
         if let err = quoteResponse.error {
-            return errorResult(err)
+            return errorResult(err, origin: origin)
         }
 
         // Step 2: pick RECOMMENDED → CHEAPEST → first (mirrors Android bestRoute()).
         guard let best = bestRoute(from: quoteResponse.routes ?? []) else {
             let providerError = quoteResponse.providerErrors?.first
             let msg = SwapKitErrorCopy.providerErrorMessage(providerError)
-                ?? String(localized: "No route available", comment: "SwapKit")
-            return errorResult(msg)
+                ?? SwapKitErrorCopy.noRouteAvailableMessage
+            return errorResult(msg, origin: origin)
         }
 
         // Step 3: build swap — get vault address + memo.
         // sourceAddress must be a real wallet address for SwapKit's format check and
         // so any SwapKit refund is returned to this wallet.
         guard let sourceAddress = walletSourceAddress() else {
-            return errorResult(Self.walletUnavailableMessage)
+            return errorResult(SwapKitErrorCopy.walletUnavailableMessage, origin: origin)
         }
         let swapRequest = SwapKitSwapRequest(
             routeId: best.routeId,
@@ -644,27 +669,27 @@ final class SwapKitSwapProvider: SwapProvider {
         )
         let swapResponse: SwapKitSwapResponse
         do {
-            swapResponse = try await SwapKitAPIService.shared.swap(swapRequest)
+            swapResponse = try await api.swap(swapRequest)
         } catch {
             if let apiError = decodeSwapError(from: error) {
-                return errorResult(apiError)
+                return errorResult(apiError, origin: origin)
             }
             throw error
         }
 
         if let err = swapResponse.error {
             let detail = swapResponse.message.map { ": \($0)" } ?? ""
-            return errorResult("\(err)\(detail)")
+            return errorResult("\(err)\(detail)", origin: origin)
         }
 
         guard let vaultAddress = swapResponse.targetAddress ?? swapResponse.inboundAddress else {
-            return errorResult(String(localized: "No vault address returned by SwapKit", comment: "SwapKit"))
+            return errorResult(SwapKitErrorCopy.noVaultAddressMessage, origin: origin)
         }
 
         let memo = swapResponse.memo?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let memo, !memo.isEmpty, memo.utf8.count > Constants.maxMemoBytes {
-            DWLogger.log("SwapKit: rejecting over-length memo for \(toAsset) — \(memo.utf8.count) bytes")
-            return errorResult(SwapKitErrorCopy.mayaMemoTooLongErrorCode)
+            origin.log("SwapKit: rejecting over-length memo for \(toAsset, privacy: .public) — \(memo.utf8.count) bytes", to: logger)
+            return errorResult(SwapKitErrorCopy.mayaMemoTooLongErrorCode, origin: origin)
         }
 
         // Step 4: map to neutral result.
@@ -696,7 +721,7 @@ final class SwapKitSwapProvider: SwapProvider {
             } else {
                 request = SwapKitTrackRequest(hash: txid, chainId: "dash", depositAddress: nil)
             }
-            let response = try await SwapKitAPIService.shared.track(request)
+            let response = try await api.track(request)
             return mapTrackResponse(response)
         } catch {
             // 404 for a deposit address is the tracker answering: it knows no such deposit
@@ -708,7 +733,7 @@ final class SwapKitSwapProvider: SwapProvider {
             }
             // Non-fatal; return not-yet-observed so polling continues — flagged, so a caller
             // that draws conclusions from "not observed" can tell it from a real answer.
-            DWLogger.log("SwapKit: track request failed: \(AppLogMessage.errorSummary(error))")
+            logger.warning("SwapKit: track request failed: \(error)")
             return SwapStatusResult(error: nil, isObserved: false, observedStatus: nil, outHashes: nil, requestFailed: true)
         }
     }
@@ -732,9 +757,9 @@ final class SwapKitSwapProvider: SwapProvider {
             // Union both Maya providers: their token lists differ, and an asset routable only
             // via non-streaming MAYACHAIN would otherwise be classified as un-routable and
             // quoted against NEAR, which cannot route it either.
-            async let mayaChainRequest = SwapKitAPIService.shared.tokens(provider: SwapKitConstants.providerMayaChain)
-            async let mayaStreamingRequest = SwapKitAPIService.shared.tokens(provider: SwapKitConstants.providerMayaStreaming)
-            async let nearRequest = SwapKitAPIService.shared.tokens(provider: SwapKitConstants.providerNear)
+            async let mayaChainRequest = api.tokens(provider: SwapKitConstants.providerMayaChain)
+            async let mayaStreamingRequest = api.tokens(provider: SwapKitConstants.providerMayaStreaming)
+            async let nearRequest = api.tokens(provider: SwapKitConstants.providerNear)
             let (mayaChainTokens, mayaStreamingTokens, nearTokens) =
                 (try await mayaChainRequest, try await mayaStreamingRequest, try await nearRequest)
 
@@ -778,7 +803,7 @@ final class SwapKitSwapProvider: SwapProvider {
         } catch {
             classificationUsable = false
             clearClassification()
-            DWLogger.log("SwapKit: classification fetch failed: \(error) — Buy will show error state")
+            logger.warning("SwapKit: classification fetch failed: \(error) — Buy will show error state")
         }
     }
 
@@ -820,7 +845,7 @@ final class SwapKitSwapProvider: SwapProvider {
         )
 
         do {
-            return try await SwapKitAPIService.shared.quote(quoteRequest)
+            return try await api.quote(quoteRequest)
         } catch {
             if let apiError = Self.decodeQuoteError(from: error) {
                 return SwapKitQuoteResponse(
@@ -856,7 +881,7 @@ final class SwapKitSwapProvider: SwapProvider {
 
         let quoteResponse: SwapKitQuoteResponse
         do {
-            quoteResponse = try await SwapKitAPIService.shared.quote(quoteRequest)
+            quoteResponse = try await api.quote(quoteRequest)
         } catch {
             if let apiError = Self.decodeQuoteError(from: error) {
                 throw NSError(domain: "SwapKit", code: 1, userInfo: [NSLocalizedDescriptionKey: apiError])
@@ -874,7 +899,7 @@ final class SwapKitSwapProvider: SwapProvider {
             let message = SwapKitErrorCopy.providerErrorMessage(providerError)
                 ?? quoteResponse.message
                 ?? quoteResponse.error
-                ?? String(localized: "No route available", comment: "SwapKit")
+                ?? SwapKitErrorCopy.noRouteAvailableMessage
             throw NSError(domain: "SwapKit", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
         }
 
@@ -966,14 +991,14 @@ final class SwapKitSwapProvider: SwapProvider {
         let request = Self.probeRequest(asset: asset, provider: provider, direction: direction, amount: amount)
 
         do {
-            return LiveRouteState.classify(try await SwapKitAPIService.shared.quote(request))
+            return LiveRouteState.classify(try await api.quote(request))
         } catch {
             let state = Self.decodedQuoteResponse(from: error).map(LiveRouteState.classify) ?? .unknown
             // Every field of a quote response is optional, so any JSON error body decodes. Only a
             // conclusive answer is not a failure; a 401, a 429 or a gateway error is logged.
             if state == .unknown {
                 let detail = SwapKitFailureDetail.describe(error)
-                DWLogger.log("SwapKit: route check \(asset) \(provider) \(direction) failed — \(detail)")
+                logger.warning("SwapKit: route check \(asset, privacy: .public) \(provider, privacy: .public) \(direction, privacy: .public) failed — \(detail, privacy: .public)")
             }
             return state
         }
@@ -1285,21 +1310,18 @@ final class SwapKitSwapProvider: SwapProvider {
         return address
     }
 
-    private static var walletUnavailableMessage: String {
-        String(localized: "Your wallet isn’t ready yet. Please try again in a moment.", comment: "SwapKit")
-    }
-
     private static func walletUnavailableError() -> Error {
-        NSError(domain: "SwapKit", code: 1, userInfo: [NSLocalizedDescriptionKey: walletUnavailableMessage])
+        NSError(domain: "SwapKit", code: 1, userInfo: [NSLocalizedDescriptionKey: SwapKitErrorCopy.walletUnavailableMessage])
     }
 
     // MARK: - Private: Helpers
 
-private func errorResult(_ message: String) -> SwapQuoteResult {
+func errorResult(_ message: String, origin: SwapActionOrigin) -> SwapQuoteResult {
         // Every quote/swap failure funnels through here on its way to the UI, which renders a
-        // mapped (often generic) string. Log the raw message at the source so a failure is
-        // diagnosable from an exported log instead of only from a screenshot.
-        DWLogger.log("SwapKit: quote/swap failed — raw: \(message)")
+        // mapped (often generic) string. Log its code at the source so a failure is diagnosable
+        // from an exported log instead of only from a screenshot; not the message text, which
+        // can quote the request's addresses.
+        origin.log("SwapKit: quote/swap failed — code: \(SwapKitErrorCopy.logCode(of: message), privacy: .public)", to: logger)
         return SwapQuoteResult(error: message, expectedAmountOut: nil, fees: nil, inboundAddress: nil, memo: nil, executionNetwork: nil)
     }
 }
