@@ -345,9 +345,7 @@ extension UIViewController {
     ///
     /// Call it after adding views that reach under the bar, such as a
     /// full-screen scroll view: the bar is drawn above them either way, but
-    /// touches go to the subview added last. A view added to the screen
-    /// later (a progress HUD) takes the bar's touches until
-    /// `bringNavigationBarToFront()` is called.
+    /// touches go to the subview added last.
     ///
     /// While the model has no title and no items the bar collapses to zero
     /// height, so a screen whose bar is empty (Backup Info in onboarding)
@@ -400,14 +398,6 @@ extension UIViewController {
             separator.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
         ])
-    }
-
-    /// Puts the installed bar back on top for touches, after a view that
-    /// covers the screen (a progress HUD) was added above it. `zPosition`
-    /// only keeps it drawn on top; hit testing still follows subview order.
-    func bringNavigationBarToFront() {
-        guard let container = view.subviews.last(where: { $0 is NavigationBarContainerView }) else { return }
-        view.bringSubviewToFront(container)
     }
 }
 

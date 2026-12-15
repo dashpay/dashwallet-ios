@@ -276,8 +276,21 @@ struct TXDetailVCWrapper: UIViewControllerRepresentable {
             .dropFirst()
             // Outside the view update that published it.
             .receive(on: DispatchQueue.main)
-            .sink { [weak coordinator] holds in coordinator?.parent.onHoldsScreenChange?(holds) }
+            .sink { [weak coordinator] holds in
+                coordinator?.isHolding = holds
+                coordinator?.parent.onHoldsScreenChange?(holds)
+            }
         return vc
+    }
+
+    /// A host that drops the detail while it holds the screen gets its Back,
+    /// Close and swipe back: no detail is left to release them.
+    static func dismantleUIViewController(_ uiViewController: TXDetailViewController, coordinator: Coordinator) {
+        coordinator.holdObservation = nil
+        guard coordinator.isHolding else { return }
+        coordinator.isHolding = false
+        let release = coordinator.parent.onHoldsScreenChange
+        DispatchQueue.main.async { release?(false) }
     }
 
     func updateUIViewController(_ uiViewController: UIViewControllerType, context: Context) {
@@ -294,6 +307,8 @@ struct TXDetailVCWrapper: UIViewControllerRepresentable {
     class Coordinator: NSObject {
         var parent: TXDetailVCWrapper
         var holdObservation: AnyCancellable?
+        /// The last hold state sent to `onHoldsScreenChange`.
+        var isHolding = false
         
         init(_ parent: TXDetailVCWrapper) {
             self.parent = parent
