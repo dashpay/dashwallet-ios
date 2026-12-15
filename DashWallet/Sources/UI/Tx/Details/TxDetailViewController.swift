@@ -349,6 +349,8 @@ extension TXDetailViewController {
         isRetryingAssetLock = true
         let txidWire = model.transaction.txHashData
         view.dw_showProgressHUD(withMessage: String(localized: "Retrying transfer…", comment: "Asset-lock retry in progress"))
+        // The HUD covers the screen; keep the Close circle tappable above it.
+        bringNavigationBarToFront()
         Task { [weak self] in
             // The outcome is decided here and rendered only after the
             // spinner is down. Ordering, not a workaround: the retry can run
@@ -470,6 +472,8 @@ extension TXDetailViewController {
         isRetryingAssetLock = true
         let txidWire = model.transaction.txHashData
         view.dw_showProgressHUD(withMessage: String(localized: "Removing transaction…", comment: "Remove never-accepted transaction: progress"))
+        // The HUD covers the screen; keep the Close circle tappable above it.
+        bringNavigationBarToFront()
         Task { [weak self] in
             defer {
                 self?.isRetryingAssetLock = false

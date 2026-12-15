@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import Combine
 import DashUIKit
 import SwiftUI
 import UIKit
@@ -322,6 +323,15 @@ final class NavigationBarModel: ObservableObject {
         self.leading = leading
         self.trailing = trailing
     }
+
+    /// `true` while the bar would show nothing. The installed bar then
+    /// collapses to zero height instead of drawing an empty band.
+    var isEmptyPublisher: AnyPublisher<Bool, Never> {
+        $title.combineLatest($leading, $trailing)
+            .map { $0.0 == nil && $0.1 == nil && $0.2 == nil }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
 }
 
 extension UIViewController {
@@ -335,7 +345,13 @@ extension UIViewController {
     ///
     /// Call it after adding views that reach under the bar, such as a
     /// full-screen scroll view: the bar is drawn above them either way, but
-    /// touches go to the subview added last.
+    /// touches go to the subview added last. A view added to the screen
+    /// later (a progress HUD) takes the bar's touches until
+    /// `bringNavigationBarToFront()` is called.
+    ///
+    /// While the model has no title and no items the bar collapses to zero
+    /// height, so a screen whose bar is empty (Backup Info in onboarding)
+    /// keeps its full height.
     func installNavigationBar(_ model: NavigationBarModel, background: UIColor = .dw_secondaryBackground()) {
         let host = UIHostingController(rootView: UIKitNavigationBar(model: model))
         host.sizingOptions = .intrinsicContentSize
@@ -352,10 +368,20 @@ extension UIViewController {
         // touches still go to whichever subview was added last.
         container.layer.zPosition = 1
 
+        // The hairline the system bar drew under itself
+        // (`shadowColor: .dw_separatorLine()`), the edge of content that
+        // scrolls under the bar.
+        let separator = UIView()
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        separator.backgroundColor = .dw_separatorLine()
+        separator.isUserInteractionEnabled = false
+
         addChild(host)
         container.addSubview(host.view)
+        container.addSubview(separator)
         view.addSubview(container)
         host.didMove(toParent: self)
+        container.observe(model)
 
         NSLayoutConstraint.activate([
             // The safe area includes the bar (see `NavigationBarContainerView`),
@@ -368,7 +394,20 @@ extension UIViewController {
             host.view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             host.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             host.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+
+            separator.topAnchor.constraint(equalTo: container.bottomAnchor),
+            separator.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
         ])
+    }
+
+    /// Puts the installed bar back on top for touches, after a view that
+    /// covers the screen (a progress HUD) was added above it. `zPosition`
+    /// only keeps it drawn on top; hit testing still follows subview order.
+    func bringNavigationBarToFront() {
+        guard let container = view.subviews.last(where: { $0 is NavigationBarContainerView }) else { return }
+        view.bringSubviewToFront(container)
     }
 }
 
@@ -376,6 +415,8 @@ extension UIViewController {
 /// so the bar can grow with the text size.
 private final class NavigationBarContainerView: UIView {
     private weak var owner: UIViewController?
+    private var emptyObserver: AnyCancellable?
+    private lazy var collapsedHeight = heightAnchor.constraint(equalToConstant: 0)
 
     init(owner: UIViewController) {
         self.owner = owner
@@ -384,6 +425,15 @@ private final class NavigationBarContainerView: UIView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func observe(_ model: NavigationBarModel) {
+        emptyObserver = model.isEmptyPublisher.sink { [weak self] isEmpty in
+            guard let self else { return }
+            self.isHidden = isEmpty
+            self.collapsedHeight.isActive = isEmpty
+            self.setNeedsLayout()
+        }
     }
 
     override func layoutSubviews() {
@@ -400,7 +450,7 @@ private struct UIKitNavigationBar: View {
         DashUIKit.NavigationBar(
             leading: {
                 if let item = model.leading {
-                    item.element.button(action: item.action)
+                    Self.button(for: item)
                 }
             },
             central: {
@@ -413,9 +463,34 @@ private struct UIKitNavigationBar: View {
             },
             trailing: {
                 if let item = model.trailing {
-                    item.element.button(action: item.action)
+                    Self.button(for: item)
                 }
             })
+    }
+
+    /// The element's button with the wallet's spoken label. DashUIKit's own
+    /// label is read from its package bundle, which has no translations, so
+    /// VoiceOver would say "Close" in every language.
+    @ViewBuilder
+    private static func button(for item: NavigationBarModel.Item) -> some View {
+        if let label = accessibilityLabel(for: item.element) {
+            item.element.button(action: item.action)
+                .accessibilityLabel(Text(label))
+        } else {
+            item.element.button(action: item.action)
+        }
+    }
+
+    /// `nil` keeps DashUIKit's label; no screen here uses those elements yet.
+    private static func accessibilityLabel(for element: DashUIKit.NavigationBarElement) -> String? {
+        switch element {
+        case .back:
+            return String(localized: "Back", comment: "Navigation bar: Back button, spoken by VoiceOver")
+        case .close:
+            return String(localized: "Close", comment: "Accessibility")
+        case .plus, .info:
+            return nil
+        }
     }
 }
 

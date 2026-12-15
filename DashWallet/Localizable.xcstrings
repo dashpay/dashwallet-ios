@@ -84589,6 +84589,9 @@
         }
       }
     },
+    "Back" : {
+      "comment" : "Navigation bar: Back button, spoken by VoiceOver"
+    },
     "Back home" : {
       "comment" : "Dash DEX",
       "localizations" : {
