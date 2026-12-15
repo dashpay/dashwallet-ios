@@ -224,6 +224,8 @@ struct DashSpendPayScreen: View {
         // values that Confirm passes on, whatever the view model changes to meanwhile.
         do {
             try viewModel.beginPurchase(mode: mode, cart: quantities)
+        } catch let refusal as SendAmountError where refusal.isFundsVerdict || refusal == .syncingChain {
+            // The view model shows it beside the amount, as for an amount typed too high.
         } catch {
             showPurchaseError(error)
         }
@@ -235,6 +237,8 @@ struct DashSpendPayScreen: View {
                 let txId = try await viewModel.purchaseGiftCardAndPay(snapshot)
                 presentationMode.wrappedValue.dismiss()
                 onPurchaseSuccess?(txId)
+            } catch let refusal as SendAmountError where refusal.isFundsVerdict {
+                // Nothing was ordered; the view model shows it beside the amount.
             } catch DashSpendError.purchaseCancelled {
                 // A higher price was declined or could not be shown, or this was a second
                 // tap on Confirm. Nothing was sent and there is nothing to report; the view
