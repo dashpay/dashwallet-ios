@@ -5,6 +5,7 @@
 
 
 import Alamofire
+import Combine
 import Moya
 import UIKit
 import XCTest
@@ -32,6 +33,10 @@ final class DWAvatarUploadClientTests: XCTestCase {
     }
 
     private typealias Sample = EndpointSampleResponse
+    private static let defaultsSuite = "DWAvatarUploadClientTests"
+    private let defaults = UserDefaults(suiteName: DWAvatarUploadClientTests.defaultsSuite)!
+    private static let identity = Data([0x01, 0x02])
+    private static let otherIdentity = Data([0x03, 0x04])
 
     override func setUp() {
         super.setUp()
@@ -44,7 +49,7 @@ final class DWAvatarUploadClientTests: XCTestCase {
         DWAvatarUploadConfiguration.testingClientID = nil
         DWAvatarUploadClient.testingHTTPClient = nil
         DWAvatarUploadClient.testingImageQueue = nil
-        UserDefaults.standard.removeObject(forKey: "ImgurImageDeleteHash")
+        defaults.removePersistentDomain(forName: Self.defaultsSuite)
         super.tearDown()
     }
 
@@ -278,6 +283,7 @@ final class DWAvatarUploadClientTests: XCTestCase {
         XCTAssertEqual(recorder.targets.filter(\.isUpload).count, 2)
     }
 
+    @MainActor
     func testModelManualRetryRestartsWholeCycleAndMutatesStateOnMain() {
         let firstFailure = expectation(description: "model reaches error")
         let retrySuccess = expectation(description: "model reaches success")
@@ -290,15 +296,13 @@ final class DWAvatarUploadClientTests: XCTestCase {
                 : .networkResponse(200, Self.successBody)
         }
         DWAvatarUploadClient.testingHTTPClient = client.httpClientForTesting
-        UserDefaults.standard.set("old-hash", forKey: "ImgurImageDeleteHash")
 
-        let model = DWUploadAvatarModel(image: Self.image)
-        var observation: NSKeyValueObservation?
-        observation = model.observe(\.state, options: [.new]) { observed, _ in
+        let model = AvatarUploadModel(image: Self.image, identityId: Self.identity, defaults: defaults)
+        let observation = model.$state.dropFirst().sink { state in
             XCTAssertTrue(Thread.isMainThread)
-            if observed.state == .error {
+            if state == .error {
                 firstFailure.fulfill()
-            } else if observed.state == .success {
+            } else if state == .success {
                 retrySuccess.fulfill()
             }
         }
@@ -307,36 +311,139 @@ final class DWAvatarUploadClientTests: XCTestCase {
         model.retry()
         wait(for: [retrySuccess], timeout: 2)
         XCTAssertEqual(model.resultURLString, "https://i.imgur.com/avatar.jpg")
-        XCTAssertEqual(recorder.targets.filter(\.isDelete).count, 2)
+        XCTAssertEqual(recorder.targets.filter(\.isDelete).count, 0)
         XCTAssertEqual(recorder.targets.filter(\.isUpload).count, 2)
         withExtendedLifetime(observation) {}
     }
 
-    func testModelSuccessWithoutDeleteHashClearsStoredHash() {
-        let success = expectation(description: "model succeeds")
-        let body = Data(#"{"success":true,"data":{"link":"https://i.imgur.com/avatar.jpg"}}"#.utf8)
-        let client = makeClient { target, _ in
-            switch target {
-            case .delete:
-                return .networkResponse(204, Data())
-            case .upload:
-                return .networkResponse(200, body)
-            }
-        }
+    // A published avatar survives an upload that fails: nothing is deleted
+    // before the new picture is saved.
+    @MainActor
+    func testFailedUploadDeletesNothing() {
+        let failure = expectation(description: "model reports an error")
+        let recorder = Recorder()
+        let client = makeClient(recorder: recorder) { _, _ in .networkResponse(503, Data()) }
         DWAvatarUploadClient.testingHTTPClient = client.httpClientForTesting
-        UserDefaults.standard.set("old-hash", forKey: "ImgurImageDeleteHash")
+        let published = AvatarUploadRecord(link: "https://i.imgur.com/published.jpg", deleteHash: "published-hash")
+        AvatarUploadRecords.add(published, forIdentity: Self.identity, defaults: defaults)
 
-        let model = DWUploadAvatarModel(image: Self.image)
-        var observation: NSKeyValueObservation?
-        observation = model.observe(\.state, options: [.new]) { observed, _ in
-            if observed.state == .success {
-                success.fulfill()
-            }
+        let model = AvatarUploadModel(image: Self.image, identityId: Self.identity, defaults: defaults)
+        let observation = model.$state.sink { state in
+            if state == .error { failure.fulfill() }
+        }
+
+        wait(for: [failure], timeout: 2)
+        XCTAssertTrue(recorder.targets.filter(\.isDelete).isEmpty)
+        XCTAssertEqual(AvatarUploadRecords.records(forIdentity: Self.identity, defaults: defaults), [published])
+        withExtendedLifetime(observation) {}
+    }
+
+    // An upload that is never saved only adds a record: the published avatar
+    // is untouched.
+    @MainActor
+    func testUploadOnlyRecordsItsDeleteHashForTheIdentity() {
+        let success = expectation(description: "model succeeds")
+        let recorder = Recorder()
+        let client = makeClient(recorder: recorder) { _, _ in .networkResponse(200, Self.successBody) }
+        DWAvatarUploadClient.testingHTTPClient = client.httpClientForTesting
+        let published = AvatarUploadRecord(link: "https://i.imgur.com/published.jpg", deleteHash: "published-hash")
+        AvatarUploadRecords.add(published, forIdentity: Self.identity, defaults: defaults)
+
+        let model = AvatarUploadModel(image: Self.image, identityId: Self.identity, defaults: defaults)
+        let observation = model.$state.sink { state in
+            if state == .success { success.fulfill() }
         }
 
         wait(for: [success], timeout: 2)
-        XCTAssertNil(UserDefaults.standard.string(forKey: "ImgurImageDeleteHash"))
+        XCTAssertTrue(recorder.targets.filter(\.isDelete).isEmpty)
+        XCTAssertEqual(AvatarUploadRecords.records(forIdentity: Self.identity, defaults: defaults), [
+            published,
+            AvatarUploadRecord(link: "https://i.imgur.com/avatar.jpg", deleteHash: "delete-me"),
+        ])
+        XCTAssertTrue(AvatarUploadRecords.records(forIdentity: Self.otherIdentity, defaults: defaults).isEmpty)
         withExtendedLifetime(observation) {}
+    }
+
+    @MainActor
+    func testModelSuccessWithoutLinkIsARetryableErrorThatRecordsItsDeleteHash() {
+        let failure = expectation(description: "model reports an error")
+        let body = Data(#"{"success":true,"data":{"deletehash":"new-hash"}}"#.utf8)
+        let client = makeClient { _, _ in .networkResponse(200, body) }
+        DWAvatarUploadClient.testingHTTPClient = client.httpClientForTesting
+
+        let model = AvatarUploadModel(image: Self.image, identityId: Self.identity, defaults: defaults)
+        let observation = model.$state.sink { state in
+            if state == .error { failure.fulfill() }
+        }
+
+        wait(for: [failure], timeout: 2)
+        XCTAssertTrue(model.failureIsRetryable)
+        XCTAssertNil(model.resultURLString)
+        XCTAssertEqual(AvatarUploadRecords.records(forIdentity: Self.identity, defaults: defaults),
+                       [AvatarUploadRecord(link: nil, deleteHash: "new-hash")])
+        withExtendedLifetime(observation) {}
+    }
+
+    // After a save that published `new`, the replaced and the unsaved uploads
+    // of that identity are deleted; another identity's are not.
+    @MainActor
+    func testRetirementDeletesTheIdentitysOtherUploadsOnly() {
+        let recorder = Recorder()
+        let client = makeClient(recorder: recorder) { _, _ in .networkResponse(200, Data(#"{"success":true}"#.utf8)) }
+        let old = AvatarUploadRecord(link: "https://i.imgur.com/old.jpg", deleteHash: "old-hash")
+        let unsaved = AvatarUploadRecord(link: nil, deleteHash: "unsaved-hash")
+        let new = AvatarUploadRecord(link: "https://i.imgur.com/new.jpg", deleteHash: "new-hash")
+        let foreign = AvatarUploadRecord(link: "https://i.imgur.com/foreign.jpg", deleteHash: "foreign-hash")
+        for record in [old, unsaved, new] {
+            AvatarUploadRecords.add(record, forIdentity: Self.identity, defaults: defaults)
+        }
+        AvatarUploadRecords.add(foreign, forIdentity: Self.otherIdentity, defaults: defaults)
+
+        AvatarUploadRetirement.retire(identityId: Self.identity, keeping: new.link, client: client, defaults: defaults)
+
+        let settled = expectation(description: "deletes settle")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { settled.fulfill() }
+        wait(for: [settled], timeout: 1)
+        let deleted = recorder.targets.compactMap { target -> String? in
+            if case .delete(let hash) = target { return hash }
+            return nil
+        }
+        XCTAssertEqual(Set(deleted), ["old-hash", "unsaved-hash"])
+        XCTAssertEqual(AvatarUploadRecords.records(forIdentity: Self.identity, defaults: defaults), [new])
+        XCTAssertEqual(AvatarUploadRecords.records(forIdentity: Self.otherIdentity, defaults: defaults), [foreign])
+    }
+
+    @MainActor
+    func testRetirementKeepsARecordWhoseDeleteFailed() {
+        let client = makeClient { _, _ in .networkResponse(500, Data()) }
+        let old = AvatarUploadRecord(link: "https://i.imgur.com/old.jpg", deleteHash: "old-hash")
+        AvatarUploadRecords.add(old, forIdentity: Self.identity, defaults: defaults)
+
+        AvatarUploadRetirement.retire(identityId: Self.identity, keeping: "https://example.com/me.png",
+                                      client: client, defaults: defaults)
+
+        let settled = expectation(description: "deletes settle")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { settled.fulfill() }
+        wait(for: [settled], timeout: 1)
+        XCTAssertEqual(AvatarUploadRecords.records(forIdentity: Self.identity, defaults: defaults), [old])
+    }
+
+    func testCropURLReplacesAnEarlierCrop() {
+        let url = URL(string: "https://example.com/me.png?v=2&dashpay-profile-pic-zoom=0.1,0.1,0.5,0.5")!
+        let result = AvatarCropScreen.urlString(url, croppedTo: CGRect(x: 0.2, y: 0.3, width: 0.4, height: 0.5))
+        let items = URLComponents(string: result)?.queryItems ?? []
+        XCTAssertEqual(items.filter { $0.name == "dashpay-profile-pic-zoom" }.count, 1)
+        XCTAssertEqual(items.first { $0.name == "v" }?.value, "2")
+        XCTAssertEqual(items.first { $0.name == "dashpay-profile-pic-zoom" }?.value, "0.200000,0.300000,0.600000,0.800000")
+    }
+
+    func testCropURLGoesIntoTheQueryNotTheFragment() {
+        let url = URL(string: "https://example.com/me.png#top")!
+        let result = AvatarCropScreen.urlString(url, croppedTo: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let components = URLComponents(string: result)
+        XCTAssertEqual(components?.fragment, "top")
+        XCTAssertEqual(components?.queryItems?.first { $0.name == "dashpay-profile-pic-zoom" }?.value,
+                       "0.000000,0.000000,1.000000,1.000000")
     }
 
     func testCancelBeforeRequestSuppressesCompletion() {
@@ -407,6 +514,7 @@ final class DWAvatarUploadClientTests: XCTestCase {
         XCTAssertEqual(recorder.targets.filter(\.isUpload).count, 1)
     }
 
+    @MainActor
     func testModelCancelDuringUploadPreventsLateStateMutation() {
         let uploadStarted = expectation(description: "model upload starts")
         let recorder = Recorder()
@@ -418,7 +526,7 @@ final class DWAvatarUploadClientTests: XCTestCase {
         }
         DWAvatarUploadClient.testingHTTPClient = client.httpClientForTesting
 
-        let model = DWUploadAvatarModel(image: Self.image)
+        let model = AvatarUploadModel(image: Self.image, identityId: Self.identity, defaults: defaults)
         wait(for: [uploadStarted], timeout: 1)
         model.cancel()
 

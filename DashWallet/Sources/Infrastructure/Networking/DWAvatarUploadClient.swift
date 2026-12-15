@@ -153,7 +153,7 @@ final class DWAvatarUploadClient: NSObject {
     /// retry; only a rate limit (429) is worth trying again.
     @objc static let errorCodeRefused = 3
 
-    // Internal test seam used by DWUploadAvatarModel tests. Production callers
+    // Internal test seam used by AvatarUploadModel tests. Production callers
     // always get the normal HTTPClient and image queue.
     static var testingHTTPClient: HTTPClient<DWAvatarEndpoint>?
     static var testingImageQueue: DispatchQueue?
@@ -217,7 +217,7 @@ final class DWAvatarUploadClient: NSObject {
                 deleteHash: deleteHash,
                 attemptsRemaining: Self.deleteAttemptCount,
                 task: task,
-                completion: startUpload)
+                completion: { _ in startUpload() })
         } else {
             startUpload()
         }
@@ -225,11 +225,32 @@ final class DWAvatarUploadClient: NSObject {
         return task
     }
 
+    /// Deletes an image this install uploaded. `completion` runs on the main
+    /// queue: `true` once Imgur confirmed the delete, `false` after the last
+    /// failed attempt.
+    func delete(deleteHash: String, completion: @escaping (Bool) -> Void) {
+        guard DWAvatarUploadConfiguration.isConfigured, !deleteHash.isEmpty else {
+            DispatchQueue.main.async { completion(false) }
+            return
+        }
+        // The request callbacks hold the client and the task weakly; this
+        // completion keeps both alive until the delete is settled.
+        let task = DWAvatarUploadTask()
+        deletePreviousImage(
+            deleteHash: deleteHash,
+            attemptsRemaining: Self.deleteAttemptCount,
+            task: task,
+            completion: { deleted in
+                withExtendedLifetime((self, task)) {}
+                DispatchQueue.main.async { completion(deleted) }
+            })
+    }
+
     private func deletePreviousImage(
         deleteHash: String,
         attemptsRemaining: Int,
         task: DWAvatarUploadTask,
-        completion: @escaping () -> Void
+        completion: @escaping (_ deleted: Bool) -> Void
     ) {
         guard let requestGeneration = task.beginRequest() else { return }
 
@@ -238,7 +259,7 @@ final class DWAvatarUploadClient: NSObject {
 
             switch result {
             case .success:
-                completion()
+                completion(true)
             case .failure(let error):
                 // Logged separately from the upload: the delete runs first and
                 // retries four times, so without its own tag a stale delete
@@ -254,7 +275,7 @@ final class DWAvatarUploadClient: NSObject {
                 } else {
                     // Avatar replacement has always been best-effort: a failed
                     // delete must not prevent the new image from uploading.
-                    completion()
+                    completion(false)
                 }
             }
         }
@@ -383,5 +404,88 @@ final class DWAvatarUploadClient: NSObject {
             domain: errorDomain,
             code: code,
             userInfo: [NSLocalizedDescriptionKey: description])
+    }
+}
+
+// MARK: - AvatarUploadRecords
+
+/// One image this install uploaded to Imgur, with the hash that deletes it.
+/// `link` is `nil` when Imgur's answer had no usable link.
+struct AvatarUploadRecord: Codable, Equatable {
+    let link: String?
+    let deleteHash: String
+}
+
+/// The delete hashes of uploaded avatars, kept per DashPay identity, so an
+/// image is deleted only on behalf of the profile it was uploaded for.
+///
+/// An upload is only recorded here. The images are deleted by
+/// `AvatarUploadRetirement`, after a profile update that set a new avatar
+/// succeeded: the replaced picture and any upload that was never saved.
+enum AvatarUploadRecords {
+    static let defaultsKey = "ImgurAvatarUploads"
+
+    static func key(forIdentity identityId: Data) -> String {
+        identityId.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func records(forIdentity identityId: Data, defaults: UserDefaults = .standard) -> [AvatarUploadRecord] {
+        all(defaults)[key(forIdentity: identityId)] ?? []
+    }
+
+    static func add(_ record: AvatarUploadRecord, forIdentity identityId: Data, defaults: UserDefaults = .standard) {
+        var all = all(defaults)
+        let key = key(forIdentity: identityId)
+        all[key, default: []].removeAll { $0.deleteHash == record.deleteHash }
+        all[key, default: []].append(record)
+        save(all, defaults)
+    }
+
+    static func remove(deleteHash: String, forIdentity identityId: Data, defaults: UserDefaults = .standard) {
+        var all = all(defaults)
+        let key = key(forIdentity: identityId)
+        all[key]?.removeAll { $0.deleteHash == deleteHash }
+        if all[key]?.isEmpty == true { all[key] = nil }
+        save(all, defaults)
+    }
+
+    private static func all(_ defaults: UserDefaults) -> [String: [AvatarUploadRecord]] {
+        guard let data = defaults.data(forKey: defaultsKey),
+              let all = try? JSONDecoder().decode([String: [AvatarUploadRecord]].self, from: data) else {
+            return [:]
+        }
+        return all
+    }
+
+    private static func save(_ all: [String: [AvatarUploadRecord]], _ defaults: UserDefaults) {
+        if all.isEmpty {
+            defaults.removeObject(forKey: defaultsKey)
+        } else if let data = try? JSONEncoder().encode(all) {
+            defaults.set(data, forKey: defaultsKey)
+        }
+    }
+}
+
+// MARK: - AvatarUploadRetirement
+
+/// Deletes an identity's uploaded avatars that its profile no longer shows.
+@MainActor
+enum AvatarUploadRetirement {
+    /// Call after a profile update that set `publishedLink` as the avatar
+    /// succeeded. Every other image recorded for the identity is deleted; a
+    /// record is dropped once Imgur confirms, so a failed delete is tried
+    /// again after the next such update.
+    static func retire(identityId: Data,
+                       keeping publishedLink: String?,
+                       client: DWAvatarUploadClient = DWAvatarUploadClient(),
+                       defaults: UserDefaults = .standard) {
+        let stale = AvatarUploadRecords.records(forIdentity: identityId, defaults: defaults)
+            .filter { $0.link == nil || $0.link != publishedLink }
+        for record in stale {
+            client.delete(deleteHash: record.deleteHash) { deleted in
+                guard deleted else { return }
+                AvatarUploadRecords.remove(deleteHash: record.deleteHash, forIdentity: identityId, defaults: defaults)
+            }
+        }
     }
 }

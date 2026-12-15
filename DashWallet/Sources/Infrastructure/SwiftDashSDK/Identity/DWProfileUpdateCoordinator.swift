@@ -273,6 +273,12 @@ final class DWProfileUpdateCoordinator {
 
         Self.logger.info("🪪 PROFILE-COORD :: profile write succeeded")
 
+        // A new avatar is on the profile now: the pictures this install
+        // uploaded for the identity and no longer shows can go.
+        if avatarBytes != nil {
+            AvatarUploadRetirement.retire(identityId: identityId, keeping: normalizedAvatarUrl)
+        }
+
         // Force-invalidate the helper so the next UI read picks up
         // the new fields, then post the canonical notification so
         // existing observers (home-screen avatar, My Profile, etc.)
