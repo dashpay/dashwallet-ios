@@ -375,8 +375,8 @@ class ConcurrentPushTests(PushCase):  # R155, FQ1, ADR-0078: a key another push 
 
 
 class CredentialTests(PushCase):  # R157-R159, FQ3-FQ5: one service, the token only in its header
-    UNUSABLE = ("error: the token or rest_hostname for https://www.transifex.com in ~/.transifexrc (or TX_TOKEN) "
-                "cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; "
+    UNUSABLE = ("error: the token or rest_hostname for https://www.transifex.com or https://app.transifex.com in "
+                "~/.transifexrc (or TX_TOKEN) cannot be used: the token must be one word of printable ASCII and rest_hostname an https address; "
                 "nothing changed\n")
 
     def test_a_host_override_stops_before_the_service_is_asked(self):
@@ -463,7 +463,8 @@ EN_DICT = "en.lproj/Localizable.stringsdict"
 class PushStopsTests(PushCase):
     def test_no_token_for_the_host(self):  # AC-06
         res = self.run_sync("push", FAKE_TX_PROMPT="1")
-        self.assert_stopped(res, "tx has no token for https://www.transifex.com in ~/.transifexrc; nothing changed")
+        self.assert_stopped(res, "tx has no token for https://www.transifex.com or https://app.transifex.com in "
+                                 "~/.transifexrc; nothing changed")
 
     def test_no_token_for_the_upload_sends_nothing(self):  # AC-06: the uploader reads the token tx reads
         before = (self.served(STRINGS), self.served(DICT))
@@ -472,10 +473,25 @@ class PushStopsTests(PushCase):
                 self.write_transifexrc(rc)
                 earlier = len(self.calls())
                 res = self.run_sync("push")
-                self.assert_stopped(res, "tx has no token for https://www.transifex.com in ~/.transifexrc; "
+                self.assert_stopped(res, "tx has no token for https://www.transifex.com or https://app.transifex.com in ~/.transifexrc; "
                                          "nothing changed")
                 self.assertEqual([c for c in self.calls()[earlier:] if c["argv"][0] == "upload"], [])
         self.assertEqual((self.served(STRINGS), self.served(DICT)), before)
+
+    def test_a_credential_file_replaced_during_the_push_sends_nothing(self):  # the upload asks the service read
+        before = (self.served(STRINGS), self.served(DICT))
+        res = self.run_sync("push", FAKE_TX_WRITE_RC_AT="2", FAKE_TX_WRITE_RC="[https://app.transifex.com]\nrest_hostname = https://other.invalid\ntoken = other\n")
+        self.assert_stopped(res, "~/.transifexrc changed during the run; run again")
+        self.assertEqual([c for c in self.calls() if c["argv"][0] == "upload"], [])
+        self.assertEqual((self.served(STRINGS), self.served(DICT)), before)
+
+    def test_a_credential_file_replaced_during_the_read_back_says_the_upload_reached(self):
+        res = self.run_sync("push", FAKE_TX_WRITE_RC_AT="after-push",
+                            FAKE_TX_WRITE_RC="[https://app.transifex.com]\nrest_hostname = https://other.invalid\ntoken = o\n")
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("error: the upload reached the service, but its English source could not be read back; ",
+                      res.stderr)
+        self.assertNotIn("run again", res.stderr)
 
     def test_tx_token_is_used_as_tx_uses_it(self):  # AC-06
         self.write_transifexrc("[https://www.transifex.com]\nrest_hostname = %s\ntoken = wrong\n" % self.rest.url)

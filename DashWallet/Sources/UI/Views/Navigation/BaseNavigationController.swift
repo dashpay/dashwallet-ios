@@ -485,7 +485,7 @@ private struct UIKitNavigationBar: View {
     private static func accessibilityLabel(for element: DashUIKit.NavigationBarElement) -> String? {
         switch element {
         case .back:
-            return String(localized: "Back", comment: "Navigation bar: Back button, spoken by VoiceOver")
+            return String(localized: "Back", comment: "Accessibility")
         case .close:
             return String(localized: "Close", comment: "Accessibility")
         case .plus, .info:
@@ -494,3 +494,23 @@ private struct UIKitNavigationBar: View {
     }
 }
 
+// MARK: After the running transition
+
+extension UINavigationController {
+    /// Runs `body` once the transition this navigation controller is running, if any, has ended.
+    ///
+    /// A screen that dismisses itself (an animated pop) and then hands over to the caller leaves
+    /// that pop running. A tab switch, a pop to the root or a dismissal of this navigation
+    /// controller asked for meanwhile can be lost, so the caller waits here first. The check runs
+    /// on the next turn of the run loop, because the dismissal may only start there. When no
+    /// transition is running, or its completion cannot be registered, `body` runs at once.
+    func afterCurrentTransition(_ body: @escaping () -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let coordinator = self?.transitionCoordinator,
+                  coordinator.animate(alongsideTransition: nil, completion: { _ in body() }) else {
+                body()
+                return
+            }
+        }
+    }
+}
