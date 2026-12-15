@@ -39,39 +39,95 @@ enum CoinJoinMoveDestinationPolicy {
     // MARK: - Shielded viability
 
     /// `true` when the wallet has a shielded address and `balanceDuffs` clears
-    /// the economic floor for a Type 18 drain.
+    /// the economic floor for a Type 18 drain of `inputCount` coins.
     ///
     /// The floor is the pool fee (credits → duffs is ÷ 1000) plus
-    /// `sendFeeReserveDuffs`, which allows for the L1 fee of a drain spending
-    /// hundreds of mixed-coin inputs, doubled for headroom. Fails closed: a
-    /// missing shielded binding or an unavailable fee estimate means the answer
-    /// is no, never "probably".
+    /// `l1FeeAllowanceDuffs`, doubled for headroom, so at least half the moved
+    /// amount survives the fees. Fails closed: a missing shielded binding or an
+    /// unavailable fee estimate means the answer is no, never "probably".
     static func shieldedDestinationAvailable(
         hasShieldedAddress: Bool,
         poolFeeCredits: UInt64?,
+        inputCount: Int,
         balanceDuffs: UInt64
     ) -> Bool {
         guard hasShieldedAddress, let poolFeeCredits else { return false }
-        let overheadDuffs = poolFeeCredits / 1000 + WalletBalance.sendFeeReserveDuffs
+        let overheadDuffs = poolFeeCredits / 1000 + l1FeeAllowanceDuffs(inputCount: inputCount)
         return balanceDuffs >= overheadDuffs * 2
     }
 
-    /// `shieldedDestinationAvailable(hasShieldedAddress:poolFeeCredits:balanceDuffs:)`
-    /// with the two wallet-side inputs read from the SDK.
+    /// The Core fee of spending `inputCount` mixed coins once, at the SDK's
+    /// rate. A drain spends each coin once, directly or after a consolidation
+    /// round that turns them into fewer outputs.
+    static func l1FeeAllowanceDuffs(inputCount: Int) -> UInt64 {
+        SwiftDashSDKTransactionSender.estimatedFee(inputCount: inputCount)
+    }
+
+    /// The number of spendable coins in the active wallet's CoinJoin account,
+    /// or nil when it cannot be read.
+    @MainActor
+    static func coinJoinInputCount() -> Int? {
+        guard let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else { return nil }
+        return SwiftDashSDKTransactionSender.coinJoinUtxoState(expecting: binding)?.count
+    }
+
+    /// `shieldedDestinationAvailable(hasShieldedAddress:poolFeeCredits:inputCount:balanceDuffs:)`
+    /// with the wallet-side inputs read from the SDK.
     static func shieldedDestinationAvailable(forBalanceDuffs balanceDuffs: UInt64) -> Bool {
         // Host + manager are `@MainActor`-isolated — reuse the wallet source's
         // main-thread trampoline.
         SwiftDashSDKWalletSource.onMain {
             guard let manager = SwiftDashSDKHost.shared.manager,
-                  let wallet = SwiftDashSDKHost.shared.wallet
+                  let wallet = SwiftDashSDKHost.shared.wallet,
+                  let inputCount = coinJoinInputCount()
             else { return false }
             let hasShieldedAddress =
                 ((try? manager.shieldedDefaultAddress(walletId: wallet.walletId)) ?? nil) != nil
             return shieldedDestinationAvailable(
                 hasShieldedAddress: hasShieldedAddress,
                 poolFeeCredits: CoreToShieldedAmountPolicy.poolFeeCredits,
+                inputCount: inputCount,
                 balanceDuffs: balanceDuffs)
         }
+    }
+
+    // MARK: - Transparent move
+
+    typealias MoveQuote = SwiftDashSDKTransactionSender.CoinJoinMoveQuote
+
+    /// The quote for moving the active wallet's mixed coins to the spendable
+    /// balance, or nil when the coins cannot be read.
+    static func transparentMoveQuote() -> MoveQuote? {
+        SwiftDashSDKWalletSource.onMain {
+            guard let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else { return nil }
+            return SwiftDashSDKTransactionSender.coinJoinMoveQuote(expecting: binding)
+        }
+    }
+
+    /// What a transparent-move confirmation says about `quote`. Only a quote
+    /// that `canMove` may be confirmed; the other two texts explain why not.
+    static func transparentMoveText(_ quote: MoveQuote?) -> String {
+        guard let quote else {
+            return String(localized: "Couldn't read your mixed coins. Try again in a moment.",
+                          comment: "CoinJoin move: the coins could not be read to price the move")
+        }
+        guard quote.canMove else {
+            return String(localized: "Your mixed coins are worth less than the network fee to move them.",
+                          comment: "CoinJoin move: nothing can pay its own fee")
+        }
+        let fee = dashText(quote.feeDuffs)
+        let received = dashText(quote.receivedDuffs)
+        let text = String(localized: "Network fee ≈ \(fee). You receive ≈ \(received).",
+                          comment: "CoinJoin move to the spendable balance")
+        guard quote.leftBehindDuffs > 0 else { return text }
+        let left = dashText(quote.leftBehindDuffs)
+        return text + " " + String(localized: "\(left) in coins too small to move stays in CoinJoin.",
+                                   comment: "CoinJoin move: value of the coins the move leaves behind")
+    }
+
+    /// A CoinJoin amount as the move surfaces show it: six decimals and "DASH".
+    static func dashText(_ duffs: UInt64) -> String {
+        String(format: "%.6f DASH", Double(duffs) / Double(kOneDash))
     }
 
     // MARK: - Durable menu surfaces

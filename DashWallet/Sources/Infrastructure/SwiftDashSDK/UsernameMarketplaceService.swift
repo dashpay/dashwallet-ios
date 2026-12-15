@@ -310,21 +310,27 @@ struct UsernameMarketplaceService {
             throw ServiceError.invalidPrice
         }
         try await authorize()
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: container) else {
+            throw ServiceError.noNetwork
+        }
         _ = try await wallet.setDpnsNamePrice(
             ownerIdentityId: ownerId,
             name: name,
             priceCredits: priceDuffs * 1_000,
-            signer: KeychainSigner(modelContainer: container))
+            signer: signer)
         Self.logger.info("🏷️ MARKET :: price set on \(name, privacy: .public)")
     }
 
     func removeFromSale(name: String) async throws {
         let (wallet, container, ownerId) = try requireOwnContext()
         try await authorize()
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: container) else {
+            throw ServiceError.noNetwork
+        }
         _ = try await wallet.delistDpnsName(
             ownerIdentityId: ownerId,
             name: name,
-            signer: KeychainSigner(modelContainer: container))
+            signer: signer)
         Self.logger.info("🏷️ MARKET :: delisted \(name, privacy: .public)")
     }
 
@@ -334,11 +340,14 @@ struct UsernameMarketplaceService {
             throw ServiceError.invalidRecipient
         }
         try await authorize()
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: container) else {
+            throw ServiceError.noNetwork
+        }
         _ = try await wallet.transferDpnsName(
             ownerIdentityId: ownerId,
             name: name,
             recipientId: recipientId,
-            signer: KeychainSigner(modelContainer: container))
+            signer: signer)
         Self.logger.info("🏷️ MARKET :: transferred \(name, privacy: .public)")
         DWCurrentUserIdentityInfo.shared.refreshFromSDK()
     }
@@ -356,11 +365,12 @@ struct UsernameMarketplaceService {
             throw ServiceError.noNetwork
         }
         try await authorize()
+        ShieldedChargedFailureStore.clearActive()
         _ = try await wallet.purchaseDpnsName(
             purchaserIdentityId: buyerId,
             name: name,
             expectedPriceCredits: expectedPriceCredits,
-            signer: KeychainSigner(modelContainer: container))
+            signer: KeychainSigner(modelContainer: container, network: network))
         Self.logger.info("🏷️ MARKET :: purchased \(name, privacy: .public) for \(expectedPriceCredits, privacy: .private) credits")
         // Bought now: an earlier lost contest for it no longer hides it.
         DWContestedNameStatusService.shared.clearRejected(
@@ -379,10 +389,14 @@ struct UsernameMarketplaceService {
         }
         let (wallet, container, identityId) = try requireOwnContext()
         try await authorize()
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: container) else {
+            throw ServiceError.noNetwork
+        }
+        ShieldedChargedFailureStore.clearActive()
         _ = try await wallet.registerDpnsName(
             identityId: identityId,
             name: label,
-            signer: KeychainSigner(modelContainer: container))
+            signer: signer)
         Self.logger.info("🏷️ MARKET :: registered \(label, privacy: .public)")
         DWCurrentUserIdentityInfo.shared.refreshFromSDK()
     }
@@ -407,21 +421,26 @@ struct UsernameMarketplaceService {
     @discardableResult
     func requestContestedName(label: String) async throws -> Date? {
         let (wallet, container, identityId) = try requireOwnContext()
-        // Capture the network BEFORE the PIN prompt and FFI awaits — a
-        // network switch mid-flight must not scope the bookmark to the
-        // newly-selected network (the network-explicit overload exists
-        // for exactly this).
-        guard let network = WalletEnvironment.network else {
+        // The running network, read with the container and before the PIN
+        // prompt and the FFI awaits. The signer below is built only while that
+        // container is still the running wallet's store, so the fund ceiling,
+        // the signature and both bookmarks use this one network even if the
+        // network is switched mid-flight.
+        guard let network = SwiftDashSDKHost.shared.runningNetwork else {
             throw ServiceError.noNetwork
         }
         // Before the PIN prompt: a fund that cannot be stated stops here.
         let maxContestFund = try await ContestedUsernameFee.shared
             .contestFundCeilingCredits(scope: network.persistenceScope)
         try await authorize()
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: container) else {
+            throw ServiceError.noNetwork
+        }
+        ShieldedChargedFailureStore.clearActive()
         _ = try await wallet.registerDpnsName(
             identityId: identityId,
             name: label,
-            signer: KeychainSigner(modelContainer: container),
+            signer: signer,
             maxContestFund: maxContestFund)
         Self.logger.info("🏷️ MARKET :: contested request submitted for \(label, privacy: .public)")
         // Bookmark BEFORE the vote-state read — Platform can legitimately
@@ -572,7 +591,7 @@ struct UsernameMarketplaceService {
                 return String(localized: "This username is not for sale.", comment: "Username marketplace")
             case .priceChanged:
                 return String(localized: "The seller changed the price before your purchase was accepted. Review the new price and try again.", comment: "Username marketplace")
-            case let .insufficientIdentityCredits(_, required, available):
+            case let .insufficientIdentityCredits(_, required, available, _):
                 return String(localized: "Your identity balance can't cover this purchase: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed (including a fee reserve), \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available. Top up your identity balance and try again.", comment: "Username marketplace")
             case .contestedNameNotTradable:
                 return String(localized: "This name is in an active network vote and can't be traded until the contest ends.", comment: "Username marketplace")

@@ -27,6 +27,7 @@ from translation_sync_case import (  # noqa: E402
     CATALOG, DICT, FIXTURE, KEY_MAP, PROJECT_FILE, RECORD, SERVICE, STRINGS, TranslationSyncCase, catalog_io, git, plural,
     unit)
 
+import fake_rest  # noqa: E402
 import translation_sync  # noqa: E402
 
 PROJECT = "DashWallet.xcodeproj/project.pbxproj"
@@ -389,7 +390,34 @@ class PullStopsTests(TranslationSyncCase):
 
     def test_no_token_for_the_host(self):  # AC-06
         res = self.run_sync("pull", FAKE_TX_PROMPT="1")
-        self.assert_stopped(res, "tx has no token for https://www.transifex.com in ~/.transifexrc; nothing changed")
+        self.assert_stopped(res, "tx has no token for https://www.transifex.com or https://app.transifex.com in "
+                                 "~/.transifexrc; nothing changed")
+
+    def test_a_token_under_the_current_name_of_the_service_pulls(self):  # AC-06: tx 1.6 writes app.transifex.com
+        self.write_transifexrc("[https://app.transifex.com]\nrest_hostname = %s\ntoken = %s\n"
+                               % (self.rest.url, fake_rest.TOKEN))
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        hosts = {c["host"] for c in self.calls()}
+        self.assertEqual(hosts, {"https://app.transifex.com"})  # every tx call reads the section that holds the token
+
+    def test_a_section_without_a_rest_host_stops_before_tx(self):  # tx would stop on it naming neither
+        self.write_transifexrc("[https://app.transifex.com]\ntoken = %s\n" % fake_rest.TOKEN)
+        res = self.run_sync("pull")
+        self.assert_stopped(res, "the token or rest_hostname for https://www.transifex.com or https://app.transifex.com "
+                                 "in ~/.transifexrc (or TX_TOKEN) cannot be used: the token must be one word of "
+                                 "printable ASCII and rest_hostname an https address; nothing changed")
+        self.assertEqual(self.calls(), [])
+
+    def test_a_quoted_rest_host_pulls(self):  # tx reads it without its quotes and its inline comment
+        self.write_transifexrc('[https://app.transifex.com]\nrest_hostname = "%s" # the API\ntoken = %s\n'
+                               % (self.rest.url, fake_rest.TOKEN))
+        res = self.run_sync("pull")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_a_credential_file_replaced_during_the_pull_stops_it(self):  # every call asks the service the run began with
+        res = self.run_sync("pull", FAKE_TX_WRITE_RC_AT="4", FAKE_TX_WRITE_RC="[https://app.transifex.com]\nrest_hostname = https://other.invalid\ntoken = other\n")
+        self.assert_stopped(res, "~/.transifexrc changed during the run; run again")
 
     def test_a_missing_resource_is_access_refused(self):  # AC-06
         res = self.run_sync("pull", FAKE_TX_NO_RESOURCE="1")

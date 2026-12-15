@@ -551,6 +551,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
+        // Another payment is waiting for the network: refused before any provider order is
+        // created or any price question asked. The sheet closes first, or it would cover the
+        // refusal.
+        do {
+            try SendInFlight.refuseIfActive()
+        } catch {
+            purchaseSheet = nil
+            throw error
+        }
+
         let approval = snapshot.approval
         let confirmedPrice = snapshot.price
 
@@ -593,8 +603,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 txidWire = try await dependencies.payments.payWithDashUrl(
                     url: url, awaitAcceptance: false,
                     validate: { confirmation in
+                        // A quote that pays nothing toward the card is refused, whatever its fee.
+                        guard confirmation.amount > 0 else { throw GiftCardPaymentGuard.invalidAmountError }
+                        // The buyer pays the network fee on top of the provider's quote.
                         try await self.confirmQuote(
-                            requested: confirmation.amount, approval: approval,
+                            requested: confirmation.estimatedTotal, approval: approval,
                             answerWithin: GiftCardPaymentGuard.priceAnswerLimit(
                                 requestExpires: confirmation.request.details.expires))
                     })

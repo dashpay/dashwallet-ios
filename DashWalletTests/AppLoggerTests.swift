@@ -498,11 +498,11 @@ final class AppLoggerTests: XCTestCase {
         let lock = recipient + 1_000_000
         try await assertRedactedInExport(
             ":: core→platform fund route recipient=<private> lock=<private>", amounts: [recipient, lock]) {
-            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock)
+            await coordinator().performFundPlatform(recipientAmountDuffs: recipient, lockValueDuffs: lock, maxFeeDuffs: 30_000)
         }
         let assetLock = randomAmount()
         try await assertRedactedInExport(":: asset-lock route funding=bip44 external=false", amounts: [assetLock]) {
-            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock))
+            await coordinator().performAssetLock(funding: .bip44(recipientAmountDuffs: assetLock, maxFeeDuffs: 30_000))
         }
     }
 
@@ -1417,6 +1417,7 @@ final class AppLoggerTests: XCTestCase {
     /// Values redacted on purpose: an address and the amounts.
     private static let redactedInFile: [String: Set<String>] = [
         "WalletSendService.swift": ["destination", "amount", "Double(amount) / 1e8", "post"],
+        "BIP70PaymentService.swift": ["prepared.fee", "confirmation.estimatedFee"],
         "DWIdentityRegistrationCoordinator.swift": [
             "requiredIdentityFundingDuffs", "targetCredits", "requiredCredits", "heldCredits", "topUpDuffs",
             "priceCredits", "shortfallDuffs", "denomination",
@@ -1818,6 +1819,7 @@ final class AppLoggerTests: XCTestCase {
             (dashSpend + "DashSpendPayViewModel.swift", "DashSpend updateMerchantInfo failed for provider", warning),
             (sources + "Models/Explore Dash/Services/ExploreDatabaseSyncManager.swift", "failed to open DB archive", warning),
             (sources + "Infrastructure/Notifications/NotificationDispatcher.swift", "NotificationDispatcher: failed to post", warning),
+            (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: CTX gift card details not saved", error),
             (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: Failed to fetch gift card info", warning),
             (sdk + "SwiftDashSDKHost.swift", "DashPay unlock FAILED", warning),
             (sdk + "SwiftDashSDKHost.swift", " re-unlock failed", warning),
@@ -1860,7 +1862,8 @@ final class AppLoggerTests: XCTestCase {
         }
         // A row above is satisfied by any hit: each DAO keeps all its failure lines.
         let failureLines = [
-            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 7,
+            // updateCardDetails throws its failure to GiftCardDetailsViewModel, which logs it.
+            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 5,
             "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 7,
             "Models/Tx Metadata/DAO/IconBitmapDAO.swift": 4,
             "Models/Swap/DAO/SwapOrdersDAO.swift": 6,

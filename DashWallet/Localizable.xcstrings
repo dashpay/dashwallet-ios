@@ -526,6 +526,9 @@
         }
       }
     },
+    "“%@” already has the most requests a vote accepts. Please choose a different username." : {
+      "comment" : "Usernames"
+    },
     "“%@” could not be read as a Dash username." : {
       "comment" : "Voting",
       "localizations" : {
@@ -2627,6 +2630,9 @@
           }
         }
       }
+    },
+    "“%@” was just taken. Please choose a different username." : {
+      "comment" : "Usernames"
     },
     "“%@” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username." : {
       "comment" : "Usernames",
@@ -10028,6 +10034,31 @@
         }
       }
     },
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash — enough to register this username from it now." : {
+      "comment" : "Usernames",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash — enough to register this username from it now."
+          }
+        }
+      }
+    },
+    "%@ Dash came back to your Platform balance, which now holds %@ Dash. Add %@ Dash there to try again." : {
+      "comment" : "Usernames",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Dash came back to your Platform balance, which now holds %2$@ Dash. Add %3$@ Dash there to try again."
+          }
+        }
+      }
+    },
+    "%@ Dash came back to your Platform balance." : {
+      "comment" : "Usernames"
+    },
     "%@ DASH is still confirming." : {
       "comment" : "Send amount fits the balance once incoming funds confirm",
       "localizations" : {
@@ -11868,6 +11899,9 @@
           }
         }
       }
+    },
+    "%@ in coins too small to move stays in CoinJoin." : {
+      "comment" : "CoinJoin move: value of the coins the move leaves behind"
     },
     "%@ is no longer for sale" : {
       "comment" : "Username marketplace: delist success",
@@ -70394,6 +70428,9 @@
         }
       }
     },
+    "Another payment is being sent. Try again when it has finished." : {
+      "comment" : "Send refused while an earlier payment waits for the network"
+    },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
       "localizations" : {
@@ -84590,7 +84627,7 @@
       }
     },
     "Back" : {
-      "comment" : "Navigation bar: Back button, spoken by VoiceOver"
+      "comment" : "Accessibility"
     },
     "Back home" : {
       "comment" : "Dash DEX",
@@ -87746,7 +87783,7 @@
       }
     },
     "Balance unavailable" : {
-      "comment" : "Balance not restored\nMax requires a known source balance\nSelected source balance not restored",
+      "comment" : "Balance not restored\nDash DEX\nMax requires a known source balance\nSelected source balance not restored",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -111966,6 +112003,9 @@
         }
       }
     },
+    "Check the date and time on your device, then try again." : {
+      "comment" : "Usernames"
+    },
     "Check the Max transfer's status from the pending transaction in History, or by tapping Max again." : {
       "comment" : "Send confirm sheet: drain outcome pending",
       "localizations" : {
@@ -113806,6 +113846,9 @@
         }
       }
     },
+    "Checking connection request…" : {
+      "comment" : "DashConnect"
+    },
     "Checking how much of your Platform balance can be moved…" : {
       "comment" : "Platform to Shielded preflight in progress",
       "localizations" : {
@@ -114331,6 +114374,9 @@
           }
         }
       }
+    },
+    "Checking where the money went…" : {
+      "comment" : "Usernames"
     },
     "Checking…" : {
       "comment" : "Usernames\nVoting",
@@ -118538,6 +118584,9 @@
           }
         }
       }
+    },
+    "Code:" : {
+      "comment" : "DashSpend"
     },
     "Coinbase" : {
       "comment" : "Buy Sell Dash\nDash Portal\nTranslate it as short as possible! (24 symbols max)",
@@ -139622,6 +139671,12 @@
         }
       }
     },
+    "Copy challenge code" : {
+      "comment" : "DashSpend"
+    },
+    "Copy code and open link" : {
+      "comment" : "DashSpend"
+    },
     "Copy Identity ID" : {
       "comment" : "Receive, Identity option"
     },
@@ -154887,6 +154942,9 @@
           }
         }
       }
+    },
+    "Couldn't read your mixed coins. Try again in a moment." : {
+      "comment" : "CoinJoin move: the coins could not be read to price the move"
     },
     "Couldn't read your vote history." : {
       "comment" : "Voting",
@@ -200676,6 +200734,9 @@
         }
       }
     },
+    "Enter the challenge code" : {
+      "comment" : "DashSpend"
+    },
     "Enter the core block height to re-check filters from." : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -208557,6 +208618,9 @@
           }
         }
       }
+    },
+    "External website. Never enter your PIN or recovery phrase here." : {
+      "comment" : "DashSpend"
     },
     "Face ID limit" : {
       "localizations" : {
@@ -253010,6 +253074,9 @@
         }
       }
     },
+    "If the page asks for a challenge code, enter the one shown for this card." : {
+      "comment" : "DashSpend"
+    },
     "If the swap fails, your %@ will be returned to this address. Make sure it's a %@ address from a wallet you control.\n\nYour swap cannot be processed without a refund address." : {
       "comment" : "Dash DEX / dex_refund_address_description",
       "localizations" : {
@@ -285082,6 +285149,9 @@
           }
         }
       }
+    },
+    "Link copied. Contact support to redeem." : {
+      "comment" : "DashSpend"
     },
     "Link included" : {
       "comment" : "Voting",
@@ -321379,7 +321449,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Masternode unban\nPayment confirmation",
+      "comment" : "Evonode withdrawal\nMasternode unban\nPayment confirmation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -321637,6 +321707,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Network fee"
+          }
+        }
+      }
+    },
+    "Network fee ≈ %@. You receive ≈ %@." : {
+      "comment" : "CoinJoin move to the spendable balance",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Network fee ≈ %1$@. You receive ≈ %2$@."
           }
         }
       }
@@ -356874,6 +356955,9 @@
         }
       }
     },
+    "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
+      "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
+    },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
       "localizations" : {
@@ -362397,6 +362481,9 @@
         }
       }
     },
+    "Open in browser" : {
+      "comment" : "DashSpend"
+    },
     "Open Settings" : {
       "comment" : "Notifications",
       "localizations" : {
@@ -362659,6 +362746,9 @@
           }
         }
       }
+    },
+    "Open the link" : {
+      "comment" : "DashSpend"
     },
     "Open Wallets" : {
       "comment" : "Security — reset wallet",
@@ -422855,6 +422945,9 @@
         }
       }
     },
+    "Redeem gift card" : {
+      "comment" : "DashSpend"
+    },
     "Refresh" : {
       "localizations" : {
         "ar" : {
@@ -439419,6 +439512,9 @@
           }
         }
       }
+    },
+    "Requests for “%@” are closed — its vote has started. Please choose a different username." : {
+      "comment" : "Usernames"
     },
     "Rescan" : {
       "comment" : "SPV diagnostics",
@@ -458878,6 +458974,7 @@
     },
     "See card details" : {
       "comment" : "DashSpend",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -484916,6 +485013,9 @@
         }
       }
     },
+    "Show the card number to the cashier" : {
+      "comment" : "DashSpend"
+    },
     "Sign in required" : {
       "comment" : "Alert title",
       "localizations" : {
@@ -485704,6 +485804,9 @@
           }
         }
       }
+    },
+    "Sign in to DashSpend and reopen this purchase to see your gift card." : {
+      "comment" : "DashSpend"
     },
     "Signed with" : {
       "comment" : "Evonode withdrawal",
@@ -514108,6 +514211,9 @@
         }
       }
     },
+    "Tap Redeem gift card to open the page where the card is claimed." : {
+      "comment" : "DashSpend"
+    },
     "Tap the address from the clipboard to paste it" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -519890,6 +519996,9 @@
           }
         }
       }
+    },
+    "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again." : {
+      "comment" : "Send refused: another wallet or network became active between the confirmation and the broadcast"
     },
     "The amount is more than what you're sending." : {
       "comment" : "Dash DEX / dex_error_insufficient_balance",
@@ -539367,6 +539476,12 @@
         }
       }
     },
+    "The network fee for this payment is higher than shown. Nothing was sent." : {
+      "comment" : "BIP70 payment error"
+    },
+    "The network fee for this transfer is now %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
+      "comment" : "Core-funded transfer: the asset lock's miner fee rose above the confirmed one"
+    },
     "The network has not caught up with your identity's keys yet. Try again in a moment." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -543334,6 +543449,9 @@
         }
       }
     },
+    "The payment couldn't be prepared. Unlock the wallet and try again." : {
+      "comment" : "Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures"
+    },
     "The payment request could not be read." : {
       "comment" : "BIP70 payment error",
       "localizations" : {
@@ -546497,8 +546615,12 @@
         }
       }
     },
+    "The registration did not go through." : {
+      "comment" : "Usernames"
+    },
     "The registration was submitted but its result couldn't be confirmed. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -556786,6 +556908,9 @@
           }
         }
       }
+    },
+    "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
+      "comment" : "DashPay"
     },
     "The wallet data on this device could not be reset. Try again or contact support for help." : {
       "comment" : "Wallet preparation",
@@ -576809,6 +576934,9 @@
         }
       }
     },
+    "This link can't be opened here." : {
+      "comment" : "DashSpend"
+    },
     "This link needs a newer version of the wallet." : {
       "comment" : "DashConnect",
       "localizations" : {
@@ -580753,6 +580881,12 @@
           }
         }
       }
+    },
+    "This page could not be loaded." : {
+      "comment" : "DashSpend"
+    },
+    "This page says" : {
+      "comment" : "DashSpend"
     },
     "This payment goes to %ld addresses." : {
       "comment" : "Payment confirmation: a payment request with several outputs"
@@ -689068,6 +689202,9 @@
         }
       }
     },
+    "You have already requested “%@”." : {
+      "comment" : "Usernames"
+    },
     "You have already voted for this username 4 times. You can only cast one more vote for this username." : {
       "comment" : "Voting",
       "localizations" : {
@@ -710137,6 +710274,12 @@
           }
         }
       }
+    },
+    "Your mixed coins are worth less than the network fee to move them." : {
+      "comment" : "CoinJoin move: nothing can pay its own fee"
+    },
+    "Your mixed coins changed. Review the move again." : {
+      "comment" : "CoinJoin move: the coins changed after the fee was shown"
     },
     "Your mixed coins were moved to your Dash Wallet balance." : {
       "comment" : "CoinJoin",

@@ -19,7 +19,7 @@ import SwiftDashSDK
 final class SwiftDashSDKWalletSending: WalletSending {
 
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend {
-        let (tx, txHash) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
+        let (tx, txHash, _) = try SwiftDashSDKTransactionSender.buildAndSign(recipients: recipients)
         return PreparedSend(
             txData: try tx.serializedData(), fee: tx.fee, txHashDisplay: txHash, sdkTransaction: tx)
     }
@@ -29,7 +29,8 @@ final class SwiftDashSDKWalletSending: WalletSending {
             throw SwiftDashSDKTransactionSender.SendError.invalidInput(
                 "PreparedSend carries no SDK transaction handle")
         }
-        let outcome = try SwiftDashSDKTransactionSender.broadcast(tx)
+        // No signer check yet: dashwallet-ios#1624.
+        let outcome = try SwiftDashSDKTransactionSender.broadcast(tx, signedBy: nil)
         do {
             _ = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
         } catch SwiftDashSDKTransactionSender.SendError.transactionStatusUnknown(_, let reason) {
