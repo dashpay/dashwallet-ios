@@ -558,7 +558,13 @@ struct ExternalSendAmountScreen: View {
                     unavailableMessage: viewModel.contactUnavailableMessage,
                     onCancel: { showContactConfirm = false },
                     onSend: {
-                        if viewModel.confirmContactReview() { showContactConfirm = false }
+                        // The review's amount is the one sent: preparing it ended the step's
+                        // busy state, which dropped the snapshot of the amount step's tap.
+                        let reviewed = reviewedAmounts
+                        if viewModel.confirmContactReview() {
+                            submittedAmounts = reviewed
+                            showContactConfirm = false
+                        }
                     })
                     .onAppear { shownContactReviewID = viewModel.contactReviewID }
                 // No detent here: the sheet is `BottomSheet.selfSizing`, which
@@ -744,6 +750,18 @@ struct ExternalSendAmountScreen: View {
     private var isDashInputSelected: Bool {
         viewModel.unit == .dash
     }
+
+    #if DASHPAY
+    /// The contact review's amount as the step shows it: in DASH, the reviewed duffs rather than
+    /// a live conversion of a fiat entry.
+    private var reviewedAmounts: (dash: String, fiat: String) {
+        guard viewModel.unit == .fiat, let duffs = viewModel.contactReviewDuffs else {
+            return (dash: dashAmountText, fiat: fiatAmountText)
+        }
+        let dash = InternalTransferViewModel.formatTyped(Decimal(duffs) / 100_000_000, fractionDigits: 8)
+        return (dash: dash, fiat: fiatAmountText)
+    }
+    #endif
 
     private var dashAmountText: String {
         if isSendBusy, let submitted = submittedAmounts { return submitted.dash }

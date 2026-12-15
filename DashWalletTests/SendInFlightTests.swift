@@ -13,6 +13,17 @@ import XCTest
 /// and at the broadcast, and the slot is free again as soon as the first send ends, however it
 /// ends.
 final class SendInFlightTests: XCTestCase {
+    /// The host app shares the slot: a runtime stop it runs (a launch-time reset on a simulator
+    /// that holds a wallet) keeps the slot closed for a while. Wait for it, with a bound.
+    override func setUp() async throws {
+        try await super.setUp()
+        let deadline = Date().addingTimeInterval(60)
+        while SendInFlight.currentRefusal != nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertNil(SendInFlight.currentRefusal, "the host app kept the send slot closed")
+    }
+
     override func tearDown() {
         // A failed test must not leave the slot held for the next one.
         if SendInFlight.isActive { SendInFlight.end() }
