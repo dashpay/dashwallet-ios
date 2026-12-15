@@ -190,11 +190,14 @@ final class ExploreListNavigationTests: XCTestCase {
     func testWithoutATransitionTheNextStepRunsOnTheNextTurn() {
         let navigationController = UINavigationController(rootViewController: UIViewController())
         let ran = expectation(description: "ran")
-        var ranSynchronously = true
-        navigationController.afterCurrentTransition { ran.fulfill() }
-        ranSynchronously = false
+        var hasRun = false
+        navigationController.afterCurrentTransition {
+            hasRun = true
+            ran.fulfill()
+        }
+        XCTAssertFalse(hasRun, "the next step waits for the next turn, when a dismissal may start")
         wait(for: [ran], timeout: 1)
-        XCTAssertFalse(ranSynchronously)
+        XCTAssertTrue(hasRun)
     }
 
     func testDuringATransitionTheNextStepWaitsForItsEnd() throws {
