@@ -2614,6 +2614,32 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// At execute, every Shielded route reads the spend's failure through `SendOutcome`: a recovery that cannot run is
+    /// not sent with its own words, and a refusal raised before the FFI (shutdown, not configured) is not sent, with
+    /// Retry; the same codes classed maybe sent stay in progress.
+    func testEveryShieldedRouteReadsARecoveryOrAPreFFIRefusalAtExecuteAsNotSent() async throws {
+        let executor = makeExecutor()
+        let cases: [(PlatformWalletError, String?)] = [
+            (.shieldedRecoveryCorrupted("record", payment: Self.planRefused), "needsRecovery"),
+            (.invalidHandle("manager shutdown is in progress"), "failed"),
+            (.invalidParameter("walletId must be exactly 32 bytes"), "failed"),
+            (.shieldedRecoveryKeysRequired("keys", payment: PlatformPaymentClass(delivery: .maybeSent,
+                                                                                isRetryable: false)), nil),
+        ]
+        for route in shieldedCoordinatorRoutes {
+            for (error, reason) in cases {
+                credits.result = .failed(CoordinatorError.transferFailed(error), handedOver: false)
+                let outcome = await executor.send(try await prepare(executor, route))
+                if let reason {
+                    XCTAssertTrue(isNotSent(outcome, reason), "\(route) \(error): \(outcome)")
+                } else {
+                    XCTAssertTrue(isInFlight(outcome), "\(route) \(error): \(outcome)")
+                }
+            }
+        }
+        credits.result = .completed
+    }
+
     /// Each Shielded route's coordinator call carries the plan prepared at Continue and its credits, a Max as a sweep;
     /// without a plan nothing is called. A withdrawal is planned at the coordinator's Core fee rate, which the
     /// withdrawal runs at (the rate its plan carries); the other kinds have none.
@@ -2714,7 +2740,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// A Max at spend goes only while it is still the whole sweep: an earlier spend confirming waits (earlier payment
     /// pending) without asking the SDK; a fresh sweep selecting other notes (a small note arrived during Confirm), or
     /// one the SDK refuses, is a Max not confirmed (Send failed, the Max planned again); the same selection goes.
-    func testAShieldedMaxAtSpendIsReplannedAndComparedByDigest() async {
+    func testAShieldedMaxAtSpendIsReplannedAndComparedByDigest() async throws {
         var asked = 0
         let same = Data([1, 2, 3])
         func atSpend(waiting: Bool = false, _ replan: () async throws -> Data) async -> CoordinatorError? {
@@ -2747,6 +2773,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
         guard let permanent, case .transferFailed = permanent else { return XCTFail("\(String(describing: permanent))") }
         XCTAssertTrue(isNotSent(SendOutcome(error: permanent), "failed"))
+        // A recovery that cannot run is not sent with its own words; a Swift-side refusal before the FFI is a Retry.
+        let recovery = await atSpend {
+            throw PlatformWalletError.shieldedRecoveryKeysRequired("keys", payment: Self.planRefused)
+        }
+        XCTAssertTrue(isNotSent(SendOutcome(error: try XCTUnwrap(recovery)), "needsRecovery"))
+        let shutDown = await atSpend { throw PlatformWalletError.invalidHandle("manager shutdown is in progress") }
+        XCTAssertTrue(isNotSent(SendOutcome(error: try XCTUnwrap(shutDown)), "failed"))
 
         // Read as the executor reads a Shielded Max's failure: not confirmed (planned again), or an earlier payment.
         for route in shieldedCoordinatorRoutes {

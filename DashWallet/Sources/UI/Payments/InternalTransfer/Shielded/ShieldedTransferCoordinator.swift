@@ -752,6 +752,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 DWLogger.log("Shielded Max at spend: the sweep selects other notes")
                 return .shieldedSweepChanged
             }
+            DWLogger.log("Shielded Max at spend: the sweep still selects the planned notes")
             return nil
         } catch {
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: false)

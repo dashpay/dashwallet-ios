@@ -238,7 +238,10 @@ enum ShieldedRefusal: Error, Equatable {
         }
     }
 
-    /// What Send says under a typed amount the refusal sends back; nil where it says nothing of its own.
+    /// What Send shows under a typed amount the refusal sends back to it (`ExternalSendExecutor.continueError`): the
+    /// reason, with Continue on (it plans again), or, for `.permanent` alone, with Continue off. nil where Send says the
+    /// balance is not enough in its own words (`.notesShort`), or Confirm is blocked with Try again instead
+    /// (`.planChanged`, `.unreadable`).
     var typedReason: String? {
         switch self {
         case .earlierPaymentPending:
@@ -251,7 +254,6 @@ enum ShieldedRefusal: Error, Equatable {
             return Self.needsRecoveryText
         case .permanent:
             return Self.permanentText
-        // Send says the balance is not enough in its own words (`confirmReportedNotEnough`).
         case .notesShort, .planChanged, .unreadable:
             return nil
         }
@@ -266,9 +268,7 @@ enum ShieldedRefusal: Error, Equatable {
     static let outsideWithdrawalRangeText = String(
         localized: "This amount is outside what Platform allows for a withdrawal after the Core fee",
         comment: "External send")
-    static let needsRecoveryText = String(
-        localized: "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays.",
-        comment: "External send")
+    static var needsRecoveryText: String { NotSentReason.needsRecovery.localizedMessage }
     static let permanentText = String(
         localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
         comment: "External send")

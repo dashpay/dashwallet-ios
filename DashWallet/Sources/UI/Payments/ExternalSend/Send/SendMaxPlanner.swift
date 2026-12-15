@@ -233,11 +233,11 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil, notice: notice))
     }
 
-    /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says so, as the old
-    /// Send does, without asking the SDK.
+    /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says an earlier
+    /// payment is pending, without asking the SDK.
     private func sweepPlan(_ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind) async -> SendMaxPlanResult {
-        if let reason = await MainActor.run(body: { shieldedSpendWaiting().map(SendViewModel.shieldedConfirmingMessage) }) {
-            return .unavailable(reason: reason)
+        if await MainActor.run(body: { shieldedSpendWaiting() != nil }) {
+            return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
         }
         let planned: Result<PlannedShieldedSpend, ShieldedRefusal>
         do {

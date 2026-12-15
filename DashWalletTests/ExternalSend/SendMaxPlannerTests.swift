@@ -237,7 +237,7 @@ final class SendMaxPlannerTests: XCTestCase {
 
         shieldedWaiting = 5_000_000
         let waiting = await live.maxPlan(route: .shieldedToCore)
-        XCTAssertEqual(waiting, .unavailable(reason: SendViewModel.shieldedConfirmingMessage(5_000_000)))
+        XCTAssertEqual(waiting, .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
         XCTAssertEqual(shieldedPlans.calls.count, routes.count)
     }
 
