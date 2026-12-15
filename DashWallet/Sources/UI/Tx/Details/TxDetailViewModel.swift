@@ -82,15 +82,33 @@ final class TxDetailViewModel: ObservableObject {
         static func == (lhs: Toast, rhs: Toast) -> Bool { lhs.id == rhs.id }
     }
 
+    /// What the header shows, built when the rows are rebuilt rather than
+    /// while the view renders. The fiat amount takes a database read, so it
+    /// is read off the main actor once (`loadFiatAmount`) and is blank until
+    /// then. The Dash amount is drawn by the view, which owns its font.
+    struct Header: Equatable {
+        let title: String
+        let fiatAmount: String
+        let contactParty: TxDetailModel.ContactParty?
+        let icon: UIImage
+        let tintColor: UIColor
+    }
+
     let model: TxDetailModel
     @Published private(set) var sections: [SectionContent] = []
-    /// Bumped with every rebuild, so the header (whose content can change
-    /// without its row changing) redraws.
-    @Published private(set) var revision = 0
+    @Published private(set) var header: Header?
+    /// Read once, off the main actor: a transaction's fiat value does not
+    /// change while its details are open. `nil` until the read is back.
+    private var fiatAmount: String?
     @Published var alert: Alert?
     @Published var toast: Toast?
     /// The message of the progress overlay while a retry or a removal runs.
     @Published private(set) var progressMessage: String?
+    /// True from a confirmed removal until its outcome has been delivered: the
+    /// host must not let the screen close in between, because only this
+    /// screen can tell the user what the removal did and, when the wallet
+    /// stopped, the two steps that recover it.
+    @Published private(set) var holdsScreenForRemoval = false
 
     /// Asks the host to close the screen, with a message to show where the
     /// user lands (this screen's own toast would leave with it).
@@ -113,16 +131,19 @@ final class TxDetailViewModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+
+        // A received transaction whose fee this wallet can't derive asks the
+        // block explorer for it; the row reads "—" until the lookup is over,
+        // then the fee, or "Paid by sender" when the explorer had none. The
+        // lookup starts before the first rebuild, so that rebuild already
+        // reads it as pending.
+        model.resolveExplorerFee { [weak self] in self?.rebuild() }
+        loadFiatAmount()
         rebuild()
 
         // Dash DEX swap legs get an extra "View NEAR/Maya Explorer" action; the
         // order lookup is async, so the rows are rebuilt when it lands.
         model.resolveSwapExplorerLink { [weak self] in self?.rebuild() }
-
-        // A received transaction whose fee this wallet can't derive asks the
-        // block explorer for it; the row reads "Paid by sender" until (and
-        // unless) an answer lands.
-        model.resolveExplorerFee { [weak self] in self?.rebuild() }
 
         // The rows are rebuilt on the next main-queue turn after a recovery
         // input changes.
@@ -133,6 +154,26 @@ final class TxDetailViewModel: ObservableObject {
         // A swap order shown before its Dash transaction exists changes status
         // while the screen is up.
         model.observeSwapOrderPlaceholder { [weak self] in self?.rebuild() }
+    }
+
+    /// Reads the transaction's metadata on a background thread and rebuilds
+    /// the header with its fiat value. The DAO is safe to call from any
+    /// thread; the amount itself is formatted back on the main actor.
+    private func loadFiatAmount() {
+        guard model.swapOrderPlaceholder == nil else {
+            fiatAmount = TxDetailModel.missingValue
+            return
+        }
+        let txHash = model.transaction.txHashData
+        Task { [weak self] in
+            let metadata = await Task.detached(priority: .userInitiated) {
+                TransactionMetadataDAOImpl.shared.get(by: txHash)
+            }.value
+            guard let self else { return }
+            self.fiatAmount = self.model.transaction.fiatAmount(using: metadata)
+            // The header only: the rows did not change.
+            self.updateHeader()
+        }
     }
 
     // MARK: Rows
@@ -200,7 +241,18 @@ final class TxDetailViewModel: ObservableObject {
         }
 
         self.sections = sections
-        revision += 1
+        updateHeader()
+    }
+
+    private func updateHeader() {
+        // A space while the fiat value loads keeps the header's height.
+        let header = Header(title: model.title, fiatAmount: fiatAmount ?? " ", contactParty: model.contactParty,
+                            icon: model.icon, tintColor: model.tintColor)
+        // Only a real change reaches the view, so the avatar keeps its loaded
+        // image across rebuilds.
+        if header != self.header {
+            self.header = header
+        }
     }
 
     private static func value(_ item: DWTitleDetailItem) -> Value {
@@ -220,6 +272,12 @@ final class TxDetailViewModel: ObservableObject {
     }
 
     // MARK: Actions
+
+    /// The counterparty's contact, from the contacts service's live
+    /// snapshot; `nil` once the contact is gone.
+    func contact(for party: TxDetailModel.ContactParty) -> ContactItem? {
+        SwiftDashSDKContactsService.shared.contactItem(for: party.identityId)
+    }
 
     func toggleTaxCategory() {
         model.toggleTaxCategoryOnCurrentTransaction()
@@ -338,6 +396,7 @@ final class TxDetailViewModel: ObservableObject {
     private func removeUnconfirmed() {
         guard !isBusy else { return }
         isBusy = true
+        holdsScreenForRemoval = true
         let txidWire = model.transaction.txHashData
         progressMessage = String(localized: "Removing transaction…", comment: "Remove never-accepted transaction: progress")
         Task { [weak self] in
@@ -347,6 +406,11 @@ final class TxDetailViewModel: ObservableObject {
             }
             do {
                 let outcome = try await UnconfirmedTransactionRemover().remove(txidWire: txidWire)
+                // Released before closing; the stopped-wallet alert keeps the
+                // screen until the user has read it.
+                if outcome != .runtimeStopped {
+                    self?.holdsScreenForRemoval = false
+                }
                 switch outcome {
                 case .rescanArmed:
                     // The row this screen describes no longer exists.
@@ -361,9 +425,13 @@ final class TxDetailViewModel: ObservableObject {
                     self?.alert = Alert(
                         title: String(localized: "Transaction removed, but the wallet stopped", comment: "Remove never-accepted transaction: removed but the runtime reload left the wallet stopped"),
                         message: String(localized: "The transaction was deleted from this device. Reloading the wallet didn't finish, so the wallet is stopped and the rescan that double-checks the blockchain never ran.\n\nRestart the wallet — reopen the app, or tap Sync Now in Sync Info — and then run Rescan Filters in Core Sync Status. Restarting alone does not repeat the rescan.", comment: "Remove never-accepted transaction: both recovery steps after a failed runtime reload"),
-                        onDismiss: { [weak self] in self?.onClose(nil) })
+                        onDismiss: { [weak self] in
+                            self?.holdsScreenForRemoval = false
+                            self?.onClose(nil)
+                        })
                 }
             } catch UnconfirmedTransactionRemover.RemovalError.transactionOnChain {
+                self?.holdsScreenForRemoval = false
                 // The explorer knows the transaction, from the mempool or a
                 // block: refused until the local wallet catches up.
                 self?.alert = Alert(
@@ -371,10 +439,12 @@ final class TxDetailViewModel: ObservableObject {
                     message: String(localized: "A block explorer reports that this transaction is known to the Dash network. It may still be waiting in the mempool or may already be included in a block, so it wasn't removed. The wallet will update its confirmation automatically once it is included in a synchronized block.", comment: "Remove never-accepted transaction: refusal body"))
                 self?.rebuild()
             } catch UnconfirmedTransactionRemover.RemovalError.removalInProgress {
+                self?.holdsScreenForRemoval = false
                 // Another removal is reloading the wallet: nothing failed.
                 self?.toast = Toast(style: .info, message: ShieldedAssetLocksInFlight.walletReloadingMessage)
                 self?.rebuild()
             } catch {
+                self?.holdsScreenForRemoval = false
                 self?.alert = Alert(
                     title: String(localized: "Couldn't remove the transaction", comment: "Remove never-accepted transaction: failure title"),
                     message: error.localizedDescription)

@@ -12,14 +12,14 @@ import Combine
 import XCTest
 @testable import dashpay
 
-/// Counts row rebuilds: each one publishes a new `revision`.
+/// Counts row rebuilds: each one publishes the sections, changed or not.
 @MainActor
 private final class RebuildCounter {
     private(set) var rebuilds = 0
     private var subscription: AnyCancellable?
 
     init(_ viewModel: TxDetailViewModel) {
-        subscription = viewModel.$revision.dropFirst().sink { [unowned self] _ in rebuilds += 1 }
+        subscription = viewModel.$sections.dropFirst().sink { [unowned self] _ in rebuilds += 1 }
     }
 }
 
