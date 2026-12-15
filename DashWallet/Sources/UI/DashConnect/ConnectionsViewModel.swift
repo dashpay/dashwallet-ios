@@ -328,11 +328,38 @@ final class ConnectionsViewModel: ObservableObject {
     /// ephemeral key. Every request now takes a generation, and only the newest
     /// one is allowed to publish anything.
     private var requestGeneration = 0
+    private var requestTask: Task<Void, Never>?
+
+    /// Cancels an in-flight request lookup when the user navigates away from
+    /// Connections. The lookup only reads; an approval is not a lookup.
+    func cancelPendingResolution() {
+        guard isResolvingRequest else { return }
+        requestGeneration &+= 1
+        requestTask?.cancel()
+        requestTask = nil
+        isResolvingRequest = false
+    }
 
     /// Whether a request is mid-flight. A newer request may supersede one that
     /// is still resolving, but nothing may interrupt an approval, which is
     /// already committing to the network.
-    private var isResolvingRequest = false
+    @Published private(set) var isResolvingRequest = false
+
+    /// Whether the hosting view has finished appearing and can present sheets
+    /// and alerts. Defaults to `true` for tests and previews; the hosting
+    /// controller holds presentation until `viewDidAppear` while still
+    /// starting URI resolution immediately.
+    @Published var isPresentationReady = true
+
+    /// A `refreshConnections()` call arrived while a request was resolving or
+    /// its sheet was up, and was deferred so it does not contend with intake or
+    /// approval.
+    private var needsConnectionsRefresh = false
+
+    /// A login request arrived while `needsUsername == true` and before the
+    /// initial `listing` delivered `hasReadRows == true`. Held until that
+    /// delivery so ADR-0058 stays silent when the create-username page shows.
+    private var pendingNoUsernameAnswer = false
 
     /// A request that read while a connection's sheet was up waits here for
     /// that sheet to be gone (`connectionSheetDismissed`): SwiftUI shows one
@@ -381,6 +408,10 @@ final class ConnectionsViewModel: ObservableObject {
                 self.connections = listing.rows.sorted(by: { $0.updatedAt > $1.updatedAt })
                 self.history = listing.disconnected
                 self.hasReadRows = true
+                if self.pendingNoUsernameAnswer {
+                    self.pendingNoUsernameAnswer = false
+                    self.answerWithoutUsername()
+                }
                 self.updateShownConnection()
             }
             .store(in: &cancellables)
@@ -723,6 +754,9 @@ final class ConnectionsViewModel: ObservableObject {
         let username = usernameState()
         needsUsername = username == .missing
         usernameUnknown = username == .unknown
+        if !needsUsername {
+            pendingNoUsernameAnswer = false
+        }
     }
 
     /// A login request while the names are unread (a link that cold-starts
@@ -887,10 +921,17 @@ final class ConnectionsViewModel: ObservableObject {
 
         requestGeneration &+= 1
         let generation = requestGeneration
+        requestTask?.cancel()
         isResolvingRequest = true
 
-        Task {
-            defer { if generation == requestGeneration { isResolvingRequest = false } }
+        requestTask = Task {
+            defer {
+                if generation == requestGeneration {
+                    requestTask = nil
+                    isResolvingRequest = false
+                    runDeferredRefreshIfIdle()
+                }
+            }
             do {
                 // Nothing to clear: the guard above refuses a request while one
                 // is on screen, and bumping the generation stops any request
@@ -917,6 +958,9 @@ final class ConnectionsViewModel: ObservableObject {
                 // What an earlier approval left unsaid is about another request.
                 messageAfterApproveSheet = nil
                 pendingFailureStatus = nil
+                // So is an alert still held back until the screen appears:
+                // it would be asked for together with this sheet.
+                message = nil
                 pendingRequest = connectionRequest
                 DWLogger.log("🔗 DASHCONNECT :: login request shown (\(byLink ? "link" : "scan"))")
             } catch {
@@ -951,7 +995,10 @@ final class ConnectionsViewModel: ObservableObject {
         // Like any newer code, it supersedes a request still resolving,
         // whose sheet or error would take the refusal's place.
         requestGeneration &+= 1
+        requestTask?.cancel()
+        requestTask = nil
         isResolvingRequest = false
+        runDeferredRefreshIfIdle()
         if pendingReturn != nil {
             returnStepNote = text
             return
@@ -973,9 +1020,16 @@ final class ConnectionsViewModel: ObservableObject {
     /// request's sheet, so its return address was not shown to anyone.
     private func answerWithoutUsername() {
         guard let refusal = usernameRefusal else { return }
+        // Wait for the first listing when `needsUsername` arrived before rows
+        // loaded (e.g. from `DashConnectHostingController.init`), so the alert
+        // is not shown over the create-username page (ADR-0058).
+        if pendingReturn == nil, needsUsername, !usernameUnknown, !hasReadRows {
+            pendingNoUsernameAnswer = true
+            return
+        }
         // The create-username page says it by itself; the return step and a
         // page that may show connections say it where the user is looking.
-        if pendingReturn != nil || usernameUnknown || hasConnectedOrHistory || !hasReadRows {
+        if pendingReturn != nil || usernameUnknown || hasConnectedOrHistory {
             answerWhereShown(ConnectionsScreenMessage(kind: .error, text: refusal))
         }
     }
@@ -1607,10 +1661,12 @@ final class ConnectionsViewModel: ObservableObject {
                     kind: .error,
                     text: String(localized: "Could not disconnect: \(error.localizedDescription)", comment: "DashConnect")),
                     from: connection)
+                self.runDeferredRefreshIfIdle()
                 return
             }
             self.isDisconnecting = false
             self.updateShownConnection()
+            self.runDeferredRefreshIfIdle()
             let notTurnedOff = result.keysStillLive > 0 || result.fencesNotPlaced > 0
             guard notTurnedOff || result.keysOnAnotherIdentity || result.keysNotChecked > 0 || result.keysNotAttributable > 0
                 || result.unrecordedKeysTurnedOff > 0 || result.responsesMayAppear else { return }
@@ -1663,9 +1719,16 @@ final class ConnectionsViewModel: ObservableObject {
 
     /// Reads the active identity again when the screen shows, so a
     /// connection whose update landed or was turned off elsewhere shows as it
-    /// is. Skipped while anything else is running.
+    /// is. Skipped while anything else is running; deferred while a connect
+    /// request is resolving so it does not contend with intake queries.
     func refreshConnections() async {
-        guard !featureUnavailable, !isDisconnecting, !isApproving else { return }
+        guard !featureUnavailable else { return }
+        if isResolvingRequest || pendingRequest != nil || pendingReturn != nil {
+            needsConnectionsRefresh = true
+            return
+        }
+        guard !isDisconnecting, !isApproving else { return }
+        needsConnectionsRefresh = false
         await dataSource.refreshConnections()
     }
 
@@ -1689,11 +1752,26 @@ final class ConnectionsViewModel: ObservableObject {
     /// show an alert while that sheet is still up.
     private var messageAfterApproveSheet: ConnectionsScreenMessage?
 
-    /// The approve sheet has gone: says what an approval left to say.
+    /// The approve sheet has gone: says what an approval left to say, and runs
+    /// any refresh deferred while the request was resolving.
     func approveSheetDismissed() {
-        guard let waiting = messageAfterApproveSheet else { return }
-        messageAfterApproveSheet = nil
-        message = waiting
+        if let waiting = messageAfterApproveSheet {
+            messageAfterApproveSheet = nil
+            message = waiting
+        }
+        runDeferredRefreshIfIdle()
+    }
+
+    private var deferredRefreshTask: Task<Void, Never>?
+
+    private func runDeferredRefreshIfIdle() {
+        guard needsConnectionsRefresh, deferredRefreshTask == nil,
+              !featureUnavailable, !isBusyWithAnotherRequest else { return }
+        deferredRefreshTask = Task {
+            await refreshConnections()
+            deferredRefreshTask = nil
+            runDeferredRefreshIfIdle()
+        }
     }
 
     /// Waits with `message` for the sheet to go, after any already waiting.

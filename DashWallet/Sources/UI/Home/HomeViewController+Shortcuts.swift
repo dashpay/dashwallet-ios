@@ -280,9 +280,15 @@ extension HomeViewController {
             guard let self = self else { return }
             self.delegate?.showPaymentsController(withActivePage: PaymentsViewControllerState.pay.rawValue)
         }
-        controller.onGiftCardPurchased = { [weak self] txId in
-            guard let self = self else { return }
-            self.showGiftCardDetails(txId: txId)
+        controller.onGiftCardPurchased = { [weak self, weak controller] txId in
+            // Dismissing this flow while the pay screen's own pop is still running can be lost,
+            // and the card is presented from that dismissal's completion.
+            let showCard: () -> Void = { self?.showGiftCardDetails(txId: txId) }
+            guard let navigationController = controller?.navigationController else {
+                showCard()
+                return
+            }
+            navigationController.afterCurrentTransition(showCard)
         }
         let navigationController = BaseNavigationController(rootViewController: controller)
         navigationController.modalPresentationStyle = .fullScreen
