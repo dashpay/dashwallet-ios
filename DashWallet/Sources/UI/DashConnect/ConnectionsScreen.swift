@@ -81,9 +81,7 @@ struct ConnectionsScreen: View {
                 Color.black.opacity(0.08)
                     .ignoresSafeArea()
 
-                // The app declares its own `ProgressView: UIView`, which shadows
-                // SwiftUI's in any file importing both.
-                SwiftUI.ProgressView(String(localized: "Completing DashConnect request…", comment: "DashConnect"))
+                ProgressView(String(localized: "Completing DashConnect request…", comment: "DashConnect"))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
                     .background(Color.primaryBackground)
@@ -168,7 +166,7 @@ struct ConnectionsScreen: View {
             // Not known yet whether anything was connected: no empty state
             // that the rows and the history replace a moment later.
             title
-            SwiftUI.ProgressView()
+            ProgressView()
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
             Spacer()

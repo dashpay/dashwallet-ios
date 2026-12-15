@@ -439,7 +439,7 @@ struct UsernameRequestStatusScreen: View {
             // Reading, not "nothing there": the publish invitation would be
             // offering work the user may have already done.
             HStack(spacing: 6) {
-                SwiftUI.ProgressView()
+                ProgressView()
                 Text(String(localized: "Checking…", comment: "Usernames"))
             }
             .foregroundStyle(Color.dash.secondaryText)
@@ -461,10 +461,7 @@ struct UsernameRequestStatusScreen: View {
             } label: {
                 HStack(spacing: 6) {
                     if viewModel.isPublishingVerification {
-                        // `SwiftUI.ProgressView` spelled out: the app has a
-                        // UIKit `ProgressView` of its own, and the bare name
-                        // resolves to it.
-                        SwiftUI.ProgressView()
+                        ProgressView()
                     }
                     Text(String(localized: "Verify Now", comment: "Usernames"))
                 }
