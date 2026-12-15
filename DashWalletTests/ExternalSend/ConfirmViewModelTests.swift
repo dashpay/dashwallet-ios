@@ -297,13 +297,14 @@ final class ConfirmViewModelTests: XCTestCase {
         }
     }
 
-    /// A withdrawal amount outside Platform's bounds after its Core fee (the SDK plan's code 79) goes back to Send,
-    /// which marks it with that reason; nothing is sent.
-    func testAWithdrawalOutsidePlatformsBoundsGoesBackToSend() async {
-        executor.prepareResults = [.failure(.amountOutOfRange)]
+    /// A typed Shielded amount the SDK refuses for a reason of its own (code 79 here) goes back to Send, which marks it
+    /// with that reason; nothing is sent.
+    func testAShieldedAmountTheSDKRefusesGoesBackToSendWithItsReason() async {
+        let reason = ShieldedRefusal.outsideWithdrawalRangeText
+        executor.prepareResults = [.failure(.amountRefused(reason: reason))]
         let vm = makeVM(route: .shieldedToCore)
         await vm.start()
-        XCTAssertEqual(backToSend, [.amountOutOfRange])
+        XCTAssertEqual(backToSend, [.amountRefused(reason: reason)])
         XCTAssertTrue(outcomes.isEmpty)
         XCTAssertEqual(executor.sentCalls, 0)
     }

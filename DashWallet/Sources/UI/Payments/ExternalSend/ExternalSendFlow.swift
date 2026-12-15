@@ -489,7 +489,7 @@ final class ExternalSendFlow: ObservableObject {
             step = .send
             switch reason {
             case .balanceNotEnough: Task { await sendViewModel.confirmReportedNotEnough() }
-            case .amountOutOfRange: Task { await sendViewModel.confirmReportedAmountOutOfRange() }
+            case .amountRefused(let reason): Task { await sendViewModel.confirmReportedAmountRefused(reason: reason) }
             case .feeFailed: sendViewModel.confirmReportedFeeFailure()
             case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
             case .cancelled, .authenticationNotCompleted: break

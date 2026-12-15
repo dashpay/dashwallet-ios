@@ -703,22 +703,53 @@ final class ShieldedTransferCoordinator: ObservableObject {
     nonisolated static let withdrawalCoreFeePerByte: UInt32 = 1
 
     /// The credits a Shielded spend submits. With an SDK plan the SDK checks the plan against the notes when it
-    /// spends, so the planned amount is submitted as is; a sweep still waits while an earlier spend confirms
-    /// (`shieldedSweepWaiting`), as without a plan. nil after the failure is reported.
+    /// spends, so the planned amount is submitted as is. A sweep (a Max) goes only while it is still the whole sweep
+    /// (`sweepRefusalAtSpend`). nil after the failure is reported.
     private func submittableAmount(
         _ amountCredits: UInt64,
         sweepAll: Bool,
         feeKind: PlatformWalletManager.ShieldedFeeKind,
-        plan: ShieldedSpendPlan?
-    ) -> UInt64? {
-        if plan != nil {
-            if sweepAll, let waiting = Self.spendWaitingForConfirmation() {
-                handleFailure(CoordinatorError.shieldedSweepWaiting(waiting))
-                return nil
-            }
-            return amountCredits
+        plan: ShieldedSpendPlan?,
+        manager: PlatformWalletManager,
+        walletId: Data
+    ) async -> UInt64? {
+        guard let plan else { return submittableAmount(amountCredits, sweepAll: sweepAll, feeKind: feeKind) }
+        guard sweepAll else { return amountCredits }
+        // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
+        // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
+        let refusal = await Self.sweepRefusalAtSpend(
+            plannedDigest: plan.digest, waitingCredits: Self.spendWaitingForConfirmation(),
+            publishedBalance: PlatformAddressSyncCoordinator.shared.shieldedBalance) {
+            try await manager.shieldedPlanSpend(
+                walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
+                coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
         }
-        return submittableAmount(amountCredits, sweepAll: sweepAll, feeKind: feeKind)
+        if let refusal {
+            handleFailure(refusal)
+            return nil
+        }
+        return amountCredits
+    }
+
+    /// Why a planned sweep is no longer sent at spend, or nil when it still is: an earlier spend still confirming
+    /// waits (`shieldedSweepWaiting`, with `publishedBalance`), without asking the SDK; otherwise a fresh `.sweepAll`
+    /// plan (`replan`) must select the same notes (`plannedDigest`), and anything else (another selection, a sweep the
+    /// SDK refuses, `ShieldedRefusal.read`) is a Max not confirmed (`shieldedSweepChanged`), which Send plans again.
+    nonisolated static func sweepRefusalAtSpend(
+        plannedDigest: Data, waitingCredits: UInt64?, publishedBalance: UInt64,
+        replan: () async throws -> Data
+    ) async -> CoordinatorError? {
+        if let waitingCredits { return .shieldedSweepWaiting(waitingCredits) }
+        do {
+            return try await replan() == plannedDigest ? nil : .shieldedSweepChanged
+        } catch {
+            switch ShieldedRefusal.read(error, earlierSpendWaiting: false) {
+            case .earlierPaymentPending:
+                return .shieldedSweepWaiting(publishedBalance)
+            case .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged, .permanent, .unreadable:
+                return .shieldedSweepChanged
+            }
+        }
     }
 
     /// The credits a Shielded spend submits: on a sweep, the plan re-priced against the notes as they stand now,
@@ -1634,8 +1665,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        guard let submittedAmount = submittableAmount(
-            amountCredits, sweepAll: sweepAll, feeKind: .withdrawal, plan: plan)
+        guard let submittedAmount = await submittableAmount(
+            amountCredits, sweepAll: sweepAll, feeKind: .withdrawal, plan: plan,
+            manager: env.manager, walletId: env.walletId)
         else { return }
 
         // Destination Core (BIP44, Base58Check) address. For the internal
@@ -1742,8 +1774,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        guard let submittedAmount = submittableAmount(
-            amountCredits, sweepAll: sweepAll, feeKind: .unshield, plan: plan)
+        guard let submittedAmount = await submittableAmount(
+            amountCredits, sweepAll: sweepAll, feeKind: .unshield, plan: plan,
+            manager: env.manager, walletId: env.walletId)
         else { return }
 
         // Destination Platform Payment (bech32m) address — for the internal
@@ -1838,8 +1871,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        guard let submittedAmount = submittableAmount(
-            amountCredits, sweepAll: sweepAll, feeKind: .identityTopUpFromPool, plan: plan)
+        guard let submittedAmount = await submittableAmount(
+            amountCredits, sweepAll: sweepAll, feeKind: .identityTopUpFromPool, plan: plan,
+            manager: env.manager, walletId: env.walletId)
         else { return }
 
         do {
@@ -2171,8 +2205,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // guard as `performWithdraw`, so a note that was spent or discovered
         // between Max and confirm fails closed instead of building a bundle
         // the pool can no longer fund exactly.
-        guard let submittedAmount = submittableAmount(
-            amountCredits, sweepAll: sweepAll, feeKind: .transfer, plan: plan)
+        guard let submittedAmount = await submittableAmount(
+            amountCredits, sweepAll: sweepAll, feeKind: .transfer, plan: plan,
+            manager: env.manager, walletId: env.walletId)
         else { return }
 
         do {

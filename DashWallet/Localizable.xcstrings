@@ -567240,6 +567240,9 @@
     "This amount is outside what Platform allows for a withdrawal after the Core fee" : {
       "comment" : "External send"
     },
+    "This amount needs more notes than one payment can carry. Send less." : {
+      "comment" : "External send"
+    },
     "This app asks for more keys than one approval can add. Ask the app to ask for fewer." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -580940,6 +580943,9 @@
           }
         }
       }
+    },
+    "This payment can't be sent from Shielded right now. Update the app and try again." : {
+      "comment" : "External send"
     },
     "This payment goes to %ld addresses." : {
       "comment" : "Payment confirmation: a payment request with several outputs"

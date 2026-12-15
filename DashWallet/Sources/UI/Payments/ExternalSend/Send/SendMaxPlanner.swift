@@ -239,21 +239,24 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         if let reason = await MainActor.run(body: { shieldedSpendWaiting().map(SendViewModel.shieldedConfirmingMessage) }) {
             return .unavailable(reason: reason)
         }
-        let planned: Result<PlannedShieldedSpend, ShieldedPlanRefusal>
+        let planned: Result<PlannedShieldedSpend, ShieldedRefusal>
         do {
             planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll))
         } catch {
-            planned = .failure(error as? ShieldedPlanRefusal ?? .unreadable)
+            let waiting = await MainActor.run(body: { shieldedSpendWaiting() != nil })
+            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: waiting)
+            DWLogger.log("External send: no Shielded Max route=\(route) refusal=\(refusal)")
+            planned = .failure(refusal)
         }
         return await Self.sweepPlan(planned, feeKind: feeKind)
     }
 
-    /// The Max of a sweep plan, or why there is none: notes that cannot pay their fee are too little for the fee, not
-    /// a fee failure; a plan another payment may block says an earlier payment is still pending; a plan the SDK could
-    /// not make or read is the fee failure. A sweep outside the withdrawal range of
-    /// `kind` (`withdrawalRangeError`, or the SDK's own bounds for its Core fee) is no Max; Send says why.
+    /// The Max of a sweep plan, or why there is none (`ShieldedRefusal`): notes that cannot pay their fee are too
+    /// little for the fee, not a fee failure; an earlier payment, too many notes or a refusal no retry lifts say so; a
+    /// plan the SDK could not make is the fee failure. A sweep outside the withdrawal range of `kind`
+    /// (`withdrawalRangeError`, or the SDK's own bounds after its Core fee) is no Max; Send says why.
     @MainActor
-    static func sweepPlan(_ planned: Result<PlannedShieldedSpend, ShieldedPlanRefusal>,
+    static func sweepPlan(_ planned: Result<PlannedShieldedSpend, ShieldedRefusal>,
                           feeKind: PlatformWalletManager.ShieldedFeeKind) -> SendMaxPlanResult {
         switch planned {
         case .success(let plan):
@@ -268,14 +271,18 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                 sweepCredits: plan.amountCredits, sweepFeeCredits: plan.feeCredits))
         case .failure(.notesShort):
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
-        case .failure(.blockedByAnotherPayment):
+        case .failure(.earlierPaymentPending):
             return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
+        case .failure(.tooManyNotes):
+            return .unavailable(reason: ShieldedRefusal.tooManyNotesText)
         // The SDK caps a withdrawal sweep at the largest withdrawal, so a sweep outside its bounds is below the least.
         case .failure(.outsideWithdrawalRange):
             return .unavailable(
                 reason: ShieldedTransferCoordinator.CoordinatorError.withdrawalBelowMinimum.errorDescription)
-        // A sweep takes at most the notes one transition spends; the SDK refusing it anyway is a plan not made.
-        case .failure(.tooManyNotes), .failure(.unreadable):
+        case .failure(.permanent):
+            return .unavailable(reason: ShieldedRefusal.permanentText)
+        // A plan change comes only from a spend; a plan not made is the fee failure with Try again.
+        case .failure(.planChanged), .failure(.unreadable):
             return .unavailable(reason: nil)
         }
     }

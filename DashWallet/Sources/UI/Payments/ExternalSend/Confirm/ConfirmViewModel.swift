@@ -42,9 +42,8 @@ final class ConfirmViewModel: ObservableObject {
         case feeFailed
         /// A restored wallet's first sync started running: Send shows its sync note and keeps Continue off.
         case initialRestoreSync
-        /// A Shielded withdrawal's amount is outside what Platform accepts after its Core fee: Send marks it with that
-        /// reason.
-        case amountOutOfRange
+        /// The SDK refused a typed Shielded amount for a reason of its own: Send marks it with that reason.
+        case amountRefused(reason: String)
     }
 
     /// One line of the warning card.
@@ -294,8 +293,8 @@ final class ConfirmViewModel: ObservableObject {
             backToSend(.feeFailed)
         case .initialRestoreSync:
             backToSend(.initialRestoreSync)
-        case .amountOutOfRange:
-            backToSend(.amountOutOfRange)
+        case .amountRefused(let reason):
+            backToSend(.amountRefused(reason: reason))
         }
     }
 

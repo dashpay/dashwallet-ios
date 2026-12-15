@@ -367,10 +367,6 @@ final class SendAmountViewModel: ObservableObject {
         localized: "Everything above the DashPay reserve is already spent, so Max is off. You can still type an amount.",
         comment: "External send")
     static let balanceNotEnoughText = String(localized: "Balance not enough", comment: "External send")
-    /// A Shielded withdrawal Confirm refused with Platform's bounds for its Core fee (the SDK plan's code 79).
-    static let withdrawalOutOfRangeText = String(
-        localized: "This amount is outside what Platform allows for a withdrawal after the Core fee",
-        comment: "External send")
 
     /// An Identity amount that can be sent but leaves less than the DashPay reserve (AC-09).
     var reserveWarning: String? {
@@ -616,9 +612,11 @@ final class SendAmountViewModel: ObservableObject {
         sourceChangedNotice = nil
         maxNotice = nil
         if !isSameSource { preparationFailed = false }
+        let markedBalance = self.facts.knownBalance
         await readSource(newSource, max: isSameSource ? rereadIntent : isMaxAmount ? .replanning : nil,
                          confirmRefusedAmount: isSameSource && self.facts.confirmRefusedAmount,
                          confirmRefusalReason: isSameSource ? self.facts.confirmRefusalReason : nil) {
+            self.liftShieldedMarkIfBalanceChanged(from: markedBalance)
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
@@ -635,10 +633,10 @@ final class SendAmountViewModel: ObservableObject {
         await confirmReportedRefusal(reason: nil)
     }
 
-    /// Confirm refused a Shielded withdrawal outside Platform's bounds after its Core fee: the typed amount is marked
-    /// with that reason, as a refusal of the balance is (`confirmReportedNotEnough`).
-    func confirmReportedAmountOutOfRange() async {
-        await confirmReportedRefusal(reason: Self.withdrawalOutOfRangeText)
+    /// Confirm refused a typed Shielded amount for a reason of the SDK's own (`ShieldedRefusal.typedReason`): the
+    /// amount is marked with that reason, as a refusal of the balance is (`confirmReportedNotEnough`).
+    func confirmReportedAmountRefused(reason: String) async {
+        await confirmReportedRefusal(reason: reason)
     }
 
     private func confirmReportedRefusal(reason: String?) async {
@@ -1045,14 +1043,25 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
+    /// A Shielded source's mark on the typed amount is the SDK plan's refusal of the notes as they were: a new read
+    /// that finds another balance lifts it, and the next Continue plans again. Core to Core's binding fee stays marked
+    /// until the amount or the source changes.
+    private func liftShieldedMarkIfBalanceChanged(from markedBalance: UInt64?) {
+        guard source == .shielded, facts.confirmRefusedAmount, facts.knownBalance != markedBalance else { return }
+        facts.confirmRefusedAmount = false
+        facts.confirmRefusalReason = nil
+    }
+
     /// Reads the current source's balance again, keeping the amount and its Max intent (`rereadIntent`): a Max,
     /// planned or being re-planned, is planned again on the new balance; a first tap it overtakes stays a first tap.
     /// A Max line goes once the SDK's answer about the amount that follows lands, as on the old Send
     /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`: a check still running replaces nothing); a Max
     /// planned again sets its own.
     private func rereadSource() async {
+        let markedBalance = facts.knownBalance
         await readSource(source, max: rereadIntent, confirmRefusedAmount: facts.confirmRefusedAmount,
                          confirmRefusalReason: facts.confirmRefusalReason) {
+            self.liftShieldedMarkIfBalanceChanged(from: markedBalance)
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }

@@ -221,12 +221,29 @@ enum SendOutcome {
     /// wallet that would replace this inference. No other code carries a refusal another payment causes (some are
     /// shared by several refusals of their own).
     static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
+        isNamedBlockedByAnotherPayment(error) || isNotRetryableFold(error)
+    }
+
+    /// The codes of their own that carry only refusals another payment causes (`mayBeBlockedByAnotherPayment`).
+    static func isNamedBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
+        blockReading(of: error) == .named
+    }
+
+    /// A code the FFI folds unnamed failures into (`walletOperation`, `unknown`) that the wallet does not allow
+    /// running again: blocked by another payment, or a refusal of its own the code cannot tell apart.
+    static func isNotRetryableFold(_ error: PlatformWalletError) -> Bool {
+        blockReading(of: error) == .fold && !error.isRetryable
+    }
+
+    private enum BlockReading { case named, fold, other }
+
+    private static func blockReading(of error: PlatformWalletError) -> BlockReading {
         switch error {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
              .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
-            return true
+            return .named
         case .walletOperation, .unknown:
-            return !error.isRetryable
+            return .fold
         case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .invalidNetwork, .identityNotFound,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
              .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds, .assetLockNotTracked,
@@ -248,7 +265,7 @@ enum SendOutcome {
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
              .consensusRejection:
-            return false
+            return .other
         }
     }
 

@@ -1409,8 +1409,8 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// The SDK's plan refused a typed Shielded amount at Continue, which Send's estimate never asks: Send marks it,
-    /// not enough or (a withdrawal outside Platform's bounds after its Core fee) with that reason, so Continue does
-    /// not loop on it; an edit clears the mark.
+    /// not enough or with the SDK's own reason, so Continue does not loop on it; an edit clears the mark, and so does
+    /// a new read that finds another Shielded balance (the notes the plan refused have moved), but not the same one.
     func testATypedShieldedRefusalAtContinueIsMarkedOnSend() async {
         let vm = await makeVM(pinned: .shielded)
         await vm.setAmountText("1")
@@ -1423,11 +1423,23 @@ final class SendAmountViewModelTests: XCTestCase {
 
         await vm.setAmountText("0.5")
         XCTAssertEqual(vm.state, .ready)
-        await vm.confirmReportedAmountOutOfRange()
-        XCTAssertEqual(vm.state, .notEnough)
-        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.withdrawalOutOfRangeText)
-        XCTAssertFalse(vm.isContinueEnabled)
+        for reason in [ShieldedRefusal.outsideWithdrawalRangeText, ShieldedRefusal.tooManyNotesText,
+                       ShieldedRefusal.permanentText, NotSentReason.earlierPaymentPending.localizedMessage] {
+            await vm.confirmReportedAmountRefused(reason: reason)
+            XCTAssertEqual(vm.state, .notEnough, reason)
+            XCTAssertEqual(vm.amountErrorMessage, reason)
+            XCTAssertFalse(vm.isContinueEnabled, reason)
+        }
 
+        // The same balance read again keeps the mark; another lifts it.
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .notEnough, "the same notes: still refused")
+        balances.table[.shielded] = (balances.table[.shielded] ?? 0) + 1_000
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .ready, "another Shielded balance lifts the mark")
+        XCTAssertNil(vm.amountErrorMessage)
+
+        await vm.confirmReportedNotEnough()
         await vm.setAmountText("0.4")
         XCTAssertEqual(vm.state, .ready)
         XCTAssertNil(vm.amountErrorMessage)

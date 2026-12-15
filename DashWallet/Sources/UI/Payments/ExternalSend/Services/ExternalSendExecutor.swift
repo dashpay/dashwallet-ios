@@ -29,9 +29,9 @@ enum ExternalSendError: Error, Equatable {
     case balanceUnavailable
     /// A restored wallet's first sync is still running, so no Core-funded send starts.
     case initialRestoreSync
-    /// A Shielded withdrawal's amount is outside what Platform accepts after its Core fee; nothing was built. Send
-    /// marks the amount with that reason.
-    case amountOutOfRange
+    /// The SDK refused a typed Shielded amount for a reason of its own (`ShieldedRefusal.typedReason`); nothing was
+    /// built. Send marks the amount with that reason.
+    case amountRefused(reason: String)
 }
 
 /// The Core standard send: authenticates, then builds and signs without broadcasting.
@@ -141,61 +141,97 @@ struct PlannedShieldedSpend: Equatable, Sendable {
     }
 }
 
-/// Why the SDK made no plan for a Shielded spend, from the refusals `shieldedPlanSpend` documents.
-enum ShieldedPlanRefusal: Error, Equatable {
-    /// The notes cannot pay the amount and its fee: `walletOperation` the wallet allows running again (a sweep: no
-    /// note pays more than its fee).
+/// Why the SDK refused a Shielded spend or its plan, as Continue, Send's Max and the Max at spend read it
+/// (`read(_:earlierSpendWaiting:)`, the one reading). Every plan failure is not sent. The wallet folds notes that are
+/// short, a store or build failure and an unbound account into one code it does not allow running again
+/// (`walletOperation`), which the app cannot tell apart (dashpay/platform#6010); with the app's own earlier spend still
+/// confirming it is that spend.
+enum ShieldedRefusal: Error, Equatable {
+    /// Another payment blocks it: a code of its own (`SendOutcome.isNamedBlockedByAnotherPayment`), or the fold code
+    /// while an earlier Shielded spend of this wallet still confirms.
+    case earlierPaymentPending
+    /// The fold code with no earlier spend confirming: read as notes that cannot pay the amount and its fee.
     case notesShort
-    /// Another payment may block the plan: `walletOperation` the wallet does not allow running again, the FFI's code
-    /// for unnamed failures, read as `SendOutcome.mayBeBlockedByAnotherPayment` reads it.
-    case blockedByAnotherPayment
     /// Only more notes than one transition spends would cover the amount (code 78).
     case tooManyNotes
-    /// A withdrawal amount outside Platform's bounds for its Core fee rate (code 79).
+    /// A withdrawal amount outside Platform's bounds after its Core fee (code 79).
     case outsideWithdrawalRange
-    /// The plan could not be made or read.
+    /// The notes moved since the plan (code 77, at spend).
+    case planChanged
+    /// A refusal no retry lifts in this app (the network's protocol unsupported, a parameter the SDK refuses, any other
+    /// code the wallet does not allow running again).
+    case permanent
+    /// The wallet allows running it again, or it is not the SDK's: Try again.
     case unreadable
 
-    init(_ error: Error) {
-        guard let error = error as? PlatformWalletError else {
-            self = .unreadable
-            return
-        }
+    static func read(_ error: Error, earlierSpendWaiting: Bool) -> ShieldedRefusal {
+        guard let error = error as? PlatformWalletError else { return .unreadable }
+        if SendOutcome.isNamedBlockedByAnotherPayment(error) { return .earlierPaymentPending }
+        if SendOutcome.isNotRetryableFold(error) { return earlierSpendWaiting ? .earlierPaymentPending : .notesShort }
+        if error.isRetryable { return .unreadable }
         switch error {
-        case .walletOperation:
-            self = SendOutcome.mayBeBlockedByAnotherPayment(error) ? .blockedByAnotherPayment : .notesShort
         case .shieldedSpendTooManyNotes:
-            self = .tooManyNotes
+            return .tooManyNotes
         case .shieldedWithdrawalAmountOutOfRange:
-            self = .outsideWithdrawalRange
+            return .outsideWithdrawalRange
+        case .shieldedPlanChanged:
+            return .planChanged
+        // Read above: a blocking code, or a fold code the wallet allows running again.
+        case .walletOperation, .unknown, .shieldedTipPending, .shieldedIdentityDebitPending,
+             .privateContactRequestPending, .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted,
+             .shieldedRecoveryKeysRequired:
+            return .unreadable
         case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .invalidNetwork, .identityNotFound,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
              .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds, .assetLockNotTracked,
              .assetLockAlreadyConsumed, .assetLockFundingMismatch, .assetLockInsufficientFunds, .assetLockTooManyInputs,
              .assetLockRecipientMismatch, .assetLockNotChainLocked, .invitationKeysAlreadyRegistered,
              .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
-             .shieldedBuildRequired, .protocolVersionNotActive, .privateContactRequestPending,
-             .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported, .privateContactStoreNotRead,
-             .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed, .shieldedPlanChanged,
+             .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
+             .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
              .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
-             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
-             .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
-             .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
-             .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,
-             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
-             .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired,
-             .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch,
-             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
-             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
-             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
-             .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
-             .consensusRejection, .unknown:
-            self = .unreadable
+             .shieldedOperationInProgress, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists,
+             .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
+             .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable,
+             .withdrawalAmountOutOfRange, .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed,
+             .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable, .transactionBroadcastRejected,
+             .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired, .signingKeyUnavailable,
+             .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch, .notForSale, .priceChanged,
+             .insufficientIdentityCredits, .contestedNameNotTradable, .assetLockInputConflict, .assetLockInputContested,
+             .persisterLoadTransient, .persisterLoadFatal, .persisterStoreTransient, .persisterStoreFatal,
+             .persisterStoreConstraint, .persisterRestore, .notFound, .consensusRejection:
+            return .permanent
         }
     }
+
+    /// What Send says under a typed amount the refusal marks; nil where Send says the balance is not enough, or the
+    /// refusal does not mark the amount.
+    var typedReason: String? {
+        switch self {
+        case .earlierPaymentPending:
+            return NotSentReason.earlierPaymentPending.localizedMessage
+        case .tooManyNotes:
+            return Self.tooManyNotesText
+        case .outsideWithdrawalRange:
+            return Self.outsideWithdrawalRangeText
+        case .permanent:
+            return Self.permanentText
+        case .notesShort, .planChanged, .unreadable:
+            return nil
+        }
+    }
+
+    static let tooManyNotesText = String(
+        localized: "This amount needs more notes than one payment can carry. Send less.", comment: "External send")
+    static let outsideWithdrawalRangeText = String(
+        localized: "This amount is outside what Platform allows for a withdrawal after the Core fee",
+        comment: "External send")
+    static let permanentText = String(
+        localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
+        comment: "External send")
 }
 
-/// Plans a Shielded-source spend with the SDK. Throws `ShieldedPlanRefusal`.
+/// Plans a Shielded-source spend with the SDK. Throws what `shieldedPlanSpend` throws (`ShieldedRefusal.read`).
 protocol ShieldedSpendPlanning {
     func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend
 }
@@ -203,14 +239,16 @@ protocol ShieldedSpendPlanning {
 /// The SDK planner over the active wallet's account 0, the account the coordinator spends from. A withdrawal is
 /// planned at `coreFeePerByte(_:)`, the rate the coordinator then withdraws at.
 struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
+    /// No wallet or manager is open, or the route spends no notes: nothing was planned.
+    struct PlanUnavailable: Error {}
+
     func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
         do {
             return try await planOnMain(route: route, amount: amount)
         } catch {
-            let refusal = ShieldedPlanRefusal(error)
             DWLogger.log("External send: no Shielded plan route=\(route) sweep=\(amount == .sweepAll) "
-                + "refusal=\(refusal) cause=\(SendDecision.errorName(error))")
-            throw refusal
+                + "cause=\(SendDecision.errorName(error))")
+            throw error
         }
     }
 
@@ -219,7 +257,7 @@ struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
         guard let kind = Self.kind(of: route),
               let manager = SwiftDashSDKHost.shared.manager,
               let wallet = SwiftDashSDKHost.shared.wallet
-        else { throw ShieldedPlanRefusal.unreadable }
+        else { throw PlanUnavailable() }
         let plan = try await manager.shieldedPlanSpend(
             walletId: wallet.walletId, account: 0, kind: kind, amount: amount, coreFeePerByte: Self.coreFeePerByte(kind))
         return PlannedShieldedSpend(plan)
@@ -805,6 +843,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         // A Core to Shielded Max is a new drain: only where the wallet offers one. Send plans it again and says why.
         if isMax, route == .coreToShielded, !isNewDrainOffered() { throw ExternalSendError.balanceNotEnough }
+        // A Shielded source is planned before the PIN: a refusal needs none.
+        let shieldedPrepared = route.source == .shielded
+            ? try await prepareShielded(
+                route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+            : nil
         let authentication = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
             spendAmount: route.source == .identity ? AmountRules.dashValue(of: amount) : amount,
@@ -815,10 +858,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .failed, .timedOut: throw ExternalSendError.authenticationFailed
         }
 
-        if route.source == .shielded {
-            return try await prepareShielded(
-                route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
-        }
+        if let shieldedPrepared { return shieldedPrepared }
 
         let estimate: SendFeeEstimate
         if route.isDecidedBySDKPreflight {
@@ -874,7 +914,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         do {
             plan = try await shieldedPlans.plan(route: route, amount: isMax ? .sweepAll : .exact(amountCredits))
         } catch {
-            throw Self.planningError(error as? ShieldedPlanRefusal ?? .unreadable, isMax: isMax)
+            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting() != nil)
+            DWLogger.log("External send: Shielded plan refused route=\(route) max=\(isMax) refusal=\(refusal)")
+            throw Self.continueError(refusal, isMax: isMax)
         }
         if isMax, plan.amountCredits != (sweepCredits ?? amountCredits) {
             DWLogger.log("External send: Shielded Max route=\(route) is no longer the whole sweep; planned again")
@@ -888,16 +930,18 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             plan: .routed(destination: destination))
     }
 
-    /// A Max the SDK no longer plans goes back to Send, which plans it again and says why. A typed amount the notes
-    /// cannot pay (or only with more notes than one transition) is not enough, and one outside a withdrawal's bounds
-    /// after its Core fee is out of range: Send marks it. A plan blocked by another payment, or not made, blocks
-    /// Confirm with Try again.
-    nonisolated static func planningError(_ refusal: ShieldedPlanRefusal, isMax: Bool) -> ExternalSendError {
+    /// A Max the SDK refuses goes back to Send, which plans it again and says why. A typed amount the notes cannot pay
+    /// is not enough; one the SDK refuses for a reason of its own is marked on Send with it. A plan the SDK could not
+    /// make (or a plan change, which only a spend reports) blocks Confirm with Try again.
+    nonisolated static func continueError(_ refusal: ShieldedRefusal, isMax: Bool) -> ExternalSendError {
         switch refusal {
-        case .notesShort, .tooManyNotes: return .balanceNotEnough
-        case .outsideWithdrawalRange: return isMax ? .balanceNotEnough : .amountOutOfRange
-        case .blockedByAnotherPayment: return isMax ? .balanceNotEnough : .feeUnavailable
-        case .unreadable: return .feeUnavailable
+        case .unreadable, .planChanged:
+            return .feeUnavailable
+        case .notesShort:
+            return .balanceNotEnough
+        case .earlierPaymentPending, .tooManyNotes, .outsideWithdrawalRange, .permanent:
+            if isMax { return .balanceNotEnough }
+            return refusal.typedReason.map { .amountRefused(reason: $0) } ?? .balanceNotEnough
         }
     }
 
@@ -1708,12 +1752,18 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
 
     /// A Platform to Shielded Max is the SDK's capacity, which `performShield` checks again at send: a capacity that
     /// moved, or a check that threw, is a Max not confirmed at send (nothing sent: see `platformShieldCapacityChanged`
-    /// in `SendOutcome`). A Shielded Max runs its SDK sweep plan: notes that moved since (`shieldedPlanChanged`) are a
-    /// Max not confirmed too, when the wallet's delivery class reads the refusal as not sent. A typed amount keeps its
+    /// in `SendOutcome`). A Shielded Max runs its SDK sweep plan: a fresh sweep at send that selects other notes
+    /// (`shieldedSweepChanged`), or notes that moved since (`shieldedPlanChanged`, when the wallet's delivery class reads
+    /// the refusal as not sent), are a Max not confirmed too. A typed amount keeps its
     /// own error.
     static func maxRead(_ failure: Error, route: SendRoute, isMax: Bool) -> Error {
         guard isMax, let error = failure as? CoordinatorError else { return failure }
         if route.source == .shielded {
+            // At spend the coordinator re-plans the sweep: another selection is a Max not confirmed.
+            if case .shieldedSweepChanged = error {
+                DWLogger.log("External send refused: the Shielded Max is no longer the whole sweep at send")
+                return MaxNotConfirmedAtSend(underlying: error)
+            }
             guard case .transferFailed(let inner) = error, case PlatformWalletError.shieldedPlanChanged = inner,
                   case .notSent = SendOutcome(error: inner) else { return failure }
             DWLogger.log("External send refused: the Shielded Max plan changed before it was spent")
