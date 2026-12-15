@@ -149,13 +149,20 @@ final class ExploreListNavigationTests: XCTestCase {
 
     /// The pay screen's own animated dismissal is still running when the purchase callback runs.
     /// The tab must still end on its root, and the card is shown only after that.
-    func testPurchaseDuringTheDismissalWaitsForItThenTakesTheTabBackToItsRoot() {
+    func testPurchaseDuringTheDismissalWaitsForItThenTakesTheTabBackToItsRoot() throws {
         let root = UIViewController()
         let navigationController = UINavigationController(rootViewController: root)
-        let window = UIWindow(frame: UIScreen.main.bounds)
+        // A window outside the app's scene never finishes its animations, so the dismissal would
+        // never end (see ReceiveAmountRequestTests).
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
         window.rootViewController = navigationController
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        defer {
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
