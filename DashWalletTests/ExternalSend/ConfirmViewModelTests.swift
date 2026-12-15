@@ -301,10 +301,10 @@ final class ConfirmViewModelTests: XCTestCase {
     /// with that reason; nothing is sent.
     func testAShieldedAmountTheSDKRefusesGoesBackToSendWithItsReason() async {
         let reason = ShieldedRefusal.outsideWithdrawalRangeText
-        executor.prepareResults = [.failure(.amountRefused(reason: reason))]
+        executor.prepareResults = [.failure(.amountRefused(reason: reason, blocksContinue: false))]
         let vm = makeVM(route: .shieldedToCore)
         await vm.start()
-        XCTAssertEqual(backToSend, [.amountRefused(reason: reason)])
+        XCTAssertEqual(backToSend, [.amountRefused(reason: reason, blocksContinue: false)])
         XCTAssertTrue(outcomes.isEmpty)
         XCTAssertEqual(executor.sentCalls, 0)
     }

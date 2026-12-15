@@ -208,6 +208,8 @@ final class SendMaxPlannerTests: XCTestCase {
             (PlatformWalletError.shieldedTipPending("tip", payment: refused),
              NotSentReason.earlierPaymentPending.localizedMessage),
             (PlatformWalletError.networkProtocolVersionUnsupported("81", payment: refused), ShieldedRefusal.permanentText),
+            (PlatformWalletError.shieldedRecoveryCorrupted("record", payment: refused), ShieldedRefusal.needsRecoveryText),
+            (PlatformWalletError.invalidHandle("not configured"), nil),
             (PlatformWalletError.shieldedNoRecordedAnchor(
                 "19", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), nil),
         ]
@@ -267,8 +269,11 @@ final class SendMaxPlannerTests: XCTestCase {
                        .unavailable(reason: nil))
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.planChanged), feeKind: .withdrawal),
                        .unavailable(reason: nil))
+        // Max has no smaller amount to suggest: no "send less".
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.tooManyNotes), feeKind: .withdrawal),
-                       .unavailable(reason: ShieldedRefusal.tooManyNotesText))
+                       .unavailable(reason: ShieldedRefusal.maxTooManyNotesText))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.needsRecovery), feeKind: .withdrawal),
+                       .unavailable(reason: ShieldedRefusal.needsRecoveryText))
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.permanent), feeKind: .withdrawal),
                        .unavailable(reason: ShieldedRefusal.permanentText))
         // The notes cannot pay their fee: too little for the fee, not the fee failure.

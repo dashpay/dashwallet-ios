@@ -1408,41 +1408,52 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .ready)
     }
 
-    /// The SDK's plan refused a typed Shielded amount at Continue, which Send's estimate never asks: Send marks it,
-    /// not enough or with the SDK's own reason, so Continue does not loop on it; an edit clears the mark, and so does
-    /// a new read that finds another Shielded balance (the notes the plan refused have moved), but not the same one.
-    func testATypedShieldedRefusalAtContinueIsMarkedOnSend() async {
+    /// The SDK's plan refused a typed Shielded amount at Continue: Send shows why under the amount and keeps Continue
+    /// on, so the next tap plans again; an edit, a source change or the next Continue clears the reason. Only a
+    /// refusal an app update alone lifts keeps Continue off. Core to Core keeps its mark (Continue off).
+    func testATypedShieldedRefusalAtContinueShowsItsReasonWithoutBlocking() async {
         let vm = await makeVM(pinned: .shielded)
         await vm.setAmountText("1")
         XCTAssertEqual(vm.state, .ready)
 
         await vm.confirmReportedNotEnough()
-        XCTAssertEqual(vm.state, .notEnough)
-        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
-        XCTAssertFalse(vm.isContinueEnabled)
-
-        await vm.setAmountText("0.5")
         XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
+        XCTAssertTrue(vm.isContinueEnabled)
+
         for reason in [ShieldedRefusal.outsideWithdrawalRangeText, ShieldedRefusal.tooManyNotesText,
-                       ShieldedRefusal.permanentText, NotSentReason.earlierPaymentPending.localizedMessage] {
-            await vm.confirmReportedAmountRefused(reason: reason)
-            XCTAssertEqual(vm.state, .notEnough, reason)
+                       ShieldedRefusal.needsRecoveryText, NotSentReason.earlierPaymentPending.localizedMessage] {
+            await vm.confirmReportedAmountRefused(reason: reason, blocksContinue: false)
+            XCTAssertEqual(vm.state, .ready, reason)
             XCTAssertEqual(vm.amountErrorMessage, reason)
-            XCTAssertFalse(vm.isContinueEnabled, reason)
+            XCTAssertTrue(vm.isContinueEnabled, reason)
         }
 
-        // The same balance read again keeps the mark; another lifts it.
+        // The next Continue replaces the reason with its own result.
+        await vm.proceed()
+        XCTAssertNil(vm.amountErrorMessage)
+        XCTAssertEqual(continued.count, 1)
+
+        await vm.confirmReportedAmountRefused(reason: ShieldedRefusal.tooManyNotesText, blocksContinue: false)
+        await vm.setAmountText("0.5")
+        XCTAssertNil(vm.amountErrorMessage, "an edit clears it")
+
+        await vm.confirmReportedAmountRefused(reason: ShieldedRefusal.permanentText, blocksContinue: true)
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.permanentText)
+        XCTAssertFalse(vm.isContinueEnabled, "only an update lifts it")
         await vm.retryFee()
-        XCTAssertEqual(vm.state, .notEnough, "the same notes: still refused")
-        balances.table[.shielded] = (balances.table[.shielded] ?? 0) + 1_000
-        await vm.retryFee()
-        XCTAssertEqual(vm.state, .ready, "another Shielded balance lifts the mark")
+        XCTAssertFalse(vm.isContinueEnabled, "a new read keeps it")
+        await vm.setAmountText("0.4")
+        XCTAssertTrue(vm.isContinueEnabled)
         XCTAssertNil(vm.amountErrorMessage)
 
-        await vm.confirmReportedNotEnough()
-        await vm.setAmountText("0.4")
-        XCTAssertEqual(vm.state, .ready)
-        XCTAssertNil(vm.amountErrorMessage)
+        // Core to Core keeps its mark until the amount changes.
+        let core = await makeVM()
+        await core.setAmountText("1")
+        await core.confirmReportedNotEnough()
+        XCTAssertEqual(core.state, .notEnough)
+        XCTAssertFalse(core.isContinueEnabled)
     }
 
     /// Preparation's preflight refused a typed Platform to Core amount: Send shows the fee failure at once and asks the

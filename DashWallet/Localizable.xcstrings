@@ -480582,6 +480582,9 @@
         }
       }
     },
+    "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays." : {
+      "comment" : "External send"
+    },
     "Shielded received" : {
       "comment" : "Transaction filter",
       "localizations" : {
@@ -548530,6 +548533,9 @@
           }
         }
       }
+    },
+    "The Shielded balance is spread over more notes than one payment can carry." : {
+      "comment" : "External send"
     },
     "The sign-in may still land: some temporary keys (%lld) may not be placed yet. Disconnect again to be sure they are turned off." : {
       "comment" : "DashConnect: after a disconnect whose fence keys the read after it does not show",

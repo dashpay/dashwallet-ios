@@ -36,9 +36,10 @@ this section describes the flow as it works once all three are in.
   plans at Continue (`shieldedPlanSpend`: the notes and their pool fee) and runs exactly at Confirm.
   A Shielded withdrawal's Core fee is not fixed by the plan: Confirm says what the recipient receives
   after it as an estimate ("about"). The plan is made before the PIN. A typed Shielded amount the
-  plan refuses goes back to Send, which marks it with the reason (balance not enough, an earlier
-  payment pending, too many notes, outside a withdrawal's limits after the Core fee, or a refusal
-  only an app update lifts) until the amount or the Shielded balance changes.
+  plan refuses goes back to Send, which shows the reason under the amount (balance not enough, an
+  earlier payment pending, too many notes, outside a withdrawal's limits after the Core fee, a
+  Shielded recovery to finish) and keeps Continue on: the next tap plans again, and an edit or
+  another source clears the reason. Only a refusal an app update alone lifts keeps Continue off.
   Every other route marks it with "~" as an estimate, because Platform meters it while it runs the
   transition.
   [ADR-0043](../../adr/0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md),

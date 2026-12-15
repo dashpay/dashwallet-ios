@@ -274,7 +274,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         case .failure(.earlierPaymentPending):
             return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
         case .failure(.tooManyNotes):
-            return .unavailable(reason: ShieldedRefusal.tooManyNotesText)
+            return .unavailable(reason: ShieldedRefusal.maxTooManyNotesText)
+        case .failure(.needsRecovery):
+            return .unavailable(reason: ShieldedRefusal.needsRecoveryText)
         // The SDK caps a withdrawal sweep at the largest withdrawal, so a sweep outside its bounds is below the least.
         case .failure(.outsideWithdrawalRange):
             return .unavailable(

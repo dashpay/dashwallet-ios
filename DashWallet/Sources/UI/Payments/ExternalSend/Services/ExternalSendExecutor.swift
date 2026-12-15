@@ -29,9 +29,9 @@ enum ExternalSendError: Error, Equatable {
     case balanceUnavailable
     /// A restored wallet's first sync is still running, so no Core-funded send starts.
     case initialRestoreSync
-    /// The SDK refused a typed Shielded amount for a reason of its own (`ShieldedRefusal.typedReason`); nothing was
-    /// built. Send marks the amount with that reason.
-    case amountRefused(reason: String)
+    /// The SDK refused a typed Shielded amount (`ShieldedRefusal.typedReason`); nothing was built. Send shows the
+    /// reason under the amount; `blocksContinue` keeps Continue off for a refusal only an app update lifts.
+    case amountRefused(reason: String, blocksContinue: Bool)
 }
 
 /// The Core standard send: authenticates, then builds and signs without broadcasting.
@@ -147,8 +147,8 @@ struct PlannedShieldedSpend: Equatable, Sendable {
 /// (`walletOperation`), which the app cannot tell apart (dashpay/platform#6010); with the app's own earlier spend still
 /// confirming it is that spend.
 enum ShieldedRefusal: Error, Equatable {
-    /// Another payment blocks it: a code of its own (`SendOutcome.isNamedBlockedByAnotherPayment`), or the fold code
-    /// while an earlier Shielded spend of this wallet still confirms.
+    /// Another payment blocks it: a code of its own (`SendOutcome.isNamedBlockedByAnotherPayment`, the recovery codes
+    /// aside), or the fold code while an earlier Shielded spend of this wallet still confirms.
     case earlierPaymentPending
     /// The fold code with no earlier spend confirming: read as notes that cannot pay the amount and its fee.
     case notesShort
@@ -158,14 +158,45 @@ enum ShieldedRefusal: Error, Equatable {
     case outsideWithdrawalRange
     /// The notes moved since the plan (code 77, at spend).
     case planChanged
-    /// A refusal no retry lifts in this app (the network's protocol unsupported, a parameter the SDK refuses, any other
-    /// code the wallet does not allow running again).
+    /// The wallet's Shielded recovery cannot run: its durable record is damaged, or it needs the account and its keys.
+    case needsRecovery
+    /// A refusal the SDK classes that only an app update lifts: the network's protocol unsupported, a parameter the
+    /// FFI refuses.
     case permanent
-    /// The wallet allows running it again, or it is not the SDK's: Try again.
+    /// Anything else: the wallet allows running it again, an error raised in Swift before the FFI answered (no class:
+    /// the SDK not configured or shut down, no wallet open), or not the SDK's. Try again.
     case unreadable
 
     static func read(_ error: Error, earlierSpendWaiting: Bool) -> ShieldedRefusal {
         guard let error = error as? PlatformWalletError else { return .unreadable }
+        switch error {
+        case .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
+            return .needsRecovery
+        case .walletOperation, .unknown, .shieldedTipPending, .shieldedIdentityDebitPending,
+             .privateContactRequestPending, .publicContactRequestUnconfirmed, .nullPointer, .invalidHandle,
+             .invalidIdentifier, .invalidNetwork, .identityNotFound, .identityBalanceUnavailable, .contactNotFound,
+             .utf8Conversion, .serialization, .deserialization, .memoryAllocation, .arithmeticOverflow,
+             .noSelectableInputs, .coreInsufficientFunds, .assetLockNotTracked, .assetLockAlreadyConsumed,
+             .assetLockFundingMismatch, .assetLockInsufficientFunds, .assetLockTooManyInputs,
+             .assetLockRecipientMismatch, .assetLockNotChainLocked, .invitationKeysAlreadyRegistered,
+             .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
+             .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
+             .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
+             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
+             .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed,
+             .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
+             .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed,
+             .masternodeListUnavailable, .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete,
+             .spvProcessRestartRequired, .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed,
+             .reservationWalletMismatch, .notForSale, .priceChanged, .insufficientIdentityCredits,
+             .contestedNameNotTradable, .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient,
+             .persisterLoadFatal, .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint,
+             .persisterRestore, .notFound, .consensusRejection, .shieldedSpendTooManyNotes,
+             .shieldedWithdrawalAmountOutOfRange, .shieldedPlanChanged, .networkProtocolVersionUnsupported,
+             .invalidParameter:
+            break
+        }
         if SendOutcome.isNamedBlockedByAnotherPayment(error) { return .earlierPaymentPending }
         if SendOutcome.isNotRetryableFold(error) { return earlierSpendWaiting ? .earlierPaymentPending : .notesShort }
         if error.isRetryable { return .unreadable }
@@ -176,12 +207,15 @@ enum ShieldedRefusal: Error, Equatable {
             return .outsideWithdrawalRange
         case .shieldedPlanChanged:
             return .planChanged
-        // Read above: a blocking code, or a fold code the wallet allows running again.
+        // Permanent only as the FFI classes it; the same case raised in Swift (no class) is Try again.
+        case .networkProtocolVersionUnsupported, .invalidParameter:
+            return error.payment == nil ? .unreadable : .permanent
+        // Read above: the recovery codes, a blocking code, or a fold code the wallet allows running again.
         case .walletOperation, .unknown, .shieldedTipPending, .shieldedIdentityDebitPending,
              .privateContactRequestPending, .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted,
              .shieldedRecoveryKeysRequired:
             return .unreadable
-        case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .invalidNetwork, .identityNotFound,
+        case .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork, .identityNotFound,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
              .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds, .assetLockNotTracked,
              .assetLockAlreadyConsumed, .assetLockFundingMismatch, .assetLockInsufficientFunds, .assetLockTooManyInputs,
@@ -189,23 +223,22 @@ enum ShieldedRefusal: Error, Equatable {
              .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
              .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
-             .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
-             .shieldedOperationInProgress, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists,
-             .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
-             .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable,
-             .withdrawalAmountOutOfRange, .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed,
-             .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable, .transactionBroadcastRejected,
-             .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired, .signingKeyUnavailable,
-             .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch, .notForSale, .priceChanged,
-             .insufficientIdentityCredits, .contestedNameNotTradable, .assetLockInputConflict, .assetLockInputContested,
-             .persisterLoadTransient, .persisterLoadFatal, .persisterStoreTransient, .persisterStoreFatal,
-             .persisterStoreConstraint, .persisterRestore, .notFound, .consensusRejection:
-            return .permanent
+             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
+             .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed,
+             .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
+             .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed,
+             .masternodeListUnavailable, .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete,
+             .spvProcessRestartRequired, .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed,
+             .reservationWalletMismatch, .notForSale, .priceChanged, .insufficientIdentityCredits,
+             .contestedNameNotTradable, .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient,
+             .persisterLoadFatal, .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint,
+             .persisterRestore, .notFound, .consensusRejection:
+            return .unreadable
         }
     }
 
-    /// What Send says under a typed amount the refusal marks; nil where Send says the balance is not enough, or the
-    /// refusal does not mark the amount.
+    /// What Send says under a typed amount the refusal sends back; nil where it says nothing of its own.
     var typedReason: String? {
         switch self {
         case .earlierPaymentPending:
@@ -214,8 +247,11 @@ enum ShieldedRefusal: Error, Equatable {
             return Self.tooManyNotesText
         case .outsideWithdrawalRange:
             return Self.outsideWithdrawalRangeText
+        case .needsRecovery:
+            return Self.needsRecoveryText
         case .permanent:
             return Self.permanentText
+        // Send says the balance is not enough in its own words (`confirmReportedNotEnough`).
         case .notesShort, .planChanged, .unreadable:
             return nil
         }
@@ -223,8 +259,15 @@ enum ShieldedRefusal: Error, Equatable {
 
     static let tooManyNotesText = String(
         localized: "This amount needs more notes than one payment can carry. Send less.", comment: "External send")
+    /// A sweep the SDK refuses for too many notes: Max has no smaller amount to suggest.
+    static let maxTooManyNotesText = String(
+        localized: "The Shielded balance is spread over more notes than one payment can carry.",
+        comment: "External send")
     static let outsideWithdrawalRangeText = String(
         localized: "This amount is outside what Platform allows for a withdrawal after the Core fee",
+        comment: "External send")
+    static let needsRecoveryText = String(
+        localized: "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays.",
         comment: "External send")
     static let permanentText = String(
         localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
@@ -930,18 +973,17 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             plan: .routed(destination: destination))
     }
 
-    /// A Max the SDK refuses goes back to Send, which plans it again and says why. A typed amount the notes cannot pay
-    /// is not enough; one the SDK refuses for a reason of its own is marked on Send with it. A plan the SDK could not
-    /// make (or a plan change, which only a spend reports) blocks Confirm with Try again.
+    /// A Max the SDK refuses goes back to Send, which plans it again and says why. A typed amount goes back to Send
+    /// with the reason under it, and Continue plans it again; only a refusal an update alone lifts keeps Continue off.
+    /// A plan the SDK could not make (or a plan change, which only a spend reports) blocks Confirm with Try again.
     nonisolated static func continueError(_ refusal: ShieldedRefusal, isMax: Bool) -> ExternalSendError {
         switch refusal {
         case .unreadable, .planChanged:
             return .feeUnavailable
-        case .notesShort:
-            return .balanceNotEnough
-        case .earlierPaymentPending, .tooManyNotes, .outsideWithdrawalRange, .permanent:
+        case .notesShort, .earlierPaymentPending, .tooManyNotes, .outsideWithdrawalRange, .needsRecovery, .permanent:
             if isMax { return .balanceNotEnough }
-            return refusal.typedReason.map { .amountRefused(reason: $0) } ?? .balanceNotEnough
+            guard let reason = refusal.typedReason else { return .balanceNotEnough }
+            return .amountRefused(reason: reason, blocksContinue: refusal == .permanent)
         }
     }
 

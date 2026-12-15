@@ -421,7 +421,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case shieldedPoolFeeUnavailable
         case addressFundingFeeUnavailable
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
-        case shieldedSweepWaiting(UInt64)
+        /// A sweep waits for an earlier spend to confirm: the credits still confirming, nil when the amount is not
+        /// known (the external send's Max at spend).
+        case shieldedSweepWaiting(UInt64?)
         case shieldedSweepChanged
         case shieldedAmountExceedsBundle(UInt64)
         /// A withdrawal to Core above Platform's maximum withdrawal (`IdentityWithdrawViewModel.maximumWithdrawalCredits`).
@@ -493,9 +495,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 let maximum = (maxShieldableCredits / 1000)
                     .formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "Your available Platform balance changed. The new maximum is \(maximum) DASH. Review and confirm the transfer again.", comment: "Platform Shield capacity changed before authorization")
-            case .shieldedSweepWaiting(let credits):
+            case .shieldedSweepWaiting(let credits?):
                 let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "\(formatted) DASH is still confirming. Try again once it settles.", comment: "Shielded sweep pending change")
+            case .shieldedSweepWaiting(nil):
+                return NotSentReason.earlierPaymentPending.localizedMessage
             case .shieldedSweepChanged:
                 return String(
                     localized: "Your Shielded balance changed. Close this confirmation and tap Max again.",
@@ -718,8 +722,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
         // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
         let refusal = await Self.sweepRefusalAtSpend(
-            plannedDigest: plan.digest, waitingCredits: Self.spendWaitingForConfirmation(),
-            publishedBalance: PlatformAddressSyncCoordinator.shared.shieldedBalance) {
+            plannedDigest: plan.digest, isSpendWaiting: Self.spendWaitingForConfirmation() != nil) {
             try await manager.shieldedPlanSpend(
                 walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
                 coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
@@ -731,23 +734,39 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return amountCredits
     }
 
-    /// Why a planned sweep is no longer sent at spend, or nil when it still is: an earlier spend still confirming
-    /// waits (`shieldedSweepWaiting`, with `publishedBalance`), without asking the SDK; otherwise a fresh `.sweepAll`
-    /// plan (`replan`) must select the same notes (`plannedDigest`), and anything else (another selection, a sweep the
-    /// SDK refuses, `ShieldedRefusal.read`) is a Max not confirmed (`shieldedSweepChanged`), which Send plans again.
+    /// Why a planned sweep is no longer sent at spend, or nil when it still is. An earlier spend still confirming waits
+    /// (`shieldedSweepWaiting`, no amount), without asking the SDK. Otherwise a fresh `.sweepAll` plan (`replan`) must
+    /// select the same notes (`plannedDigest`): another selection, or notes the SDK reads as changed (short, too many,
+    /// out of range, changed), is a Max not confirmed (`shieldedSweepChanged`), which Send plans again. A re-plan the
+    /// SDK could not make keeps its own failure (`transferFailed`, read by the delivery class: a Retry where it allows
+    /// one), and an earlier payment that blocks it waits.
     nonisolated static func sweepRefusalAtSpend(
-        plannedDigest: Data, waitingCredits: UInt64?, publishedBalance: UInt64,
-        replan: () async throws -> Data
+        plannedDigest: Data, isSpendWaiting: Bool, replan: () async throws -> Data
     ) async -> CoordinatorError? {
-        if let waitingCredits { return .shieldedSweepWaiting(waitingCredits) }
+        if isSpendWaiting {
+            DWLogger.log("Shielded Max at spend: an earlier spend still confirms")
+            return .shieldedSweepWaiting(nil)
+        }
         do {
-            return try await replan() == plannedDigest ? nil : .shieldedSweepChanged
-        } catch {
-            switch ShieldedRefusal.read(error, earlierSpendWaiting: false) {
-            case .earlierPaymentPending:
-                return .shieldedSweepWaiting(publishedBalance)
-            case .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged, .permanent, .unreadable:
+            guard try await replan() == plannedDigest else {
+                DWLogger.log("Shielded Max at spend: the sweep selects other notes")
                 return .shieldedSweepChanged
+            }
+            return nil
+        } catch {
+            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: false)
+            DWLogger.log("Shielded Max at spend: re-plan refused refusal=\(refusal) cause=\(SendDecision.errorName(error))")
+            switch refusal {
+            case .earlierPaymentPending:
+                return .shieldedSweepWaiting(nil)
+            case .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged:
+                return .shieldedSweepChanged
+            case .needsRecovery, .permanent:
+                return .transferFailed(error)
+            case .unreadable:
+                // Not the SDK's own refusal (no wallet or manager now): nothing was spent, Retry.
+                guard error is PlatformWalletError else { return .shieldedBalanceUnavailable }
+                return .transferFailed(error)
             }
         }
     }

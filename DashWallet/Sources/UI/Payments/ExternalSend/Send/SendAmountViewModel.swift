@@ -409,9 +409,9 @@ final class SendAmountViewModel: ObservableObject {
             return nil
         case .withdrawalRefused:
             return withdrawalRefusalMessage
-        // A planned Max's own notice, only while that Max is ready.
+        // A planned Max's own notice, only while that Max is ready; a typed amount, the last Continue's reason.
         case .ready:
-            return isMax ? maxPlanNotice : nil
+            return isMax ? maxPlanNotice : facts.confirmRefusalReason
         case .amountEmpty, .estimating, .maxUnavailable:
             return nil
         }
@@ -612,11 +612,9 @@ final class SendAmountViewModel: ObservableObject {
         sourceChangedNotice = nil
         maxNotice = nil
         if !isSameSource { preparationFailed = false }
-        let markedBalance = self.facts.knownBalance
         await readSource(newSource, max: isSameSource ? rereadIntent : isMaxAmount ? .replanning : nil,
                          confirmRefusedAmount: isSameSource && self.facts.confirmRefusedAmount,
                          confirmRefusalReason: isSameSource ? self.facts.confirmRefusalReason : nil) {
-            self.liftShieldedMarkIfBalanceChanged(from: markedBalance)
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
@@ -630,16 +628,20 @@ final class SendAmountViewModel: ObservableObject {
     /// once, so its reason shows. It carries only refusals before anything is sent (preparation's, Confirm's Identity
     /// reserve check, a Max not confirmed at send); a typed amount refused at send is a Send failed outcome instead.
     func confirmReportedNotEnough() async {
-        await confirmReportedRefusal(reason: nil)
+        await confirmReportedRefusal(reason: nil, blocksContinue: false)
     }
 
-    /// Confirm refused a typed Shielded amount for a reason of the SDK's own (`ShieldedRefusal.typedReason`): the
-    /// amount is marked with that reason, as a refusal of the balance is (`confirmReportedNotEnough`).
-    func confirmReportedAmountRefused(reason: String) async {
-        await confirmReportedRefusal(reason: reason)
+    /// Confirm's SDK plan refused a typed Shielded amount (`ShieldedRefusal.typedReason`): its reason shows under the
+    /// amount, and Continue plans it again; `blocksContinue` keeps Continue off for a refusal only an update lifts.
+    func confirmReportedAmountRefused(reason: String, blocksContinue: Bool) async {
+        await confirmReportedRefusal(reason: reason, blocksContinue: blocksContinue)
     }
 
-    private func confirmReportedRefusal(reason: String?) async {
+    /// A typed amount on a route Send does not re-check as preparation does is marked. Core to Core stays marked,
+    /// with Continue off, until the amount or the source changes. A Shielded source's refusal is the SDK plan's of the
+    /// notes as they were: its reason (the balance's, by default) shows until an edit, a source change or the next
+    /// Continue, which plans again; only `blocksContinue` keeps Continue off.
+    private func confirmReportedRefusal(reason: String?, blocksContinue: Bool) async {
         guard !isClosed else { return }
         let wasMax = isMaxAmount
         if route?.isDecidedBySDKPreflight == true, !wasMax {
@@ -648,12 +650,15 @@ final class SendAmountViewModel: ObservableObject {
             return
         }
         let marksRefusal = !(route.map(ExternalSendExecutor.preparationChecksAsSendDoes) ?? false)
-        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: marksRefusal && !wasMax,
-                         confirmRefusalReason: marksRefusal && !wasMax ? reason : nil) {
+        let isShielded = source == .shielded
+        let blocks = marksRefusal && (!isShielded || blocksContinue)
+        let shownReason = marksRefusal ? (reason ?? (isShielded ? Self.balanceNotEnoughText : nil)) : nil
+        await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: blocks && !wasMax,
+                         confirmRefusalReason: wasMax ? nil : shownReason) {
             // A typed amount was marked refused when the read began; an amount typed during the read cleared it.
             let isStillMax = self.facts.max == .replanning
             guard await self.replanMaxIfStillMax() else { return }
-            if isStillMax { self.facts.confirmRefusedAmount = marksRefusal && !self.isMax }
+            if isStillMax { self.facts.confirmRefusedAmount = blocks && !self.isMax }
             await self.runEstimate()
         }
     }
@@ -732,6 +737,8 @@ final class SendAmountViewModel: ObservableObject {
     func proceed() async {
         guard isContinueEnabled, !isClosed, let route else { return }
         isContinuing = true
+        // A reason the last Continue gave is replaced by this one's result.
+        if !facts.confirmRefusedAmount { facts.confirmRefusalReason = nil }
         var sweepCredits: UInt64?
         if case .planned(let credits, _) = facts.max { sweepCredits = credits }
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
@@ -1043,25 +1050,14 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// A Shielded source's mark on the typed amount is the SDK plan's refusal of the notes as they were: a new read
-    /// that finds another balance lifts it, and the next Continue plans again. Core to Core's binding fee stays marked
-    /// until the amount or the source changes.
-    private func liftShieldedMarkIfBalanceChanged(from markedBalance: UInt64?) {
-        guard source == .shielded, facts.confirmRefusedAmount, facts.knownBalance != markedBalance else { return }
-        facts.confirmRefusedAmount = false
-        facts.confirmRefusalReason = nil
-    }
-
     /// Reads the current source's balance again, keeping the amount and its Max intent (`rereadIntent`): a Max,
     /// planned or being re-planned, is planned again on the new balance; a first tap it overtakes stays a first tap.
     /// A Max line goes once the SDK's answer about the amount that follows lands, as on the old Send
     /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`: a check still running replaces nothing); a Max
     /// planned again sets its own.
     private func rereadSource() async {
-        let markedBalance = facts.knownBalance
         await readSource(source, max: rereadIntent, confirmRefusedAmount: facts.confirmRefusedAmount,
                          confirmRefusalReason: facts.confirmRefusalReason) {
-            self.liftShieldedMarkIfBalanceChanged(from: markedBalance)
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
