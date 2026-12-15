@@ -29,6 +29,8 @@ struct TextInput: View {
     var isEnabled: Bool = true
     var trailingIcon: Image?
     var trailingAction: (() -> Void)?
+    /// What VoiceOver calls the trailing button; "Clear" when it clears.
+    var trailingAccessibilityLabel: String?
     var onSubmit: (() -> Void)?
     var focus: FocusState<Bool>.Binding? = nil
     
@@ -41,6 +43,8 @@ struct TextInput: View {
                     .offset(y: labelOffset)
                     .scaleEffect(labelScale, anchor: .leading)
                     .animation(.spring(response: 0.2, dampingFraction: 0.8), value: hasFocus || !text.isEmpty)
+                    // Spoken as the field's own label instead.
+                    .accessibilityHidden(true)
                 
                 TextField("" as String, text: $text)
                     .keyboardType(keyboardType)
@@ -50,6 +54,7 @@ struct TextInput: View {
                     .font(.subhead)
                     .padding(.top, 15)
                     .disabled(!isEnabled)
+                    .accessibilityLabel(Text(label))
                     .onSubmit {
                         onSubmit?()
                     }
@@ -63,6 +68,8 @@ struct TextInput: View {
                             .foregroundColor(.dash.tertiaryText)
                     }
                     .opacity(text.isEmpty ? 0 : 1)
+                    .accessibilityLabel(Text(trailingAccessibilityLabel ?? String(localized: "Clear", comment: "")))
+                    .accessibilityHidden(text.isEmpty)
                 }
             }
         }
