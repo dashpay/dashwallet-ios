@@ -185,7 +185,7 @@ struct TxDetailScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint(Text(String(localized: "Change", comment: "")))
+            .accessibilityHint(Text(String(localized: "Changes the tax category", comment: "Transaction details: VoiceOver hint of the Tax Category row")))
         case .retry(let title):
             actionRow(title, action: viewModel.retryStuckAssetLock)
         case .removeUnconfirmed:
@@ -248,6 +248,10 @@ struct TxDetailScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(40)
             }
+            // VoiceOver stays on the overlay, as touches do, until the work
+            // is over.
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isModal)
         }
     }
 
@@ -257,6 +261,9 @@ struct TxDetailScreen: View {
             DashUIKit.Toast(style: toast.style, message: toast.message)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
+                // Information only, as the info HUD was: the bottom Close
+                // button under it keeps working.
+                .allowsHitTesting(false)
                 .transition(.opacity)
                 // Each toast is its own event: a newer one, even with the same
                 // text, restarts the timer, and a replaced toast's timer ends
@@ -298,7 +305,7 @@ struct TxDetailScreen: View {
             contactReturn.goBack()
             return
         }
-        guard let contact = SwiftDashSDKContactsService.shared.contactItem(for: party.identityId) else {
+        guard let contact = viewModel.contact(for: party) else {
             withAnimation {
                 viewModel.toast = .init(style: .info, message: String(localized: "Contact is no longer available", comment: "DashPay Contacts"))
             }
@@ -322,9 +329,12 @@ private struct TxDetailHeader: View {
                     .font(Font(UIFont.dw_font(forTextStyle: .subheadline)).weight(.medium))
                     .foregroundColor(Color(uiColor: .dw_label()))
 
+                // The leading digits matter most: cut at the end, as the
+                // old header label did.
                 AttributedLabel(
                     text: model.dashAmountString(
-                        with: UIFont.preferredFont(forTextStyle: .largeTitle).withWeight(UIFont.Weight.medium.rawValue)))
+                        with: UIFont.preferredFont(forTextStyle: .largeTitle).withWeight(UIFont.Weight.medium.rawValue)),
+                    lineBreakMode: .byTruncatingTail)
 
                 Text(header.fiatAmount)
                     .font(Font(UIFont.dw_font(forTextStyle: .footnote)))
@@ -365,7 +375,11 @@ private struct TxDetailValuesRow: View {
             Text(title)
                 .font(Font(UIFont.dw_font(forTextStyle: .footnote)).weight(.medium))
                 .foregroundColor(Color(uiColor: .dw_secondaryText()))
-                .fixedSize(horizontal: true, vertical: false)
+                // Gets its full width first, but a title too long for the
+                // card (a translation at an accessibility size) ends in an
+                // ellipsis instead of running past it.
+                .lineLimit(1)
+                .layoutPriority(1)
 
             Spacer(minLength: 0)
 
@@ -404,11 +418,12 @@ private struct AttributedLabel: UIViewRepresentable {
     let text: NSAttributedString
     var alignment: NSTextAlignment = .natural
     var font: UIFont?
+    /// Addresses keep both ends; the header amount cuts at the end.
+    var lineBreakMode: NSLineBreakMode = .byTruncatingMiddle
     @Environment(\.colorScheme) private var colorScheme
 
     func makeUIView(context: Context) -> UILabel {
         let label = UILabel()
-        label.lineBreakMode = .byTruncatingMiddle
         label.adjustsFontForContentSizeCategory = true
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -420,6 +435,7 @@ private struct AttributedLabel: UIViewRepresentable {
         label.attributedText = Self.retintingAttachments(of: text, for: traits)
         if let font { label.font = font }
         label.textAlignment = alignment
+        label.lineBreakMode = lineBreakMode
     }
 
     private static func retintingAttachments(of text: NSAttributedString,

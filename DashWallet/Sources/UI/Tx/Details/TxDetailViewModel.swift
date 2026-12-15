@@ -82,10 +82,10 @@ final class TxDetailViewModel: ObservableObject {
         static func == (lhs: Toast, rhs: Toast) -> Bool { lhs.id == rhs.id }
     }
 
-    /// What the header shows, read from the wallet when the rows are rebuilt
-    /// rather than while the view renders: the fiat amount can take a
-    /// database read. The Dash amount is drawn by the view, which owns its
-    /// font.
+    /// What the header shows, built when the rows are rebuilt rather than
+    /// while the view renders. The fiat amount takes a database read, so it
+    /// is read off the main actor once (`loadFiatAmount`) and is blank until
+    /// then. The Dash amount is drawn by the view, which owns its font.
     struct Header: Equatable {
         let title: String
         let fiatAmount: String
@@ -97,9 +97,9 @@ final class TxDetailViewModel: ObservableObject {
     let model: TxDetailModel
     @Published private(set) var sections: [SectionContent] = []
     @Published private(set) var header: Header?
-    /// Read once: a transaction's fiat value does not change while its
-    /// details are open.
-    private lazy var fiatAmount = model.fiatAmount
+    /// Read once, off the main actor: a transaction's fiat value does not
+    /// change while its details are open. `nil` until the read is back.
+    private var fiatAmount: String?
     @Published var alert: Alert?
     @Published var toast: Toast?
     /// The message of the progress overlay while a retry or a removal runs.
@@ -138,6 +138,7 @@ final class TxDetailViewModel: ObservableObject {
         // lookup starts before the first rebuild, so that rebuild already
         // reads it as pending.
         model.resolveExplorerFee { [weak self] in self?.rebuild() }
+        loadFiatAmount()
         rebuild()
 
         // Dash DEX swap legs get an extra "View NEAR/Maya Explorer" action; the
@@ -153,6 +154,26 @@ final class TxDetailViewModel: ObservableObject {
         // A swap order shown before its Dash transaction exists changes status
         // while the screen is up.
         model.observeSwapOrderPlaceholder { [weak self] in self?.rebuild() }
+    }
+
+    /// Reads the transaction's metadata on a background thread and rebuilds
+    /// the header with its fiat value. The DAO is safe to call from any
+    /// thread; the amount itself is formatted back on the main actor.
+    private func loadFiatAmount() {
+        guard model.swapOrderPlaceholder == nil else {
+            fiatAmount = TxDetailModel.missingValue
+            return
+        }
+        let txHash = model.transaction.txHashData
+        Task { [weak self] in
+            let metadata = await Task.detached(priority: .userInitiated) {
+                TransactionMetadataDAOImpl.shared.get(by: txHash)
+            }.value
+            guard let self else { return }
+            self.fiatAmount = self.model.transaction.fiatAmount(using: metadata)
+            // The header only: the rows did not change.
+            self.updateHeader()
+        }
     }
 
     // MARK: Rows
@@ -220,7 +241,12 @@ final class TxDetailViewModel: ObservableObject {
         }
 
         self.sections = sections
-        let header = Header(title: model.title, fiatAmount: fiatAmount, contactParty: model.contactParty,
+        updateHeader()
+    }
+
+    private func updateHeader() {
+        // A space while the fiat value loads keeps the header's height.
+        let header = Header(title: model.title, fiatAmount: fiatAmount ?? " ", contactParty: model.contactParty,
                             icon: model.icon, tintColor: model.tintColor)
         // Only a real change reaches the view, so the avatar keeps its loaded
         // image across rebuilds.
@@ -246,6 +272,12 @@ final class TxDetailViewModel: ObservableObject {
     }
 
     // MARK: Actions
+
+    /// The counterparty's contact, from the contacts service's live
+    /// snapshot; `nil` once the contact is gone.
+    func contact(for party: TxDetailModel.ContactParty) -> ContactItem? {
+        SwiftDashSDKContactsService.shared.contactItem(for: party.identityId)
+    }
 
     func toggleTaxCategory() {
         model.toggleTaxCategoryOnCurrentTransaction()

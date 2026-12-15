@@ -56,6 +56,9 @@ class TXDetailViewController: UIViewController, NavigationBarDisplayable {
 
     private var host: UIHostingController<TxDetailScreen>?
     private var removalHoldObservation: AnyCancellable?
+    /// The presented controller whose swipe-to-close the removal hold
+    /// blocks, and the value to give back when the hold ends.
+    private var heldPresentation: (controller: UIViewController, wasModal: Bool)?
 
     @objc
     init(model: TxDetailModel) {
@@ -111,19 +114,40 @@ class TXDetailViewController: UIViewController, NavigationBarDisplayable {
         host.didMove(toParent: self)
         self.host = host
 
-        // Presented in its own navigation stack, the screen blocks the swipe
-        // that would close it while a removal's outcome is still due. A
-        // SwiftUI sheet host does the same through `TXDetailVCWrapper`.
+        // Whatever host presented the screen, its swipe must not close it
+        // while a removal's outcome is still due. SwiftUI hosts also disable
+        // their own Back and Close through `TXDetailVCWrapper.whenHoldingScreen`.
         removalHoldObservation = viewModel.$holdsScreenForRemoval
             .removeDuplicates()
-            .sink { [weak self] holds in
-                guard let navigationController = self?.navigationController,
-                      navigationController.viewControllers.first === self else { return }
-                navigationController.isModalInPresentation = holds
+            .sink { [weak self] holds in self?.holdPresentation(holds) }
+    }
+
+    /// Sets `isModalInPresentation` on the presented controller this screen
+    /// sits in: its own navigation stack, a SwiftUI sheet's host, or itself
+    /// when presented bare (`SuccessTxDetailViewController` from
+    /// `DWBasePayViewController`). Gives the old value back afterwards, so a
+    /// host's own hold is kept.
+    private func holdPresentation(_ holds: Bool) {
+        if holds {
+            guard heldPresentation == nil else { return }
+            var presented: UIViewController = self
+            while let parent = presented.parent {
+                presented = parent
             }
+            guard presented.presentingViewController != nil else { return }
+            heldPresentation = (presented, presented.isModalInPresentation)
+            presented.isModalInPresentation = true
+        } else if let held = heldPresentation {
+            heldPresentation = nil
+            held.controller.isModalInPresentation = held.wasModal
+        }
     }
 
     override func accessibilityPerformEscape() -> Bool {
+        // Escape is a close too: held while a removal's outcome is due.
+        if viewModel.holdsScreenForRemoval, presentedViewController == nil {
+            return true
+        }
         guard let onAccessibilityEscape, presentedViewController == nil, onAccessibilityEscape() else {
             return super.accessibilityPerformEscape()
         }

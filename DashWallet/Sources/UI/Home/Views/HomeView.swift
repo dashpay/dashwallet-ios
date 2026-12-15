@@ -1000,6 +1000,9 @@ struct GiftCardDetailsSheet: View {
     @State private var backNavigationRequested: Bool = false
     @State private var selectedCardIndex: Int? = nil
     @State private var txDetailRoute: TxDetailRoute? = nil
+    /// While the opened transaction's removal runs, or its outcome is still
+    /// unread, the detail must stay up: only it can say what the removal did.
+    @State private var detailHoldsScreen = false
     @StateObject private var viewModel: GiftCardDetailsViewModel
 
     init(txId: Data) {
@@ -1014,6 +1017,8 @@ struct GiftCardDetailsSheet: View {
             onBackButtonPressed: {
                 handleBackNavigation()
             },
+            isDismissalEnabled: .constant(!detailHoldsScreen),
+            isCloseButtonEnabled: !detailHoldsScreen,
             fillsHeight: showsTxDetailRoute
         ) {
             if let txDetailRoute {
@@ -1024,6 +1029,7 @@ struct GiftCardDetailsSheet: View {
                         showBackButton = shouldShowBackButton
                     }
                 )
+                .whenHoldingScreen { detailHoldsScreen = $0 }
             } else if let selectedCardIndex {
                 GiftCardDetailsView(
                     viewModel: viewModel,
@@ -1134,6 +1140,7 @@ struct GiftCardDetailsSheet: View {
     }
 
     private func handleBackNavigation() {
+        guard !detailHoldsScreen else { return }
         if let txDetailRoute {
             selectedCardIndex = txDetailRoute.selectedCardIndex
             self.txDetailRoute = nil
