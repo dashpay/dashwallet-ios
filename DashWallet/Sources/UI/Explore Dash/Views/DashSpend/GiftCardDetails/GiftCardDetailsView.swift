@@ -168,7 +168,7 @@ struct GiftCardDetailsView: View {
                 }
                 .padding(.horizontal, 16)
             } else {
-                GiftCardDetailsHowToUseSection()
+                GiftCardDetailsHowToUseSection(showsSelfCheckout: !(selectedCard?.needsNumberAtCashier ?? false))
             }
         }
         .padding(.vertical, 10)

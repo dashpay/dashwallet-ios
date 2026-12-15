@@ -29,6 +29,12 @@ struct GiftCardDetailsCardItem: Identifiable {
     let redeemUrlChallenge: String?
     let barcodeImage: UIImage?
     let isClaimLink: Bool
+
+    /// The card has a number to show at the till and no barcode to scan.
+    var needsNumberAtCashier: Bool {
+        !isClaimLink && barcodeImage == nil
+            && cardNumber?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
 }
 
 struct GiftCardDetailsUIState {
@@ -363,20 +369,26 @@ class GiftCardDetailsViewModel: ObservableObject {
             switch response.status.lowercased() {
             case "fulfilled":
                 if let cardNumber = response.cardNumber, !cardNumber.isEmpty {
-                    await giftCardsDAO.updateCardDetails(
-                        txId: txId,
-                        number: cardNumber,
-                        pin: response.cardPin
-                    )
-
                     let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
                         .replacingOccurrences(of: "-", with: "")
                     let barcodeValue = response.barcodeContent.flatMap { $0.isEmpty ? nil : $0 } ?? cleanNumber
-                    await giftCardsDAO.updateBarcode(
-                        txId: txId,
-                        value: barcodeValue,
-                        format: BarcodeFormat.normalized(response.barcodeType).rawValue
-                    )
+                    let barcodeFormat = BarcodeFormat.normalized(response.barcodeType).rawValue
+                    do {
+                        // One write: the order reference is cleared only together with the
+                        // number and the barcode, so a failed save is fetched again next poll.
+                        try await giftCardsDAO.updateCardDetails(
+                            txId: txId,
+                            number: cardNumber,
+                            pin: response.cardPin,
+                            barcodeValue: barcodeValue,
+                            barcodeFormat: barcodeFormat
+                        )
+                    } catch {
+                        logger.error("DashSpend: CTX gift card details not saved, will fetch again: \(error)")
+                        return
+                    }
+                    DWLogger.log("DashSpend: CTX barcode format: \(barcodeFormat), "
+                        + "content: \(response.barcodeContent?.isEmpty == false)")
                     stopTicker()
                     DWLogger.log("DashSpend: Gift card details fetched successfully")
                 } else if let redeemUrl = response.redeemUrl, !redeemUrl.isEmpty {
@@ -526,15 +538,18 @@ class GiftCardDetailsViewModel: ObservableObject {
 
                 var barcodeValue = cleanCode
                 var barcodeFormat = BarcodeFormat.code128.rawValue
+                var barcodeSource = "card number"
 
                 if let barcodeLink = card.barcodeLink, !barcodeLink.isEmpty {
-                    if let parsed = parseBarcodePayload(from: barcodeLink) {
+                    if let parsed = Self.parseBarcodePayload(from: barcodeLink) {
                         barcodeValue = parsed.value
                         barcodeFormat = parsed.format
+                        barcodeSource = "link"
                     } else if let result = await BarcodeScanner.downloadAndScan(from: barcodeLink) {
-                        barcodeValue = result.value.replacingOccurrences(of: " ", with: "")
-                            .replacingOccurrences(of: "-", with: "")
+                        // What the image encodes is the value to encode again, separators included.
+                        barcodeValue = result.value
                         barcodeFormat = result.format.rawValue
+                        barcodeSource = "image"
                     }
                 }
 
@@ -549,6 +564,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                         isClaimLink: false
                     )
                 )
+                DWLogger.log("DashSpend: PiggyCards barcode source: \(barcodeSource), format: \(barcodeFormat)")
             } else if let claimLink = card.claimLink, !claimLink.isEmpty {
                 entries.append(
                     GiftCardPayloadEntry(
@@ -622,7 +638,7 @@ class GiftCardDetailsViewModel: ObservableObject {
         return currencyFormatter.string(from: amount as NSDecimalNumber) ?? fallbackFormattedPrice
     }
 
-    private func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
+    nonisolated static func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
         guard let components = URLComponents(string: link),
               let queryItems = components.queryItems,
               !queryItems.isEmpty else { return nil }
@@ -637,11 +653,9 @@ class GiftCardDetailsViewModel: ObservableObject {
             return nil
         }
 
-        let formatCandidate = loweredItems["format"] ?? loweredItems["type"] ?? loweredItems["symbology"]
-        let normalizedValue = rawValue
-            .replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: "-", with: "")
-        return (normalizedValue, BarcodeFormat.normalized(formatCandidate).rawValue)
+        // The provider's payload is encoded as delivered: a space or a hyphen in it can be part of
+        // the value. Separators are stripped only from a card number used as the fallback barcode.
+        return (rawValue, BarcodeFormat.named(inLinkParameters: loweredItems).rawValue)
     }
 
 
