@@ -84627,6 +84627,9 @@
         }
       }
     },
+    "Back" : {
+      "comment" : "Accessibility"
+    },
     "Back home" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -118584,6 +118587,9 @@
         }
       }
     },
+    "Code:" : {
+      "comment" : "DashSpend"
+    },
     "Coinbase" : {
       "comment" : "Buy Sell Dash\nDash Portal\nTranslate it as short as possible! (24 symbols max)",
       "localizations" : {
@@ -139666,6 +139672,12 @@
           }
         }
       }
+    },
+    "Copy challenge code" : {
+      "comment" : "DashSpend"
+    },
+    "Copy code and open link" : {
+      "comment" : "DashSpend"
     },
     "Copy Identity ID" : {
       "comment" : "Receive, Identity option"
@@ -200724,6 +200736,9 @@
         }
       }
     },
+    "Enter the challenge code" : {
+      "comment" : "DashSpend"
+    },
     "Enter the core block height to re-check filters from." : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -208605,6 +208620,9 @@
           }
         }
       }
+    },
+    "External website. Never enter your PIN or recovery phrase here." : {
+      "comment" : "DashSpend"
     },
     "Face ID limit" : {
       "localizations" : {
@@ -253058,6 +253076,9 @@
         }
       }
     },
+    "If the page asks for a challenge code, enter the one shown for this card." : {
+      "comment" : "DashSpend"
+    },
     "If the swap fails, your %@ will be returned to this address. Make sure it's a %@ address from a wallet you control.\n\nYour swap cannot be processed without a refund address." : {
       "comment" : "Dash DEX / dex_refund_address_description",
       "localizations" : {
@@ -285133,6 +285154,9 @@
           }
         }
       }
+    },
+    "Link copied. Contact support to redeem." : {
+      "comment" : "DashSpend"
     },
     "Link included" : {
       "comment" : "Voting",
@@ -362462,6 +362486,9 @@
         }
       }
     },
+    "Open in browser" : {
+      "comment" : "DashSpend"
+    },
     "Open Send" : {
       "comment" : "QR scanner"
     },
@@ -362727,6 +362754,9 @@
           }
         }
       }
+    },
+    "Open the link" : {
+      "comment" : "DashSpend"
     },
     "Open Wallets" : {
       "comment" : "Security — reset wallet",
@@ -422923,6 +422953,9 @@
         }
       }
     },
+    "Redeem gift card" : {
+      "comment" : "DashSpend"
+    },
     "Refresh" : {
       "localizations" : {
         "ar" : {
@@ -458949,6 +458982,7 @@
     },
     "See card details" : {
       "comment" : "DashSpend",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -484987,6 +485021,9 @@
         }
       }
     },
+    "Show the card number to the cashier" : {
+      "comment" : "DashSpend"
+    },
     "Sign in required" : {
       "comment" : "Alert title",
       "localizations" : {
@@ -485775,6 +485812,9 @@
           }
         }
       }
+    },
+    "Sign in to DashSpend and reopen this purchase to see your gift card." : {
+      "comment" : "DashSpend"
     },
     "Signed with" : {
       "comment" : "Evonode withdrawal",
@@ -514178,6 +514218,9 @@
           }
         }
       }
+    },
+    "Tap Redeem gift card to open the page where the card is claimed." : {
+      "comment" : "DashSpend"
     },
     "Tap the address from the clipboard to paste it" : {
       "extractionState" : "stale",
@@ -576902,6 +576945,9 @@
         }
       }
     },
+    "This link can't be opened here." : {
+      "comment" : "DashSpend"
+    },
     "This link needs a newer version of the wallet." : {
       "comment" : "DashConnect",
       "localizations" : {
@@ -580846,6 +580892,12 @@
           }
         }
       }
+    },
+    "This page could not be loaded." : {
+      "comment" : "DashSpend"
+    },
+    "This page says" : {
+      "comment" : "DashSpend"
     },
     "This payment goes to %ld addresses." : {
       "comment" : "Payment confirmation: a payment request with several outputs"

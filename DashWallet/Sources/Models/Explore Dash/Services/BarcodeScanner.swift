@@ -66,30 +66,64 @@ enum BarcodeFormat: String {
     }
 
     /// The format a CTX `barcodeType` or a stored format string names. CTX sends
-    /// `code39`, `code93`, `code128`, `pdf417`, `aztec` and `qr`; raw values and the
-    /// legacy `CODE128` spelling are accepted too. nil or empty means the Code 128
-    /// default that older cards were stored with; anything else unrecognised stays
-    /// `.unknown` so no stand-in barcode is drawn for it.
+    /// `code39`, `code93`, `code128`, `pdf417`, `aztec` and `qr`; raw values, the spellings
+    /// listed below and the Code 128 subsets A, B and C are accepted too, with a space or a
+    /// dash for an underscore. nil or blank means the Code 128 default that older cards were
+    /// stored with; anything else unrecognised is `.unknown`, and no barcode is drawn for it.
     static func normalized(_ rawFormat: String?) -> BarcodeFormat {
-        guard let rawFormat, !rawFormat.isEmpty else { return .code128 }
-        let normalized = rawFormat
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let trimmed = rawFormat?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return .code128 }
+        let normalized = trimmed
             .uppercased()
             .replacingOccurrences(of: "-", with: "_")
+            .replacingOccurrences(of: " ", with: "_")
 
         if let format = BarcodeFormat(rawValue: normalized) {
             return format
         }
         switch normalized {
-        case "CODE128": return .code128
-        case "CODE39": return .code39
-        case "CODE93": return .code93
+        case "CODE128", "CODE128A", "CODE128B", "CODE128C",
+             "CODE_128A", "CODE_128B", "CODE_128C", "CODE_128_A", "CODE_128_B", "CODE_128_C",
+             "C128", "C128A", "C128B", "C128C":
+            return .code128
+        case "CODE39", "C39": return .code39
+        case "CODE93", "C93": return .code93
+        case "EAN13": return .ean13
+        case "EAN8": return .ean8
+        case "UPCA": return .upca
+        case "UPCE": return .upce
+        case "ITF14", "ITF_14": return .itf
         case "QR", "QRCODE": return .qrCode
         case "PDF417": return .pdf417
         case "AZTEC_CODE": return .aztec
         case "DATAMATRIX": return .dataMatrix
         default: return .unknown
         }
+    }
+
+    /// The format a barcode image link's query names, keyed by lowercased parameter name.
+    /// `format` and `type` may hold the image's file type or a placeholder, which are skipped there;
+    /// `symbology` names nothing else, so any nonblank value of it counts.
+    /// The first other value decides, recognised or not; Code 128 when there is none.
+    static func named(inLinkParameters parameters: [String: String]) -> BarcodeFormat {
+        let notSymbologies: Set<String> = [
+            "png", "apng", "jpg", "jpeg", "jfif", "jp2", "gif", "svg", "svgz", "webp", "bmp", "tif", "tiff",
+            "heic", "heif", "avif", "ico", "pdf", "eps", "ps", "emf", "wmf", "image", "auto", "unknown",
+        ]
+        // URLComponents leaves a form-encoded space as a plus.
+        let name = ["format", "type", "symbology"]
+            .compactMap { key -> (key: String, value: String)? in
+                guard let value = parameters[key] else { return nil }
+                return (key, value.replacingOccurrences(of: "+", with: " ")
+                    .trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            .first { key, value in
+                let lowered = value.lowercased()
+                guard !lowered.isEmpty else { return false }
+                return key == "symbology" || (!notSymbologies.contains(lowered) && !lowered.hasPrefix("image/"))
+            }?
+            .value
+        return normalized(name)
     }
 
     /// Core Image's generator for this format. The formats it cannot draw (Code 39, Code 93,
@@ -119,16 +153,11 @@ struct BarcodeResult {
 /// Utility for downloading and scanning barcodes from URLs
 class BarcodeScanner {
 
-    /// Download barcode image from URL and scan it to extract value and format
+    /// Download barcode image from URL and scan it to extract value and format. A value in the
+    /// link's query is read by `GiftCardDetailsViewModel.parseBarcodePayload` before this is called.
     /// - Parameter url: The URL of the barcode image
     /// - Returns: BarcodeResult containing the value and format, or nil if scanning failed
     static func downloadAndScan(from url: String) async -> BarcodeResult? {
-        // First try to extract barcode value from URL query parameters (faster and more reliable)
-        if let extractedValue = extractBarcodeFromURL(url) {
-            return BarcodeResult(value: extractedValue, format: .code128)
-        }
-
-        // Fallback: Download and scan the image
         guard let imageUrl = URL(string: url) else {
             return nil
         }
@@ -145,25 +174,6 @@ class BarcodeScanner {
         } catch {
             return nil
         }
-    }
-
-    /// Extract barcode value from URL query parameters
-    /// - Parameter url: The URL that may contain barcode data
-    /// - Returns: Barcode value if found in URL parameters
-    private static func extractBarcodeFromURL(_ url: String) -> String? {
-        guard let urlComponents = URLComponents(string: url) else {
-            return nil
-        }
-
-        // Check common parameter names for barcode data
-        let parameterNames = ["text", "data", "code", "barcode"]
-        for paramName in parameterNames {
-            if let value = urlComponents.queryItems?.first(where: { $0.name == paramName })?.value {
-                return value
-            }
-        }
-
-        return nil
     }
 
     /// Scan barcode from image data
