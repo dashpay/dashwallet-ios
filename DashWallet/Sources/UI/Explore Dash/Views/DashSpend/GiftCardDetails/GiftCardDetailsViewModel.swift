@@ -369,15 +369,14 @@ class GiftCardDetailsViewModel: ObservableObject {
                         pin: response.cardPin
                     )
 
-                    if !cardNumber.isEmpty {
-                        let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
-                            .replacingOccurrences(of: "-", with: "")
-                        await giftCardsDAO.updateBarcode(
-                            txId: txId,
-                            value: cleanNumber,
-                            format: "CODE128"
-                        )
-                    }
+                    let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
+                        .replacingOccurrences(of: "-", with: "")
+                    let barcodeValue = response.barcodeContent.flatMap { $0.isEmpty ? nil : $0 } ?? cleanNumber
+                    await giftCardsDAO.updateBarcode(
+                        txId: txId,
+                        value: barcodeValue,
+                        format: BarcodeFormat.normalized(response.barcodeType).rawValue
+                    )
                     stopTicker()
                     DWLogger.log("DashSpend: Gift card details fetched successfully")
                 } else if let redeemUrl = response.redeemUrl, !redeemUrl.isEmpty {
@@ -526,7 +525,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                     .replacingOccurrences(of: "-", with: "")
 
                 var barcodeValue = cleanCode
-                var barcodeFormat = "CODE_128"
+                var barcodeFormat = BarcodeFormat.code128.rawValue
 
                 if let barcodeLink = card.barcodeLink, !barcodeLink.isEmpty {
                     if let parsed = parseBarcodePayload(from: barcodeLink) {
@@ -642,24 +641,9 @@ class GiftCardDetailsViewModel: ObservableObject {
         let normalizedValue = rawValue
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "-", with: "")
-        return (normalizedValue, normalizeBarcodeFormat(formatCandidate))
+        return (normalizedValue, BarcodeFormat.normalized(formatCandidate).rawValue)
     }
 
-    private func normalizeBarcodeFormat(_ rawFormat: String?) -> String {
-        let normalized = (rawFormat ?? "CODE_128")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-            .replacingOccurrences(of: "-", with: "_")
-
-        switch normalized {
-        case "CODE128", "CODE_128": return "CODE_128"
-        case "QRCODE", "QR_CODE", "QR": return "QR_CODE"
-        case "PDF417", "PDF_417": return "PDF_417"
-        case "AZTEC", "AZTEC_CODE": return "AZTEC"
-        case "DATAMATRIX", "DATA_MATRIX": return "DATA_MATRIX"
-        default: return "CODE_128"
-        }
-    }
 
     private func loadExistingMetadata() {
         Task {
@@ -683,8 +667,7 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     private func imageFromBarcode(value: String?, format: String?) -> UIImage? {
         guard let value, !value.isEmpty else { return nil }
-        let barcodeFormat = BarcodeFormat(rawValue: normalizeBarcodeFormat(format)) ?? .code128
-        return QRCodeGenerator.barcodeImage(value: value, format: barcodeFormat)
+        return QRCodeGenerator.barcodeImage(value: value, format: BarcodeFormat.normalized(format))
     }
 }
 

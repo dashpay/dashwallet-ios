@@ -159,8 +159,6 @@ enum QRCodeGenerator {
             transform = CGAffineTransform(scaleX: 3, y: 3)
         case .aztec:
             transform = CGAffineTransform(scaleX: 6, y: 6)
-        case .dataMatrix:
-            transform = CGAffineTransform(scaleX: 8, y: 8)
         default:
             transform = CGAffineTransform(scaleX: 3, y: 5)
         }
