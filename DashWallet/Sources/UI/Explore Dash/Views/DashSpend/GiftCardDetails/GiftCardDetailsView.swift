@@ -75,19 +75,21 @@ struct GiftCardDetailsView: View {
     }
     
     var body: some View {
-        VStack(spacing: 20) {
-            merchantHeaderSection
-            giftCardInfoSection
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 20) {
+                merchantHeaderSection
+                giftCardInfoSection
 
-            if viewModel.uiState.needsSignIn && selectedCard?.lacksNumberAndLink == true {
-                signInNotice
+                if viewModel.uiState.needsSignIn && selectedCard?.lacksNumberAndLink == true {
+                    signInNotice
+                }
+
+                transactionDetailsSection
+                howToUseSection
+                poweredBySection
             }
-
-            transactionDetailsSection
-            howToUseSection
-            poweredBySection
+            .padding(.horizontal, 20)
         }
-        .padding(.horizontal, 20)
         .background(Color.dash.primaryBackground)
         .onAppear {
             guard !isPreview else { return }
@@ -206,7 +208,8 @@ struct GiftCardDetailsView: View {
             } else {
                 GiftCardDetailsHowToUseSection(
                     isLinkCard: selectedCard?.redeemLink != nil,
-                    hasChallenge: selectedCard?.challengeCode != nil
+                    hasChallenge: selectedCard?.challengeCode != nil,
+                    showsSelfCheckout: !(selectedCard?.needsNumberAtCashier ?? false)
                 )
             }
         }

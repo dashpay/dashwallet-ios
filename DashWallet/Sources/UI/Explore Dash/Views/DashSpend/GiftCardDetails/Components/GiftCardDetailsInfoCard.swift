@@ -34,6 +34,10 @@ struct GiftCardDetailsInfoCard: View {
 
     private var isClaimLink: Bool { card?.isClaimLink ?? false }
 
+    private func isSquareBarcode(_ image: UIImage) -> Bool {
+        image.size.width == image.size.height
+    }
+
     var body: some View {
         VStack(spacing: 2) {
             barcodeSection
@@ -49,8 +53,10 @@ struct GiftCardDetailsInfoCard: View {
             EmptyView()
         } else if let barcodeImage = card?.barcodeImage {
             Image(uiImage: barcodeImage)
+                .interpolation(.none)
                 .resizable()
-                .frame(width: 200, height: 80)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 200, height: isSquareBarcode(barcodeImage) ? 200 : 80)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
         } else {
@@ -87,6 +93,12 @@ struct GiftCardDetailsInfoCard: View {
                             }
                         }
                     }
+                } else if card?.needsNumberAtCashier == true {
+                    Text(String(localized: "Show the card number to the cashier", comment: "DashSpend"))
+                        .font(.footnote)
+                        .foregroundColor(.dash.tertiaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                 }
             }
             .padding(.horizontal, 6)
@@ -230,6 +242,28 @@ struct GiftCardDetailsInfoCard: View {
             cardPin: "7890",
             redeemUrlChallenge: nil,
             barcodeImage: UIImage(systemName: "barcode.viewfinder"),
+            isClaimLink: false
+        ),
+        isLoadingCardDetails: false,
+        hasBeenPollingForLongTime: false,
+        loadingError: nil,
+        onRedeemLink: { _ in },
+        onCopy: { _ in }
+    )
+    .padding()
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("Barcode cannot be drawn") {
+    GiftCardDetailsInfoCard(
+        formattedPrice: "$75.00",
+        card: GiftCardDetailsCardItem(
+            id: "preview-no-barcode",
+            formattedPrice: "$75.00",
+            cardNumber: "1234 5678 9012",
+            cardPin: "7890",
+            redeemUrlChallenge: nil,
+            barcodeImage: nil,
             isClaimLink: false
         ),
         isLoadingCardDetails: false,

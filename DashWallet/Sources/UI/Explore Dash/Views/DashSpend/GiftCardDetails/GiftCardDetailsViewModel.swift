@@ -30,6 +30,12 @@ struct GiftCardDetailsCardItem: Identifiable {
     let barcodeImage: UIImage?
     let isClaimLink: Bool
 
+    /// The card has a number to show at the till and no barcode to scan.
+    var needsNumberAtCashier: Bool {
+        !isClaimLink && barcodeImage == nil
+            && cardNumber?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
     /// The link a claim-link card is redeemed at; such a card keeps it in `cardNumber`.
     var redeemLink: String? {
         isClaimLink ? Self.trimmedOrNil(cardNumber) : nil
@@ -511,22 +517,26 @@ class GiftCardDetailsViewModel: ObservableObject {
 
                 switch delivery {
                 case .number(let cardNumber, let pin):
-                    await giftCardsDAO.updateCardDetails(
-                        txId: txId,
-                        number: cardNumber,
-                        pin: CTXGiftCardDelivery.pinToStore(delivered: pin, stored: giftCard.pin)
-                    )
-
                     let cleanNumber = cardNumber.replacingOccurrences(of: " ", with: "")
                         .replacingOccurrences(of: "-", with: "")
-
-                    if !cleanNumber.isEmpty {
-                        await giftCardsDAO.updateBarcode(
+                    let barcodeValue = response.barcodeContent.flatMap { $0.isEmpty ? nil : $0 } ?? cleanNumber
+                    let barcodeFormat = BarcodeFormat.normalized(response.barcodeType).rawValue
+                    do {
+                        // One write: the order reference is cleared only together with the
+                        // number and the barcode, so a failed save is fetched again next poll.
+                        try await giftCardsDAO.updateCardDetails(
                             txId: txId,
-                            value: cleanNumber,
-                            format: "CODE128"
+                            number: cardNumber,
+                            pin: CTXGiftCardDelivery.pinToStore(delivered: pin, stored: giftCard.pin),
+                            barcodeValue: barcodeValue,
+                            barcodeFormat: barcodeFormat
                         )
+                    } catch {
+                        logger.error("DashSpend: CTX gift card details not saved, will fetch again: \(error)")
+                        return
                     }
+                    DWLogger.log("DashSpend: CTX barcode format: \(barcodeFormat), "
+                        + "content: \(response.barcodeContent?.isEmpty == false)")
                     stopTicker()
                     DWLogger.log("DashSpend: Gift card details fetched successfully")
                 case .link(let redeemUrl, let challenge):
@@ -691,16 +701,19 @@ class GiftCardDetailsViewModel: ObservableObject {
                     .replacingOccurrences(of: "-", with: "")
 
                 var barcodeValue = cleanCode
-                var barcodeFormat = "CODE_128"
+                var barcodeFormat = BarcodeFormat.code128.rawValue
+                var barcodeSource = "card number"
 
                 if let barcodeLink = card.barcodeLink, !barcodeLink.isEmpty {
-                    if let parsed = parseBarcodePayload(from: barcodeLink) {
+                    if let parsed = Self.parseBarcodePayload(from: barcodeLink) {
                         barcodeValue = parsed.value
                         barcodeFormat = parsed.format
+                        barcodeSource = "link"
                     } else if let result = await BarcodeScanner.downloadAndScan(from: barcodeLink) {
-                        barcodeValue = result.value.replacingOccurrences(of: " ", with: "")
-                            .replacingOccurrences(of: "-", with: "")
+                        // What the image encodes is the value to encode again, separators included.
+                        barcodeValue = result.value
                         barcodeFormat = result.format.rawValue
+                        barcodeSource = "image"
                     }
                 }
 
@@ -715,6 +728,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                         isClaimLink: false
                     )
                 )
+                DWLogger.log("DashSpend: PiggyCards barcode source: \(barcodeSource), format: \(barcodeFormat)")
             } else if let claimLink = card.claimLink, !claimLink.isEmpty {
                 entries.append(
                     GiftCardPayloadEntry(
@@ -788,7 +802,7 @@ class GiftCardDetailsViewModel: ObservableObject {
         return currencyFormatter.string(from: amount as NSDecimalNumber) ?? fallbackFormattedPrice
     }
 
-    private func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
+    nonisolated static func parseBarcodePayload(from link: String) -> (value: String, format: String)? {
         guard let components = URLComponents(string: link),
               let queryItems = components.queryItems,
               !queryItems.isEmpty else { return nil }
@@ -803,28 +817,11 @@ class GiftCardDetailsViewModel: ObservableObject {
             return nil
         }
 
-        let formatCandidate = loweredItems["format"] ?? loweredItems["type"] ?? loweredItems["symbology"]
-        let normalizedValue = rawValue
-            .replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: "-", with: "")
-        return (normalizedValue, normalizeBarcodeFormat(formatCandidate))
+        // The provider's payload is encoded as delivered: a space or a hyphen in it can be part of
+        // the value. Separators are stripped only from a card number used as the fallback barcode.
+        return (rawValue, BarcodeFormat.named(inLinkParameters: loweredItems).rawValue)
     }
 
-    private func normalizeBarcodeFormat(_ rawFormat: String?) -> String {
-        let normalized = (rawFormat ?? "CODE_128")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-            .replacingOccurrences(of: "-", with: "_")
-
-        switch normalized {
-        case "CODE128", "CODE_128": return "CODE_128"
-        case "QRCODE", "QR_CODE", "QR": return "QR_CODE"
-        case "PDF417", "PDF_417": return "PDF_417"
-        case "AZTEC", "AZTEC_CODE": return "AZTEC"
-        case "DATAMATRIX", "DATA_MATRIX": return "DATA_MATRIX"
-        default: return "CODE_128"
-        }
-    }
 
     private func loadExistingMetadata() {
         Task {
@@ -846,33 +843,25 @@ class GiftCardDetailsViewModel: ObservableObject {
         }
     }
 
+    /// Internal so tests can check which values draw nothing.
     func imageFromBarcode(value: String?, format: String?) -> UIImage? {
         guard let value = GiftCardDetailsCardItem.nonBlank(value) else { return nil }
-        let normalizedFormat = normalizeBarcodeFormat(format)
+        let barcodeFormat = BarcodeFormat.normalized(format)
+        let filterName = barcodeFormat.ciFilterName
 
-        let filterName: String
         let transform: CGAffineTransform
-        switch normalizedFormat {
-        case "QR_CODE":
-            filterName = "CIQRCodeGenerator"
+        switch barcodeFormat {
+        case .qrCode, .aztec:
             transform = CGAffineTransform(scaleX: 6.0, y: 6.0)
-        case "PDF_417":
-            filterName = "CIPDF417BarcodeGenerator"
+        case .pdf417:
             transform = CGAffineTransform(scaleX: 3.0, y: 3.0)
-        case "AZTEC":
-            filterName = "CIAztecCodeGenerator"
-            transform = CGAffineTransform(scaleX: 6.0, y: 6.0)
-        case "DATA_MATRIX":
-            filterName = "CIDataMatrixCodeGenerator"
-            transform = CGAffineTransform(scaleX: 8.0, y: 8.0)
         default:
-            filterName = "CICode128BarcodeGenerator"
             transform = CGAffineTransform(scaleX: 3.0, y: 5.0)
         }
 
-        guard let filter = CIFilter(name: filterName) else { return nil }
+        guard let filterName, let filter = CIFilter(name: filterName) else { return nil }
         filter.setValue(value.data(using: .utf8), forKey: "inputMessage")
-        if normalizedFormat == "QR_CODE" {
+        if barcodeFormat == .qrCode {
             filter.setValue("M", forKey: "inputCorrectionLevel")
         }
 

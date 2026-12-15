@@ -21,6 +21,8 @@ import DashUIKit
 struct GiftCardDetailsHowToUseSection: View {
     var isLinkCard = false
     var hasChallenge = false
+    /// Off when the card has no barcode to scan: the self-checkout step would ask for one.
+    var showsSelfCheckout = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
@@ -66,11 +68,13 @@ struct GiftCardDetailsHowToUseSection: View {
 
     @ViewBuilder
     private var cardSteps: some View {
-        FeatureSingleItem(
-            iconName: .custom("dp_user_generic"),
-            title: String(localized: "Self-checkout", comment: "DashSpend"),
-            description: String(localized: "Request assistance and show the barcode on your screen for scanning.", comment: "DashSpend")
-        )
+        if showsSelfCheckout {
+            FeatureSingleItem(
+                iconName: .custom("dp_user_generic"),
+                title: String(localized: "Self-checkout", comment: "DashSpend"),
+                description: String(localized: "Request assistance and show the barcode on your screen for scanning.", comment: "DashSpend")
+            )
+        }
 
         FeatureSingleItem(
             iconName: .custom("image.dashspend.shop"),
@@ -88,6 +92,12 @@ struct GiftCardDetailsHowToUseSection: View {
 
 #Preview {
     GiftCardDetailsHowToUseSection()
+        .padding()
+        .background(Color.dash.primaryBackground)
+}
+
+#Preview("No barcode") {
+    GiftCardDetailsHowToUseSection(showsSelfCheckout: false)
         .padding()
         .background(Color.dash.primaryBackground)
 }
