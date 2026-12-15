@@ -330,7 +330,11 @@ final class SendOutcomeMappingTests: XCTestCase {
     func testARefusedShieldedSpendPlanIsNotSentWithItsReason() {
         XCTAssertEqual(assertNotSent(ShieldedSpendPlanRefused(reason: .needsRecovery)), .needsRecovery)
         XCTAssertEqual(assertNotSent(ShieldedSpendPlanRefused(reason: .failed)), .failed)
+        XCTAssertEqual(assertNotSent(ShieldedSpendPlanRefused(reason: .shieldedNeedsUpdate)), .shieldedNeedsUpdate)
         XCTAssertEqual(NotSentReason.needsRecovery.localizedMessage, ShieldedRefusal.needsRecoveryText)
+        XCTAssertEqual(NotSentReason.shieldedNeedsUpdate.localizedMessage, ShieldedRefusal.permanentText)
+        XCTAssertEqual(ShieldedSpendPlanRefused(reason: .needsRecovery).errorDescription,
+                       NotSentReason.needsRecovery.localizedMessage)
     }
 
     func testRefusalsNotProvenBeforeSubmissionStayInFlight() {
@@ -435,31 +439,35 @@ final class SendOutcomeMappingTests: XCTestCase {
         XCTAssertEqual(assertNotSent(auth), .failed)
     }
 
-    /// A Shielded spend's SDK plan that no longer holds at send (`shieldedPlanChanged`): with the wallet's class not
-    /// sent (or unclassified) a Max is a Max not confirmed, so Send failed says so and the flow plans the Max again; a
-    /// typed amount is a plain failure on every Shielded route. Classed maybe sent, it stays in progress, Max or not.
+    /// A Shielded spend's SDK plan that no longer holds at send (`shieldedPlanChanged`), read as the base reads every
+    /// execute failure (#1642): classed not sent, a Max is a Max not confirmed (Send failed, the Max planned again) and
+    /// a typed amount a plain failure; unclassified or classed maybe sent, it stays in progress, Max or not. The plan's
+    /// other refusals keep the base reading too, with a withdrawal outside its bounds named where it is not sent.
     func testAChangedShieldedPlanIsAMaxNotConfirmedOnlyForAShieldedMaxTheWalletClassesNotSent() {
         let shieldedRoutes: [SendRoute] = [.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity]
-        for payment in [Self.notSentClass, nil] {
-            let changed = CoordinatorError.transferFailed(
+        let changed = CoordinatorError.transferFailed(
+            PlatformWalletError.shieldedPlanChanged(Self.rawSdkText, payment: Self.notSentClass))
+        for route in shieldedRoutes {
+            let max = LiveShieldedPlatformSend.maxRead(changed, route: route, isMax: true)
+            XCTAssertEqual(assertNotSent(max), .balanceChanged, "a Max: \(route)")
+            let typed = LiveShieldedPlatformSend.maxRead(changed, route: route, isMax: false)
+            XCTAssertEqual(assertNotSent(typed), .failed, "typed: \(route)")
+        }
+        for payment in [nil, PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)] {
+            let undecided = CoordinatorError.transferFailed(
                 PlatformWalletError.shieldedPlanChanged(Self.rawSdkText, payment: payment))
-            for route in shieldedRoutes {
-                let max = LiveShieldedPlatformSend.maxRead(changed, route: route, isMax: true)
-                XCTAssertEqual(assertNotSent(max), .balanceChanged, "a Max: \(route)")
-                let typed = LiveShieldedPlatformSend.maxRead(changed, route: route, isMax: false)
-                XCTAssertEqual(assertNotSent(typed), .failed, "typed: \(route)")
+            for isMax in [true, false] {
+                assertInFlight(LiveShieldedPlatformSend.maxRead(undecided, route: .shieldedToCore, isMax: isMax))
             }
         }
-        let maybeSent = CoordinatorError.transferFailed(PlatformWalletError.shieldedPlanChanged(
-            Self.rawSdkText, payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)))
-        assertInFlight(LiveShieldedPlatformSend.maxRead(maybeSent, route: .shieldedToCore, isMax: true))
-        // Another refusal of a Shielded Max keeps its own reading.
         let outside = CoordinatorError.transferFailed(
-            PlatformWalletError.shieldedWithdrawalAmountOutOfRange(Self.rawSdkText, payment: nil))
+            PlatformWalletError.shieldedWithdrawalAmountOutOfRange(Self.rawSdkText, payment: Self.notSentClass))
         XCTAssertEqual(assertNotSent(LiveShieldedPlatformSend.maxRead(outside, route: .shieldedToCore, isMax: true)),
                        .amountOutOfRange)
-        XCTAssertEqual(assertNotSent(PlatformWalletError.shieldedSpendTooManyNotes(Self.rawSdkText, payment: nil)),
-                       .failed)
+        assertInFlight(PlatformWalletError.shieldedWithdrawalAmountOutOfRange(Self.rawSdkText))
+        assertInFlight(PlatformWalletError.shieldedSpendTooManyNotes(Self.rawSdkText))
+        XCTAssertEqual(assertNotSent(PlatformWalletError.shieldedSpendTooManyNotes(
+            Self.rawSdkText, payment: Self.notSentClass)), .failed)
     }
 
     // `highestBalanceRow` (PlatformAddressSyncCoordinator.swift:742, called by `transfer` and `withdrawAllToCore`

@@ -33,8 +33,10 @@ struct MaxNotConfirmedAtSend: Error {
 
 /// A Shielded Max's sweep plan, made again right before its spend, was refused (`ShieldedRefusal`): only a plan ran,
 /// so nothing was dispatched, and Send failed says `reason`.
-struct ShieldedSpendPlanRefused: Error {
+struct ShieldedSpendPlanRefused: LocalizedError {
     let reason: NotSentReason
+
+    var errorDescription: String? { reason.localizedMessage }
 }
 
 /// A Core to Shielded transfer that stopped before its SDK lock call (`ShieldedTransferCoordinator.reachedLocking`):
@@ -212,6 +214,8 @@ enum SendOutcome {
             return .inFlight
         case .notSent?:
             if mayBeBlockedByAnotherPayment(error) { return .inFlight }
+            // Classed not sent, a withdrawal outside Platform's bounds for its Core fee says so.
+            if case .shieldedWithdrawalAmountOutOfRange = error { return .notSent(.amountOutOfRange) }
             if case .notSent(let reason) = outcomeByCase(for: error) { return .notSent(reason) }
             return .notSent(.failed)
         case nil:
@@ -304,13 +308,6 @@ enum SendOutcome {
         // The SDK documents it as definitively not executed, with any note reservations released and retry safe.
         case .shieldedBroadcastFailed:
             return .notSent(.failed)
-        // Refusals of a Shielded spend's SDK plan, before any note is reserved or anything built: notes that moved
-        // since the plan (a Max's the executor reads as a Max not confirmed), notes one transition cannot carry, a
-        // withdrawal outside Platform's bounds for its Core fee.
-        case .shieldedPlanChanged, .shieldedSpendTooManyNotes:
-            return .notSent(.failed)
-        case .shieldedWithdrawalAmountOutOfRange:
-            return .notSent(.amountOutOfRange)
         // In progress when unclassified: the wallet classes a nonce mismatch maybe sent.
         case .addressNonceMismatch:
             return .inFlight
@@ -323,6 +320,7 @@ enum SendOutcome {
              .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired, .protocolVersionNotActive,
              .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
              .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
+             .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
              .networkProtocolVersionUnsupported, .balanceHistoryInconsistentHeights,
              .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
              .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
@@ -447,6 +445,8 @@ enum NotSentReason {
     /// The wallet's Shielded recovery cannot run, so a Shielded spend's plan is refused until it does (read only where
     /// a plan is made, `ShieldedRefusal`; a spend's own failure keeps the delivery class's reading).
     case needsRecovery
+    /// A Shielded spend's plan was refused in a way only an app update lifts (read only where a plan is made).
+    case shieldedNeedsUpdate
     case expired
     /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it (for a Shielded Max,
     /// the notes its SDK plan selected), or could not be read again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
@@ -463,6 +463,7 @@ enum NotSentReason {
         case .belowMinimum: return "belowMinimum"
         case .amountOutOfRange: return "amountOutOfRange"
         case .needsRecovery: return "needsRecovery"
+        case .shieldedNeedsUpdate: return "shieldedNeedsUpdate"
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
         case .failed: return "failed"
@@ -502,6 +503,10 @@ enum NotSentReason {
         case .needsRecovery:
             return String(
                 localized: "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays.",
+                comment: "External send")
+        case .shieldedNeedsUpdate:
+            return String(
+                localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
                 comment: "External send")
         case .expired:
             return String(

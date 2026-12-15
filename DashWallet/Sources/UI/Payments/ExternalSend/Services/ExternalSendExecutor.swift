@@ -269,9 +269,7 @@ enum ShieldedRefusal: Error, Equatable {
         localized: "This amount is outside what Platform allows for a withdrawal after the Core fee",
         comment: "External send")
     static var needsRecoveryText: String { NotSentReason.needsRecovery.localizedMessage }
-    static let permanentText = String(
-        localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
-        comment: "External send")
+    static var permanentText: String { NotSentReason.shieldedNeedsUpdate.localizedMessage }
 }
 
 /// Plans a Shielded-source spend with the SDK. Throws what `shieldedPlanSpend` throws (`ShieldedRefusal.read`).

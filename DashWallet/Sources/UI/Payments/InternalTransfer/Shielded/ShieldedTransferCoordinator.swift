@@ -722,7 +722,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
         // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
         let refusal = await Self.sweepRefusalAtSpend(
-            plannedDigest: plan.digest, isSpendWaiting: Self.spendWaitingForConfirmation() != nil) {
+            plannedDigest: plan.digest, isSpendWaiting: { Self.spendWaitingForConfirmation() != nil }) {
             try await manager.shieldedPlanSpend(
                 walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
                 coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
@@ -741,9 +741,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// refusal of that plan is not sent, as only a plan ran (`ShieldedSpendPlanRefused`: a recovery to finish, or a
     /// failure with Retry), and an earlier payment that blocks it waits.
     nonisolated static func sweepRefusalAtSpend(
-        plannedDigest: Data, isSpendWaiting: Bool, replan: () async throws -> Data
+        plannedDigest: Data, isSpendWaiting: @MainActor () -> Bool, replan: () async throws -> Data
     ) async -> Error? {
-        if isSpendWaiting {
+        if await isSpendWaiting() {
             DWLogger.log("Shielded Max at spend: an earlier spend still confirms")
             return CoordinatorError.shieldedSweepWaiting(nil)
         }
@@ -755,7 +755,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             DWLogger.log("Shielded Max at spend: the sweep still selects the planned notes")
             return nil
         } catch {
-            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: false)
+            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: await isSpendWaiting())
             DWLogger.log("Shielded Max at spend: re-plan refused refusal=\(refusal) cause=\(SendDecision.errorName(error))")
             switch refusal {
             case .earlierPaymentPending:
@@ -765,7 +765,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // Only a plan ran: nothing was dispatched.
             case .needsRecovery:
                 return ShieldedSpendPlanRefused(reason: .needsRecovery)
-            case .permanent, .unreadable:
+            case .permanent:
+                return ShieldedSpendPlanRefused(reason: .shieldedNeedsUpdate)
+            case .unreadable:
                 return ShieldedSpendPlanRefused(reason: .failed)
             }
         }

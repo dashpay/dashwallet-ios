@@ -2732,15 +2732,18 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// A Max at spend goes only while it is still the whole sweep: an earlier spend confirming waits (earlier payment
-    /// pending) without asking the SDK; a fresh sweep selecting other notes (a small note arrived during Confirm), or
-    /// one the SDK refuses, is a Max not confirmed (Send failed, the Max planned again); the same selection goes.
+    /// A Max at spend goes only while it is still the whole sweep. An earlier spend confirming (before the re-plan, or
+    /// read again after it failed) waits, as an earlier payment pending, without asking the SDK first. A fresh sweep
+    /// selecting other notes (a small note arrived during Confirm), or one the SDK refuses as notes that changed (short,
+    /// too many, out of range, changed), is a Max not confirmed: Send failed, the Max planned again. Any other refusal
+    /// of that plan is not sent, as only a plan ran: a recovery to finish, an update needed, or a failure with Retry
+    /// (retryable, raised in Swift, not the SDK's). The same selection goes.
     func testAShieldedMaxAtSpendIsReplannedAndComparedByDigest() async throws {
         var asked = 0
         let same = Data([1, 2, 3])
         func atSpend(waiting: Bool = false, _ replan: () async throws -> Data) async -> Error? {
             await ShieldedTransferCoordinator.sweepRefusalAtSpend(
-                plannedDigest: same, isSpendWaiting: waiting, replan: replan)
+                plannedDigest: same, isSpendWaiting: { waiting }, replan: replan)
         }
         func coordinatorError(_ error: Error?) -> CoordinatorError? { error as? CoordinatorError }
         let waiting = await atSpend(waiting: true) { asked += 1; return same }
@@ -2764,12 +2767,26 @@ final class ExternalSendExecutorTests: XCTestCase {
             PlatformWalletError.shieldedNoRecordedAnchor(
                 "19", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)),
             PlatformWalletError.invalidHandle("manager shutdown is in progress"),
+            PlatformWalletError.invalidParameter("walletId must be exactly 32 bytes"),
             LiveShieldedSpendPlanner.PlanUnavailable(),
-            PlatformWalletError.networkProtocolVersionUnsupported("81", payment: Self.planRefused),
         ]
         for failure in failures {
             let refused = await atSpend { throw failure }
             XCTAssertTrue(isNotSent(SendOutcome(error: try XCTUnwrap(refused)), "failed"), SendDecision.errorName(failure))
+        }
+        // One only an update lifts says so, once.
+        let permanent = await atSpend {
+            throw PlatformWalletError.networkProtocolVersionUnsupported("81", payment: Self.planRefused)
+        }
+        XCTAssertTrue(isNotSent(SendOutcome(error: try XCTUnwrap(permanent)), "shieldedNeedsUpdate"))
+        // The fold code while an earlier spend still confirms (read after the re-plan failed) waits.
+        final class Reads { var count = 0 }
+        let reads = Reads()
+        let laterWaiting = await ShieldedTransferCoordinator.sweepRefusalAtSpend(
+            plannedDigest: same, isSpendWaiting: { reads.count += 1; return reads.count > 1 }) { throw Self.fold }
+        XCTAssertEqual(reads.count, 2)
+        guard case .shieldedSweepWaiting(nil)? = coordinatorError(laterWaiting) else {
+            return XCTFail("\(String(describing: laterWaiting))")
         }
 
         // Read as the executor reads a Shielded Max's failure: not confirmed (planned again), or an earlier payment.
@@ -2779,6 +2796,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             let pending = LiveShieldedPlatformSend.maxRead(
                 CoordinatorError.shieldedSweepWaiting(5_000), route: route, isMax: true)
             XCTAssertTrue(isNotSent(SendOutcome(error: pending), "earlierPaymentPending"), "\(route)")
+            for reason in [NotSentReason.needsRecovery, .failed, .shieldedNeedsUpdate] {
+                let refused = LiveShieldedPlatformSend.maxRead(
+                    ShieldedSpendPlanRefused(reason: reason), route: route, isMax: true)
+                XCTAssertTrue(isNotSent(SendOutcome(error: refused), reason.category), "\(route) \(reason)")
+            }
         }
     }
 
