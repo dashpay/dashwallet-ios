@@ -44,9 +44,12 @@ struct ContactProfileSheet: View {
     @State private var resolvedByTxid: [String: Transaction] = [:]
     /// Tapped payment's txid (display hex) — swaps the sheet's content to
     /// that payment's tx detail and shows the header's back button; clearing
-    /// it returns to the profile. The resolved `Transaction` is looked up
-    /// from `resolvedByTxid`.
+    /// it returns to the profile.
     @State private var selectedPaymentId: String? = nil
+    /// The opened payment's `Transaction`, taken from `resolvedByTxid` on tap.
+    /// Kept apart from the history so a refresh that no longer resolves it
+    /// (a removal deletes it) does not swap the detail out mid-removal.
+    @State private var selectedTransaction: Transaction? = nil
     /// While the opened payment's removal runs, or its outcome is still
     /// unread, the detail must stay up: only it can say what the removal did.
     @State private var detailHoldsScreen = false
@@ -87,7 +90,7 @@ struct ContactProfileSheet: View {
             // replaces the profile in place rather than being pushed.
             ZStack {
                 Color.dash.primaryBackground.ignoresSafeArea()
-                if let paymentId = selectedPaymentId, let tx = resolvedByTxid[paymentId] {
+                if selectedPaymentId != nil, let tx = selectedTransaction {
                     // This contact's row leads back to this profile, not to
                     // another one stacked on top.
                     TXDetailVCWrapper(
@@ -708,7 +711,8 @@ struct ContactProfileSheet: View {
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture {
-            if resolvedTx != nil {
+            if let resolvedTx {
+                selectedTransaction = resolvedTx
                 selectedPaymentId = payment.id
             }
         }
