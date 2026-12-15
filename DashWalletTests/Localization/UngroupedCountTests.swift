@@ -36,9 +36,6 @@ final class UngroupedCountTests: XCTestCase {
     /// contact requests, system status codes, pending asset-lock recoveries, Quick voting casts, special
     /// transaction types, and identity key ids (the Catalog key there, which the Baseline did not have).
     private let sites: [(file: String, key: String)] = [
-        ("UI/Home/Syncing Views/Sync View/SyncView.swift", "header #%d of %d"),
-        ("UI/Home/Syncing Views/Sync View/SyncView.swift", "masternode list #%d of %d"),
-        ("UI/Home/Syncing Views/Sync View/SyncView.swift", "block #%d of %d"),
         ("UI/Home/Syncing Views/Alert/SyncingAlertView.swift", "block #%d of %d"),
         ("UI/Menu/Settings/About/DWAboutModel+MasternodeSync.swift", "Masternode list: %u of %u"),
         ("UI/Menu/Settings/About/DWAboutModel+MasternodeSync.swift", "Masternode list: synced at %u"),

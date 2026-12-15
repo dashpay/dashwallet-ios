@@ -238582,6 +238582,7 @@
       }
     },
     "header #%d of %d" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -300881,6 +300882,7 @@
       }
     },
     "masternode list #%d of %d" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -676218,6 +676220,7 @@
       }
     },
     "with Dash blockchain" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
