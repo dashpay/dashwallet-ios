@@ -170,14 +170,61 @@ final class ExploreListNavigationTests: XCTestCase {
 
         navigationController.popViewController(animated: true)
         let shown = expectation(description: "card shown")
+        var isShown = false
         var stackWhenShown: [UIViewController] = []
         ExploreMenuScreen.popToRootAfterCurrentTransition(navigationController) {
+            isShown = true
             stackWhenShown = navigationController.viewControllers
             shown.fulfill()
         }
+        waitForMainQueue()
+        XCTAssertNotNil(navigationController.transitionCoordinator, "the dismissal is still running")
+        XCTAssertFalse(isShown, "the card waits for the dismissal")
         wait(for: [shown], timeout: 5)
 
         XCTAssertEqual(stackWhenShown, [root])
+    }
+
+    // MARK: - After the running transition
+
+    func testWithoutATransitionTheNextStepRunsOnTheNextTurn() {
+        let navigationController = UINavigationController(rootViewController: UIViewController())
+        let ran = expectation(description: "ran")
+        var ranSynchronously = true
+        navigationController.afterCurrentTransition { ran.fulfill() }
+        ranSynchronously = false
+        wait(for: [ran], timeout: 1)
+        XCTAssertFalse(ranSynchronously)
+    }
+
+    func testDuringATransitionTheNextStepWaitsForItsEnd() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let navigationController = UINavigationController(rootViewController: UIViewController())
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = navigationController
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+        navigationController.pushViewController(UIViewController(), animated: false)
+        waitForMainQueue()
+
+        navigationController.popViewController(animated: true)
+        let ran = expectation(description: "ran")
+        var hasRun = false
+        var transitionRunningWhenRun = true
+        navigationController.afterCurrentTransition {
+            hasRun = true
+            transitionRunningWhenRun = navigationController.transitionCoordinator?.isAnimated == true
+                && navigationController.viewControllers.count > 1
+            ran.fulfill()
+        }
+        waitForMainQueue()
+        XCTAssertFalse(hasRun)
+        wait(for: [ran], timeout: 5)
+        XCTAssertFalse(transitionRunningWhenRun)
     }
 
     func testPurchaseWithoutANavigationControllerStillShowsTheCard() {
