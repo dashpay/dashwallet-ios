@@ -1658,6 +1658,17 @@ class CreateUsernameViewModel: ObservableObject {
             }
             .store(in: &cancellableBag)
         refreshContestedFee()
+        // The network can turn out to register post-quantum keys, which need a
+        // larger Platform balance: the same validation runs again then.
+        NewIdentityFeeReserve.shared.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.validateUsername(username: self.username)
+                self.checkBalance()
+            }
+            .store(in: &cancellableBag)
+        Task { await NewIdentityFeeReserve.shared.refresh() }
         refreshWalletBackedValidationState()
         checkBalance()
         // Source from SwiftDashSDKWalletState. After M6 retired DashSync's
@@ -1829,12 +1840,17 @@ class CreateUsernameViewModel: ObservableObject {
             : nil
     }
 
-    /// Platform Payment can cover `duffs`. Nothing to cover always can: the
-    /// planner would otherwise demand a fee-source address for a zero spend.
+    /// Platform Payment can cover `duffs`, with the fee of a new identity's
+    /// keys, or of a top-up when the wallet has an identity. Nothing to cover
+    /// always can: the planner would otherwise demand a fee-source address for
+    /// a zero spend.
     private func canFundFromPlatform(_ duffs: UInt64) -> Bool {
         duffs == 0 || PlatformPaymentIdentityFundingPolicy.canFund(
             candidates: platformFundingCandidates,
-            fundingDuffs: duffs)
+            fundingDuffs: duffs,
+            feeReserveCredits: existingIdentityCredits == nil
+                ? NewIdentityFeeReserve.shared.credits
+                : PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits)
     }
 
     /// Update only the requirement-dependent picker flags while typing. The

@@ -625,7 +625,7 @@ final class AppLoggerTests: XCTestCase {
     func testIdentityRegistrationAmountsAreMarkedPrivate() throws {
         let coordinator = "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift"
         try assertPrivate(coordinator, line: ") identityFundingDuffs=", values: ["requiredIdentityFundingDuffs"])
-        try assertPrivate(coordinator, line: "IDENT-COORD :: PP inputs=", values: ["targetCredits"])
+        try assertPrivate(coordinator, line: "IDENT-COORD :: PP targetCredits=", values: ["targetCredits"])
         try assertPrivate(
             coordinator, line: "IDENT-COORD :: existing identity requiredCredits=",
             values: ["requiredCredits", "heldCredits", "topUpDuffs"])

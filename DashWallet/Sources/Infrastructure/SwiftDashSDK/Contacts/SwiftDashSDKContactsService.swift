@@ -904,8 +904,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
     }
 
     /// Lazily repair an incomplete identity before a contact action.
-    /// New registrations include the full DashPay key pair, but the
-    /// fallback remains for earlier/development identities because
+    /// New registrations include the full DashPay key pair before protocol
+    /// version 16; the fallback serves the identities without it, because
     /// both `sendContactRequest` and the reciprocal request inside
     /// `acceptContactRequest` need our own enabled ECDSA ENCRYPTION
     /// key for DIP-15 ECDH. No-op once both keys exist; called after

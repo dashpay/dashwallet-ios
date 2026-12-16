@@ -334,10 +334,12 @@ class JoinDashPayViewModel: ObservableObject {
             return
         }
         guard addressSyncUpdates == nil else { return }
+        Task { await NewIdentityFeeReserve.shared.refresh() }
         let coordinator = PlatformAddressSyncCoordinator.shared
         addressSyncUpdates = coordinator.$lastSyncTime.dropFirst().map { _ in () }
             .merge(with: coordinator.$platformBalance.dropFirst().map { _ in () },
-                   coordinator.$derivedAddresses.dropFirst().map { _ in () })
+                   coordinator.$derivedAddresses.dropFirst().map { _ in () },
+                   NewIdentityFeeReserve.shared.objectWillChange.map { _ in () })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 MainActor.assumeIsolated {
