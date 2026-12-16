@@ -1428,6 +1428,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 UInt64(requiredIdentityFundingDuffs)
                 * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
             Self.logger.info("🪪 IDENT-COORD :: PP targetCredits=\(targetCredits, privacy: .private)")
+            let clearedRecord = activeShieldedChargedFailureRecord()
             do {
                 self.clearShieldedChargedFailureRecord()
                 // The SDK reads the addresses' balances from Platform and
@@ -1441,6 +1442,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     signer: signer)
                 identityId = created.identityId
             } catch {
+                restoreShieldedChargedFailureRecord(clearedRecord, after: error)
                 throw Self.addressFundedCreateFailure(
                     error,
                     candidates: (try? PlatformPaymentIdentityFundingPolicy.candidates(
@@ -3710,6 +3712,33 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     private func clearShieldedChargedFailureRecord() {
         let scope = collaborators.activeFailureRecordScope()
         collaborators.shieldedFailureStore.clear(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+    }
+
+    /// A charged-failure record with the wallet and network it belongs to.
+    struct ScopedChargedFailureRecord {
+        let record: ShieldedChargedFailureStore.Record
+        let networkRawValue: Int
+        let walletIdHex: String?
+    }
+
+    /// The active wallet's charged-failure record on the active network.
+    func activeShieldedChargedFailureRecord() -> ScopedChargedFailureRecord? {
+        let scope = collaborators.activeFailureRecordScope()
+        return collaborators.shieldedFailureStore
+            .record(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+            .map {
+                ScopedChargedFailureRecord(
+                    record: $0, networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+            }
+    }
+
+    /// Puts back the record cleared before a paid call that the SDK refused
+    /// before sending anything: nothing was paid, so the earlier failure still
+    /// needs its explanation. Any other error leaves it cleared.
+    func restoreShieldedChargedFailureRecord(_ cleared: ScopedChargedFailureRecord?, after error: Error) {
+        guard let cleared, (error as? PlatformWalletError)?.payment?.delivery == .notSent else { return }
+        collaborators.shieldedFailureStore.save(
+            cleared.record, networkRawValue: cleared.networkRawValue, walletIdHex: cleared.walletIdHex)
     }
 
     /// The fallback address's balance as Platform reports it now: a Platform address sync, then a

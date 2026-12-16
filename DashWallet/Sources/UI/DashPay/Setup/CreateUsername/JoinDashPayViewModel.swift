@@ -333,8 +333,10 @@ class JoinDashPayViewModel: ObservableObject {
             addressSyncUpdates = nil
             return
         }
-        guard addressSyncUpdates == nil else { return }
+        // Read on every check, so a failed read is made again and a switched
+        // network gets its own figure.
         Task { await NewIdentityFeeReserve.shared.refresh() }
+        guard addressSyncUpdates == nil else { return }
         let coordinator = PlatformAddressSyncCoordinator.shared
         addressSyncUpdates = coordinator.$lastSyncTime.dropFirst().map { _ in () }
             .merge(with: coordinator.$platformBalance.dropFirst().map { _ in () },
@@ -392,7 +394,10 @@ class JoinDashPayViewModel: ObservableObject {
             .DWUsernameRegistrationReportChanged,
             // Both records are scoped per wallet + network, so a switch
             // changes which keys are read. Nothing recomputes them on its own.
-            SwiftDashSDKWalletState.activeWalletDidChangeNotification
+            SwiftDashSDKWalletState.activeWalletDidChangeNotification,
+            // The fee reserve a failure's explanation states is read from the
+            // running wallet, which can start after the switch was announced.
+            SwiftDashSDKHost.runtimeDidStartNotification
         ]
         for name in triggers {
             NotificationCenter.default.publisher(for: name)
