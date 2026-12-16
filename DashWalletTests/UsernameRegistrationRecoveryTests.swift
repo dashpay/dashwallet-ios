@@ -796,6 +796,25 @@ extension UsernameRegistrationRecoveryTests {
         XCTAssertNotNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
     }
 
+    /// The SDK selects the Platform addresses itself, so it can still refuse after the clear.
+    @MainActor
+    func testOnlyARefusalBeforeSendingPutsTheClearedRecordBack() throws {
+        let store = try makeFailureStore()
+        saveChargedRecord(store, walletIdHex: recordWalletHex)
+        let coordinator = makeCoordinator(store)
+        let cleared = try XCTUnwrap(coordinator.activeShieldedChargedFailureRecord())
+        func kept(after error: Error) -> ShieldedChargedFailureStore.Record? {
+            store.clear(networkRawValue: recordNetwork, walletIdHex: recordWalletHex)
+            coordinator.restoreShieldedChargedFailureRecord(cleared, after: error)
+            return store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex)
+        }
+
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        XCTAssertEqual(kept(after: PlatformWalletError.unknown("refused", payment: notSent)), cleared.record)
+        XCTAssertNil(kept(after: PlatformWalletError.unknown("lost", payment: .maybeSent)))
+        XCTAssertNil(kept(after: PlatformWalletError.unknown("unclassified")))
+    }
+
     /// The record ends only right before a paid call: every paid call is preceded by a clear,
     /// and no clear stands anywhere else, so a cancelled PIN or any refusal before paying (context
     /// check, Shielded readiness, the name lookup) keeps the explanation.

@@ -55,11 +55,16 @@ import SwiftDashSDK
 /// Plans Platform-Payment identity funding while preserving the
 /// `DeductFromInput(0)` fee source used by SwiftDashSDK.
 ///
-/// The SDK currently has no public identity-from-addresses fee estimator.
-/// Keep a conservative reserve on the BTreeMap-smallest selected address,
-/// matching the input-order and fee-source rules enforced by the Rust
-/// transition builder. Only the actual transition fee is deducted; unused
-/// reserve remains in the Platform-Payment address.
+/// Plans the inputs of a top-up, and tells the screens whether the Platform
+/// balance can pay for a top-up or a new identity. A new identity's inputs are
+/// not planned here: the SDK selects them (`registerIdentityFromAddresses`
+/// with an account and an amount).
+///
+/// The SDK currently has no public estimator of an address-funded
+/// transition's fee. Keep a conservative reserve on the BTreeMap-smallest
+/// selected address, matching the input-order and fee-source rules enforced by
+/// the Rust transition builder. Only the actual transition fee is deducted;
+/// unused reserve remains in the Platform-Payment address.
 enum PlatformPaymentIdentityFundingPolicy {
     static let creditsPerDuff = PlatformCreditsFormatter.creditsPerDuff
 
@@ -77,8 +82,12 @@ enum PlatformPaymentIdentityFundingPolicy {
     /// reserve exceeded 0.01. Keeping it at 0.002 lets realistic fragments
     /// remain usable fee sources while still covering the fee.
     ///
+    /// It covers a top-up, and a new identity with classical keys. The fee of
+    /// a new identity with post-quantum keys is higher: pass
+    /// `NewIdentityFeeReserve`'s figure for one.
+    ///
     /// TODO(SwiftDashSDK): replace this reserve with the SDK's authoritative
-    /// identity-from-addresses fee estimate once one is exposed.
+    /// address-funded fee estimate once one is exposed.
     static let feeHeadroomCredits: UInt64 = 200_000_000
 
     struct Candidate: Equatable {
@@ -91,25 +100,30 @@ enum PlatformPaymentIdentityFundingPolicy {
         case insufficient(required: UInt64, available: UInt64)
     }
 
-    static func requiredAvailableCredits(fundingDuffs: UInt64) -> UInt64 {
+    static func requiredAvailableCredits(
+        fundingDuffs: UInt64,
+        feeReserveCredits: UInt64 = feeHeadroomCredits
+    ) -> UInt64 {
         let (fundingCredits, multiplicationOverflow) =
             fundingDuffs.multipliedReportingOverflow(by: creditsPerDuff)
         guard !multiplicationOverflow else { return .max }
         let (required, additionOverflow) =
-            fundingCredits.addingReportingOverflow(feeHeadroomCredits)
+            fundingCredits.addingReportingOverflow(feeReserveCredits)
         return additionOverflow ? .max : required
     }
 
     static func canFund(
         candidates: [Candidate],
-        fundingDuffs: UInt64
+        fundingDuffs: UInt64,
+        feeReserveCredits: UInt64 = feeHeadroomCredits
     ) -> Bool {
         let (targetCredits, overflow) =
             fundingDuffs.multipliedReportingOverflow(by: creditsPerDuff)
         guard !overflow else { return false }
         return (try? makeInputs(
             candidates: candidates,
-            targetCredits: targetCredits)) != nil
+            targetCredits: targetCredits,
+            feeReserveCredits: feeReserveCredits)) != nil
     }
 
     /// Resolve the active wallet's persisted Platform-Payment address rows.
@@ -175,7 +189,8 @@ enum PlatformPaymentIdentityFundingPolicy {
     /// are skipped and the plan draws exclusively from the viable suffix.
     /// `nil` when no address can be the fee source.
     private static func usableSelection(
-        candidates: [Candidate]
+        candidates: [Candidate],
+        feeReserveCredits: UInt64 = feeHeadroomCredits
     ) -> (usable: [Candidate], availableCredits: UInt64)? {
         let sorted = candidates
             .filter { $0.balance > 0 }
@@ -186,7 +201,7 @@ enum PlatformPaymentIdentityFundingPolicy {
                 return lhs.hash.lexicographicallyPrecedes(rhs.hash)
             }
         guard let feeSourceIndex = sorted.firstIndex(where: {
-            $0.balance > feeHeadroomCredits
+            $0.balance > feeReserveCredits
         }) else { return nil }
         let usable = Array(sorted[feeSourceIndex...])
         return (usable, totalCredits(of: usable))
@@ -248,9 +263,12 @@ enum PlatformPaymentIdentityFundingPolicy {
     static func amountToAddDuffs(
         candidates: [Candidate],
         nextReceive: Candidate,
-        fundingDuffs: UInt64
+        fundingDuffs: UInt64,
+        feeReserveCredits: UInt64 = feeHeadroomCredits
     ) -> UInt64 {
-        guard !canFund(candidates: candidates, fundingDuffs: fundingDuffs) else { return 0 }
+        guard !canFund(
+            candidates: candidates, fundingDuffs: fundingDuffs, feeReserveCredits: feeReserveCredits)
+        else { return 0 }
 
         func accepts(_ addedDuffs: UInt64) -> Bool {
             let (addedCredits, overflow) = addedDuffs.multipliedReportingOverflow(by: creditsPerDuff)
@@ -266,10 +284,11 @@ enum PlatformPaymentIdentityFundingPolicy {
                 hash: nextReceive.hash,
                 balance: sumOverflow ? .max : sum)
             if let index { plan[index] = toppedUp } else { plan.append(toppedUp) }
-            return canFund(candidates: plan, fundingDuffs: fundingDuffs)
+            return canFund(candidates: plan, fundingDuffs: fundingDuffs, feeReserveCredits: feeReserveCredits)
         }
 
-        var high = requiredAvailableCredits(fundingDuffs: fundingDuffs) / creditsPerDuff + 1
+        var high = requiredAvailableCredits(
+            fundingDuffs: fundingDuffs, feeReserveCredits: feeReserveCredits) / creditsPerDuff + 1
         guard accepts(high) else { return .max }
         var low: UInt64 = 0 // rejected
         while high - low > 1 {
@@ -282,14 +301,16 @@ enum PlatformPaymentIdentityFundingPolicy {
     /// Builds inputs from the usable selection above.
     static func makeInputs(
         candidates: [Candidate],
-        targetCredits: UInt64
+        targetCredits: UInt64,
+        feeReserveCredits: UInt64 = feeHeadroomCredits
     ) throws -> [ManagedPlatformWallet.IdentityAddressInput] {
         let required = {
-            let (sum, overflow) = targetCredits.addingReportingOverflow(feeHeadroomCredits)
+            let (sum, overflow) = targetCredits.addingReportingOverflow(feeReserveCredits)
             return overflow ? UInt64.max : sum
         }()
 
-        guard let (usable, usableAvailable) = usableSelection(candidates: candidates) else {
+        guard let (usable, usableAvailable) = usableSelection(
+            candidates: candidates, feeReserveCredits: feeReserveCredits) else {
             throw PlanningError.insufficient(
                 required: required,
                 available: totalCredits(of: candidates))
@@ -305,7 +326,7 @@ enum PlatformPaymentIdentityFundingPolicy {
         for (index, candidate) in usable.enumerated() {
             guard remaining > 0 else { break }
             let maximumContribution = index == 0
-                ? candidate.balance - feeHeadroomCredits
+                ? candidate.balance - feeReserveCredits
                 : candidate.balance
             let contribution = min(maximumContribution, remaining)
             guard contribution > 0 else { continue }
@@ -345,6 +366,46 @@ protocol UsernameRegistrationDraftClearing {
 }
 
 extension UsernameRegistrationDraftStore: UsernameRegistrationDraftClearing {}
+
+/// The wallet calls that finish a registration whose Core lock is already
+/// paid. Production is `ManagedPlatformWallet`; the recovery test substitutes
+/// a recorder, which is why the identity type is associated rather than the
+/// SDK class (its initializer is internal to the SDK).
+protocol IdentityLockResuming {
+    associatedtype ResumedIdentity
+    var walletId: Data { get }
+    func loadIdentity(atIndex identityIndex: UInt32) async throws -> Identifier?
+    func resumeIdentityWithAssetLock(
+        outPointTxid: Data,
+        outPointVout: UInt32,
+        identityIndex: UInt32,
+        identityPubkeys: [ManagedPlatformWallet.IdentityPubkey],
+        signer: KeychainSigner
+    ) async throws -> (Identifier, ResumedIdentity)
+}
+
+extension ManagedPlatformWallet: IdentityLockResuming {
+    func loadIdentity(atIndex identityIndex: UInt32) async throws -> Identifier? {
+        try await loadIdentity(atIndex: identityIndex, storage: WalletStorage())
+    }
+
+    func resumeIdentityWithAssetLock(
+        outPointTxid: Data,
+        outPointVout: UInt32,
+        identityIndex: UInt32,
+        identityPubkeys: [IdentityPubkey],
+        signer: KeychainSigner
+    ) async throws -> (Identifier, ManagedIdentity) {
+        // `false`: an invitation's voucher is never spent by a recovery.
+        try await resumeIdentityWithAssetLock(
+            outPointTxid: outPointTxid,
+            outPointVout: outPointVout,
+            identityIndex: identityIndex,
+            identityPubkeys: identityPubkeys,
+            signer: signer,
+            consumeInvitationVoucher: false)
+    }
+}
 
 extension DWIdentityRegistrationCoordinator {
     /// What the registration completion step writes and checks beside the
@@ -386,12 +447,6 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// v1 pins identityIndex to 0; dashwallet only ever has one
     /// DashPay identity per wallet. The invitation check reads it too.
     static let pinnedIdentityIndex: UInt32 = 0
-
-    /// Number of SDK base keys to pre-derive: AUTHENTICATION/MASTER,
-    /// AUTHENTICATION/CRITICAL, AUTHENTICATION/HIGH, and
-    /// TRANSFER/CRITICAL. The DashPay ENCRYPTION/DECRYPTION pair is
-    /// appended separately at ids 4 and 5 below.
-    private static let defaultKeyCount: UInt32 = 4
 
     /// BIP44 account index used for asset-lock funding. dashwallet
     /// uses the default account only.
@@ -593,7 +648,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// Value copy of the persisted Core asset lock used to recover a
     /// registration after process death. Keeping only the outpoint and
     /// status avoids carrying a SwiftData model object across SDK awaits.
-    private struct RegistrationRecoveryLock {
+    struct RegistrationRecoveryLock {
         let outPointHex: String
         let statusRaw: Int
     }
@@ -1219,30 +1274,28 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         }
 
         // Step 1: pre-derive identity public keys + persist privates
-        // to Keychain. Synchronous on the FFI side; the resolver
+        // to Keychain. The SDK decides the keys from the protocol version
+        // the network proves now, so this asks the network; the resolver
         // callback reads the mnemonic via WalletStorage.
         newController.enterPreparingKeys()
-        var pubkeys: [ManagedPlatformWallet.IdentityPubkey]
+        let pubkeys: [ManagedPlatformWallet.IdentityPubkey]
         do {
-            pubkeys = try wallet.prePersistIdentityKeysForRegistration(
-                identityIndex: Self.pinnedIdentityIndex,
-                keyCount: Self.defaultKeyCount,
-                network: network)
-            let dashPaySpecifications = DWDashPayIdentityKeys.registrationSpecifications(
-                firstKeyId: Self.defaultKeyCount)
-            pubkeys.append(contentsOf: try DWDashPayIdentityKeys.deriveAndPersist(
-                wallet: wallet,
-                identityIdString: "",
-                identityIndex: Self.pinnedIdentityIndex,
-                specifications: dashPaySpecifications,
-                network: network))
-            Self.logger.info("🪪 IDENT-COORD :: pre-derived \(pubkeys.count, privacy: .public) keys including DashPay contact pair")
+            pubkeys = try await DWDashPayIdentityKeys.prepareRegistrationKeys(
+                wallet: wallet, identityIndex: Self.pinnedIdentityIndex, network: network)
+            Self.logger.info("🪪 IDENT-COORD :: pre-derived \(pubkeys.count, privacy: .public) keys")
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: key derivation failed: \(error)")
             failedAtPhase = .processingPayment
             lastError = CoordinatorError.keyDerivation(error)
             newController.enterFailed(error.localizedDescription)
             throw CoordinatorError.keyDerivation(error)
+        }
+        // The wallet or the network can be switched while the network answers.
+        do {
+            try validateRegistrationContext(walletId: wallet.walletId, network: network)
+        } catch {
+            newController.enterFailed(error.localizedDescription)
+            throw error
         }
 
         // Build the signer used by both IdentityCreate and DPNS
@@ -1374,31 +1427,29 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             let targetCredits =
                 UInt64(requiredIdentityFundingDuffs)
                 * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-            let inputs = try buildPlatformPaymentInputs(
-                walletId: wallet.walletId,
-                modelContainer: modelContainer,
-                targetCredits: targetCredits)
-            Self.logger.info("🪪 IDENT-COORD :: PP inputs=\(inputs.count, privacy: .public) targetCredits=\(targetCredits, privacy: .private)")
+            Self.logger.info("🪪 IDENT-COORD :: PP targetCredits=\(targetCredits, privacy: .private)")
+            let clearedRecord = activeShieldedChargedFailureRecord()
             do {
                 self.clearShieldedChargedFailureRecord()
+                // The SDK reads the addresses' balances from Platform and
+                // selects inputs that give the identity `targetCredits` and
+                // leave the first one the fee of exactly these keys.
                 let created = try await wallet.registerIdentityFromAddresses(
-                    inputs: inputs,
-                    output: nil,
+                    accountIndex: Self.defaultAccountIndex,
+                    amountCredits: targetCredits,
                     identityIndex: Self.pinnedIdentityIndex,
                     identityPubkeys: pubkeys,
-                    identitySigner: signer,
-                    addressSigner: signer)
+                    signer: signer)
                 identityId = created.identityId
             } catch {
-                guard Self.isPlatformAddressInsufficientFunds(error) else {
-                    throw error
-                }
-                throw CoordinatorError.insufficientPlatformCredits(
-                    required: PlatformPaymentIdentityFundingPolicy
-                        .requiredAvailableCredits(
-                            fundingDuffs: UInt64(requiredIdentityFundingDuffs)),
-                    available: SwiftDashSDKWalletState.shared
-                        .platformPaymentCredits)
+                restoreShieldedChargedFailureRecord(clearedRecord, after: error)
+                throw Self.addressFundedCreateFailure(
+                    error,
+                    candidates: (try? PlatformPaymentIdentityFundingPolicy.candidates(
+                        walletId: wallet.walletId, modelContainer: modelContainer)) ?? [],
+                    totalCredits: SwiftDashSDKWalletState.shared.platformPaymentCredits,
+                    fundingDuffs: requiredIdentityFundingDuffs,
+                    feeReserveCredits: NewIdentityFeeReserve.shared.credits)
             }
 
         case .shielded:
@@ -1484,46 +1535,60 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 walletId: wallet.walletId,
                 modelContainer: modelContainer)
         } else if let recoveryLock {
-            // The app may have died after Platform accepted
-            // IdentityCreate but before the identity persister callback
-            // reached SwiftData. Probe the deterministic DIP-9 slot
-            // first; blindly resubmitting in that state produces the
-            // unique-key collision from BUG-2.
-            if let platformIdentityId = try await wallet.loadIdentity(
-                atIndex: Self.pinnedIdentityIndex)
-            {
-                Self.logger.info("🪪 IDENT-COORD :: recovery — Platform identity found at index \(Self.pinnedIdentityIndex, privacy: .public), skipping IdentityCreate")
-                identityId = platformIdentityId
-                reconcileConsumedRecoveryLock(
-                    recoveryLock,
-                    identityId: platformIdentityId,
-                    walletId: wallet.walletId,
-                    modelContainer: modelContainer)
-            } else {
-                guard let outPoint = Self.parseOutPointHex(recoveryLock.outPointHex) else {
-                    throw NSError(
-                        domain: "DWIdentityRegistrationCoordinator",
-                        code: -2,
-                        userInfo: [
-                            NSLocalizedDescriptionKey: String(
-                                localized: "The pending registration payment could not be restored.",
-                                comment: "DashPay registration recovery")
-                        ])
-                }
-                Self.logger.info("🪪 IDENT-COORD :: recovery — resuming original asset lock vout=\(outPoint.vout, privacy: .public)")
-                self.clearShieldedChargedFailureRecord()
-                let result = try await wallet.resumeIdentityWithAssetLock(
-                    outPointTxid: outPoint.txidWire,
-                    outPointVout: outPoint.vout,
-                    identityIndex: Self.pinnedIdentityIndex,
-                    identityPubkeys: pubkeys,
-                    signer: signer)
-                identityId = result.0
-            }
+            identityId = try await recoverIdentity(
+                from: recoveryLock, wallet: wallet, pubkeys: pubkeys,
+                signer: signer, modelContainer: modelContainer)
         } else {
             return (try await createFundedIdentity(context), true)
         }
         return (identityId, false)
+    }
+
+    /// The identity a paid Core lock was meant for: the one Platform already
+    /// has at the pinned index, or a new one created from the same lock with
+    /// `pubkeys`, the keys prepared for this attempt. The network can have
+    /// moved to another key set since the lock was paid, so the keys of the
+    /// interrupted attempt are not reused.
+    func recoverIdentity<Wallet: IdentityLockResuming>(
+        from recoveryLock: RegistrationRecoveryLock,
+        wallet: Wallet,
+        pubkeys: [ManagedPlatformWallet.IdentityPubkey],
+        signer: KeychainSigner,
+        modelContainer: ModelContainer
+    ) async throws -> Identifier {
+        // The app may have died after Platform accepted
+        // IdentityCreate but before the identity persister callback
+        // reached SwiftData. Probe the deterministic DIP-9 slot
+        // first; blindly resubmitting in that state produces the
+        // unique-key collision from BUG-2.
+        if let platformIdentityId = try await wallet.loadIdentity(atIndex: Self.pinnedIdentityIndex) {
+            Self.logger.info("🪪 IDENT-COORD :: recovery — Platform identity found at index \(Self.pinnedIdentityIndex, privacy: .public), skipping IdentityCreate")
+            reconcileConsumedRecoveryLock(
+                recoveryLock,
+                identityId: platformIdentityId,
+                walletId: wallet.walletId,
+                modelContainer: modelContainer)
+            return platformIdentityId
+        }
+        guard let outPoint = Self.parseOutPointHex(recoveryLock.outPointHex) else {
+            throw NSError(
+                domain: "DWIdentityRegistrationCoordinator",
+                code: -2,
+                userInfo: [
+                    NSLocalizedDescriptionKey: String(
+                        localized: "The pending registration payment could not be restored.",
+                        comment: "DashPay registration recovery")
+                ])
+        }
+        Self.logger.info("🪪 IDENT-COORD :: recovery — resuming original asset lock vout=\(outPoint.vout, privacy: .public)")
+        self.clearShieldedChargedFailureRecord()
+        let result = try await wallet.resumeIdentityWithAssetLock(
+            outPointTxid: outPoint.txidWire,
+            outPointVout: outPoint.vout,
+            identityIndex: Self.pinnedIdentityIndex,
+            identityPubkeys: pubkeys,
+            signer: signer)
+        return result.0
     }
 
     /// The claim's refusals that decide what happens to the invitation, as
@@ -1672,18 +1737,14 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             throw CoordinatorError.invitationOwnClaimRecorded
         }
         do {
+            // No keys are prepared here: after a restore from the seed the SDK
+            // stores the derivation path of each of the identity's keys, and
+            // `KeychainSigner` derives the signing key from it.
             try validateRegistrationContext(walletId: wallet.walletId, network: network)
-            // Restore signing material after seed recovery. Use this identity's
-            // recorded derivation index, never assume the selected identity is 0.
-            guard let index = try wallet.managedIdentity(identityId: identityId).getIdentityIndex() else {
-                throw CoordinatorError.contextChanged
-            }
-            try wallet.prePersistIdentityKeysForRegistration(
-                identityIndex: index, keyCount: Self.defaultKeyCount, network: network)
         } catch {
-            lastError = CoordinatorError.keyDerivation(error)
+            lastError = error
             newController.enterFailed(error.localizedDescription)
-            throw CoordinatorError.keyDerivation(error)
+            throw error
         }
         return try await finishUsernameRegistration(
             identityId: identityId, username: username, temporaryUsername: temporaryUsername,
@@ -2444,17 +2505,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 // Fresh identity, funded with the full purchase amount.
                 // Key prep is identical to the registration path.
                 newController.enterPreparingKeys()
-                var pubkeys = try wallet.prePersistIdentityKeysForRegistration(
-                    identityIndex: Self.pinnedIdentityIndex,
-                    keyCount: Self.defaultKeyCount,
-                    network: network)
-                pubkeys.append(contentsOf: try DWDashPayIdentityKeys.deriveAndPersist(
-                    wallet: wallet,
-                    identityIdString: "",
-                    identityIndex: Self.pinnedIdentityIndex,
-                    specifications: DWDashPayIdentityKeys.registrationSpecifications(
-                        firstKeyId: Self.defaultKeyCount),
-                    network: network))
+                let pubkeys = try await DWDashPayIdentityKeys.prepareRegistrationKeys(
+                    wallet: wallet, identityIndex: Self.pinnedIdentityIndex, network: network)
+                try validatePurchaseContext(
+                    walletId: wallet.walletId, network: network, identityId: selectedIdentityId)
                 newController.enterInFlight()
                 let fundingDuffs = Self.purchaseIdentityFundingDuffs(requiredCredits: requiredCredits)
                 let result = try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: fundingDuffs)) {
@@ -3432,7 +3486,42 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 "Insufficient combined address balances")
     }
 
-    /// Select DIP-17 Platform Payment inputs while leaving fee headroom
+    /// What an address-funded registration that failed with `error` reports:
+    /// `insufficientPlatformCredits` when Platform refused the addresses as
+    /// holding too little, or when the SDK refused before sending and
+    /// `candidates`, the addresses as the wallet last synced them, cannot pay
+    /// for `fundingDuffs` and the fee either. The SDK gives its own selection
+    /// refusals no case that tells them from its other refusals. Any other
+    /// error is returned as it is.
+    static func addressFundedCreateFailure(
+        _ error: Error,
+        candidates: [PlatformPaymentIdentityFundingPolicy.Candidate],
+        totalCredits: UInt64,
+        fundingDuffs: UInt64,
+        feeReserveCredits: UInt64
+    ) -> Error {
+        typealias Policy = PlatformPaymentIdentityFundingPolicy
+        if isPlatformAddressInsufficientFunds(error) {
+            return CoordinatorError.insufficientPlatformCredits(
+                required: Policy.requiredAvailableCredits(
+                    fundingDuffs: fundingDuffs, feeReserveCredits: feeReserveCredits),
+                available: totalCredits)
+        }
+        guard (error as? PlatformWalletError)?.payment?.delivery == .notSent else { return error }
+        do {
+            _ = try Policy.makeInputs(
+                candidates: candidates,
+                targetCredits: fundingDuffs * Policy.creditsPerDuff,
+                feeReserveCredits: feeReserveCredits)
+            return error
+        } catch Policy.PlanningError.insufficient(let required, let available) {
+            return CoordinatorError.insufficientPlatformCredits(required: required, available: available)
+        } catch {
+            return error
+        }
+    }
+
+    /// Select DIP-17 Platform Payment inputs of a top-up while leaving fee headroom
     /// on the address that becomes the SDK's `DeductFromInput(0)` source.
     private func buildPlatformPaymentInputs(
         walletId: Data,
@@ -3623,6 +3712,33 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     private func clearShieldedChargedFailureRecord() {
         let scope = collaborators.activeFailureRecordScope()
         collaborators.shieldedFailureStore.clear(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+    }
+
+    /// A charged-failure record with the wallet and network it belongs to.
+    struct ScopedChargedFailureRecord {
+        let record: ShieldedChargedFailureStore.Record
+        let networkRawValue: Int
+        let walletIdHex: String?
+    }
+
+    /// The active wallet's charged-failure record on the active network.
+    func activeShieldedChargedFailureRecord() -> ScopedChargedFailureRecord? {
+        let scope = collaborators.activeFailureRecordScope()
+        return collaborators.shieldedFailureStore
+            .record(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+            .map {
+                ScopedChargedFailureRecord(
+                    record: $0, networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+            }
+    }
+
+    /// Puts back the record cleared before a paid call that the SDK refused
+    /// before sending anything: nothing was paid, so the earlier failure still
+    /// needs its explanation. Any other error leaves it cleared.
+    func restoreShieldedChargedFailureRecord(_ cleared: ScopedChargedFailureRecord?, after error: Error) {
+        guard let cleared, (error as? PlatformWalletError)?.payment?.delivery == .notSent else { return }
+        collaborators.shieldedFailureStore.save(
+            cleared.record, networkRawValue: cleared.networkRawValue, walletIdHex: cleared.walletIdHex)
     }
 
     /// The fallback address's balance as Platform reports it now: a Platform address sync, then a

@@ -53,14 +53,39 @@ enum DWDashPayIdentityKeys {
         }
     }
 
-    /// The registration-time pair appended after the SDK's four base
-    /// keys (AUTHENTICATION/MASTER, AUTHENTICATION/CRITICAL,
-    /// AUTHENTICATION/HIGH, TRANSFER/CRITICAL).
-    static func registrationSpecifications(firstKeyId: UInt32) -> [KeySpecification] {
-        [
+    /// The classical pair a new identity registers after `keySet`, the keys
+    /// the SDK decided for the network's protocol version: an ENCRYPTION and
+    /// a DECRYPTION key at the two ids after the highest one in the set.
+    /// Empty where the SDK refuses the pair in a new identity (protocol
+    /// version 16 on), which it answers with the set.
+    static func registrationSpecifications(
+        after keySet: ManagedPlatformWallet.NewIdentityKeySet
+    ) -> [KeySpecification] {
+        guard keySet.takesClassicalDashPayKeys else { return [] }
+        let firstKeyId = keySet.keys.map(\.keyId).max().map { $0 + 1 } ?? 0
+        return [
             KeySpecification(keyId: firstKeyId, purpose: .encryption),
             KeySpecification(keyId: firstKeyId + 1, purpose: .decryption),
         ]
+    }
+
+    /// Every key a new identity at `identityIndex` registers: the set the SDK
+    /// decides at the protocol version the network proves now, and the
+    /// classical DashPay pair where that version takes it. The private keys
+    /// are in the Keychain when this returns. Asks the network, sends nothing.
+    @MainActor
+    static func prepareRegistrationKeys(
+        wallet: ManagedPlatformWallet,
+        identityIndex: UInt32,
+        network: Network
+    ) async throws -> [ManagedPlatformWallet.IdentityPubkey] {
+        let keySet = try await wallet.prePersistIdentityKeysForRegistration(identityIndex: identityIndex)
+        return keySet.keys + (try deriveAndPersist(
+            wallet: wallet,
+            identityIdString: "",
+            identityIndex: identityIndex,
+            specifications: registrationSpecifications(after: keySet),
+            network: network))
     }
 
     /// Match Platform's recipient-key selector: prefer DECRYPTION,
