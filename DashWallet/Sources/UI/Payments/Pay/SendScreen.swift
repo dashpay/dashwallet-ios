@@ -237,7 +237,7 @@ struct SendScreen: View {
 
     private func destinationTitle(_ destination: SendViewModel.DestinationKind) -> String {
         switch destination {
-        case .core: return String(localized: "Transparent address", comment: "Send screen destination type")
+        case .core: return String(localized: "Core address", comment: "Send screen destination type")
         case .platform: return String(localized: "Platform address", comment: "Send screen destination type")
         case .shielded: return String(localized: "Shielded address", comment: "Send screen destination type")
         }
@@ -1056,7 +1056,7 @@ private func destinationIconName(_ destination: SendViewModel.DestinationKind) -
 
 private func destinationTitle(_ destination: SendViewModel.DestinationKind) -> String {
     switch destination {
-    case .core: return String(localized: "Transparent address", comment: "Send screen destination type")
+    case .core: return String(localized: "Core address", comment: "Send screen destination type")
     case .platform: return String(localized: "Platform address", comment: "Send screen destination type")
     case .shielded: return String(localized: "Shielded address", comment: "Send screen destination type")
     }
@@ -1447,7 +1447,7 @@ struct SendConfirmSheet: View {
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             return String(localized: "Shielded balance", comment: "")
         case .coreToCore, .coreToShielded:
-            return String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+            return String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         }
     }
 
@@ -1610,7 +1610,7 @@ struct SendConfirmSheet: View {
 
     private var infoTitle: String {
         if isCoreDrain {
-            return String(localized: "Sends all eligible Transparent funds", comment: "Send confirm sheet: Core drain")
+            return String(localized: "Sends all eligible Core funds", comment: "Send confirm sheet: Core drain")
         }
         switch route {
         case .platformToCore, .shieldedToCore:
@@ -1623,7 +1623,7 @@ struct SendConfirmSheet: View {
     private var infoBody: String {
         if isCoreDrain {
             return String(
-                localized: "All eligible funds in your Transparent balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
+                localized: "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
                 comment: "Send confirm sheet: Core drain")
         }
         switch route {
@@ -1780,7 +1780,7 @@ struct SyncGateNote: View {
                 .font(.system(size: 13))
                 .foregroundColor(.orange)
             Text(String(
-                localized: "Your restored wallet is completing its initial sync. Sending from your Transparent balance will be available once it finishes.",
+                localized: "Your restored wallet is completing its initial sync. Sending from your Core balance will be available once it finishes.",
                 comment: "Core send blocked during a restored wallet's initial sync"))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)

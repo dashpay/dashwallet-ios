@@ -330,7 +330,7 @@ struct SDKIdentityProfileSheet: View {
             Button(String(localized: "OK", comment: ""), role: .cancel) {}
         } message: {
             Text(String(
-                localized: "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Transparent, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits.",
+                localized: "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits.",
                 comment: "SDK identity profile sheet — explains the identity credit balance"))
         }
         .sheet(isPresented: $showingTopUp) {
@@ -517,7 +517,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             switch self {
             case .shielded: return String(localized: "Shielded", comment: "The private shielded balance")
             case .platform: return String(localized: "Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
-            case .transparent: return String(localized: "Transparent", comment: "Identity top-up sheet — the Core wallet balance")
+            case .transparent: return String(localized: "Core", comment: "Identity top-up sheet — the Core wallet balance")
             }
         }
     }

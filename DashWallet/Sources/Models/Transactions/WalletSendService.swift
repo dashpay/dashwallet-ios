@@ -492,7 +492,7 @@ final class WalletSendService: NSObject {
             throw Self.makeError(
                 code: .initialRestoreSync,
                 description: String(
-                    localized: "Your restored wallet is completing its initial sync. Sending from your Transparent balance will be available once it finishes.",
+                    localized: "Your restored wallet is completing its initial sync. Sending from your Core balance will be available once it finishes.",
                     comment: "Core send blocked during a restored wallet's initial sync"))
         }
     }
