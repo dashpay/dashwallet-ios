@@ -58,8 +58,13 @@ enum DashAddressClassifier {
     }
 
     /// The bech32m forms of `classify(_:)`, judged for the given network.
+    /// Text that mixes upper and lower case is no address (BIP-173): the SDK
+    /// refuses it too.
     static func classifyBech32m(_ text: String, isMainnet: Bool) -> Kind? {
-        guard let decoded = Bech32m.decode(text.lowercased()) else { return nil }
+        let lowercased = text.lowercased()
+        guard text == lowercased || text == text.uppercased(),
+              let decoded = Bech32m.decode(lowercased)
+        else { return nil }
         // Mainnet HRP only on mainnet — devnet parses with the testnet HRP.
         guard decoded.hrp == Bech32m.platformHrp(mainnet: isMainnet) else { return nil }
 

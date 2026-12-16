@@ -319,6 +319,15 @@ struct SendSourceScreen: View {
                     SendAddressSummary(viewModel: viewModel, onEdit: onBack)
                         .padding(.top, 12)
 
+                    // The network's version can change while this step is open.
+                    if let refusal = viewModel.recipientRefusal {
+                        Text(refusal.localizedDescription)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                    }
+
                     sourceCards
 
                     if viewModel.isBlockedBySync {
@@ -334,7 +343,7 @@ struct SendSourceScreen: View {
                 text: String(localized: "Continue", comment: ""),
                 style: .filled,
                 stretch: true,
-                isEnabled: viewModel.route != nil && !viewModel.isBlockedBySync,
+                isEnabled: viewModel.canAdvanceToAmount && viewModel.route != nil && !viewModel.isBlockedBySync,
                 action: onContinue)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)

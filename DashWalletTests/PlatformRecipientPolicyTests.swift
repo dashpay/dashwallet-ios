@@ -68,6 +68,16 @@ final class PlatformAddressRecognitionTests: XCTestCase {
         XCTAssertNil(classify(address, isMainnet: true))
     }
 
+    /// The SDK refuses mixed case, so a payment would fail after the PIN.
+    func testAnAddressOfMixedCaseIsNoAddress() {
+        for address in [Sample.p2pkh(isMainnet: true), Sample.p2pqkh(isMainnet: true)] {
+            let mixed = address.prefix(5) + address.dropFirst(5).uppercased()
+            XCTAssertNil(classify(String(mixed), isMainnet: true), address)
+            XCTAssertThrowsError(
+                try PlatformAddressSyncCoordinator.outsideRecipient(bech32m: String(mixed), isMainnet: true))
+        }
+    }
+
     /// The gate of the QR scanner and the route of a scan to the Send screen.
     func testALinkToAPostQuantumAddressIsAPaymentForTheSendScreen() {
         let address = Sample.p2pqkh(isMainnet: WalletEnvironment.isMainnet)
@@ -210,6 +220,17 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         }
     }
 
+    /// The network reaches 16 while the PIN prompt is open.
+    func testAPlatformSendIsCheckedAgainAfterThePin() async {
+        for before in [nil, 15] as [UInt32?] {
+            var version = before
+            let coordinator = ShieldedTransferCoordinator(
+                authorize: { version = 16 }, verifiedProtocolVersion: { version })
+            await coordinator.performPlatformSend(destination: classical, amountCredits: 1_000)
+            XCTAssertEqual(coordinator.phase, .failed(Refusal.retired.localizedDescription))
+        }
+    }
+
     func testAnAllowedPlatformSendReachesThePin() async {
         let table: [(String, UInt32?)] = [(classical, nil), (classical, 15), (postQuantum, 16)]
         for (address, version) in table {
@@ -300,6 +321,27 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         await waitUntil { model.recipientRefusal == nil }
         XCTAssertEqual(client.queries, 3)
         XCTAssertTrue(model.canAdvanceToAmount)
+    }
+
+    /// Entering another address of the same type, or the same one again, is a retry.
+    func testEnteringAPostQuantumAddressAgainAsksTheNetworkAgain() async throws {
+        let isMainnet = WalletEnvironment.isMainnet
+        for next in [postQuantum, Sample.p2pqsh(isMainnet: isMainnet)] {
+            let client = Client(version: nil)
+            let controller = WalletProtocolCompatibilityController(
+                foregroundNotification: Notification.Name("test.willEnterForeground"))
+            await controller.attach(client: client, network: "test").value
+            let model = SendViewModel(protocolCompatibility: controller)
+            model.addressText = postQuantum
+            await waitUntil { client.queries == 2 }
+            await controller.refresh().value
+            XCTAssertEqual(model.recipientRefusal, .versionUnknown)
+
+            client.version = 16
+            model.addressText = next
+            await waitUntil { model.recipientRefusal == nil }
+            XCTAssertTrue(model.canAdvanceToAmount)
+        }
     }
 
     private func waitUntil(_ condition: () -> Bool, line: UInt = #line) async {

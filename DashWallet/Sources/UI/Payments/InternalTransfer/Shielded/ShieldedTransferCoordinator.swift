@@ -1598,6 +1598,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         do {
             try await authorize()
+            if !isOwnPlatformDestination {
+                try checkOutsidePlatformRecipient(platformAddress)
+            }
         } catch {
             handleFailure(error)
             return
@@ -1953,9 +1956,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         scheduleShieldedResync(manager: env.manager)
     }
 
-    /// Refuses an outside Platform payment the network would not credit, before
-    /// the PIN and before any proof. The Send screen shows the same refusal on
-    /// the address; this covers a version that changed since.
+    /// Refuses an outside Platform payment the network would not credit. Asked
+    /// before the PIN, and again after it: the version can become known while
+    /// the prompt is open, and a Shielded payment the network refuses reads as
+    /// unconfirmed and keeps its notes reserved. The Send screen shows the same
+    /// refusal on the address.
     private func checkOutsidePlatformRecipient(_ address: String) throws {
         guard case .platform(let generation)? = DashAddressClassifier.classify(address) else {
             throw PlatformAddressSyncCoordinator.SendError.invalidDestination
@@ -1984,6 +1989,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             try checkOutsidePlatformRecipient(destination)
             try await authorize()
+            try checkOutsidePlatformRecipient(destination)
         } catch {
             handleFailure(error)
             return

@@ -39,7 +39,7 @@ one. The effective one starts at a built-in value and never says that it is only
 | 16 or later | sent | refused: no longer accepted |
 | unknown | refused: cannot be checked yet | sent |
 
-- The refusal is shown on the address, before the amount, and is checked again before the PIN.
+- The refusal is shown on the address, before the amount, and is checked again before and after the PIN.
 - The version comes from `WalletProtocolCompatibilityController`, which belongs to one running network and is empty after
   a network switch. It is not stored.
 
@@ -51,8 +51,10 @@ one. The effective one starts at a built-in value and never says that it is only
 
 **Negative**
 - A post-quantum address cannot be paid until the network has answered once.
-- With the version unknown on a network past 16, a classical recipient is refused by the network (consensus code 10830)
-  and not by the app. No credits move, but a Shielded payment has built its proof by then.
+- With the version unknown on a network past 16, a classical recipient is refused by the network and not by the app. No
+  credits move. A payment from the Platform balance reports the refusal (consensus code 10830). A Shielded payment has
+  built its proof by then and reads as unconfirmed, because the SDK takes no refusal after a broadcast as final; its notes
+  stay reserved until the SDK releases them.
 
 **Neutral**
 - Payments to the wallet's own Platform address are not judged by this rule.

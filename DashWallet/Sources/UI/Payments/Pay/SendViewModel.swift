@@ -777,13 +777,15 @@ final class SendViewModel: ObservableObject {
             return // didSet re-enters with the sanitized text
         }
         let newDestination = Self.classify(addressText)
-        guard newDestination != destination else { return }
-        destination = newDestination
         // The answer may be out of date, or not read yet. Asking again costs
-        // one query, shared with one already running.
-        if recipientRefusal == .notActiveYet || recipientRefusal == .versionUnknown {
+        // one query, shared with one already running. Asked before the guard:
+        // entering an address again is how the user tries again.
+        if newDestination == .platform(.postQuantum),
+           PlatformRecipientPolicy.refusal(for: .postQuantum, verifiedVersion: verifiedProtocolVersion) != nil {
             protocolCompatibility?.refresh()
         }
+        guard newDestination != destination else { return }
+        destination = newDestination
 
         // Keep an explicit user pick when it is still legal for the new
         // destination; otherwise derive the source from the destination —
