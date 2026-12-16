@@ -151,7 +151,9 @@ final class ExploreListNavigationTests: XCTestCase {
     /// The tab must still end on its root, and the card is shown only after that.
     func testPurchaseDuringTheDismissalWaitsForItThenTakesTheTabBackToItsRoot() throws {
         let root = UIViewController()
-        let navigationController = UINavigationController(rootViewController: root)
+        let navigationController = AppearanceReportingNavigationController(rootViewController: root)
+        let appeared = expectation(description: "navigation controller appeared")
+        navigationController.onDidAppear = { appeared.fulfill() }
         // A window outside the app's scene never finishes its animations, so the dismissal would
         // never end (see ReceiveAmountRequestTests).
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -166,7 +168,8 @@ final class ExploreListNavigationTests: XCTestCase {
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
-        waitForMainQueue()
+        // Before the navigation controller has appeared, UIKit may run an animated pop without a transition.
+        wait(for: [appeared], timeout: 5)
 
         navigationController.popViewController(animated: true)
         let shown = expectation(description: "card shown")
