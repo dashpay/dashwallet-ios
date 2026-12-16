@@ -16,7 +16,7 @@ final class SendViewModel: ObservableObject {
     /// confirm flow doesn't have to re-decode the bech32m.
     enum DestinationKind: Equatable {
         case core
-        case platform
+        case platform(DashAddressClassifier.PlatformGeneration)
         case shielded(raw43: Data)
 
         var network: ChainNetwork {
@@ -509,6 +509,11 @@ final class SendViewModel: ObservableObject {
     /// rather than silently re-picking the source.
     let pinnedSource: ChainNetwork?
 
+    /// Source of `verifiedProtocolVersion`; nil for previews.
+    private let protocolCompatibility: WalletProtocolCompatibilityController?
+    /// The network's proved protocol version, `nil` while unknown.
+    @Published private var verifiedProtocolVersion: UInt32?
+
     deinit {
         #if DEBUG
         // Preview instances never registered — building the monitor here just
@@ -520,13 +525,23 @@ final class SendViewModel: ObservableObject {
         SyncingActivityMonitor.shared.remove(observer: self)
     }
 
-    init(pinnedSource: ChainNetwork? = nil) {
+    init(pinnedSource: ChainNetwork? = nil, protocolCompatibility: WalletProtocolCompatibilityController? = nil) {
         self.pinnedSource = pinnedSource
+        let protocolCompatibility = protocolCompatibility ?? SwiftDashSDKHost.shared.protocolCompatibility
+        self.protocolCompatibility = protocolCompatibility
         if let pinnedSource {
             source = pinnedSource
         }
         SyncingActivityMonitor.shared.add(observer: self)
         isChainSynced = SyncingActivityMonitor.shared.state == .syncDone
+
+        verifiedProtocolVersion = protocolCompatibility.snapshot?.verifiedVersion
+        protocolCompatibility.$snapshot
+            .map { $0?.verifiedVersion }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.verifiedProtocolVersion = $0 }
+            .store(in: &cancellables)
 
         // A nested `ObservableObject` does not announce through its owner.
         coreDrainMaxCancellable = coreDrainMax.objectWillChange
@@ -659,6 +674,7 @@ final class SendViewModel: ObservableObject {
         previewIsChainSynced: Bool
     ) {
         pinnedSource = previewPinnedSource
+        protocolCompatibility = nil
         isPreviewInstance = true
         source = previewSource
         addressText = previewAddressText
@@ -725,7 +741,7 @@ final class SendViewModel: ObservableObject {
     static func classify(_ text: String) -> DestinationKind? {
         switch DashAddressClassifier.classify(text) {
         case .core: return .core
-        case .platform: return .platform
+        case .platform(let generation): return .platform(generation)
         case .shielded(let raw43): return .shielded(raw43: raw43)
         case nil: return nil
         }
@@ -740,6 +756,12 @@ final class SendViewModel: ObservableObject {
     /// known address form — drives the inline error label.
     var showsInvalidAddress: Bool {
         destination == nil && trimmedAddress.count >= 20
+    }
+
+    /// Why the network would not credit the entered Platform address, or `nil`.
+    var recipientRefusal: PlatformRecipientPolicy.Refusal? {
+        guard case .platform(let generation)? = destination else { return nil }
+        return PlatformRecipientPolicy.refusal(for: generation, verifiedVersion: verifiedProtocolVersion)
     }
 
     private func destinationDidChange() {
@@ -757,6 +779,11 @@ final class SendViewModel: ObservableObject {
         let newDestination = Self.classify(addressText)
         guard newDestination != destination else { return }
         destination = newDestination
+        // The answer may be out of date, or not read yet. Asking again costs
+        // one query, shared with one already running.
+        if recipientRefusal == .notActiveYet || recipientRefusal == .versionUnknown {
+            protocolCompatibility?.refresh()
+        }
 
         // Keep an explicit user pick when it is still legal for the new
         // destination; otherwise derive the source from the destination —
@@ -1610,6 +1637,8 @@ final class SendViewModel: ObservableObject {
         if let contactBalanceMissMessage { return contactBalanceMissMessage }
         if let contactSendError { return contactSendError }
         #endif
+        // The network's version can change after the address step let it through.
+        if let recipientRefusal { return recipientRefusal.localizedDescription }
         if isCoreShieldedDrain {
             if coreDrainMax.isCompleted { return nil }
             if !isChainSynced {
@@ -1800,12 +1829,13 @@ final class SendViewModel: ObservableObject {
         comment: "External send fee estimate unavailable")
 
     /// Gate for advancing from the address step to the amount step: the
-    /// entered address decodes to a known destination and — on the balance-row
-    /// send sheet — the pinned source can actually pay that destination type.
+    /// entered address decodes to a known destination the network credits and —
+    /// on the balance-row send sheet — the pinned source can actually pay that
+    /// destination type.
     /// The amount, balance, and sync checks live on the amount step
     /// (`canContinue`).
     var canAdvanceToAmount: Bool {
-        destination != nil && !pinnedSourceMismatch
+        destination != nil && !pinnedSourceMismatch && recipientRefusal == nil
     }
 
     /// Affordability ceiling for the Core → Core route.
@@ -1854,7 +1884,7 @@ final class SendViewModel: ObservableObject {
                 && coreShieldedDrainConfirmation?.totalFeeCredits != nil
                 && (try? CoreShieldedDrainService.currentContext()) == coreShieldedDrainConfirmation?.context
         }
-        if hasUnavailableSourceBalance { return false }
+        if hasUnavailableSourceBalance || recipientRefusal != nil { return false }
         guard dashDuffsUnsigned > 0, let route, !isBlockedBySync else { return false }
         switch route {
         case .coreToCore:

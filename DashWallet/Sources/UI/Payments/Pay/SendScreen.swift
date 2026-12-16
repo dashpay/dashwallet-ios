@@ -181,6 +181,10 @@ struct SendScreen: View {
                 Text(String(localized: "This is not a valid Dash address for this network", comment: "Send screen"))
                     .font(.caption)
                     .foregroundColor(.red)
+            } else if let refusal = viewModel.recipientRefusal {
+                Text(refusal.localizedDescription)
+                    .font(.caption)
+                    .foregroundColor(.red)
             } else if viewModel.pinnedSourceMismatch {
                 Text(String(localized: "This address can't be paid from your \(viewModel.pinnedSourceTitle) balance", comment: "Send sheet source/destination mismatch"))
                     .font(.caption)
