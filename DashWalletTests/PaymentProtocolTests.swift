@@ -2027,4 +2027,26 @@ final class BIP70PaymentServiceTests: XCTestCase {
         intent.amount = 42_000_000
         XCTAssertEqual(intent.amount, 42_000_000)
     }
+
+    // MARK: Diagnostic log lines
+
+    func testExpiryIsLoggedAsTimeLeft() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(BIP70PaymentService.expiryDescription(0, now: now), "never")
+        XCTAssertEqual(BIP70PaymentService.expiryDescription(1_000_840, now: now), "in 840 s")
+        XCTAssertEqual(BIP70PaymentService.expiryDescription(999_988, now: now), "expired 12 s ago")
+    }
+
+    func testTheMerchantMemoIsQuotedOnOneLineAndCut() {
+        XCTAssertEqual(BIP70PaymentService.loggableMemo(nil), "none")
+        XCTAssertEqual(BIP70PaymentService.loggableMemo(""), "none")
+        XCTAssertEqual(BIP70PaymentService.loggableMemo("Thank you\nfor your order"), "\"Thank you for your order\"")
+        XCTAssertEqual(BIP70PaymentService.loggableMemo(String(repeating: "a", count: 500)).count, 202)
+        XCTAssertEqual(BIP70PaymentService.loggableMemo("a\rb\u{2028}c\u{0007}d"), "\"a b c d\"")
+    }
+
+    func testAnyExpiryAMerchantSendsIsPrintable() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertTrue(BIP70PaymentService.expiryDescription(UInt64.max, now: now).hasPrefix("in "))
+    }
 }
