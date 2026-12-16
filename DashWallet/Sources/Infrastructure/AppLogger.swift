@@ -94,6 +94,15 @@ struct AppLogMessage: ExpressibleByStringInterpolation {
         errorSummary(error, depth: 0)
     }
 
+    /// Text from outside the app (a merchant's memo, a provider's field) as one log line: line
+    /// breaks and control characters become spaces, so it cannot start a line of its own, and it
+    /// is cut to `maxLength` characters.
+    static func singleLine(_ text: String, maxLength: Int) -> String {
+        let breaking = CharacterSet.controlCharacters.union(.newlines)
+        let scalars = text.unicodeScalars.map { breaking.contains($0) ? " " : Character($0) }
+        return String(String(scalars).prefix(maxLength))
+    }
+
     private static let maxWrappedErrors = 3
 
     private static func errorSummary(_ error: Error, depth: Int) -> String {
