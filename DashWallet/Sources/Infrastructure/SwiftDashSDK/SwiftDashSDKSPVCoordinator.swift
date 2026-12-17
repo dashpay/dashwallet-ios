@@ -27,6 +27,7 @@ import Combine
 import Foundation
 import SwiftDashSDK
 import SwiftData
+import UIKit
 
 /// The exact transaction used for an in-process Core SPV restart. It is kept
 /// free of SDK types so the stop → start ordering, error propagation and busy
@@ -135,6 +136,13 @@ public enum SPVSyncState {
     case unknown
 
     public func isComplete() -> Bool { self == .synced }
+
+    /// Caught up with the chain: `.synced`, or dash-spv's steady state once
+    /// fully synced, `.waitForEvents` at full progress. `.waitForEvents` is
+    /// also the pre-start default, which the progress tells apart.
+    public func isCaughtUp(progress: Double) -> Bool {
+        self == .synced || (self == .waitForEvents && progress >= 0.999)
+    }
 }
 
 /// Local replacement for the SDK's removed `SPVSyncProgress`.
@@ -190,6 +198,11 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     @Published public private(set) var state: SPVSyncState = .idle
     @Published public private(set) var tipHeight: UInt32 = 0
     @Published public private(set) var bestPeerHeight: UInt32 = 0
+    /// The header tip from the last native progress read, when that read found
+    /// the client caught up with a connected peer (`liveSyncedTip`); nil after
+    /// any other read, once peers drop, and when the app goes to the background.
+    /// Persisted heights, published before any peer answers, never set it.
+    @Published public private(set) var liveSyncedTipHeight: UInt32?
     @Published public private(set) var lastError: String? = nil
     /// English reason for `lastError`, for the exported log: `lastError` is shown on screen, so it is localized.
     /// When a stop records the caller's error, this is `String(describing:)` of that error.
@@ -212,8 +225,11 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     private var devnetPreflight: DevnetStartPreflight?
 
     private var progressCancellable: AnyCancellable?
+    private var progressObservationCancellable: AnyCancellable?
     private var peersCancellable: AnyCancellable?
     private var balanceRefreshCancellable: AnyCancellable?
+    private var backgroundCancellable: AnyCancellable?
+    private var paymentTipLifetime = ContactPaymentTipLifetime()
 
     /// Network whose CoinJoin gap was widened for a one-time recovery scan
     /// during the current run, so a subsequent full sync can mark recovery
@@ -763,10 +779,14 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         subscriptionsDetached = true
         progressCancellable?.cancel()
         progressCancellable = nil
+        progressObservationCancellable?.cancel()
+        progressObservationCancellable = nil
         peersCancellable?.cancel()
         peersCancellable = nil
         balanceRefreshCancellable?.cancel()
         balanceRefreshCancellable = nil
+        backgroundCancellable?.cancel()
+        backgroundCancellable = nil
     }
 
     /// Drop the outgoing network's balance the moment a network switch is
@@ -1172,11 +1192,35 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                     self?.applyProgress(platformProgress)
                 }
             }
+        // A poll already in flight may deliver a read begun before this
+        // subscription; its read time says so, and it is refused.
+        paymentTipLifetime.invalidate(at: ProcessInfo.processInfo.systemUptime)
+        progressObservationCancellable = manager.spvProgressObservations
+            .receive(on: RunLoop.main)
+            .sink { [weak self] observation in
+                MainActor.assumeIsolated {
+                    self?.applyPaymentTip(observation)
+                }
+            }
         peersCancellable = manager.$spvPeers
             .receive(on: RunLoop.main)
             .sink { [weak self] peers in
                 MainActor.assumeIsolated {
                     self?.connectedPeers = peers
+                    if peers.isEmpty { self?.liveSyncedTipHeight = nil }
+                }
+            }
+        // Leaving the active state clears the tip, and becoming active again
+        // is the cutoff, so a read begun while inactive (an interruption, or
+        // the moments between entering the foreground and activation) never
+        // stamps a payment.
+        backgroundCancellable = NotificationCenter.default
+            .publisher(for: UIApplication.willResignActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification))
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.paymentTipLifetime.invalidate(at: ProcessInfo.processInfo.systemUptime)
+                    self?.liveSyncedTipHeight = nil
                 }
             }
 
@@ -1314,11 +1358,46 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         }
     }
 
+    /// Sets `liveSyncedTipHeight` from one native progress read. Every read is
+    /// delivered, changed or not, with the uptime taken just before it, so a
+    /// read begun before the app last left or regained the active state is
+    /// refused however late it arrives.
+    @MainActor
+    private func applyPaymentTip(_ observation: PlatformSpvProgressObservation) {
+        let p = observation.progress
+        let tip = paymentTipLifetime.tip(
+            Self.liveSyncedTip(
+                state: mapState(p.overallState), progress: p.overallPercentage,
+                hasConnectedPeer: !connectedPeers.isEmpty,
+                headersCurrent: p.headers?.currentHeight ?? 0, headersTarget: p.headers?.targetHeight ?? 0),
+            readStartedAt: observation.readStartedAtSystemUptime,
+            isActive: UIApplication.shared.applicationState == .active)
+        if tip != liveSyncedTipHeight { liveSyncedTipHeight = tip }
+    }
+
+    /// The header tip from a tick that finds the client caught up, with a
+    /// peer connected and no taller header known; nil from any other tick.
+    /// An earlier tip is not carried over: a payment started while the client
+    /// is behind would be stamped with a height from before it.
+    nonisolated static func liveSyncedTip(
+        state: SPVSyncState,
+        progress: Double,
+        hasConnectedPeer: Bool,
+        headersCurrent: UInt32,
+        headersTarget: UInt32
+    ) -> UInt32? {
+        guard state.isCaughtUp(progress: progress), hasConnectedPeer,
+              headersCurrent > 0, headersCurrent >= headersTarget
+        else { return nil }
+        return headersCurrent
+    }
+
     private func resetPublishedState() {
         progress = 0.0
         state = .idle
         tipHeight = 0
         bestPeerHeight = 0
+        liveSyncedTipHeight = nil
         syncProgress = .default()
         connectedPeers = []
     }
@@ -1555,5 +1634,23 @@ enum SPVChainResyncMarker {
     /// Wallet wipe: same as `clearAll`, named for the wiper's call site.
     static func resetForWipe() {
         clearAll()
+    }
+}
+
+/// Which progress reads may stamp a contact payment: only those the SDK
+/// began after the last lifecycle cutoff (leaving or regaining the active
+/// state, or subscribing to a manager), and only while the app is active.
+/// The read time is the SDK's (`PlatformSpvProgressObservation`), not the
+/// delivery time, so a read held up across a cutoff is still refused.
+struct ContactPaymentTipLifetime {
+    private var invalidatedAt: TimeInterval = 0
+
+    mutating func invalidate(at uptime: TimeInterval) {
+        invalidatedAt = max(invalidatedAt, uptime)
+    }
+
+    func tip(_ height: UInt32?, readStartedAt: TimeInterval, isActive: Bool) -> UInt32? {
+        guard readStartedAt > invalidatedAt, isActive else { return nil }
+        return height
     }
 }

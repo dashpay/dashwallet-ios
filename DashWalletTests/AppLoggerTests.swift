@@ -424,13 +424,17 @@ final class AppLoggerTests: XCTestCase {
         // Unique per run: the simulator keeps the log files between runs.
         let amount = UInt64.random(in: 100_000_000_000...999_999_999_999)
         let contactId = Data(UUID().uuidString.utf8)
+        let recipient = ContactPaymentRecipient(
+            identityId: contactId, displayName: "c", walletId: Data(repeating: 0xEE, count: 32),
+            ownerIdentityId: Data(repeating: 0xDD, count: 32), network: .testnet)
         // A contact with an unknown earlier outcome is refused right after
         // the line is written, before any PIN prompt.
-        WalletSendService.shared.unknownContactPaymentOutcomes.record(contactIdentityId: contactId)
+        WalletSendService.shared.unknownContactPaymentOutcomes.record(
+            scope: .init(recipient), contactIdentityId: contactId)
 
         try await assertRedactedInExport(":: pay-to-contact preparing — <private> duffs", amounts: [amount]) {
             _ = try? await WalletSendService.shared.prepareContactPayment(
-                contactIdentityId: contactId, amount: amount)
+                contactIdentityId: contactId, amount: amount, recipient: recipient)
         }
         XCTAssertFalse(try exportedLines(matching: "pay-to-contact preparing").contains { $0.contains(String(amount)) })
     }
