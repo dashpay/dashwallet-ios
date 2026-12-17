@@ -15,6 +15,7 @@ final class PlatformRefusalTests: XCTestCase {
     func testEveryCodeInTheTableMapsToItsCase() {
         let table: [(UInt32, PlatformRefusal)] = [
             (10_504, .assetLockOutPointConsumed),
+            (10_830, .platformAddressTypeRetired),
             (40_101, .documentNotFound),
             (40_105, .duplicateUniqueIndex),
             (40_210, .identityBalanceTooLow),

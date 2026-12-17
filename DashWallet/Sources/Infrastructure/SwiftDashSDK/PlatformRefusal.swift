@@ -26,6 +26,8 @@ import SwiftDashSDK
 enum PlatformConsensusCode {
     /// `IdentityAssetLockTransactionOutPointAlreadyConsumedError`
     static let assetLockOutPointAlreadyConsumed: UInt32 = 10504
+    /// `DeprecatedPlatformAddressTypeError`
+    static let deprecatedPlatformAddressType: UInt32 = 10830
     /// `DocumentNotFoundError`
     static let documentNotFound: UInt32 = 40101
     /// `DuplicateUniqueIndexError`
@@ -61,6 +63,9 @@ enum PlatformConsensusCode {
 enum PlatformRefusal: Equatable {
     /// The asset lock's output was already spent on Platform.
     case assetLockOutPointConsumed
+    /// The transition credits a P2PKH or P2SH Platform address, which the
+    /// network stopped crediting at protocol 16.
+    case platformAddressTypeRetired
     /// The document a replace or delete names does not exist.
     case documentNotFound
     /// A document with the same unique-index values already exists.
@@ -93,6 +98,7 @@ enum PlatformRefusal: Equatable {
     init(code: UInt32) {
         switch code {
         case PlatformConsensusCode.assetLockOutPointAlreadyConsumed: self = .assetLockOutPointConsumed
+        case PlatformConsensusCode.deprecatedPlatformAddressType: self = .platformAddressTypeRetired
         case PlatformConsensusCode.documentNotFound: self = .documentNotFound
         case PlatformConsensusCode.duplicateUniqueIndex: self = .duplicateUniqueIndex
         case PlatformConsensusCode.identityInsufficientBalance: self = .identityBalanceTooLow

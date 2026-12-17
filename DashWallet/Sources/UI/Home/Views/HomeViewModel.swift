@@ -2523,16 +2523,14 @@ class SwiftDashSDKWalletSource: TransactionSource {
         return total
     }
 
-    /// Decode an unshield entry's counterparty (21-byte serialized
-    /// PlatformAddress) to its bech32m string (`dash1…` / `tdash1…`).
+    /// Decode an unshield entry's counterparty (a serialized PlatformAddress:
+    /// 21 bytes, 33 for a post-quantum one) to its bech32m string
+    /// (`dash1…` / `tdash1…`).
     private static func unshieldDestinationAddress(counterparty: Data) -> String? {
-        guard counterparty.count == 21 else { return nil }
-        return AddressTransformer.formatAddress(
-            counterparty,
-            asBech32m: true,
-            // Testnet-style prefixes on every non-mainnet network (devnet
-            // shares testnet's address encoding).
-            isTestnet: !WalletEnvironment.isMainnet)
+        // Testnet-style prefixes on every non-mainnet network (devnet
+        // shares testnet's address encoding).
+        DashAddressClassifier.platformAddressText(
+            storageBytes: counterparty, isMainnet: WalletEnvironment.isMainnet)
     }
 
     /// Decode a shielded send's counterparty (43-byte raw Orchard address) to

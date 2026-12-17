@@ -737,21 +737,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               let network = runningNetwork
         else { throw SendError.coordinatorNotReady }
 
-        guard let recipient = Self.parsePlatformRecipient(bech32m: destination)
-        else { throw SendError.invalidDestination }
-        // FFI's `PlatformAddressFFI → PlatformAddress` conversion in
-        // rs-platform-wallet-ffi only accepts P2PKH; surface a clear error
-        // rather than letting Rust emit "Unsupported address type".
-        guard recipient.ffiAddressType == 0
-        else { throw SendError.p2shNotSupported }
+        let recipient = try Self.outsideRecipient(bech32m: destination, isMainnet: network == .mainnet)
 
         let context = container.mainContext
         let senderAccountIndex = try highestBalanceAccountIndex(context: context, walletId: walletId)
-
-        let output = ManagedPlatformAddressWallet.TransferOutput(
-            addressType: recipient.ffiAddressType,
-            hash: recipient.hash,
-            credits: amount)
 
         let signer = KeychainSigner(
             modelContainer: container,
@@ -765,12 +754,24 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // surplus stays on the source address (no change output exists).
         let updated = try await addressWallet.transfer(
             accountIndex: senderAccountIndex,
-            outputs: [output],
+            destinations: [PlatformAddressDestinationCredit(destination: recipient, credits: amount)],
             signer: signer)
 
         applyUpdatedBalances(updated, context: context)
 
         Task { await self.syncNow() }
+    }
+
+    /// The destination of a transfer to someone else's address: any Platform
+    /// address type except P2SH, for the given network only. The address
+    /// types the network credits are `PlatformRecipientPolicy`'s to judge.
+    static func outsideRecipient(bech32m: String, isMainnet: Bool) throws -> PlatformAddressDestination {
+        guard case .platform? = DashAddressClassifier.classifyBech32m(bech32m, isMainnet: isMainnet),
+              let storageBytes = try? PlatformAddressText.storageBytes(fromBech32m: bech32m.lowercased())
+        else { throw SendError.invalidDestination }
+        // Storage type byte 0x01 = P2SH.
+        guard storageBytes.first != 1 else { throw SendError.p2shNotSupported }
+        return PlatformAddressDestination(storageBytes: storageBytes)
     }
 
     /// Account index holding the highest-balance Platform address — the
