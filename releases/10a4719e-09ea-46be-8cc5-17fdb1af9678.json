@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "release_id": "10a4719e-09ea-46be-8cc5-17fdb1af9678",
+  "app_id": "1206647026",
+  "bundle_id": "org.dashfoundation.dash",
+  "app_version": "9.1.6",
+  "build_number": "34",
+  "build_id": "869f6611-eae3-40c7-a6d4-4a2297231fb2",
+  "observed_state": "READY_FOR_DISTRIBUTION",
+  "manifest_path": "builds/org.dashfoundation.dash/9.1.6/34/manifest.json",
+  "manifest_sha256": "d091254942f8fcebe340f49da526bb851c547349c9563165f523600bbb71298d",
+  "observed_at": "2026-12-17T04:23:08Z"
+}
