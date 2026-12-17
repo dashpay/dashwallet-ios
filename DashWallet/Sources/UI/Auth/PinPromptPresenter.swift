@@ -24,9 +24,14 @@ enum PinPromptPresenter {
     }
 
     /// Present the PIN modal and resume once with the user's outcome.
-    static func present(service: AuthenticationServiceProtocol = AuthenticationService.shared) async -> PinPromptResult {
+    ///
+    /// `anchor` is the controller to present from when the caller knows it —
+    /// the lock screen, whose window sits over the app window this would
+    /// otherwise pick, so the prompt would open out of sight behind it.
+    static func present(service: AuthenticationServiceProtocol = AuthenticationService.shared,
+                        anchor anchorOverride: UIViewController? = nil) async -> PinPromptResult {
         guard !Task.isCancelled else { return .cancelled }
-        guard let anchor = topPresentedController() else {
+        guard let anchor = anchorOverride ?? topPresentedController() else {
             logger.error("🔐 PINPROMPT :: no presentation anchor — resolving .failed")
             return .failed
         }
@@ -96,7 +101,7 @@ enum PinPromptPresenter {
                         }
                         guard retriesLeft > 0,
                               host.presentingViewController == nil,
-                              let retryAnchor = topPresentedController() else {
+                              let retryAnchor = anchorOverride ?? topPresentedController() else {
                             logger.error("🔐 PINPROMPT :: presentation rejected — resolving .failed")
                             resume(.failed)
                             return

@@ -52,6 +52,11 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 /// only Home is brought forward. The link itself (a voucher key) is never
 /// kept for replay.
 @property (nonatomic, assign) BOOL showsInvitationAfterUnlock;
+/// A recipient scanned on the lock screen without an amount, its PIN already
+/// given. The Send flow opens from the app once the lock screen is gone.
+@property (nullable, nonatomic, copy) NSString *deferredSendAddress;
+@property (nonatomic, assign) uint64_t deferredSendAmount;
+@property (nullable, nonatomic, strong) DWPaymentIntent *deferredSendPaymentIntent;
 @property (nonatomic, assign) BOOL walletWipeInProgress;
 
 - (void)beginWipeWalletWithAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization;
@@ -566,9 +571,34 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                 [self processURL:deferredURL];
             }
 
+            NSString *sendAddress = self.deferredSendAddress;
+            uint64_t sendAmount = self.deferredSendAmount;
+            DWPaymentIntent *sendIntent = self.deferredSendPaymentIntent;
+            [self clearDeferredSend];
+            if (!showsInvitation && !deferredURL && sendAddress) {
+                [self.mainController performSendToAddress:sendAddress
+                                                   amount:sendAmount
+                                            paymentIntent:sendIntent];
+            }
+
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];
         }];
+}
+
+- (void)lockScreenViewController:(DWLockScreenViewController *)controller
+         didRequestSendToAddress:(NSString *)address
+                          amount:(uint64_t)amount
+                   paymentIntent:(nullable DWPaymentIntent *)paymentIntent {
+    self.deferredSendAddress = address;
+    self.deferredSendAmount = amount;
+    self.deferredSendPaymentIntent = paymentIntent;
+}
+
+- (void)clearDeferredSend {
+    self.deferredSendAddress = nil;
+    self.deferredSendAmount = 0;
+    self.deferredSendPaymentIntent = nil;
 }
 
 #pragma mark - Send in flight
@@ -632,6 +662,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {
     NSParameterAssert(self.displayedLockNavigationController);
+    [self clearDeferredSend];
 
     [self hideAndRemoveOverlayImageView];
 

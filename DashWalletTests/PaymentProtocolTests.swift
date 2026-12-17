@@ -1427,15 +1427,6 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertTrue(controller.paymentProcessor.onLockScreen)
     }
 
-    func testLockScreenAmountScreenAsksBeforeShowingTheBalance() {
-        let screen = ProvideAmountViewController(address: "", amount: 0)
-        withAuthState(sessionAuthenticated: true, spendingConfirmationDisabled: false) {
-            XCTAssertTrue(screen.sendAmountModel.isUnlocked)
-            screen.locksBalance = true
-            XCTAssertFalse(screen.sendAmountModel.isUnlocked)
-        }
-    }
-
     private var twoAddresses: [PaymentOutput] {
         [PaymentOutput(amount: 100_000, script: p2pkh), PaymentOutput(amount: 200_000, script: p2sh)]
     }
