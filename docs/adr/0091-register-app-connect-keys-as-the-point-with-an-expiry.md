@@ -44,9 +44,10 @@ private keys only, with no key type or id.
   with the bound, budget and expiry of its grant (`AppConnect.authIntendedKey`). Every grant
   already has an expiry (ADR-0009).
 - **Fences.** A new fence is ECDSA_SECP256K1 holding the point, HIGH, budget 1, with an expiry
-  30 days after the device's clock (`AppConnect.fenceKey`, `fenceExpiry`). A key holds its id after
-  it expires, so the fence still closes the window for good. The wallet does not read Platform's
-  block time for a fence; the margin covers a clock that is off.
+  30 days after the block time proved with the identity read it is planned from
+  (`AppConnect.fenceKey`, `fenceExpiry`). A key holds its id after it expires, so the fence still
+  closes the window for good. When the read carries no block time the device's clock stands in, so
+  the pending sign-in can still be fenced.
 - **Keys from before.** Intents keep the type and data they recorded, so earlier keys stay
   ECDSA_HASH160. Wherever the wallet asks "is this key this derived key" it accepts either form
   (`AppConnect.DerivedPublicKey.isKey`): the answered-before check, the check before signing, and
@@ -64,12 +65,14 @@ types yet.
   devnet), and each signature slightly less.
 
 **Negative**
-- ECDSA_SECP256K1 keys are unique across Platform and never free their hash. Two devices restored
-  from one phrase that answer the same request: the second update is refused. Before, both could
-  land.
+- ECDSA_SECP256K1 keys are unique across Platform and never free their hash. ECDSA_HASH160 keys
+  could be shared across identities, though one identity could not register the same hash twice,
+  even under different key ids.
 - An ECDSA_SECP256K1 key cannot be added while its hash160 is registered as an ECDSA_HASH160 key.
-  This needs an earlier build and this one to answer the same request; the answered-before check
-  looks for both forms, so the wallet does not submit it.
+  This needs an earlier build and this one to answer the same request. The answered-before check
+  looks for both forms, so the wallet does not submit it when the earlier key shows on the identity
+  read the check uses. The check reserves nothing: two wallets that both read before either update
+  lands both pass it.
 - An unrecorded ECDSA_SECP256K1 authentication key at HIGH or CRITICAL with an expiry, added by
   another tool, now reads as an App Connect key, as such an ECDSA_HASH160 key did before.
 

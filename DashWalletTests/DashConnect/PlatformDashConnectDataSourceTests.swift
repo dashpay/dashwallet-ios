@@ -3932,9 +3932,9 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
     }
 
     /// The wallet's fence under the intent's key id: turned off, or live.
-    /// `legacy`: as a wallet from before the fence was the point added it,
+    /// `boundKnown` false: the key store does not hold the fence yet. `legacy`: as a wallet from before the fence was the point added it,
     /// ECDSA_HASH160 holding the hash160 and no expiry.
-    private static func fence(live: Bool = false, legacy: Bool = false) -> AppConnect.PlatformKey {
+    private static func fence(live: Bool = false, legacy: Bool = false, boundKnown: Bool = true) -> AppConnect.PlatformKey {
         if legacy {
             // swiftlint:disable:next force_try
             let hash = try! KeyExchangeCrypto.hash160(fencePublicKey(key.id))
@@ -3945,7 +3945,7 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
         }
         return AppConnect.PlatformKey(
             id: key.id, purpose: key.purpose, securityLevel: key.securityLevel, keyType: .ecdsaSecp256k1,
-            data: fencePublicKey(key.id), readOnly: false, bound: nil, boundKnown: true, totalBudget: 1,
+            data: fencePublicKey(key.id), readOnly: false, bound: nil, boundKnown: boundKnown, totalBudget: 1,
             expiresAt: 1_900_000_000_000, disabledAt: live ? nil : 1_800_000_000_000)
     }
 
@@ -3960,11 +3960,12 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
     private static func snapshot(
         disabled: Bool, withUnknownBoundKey: Bool = false, confirming: Bool = false, offElsewhere: Bool = false,
         liveFence: Bool = false, foreignKeyId: UInt32? = nil, otherAppFenceOff: Bool = false,
-        closedIntentFenceOff: Bool = false, keyExpiresAt: UInt64? = nil, legacyFence: Bool = false
+        closedIntentFenceOff: Bool = false, keyExpiresAt: UInt64? = nil, legacyFence: Bool = false,
+        fenceBoundKnown: Bool = true
     ) -> AppConnect.IdentitySnapshot {
         let appKeys: [AppConnect.PlatformKey]
         if confirming {
-            appKeys = disabled || liveFence ? [fence(live: liveFence, legacy: legacyFence)] : []
+            appKeys = disabled || liveFence ? [fence(live: liveFence, legacy: legacyFence, boundKnown: fenceBoundKnown)] : []
         } else {
             appKeys = [onPlatform(
                 disabledAt: disabled || offElsewhere ? 1_800_000_000_000 : nil, expiresAt: keyExpiresAt ?? key.expiresAt)]
@@ -4076,6 +4077,8 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
         /// The fence on the identity is one a wallet from before the fence
         /// was the point added: ECDSA_HASH160.
         var legacyFence = false
+        /// Whether the key store holds the fence, so its bound (none) is known.
+        var fenceBoundKnown = true
         /// T44 (J3): the identity holds a key of another device under this id.
         var foreignKeyId: UInt32?
         /// The app's key on Platform expires at this block time (ms).
@@ -4152,7 +4155,7 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
                 confirming: confirming,
                 offElsewhere: offElsewhere, liveFence: liveFence, foreignKeyId: foreignKeyId,
                 otherAppFenceOff: otherAppFenceOff, closedIntentFenceOff: closedIntentFenceOff,
-                keyExpiresAt: keyExpiresAt, legacyFence: legacyFence)
+                keyExpiresAt: keyExpiresAt, legacyFence: legacyFence, fenceBoundKnown: fenceBoundKnown)
             guard withoutPlatformTime || platformTimeOverride != nil else { return read }
             return AppConnect.IdentitySnapshot(
                 identityId: read.identityId, revision: read.revision, keys: read.keys,
@@ -5088,6 +5091,57 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
         XCTAssertEqual(result.fencesLeftOn, 1, "the wallet's own fence is still on")
         XCTAssertEqual(result.keysStillLive, 0, "no key of the app is live")
         XCTAssertEqual(result.fencesNotPlaced, 0)
+    }
+
+    /// A fence left on that the key store does not hold yet is the wallet's
+    /// own by its key: it is reported as a fence left on only, not also as a
+    /// key the wallet could not tell the app of. A key that is unknown stays
+    /// reported. With or without a read after the writes.
+    func testAFenceLeftOnThatTheKeyStoreDoesNotHoldIsNotReportedAsAKeyNotChecked() async throws {
+        for (withUnknownBoundKey, notChecked) in [(false, 0), (true, 1)] {
+            let chain = Chain(failing: ["fence"])
+            let (intents, rows, intent) = connectedApp(status: .confirming)
+            let platform = FakePlatform(
+                chain: chain, response: (Self.documentId, intent.response), withUnknownBoundKey: withUnknownBoundKey)
+            platform.confirming = true
+            platform.fenceBoundKnown = false
+            let dataSource = makeDataSource(chain: chain, intents: intents, rows: rows, platform: platform)
+
+            let result = try await dataSource.disconnect(id: Self.app.toBase58String(), scope: Self.scope)
+
+            XCTAssertEqual(result.fencesLeftOn, 1)
+            XCTAssertEqual(result.keysNotChecked, notChecked)
+        }
+        // An earlier run left the fence on, and no read after this one works.
+        let chain = Chain()
+        let (intents, rows, intent) = connectedApp(status: .confirming)
+        let platform = FakePlatform(chain: chain, response: (Self.documentId, intent.response), behindReads: nil)
+        platform.confirming = true
+        platform.leftoverFence = true
+        platform.fenceBoundKnown = false
+        let dataSource = makeDataSource(chain: chain, intents: intents, rows: rows, platform: platform)
+
+        let result = try await dataSource.disconnect(id: Self.app.toBase58String(), scope: Self.scope)
+
+        XCTAssertEqual(result.keysNotChecked, 0)
+    }
+
+    /// The fence keys a disconnect adds expire after the block time of the
+    /// read it is planned from, with a device clock 60 days behind it.
+    func testTheFencesToAddExpireAfterPlatformsTimeNotTheDevices() async throws {
+        let platform = FakePlatform(chain: Chain(), response: (Self.documentId, Self.intent().response))
+        let read = try await platform.readIdentity()
+        let blockTime = try XCTUnwrap(read.platformTime)
+        let behind = Date(timeIntervalSince1970: TimeInterval(blockTime) / 1000 - 60 * 24 * 60 * 60)
+
+        let keys = try await PlatformDashConnectDataSource.fenceKeys(
+            under: [13, 20], port: platform, platformTime: blockTime, deviceTime: behind)
+
+        XCTAssertEqual(keys.keys.sorted(), [13, 20])
+        for (id, key) in keys {
+            XCTAssertEqual(key.pubkeyBytes, Self.fencePublicKey(id))
+            XCTAssertGreaterThan(try XCTUnwrap(key.expiresAt), blockTime)
+        }
     }
 
     /// T42 (H4, G4, AC-18): with no read after the writes, a run that turned
