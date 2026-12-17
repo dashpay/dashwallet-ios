@@ -1086,10 +1086,10 @@ extension AppConnect {
     /// A key of the wallet's own under `keyId`, which an intent may still
     /// land on. Platform refuses an update that adds an id the identity
     /// holds, so once this key is there that intent's update never lands.
-    /// It can spend one credit. It is an ECDSA_SECP256K1 key with an expiry,
-    /// the only classical authentication key Platform adds from protocol
-    /// version 16 on. The key holds its id after it expires, so the expiry
-    /// takes nothing from the fence.
+    /// It can spend one credit. From protocol version 16 on Platform adds an
+    /// ECDSA_SECP256K1 authentication key only with an expiry, so it has one.
+    /// The key holds its id after it expires, so the expiry takes nothing
+    /// from the fence.
     static func fenceKey(keyId: UInt32, publicKey: Data, expiresAt: UInt64) -> ManagedPlatformWallet.IdentityPubkey {
         ManagedPlatformWallet.IdentityPubkey(
             keyId: keyId,
@@ -1103,13 +1103,16 @@ extension AppConnect {
             expiresAt: expiresAt)
     }
 
-    /// How long after the device's clock a fence expires. The wallet does not
-    /// read Platform's block time for a fence, and the expiry only has to be
-    /// ahead of it, so the margin covers a clock that is off.
+    /// How long after it is added a fence expires. Platform refuses a key
+    /// whose expiry is not ahead of the block that adds it.
     static let fenceLifetime: TimeInterval = 30 * 24 * 60 * 60
 
-    /// The expiry of a fence added at `now`, in milliseconds.
-    static func fenceExpiry(at now: Date) -> UInt64 {
-        UInt64(max(0, (now.timeIntervalSince1970 + fenceLifetime) * 1000))
+    /// The expiry of a fence, in milliseconds: `fenceLifetime` after
+    /// `platformTime`, the block time proved with the identity read the fence
+    /// is planned from. A read that carries none does not keep a sign-in from
+    /// being fenced: the device's clock stands in, and the lifetime covers one
+    /// that is off by less.
+    static func fenceExpiry(platformTime: UInt64?, deviceTime: Date) -> UInt64 {
+        expiry(after: fenceLifetime, from: platformTime ?? milliseconds(deviceTime))
     }
 }

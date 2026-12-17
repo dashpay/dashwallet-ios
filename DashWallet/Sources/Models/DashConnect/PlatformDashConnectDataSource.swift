@@ -1979,6 +1979,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         if !supersession.fence.isEmpty {
             let fenced = try await fenceAndDisable(
                 AppConnect.DisconnectPlan(fence: supersession.fence), identityId: context.identityId,
+                platformTime: snapshot.platformTime,
                 port: LiveDashConnectPlatform(source: self, context: context), context: context,
                 signer: KeychainSigner(modelContainer: context.modelContainer, network: context.network))
             if let failure = fenced.failure { throw failure }
@@ -3085,7 +3086,9 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         let signer = context.map { KeychainSigner(modelContainer: $0.modelContainer, network: $0.network) }
         var submission = DisconnectSubmission()
         if !plan.fence.isEmpty || !plan.disable.isEmpty {
-            submission = try await fenceAndDisable(plan, identityId: identityId, port: port, context: context, signer: signer)
+            submission = try await fenceAndDisable(
+                plan, identityId: identityId, platformTime: planned.snapshot.platformTime, port: port, context: context,
+                signer: signer)
         }
         let stopped = submission.progress.stopped
         // The read after the disconnect; `nil` when it failed.
@@ -3202,7 +3205,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
         var result = Self.disconnectResult(
             plan: plan, appKeysOff: planned.appKeysOff, leftoverFenceIds: planned.leftoverFenceIds,
-            keysNotChecked: remaining?.notChecked.count ?? planned.notChecked, fenceKeyIds: fenceKeyIds,
+            keysNotChecked: remaining.map { Set($0.notChecked).subtracting(fenceKeyIds).count } ?? planned.notChecked,
+            fenceKeyIds: fenceKeyIds,
             after: afterRead, submission: submission)
         result.responsesMayAppear = responsesMayAppear
         if let remaining {
@@ -3357,6 +3361,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
     /// derive in either lookup stops the disconnect here, before any write.
     /// `unplaced` counts the keys whose bound is unknown; `notChecked` adds
     /// to them the keys an unread owner keeps from being told the app's, and
+    /// leaves out the wallet's own live fences;
     /// `notAttributable` counts the keys of the app's owner that another app
     /// here has too.
     private func disconnectPlan(
@@ -3383,7 +3388,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         plan.disable = Set(fences).subtracting(plan.disable).sorted() + plan.disable
         let unplaced = Self.unplacedKeyCount(of: snapshot, intents: all)
         return (plan, snapshot, appKeysOff, fences, fences + fencesOff, unplaced,
-                plan.notChecked.count, plan.notAttributable.count)
+                Set(plan.notChecked).subtracting(fences).count, plan.notAttributable.count)
     }
 
     /// The ids of this wallet's fence keys under the key ids of `intents`
@@ -3472,21 +3477,17 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
     /// Submits a disconnect through `AppConnect.submit`: a fence key under
     /// each id an intent may still land on, and every key to turn off, as many
     /// per update as Platform takes. A failing update stops it and is
-    /// returned, not thrown.
+    /// returned, not thrown. `platformTime` is the block time of the read the
+    /// plan was made from.
     private func fenceAndDisable(
         _ plan: AppConnect.DisconnectPlan,
         identityId: Data,
+        platformTime: UInt64?,
         port: any DashConnectPlatformPort,
         context: Context?,
         signer: KeychainSigner?
     ) async throws -> DisconnectSubmission {
-        var fenceKeys: [UInt32: ManagedPlatformWallet.IdentityPubkey] = [:]
-        let fenceExpiry = AppConnect.fenceExpiry(at: now())
-        for id in plan.fence {
-            fenceKeys[id] = AppConnect.fenceKey(
-                keyId: id, publicKey: try await port.fencePublicKey(keyId: id), expiresAt: fenceExpiry)
-        }
-        let fences = fenceKeys
+        let fences = try await Self.fenceKeys(under: plan.fence, port: port, platformTime: platformTime, deviceTime: now())
         Self.logger.info("🔗 DASHCONNECT :: fencing \(fences.count, privacy: .public) key id(s), disabling \(plan.disable.count, privacy: .public) key(s)")
         // One executor for both phases. The phase that adds fence keys and
         // turns off the plan's keys is an `updateKeys`; the phase that turns
@@ -3525,6 +3526,19 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
         let executor = makeExecutor(submit: submit)
         return await Self.submitDisconnect(plan, executor: executor, now: now)
+    }
+
+    /// The fence key to add under each of `ids`.
+    static func fenceKeys(
+        under ids: [UInt32], port: any DashConnectPlatformPort, platformTime: UInt64?, deviceTime: Date
+    ) async throws -> [UInt32: ManagedPlatformWallet.IdentityPubkey] {
+        let expiresAt = AppConnect.fenceExpiry(platformTime: platformTime, deviceTime: deviceTime)
+        var keys: [UInt32: ManagedPlatformWallet.IdentityPubkey] = [:]
+        for id in ids {
+            keys[id] = AppConnect.fenceKey(
+                keyId: id, publicKey: try await port.fencePublicKey(keyId: id), expiresAt: expiresAt)
+        }
+        return keys
     }
 
     /// Runs the plan's writes through `executor`: phase 1 adds the fence keys
