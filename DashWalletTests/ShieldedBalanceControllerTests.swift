@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XCTest
 @testable import dashpay
@@ -227,6 +228,25 @@ final class ShieldedBalanceControllerTests: XCTestCase {
         XCTAssertEqual(binds, 1)
         XCTAssertEqual(controller.state.credits, 42)
         XCTAssertNil(controller.lastError)
+    }
+
+    /// Receive's shielded placeholder retries on this publisher: a bind that
+    /// succeeds is published even when the snapshot read after it fails, and
+    /// detach publishes the wallet unbound again.
+    func testBindingIsPublishedEvenWhenTheSnapshotReadFails() async {
+        let controller = ShieldedBalanceController()
+        let owner = NSObject()
+        var published: [Bool] = []
+        // Without repeats, as its subscribers read it: detach re-sets false.
+        let observation = controller.$isBound.removeDuplicates().sink { published.append($0) }
+        defer { observation.cancel() }
+
+        await controller.restore(scope: wallet, owner: ObjectIdentifier(owner), bind: {}) {
+            throw NSError(domain: "local read timed out", code: 1)
+        }
+        controller.detach()
+
+        XCTAssertEqual(published, [false, true, false])
     }
 
     func testFailedBindingNeverAdmitsNetworkRepair() async {

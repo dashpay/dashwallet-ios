@@ -18,6 +18,22 @@
 import SwiftUI
 import DashUIKit
 
+/// The linkability warning of the permanent shielded address, for every screen
+/// that offers it: the Receive card and the request sheet.
+struct ShieldedFallbackWarning: View {
+    var body: some View {
+        DashUIKit.SystemMessageView(
+            title: String(localized:
+                "This is your permanent shielded address.",
+                comment: "Receive: shielded fallback warning title"),
+            subtitle: String(localized:
+                "People who pay to it can be linked to each other.",
+                comment: "Receive: shielded fallback warning subtitle"),
+            icon: DashIcon.SystemMessage.warningTriangle.source,
+            backgroundColor: Color.dash.yellowAlpha10)
+    }
+}
+
 /// The Receive tab: the balance toggle, the QR for its address, the username
 /// when the Current identity has one, and the two actions on that address.
 ///
@@ -465,12 +481,29 @@ struct PaymentsReceiveContent: View {
             } else if viewModel.network == .platform && !viewModel.platformIsReady {
                 placeholder(String(localized: "Platform sync starting…", comment: ""))
             } else if viewModel.network == .shielded {
-                // Nil only until the shielded sub-wallet binds at startup
-                // (the view model retries as the platform stack comes up).
-                placeholder(String(localized: "Shielded wallet starting…", comment: ""))
+                placeholder(shieldedPlaceholderMessage)
             } else {
                 placeholder(String(localized: "No address available", comment: ""))
             }
+
+            if viewModel.network == .shielded && viewModel.isShowingShieldedFallback {
+                // The default address is shown only because a fresh one could
+                // not be derived, and only with this warning (AC-07). Outside
+                // the QR's branch: the address, Copy and Share do not need the
+                // QR, so the warning does not either.
+                ShieldedFallbackWarning()
+            }
+        }
+    }
+
+    /// What the Shielded QR slot says while the Receive session has no
+    /// address to show.
+    private var shieldedPlaceholderMessage: String {
+        switch viewModel.shieldedReceiveState {
+        case .ready(.unavailable):
+            return String(localized: "No address available", comment: "")
+        case .idle, .ready(.notReady), .ready(.fresh), .ready(.fallback):
+            return String(localized: "Shielded wallet starting…", comment: "")
         }
     }
 
@@ -484,6 +517,9 @@ struct PaymentsReceiveContent: View {
                 .foregroundColor(Color.dash.secondaryText)
         }
         .frame(width: 220, height: 220)
+        // One element, read as the message: the spinner alone says nothing.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(message))
     }
 
 }
@@ -624,12 +660,13 @@ private func receiveSample(
     coreAddress: String? = "XyZ8kFqW3nR5tHmB2vJcL7pQaS4dEuG9wN",
     isAdvancedMode: Bool = false,
     identity: ReceiveIdentity? = nil,
-    isWatching: Bool = false
+    isWatching: Bool = false,
+    shieldedState: ShieldedReceiveSessionState = .ready(.notReady)
 ) -> some View {
     let viewModel = PaymentsLandingViewModel.makeForPreview(
-        activeTab: .receive, coreAddress: coreAddress, isWatching: isWatching)
+        activeTab: .receive, network: network, coreAddress: coreAddress,
+        shieldedState: shieldedState, isWatching: isWatching)
     viewModel.updateReceiveState(isAdvancedMode: isAdvancedMode, identity: identity)
-    viewModel.network = network
     return PaymentsReceiveContent(
         viewModel: viewModel,
         onCopyAddress: {},
@@ -649,6 +686,30 @@ private func receiveSample(
 @available(iOS 17, *)
 #Preview("No address") {
     receiveSample(coreAddress: nil)
+}
+
+/// A placeholder string, not a real address.
+private let previewShieldedAddress = "dash1zq8m4placeholderplaceholderplaceholderplaceholderplaceholderk7x2rv"
+
+@available(iOS 17, *)
+#Preview("Shielded — fresh address") {
+    receiveSample(network: .shielded, shieldedState: .ready(.fresh(previewShieldedAddress)))
+}
+
+/// The default address after a failed derivation, always with the warning.
+@available(iOS 17, *)
+#Preview("Shielded — fallback warning") {
+    receiveSample(network: .shielded, shieldedState: .ready(.fallback(previewShieldedAddress)))
+}
+
+@available(iOS 17, *)
+#Preview("Shielded — wallet starting") {
+    receiveSample(network: .shielded, shieldedState: .ready(.notReady))
+}
+
+@available(iOS 17, *)
+#Preview("Shielded — unavailable") {
+    receiveSample(network: .shielded, shieldedState: .ready(.unavailable))
 }
 
 private let previewIdentity = ReceiveIdentity(

@@ -37,6 +37,9 @@ struct RequestAmountScreen: View {
     var addressCaption: String = RequestAmountScreen.coreAddressCaption
     /// DashPay only; `nil` everywhere else, and the row is dropped.
     var username: String? = nil
+    /// The address is the permanent shielded one, so the Receive card's
+    /// linkability warning goes with it.
+    var showsShieldedFallbackWarning: Bool = false
 
     /// True while the attended receive session is live behind this sheet.
     /// Default false so every other presenter of this screen is unchanged.
@@ -117,6 +120,10 @@ struct RequestAmountScreen: View {
                     .foregroundStyle(Color.dash.primaryText)
 
                 qrCode
+
+                if showsShieldedFallbackWarning {
+                    ShieldedFallbackWarning()
+                }
 
                 if let paymentAddress {
                     addressRow(
@@ -253,7 +260,8 @@ private func requestAmountSheet(
     fiatAmount: String = "$32.75",
     address: String? = "XyZ8kFqW3nR5tHmB2vJcL7pQaS4dEuG9wN",
     addressCaption: String = RequestAmountScreen.coreAddressCaption,
-    username: String? = nil
+    username: String? = nil,
+    showsShieldedFallbackWarning: Bool = false
 ) -> some View {
     DashUIKit.BottomSheet(
         showBackButton: .constant(false),
@@ -266,6 +274,7 @@ private func requestAmountSheet(
             paymentAddress: address,
             addressCaption: addressCaption,
             username: username,
+            showsShieldedFallbackWarning: showsShieldedFallbackWarning,
             onCopyAddress: {},
             onCopyQRCode: {},
             onCopyUsername: {},
@@ -315,6 +324,13 @@ private func requestAmountSheet(
 #Preview("Shielded") {
     requestAmountSheet(
         address: "dash1zqqgqrsn5x0cdlh6pxwswpk4uqrhx5jmq7v0nd2a8mrtq9fucyw6a2t7j4zvsq2xknhul8g0xe5e3mjl")
+}
+
+@available(iOS 17, *)
+#Preview("Shielded · permanent address") {
+    requestAmountSheet(
+        address: "dash1zqqgqrsn5x0cdlh6pxwswpk4uqrhx5jmq7v0nd2a8mrtq9fucyw6a2t7j4zvsq2xknhul8g0xe5e3mjl",
+        showsShieldedFallbackWarning: true)
 }
 
 @available(iOS 17, *)
