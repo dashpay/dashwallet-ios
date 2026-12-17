@@ -110,21 +110,25 @@ final class AppConnectV2LoginTests: XCTestCase {
         Data(SHA256.hash(data: Data(SHA256.hash(data: data))))
     }
 
-    func testAuthKeysAreRegisteredWithTheirBindingLevelAndLimits() throws {
+    /// Platform adds no ECDSA_HASH160 key from protocol version 16 on, and an
+    /// ECDSA_SECP256K1 authentication key only with an expiry.
+    func testAuthKeysAreRegisteredAsThePointWithTheirBindingLevelAndLimits() throws {
         let plan = try Self.vectorPlan()
-        let hash = Data(repeating: 0x11, count: 20)
+        let publicKey = Data([0x02]) + Data(repeating: 0x11, count: 32)
 
-        let group = AppConnect.authIdentityPubkey(plan.auth[0], keyId: 7, publicKeyHash160: hash)
+        let group = AppConnect.identityPubkey(of: AppConnect.authIntendedKey(plan.auth[0], keyId: 7, publicKey: publicKey))
         XCTAssertEqual(group.keyId, 7)
-        XCTAssertEqual(group.keyType, .ecdsaHash160)
+        XCTAssertEqual(group.keyType, .ecdsaSecp256k1)
         XCTAssertEqual(group.purpose, .authentication)
         XCTAssertEqual(group.securityLevel, .critical)
-        XCTAssertEqual(group.pubkeyBytes, hash)
+        XCTAssertEqual(group.pubkeyBytes, publicKey)
+        XCTAssertFalse(group.readOnly)
         XCTAssertEqual(group.contractBounds, .contractGroup(id: Self.groupId))
         XCTAssertEqual(group.totalBudget, 50_000_000_000)
         XCTAssertEqual(group.expiresAt, Self.expiresAt)
 
-        let profile = AppConnect.authIdentityPubkey(plan.auth[1], keyId: 8, publicKeyHash160: hash)
+        let profile = AppConnect.identityPubkey(of: AppConnect.authIntendedKey(plan.auth[1], keyId: 8, publicKey: publicKey))
+        XCTAssertEqual(profile.keyType, .ecdsaSecp256k1)
         XCTAssertEqual(profile.securityLevel, .high)
         XCTAssertEqual(
             profile.contractBounds,

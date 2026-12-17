@@ -441,22 +441,17 @@ extension AppConnect {
         return Data(SHA256.hash(data: Data(SHA256.hash(data: input))))
     }
 
-    /// An auth key as it is registered: ECDSA_HASH160, as the v1 session key.
-    static func authIdentityPubkey(
-        _ grant: AuthGrant,
-        keyId: UInt32,
-        publicKeyHash160: Data
-    ) -> ManagedPlatformWallet.IdentityPubkey {
-        ManagedPlatformWallet.IdentityPubkey(
-            keyId: keyId,
-            keyType: .ecdsaHash160,
-            purpose: .authentication,
-            securityLevel: grant.securityLevel,
-            pubkeyBytes: publicKeyHash160,
-            contractBounds: grant.contractBounds,
-            totalBudget: grant.totalBudget,
-            expiresAt: grant.expiresAt
-        )
+    /// An auth key as the intent records it and as it is registered:
+    /// ECDSA_SECP256K1 holding the point, with the grant's bound, budget and
+    /// expiry. The App Connect DIP asks wallets for this type, apps find the
+    /// key by its point, and from protocol version 16 Platform adds no
+    /// ECDSA_HASH160 key. Keys registered as ECDSA_HASH160 before stay as
+    /// their intents recorded them.
+    static func authIntendedKey(_ grant: AuthGrant, keyId: UInt32, publicKey: Data) -> IntendedKey {
+        IntendedKey(
+            id: keyId, purpose: .authentication, securityLevel: grant.securityLevel, keyType: .ecdsaSecp256k1,
+            data: publicKey, readOnly: false, bound: grant.storedBound,
+            totalBudget: grant.totalBudget, expiresAt: grant.expiresAt)
     }
 
     /// An encryption key as it is registered: ECDSA_SECP256K1 (peers need the
