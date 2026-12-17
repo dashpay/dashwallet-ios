@@ -813,11 +813,11 @@ struct HomeViewContent<Content: View>: View {
             if txItem.isCoinJoinFundedTransfer {
                 return String(localized: "CoinJoin → Shielded", comment: "Transfer of own mixed funds into the private shielded balance")
             }
-            return String(localized: "Transparent → Shielded", comment: "Transfer of own funds into the private shielded balance")
+            return String(localized: "Core → Shielded", comment: "Transfer of own funds into the private shielded balance")
         case .shieldedToCore:
-            return String(localized: "Shielded → Transparent", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
+            return String(localized: "Shielded → Core", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
         case .coreToPlatform:
-            return String(localized: "Transparent → Platform", comment: "Transfer of own funds into the Platform balance")
+            return String(localized: "Core → Platform", comment: "Transfer of own funds into the Platform balance")
         case .coreToIdentity, .coreToCore, nil:
             // Identity fundings carry their purpose in the title
             // ("Identity registration"), so no route pill.

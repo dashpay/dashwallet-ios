@@ -592,27 +592,33 @@ struct ReceiveWatchingIndicator: View {
     }
 }
 
-/// Lays its children out in equal widths. Its ideal width is the widest
-/// child's times their count, so `ViewThatFits` only picks it when every
-/// child gets at least its whole title.
-private struct EvenOptionRow: Layout {
+/// Lays its children out in equal widths, `spacing` apart. Its ideal width is
+/// the widest child's times their count plus the gaps, so `ViewThatFits` only
+/// picks it when every child gets at least its whole title.
+struct EvenOptionRow: Layout {
+    var spacing: CGFloat = 0
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
         let widest = ideal.map(\.width).max() ?? 0
-        let width = proposal.width.map { max($0, widest * CGFloat(subviews.count)) }
-            ?? widest * CGFloat(subviews.count)
+        let needed = widest * CGFloat(subviews.count) + gaps(subviews.count)
+        let width = proposal.width.map { max($0, needed) } ?? needed
         return CGSize(width: width, height: ideal.map(\.height).max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard !subviews.isEmpty else { return }
-        let width = bounds.width / CGFloat(subviews.count)
+        let width = (bounds.width - gaps(subviews.count)) / CGFloat(subviews.count)
         for (index, subview) in subviews.enumerated() {
             subview.place(
-                at: CGPoint(x: bounds.minX + width * CGFloat(index), y: bounds.midY),
+                at: CGPoint(x: bounds.minX + (width + spacing) * CGFloat(index), y: bounds.midY),
                 anchor: .leading,
                 proposal: ProposedViewSize(width: width, height: bounds.height))
         }
+    }
+
+    private func gaps(_ count: Int) -> CGFloat {
+        spacing * CGFloat(max(count - 1, 0))
     }
 }
 
