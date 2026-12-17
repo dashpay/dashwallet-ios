@@ -260,7 +260,7 @@ final class BIP70PaymentService {
         let estimatedFee = Self.estimatedFee(recipientCount: recipients.count)
         guard !amount.addingReportingOverflow(estimatedFee).overflow else { throw BIP70Error.malformedRequest }
         DWLogger.log("BIP70: request fetched — signed: \(request.pkiType != "none"), outputs: \(recipients.count), "
-            + "amount: \(amount) duffs, expires: \(Self.expiryDescription(details.expires, now: now)), "
+            + "expires: \(Self.expiryDescription(details.expires, now: now)), "
             + "payment URL: \(details.paymentURL != nil)")
         return Confirmation(
             merchantName: verdict.commonName,
@@ -347,7 +347,7 @@ final class BIP70PaymentService {
                 ackMemo = ack.memo
                 DWLogger.log("BIP70: payment \(prepared.txHashDisplay.map { String(format: "%02x", $0) }.joined()) "
                     + "(fee \(prepared.fee) duffs) acknowledged in \(Self.milliseconds(since: posted)) ms, "
-                    + "memo: \(Self.loggableMemo(ack.memo))")
+                    + "memo: \(ack.memo?.isEmpty == false)")
             } catch {
                 DWLogger.log("BIP70: payment not acknowledged after \(Self.milliseconds(since: posted)) ms: "
                     + AppLogMessage.errorSummary(error))
@@ -481,12 +481,6 @@ final class BIP70PaymentService {
         return left < 0
             ? "expired \(String(format: "%.0f", -left)) s ago"
             : "in \(String(format: "%.0f", left)) s"
-    }
-
-    /// A merchant's acknowledgement text, quoted and cut short for the log.
-    static func loggableMemo(_ memo: String?) -> String {
-        guard let memo, !memo.isEmpty else { return "none" }
-        return "\"\(AppLogMessage.singleLine(memo, maxLength: 200))\""
     }
 
     private static func milliseconds(since start: Date) -> Int {

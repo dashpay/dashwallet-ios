@@ -505,8 +505,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                 + "number: \(response.cardNumber?.isEmpty == false), "
                 + "redeemUrl: \(response.redeemUrl?.isEmpty == false), "
                 + "barcodeUrl: \(response.barcodeUrl?.isEmpty == false), "
-                + "expects: \(AppLogMessage.singleLine(response.cryptoAmount ?? "nil", maxLength: 32)) "
-                + "\(AppLogMessage.singleLine(response.cryptoCurrency ?? "", maxLength: 16)), "
+                + "currency: \(AppLogMessage.singleLine(response.cryptoCurrency ?? "", maxLength: 16)), "
                 + "created: \(AppLogMessage.singleLine(response.created ?? "nil", maxLength: 40))")
 
             switch response.status.lowercased() {

@@ -2037,12 +2037,10 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertEqual(BIP70PaymentService.expiryDescription(999_988, now: now), "expired 12 s ago")
     }
 
-    func testTheMerchantMemoIsQuotedOnOneLineAndCut() {
-        XCTAssertEqual(BIP70PaymentService.loggableMemo(nil), "none")
-        XCTAssertEqual(BIP70PaymentService.loggableMemo(""), "none")
-        XCTAssertEqual(BIP70PaymentService.loggableMemo("Thank you\nfor your order"), "\"Thank you for your order\"")
-        XCTAssertEqual(BIP70PaymentService.loggableMemo(String(repeating: "a", count: 500)).count, 202)
-        XCTAssertEqual(BIP70PaymentService.loggableMemo("a\rb\u{2028}c\u{0007}d"), "\"a b c d\"")
+    func testTextFromOutsideTheAppIsLoggedOnOneLineAndCut() {
+        XCTAssertEqual(AppLogMessage.singleLine("Thank you\nfor your order", maxLength: 200), "Thank you for your order")
+        XCTAssertEqual(AppLogMessage.singleLine(String(repeating: "a", count: 500), maxLength: 200).count, 200)
+        XCTAssertEqual(AppLogMessage.singleLine("a\rb\u{2028}c\u{0007}d", maxLength: 200), "a b c d")
     }
 
     func testAnyExpiryAMerchantSendsIsPrintable() {
