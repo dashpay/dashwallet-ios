@@ -846,31 +846,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     /// Internal so tests can check which values draw nothing.
     func imageFromBarcode(value: String?, format: String?) -> UIImage? {
         guard let value = GiftCardDetailsCardItem.nonBlank(value) else { return nil }
-        let barcodeFormat = BarcodeFormat.normalized(format)
-        let filterName = barcodeFormat.ciFilterName
-
-        let transform: CGAffineTransform
-        switch barcodeFormat {
-        case .qrCode, .aztec:
-            transform = CGAffineTransform(scaleX: 6.0, y: 6.0)
-        case .pdf417:
-            transform = CGAffineTransform(scaleX: 3.0, y: 3.0)
-        default:
-            transform = CGAffineTransform(scaleX: 3.0, y: 5.0)
-        }
-
-        guard let filterName, let filter = CIFilter(name: filterName) else { return nil }
-        filter.setValue(value.data(using: .utf8), forKey: "inputMessage")
-        if barcodeFormat == .qrCode {
-            filter.setValue("M", forKey: "inputCorrectionLevel")
-        }
-
-        guard let outputImage = filter.outputImage else { return nil }
-        let transformedImage = outputImage.transformed(by: transform)
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(transformedImage, from: transformedImage.extent) else { return nil }
-
-        return UIImage(cgImage: cgImage)
+        return QRCodeGenerator.barcodeImage(value: value, format: BarcodeFormat.normalized(format))
     }
 }
 
