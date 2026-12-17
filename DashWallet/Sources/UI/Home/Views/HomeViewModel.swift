@@ -73,6 +73,9 @@ class HomeViewModel: ObservableObject {
     }()
 
     private let transactionSource: TransactionSource
+
+    /// The onboarding carousel's demo wallet, which shows fixed amounts.
+    var isOnboardingDemo: Bool { transactionSource is StubTransactionSource }
     private var txByHash: [String: TransactionListDataItem] = [:]
     private var coinJoinTxSets: [String: CoinJoinMixingTxSet] = [:] // Grouped by date
     private var coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet() // Single combined "CoinJoin Withdrawals" group (app's sweep tx)
@@ -1622,7 +1625,8 @@ extension HomeViewModel {
     @MainActor
     func checkShortcutBanner() {
         let options = DWGlobalOptions.sharedInstance()
-        let newValue = (options.shortcutBannerState == 2 && options.shortcuts == nil)
+        // The onboarding demo shows the home screen as it is once set up.
+        let newValue = !isOnboardingDemo && options.shortcutBannerState == 2 && options.shortcuts == nil
         if newValue != shouldShowShortcutBanner {
             shouldShowShortcutBanner = newValue
             recalculateHeight()

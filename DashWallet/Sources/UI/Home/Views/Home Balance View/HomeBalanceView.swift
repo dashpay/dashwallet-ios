@@ -59,9 +59,19 @@ struct HomeBalanceView: View {
     var hasUnreadNotifications: Bool = false
     var onProfileTap: () -> Void = {}
     var onNotificationsTap: () -> Void = {}
+    /// The onboarding carousel's demo wallet: show the fixed demo amounts
+    /// and US dollar values instead of the (absent) wallet's.
+    var isOnboardingDemo: Bool = false
 
     private var balance: HomeBalancePresentation {
-        HomeBalancePresentation(
+        if isOnboardingDemo {
+            return HomeBalancePresentation(
+                transparentDuffs: OnboardingDemoFixtures.coreDuffs,
+                platformState: .unavailable,
+                shieldedCredits: OnboardingDemoFixtures.shieldedDuffs * 1_000,
+                showsPlatformBalance: false)
+        }
+        return HomeBalancePresentation(
             transparentDuffs: viewModel.value,
             platformState: platformSync.platformBalanceState,
             shieldedCredits: platformSync.shieldedBalanceState.credits,
@@ -87,7 +97,7 @@ struct HomeBalanceView: View {
             }
 
             ZStack {
-                if !viewModel.isBalanceHidden && viewModel.state == .syncing {
+                if !isOnboardingDemo && !viewModel.isBalanceHidden && viewModel.state == .syncing {
                     Text(String(localized: "Syncing Balance", comment: ""))
                         .font(.caption)
                         .foregroundColor(Color.dash.whiteText)
@@ -119,7 +129,7 @@ struct HomeBalanceView: View {
                         if let totalDuffs = balance.totalDuffs {
                             DashAmount(amount: Int64(totalDuffs), font: .largeTitle, dashSymbolFactor: 0.7, showDirection: false)
                                 .foregroundColor(Color.dash.whiteText)
-                            Text(viewModel.fiatString(forDuffs: totalDuffs))
+                            Text(fiatString(forDuffs: totalDuffs))
                                 .font(.subhead)
                                 .foregroundColor(Color.dash.whiteText)
                             if balance.isPartial {
@@ -228,9 +238,9 @@ struct HomeBalanceView: View {
             balanceRow(
                 icon: "wallet.pass",
                 title: ChainNetwork.core.balanceName,
-                duffs: viewModel.value,
+                duffs: balance.transparentDuffs,
                 infoAction: { onInfo(.core) })
-            if showsPlatformBalance {
+            if balance.showsPlatformBalance {
                 rowDivider
                 balanceRow(
                     icon: "cloud",
@@ -243,7 +253,8 @@ struct HomeBalanceView: View {
                 icon: "shield",
                 title: ChainNetwork.shielded.balanceName,
                 duffs: balance.shieldedDuffs,
-                isSyncing: shieldedSync.isSyncing || platformSync.isShieldedBalanceReconciling,
+                isSyncing: !isOnboardingDemo
+                    && (shieldedSync.isSyncing || platformSync.isShieldedBalanceReconciling),
                 infoAction: { onInfo(.shielded) })
         }
         .padding(.horizontal, 12)
@@ -261,6 +272,12 @@ struct HomeBalanceView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color.orange.opacity(0.9)))
+    }
+
+    private func fiatString(forDuffs duffs: UInt64) -> String {
+        isOnboardingDemo
+            ? OnboardingDemoFixtures.usdString(duffs: Int64(clamping: duffs))
+            : viewModel.fiatString(forDuffs: duffs)
     }
 
     private var rowDivider: some View {
@@ -301,7 +318,7 @@ struct HomeBalanceView: View {
                     Text(
                         isSyncing
                             ? String(localized: "Syncing", comment: "Shielded balance")
-                            : duffs.map { viewModel.fiatString(forDuffs: $0) }
+                            : duffs.map { fiatString(forDuffs: $0) }
                                 ?? String(localized: "Balance unavailable", comment: "Balance not restored")
                     )
                         .font(.caption2)

@@ -724,6 +724,11 @@ struct ExternalSendAmountScreen: View {
     }
 
     private var fiatAmountText: String {
+        if viewModel.isOnboardingDemo {
+            return InternalTransferViewModel.formatTyped(
+                viewModel.parsedDashAmount * OnboardingDemoFixtures.usdPerDash,
+                fractionDigits: 2)
+        }
         if let amount = viewModel.coreDrainFiatDisplay { return amount }
         switch viewModel.unit {
         case .dash:

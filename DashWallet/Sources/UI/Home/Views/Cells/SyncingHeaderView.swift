@@ -33,6 +33,8 @@ struct SyncingHeaderView: View {
     @StateObject private var model = SyncModelImpl()
     var onFilterTap: () -> Void
     var onSyncTap: () -> Void
+    /// Off in the onboarding demo, whose wallet is not the one syncing.
+    var showsSyncStatus = true
     
     var body: some View {
         HStack {
@@ -42,7 +44,7 @@ struct SyncingHeaderView: View {
             
             Spacer()
             
-            if model.state == .syncing {
+            if showsSyncStatus && model.state == .syncing {
                 Button(action: onSyncTap) {
                     HStack(spacing: 4) {
                         Text(String(localized: "Syncing", comment: ""))
