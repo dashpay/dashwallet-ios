@@ -372,14 +372,19 @@ struct HomeViewContent<Content: View>: View {
                         showFilterDialog = true
                     }, onSyncTap: {
                         delegate?.homeViewShowSyncingStatus()
-                    })
+                    }, showsSyncStatus: !viewModel.isOnboardingDemo)
 
                     #if DASHPAY
+                    // The onboarding demo shows neither: its wallet is not the
+                    // user's, so it has no DashPay state to act on.
+                    if viewModel.isOnboardingDemo {
+                        EmptyView()
+                    }
                     // A pending invitation takes the Join DashPay row's place
                     // (Android hides that call to action while an invite is
                     // stored) — except while the row is reporting a
                     // registration, which is then the invitation's progress.
-                    if pendingInvitationViewModel.invitation != nil && !joinDPViewModel.state.isRegistrationReport {
+                    else if pendingInvitationViewModel.invitation != nil && !joinDPViewModel.state.isRegistrationReport {
                         AcceptInvitationCard(
                             viewModel: pendingInvitationViewModel,
                             isSyncing: viewModel.isSyncing,

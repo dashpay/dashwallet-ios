@@ -1625,7 +1625,8 @@ extension HomeViewModel {
     @MainActor
     func checkShortcutBanner() {
         let options = DWGlobalOptions.sharedInstance()
-        let newValue = (options.shortcutBannerState == 2 && options.shortcuts == nil)
+        // The onboarding demo shows the home screen as it is once set up.
+        let newValue = !isOnboardingDemo && options.shortcutBannerState == 2 && options.shortcuts == nil
         if newValue != shouldShowShortcutBanner {
             shouldShowShortcutBanner = newValue
             recalculateHeight()
