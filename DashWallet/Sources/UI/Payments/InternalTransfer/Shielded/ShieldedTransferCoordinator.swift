@@ -423,7 +423,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             case .noWallet:
                 return String(localized: "Wallet is not ready for transfer", comment: "InternalTransfer")
             case .shieldedContactPaymentsUnavailable:
-                return String(localized: "Shielded payments to contacts are not available yet. Use your Transparent or Platform balance.", comment: "Send to contact: Shielded funding is deferred")
+                return String(localized: "Shielded payments to contacts are not available yet. Use your Core or Platform balance.", comment: "Send to contact: Shielded funding is deferred")
             case .noNetwork:
                 return String(localized: "Network is not configured", comment: "InternalTransfer")
             case .noModelContainer:
@@ -509,7 +509,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     comment: "InternalTransfer recovery: resume recipient differs from the recorded one")
             case .drainBalanceChanged:
                 return String(
-                    localized: "Your Transparent balance changed after you reviewed this transfer. Go back and tap Max again.",
+                    localized: "Your Core balance changed after you reviewed this transfer. Go back and tap Max again.",
                     comment: "Send: external Max drain, balance grew before confirm")
             case .assetLockFeeRose(let feeDuffs):
                 let fee = feeDuffs.formattedDashAmountWithoutCurrencySymbol
