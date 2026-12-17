@@ -269,8 +269,6 @@ struct SwiftDashSDKSPVStatusScreen: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
             }
-            // Custom bar — local UIKit `ProgressView` shadows SwiftUI's,
-            // so we draw our own to avoid the name collision.
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 4)
@@ -505,7 +503,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
                 Button(action: { runPendingRecovery() }) {
                     HStack(spacing: 8) {
                         if isRecoveringPending {
-                            SwiftUI.ProgressView()
+                            ProgressView()
                                 .controlSize(.small)
                         }
                         Text(recoveryButtonTitle)
@@ -569,7 +567,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             }) {
                 HStack(spacing: 8) {
                     if isDroppingUnconfirmed {
-                        SwiftUI.ProgressView()
+                        ProgressView()
                             .controlSize(.small)
                     }
                     Text(isDroppingUnconfirmed
@@ -641,7 +639,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             }) {
                 HStack(spacing: 8) {
                     if coordinator.isRestarting {
-                        SwiftUI.ProgressView()
+                        ProgressView()
                             .controlSize(.small)
                     }
                     Text(coordinator.isRestarting

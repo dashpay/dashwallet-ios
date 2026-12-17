@@ -700,9 +700,7 @@ struct MasternodeDetailScreen: View {
                 Section(String(localized: "Claimable balance", comment: "Masternodes")) {
                     if viewModel.balanceLoading {
                         HStack(spacing: 8) {
-                            // Explicitly SwiftUI's — the app declares its own
-                            // `ProgressView` UIKit class that shadows it here.
-                            SwiftUI.ProgressView().scaleEffect(0.8)
+                            ProgressView().scaleEffect(0.8)
                             Text(String(localized: "Fetching…", comment: "Masternodes"))
                                 .foregroundColor(Color.dash.secondaryText)
                         }

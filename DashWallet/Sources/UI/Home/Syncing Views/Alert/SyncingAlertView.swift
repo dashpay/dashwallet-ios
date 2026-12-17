@@ -237,9 +237,7 @@ struct SyncingAlertView: View {
                         .foregroundColor(.dash.secondaryText)
                 }
             }
-            // Fully qualified: the app declares its own `ProgressView`
-            // type, which shadows SwiftUI's in this scope.
-            SwiftUI.ProgressView(value: fraction(of: phase))
+            ProgressView(value: fraction(of: phase))
                 .progressViewStyle(.linear)
                 .tint(phase.isComplete ? .green : .dash.blue)
         }
@@ -283,7 +281,7 @@ struct SyncingAlertView: View {
                 viewModel.rotatePeers()
             } label: {
                 if viewModel.isRotatingPeers {
-                    SwiftUI.ProgressView()
+                    ProgressView()
                         .controlSize(.small)
                 } else {
                     Text(String(localized: "Change peers", comment: "SPV sync"))

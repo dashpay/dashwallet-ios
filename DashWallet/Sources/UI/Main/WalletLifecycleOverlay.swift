@@ -700,7 +700,7 @@ struct WalletLifecycleOverlayView: View {
     private func preparationHelp(authenticatedExport: Bool) -> some View {
         if viewModel.preparationFailure != nil {
             if viewModel.isExportingLogs {
-                SwiftUI.ProgressView(String(localized: "Preparing logs…", comment: "Log export progress"))
+                ProgressView(String(localized: "Preparing logs…", comment: "Log export progress"))
             } else {
                 actionButton(String(localized: "Export Logs", comment: "Log export"), prominent: false) {
                     viewModel.exportDiagnosticLogs(authenticated: authenticatedExport)
@@ -726,9 +726,7 @@ struct WalletLifecycleOverlayView: View {
     @ViewBuilder
     private func progressCard(title: String, subtitle: String?) -> some View {
         card {
-            // Explicit SwiftUI qualifier: the app has its own UIKit
-            // `ProgressView` (UI/Views/ProgressView.swift) shadowing it.
-            SwiftUI.ProgressView()
+            ProgressView()
                 .controlSize(.large)
             Text(title)
                 .font(.headline)

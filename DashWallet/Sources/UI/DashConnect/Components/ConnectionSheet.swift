@@ -212,8 +212,7 @@ struct ConnectionSheet: View {
                 .foregroundColor(Color.dash.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            // The app declares its own `ProgressView: UIView`.
-            SwiftUI.ProgressView()
+            ProgressView()
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(Text(String(
                     localized: "Reading the details of this connection", comment: "DashConnect connection sheet")))

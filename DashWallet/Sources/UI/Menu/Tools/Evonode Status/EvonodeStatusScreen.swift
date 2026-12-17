@@ -97,9 +97,7 @@ struct EvonodeStatusScreen: View {
 
     private var loadingBody: some View {
         VStack(spacing: 12) {
-            // Explicitly SwiftUI's — the app declares its own `ProgressView`
-            // UIKit class that shadows it here.
-            SwiftUI.ProgressView()
+            ProgressView()
             Text(String(localized: "Asking the evonode…", comment: "Evonode status"))
                 .font(.subheadline)
                 .foregroundColor(Color.dash.secondaryText)
@@ -172,7 +170,7 @@ struct EvonodeStatusScreen: View {
         }
         .overlay(alignment: .top) {
             if viewModel.isLoading {
-                SwiftUI.ProgressView()
+                ProgressView()
                     .padding(8)
                     .background(.thinMaterial, in: Capsule())
                     .padding(.top, 8)
