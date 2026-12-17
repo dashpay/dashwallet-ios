@@ -110422,6 +110422,9 @@
         }
       }
     },
+    "Change profile picture" : {
+      "comment" : "Edit profile: VoiceOver label of the button on the avatar"
+    },
     "Change the filter or reset it to see every open contest." : {
       "comment" : "Voting",
       "localizations" : {
@@ -274628,6 +274631,9 @@
           }
         }
       }
+    },
+    "Keep editing" : {
+      "comment" : "Edit profile: stay in the editor to fix the draft"
     },
     "Keep these coins private. Network and privacy fees apply." : {
       "comment" : "CoinJoin",
@@ -704750,6 +704756,9 @@
           }
         }
       }
+    },
+    "Your display name or about me is too long to save. Shorten it or discard your changes." : {
+      "comment" : "Edit profile: closing with a draft over a length limit"
     },
     "Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded." : {
       "localizations" : {
