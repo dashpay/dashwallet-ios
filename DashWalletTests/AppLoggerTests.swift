@@ -1821,6 +1821,7 @@ final class AppLoggerTests: XCTestCase {
             (dashSpend + "DashSpendPayViewModel.swift", "DashSpend updateMerchantInfo failed for provider", warning),
             (sources + "Models/Explore Dash/Services/ExploreDatabaseSyncManager.swift", "failed to open DB archive", warning),
             (sources + "Infrastructure/Notifications/NotificationDispatcher.swift", "NotificationDispatcher: failed to post", warning),
+            (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: CTX gift card details not saved", error),
             (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: Failed to fetch gift card info", warning),
             (sdk + "SwiftDashSDKHost.swift", "DashPay unlock FAILED", warning),
             (sdk + "SwiftDashSDKHost.swift", " re-unlock failed", warning),
@@ -1872,7 +1873,8 @@ final class AppLoggerTests: XCTestCase {
         }
         // A row above is satisfied by any hit: each DAO keeps all its failure lines.
         let failureLines = [
-            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 7,
+            // updateCardDetails throws its failure to GiftCardDetailsViewModel, which logs it.
+            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 5,
             "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 7,
             "Models/Tx Metadata/DAO/IconBitmapDAO.swift": 4,
             "Models/Swap/DAO/SwapOrdersDAO.swift": 6,

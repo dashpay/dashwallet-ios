@@ -54,6 +54,11 @@ final class SendViewModel: ObservableObject {
         didSet { destinationDidChange() }
     }
     @Published private(set) var destination: DestinationKind? = nil
+    /// A confirmed send is waiting for the network (`SendInFlight`): from the broadcast to its
+    /// outcome. The amount step's Continue shows progress and the step cannot be left meanwhile,
+    /// so the outcome lands on the screen the send ran from.
+    @Published private(set) var isSendWaitingForNetwork = SendInFlight.isActive
+
     #if DASHPAY
     /// The DashPay contact this send pays, when the flow was opened from the
     /// contact picker instead of the address field.
@@ -75,10 +80,12 @@ final class SendViewModel: ObservableObject {
     /// payment or hide its outcome. False while the review itself is open —
     /// the review sheet covers the step then.
     var isContactPaymentInFlight: Bool { isPreparingContactPayment || contactReview.isSending }
-    var isContactPaymentInFlightPublisher: AnyPublisher<Bool, Never> {
-        $contactReview.map(\.isSending)
-            .combineLatest($isPreparingContactPayment)
-            .map { $0 || $1 }
+    /// The step is busy with a send: a contact payment in flight or any send waiting for the
+    /// network. The host holds its back and dismiss gestures while it is true.
+    var isSendBusyPublisher: AnyPublisher<Bool, Never> {
+        $isSendWaitingForNetwork
+            .combineLatest($contactReview.map(\.isSending), $isPreparingContactPayment)
+            .map { $0 || $1 || $2 }
             .removeDuplicates()
             .eraseToAnyPublisher()
     }
@@ -190,6 +197,10 @@ final class SendViewModel: ObservableObject {
         mutating func finish() {
             isSending = false
         }
+    }
+    #else
+    var isSendBusyPublisher: AnyPublisher<Bool, Never> {
+        $isSendWaitingForNetwork.removeDuplicates().eraseToAnyPublisher()
     }
     #endif
     /// The balance the user is sending FROM. Constrained to
@@ -527,6 +538,12 @@ final class SendViewModel: ObservableObject {
         }
         SyncingActivityMonitor.shared.add(observer: self)
         isChainSynced = SyncingActivityMonitor.shared.state == .syncDone
+
+        // Both notifications are posted on the main queue, in claim order.
+        NotificationCenter.default.publisher(for: SendInFlight.didBeginNotification).map { _ in true }
+            .merge(with: NotificationCenter.default.publisher(for: SendInFlight.didEndNotification).map { _ in false })
+            .sink { [weak self] in self?.isSendWaitingForNetwork = $0 }
+            .store(in: &cancellables)
 
         // A nested `ObservableObject` does not announce through its owner.
         coreDrainMaxCancellable = coreDrainMax.objectWillChange
@@ -1674,6 +1691,9 @@ final class SendViewModel: ObservableObject {
 
         switch route {
         case .coreToCore:
+            if let belowMinimum = CoreTxConstants.belowMinimumOutputMessage(duffs: dashDuffsUnsigned) {
+                return belowMinimum
+            }
             return coreToCoreShortfallMessage(requestedDuffs: dashDuffsUnsigned)
 
         case .coreToShielded:
@@ -1855,7 +1875,8 @@ final class SendViewModel: ObservableObject {
         guard dashDuffsUnsigned > 0, let route, !isBlockedBySync else { return false }
         switch route {
         case .coreToCore:
-            return dashDuffsUnsigned <= coreToCoreSpendableDuffs
+            return dashDuffsUnsigned >= CoreTxConstants.minOutputAmount
+                && dashDuffsUnsigned <= coreToCoreSpendableDuffs
         case .coreToShielded:
             // Fee-on-top: the lock value is amount + pool fee, and the
             // asset-lock funding is an L1 spend — validate against the

@@ -380,7 +380,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
         try await authorize()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         do {
             _ = try await wallet.sendContactRequest(
                 senderIdentityId: ownerId,
@@ -451,7 +453,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
         try await authorize()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         do {
             _ = try await wallet.acceptContactRequest(request, signer: signer)
         } catch {
@@ -670,7 +674,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
         try await authorize()
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         let outcome: ManagedPlatformWallet.ContactInfoPublishOutcome
         do {
             outcome = try await wallet.setDashPayContactInfo(
@@ -913,8 +919,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
         ownerId: Data,
         modelContainer: ModelContainer
     ) async throws -> Bool {
+        // The container was read before the PIN prompt. The network is read
+        // now, so both must still belong to the running wallet.
         guard let sdk = SwiftDashSDKHost.shared.sdk,
-              let network = SwiftDashSDKHost.shared.runningNetwork else {
+              let network = SwiftDashSDKHost.shared.runningNetwork,
+              SwiftDashSDKHost.shared.modelContainer === modelContainer else {
             throw ServiceError.noWallet
         }
         do {
