@@ -3562,9 +3562,14 @@ extension HomeViewModel {
             .store(in: &cancellableBag)
 
         // A shielded Sent row names the contact it paid (pay-contact-shielded AC-18): from the payment's record first,
-        // else from the held contact list at read time, so a change of that list reads History again.
+        // else from the held contact list at read time, so a change of the names that list gives reads History again.
+        // The service posts after every rebuild, changed or not: an unchanged list reads nothing.
         NotificationCenter.default.publisher(for: SwiftDashSDKContactsService.contactsDidChangeNotification)
             .receive(on: DispatchQueue.main)
+            .map { _ in
+                MainActor.assumeIsolated { ShieldedHistoryContactNames.facts(SwiftDashSDKContactsService.shared.contacts) }
+            }
+            .removeDuplicates()
             .sink { [weak self] _ in
                 self?.txReloadRequests.send()
             }
