@@ -9,12 +9,30 @@ import SwiftData
 /// A present account with an empty address pool is a successful known zero.
 /// The caller supplies the network-specific container from SwiftDashSDKHost.
 /// Address rows are wallet-scoped within that separate database.
+///
+/// The amount counts the wallet's classical (P2PKH) rows and its own
+/// post-quantum (P2PQKH) rows. A post-quantum row no proof has spoken for yet
+/// has no balance and adds nothing.
 @MainActor
 enum PlatformBalanceReader {
     struct Snapshot {
         let addresses: [PersistentPlatformAddress]
+        /// The wallet's own post-quantum addresses, with their proven
+        /// balances.
+        let postQuantumSlots: [OwnPlatformFunds.Slot]
+        /// Both address types together.
         let credits: UInt64
-        var activeAddressCount: Int { addresses.filter { $0.balance > 0 }.count }
+        /// The part of `credits` on post-quantum addresses.
+        let postQuantumCredits: UInt64
+        var activeAddressCount: Int {
+            addresses.filter { $0.balance > 0 }.count + postQuantum.filter { $0.balance > 0 }.count
+        }
+        var postQuantum: [OwnPlatformFunds.Row] {
+            postQuantumSlots.map { OwnPlatformFunds.Row(accountIndex: $0.accountIndex, balance: $0.balance) }
+        }
+        var classical: [OwnPlatformFunds.Row] {
+            addresses.map { OwnPlatformFunds.Row(accountIndex: $0.accountIndex, balance: $0.balance) }
+        }
     }
 
     enum ReadError: Error {
@@ -38,11 +56,44 @@ enum PlatformBalanceReader {
         let addresses = try container.mainContext.fetch(FetchDescriptor<PersistentPlatformAddress>(
             predicate: PersistentPlatformAddress.predicate(walletId: walletId),
             sortBy: [SortDescriptor(\.accountIndex), SortDescriptor(\.addressIndex)]))
-        let credits = try addresses.reduce(UInt64(0)) { total, row in
-            let sum = total.addingReportingOverflow(row.balance)
+        let postQuantum = try container.mainContext.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+            predicate: #Predicate { $0.walletId == walletId && $0.networkRaw == networkRaw }))
+            .map {
+                OwnPlatformFunds.Slot(
+                    hash: $0.addressHash, accountIndex: $0.accountIndex, addressIndex: $0.addressIndex,
+                    isUsed: $0.isUsed, balance: $0.balance ?? 0)
+            }
+        let postQuantumCredits = try sum(postQuantum.map(\.balance))
+        let credits = try sum(addresses.map(\.balance) + [postQuantumCredits])
+        return Snapshot(
+            addresses: addresses, postQuantumSlots: postQuantum,
+            credits: credits, postQuantumCredits: postQuantumCredits)
+    }
+
+    /// The proven credits on the post-quantum addresses of one Platform
+    /// payment account. `networkRaw` is the wallet row's; `nil` (metadata
+    /// not filled in yet) matches every network the container holds. An
+    /// overflowing sum saturates; a failed fetch throws.
+    static func postQuantumCredits(
+        context: ModelContext, walletId: Data, networkRaw: UInt32?, accountIndex: UInt32, keyClass: UInt32
+    ) throws -> UInt64 {
+        let rows = try context.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+            predicate: #Predicate {
+                $0.walletId == walletId && $0.accountIndex == accountIndex && $0.keyClass == keyClass
+            }))
+        return rows
+            .filter { networkRaw == nil || $0.networkRaw == networkRaw }
+            .reduce(UInt64(0)) { total, row in
+                let sum = total.addingReportingOverflow(row.balance ?? 0)
+                return sum.overflow ? .max : sum.partialValue
+            }
+    }
+
+    private static func sum(_ amounts: [UInt64]) throws -> UInt64 {
+        try amounts.reduce(UInt64(0)) { total, amount in
+            let sum = total.addingReportingOverflow(amount)
             guard !sum.overflow else { throw ReadError.amountOverflow }
             return sum.partialValue
         }
-        return Snapshot(addresses: addresses, credits: credits)
     }
 }

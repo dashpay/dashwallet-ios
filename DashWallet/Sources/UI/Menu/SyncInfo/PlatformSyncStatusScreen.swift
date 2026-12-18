@@ -130,6 +130,13 @@ struct PlatformSyncStatusScreen: View {
             row(
                 title: String(localized: "Active Addresses", comment: "Sync diagnostics"),
                 value: "\(coordinator.activeAddressCount)")
+            // The list below holds classical addresses only; this part of the
+            // balance is on none of them.
+            if coordinator.postQuantumPlatformBalance > 0 {
+                row(
+                    title: String(localized: "On Post-Quantum Addresses", comment: "Sync diagnostics - part of the Platform balance on the wallet's own post-quantum addresses"),
+                    value: PlatformCreditsFormatter.dashString(coordinator.postQuantumPlatformBalance))
+            }
         }
         .padding(16)
         .background(Color.dash.secondaryBackground)

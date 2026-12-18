@@ -3,7 +3,7 @@
 //  DashWallet
 //
 //  Thin @MainActor facade over `PlatformAddressSyncCoordinator.transfer(...)`.
-//  UI call site stays as `PlatformSendExecutor.shared.transfer(destination:amount:)`
+//  UI call site stays as `PlatformSendExecutor.shared.transfer(destination:amount:feeShownAsUnknown:)`
 //  while the coordinator owns the SDK handle, mnemonic read, key derivation,
 //  and bech32m decoding.
 //
@@ -19,9 +19,10 @@ final class PlatformSendExecutor {
 
     private init() {}
 
-    func transfer(destination: String, amount: UInt64) async throws {
+    func transfer(destination: String, amount: UInt64, feeShownAsUnknown: Bool) async throws {
         try await PlatformAddressSyncCoordinator.shared.transfer(
             destination: destination,
-            amount: amount)
+            amount: amount,
+            feeShownAsUnknown: feeShownAsUnknown)
     }
 }

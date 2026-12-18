@@ -286,6 +286,10 @@ struct PaymentsReceiveContent: View {
                             )
                         }
                         .padding(.vertical, 6)
+
+                        if viewModel.network == .platform, let retired = viewModel.retiredPlatformAddress {
+                            retiredAddressRow(retired)
+                        }
                     }
                 }
                 // Stretches the QR/address block across the card. Without it
@@ -395,6 +399,24 @@ struct PaymentsReceiveContent: View {
                 .padding(.top, 14)
                 .padding(.bottom, 20)
         }
+    }
+
+    /// The classical Platform address the network stopped crediting. Read
+    /// only: it is there to be recognised, not to be given to a payer.
+    private func retiredAddressRow(_ address: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(String(localized: "Old address — the network no longer accepts payments to it", comment: "Receive, Platform option: the wallet's classical address from protocol 16"))
+                .dashFont(.footnote)
+                .foregroundStyle(Color.dash.secondaryText)
+            Text(address)
+                .dashFont(.subhead)
+                .foregroundColor(.dash.secondaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 
     /// A labelled value on one line, cut in the middle when it does not fit,

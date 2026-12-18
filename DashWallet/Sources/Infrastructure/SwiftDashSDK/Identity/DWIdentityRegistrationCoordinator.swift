@@ -668,7 +668,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         case availabilityCheck(Error)
         case purchase(Error)
         case purchaseCompletedInOriginalContext(name: String, identityId: Data)
-        case insufficientPlatformCredits(required: UInt64, available: UInt64)
+        /// `available` counts classical addresses, the only ones these
+        /// payments spend; `postQuantum` is what the wallet holds on its own
+        /// post-quantum addresses besides.
+        case insufficientPlatformCredits(required: UInt64, available: UInt64, postQuantum: UInt64 = 0)
         case insufficientShieldedBalance(requiredCredits: UInt64, availableCredits: UInt64)
         case shieldedBalanceImmature(readyAt: Date)
         case shieldedPoolTooSmall(currentNotes: UInt64)
@@ -767,13 +770,23 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 return UsernameMarketplaceService.userFacingMessage(for: underlying)
             case .availabilityCheck(let underlying):
                 return underlying.localizedDescription
-            case .insufficientPlatformCredits(let required, let available):
+            case .insufficientPlatformCredits(let required, let available, let postQuantum):
                 let requiredDuffs =
                     (required + PlatformPaymentIdentityFundingPolicy.creditsPerDuff - 1)
                     / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
                 let availableDuffs =
                     available / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-                return String(localized: "Platform Payment needs at least \(requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available; you have \(availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH. Add funds to Platform and try again.", comment: "DashPay Platform Payment funding shortfall")
+                let requiredText = requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+                let availableText = availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+                // Credits on post-quantum addresses cannot pay for this, and
+                // from protocol 16 every new credit lands there, so the
+                // advice to add funds is left out when the wallet holds any.
+                guard let note = OwnPlatformFunds.notUsableForIdentityNote(postQuantumCredits: postQuantum) else {
+                    return String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH. Add funds to Platform and try again.", comment: "DashPay Platform Payment funding shortfall")
+                }
+                let shortfall = String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH.", comment: "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it")
+                let advice = String(localized: "Pay from your Core balance instead.", comment: "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it")
+                return [shortfall, note, advice].joined(separator: " ")
             case .insufficientShieldedBalance:
                 return String(localized: "Not enough shielded balance to register an identity", comment: "DashPay")
             case .shieldedBalanceImmature(let readyAt):
@@ -1449,7 +1462,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         walletId: wallet.walletId, modelContainer: modelContainer)) ?? [],
                     totalCredits: SwiftDashSDKWalletState.shared.platformPaymentCredits,
                     fundingDuffs: requiredIdentityFundingDuffs,
-                    feeReserveCredits: NewIdentityFeeReserve.shared.credits)
+                    feeReserveCredits: NewIdentityFeeReserve.shared.credits,
+                    postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
             }
 
         case .shielded:
@@ -3498,14 +3512,16 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         candidates: [PlatformPaymentIdentityFundingPolicy.Candidate],
         totalCredits: UInt64,
         fundingDuffs: UInt64,
-        feeReserveCredits: UInt64
+        feeReserveCredits: UInt64,
+        postQuantumCredits: UInt64 = 0
     ) -> Error {
         typealias Policy = PlatformPaymentIdentityFundingPolicy
         if isPlatformAddressInsufficientFunds(error) {
             return CoordinatorError.insufficientPlatformCredits(
                 required: Policy.requiredAvailableCredits(
                     fundingDuffs: fundingDuffs, feeReserveCredits: feeReserveCredits),
-                available: totalCredits)
+                available: totalCredits,
+                postQuantum: postQuantumCredits)
         }
         guard (error as? PlatformWalletError)?.payment?.delivery == .notSent else { return error }
         do {
@@ -3515,7 +3531,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 feeReserveCredits: feeReserveCredits)
             return error
         } catch Policy.PlanningError.insufficient(let required, let available) {
-            return CoordinatorError.insufficientPlatformCredits(required: required, available: available)
+            return CoordinatorError.insufficientPlatformCredits(
+                required: required, available: available, postQuantum: postQuantumCredits)
         } catch {
             return error
         }
@@ -3547,7 +3564,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             }
             throw CoordinatorError.insufficientPlatformCredits(
                 required: required,
-                available: available)
+                available: available,
+                postQuantum: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
         }
     }
 

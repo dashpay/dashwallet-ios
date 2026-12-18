@@ -173,6 +173,46 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         }
     }
 
+    // MARK: - The wallet's own addresses
+
+    func testTheProtocolVersionDecidesWhichOwnAddressIsFunded() {
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 14), .success(.classical))
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 15), .success(.classical))
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 16), .success(.postQuantum))
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 17), .success(.postQuantum))
+    }
+
+    func testNoOwnAddressIsFundedWhileTheVersionIsUnknown() {
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: nil), .failure(.versionUnknown))
+        XCTAssertFalse(PlatformRecipientPolicy.classicalOwnAddressRetired(verifiedVersion: nil))
+    }
+
+    func testReceiveShowsTheClassicalAddressAloneBelowProtocol16() {
+        for version in [nil, 14, 15] as [UInt32?] {
+            XCTAssertEqual(
+                PlatformRecipientPolicy.ownReceiveAddresses(
+                    verifiedVersion: version, classical: "classical", postQuantum: "post-quantum"),
+                .init(current: "classical", retired: nil), "version \(String(describing: version))")
+        }
+    }
+
+    func testReceiveShowsThePostQuantumAddressAboveTheClassicalFromProtocol16() {
+        for version in [16, 17] as [UInt32] {
+            XCTAssertEqual(
+                PlatformRecipientPolicy.ownReceiveAddresses(
+                    verifiedVersion: version, classical: "classical", postQuantum: "post-quantum"),
+                .init(current: "post-quantum", retired: "classical"), "version \(version)")
+        }
+    }
+
+    func testReceiveOffersNoAddressFromProtocol16UntilAPostQuantumOneExists() {
+        // The classical address would not be credited, so it is not offered
+        // in the post-quantum one's place.
+        XCTAssertEqual(
+            PlatformRecipientPolicy.ownReceiveAddresses(verifiedVersion: 16, classical: "classical", postQuantum: nil),
+            .init(current: nil, retired: "classical"))
+    }
+
     func testARefusalNamesThePrefixToAskForOnThisNetwork() {
         XCTAssertTrue(Refusal.notActiveYet.message(isMainnet: true).contains(" dash1k"))
         XCTAssertTrue(Refusal.notActiveYet.message(isMainnet: false).contains(" tdash1k"))
@@ -214,7 +254,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         for (address, version, refusal) in table {
             var pins = 0
             let coordinator = coordinator(version: version) { pins += 1 }
-            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000)
+            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, feeShownAsUnknown: false)
             XCTAssertEqual(pins, 0)
             XCTAssertEqual(coordinator.phase, .failed(refusal.localizedDescription))
         }
@@ -226,7 +266,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
             var version = before
             let coordinator = ShieldedTransferCoordinator(
                 authorize: { version = 16 }, verifiedProtocolVersion: { version })
-            await coordinator.performPlatformSend(destination: classical, amountCredits: 1_000)
+            await coordinator.performPlatformSend(destination: classical, amountCredits: 1_000, feeShownAsUnknown: false)
             XCTAssertEqual(coordinator.phase, .failed(Refusal.retired.localizedDescription))
         }
     }
@@ -236,7 +276,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         for (address, version) in table {
             var pins = 0
             let coordinator = coordinator(version: version) { pins += 1 }
-            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000)
+            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, feeShownAsUnknown: false)
             XCTAssertEqual(pins, 1, "\(address) \(String(describing: version))")
         }
     }
@@ -245,7 +285,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         var pins = 0
         let coordinator = coordinator(version: 16) { pins += 1 }
         await coordinator.performPlatformSend(
-            destination: Sample.p2pqkh(isMainnet: !WalletEnvironment.isMainnet), amountCredits: 1_000)
+            destination: Sample.p2pqkh(isMainnet: !WalletEnvironment.isMainnet), amountCredits: 1_000, feeShownAsUnknown: false)
         XCTAssertEqual(pins, 0)
         XCTAssertEqual(
             coordinator.phase,

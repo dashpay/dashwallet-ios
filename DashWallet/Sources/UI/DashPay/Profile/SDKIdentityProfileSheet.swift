@@ -541,9 +541,16 @@ final class IdentityTopUpViewModel: ObservableObject {
         /// The wallet the top-up runs on is no longer the active one, or does
         /// not manage the identity. Thrown before anything is sent.
         case walletChanged
+        /// From protocol 16 the route's middle step has no address both of
+        /// its halves can use. Thrown before anything is sent.
+        case shieldedRouteUnavailable
 
         var errorDescription: String? {
             switch self {
+            case .shieldedRouteUnavailable:
+                return String(
+                    localized: "Topping up from your Shielded balance isn't available on this network yet. Choose another balance to top up from.",
+                    comment: "Identity top-up refused: from protocol 16 the Shielded route cannot be completed yet")
             case .walletChanged:
                 return String(localized: "The active wallet changed. Start the top-up again.", comment: "Identity top-up refused: the identity does not belong to the active wallet")
             case .noPlatformReceiveAddress:
@@ -714,7 +721,12 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         } catch let error as PlatformPaymentIdentityFundingPolicy.PlanningError {
             if case .insufficient(let required, let available) = error {
-                errorMessage = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+                let shortfall = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+                // Only the Platform source plans its inputs here, and it
+                // spends classical addresses alone.
+                let note = OwnPlatformFunds.notUsableForIdentityNote(
+                    postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
+                errorMessage = note.map { shortfall + " " + $0 } ?? shortfall
             } else {
                 errorMessage = error.localizedDescription
             }
@@ -740,15 +752,25 @@ final class IdentityTopUpViewModel: ObservableObject {
         guard let manager = SwiftDashSDKHost.shared.manager else {
             throw SwiftDashSDKContactsService.ServiceError.noWallet
         }
-        guard let destination = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address,
-            !destination.isEmpty,
-            let storageBytes = AddressTransformer.parseBech32mAddress(destination),
-            storageBytes.count == 21 else {
+        // The own address the unshield credits, by the network's proved
+        // version; with the version unknown nothing is unshielded.
+        let coordinator = PlatformAddressSyncCoordinator.shared
+        let own: PlatformAddressSyncCoordinator.OwnFundingAddress
+        do {
+            own = try coordinator.ownFundingAddress(verifiedVersion: coordinator.verifiedProtocolVersion)
+        } catch let refusal as PlatformRecipientPolicy.OwnFundingRefusal {
+            throw refusal
+        } catch {
             // Typed so the generic catch surfaces THIS message instead of
             // overwriting it with an unrelated one.
             throw TopUpError.noPlatformReceiveAddress
         }
+        // TODO(pv16-identity-from-dash1q): the second step spends the
+        // credits from a classical address only, and from protocol 16 the
+        // unshield can credit a post-quantum one only.
+        guard own.type == .classical else { throw TopUpError.shieldedRouteUnavailable }
+        let destination = own.bech32m
+        let storageBytes = own.storageBytes
         let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
 
         // Step 1: Orchard notes → own Platform address. `shieldedUnshield`
