@@ -46,7 +46,8 @@ extension SendRoute {
              .identityToIdentity, .identityToShielded:
             return true
         case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
-             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded:
+             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .shieldedToContact,
+             .identityShieldedToContact:
             return false
         }
     }
@@ -103,7 +104,8 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
             return try await sources.coreSendFeeDuffs(amountDuffs: amount)
         case .coreToShielded, .coreToIdentity, .identityToShielded:
             preconditionFailure("\(route) is estimated in estimate(route:amount:)")
-        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity, .shieldedToContact,
+             .identityShieldedToContact:
             return try await shieldedSourceFee(route: route)
         case .platformToCore:
             return try await Self.duffs(sources.platformWithdrawalFeeCredits())
@@ -148,6 +150,8 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
                 .map(CoreToShieldedAmountPolicy.poolFeeDuffs(poolFeeCredits:))
         case .coreToIdentity:
             return Self.coreTopUpPlatformFeeDuffs
+        case .shieldedToContact, .identityShieldedToContact:
+            preconditionFailure("\(route) is not a Core asset-lock route")
         default:
             preconditionFailure("\(route) is not a Core asset-lock route")
         }
@@ -161,6 +165,9 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
             return try await Self.duffs(shieldedFee(.unshield))
         case .shieldedToIdentity:
             return try await Self.duffs(shieldedFee(.identityTopUpFromPool))
+        // A contact payment is a tip, which spends as a shielded transfer.
+        case .shieldedToContact, .identityShieldedToContact:
+            return try await Self.duffs(shieldedFee(.transfer))
         default:
             return try await Self.duffs(shieldedFee(.transfer))
         }

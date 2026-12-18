@@ -279,9 +279,12 @@ final class ExternalSendExecutorTests: XCTestCase {
         var coreFeeCredits: UInt64 = 0
         private(set) var calls: [(route: SendRoute, amount: ShieldedSpendAmount)] = []
         private(set) var plans: [PlannedShieldedSpend] = []
+        /// Runs while the plan is made, as anything that happens meanwhile.
+        var whilePlanning: (() -> Void)?
 
         func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
             calls.append((route, amount))
+            whilePlanning?()
             if let error { throw error }
             guard case .exact(let credits) = amount else { throw PlatformWalletError.invalidParameter("sweep") }
             let plan = PlannedShieldedSpend(
@@ -305,10 +308,17 @@ final class ExternalSendExecutorTests: XCTestCase {
     private final class FakeBalances: ExternalSendBalanceReading {
         var spendable: UInt64? = 10_000_000
         private(set) var reads: [SendSource] = []
+        /// Sources held after a transfer.
+        var heldSources: Set<SendSource> = []
 
         func spendableBalance(of source: SendSource) async -> UInt64? {
             reads.append(source)
             return spendable
+        }
+
+        func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
+            if heldSources.contains(source) { return .held }
+            return await spendableBalance(of: source).map { .known($0) } ?? .unknown
         }
     }
 
@@ -377,9 +387,12 @@ final class ExternalSendExecutorTests: XCTestCase {
         var didAuthenticate = false
         var results: [AuthenticationService.AuthOutcome] = []
         private(set) var spendAmounts: [UInt64?] = []
+        /// Runs while the PIN is asked, as anything that happens while the payer types it.
+        var whileAsked: (() -> Void)?
 
         func authenticate(usingBiometrics: Bool, spendAmount: UInt64?) async -> AuthenticationService.AuthOutcome {
             spendAmounts.append(spendAmount)
+            whileAsked?()
             return results.isEmpty ? .authenticated(usedBiometrics: false) : results.removeFirst()
         }
     }
@@ -1873,7 +1886,6 @@ final class ExternalSendExecutorTests: XCTestCase {
         let cases: [(Error, String)] = [
             (CoordinatorError.shieldedBalanceUnavailable, "failed"),
             (CoordinatorError.authCancelled, "failed"),
-            (CoordinatorError.shieldedSweepWaiting(1_000), "earlierPaymentPending"),
             (CoordinatorError.transferFailed(PlatformWalletError.transactionBroadcastRejected("r")), "rejected"),
             (PlatformWalletError.signingKeyUnavailable("k"), "signingKeyUnavailable")
         ]
@@ -2069,6 +2081,47 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(credits.runs.map(\.shieldedPlan), shieldedPlanner.plans.map { Optional($0) })
     }
 
+    /// Nothing is planned from a Shielded source held after a transfer, on every Shielded route, whatever Send read
+    /// before.
+    func testAHeldShieldedSourceIsRefusedBeforeAnyPlan() async {
+        balances.heldSources = [.shielded]
+        for route in shieldedCoordinatorRoutes {
+            await assertPrepareThrows(route, .sourceHeld)
+        }
+        XCTAssertTrue(shieldedPlanner.calls.isEmpty, "nothing planned")
+    }
+
+    /// A hold that starts while the PIN is asked, after the check before it, still refuses the plan on every
+    /// Shielded route.
+    func testAHoldThatStartsDuringThePINRefusesTheShieldedPlan() async {
+        for route in shieldedCoordinatorRoutes {
+            balances.heldSources = []
+            prompt.whileAsked = { [balances] in balances.heldSources = [.shielded] }
+            await assertPrepareThrows(route, .sourceHeld)
+        }
+        XCTAssertFalse(prompt.spendAmounts.isEmpty, "the check before the PIN passed")
+        XCTAssertTrue(shieldedPlanner.calls.isEmpty, "nothing planned")
+    }
+
+    /// A plan that fails while a hold starts answers held on every Shielded route, whatever it failed with: not
+    /// «Balance not enough», which marks the amount refused, nor the fee failure.
+    func testAShieldedPlanThatFailsWhileAHoldStartsAnswersHeld() async {
+        let errors = [PlatformWalletError.walletOperation("x"), .shieldedSpendTooManyNotes("x"), .invalidParameter("x")]
+        for error in errors {
+            for route in shieldedCoordinatorRoutes {
+                balances.heldSources = []
+                shieldedPlanner.error = error
+                shieldedPlanner.whilePlanning = { [balances] in balances.heldSources = [.shielded] }
+                await assertPrepareThrows(route, .sourceHeld)
+            }
+        }
+        // With no hold, the same failure is the balance that is not enough.
+        balances.heldSources = []
+        shieldedPlanner.whilePlanning = nil
+        shieldedPlanner.error = PlatformWalletError.walletOperation("x")
+        await assertPrepareThrows(.shieldedToCore, .balanceNotEnough)
+    }
+
     /// A withdrawal's plan reserves the amount for Core, of which the Core fee is taken: Confirm shows what the
     /// recipient gets, and the fee is everything else that leaves the pool.
     func testShieldedWithdrawalShowsTheRecipientAmountAndTheCoreFeeInTheFee() async throws {
@@ -2079,6 +2132,33 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(prepared.amount, Self.amount)
         XCTAssertEqual(prepared.recipientAmount, (Self.amount * 1000 - 226_500) / 1000)
         XCTAssertEqual(prepared.fee, (77_070_000 + 226_500 + 999) / 1000)
+    }
+
+    /// A Max sweep of 6_082_800 + 600 credits with a fee of 114_140_700: the plan debits 120_224_100 credits, so
+    /// Confirm's total is 120_225 duffs, the amount 6_083 and the fee their difference, for every Shielded route.
+    func testShieldedFractionalMaxShowsThePlansDebitAsTheTotal() async throws {
+        shieldedPlanner.feeCredits = 114_140_700
+        let sweep: UInt64 = 6_082_800 + 600
+        let executor = makeExecutor()
+        for route in shieldedCoordinatorRoutes where route != .shieldedToCore {
+            let prepared = try await prepare(executor, route, amount: sweep / 1000, isMax: true, sweepCredits: sweep)
+            XCTAssertEqual(prepared.recipientAmount, 6_083, "\(route)")
+            XCTAssertEqual(prepared.fee, 114_142, "\(route)")
+            XCTAssertEqual(prepared.recipientAmount + prepared.fee, 120_225, "\(route)")
+        }
+    }
+
+    /// A withdrawal's fractions add up to more than a duff (Core fee 226_300, plan fee 77_070_700 credits): the
+    /// recipient's 999_773_700 credits show as 999_773, the 1_077_070_700 debited as 1_077_071, the fee as the rest.
+    func testShieldedWithdrawalShowsThePlansDebitAsTheTotal() async throws {
+        shieldedPlanner.feeCredits = 77_070_700
+        shieldedPlanner.coreFeeCredits = 226_300
+        let prepared = try await prepare(makeExecutor(), .shieldedToCore)
+
+        XCTAssertEqual(prepared.amount, Self.amount)
+        XCTAssertEqual(prepared.recipientAmount, 999_773)
+        XCTAssertEqual(prepared.fee, 77_298)
+        XCTAssertEqual(prepared.recipientAmount + prepared.fee, 1_077_071)
     }
 
     func testShieldedPlanRefusalsSendBackToSendOrBlockConfirm() async {

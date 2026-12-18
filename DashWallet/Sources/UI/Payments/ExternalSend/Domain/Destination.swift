@@ -27,6 +27,9 @@ struct Destination: Equatable {
         case identityID
         /// An address-less `dash:?r=…` link: the address and amount come from the merchant's request.
         case paymentRequest
+        /// A DashPay contact of the active identity, paid privately: the recipient is read from the contact's
+        /// profile through the tip review, never typed. Made only from a held contact (`Destination(contact:)`).
+        case dashPayContact(ContactTarget)
     }
 
     let type: Kind
@@ -71,11 +74,58 @@ struct Destination: Equatable {
         self.verifiedRequest = verifiedRequest
     }
 
+    /// A payment to `contact`. `text` is the contact's username; the destination carries no link fields.
+    init(contact: ContactTarget) {
+        self.init(type: .dashPayContact(contact), text: contact.username)
+    }
+
     /// This link paying its own address instead of its payment request: the request is dropped and everything else
     /// the link carries (amount, label, message, its callback and whether the callback is required) is kept.
     func droppingPaymentRequest() -> Destination {
         Destination(type: type, text: text, isScriptForm: isScriptForm, amountDuffs: amountDuffs, label: label,
                     message: message, callbackScheme: callbackScheme, isCallbackRequired: isCallbackRequired)
+    }
+}
+
+/// The contact a contact payment pays: who it is and the username its recipient is read under.
+struct ContactTarget: Equatable {
+    /// The contact's 32-byte identity id.
+    let identityId: Data
+    /// The contact's DPNS username, never empty.
+    let username: String
+    /// The name the contact list shows for the contact: its own name, or its username in its place.
+    let name: String
+    /// The contact's own name as a contact payment titles it: its alias, else its profile display name, skipping one
+    /// that only repeats the username (letter case, surrounding spaces, a leading «@» and «.dash» aside); nil when
+    /// neither is left, so the username is never shown twice (SCR-04, SCR-07, QA Q1).
+    let ownName: String?
+    /// Whether the contact has a name of its own to be titled by (`ownName`).
+    var hasOwnName: Bool { ownName != nil }
+
+    /// The username as a contact payment shows it under the contact's title: the label without its «.dash», after
+    /// «@» when the title is the contact's own name; alone when the title is the account it is paid on (SCR-04,
+    /// SCR-07).
+    var shownUsername: String { hasOwnName ? "@" + username.withoutDashSuffix : username.withoutDashSuffix }
+
+    /// The target of a payment to `contact`; nil when no username is held for the contact, since the recipient is
+    /// read under its username.
+    init?(contact: ContactItem) {
+        guard let username = contact.username, !username.isEmpty else { return nil }
+        identityId = contact.contactIdentityId
+        self.username = username
+        name = contact.displayTitle
+        ownName = [contact.alias, contact.profileDisplayName]
+            .compactMap { $0 }
+            .first { !Self.comparable($0).isEmpty && Self.comparable($0) != Self.comparable(username) }
+    }
+
+    /// A name or a username as the repeat check compares it: trimmed, without a leading «@» or a «.dash» in any
+    /// letter case, lowercased.
+    private static func comparable(_ text: String) -> String {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text.hasPrefix("@") { text.removeFirst() }
+        if text.hasSuffix(".dash") { text.removeLast(".dash".count) }
+        return text
     }
 }
 
