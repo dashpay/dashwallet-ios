@@ -160,6 +160,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var classicalFunds: [OwnPlatformFunds.Row] = []
     private var postQuantumFunds: [OwnPlatformFunds.Row] = []
     @Published public private(set) var derivedAddresses: [DerivedPlatformAddress] = []
+    /// The wallet's own post-quantum addresses, in the same form. Only the
+    /// ones whose text form the wallet has given so far; what the screens do
+    /// with them is `PlatformRecipientPolicy`'s to decide.
+    @Published public private(set) var derivedPostQuantumAddresses: [DerivedPlatformAddress] = []
+    private var postQuantumSlots: [OwnPlatformFunds.Slot] = []
+    /// The text and storage forms of the own post-quantum addresses, by
+    /// hash. Rust encodes them; the stored rows carry the hash only.
+    private var postQuantumForms: [Data: ManagedPlatformAddressWallet.P2pqkhAddress] = [:]
+    private var postQuantumFormsLoad: Task<Void, Never>?
+    /// The wallet gave no form for a stored address. Kept so the read that
+    /// follows a load does not start the next one; a derivation clears it.
+    private var postQuantumFormsIncomplete = false
 
     @Published public private(set) var checkpointHeight: UInt64 = 0
     @Published public private(set) var chainTipHeight: UInt64 = 0
@@ -934,14 +946,27 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Self.logger.info(
             "🛰️ PLATFORM-FUND :: core → platform recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockValueDuffs, privacy: .private) account=\(env.accountIndex)")
 
-        let updated = try await env.addressWallet.fundFromAssetLock(
-            amountDuffs: lockValueDuffs,
-            fundingAccountIndex: 0,
-            platformAccountIndex: env.accountIndex,
-            recipients: env.recipients,
-            signer: signer,
-            onAssetLockBuilt: onAssetLockBuilt,
-            maxFeeDuffs: maxFeeDuffs)
+        let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
+        switch env.recipients {
+        case .classical(let recipients):
+            updated = try await env.addressWallet.fundFromAssetLock(
+                amountDuffs: lockValueDuffs,
+                fundingAccountIndex: 0,
+                platformAccountIndex: env.accountIndex,
+                recipients: recipients,
+                signer: signer,
+                onAssetLockBuilt: onAssetLockBuilt,
+                maxFeeDuffs: maxFeeDuffs)
+        case .postQuantum(let destinations):
+            updated = try await env.addressWallet.fundFromAssetLock(
+                amountDuffs: lockValueDuffs,
+                fundingAccountIndex: 0,
+                platformAccountIndex: env.accountIndex,
+                destinations: destinations,
+                signer: signer,
+                onAssetLockBuilt: onAssetLockBuilt,
+                maxFeeDuffs: maxFeeDuffs)
+        }
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-completed")
@@ -964,12 +989,23 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
         Self.logger.info("🛰️ PLATFORM-FUND :: resume core → platform vout=\(outPointVout)")
 
-        let updated = try await env.addressWallet.resumeFundFromAssetLock(
-            outPointTxid: outPointTxid,
-            outPointVout: outPointVout,
-            platformAccountIndex: env.accountIndex,
-            recipients: env.recipients,
-            signer: signer)
+        let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
+        switch env.recipients {
+        case .classical(let recipients):
+            updated = try await env.addressWallet.resumeFundFromAssetLock(
+                outPointTxid: outPointTxid,
+                outPointVout: outPointVout,
+                platformAccountIndex: env.accountIndex,
+                recipients: recipients,
+                signer: signer)
+        case .postQuantum(let destinations):
+            updated = try await env.addressWallet.resumeFundFromAssetLock(
+                outPointTxid: outPointTxid,
+                outPointVout: outPointVout,
+                platformAccountIndex: env.accountIndex,
+                destinations: destinations,
+                signer: signer)
+        }
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-completed")
@@ -988,11 +1024,29 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               let network = runningNetwork
         else { throw SendError.coordinatorNotReady }
 
-        let addressPair = try Self.resolveCoreToPlatformAddressPair(from: derivedAddresses)
         let recipientCredits = recipientAmountDuffs.multipliedReportingOverflow(by: 1000)
         guard recipientAmountDuffs > 0, !recipientCredits.overflow else {
             throw SendError.invalidAmount
         }
+
+        if try PlatformRecipientPolicy.ownFundingType(verifiedVersion: verifiedProtocolVersion).get() == .postQuantum {
+            guard let recipient = postQuantumForm(of: derivedPostQuantumAddresses.nextReceiveAddress),
+                  let remainderSlot = OwnPlatformFunds.remainderSlot(among: postQuantumSlots, recipient: recipient.hash),
+                  let remainder = postQuantumForms[remainderSlot.hash]
+            else { throw SendError.noPlatformReceiveAddress }
+            return FundFromCoreEnvironment(
+                addressWallet: addressWallet,
+                container: container,
+                network: network,
+                accountIndex: remainderSlot.accountIndex,
+                recipients: .postQuantum([
+                    PlatformAddressDestinationFunding(
+                        destination: recipient.destination, credits: recipientCredits.partialValue),
+                    PlatformAddressDestinationFunding(destination: remainder.destination, credits: nil),
+                ]))
+        }
+
+        let addressPair = try Self.resolveCoreToPlatformAddressPair(from: derivedAddresses)
 
         let recipient = ManagedPlatformAddressWallet.FundFromAssetLockRecipient(
             addressType: 0,
@@ -1007,7 +1061,57 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             container: container,
             network: network,
             accountIndex: addressPair.remainder.row.accountIndex,
-            recipients: [recipient, remainder])
+            recipients: .classical([recipient, remainder]))
+    }
+
+    // MARK: - Own addresses by protocol version (docs/adr/0103)
+
+    /// The protocol version the network proved, or `nil` until it has.
+    /// A local read of what the SDK has already proved, no query.
+    var verifiedProtocolVersion: UInt32? {
+        (try? sdk?.protocolVersionInfo())?.verifiedVersion
+    }
+
+    private func postQuantumForm(
+        of address: DerivedPlatformAddress?
+    ) -> ManagedPlatformAddressWallet.P2pqkhAddress? {
+        guard let address else { return nil }
+        return postQuantumForms.values.first { $0.bech32m == address.address }
+    }
+
+    /// The addresses the Receive screen shows for the Platform balance.
+    func ownReceiveAddresses(verifiedVersion: UInt32?) -> PlatformRecipientPolicy.OwnReceiveAddresses {
+        PlatformRecipientPolicy.ownReceiveAddresses(
+            verifiedVersion: verifiedVersion,
+            classical: derivedAddresses.nextReceiveAddress?.address,
+            postQuantum: derivedPostQuantumAddresses.nextReceiveAddress?.address)
+    }
+
+    /// An own address a payment into the Platform balance credits.
+    struct OwnFundingAddress: Equatable {
+        let bech32m: String
+        /// The storage bytes: the type byte and the hash.
+        let storageBytes: Data
+        let type: PlatformRecipientPolicy.OwnAddressType
+    }
+
+    /// The own address to credit on a network at `verifiedVersion`. Throws
+    /// `PlatformRecipientPolicy.OwnFundingRefusal.versionUnknown` while the version is
+    /// unknown, and `SendError.noPlatformReceiveAddress` when the wallet has
+    /// no address of the type yet.
+    func ownFundingAddress(verifiedVersion: UInt32?) throws -> OwnFundingAddress {
+        switch try PlatformRecipientPolicy.ownFundingType(verifiedVersion: verifiedVersion).get() {
+        case .classical:
+            guard let address = derivedAddresses.nextReceiveAddress?.address, !address.isEmpty,
+                  let storageBytes = AddressTransformer.parseBech32mAddress(address), storageBytes.count == 21
+            else { throw SendError.noPlatformReceiveAddress }
+            return OwnFundingAddress(bech32m: address, storageBytes: storageBytes, type: .classical)
+        case .postQuantum:
+            guard let form = postQuantumForm(of: derivedPostQuantumAddresses.nextReceiveAddress)
+            else { throw SendError.noPlatformReceiveAddress }
+            return OwnFundingAddress(
+                bech32m: form.bech32m, storageBytes: form.destination.storageBytes, type: .postQuantum)
+        }
     }
 
     var canClearLocalState: Bool {
@@ -1188,6 +1292,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformBalanceSession = nil
             activeAddressCount = 0
             derivedAddresses = []
+            derivedPostQuantumAddresses = []
+            postQuantumSlots = []
             postQuantumPlatformBalance = 0
             classicalFunds = []
             postQuantumFunds = []
@@ -1551,6 +1657,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         wallet = nil
         postQuantumDerivation?.cancel()
         postQuantumDerivation = nil
+        postQuantumFormsLoad?.cancel()
+        postQuantumFormsLoad = nil
+        postQuantumForms = [:]
+        postQuantumFormsIncomplete = false
         platformAddressWallet = nil
         sdk = nil
         runningNetwork = nil
@@ -1883,7 +1993,38 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             // have put its own in the slot.
             guard let self, self.lifecycleGeneration == generation else { return }
             self.postQuantumDerivation = nil
+            self.postQuantumFormsIncomplete = false
+            self.refreshDerivedAddresses()
         }
+    }
+
+    private var hasEveryPostQuantumForm: Bool {
+        postQuantumSlots.allSatisfy { postQuantumForms[$0.hash] != nil }
+    }
+
+    /// Reads the forms of the own post-quantum addresses from the wallet's
+    /// memory, then reads the balances again so the published list has them.
+    private func loadPostQuantumFormsIfDue() {
+        guard postQuantumFormsLoad == nil, !postQuantumFormsIncomplete, !hasEveryPostQuantumForm,
+              let addressWallet = platformAddressWallet else { return }
+        let generation = lifecycleGeneration
+        postQuantumFormsLoad = Task { [weak self] in
+            let records = try? await Self.postQuantumRecords(of: addressWallet)
+            guard let self, self.lifecycleGeneration == generation else { return }
+            self.postQuantumFormsLoad = nil
+            for record in records ?? [] {
+                self.postQuantumForms[record.address.hash] = record.address
+            }
+            self.postQuantumFormsIncomplete = !self.hasEveryPostQuantumForm
+            self.refreshDerivedAddresses()
+        }
+    }
+
+    /// Off the main actor: the read waits for the wallet's lock.
+    private nonisolated static func postQuantumRecords(
+        of addressWallet: ManagedPlatformAddressWallet
+    ) async throws -> [ManagedPlatformAddressWallet.P2pqkhAddressRecord] {
+        try addressWallet.p2pqkhAddresses()
     }
 
     private func setLastError(_ shown: String?, log: String?) {
@@ -1899,11 +2040,16 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               isSelectedWalletScope(walletId: walletId, network: network),
               platformBalances.isCurrent(session), !isClearing else { return }
 
-        if readPlatformBalance(container: container, session: session, network: network) == .available {
-            PlatformAddressActivityRecorder.observe(
-                addresses: derivedAddresses, walletId: walletId,
-                network: network, container: container)
-        }
+        guard readPlatformBalance(container: container, session: session, network: network) == .available
+        else { return }
+        loadPostQuantumFormsIfDue()
+        // Both types in one pass, so credits moved between them cancel out.
+        // A stored address without its form yet waits for the load: seen
+        // later with its balance, it would read as a payment received.
+        guard hasEveryPostQuantumForm || postQuantumFormsIncomplete else { return }
+        PlatformAddressActivityRecorder.observe(
+            addresses: derivedAddresses + derivedPostQuantumAddresses, walletId: walletId,
+            network: network, container: container)
     }
 
     private enum LocalPlatformReadOutcome: String {
@@ -1933,6 +2079,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             postQuantumPlatformBalance = snapshot?.postQuantumCredits ?? 0
             classicalFunds = snapshot?.classical ?? []
             postQuantumFunds = snapshot?.postQuantum ?? []
+            postQuantumSlots = snapshot?.postQuantumSlots ?? []
+            derivedPostQuantumAddresses = postQuantumSlots.compactMap { slot in
+                postQuantumForms[slot.hash].map {
+                    DerivedPlatformAddress(
+                        address: $0.bech32m, accountIndex: slot.accountIndex,
+                        addressIndex: slot.addressIndex, isUsed: slot.isUsed, balance: slot.balance)
+                }
+            }
             return snapshot == nil ? .unavailable : .available
         } catch {
             // Do not log amounts, wallet IDs or database error payloads.
@@ -2018,7 +2172,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let container: ModelContainer
         let network: Network
         let accountIndex: UInt32
-        let recipients: [ManagedPlatformAddressWallet.FundFromAssetLockRecipient]
+        let recipients: FundRecipients
+    }
+
+    /// The own addresses a Core → Platform funding credits, in the form the
+    /// SDK call for their type takes.
+    private enum FundRecipients {
+        case classical([ManagedPlatformAddressWallet.FundFromAssetLockRecipient])
+        case postQuantum([PlatformAddressDestinationFunding])
     }
 
     /// Decode a DIP-0018 bech32m address (HRP `dash`/`tdash`) into the FFI

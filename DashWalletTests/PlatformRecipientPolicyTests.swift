@@ -173,6 +173,46 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         }
     }
 
+    // MARK: - The wallet's own addresses
+
+    func testTheProtocolVersionDecidesWhichOwnAddressIsFunded() {
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 14), .success(.classical))
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 15), .success(.classical))
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 16), .success(.postQuantum))
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: 17), .success(.postQuantum))
+    }
+
+    func testNoOwnAddressIsFundedWhileTheVersionIsUnknown() {
+        XCTAssertEqual(PlatformRecipientPolicy.ownFundingType(verifiedVersion: nil), .failure(.versionUnknown))
+        XCTAssertFalse(PlatformRecipientPolicy.classicalOwnAddressRetired(verifiedVersion: nil))
+    }
+
+    func testReceiveShowsTheClassicalAddressAloneBelowProtocol16() {
+        for version in [nil, 14, 15] as [UInt32?] {
+            XCTAssertEqual(
+                PlatformRecipientPolicy.ownReceiveAddresses(
+                    verifiedVersion: version, classical: "classical", postQuantum: "post-quantum"),
+                .init(current: "classical", retired: nil), "version \(String(describing: version))")
+        }
+    }
+
+    func testReceiveShowsThePostQuantumAddressAboveTheClassicalFromProtocol16() {
+        for version in [16, 17] as [UInt32] {
+            XCTAssertEqual(
+                PlatformRecipientPolicy.ownReceiveAddresses(
+                    verifiedVersion: version, classical: "classical", postQuantum: "post-quantum"),
+                .init(current: "post-quantum", retired: "classical"), "version \(version)")
+        }
+    }
+
+    func testReceiveOffersNoAddressFromProtocol16UntilAPostQuantumOneExists() {
+        // The classical address would not be credited, so it is not offered
+        // in the post-quantum one's place.
+        XCTAssertEqual(
+            PlatformRecipientPolicy.ownReceiveAddresses(verifiedVersion: 16, classical: "classical", postQuantum: nil),
+            .init(current: nil, retired: "classical"))
+    }
+
     func testARefusalNamesThePrefixToAskForOnThisNetwork() {
         XCTAssertTrue(Refusal.notActiveYet.message(isMainnet: true).contains(" dash1k"))
         XCTAssertTrue(Refusal.notActiveYet.message(isMainnet: false).contains(" tdash1k"))

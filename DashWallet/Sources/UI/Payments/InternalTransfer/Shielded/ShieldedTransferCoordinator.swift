@@ -1586,13 +1586,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
             platformAddress = destinationOverride
             isOwnPlatformDestination = false
         } else {
-            guard let ownDestination = PlatformAddressSyncCoordinator.shared
-                    .derivedAddresses.nextReceiveAddress,
-                  !ownDestination.address.isEmpty else {
+            // The type of own address the network credits at its proved
+            // version; with the version unknown nothing is unshielded.
+            do {
+                platformAddress = try PlatformAddressSyncCoordinator.shared
+                    .ownFundingAddress(verifiedVersion: verifiedProtocolVersion()).bech32m
+            } catch let refusal as PlatformRecipientPolicy.OwnFundingRefusal {
+                handleFailure(refusal)
+                return
+            } catch {
                 handleFailure(CoordinatorError.noPlatformAddress)
                 return
             }
-            platformAddress = ownDestination.address
             isOwnPlatformDestination = true
         }
 

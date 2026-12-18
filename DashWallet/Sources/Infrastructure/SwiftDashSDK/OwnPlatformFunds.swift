@@ -60,6 +60,28 @@ enum OwnPlatformFunds {
         return best.key
     }
 
+    /// One of the wallet's own post-quantum addresses, as far as choosing
+    /// among them needs it.
+    struct Slot: Equatable {
+        let hash: Data
+        let accountIndex: UInt32
+        let addressIndex: UInt32
+        let isUsed: Bool
+        /// The balance last proven; zero while no proof has spoken for it.
+        var balance: UInt64 = 0
+    }
+
+    /// The own post-quantum address that takes what is left of a Core →
+    /// Platform funding after `recipient` got its amount: another address of
+    /// the recipient's account, an unused one before a used one, the lowest
+    /// index first. `nil` when the account has no other address.
+    static func remainderSlot(among slots: [Slot], recipient: Data) -> Slot? {
+        guard let account = slots.first(where: { $0.hash == recipient })?.accountIndex else { return nil }
+        return slots
+            .filter { $0.accountIndex == account && $0.hash != recipient }
+            .min { ($0.isUsed ? 1 : 0, $0.addressIndex) < ($1.isUsed ? 1 : 0, $1.addressIndex) }
+    }
+
     /// What a transfer must leave on the source for its fee.
     enum TransferReserve: Equatable {
         /// The headroom the app keeps on top of the amount, in credits.

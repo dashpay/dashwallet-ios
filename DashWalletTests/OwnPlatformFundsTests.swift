@@ -87,6 +87,31 @@ final class OwnPlatformFundsTests: XCTestCase {
             .unknown)
     }
 
+    // MARK: - The remainder address of a Core → Platform funding
+
+    private func slot(_ byte: UInt8, account: UInt32 = 0, index: UInt32, used: Bool = false) -> OwnPlatformFunds.Slot {
+        OwnPlatformFunds.Slot(
+            hash: Data(repeating: byte, count: 32), accountIndex: account, addressIndex: index, isUsed: used)
+    }
+
+    func testTheRemainderGoesToTheNextUnusedAddressOfTheRecipientsAccount() {
+        let slots = [slot(1, index: 0), slot(2, index: 1, used: true), slot(3, index: 2), slot(4, account: 1, index: 0)]
+        XCTAssertEqual(
+            OwnPlatformFunds.remainderSlot(among: slots, recipient: slots[0].hash)?.hash, slots[2].hash)
+    }
+
+    func testTheRemainderGoesToAUsedAddressWhenNoOtherIsUnused() {
+        let slots = [slot(1, index: 0), slot(2, index: 1, used: true), slot(3, index: 2, used: true)]
+        XCTAssertEqual(
+            OwnPlatformFunds.remainderSlot(among: slots, recipient: slots[0].hash)?.hash, slots[1].hash)
+    }
+
+    func testThereIsNoRemainderAddressWithoutASecondAddressInTheAccount() {
+        let slots = [slot(1, index: 0), slot(4, account: 1, index: 0)]
+        XCTAssertNil(OwnPlatformFunds.remainderSlot(among: slots, recipient: slots[0].hash))
+        XCTAssertNil(OwnPlatformFunds.remainderSlot(among: slots, recipient: Data(repeating: 9, count: 32)))
+    }
+
     // MARK: - Notes
 
     func testNoNoteWithoutPostQuantumCredits() {

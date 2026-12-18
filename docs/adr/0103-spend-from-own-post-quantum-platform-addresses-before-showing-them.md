@@ -44,7 +44,13 @@ The owner accepted that exception on 2026-12-18.
   short, the message names the amount that sits on post-quantum addresses and what can be done with it.
 - Which type an own address shown or funded has follows the rule of
   [ADR-0102](0102-judge-a-platform-recipients-address-type-by-the-proved-protocol-version.md): the proved protocol
-  version decides, and with the version unknown no own address is funded. That change comes after this one.
+  version decides, and with the version unknown no own address is funded.
+- Receive shows the classical address below protocol 16 and while the version is unknown: a network past 16 refuses a
+  payment to it, so no credits move. From 16 it shows the post-quantum address and the classical one below it, marked
+  as no longer credited.
+- Funding from Core, a move from Shielded and a move from the identity credit the own address of the type the proved
+  version names. An identity top-up from Shielded passes through an own address and then spends it, so from protocol 16
+  it stops with a message before anything is sent.
 
 ## Consequences
 
