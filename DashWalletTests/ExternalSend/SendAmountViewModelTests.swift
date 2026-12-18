@@ -1536,6 +1536,42 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isContinueEnabled)
     }
 
+    /// An earlier payment a code of the SDK's own reported is not cleared by the app's records saying no spend waits:
+    /// only an edit, another source or the next Continue clears it.
+    func testAnSDKsOwnBlockingCodeIsNotClearedByTheAppsRecords() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        planner.fundingCheck = .notChecked
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage, "kept")
+        XCTAssertTrue(vm.isContinueEnabled)
+    }
+
+    /// The next Continue clears the last Continue's reason (one that keeps Continue off cannot be continued).
+    func testTheNextContinueClearsTheLastContinuesReason() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.tooManyNotesText)
+        await vm.proceed()
+        XCTAssertNil(vm.amountErrorMessage)
+    }
+
+    /// Over an amount Send itself finds not enough, a live earlier spend still confirming shows first, before a
+    /// refusal the last Continue kept.
+    func testALiveWaitingVerdictShowsFirstOverNotEnough() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("2")
+        await vm.confirmReportedAmountRefused(.recipientShortOfLink)
+        XCTAssertEqual(vm.state, .notEnough)
+        planner.fundingCheck = .earlierPaymentPending
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        planner.fundingCheck = .notChecked
+    }
+
     /// Another source clears the last Continue's reason.
     func testASourceChangeClearsTheLastContinuesReason() async {
         let vm = await makeVM(pinned: .shielded)

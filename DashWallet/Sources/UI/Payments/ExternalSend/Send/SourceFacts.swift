@@ -122,8 +122,17 @@ enum ConfirmRefusal: Equatable {
         }
     }
 
-    /// The refusal is an earlier payment still pending.
+    /// The refusal is an earlier payment still pending, whichever said so.
     var waitsForEarlierPayment: Bool {
+        switch self {
+        case .shielded(let refusal): return refusal == .earlierPaymentPending || refusal == .blockedByAnotherPayment
+        case .notEnough, .coreMarked: return false
+        }
+    }
+
+    /// The refusal came from the app's own records of an earlier spend, which a later read of them can clear; a code
+    /// of the SDK's own (`blockedByAnotherPayment`) is cleared only by an edit, another source or the next Continue.
+    var clearsWithEarlierSpendRecords: Bool {
         switch self {
         case .shielded(let refusal): return refusal == .earlierPaymentPending
         case .notEnough, .coreMarked: return false

@@ -768,7 +768,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: await isSpendWaiting())
             DWLogger.log("Shielded Max at spend: re-plan refused refusal=\(refusal) cause=\(SendDecision.errorName(error))")
             switch refusal {
-            case .earlierPaymentPending:
+            case .earlierPaymentPending, .blockedByAnotherPayment:
                 return CoordinatorError.shieldedSweepWaiting(nil)
             case .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged:
                 return CoordinatorError.shieldedSweepChanged

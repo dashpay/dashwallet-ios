@@ -278,7 +278,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                 sweepCredits: plan.amountCredits, sweepFeeCredits: plan.feeCredits))
         case .failure(.notesShort):
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
-        case .failure(.earlierPaymentPending):
+        case .failure(.earlierPaymentPending), .failure(.blockedByAnotherPayment):
             return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
         case .failure(.tooManyNotes):
             return .unavailable(reason: ShieldedRefusal.maxTooManyNotesText)

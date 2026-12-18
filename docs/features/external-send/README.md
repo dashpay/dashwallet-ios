@@ -39,7 +39,9 @@ this section describes the flow as it works once all three are in.
   plan refuses goes back to Send, which shows the reason under the amount (balance not enough, an
   earlier payment pending, too many notes, outside a withdrawal's limits after the Core fee, a
   Shielded recovery to finish) and keeps Continue on: the next tap plans again, and an edit or
-  another source clears the reason. Only a refusal an app update alone lifts keeps Continue off.
+  another source clears the reason. Continue stays off only for a refusal an app update alone lifts,
+  and for a Core link whose own amount the recipient cannot be paid in full from Shielded (the
+  link amount is grossed up once by the plan's Core-fee quote; an edited amount is a typed amount).
   Every other route marks it with "~" as an estimate, because Platform meters it while it runs the
   transition.
   [ADR-0043](../../adr/0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md),

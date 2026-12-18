@@ -155,9 +155,12 @@ enum ShieldedSpendWaiting: Equatable {
 /// (`walletOperation`), which the app cannot tell apart (dashpay/platform#6010); with the app's own earlier spend still
 /// confirming it is that spend.
 enum ShieldedRefusal: Error, Equatable {
-    /// Another payment blocks it: a code of its own (`SendOutcome.isNamedBlockedByAnotherPayment`, the recovery codes
-    /// aside), or the fold code while an earlier Shielded spend of this wallet still confirms.
+    /// An earlier Shielded spend of this wallet still confirms, as the app's own records say, and the SDK refused with
+    /// the fold code: the same records clear it once that spend settles.
     case earlierPaymentPending
+    /// Another payment blocks it, as a code of the SDK's own says (`SendOutcome.isNamedBlockedByAnotherPayment`, the
+    /// recovery codes aside). The app's records do not clear it: only an edit, another source or the next Continue.
+    case blockedByAnotherPayment
     /// The fold code with no earlier spend confirming: read as notes that cannot pay the amount and its fee.
     case notesShort
     /// Only more notes than one transition spends would cover the amount (code 78).
@@ -208,7 +211,7 @@ enum ShieldedRefusal: Error, Equatable {
              .invalidParameter:
             break
         }
-        if SendOutcome.isNamedBlockedByAnotherPayment(error) { return .earlierPaymentPending }
+        if SendOutcome.isNamedBlockedByAnotherPayment(error) { return .blockedByAnotherPayment }
         if SendOutcome.isNotRetryableFold(error) {
             switch earlierSpendWaiting {
             case .waiting: return .earlierPaymentPending
@@ -257,12 +260,13 @@ enum ShieldedRefusal: Error, Equatable {
     }
 
     /// What Send shows under a typed amount the refusal sends back to it (`ExternalSendExecutor.continueError`): the
-    /// reason, with Continue on (it plans again), or, for `.permanent` alone, with Continue off. nil where Send says the
-    /// balance is not enough in its own words (`.notesShort`), or Confirm is blocked with Try again instead
+    /// reason, with Continue on (it plans again), or with Continue off for a refusal only an app update lifts
+    /// (`.permanent`) and for a link amount the recipient cannot be paid in full (`.recipientShortOfLink`). nil where
+    /// Send says the balance is not enough in its own words (`.notesShort`), or Confirm is blocked with Try again instead
     /// (`.planChanged`, `.unreadable`).
     var typedReason: String? {
         switch self {
-        case .earlierPaymentPending:
+        case .earlierPaymentPending, .blockedByAnotherPayment:
             return NotSentReason.earlierPaymentPending.localizedMessage
         case .tooManyNotes:
             return Self.tooManyNotesText
@@ -285,8 +289,8 @@ enum ShieldedRefusal: Error, Equatable {
         switch self {
         case .permanent, .recipientShortOfLink:
             return true
-        case .earlierPaymentPending, .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged,
-             .needsRecovery, .unreadable:
+        case .earlierPaymentPending, .blockedByAnotherPayment, .notesShort, .tooManyNotes, .outsideWithdrawalRange,
+             .planChanged, .needsRecovery, .unreadable:
             return false
         }
     }
@@ -1064,16 +1068,27 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// here. One outcome is the link's own: the grossed plan was made and its quote is still short
     /// (`recipientShortOfLink`, Continue off). A refusal of either plan reads as for a typed amount
     /// (`plannedOrRefused`).
-    /// TODO(shielded-link-near-minimum): a link amount within one Core fee above Platform's minimum withdrawal is
-    /// refused as outside the range (79) before any quote, though the grossed reserve would fit; an SDK plan aimed at
-    /// the recipient's amount would close it (dashpay/platform#7143).
+    /// TODO(shielded-link-near-range-ends): near either end of Platform's withdrawal range the link is not paid though
+    /// a plan aimed at the recipient's amount might fit (dashpay/platform#7143). Within one Core fee above the minimum,
+    /// the first plan is refused as outside the range (79) before any quote, read as for a typed amount. Within one
+    /// Core fee below the maximum, the first plan quotes but the grossed reserve is refused as outside the range: the
+    /// link amount itself fits, so the recipient cannot be paid in full (`recipientShortOfLink`).
     private func linkAmountPlan(_ linkCredits: UInt64, route: SendRoute) async throws -> PlannedShieldedSpend {
         let first = try await plannedOrRefused(route: route, amount: .exact(linkCredits), isMax: false)
         let coreFeePart = linkCredits - min(linkCredits, first.recipientCredits)
         guard coreFeePart > 0 else { return first }
         let (grossCredits, overflow) = linkCredits.addingReportingOverflow(coreFeePart)
         guard !overflow else { throw ExternalSendError.amountRefused(.recipientShortOfLink) }
-        let grossed = try await plannedOrRefused(route: route, amount: .exact(grossCredits), isMax: false)
+        let grossed: PlannedShieldedSpend
+        do {
+            grossed = try await shieldedPlans.plan(route: route, amount: .exact(grossCredits))
+        } catch {
+            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting())
+            DWLogger.log("External send: Shielded link gross-up refused route=\(route) refusal=\(refusal)")
+            // The link amount itself planned, so a grossed reserve outside the range is the maximum's end of the gap.
+            if refusal == .outsideWithdrawalRange { throw ExternalSendError.amountRefused(.recipientShortOfLink) }
+            throw Self.continueError(refusal, isMax: false)
+        }
         guard grossed.recipientCredits >= linkCredits else {
             DWLogger.log("External send: Shielded link amount route=\(route) not reached after one gross-up")
             throw ExternalSendError.amountRefused(.recipientShortOfLink)
@@ -1088,16 +1103,17 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// A Max the SDK refuses goes back to Send, which plans it again and says why. A typed amount goes back to Send
-    /// with the reason under it, and Continue plans it again; only a refusal an update alone lifts keeps Continue off.
-    /// A plan the SDK could not make (or a plan change, which only a spend reports) blocks Confirm with Try again.
+    /// with the reason under it, and Continue plans it again; Continue stays off only for a refusal an app update alone
+    /// lifts and for a link amount the recipient cannot be paid in full (`ShieldedRefusal.blocksContinue`). A plan the
+    /// SDK could not make (or a plan change, which only a spend reports) blocks Confirm with Try again.
     nonisolated static func continueError(_ refusal: ShieldedRefusal, isMax: Bool) -> ExternalSendError {
         switch refusal {
         case .unreadable, .planChanged:
             return .feeUnavailable
         case .notesShort:
             return .balanceNotEnough
-        case .earlierPaymentPending, .tooManyNotes, .outsideWithdrawalRange, .needsRecovery, .permanent,
-             .recipientShortOfLink:
+        case .earlierPaymentPending, .blockedByAnotherPayment, .tooManyNotes, .outsideWithdrawalRange, .needsRecovery,
+             .permanent, .recipientShortOfLink:
             return isMax ? .balanceNotEnough : .amountRefused(refusal)
         }
     }

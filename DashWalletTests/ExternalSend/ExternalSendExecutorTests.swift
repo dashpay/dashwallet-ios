@@ -2562,7 +2562,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             ("fold", Self.fold, false, .balanceNotEnough, .balanceNotEnough),
             ("fold waiting", Self.fold, true, .balanceNotEnough, refused(.earlierPaymentPending)),
             ("tip pending", PlatformWalletError.shieldedTipPending("tip", payment: Self.planRefused), false,
-             .balanceNotEnough, refused(.earlierPaymentPending)),
+             .balanceNotEnough, refused(.blockedByAnotherPayment)),
             ("78", PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused), false,
              .balanceNotEnough, refused(.tooManyNotes)),
             ("79", PlatformWalletError.shieldedWithdrawalAmountOutOfRange("79", payment: Self.planRefused), false,
@@ -2800,11 +2800,13 @@ final class ExternalSendExecutorTests: XCTestCase {
             ("first 79", { $0 == .exact(link) ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
             ("first notes short", { $0 == .exact(link) ? Self.fold : nil }, .balanceNotEnough),
             ("first 78", { $0 == .exact(link) ? tooMany : nil }, .amountRefused(.tooManyNotes)),
-            ("first pending", { $0 == .exact(link) ? pending : nil }, .amountRefused(.earlierPaymentPending)),
+            ("first pending", { $0 == .exact(link) ? pending : nil }, .amountRefused(.blockedByAnotherPayment)),
             ("first 81", { $0 == .exact(link) ? unsupported : nil }, .amountRefused(.permanent)),
             ("grossed notes short", { $0 == gross ? Self.fold : nil }, .balanceNotEnough),
             ("grossed 78", { $0 == gross ? tooMany : nil }, .amountRefused(.tooManyNotes)),
-            ("grossed 79", { $0 == gross ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
+            // The link amount itself planned: a grossed reserve outside the range is the maximum's end of the gap.
+            ("grossed 79", { $0 == gross ? outOfRange : nil }, .amountRefused(.recipientShortOfLink)),
+            ("grossed pending", { $0 == gross ? pending : nil }, .amountRefused(.blockedByAnotherPayment)),
         ]
         let executor = makeExecutor()
         for (name, errorFor, expected) in cases {
@@ -2905,7 +2907,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             (Self.fold, .unknown, .unreadable),
             (PlatformWalletError.unknown("?", payment: Self.planRefused), .clear, .notesShort),
             (PlatformWalletError.shieldedIdentityDebitPending("debit", payment: Self.planRefused), .clear,
-             .earlierPaymentPending),
+             .blockedByAnotherPayment),
             (PlatformWalletError.shieldedRecoveryCorrupted("record", payment: Self.planRefused), .waiting(5_000), .needsRecovery),
             (PlatformWalletError.shieldedRecoveryKeysRequired("keys", payment: Self.planRefused), .clear, .needsRecovery),
             (PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused), .waiting(5_000), .tooManyNotes),
@@ -4192,8 +4194,10 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
             XCTAssertEqual(error as? ExternalSendError, .authenticationCancelled)
         }
         XCTAssertTrue(authorized.isEmpty)
-        _ = try await send(wallet) { _ in }.preparePaymentRequestSend(request)
+        // The next Continue builds the same request (not refused as already sent) and asks for its PIN once.
+        _ = try await send(wallet) { authorized.append($0) }.preparePaymentRequestSend(request)
         XCTAssertEqual(wallet.builds, 2, "the left attempt released the request")
+        XCTAssertEqual(authorized.count, 1)
     }
 
     func testADebitBeyondUInt64IsNeverAuthorized() async {
