@@ -244,7 +244,8 @@ extension DWBasePayViewController {
     /// the amount step; the view model carries the message it shows inline.
     ///
     /// Static, with the presenter held weakly: the review's Send already
-    /// committed the payment, so it is broadcast even if the controller went
+    /// committed the payment, so the PIN is asked for and the payment
+    /// broadcast even if the controller went
     /// away meanwhile — otherwise it would stay signed and reserved with
     /// nothing left to send or release it.
     fileprivate static func continueContactPayment(viewModel: SendViewModel,
