@@ -1789,7 +1789,7 @@ struct SendConfirmSheet: View {
 
     private var retriesRecordedLock: Bool {
         route == .coreToShielded && !isCoreDrain
-            && coordinator.lastAssetLockOutPoint != nil && destinationRaw43 != nil
+            && coordinator.mayRetryRecordedLock && destinationRaw43 != nil
     }
 
     private func tryAgain() {

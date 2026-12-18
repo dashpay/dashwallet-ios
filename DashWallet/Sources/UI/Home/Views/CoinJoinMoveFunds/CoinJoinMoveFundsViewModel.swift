@@ -854,10 +854,11 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 resetCoordinator()
                 stage = Self.stageAfterAuthCancel(committedLock: hasCommittedLock)
             } else {
-                // A committed lock is resumed; without one, a fresh move only
-                // after a failure that proved nothing was sent.
+                // A committed lock is resumed where that is still the way on;
+                // without one, a fresh move only where Rust allows it.
                 let retryable = hasCommittedLock
-                    || Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
+                    ? ShieldedTransferCoordinator.resumeStaysTheWayOn(after: coordinator.lastFailure)
+                    : Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
                 // After a failure that may have sent, say so (#1615).
                 stage = .failed(
                     message: PossibleSendText.failure(message, sentNothing: coordinator.lastFailureSentNothing),

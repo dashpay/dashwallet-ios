@@ -2018,6 +2018,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
             && lastAssetLockContext != nil && lastResumeReport == nil
     }
 
+    /// Whether a `.failed` attempt's recorded lock is offered again: only
+    /// where resuming it is still the way on (`resumeStaysTheWayOn`), never
+    /// after a refusal that would repeat.
+    var mayRetryRecordedLock: Bool {
+        guard case .failed = phase, lastAssetLockOutPoint != nil else { return false }
+        return Self.resumeStaysTheWayOn(after: lastFailure)
+    }
+
     /// Retry the existing lock after fresh authorization. Retain its outpoint
     /// even when the PIN is cancelled, so the next tap cannot fund a second lock.
     /// Also continues an unconfirmed attempt whose lock is still recorded
@@ -2025,7 +2033,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     func retryLastAssetLock(recipientRaw43: Data? = nil) async {
         let continuesUnconfirmed = canResumeUnconfirmedAssetLock
         let retryable: Bool
-        if case .failed = phase { retryable = true } else { retryable = continuesUnconfirmed }
+        if case .failed = phase { retryable = mayRetryRecordedLock } else { retryable = continuesUnconfirmed }
         guard retryable, let outpoint = lastAssetLockOutPoint,
               let context = lastAssetLockContext else { return }
         do {
@@ -2126,13 +2134,21 @@ final class ShieldedTransferCoordinator: ObservableObject {
             modelContainer: modelContainer)
     }
 
-    private func resolveEnvironment() throws -> Environment {
-        let basic = try resolveBasicEnvironment()
-        let recipient: Data?
+    /// The wallet's own shielded address, read before any payment call. Its
+    /// failure is `environmentUnavailable`: the class Rust gave that read
+    /// says nothing about a payment.
+    nonisolated static func readOwnShieldedAddress(_ read: () throws -> Data?) throws -> Data? {
         do {
-            recipient = try basic.manager.shieldedDefaultAddress(walletId: basic.walletId, account: 0)
+            return try read()
         } catch {
             throw CoordinatorError.environmentUnavailable(error)
+        }
+    }
+
+    private func resolveEnvironment() throws -> Environment {
+        let basic = try resolveBasicEnvironment()
+        let recipient = try Self.readOwnShieldedAddress {
+            try basic.manager.shieldedDefaultAddress(walletId: basic.walletId, account: 0)
         }
         guard let recipient, recipient.count == 43 else {
             throw CoordinatorError.noShieldedAddress
@@ -2311,10 +2327,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
             error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
         lastFailureMaySendAgain = Self.failureAllowsSendingAgain(
             error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing, retryable: maySendAgain)
-        DWLogger.log("Shielded transfer: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
+        DWLogger.log("Shielded transfer: failed (\(type(of: Self.loggedError(error)))), "
             + "spend called: \(spendCalled), lock held: \(lockHeld), "
             + "sent nothing: \(lastFailureSentNothing), may send again: \(lastFailureMaySendAgain)")
         phase = .failed(Self.failureMessage(for: error, sentNothing: lastFailureSentNothing))
+    }
+
+    /// The error a failure log names: the SDK's, also inside the wrappers.
+    nonisolated static func loggedError(_ error: Error) -> Error {
+        if case CoordinatorError.environmentUnavailable(let underlying) = error { return underlying }
+        return AssetLockInputLimit.innermost(error)
     }
 
     /// Whether a failure proves this payment sent nothing. Never while an

@@ -604,8 +604,7 @@ final class ResumeStaysTheWayOnTests: XCTestCase {
             (nil, true),
             (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
                 "held", payment: PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false))), true),
-            // Rust gives a resume `.notSent` nowhere; any class but `.lockHeld`
-            // still names no lock to resume.
+            // Any class but `.lockHeld` names no lock to resume.
             (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
                 "not resumable", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))), false),
             (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
@@ -625,5 +624,23 @@ final class ResumeStaysTheWayOnTests: XCTestCase {
         for (failure, offered) in cases {
             XCTAssertEqual(Coordinator.resumeStaysTheWayOn(after: failure), offered, "\(String(describing: failure))")
         }
+    }
+}
+
+/// The wallet's own shielded address is read before any payment call: its
+/// failure must not carry that read's class as a payment's.
+final class OwnShieldedAddressReadTests: XCTestCase {
+    func testAFailedReadIsAnEnvironmentFailureWithoutAPaymentClass() {
+        let notBound = PlatformWalletError.walletOperation(
+            "not bound", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        XCTAssertThrowsError(try ShieldedTransferCoordinator.readOwnShieldedAddress { throw notBound }) { error in
+            guard case ShieldedTransferCoordinator.CoordinatorError.environmentUnavailable = error else {
+                return XCTFail("\(error)")
+            }
+            XCTAssertNil(SpendFailureProof.delivery(of: error), "the read's class is not a payment's")
+            XCTAssertTrue(ShieldedTransferCoordinator.resumeStaysTheWayOn(after: error))
+            XCTAssertTrue(ShieldedTransferCoordinator.loggedError(error) is PlatformWalletError)
+        }
+        XCTAssertEqual(try ShieldedTransferCoordinator.readOwnShieldedAddress { Data([1]) }, Data([1]))
     }
 }

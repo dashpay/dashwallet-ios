@@ -85,6 +85,9 @@ struct AssetLockFailureRecord: Codable, Equatable, Sendable {
         if case ShieldedTransferCoordinator.CoordinatorError.transferFailed(let inner) = error {
             return describe(inner, at: date)
         }
+        if case ShieldedTransferCoordinator.CoordinatorError.environmentUnavailable(let inner) = error {
+            return describe(inner, at: date)
+        }
         // The recovery service reports a coordinator route's failure by its
         // display text; the typed error it came from rides along.
         if case AssetLockRecoveryService.RecoveryError.failed(_, let underlying?) = error {

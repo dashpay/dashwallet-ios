@@ -359,9 +359,9 @@ struct AssetLockRecoveryService {
             consecutiveFailures = 0
             outcome.alreadySpent += 1
         case .awaitingSync:
-            // The network took it; only the read-back is missing. Also not a
-            // failure, so it resets the run too — a batch of these must not
-            // trip the stop rule.
+            // It may have gone out; the next sync tells. Also not a failure,
+            // so it resets the run too — a batch of these must not trip the
+            // stop rule.
             consecutiveFailures = 0
             outcome.awaitingSync += 1
         case .inProgress:
@@ -751,6 +751,9 @@ struct AssetLockRecoveryService {
             // lock held is a failure of this attempt, resumed again later.
             switch ShieldedTransferCoordinator.spendOutcome(error, spendCalled: true, lockHeld: true) {
             case .unknown:
+                let inner = ShieldedTransferCoordinator.loggedError(error)
+                DWLogger.log("Identity top-up resume: result unknown (\(type(of: inner))"
+                    + ".\(AppLogMessage.caseName(of: inner) ?? "-"))")
                 return .submittedAwaitingSync
             case .lockHeld, .nothingSent:
                 failureStore.record(txidWire: txidWire, vout: vout, error: error)
