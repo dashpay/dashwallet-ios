@@ -922,6 +922,22 @@ enum ShieldedOwnTransferPairing {
 enum ShieldedHistoryContactNames {
     private static let addressLength = 43
 
+    /// What the names read from one established contact: its name and its shielded address.
+    struct ContactFacts: Equatable {
+        let name: String
+        let shieldedAddress: Data?
+    }
+
+    /// What the names read from the contact list, by contact: a contact-list change that leaves it equal changes no
+    /// name, so History need not be read again for it.
+    static func facts(_ contacts: [ContactItem]) -> [Data: ContactFacts] {
+        Dictionary(
+            contacts.filter { $0.relationship == .established }.map {
+                ($0.contactIdentityId, ContactFacts(name: $0.displayTitle, shieldedAddress: $0.shieldedAddress))
+            },
+            uniquingKeysWith: { first, _ in first })
+    }
+
     static func byAddress(_ contacts: [ContactItem]) -> [Data: String] {
         var names: [Data: String] = [:]
         var shared: Set<Data> = []

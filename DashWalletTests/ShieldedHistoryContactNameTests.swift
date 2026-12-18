@@ -48,6 +48,22 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         XCTAssertEqual(names, [aliceAddress: "Alice"])
     }
 
+    // MARK: - What a contact-list change must reload
+
+    /// History reads again on a contact-list change only when what its names read changed: an established contact's
+    /// name or shielded address.
+    func testTheNamesFactsChangeOnlyWithAnEstablishedContactsNameOrAddress() {
+        let alice = contact(1, alias: "Alice", address: aliceAddress)
+        let facts = ShieldedHistoryContactNames.facts([alice])
+        XCTAssertEqual(ShieldedHistoryContactNames.facts([contact(1, alias: "Alice", address: aliceAddress)]), facts)
+        XCTAssertEqual(
+            ShieldedHistoryContactNames.facts([alice, contact(2, alias: "Bob", address: nil, relationship: .incoming)]),
+            facts)
+        XCTAssertNotEqual(ShieldedHistoryContactNames.facts([contact(1, alias: "Alicia", address: aliceAddress)]), facts)
+        XCTAssertNotEqual(ShieldedHistoryContactNames.facts([contact(1, alias: "Alice", address: nil)]), facts)
+        XCTAssertNotEqual(ShieldedHistoryContactNames.facts([]), facts)
+    }
+
     // MARK: - The record written at the hand-over to the SDK
 
     private let alicePaid = ContactPaymentRecipient(contactIdentityId: Data(repeating: 1, count: 32), name: "Alice")
