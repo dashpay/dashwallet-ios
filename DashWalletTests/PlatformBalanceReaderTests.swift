@@ -103,17 +103,17 @@ final class PlatformBalanceReaderTests: XCTestCase {
         addPostQuantumAddress(to: container, walletId: walletId, network: .mainnet, index: 5, credits: 9_000)
         try container.mainContext.save()
 
-        func credits(account: UInt32, networkRaw: UInt32?, keyClass: UInt32 = 0) -> UInt64 {
-            PlatformBalanceReader.postQuantumCredits(
+        func credits(account: UInt32, networkRaw: UInt32?, keyClass: UInt32 = 0) throws -> UInt64 {
+            try PlatformBalanceReader.postQuantumCredits(
                 context: container.mainContext, walletId: walletId,
                 networkRaw: networkRaw, accountIndex: account, keyClass: keyClass)
         }
-        XCTAssertEqual(credits(account: 0, networkRaw: Network.testnet.rawValue), 540)
-        XCTAssertEqual(credits(account: 1, networkRaw: Network.testnet.rawValue), 20)
-        XCTAssertEqual(credits(account: 2, networkRaw: Network.testnet.rawValue), 0)
-        XCTAssertEqual(credits(account: 0, networkRaw: Network.testnet.rawValue, keyClass: 1), 0)
+        XCTAssertEqual(try credits(account: 0, networkRaw: Network.testnet.rawValue), 540)
+        XCTAssertEqual(try credits(account: 1, networkRaw: Network.testnet.rawValue), 20)
+        XCTAssertEqual(try credits(account: 2, networkRaw: Network.testnet.rawValue), 0)
+        XCTAssertEqual(try credits(account: 0, networkRaw: Network.testnet.rawValue, keyClass: 1), 0)
         // A wallet row without network metadata counts what the container holds.
-        XCTAssertEqual(credits(account: 0, networkRaw: nil), 9_540)
+        XCTAssertEqual(try credits(account: 0, networkRaw: nil), 9_540)
     }
 
     func testAWalletFundedOnlyOnPostQuantumAddressesHasThatBalance() throws {

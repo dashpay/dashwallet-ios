@@ -734,9 +734,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// the most credits; below protocol 16 it selects classical ones only.
     /// The returned `[UpdatedBalance]` rows, which never name a post-quantum
     /// address, are applied to SwiftData alongside the Rust persister.
+    ///
+    /// `feeShownAsUnknown` is what the confirmation the user approved said
+    /// about the fee. A confirmation that named the classical figure is
+    /// refused, before anything is signed, when the stored balances now show
+    /// credits on post-quantum addresses.
     public func transfer(
         destination: String,
-        amount: UInt64
+        amount: UInt64,
+        feeShownAsUnknown: Bool
     ) async throws {
         guard isRunning,
               let addressWallet = platformAddressWallet,
@@ -752,6 +758,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard let senderAccountIndex = OwnPlatformFunds.transferAccount(
             classical: classicalFunds, postQuantum: postQuantumFunds)
         else { throw SendError.noFundedAddress }
+        let postQuantumCredits = postQuantumFunds.reduce(UInt64(0)) { total, row in
+            let sum = total.addingReportingOverflow(row.balance)
+            return sum.overflow ? .max : sum.partialValue
+        }
+        guard OwnPlatformFunds.transferConfirmationHolds(
+            feeShownAsUnknown: feeShownAsUnknown, postQuantumCredits: postQuantumCredits)
+        else { throw SendError.balanceChangedSinceConfirmation }
 
         let signer = KeychainSigner(
             modelContainer: container,
@@ -2099,6 +2112,8 @@ extension PlatformAddressSyncCoordinator {
     public enum SendError: LocalizedError {
         case coordinatorNotReady
         case noFundedAddress
+        /// The stored balances no longer match the fee the confirmation showed.
+        case balanceChangedSinceConfirmation
         case invalidDestination
         case p2shNotSupported
         case noPlatformReceiveAddress
@@ -2116,6 +2131,10 @@ extension PlatformAddressSyncCoordinator {
                 return String(
                     localized: "No funded Platform address has enough balance to cover this amount plus fees.",
                     comment: "")
+            case .balanceChangedSinceConfirmation:
+                return String(
+                    localized: "Your Platform balance changed while you were confirming. Nothing was sent. Go back, check the fee and confirm again.",
+                    comment: "Send from Platform: the balance changed between the confirmation and sending")
             case .invalidDestination:
                 return String(
                     localized: "Destination address is not a valid Platform bech32m address.",

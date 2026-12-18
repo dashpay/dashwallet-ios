@@ -83,6 +83,14 @@ enum OwnPlatformFunds {
         postQuantumCredits == 0 ? .known(classicalReserveCredits) : .unknown
     }
 
+    /// Whether the fee a transfer's confirmation showed still describes the
+    /// transfer about to be signed. A confirmation that named the classical
+    /// figure no longer does once any credits sit on post-quantum addresses:
+    /// the SDK may spend them, and their fee is not that figure.
+    static func transferConfirmationHolds(feeShownAsUnknown: Bool, postQuantumCredits: UInt64) -> Bool {
+        feeShownAsUnknown || postQuantumCredits == 0
+    }
+
     /// Shown where Max cannot be offered for a transfer.
     static let transferMaxUnavailableMessage = String(
         localized: "The fee for this transfer isn't known in advance, so the largest amount can't be filled in. Enter an amount instead.",

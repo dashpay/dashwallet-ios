@@ -1775,7 +1775,8 @@ struct SendConfirmSheet: View {
             case .platformToPlatform:
                 await coordinator.performPlatformSend(
                     destination: destinationAddress,
-                    amountCredits: creditsAmount)
+                    amountCredits: creditsAmount,
+                    feeShownAsUnknown: platformTransferFeeUnknown)
             case .platformToShielded:
                 guard let destinationRaw43 else {
                     coordinator.reset()

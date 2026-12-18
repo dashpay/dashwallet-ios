@@ -107,9 +107,12 @@ final class WalletAccountsViewModel: ObservableObject {
 
         let liveBalances = SwiftDashSDKHost.shared.manager?.accountBalances(for: walletId) ?? []
 
-        rows = accounts
+        // A balance that cannot be read in full is not shown in part.
+        let projected: [WalletAccountRow]
+        do {
+            projected = try accounts
             .filter { $0.accountType != 12 && $0.accountType != 13 }
-            .map { account in
+            .map { account -> WalletAccountRow in
                 // Live in-memory balance when the manager tracks this account,
                 // else the persisted snapshot (kept current by the SDK's
                 // persistence handler).
@@ -127,24 +130,31 @@ final class WalletAccountsViewModel: ObservableObject {
                     unconfirmed: live?.unconfirmed ?? account.balanceUnconfirmed,
                     receiveAddressCount: max(Int(account.externalHighestUsed) + 1, 0),
                     changeAddressCount: max(Int(account.internalHighestUsed) + 1, 0),
-                    platformCredits: Self.platformCredits(of: account, context: context),
+                    platformCredits: try Self.platformCredits(of: account, context: context),
                     platformAddressesUsed: account.platformAddresses.filter { $0.isUsed }.count,
                     platformAddressesTotal: account.platformAddresses.count,
                     registrationIndex: account.registrationIndex,
                     keyClass: account.keyClass)
             }
+        } catch {
+            Self.logger.error("platform credits fetch failed: \(error)")
+            rows = []
+            return
+        }
+        rows = projected
             .sorted { Self.sortKey(for: $0) < Self.sortKey(for: $1) }
     }
 
     /// The account's Platform credits over both address types. Only a
-    /// Platform payment account has post-quantum addresses.
-    static func platformCredits(of account: PersistentAccount, context: ModelContext) -> UInt64 {
+    /// Platform payment account has post-quantum addresses; throws when
+    /// theirs cannot be read.
+    static func platformCredits(of account: PersistentAccount, context: ModelContext) throws -> UInt64 {
         let classical = account.platformAddresses.reduce(UInt64(0)) { total, address in
             let sum = total.addingReportingOverflow(address.balance)
             return sum.overflow ? .max : sum.partialValue
         }
         guard account.accountType == 14 else { return classical }
-        let postQuantum = PlatformBalanceReader.postQuantumCredits(
+        let postQuantum = try PlatformBalanceReader.postQuantumCredits(
             context: context,
             walletId: account.wallet.walletId,
             networkRaw: account.wallet.networkRaw,
