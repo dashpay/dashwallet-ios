@@ -178,7 +178,10 @@ final class CardsRelaySignInLogTests: XCTestCase {
         try await body()
         try? await Task.sleep(nanoseconds: 400_000_000)
         DDLog.flushLog()
-        return capture.texts.map { $0.replacingOccurrences(of: Self.prefix, with: "") }
+        // A line written through AppLogger carries its thread, category and level tag before the prefix.
+        return capture.texts.map { text in
+            text.range(of: Self.prefix).map { String(text[$0.upperBound...]) } ?? text
+        }
     }
 
     private func assertNoSecrets(_ lines: [String], file: StaticString = #filePath, line: UInt = #line) {

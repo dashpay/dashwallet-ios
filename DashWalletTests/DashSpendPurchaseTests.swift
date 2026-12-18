@@ -200,7 +200,7 @@ final class DashSpendPurchaseTests: XCTestCase {
     private func viewModelOnTheStubs(provider: GiftCardProvider) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
-            ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
+            ctx: ctx, piggyCards: piggyCards, cardsRelay: ctx, payments: payments, purchases: recorder)
         let viewModel = DashSpendPayViewModel(
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
