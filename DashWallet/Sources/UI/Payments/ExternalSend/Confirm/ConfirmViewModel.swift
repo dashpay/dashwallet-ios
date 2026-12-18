@@ -148,6 +148,44 @@ final class ConfirmViewModel: ObservableObject {
             : SendAmountViewModel.shortAddress(of: request.destination))
     }
 
+    /// The send as this sheet shows it, sent at `date`: the success screen of a send with no Core transaction.
+    func sentDetails(at date: Date) -> SendSuccessDetails {
+        // Also where this sheet showed the amount as an estimate (a rounded sweep) or quoted the recipient less.
+        let isAmountEstimate = Self.recipientGetsAnEstimate(request.route, isMax: request.isMax)
+            || isPreparedAmountRounded || quotedRecipientDuffs != nil
+        let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
+        let spoken = String(localized: "\(figure) DASH", comment: "External send: a Dash amount read by VoiceOver")
+        let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "External send") : $0 }
+        return SendSuccessDetails(
+            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountAccessibilityText: [about(spoken), amountFiatText.map(about)].compactMap { $0 }.joined(separator: ", "),
+            fiatText: amountFiatText.map { isAmountEstimate ? "~ " + $0 : $0 }, fromText: fromText,
+            toText: named(SendAmountViewModel.fullAddress(of: request.destination)), feeText: feeText,
+            feeAccessibilityText: feeAccessibilityValue, date: date, dateText: SendSuccessDetails.dateText(of: date))
+    }
+
+    /// Whether the recipient may get another amount than the one this sheet shows, beyond a credit's rounding to
+    /// whole duffs: the success screen then marks the amount "~" and reads it "about".
+    static func recipientGetsAnEstimate(_ route: SendRoute, isMax: Bool) -> Bool {
+        switch route {
+        case .platformToCore, .identityToCore:
+            // A withdrawal's asset unlock pays the amount less its Core fee (rs-dpp asset-unlock info v1, protocol
+            // 14+), and a Platform Max withdraws what the fee charged at execution leaves.
+            return true
+        case .coreToIdentity:
+            // The identity is credited the whole lock, the amount plus what its fee reserve leaves.
+            return true
+        case .coreToShielded:
+            // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
+            return isMax
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform, .identityToIdentity:
+            // The amount shown is the recipient's, the fee paid apart; a Shielded → Core quote below the amount is
+            // this sheet's own (`quotedRecipientDuffs`).
+            return false
+        }
+    }
+
     /// What VoiceOver reads for the To row: the whole recipient, expanded or not.
     var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
 

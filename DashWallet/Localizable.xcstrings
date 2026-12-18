@@ -9514,7 +9514,7 @@
       }
     },
     "%@ DASH" : {
-      "comment" : "DashConnect funding limit keypad: a typed amount\nDashSpend: a Dash amount read by VoiceOver",
+      "comment" : "DashConnect funding limit keypad: a typed amount\nDashSpend: a Dash amount read by VoiceOver\nExternal send: a Dash amount read by VoiceOver",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -174960,6 +174960,7 @@
       }
     },
     "Date" : {
+      "comment" : "External send",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
