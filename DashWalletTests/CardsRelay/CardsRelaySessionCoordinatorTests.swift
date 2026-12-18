@@ -768,6 +768,142 @@ final class CardsRelaySessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(sentRefreshTokens.count, 2)
     }
 
+    // MARK: - A renewal that never left the device is no presentation (review T5)
+
+    func testRenewalThatNeverLeftTheDeviceSpendsNoPresentationAndClearsTheMark() async throws {
+        try await holdSession()
+        for _ in 0..<3 {
+            CardsRelayStubURLProtocol.stub(path: renewalPath, answer: .failure(.notConnectedToInternet))
+            await assertThrows(.connectionFailed) { try await coordinator.sessionRefused(generation: 1, for: walletA) }
+            let stored = try await store.inner.load(key(walletA))
+            XCTAssertEqual(stored, CardsRelayStoredSession(pair: pair(1), renewalStarted: false),
+                           "the mark of a renewal that was never sent is kept")
+        }
+        XCTAssertEqual(sentRefreshTokens.count, 3, "an unsent renewal ended the session or skipped a send")
+        stubRenewal(answeringWith: 2)
+        let renewed = try await coordinator.sessionRefused(generation: 1, for: walletA)
+        XCTAssertEqual(renewed.accessToken, "test-access-2")
+    }
+
+    /// A send whose outcome is unknown still counts: after it, an unsent one does not reset the budget.
+    func testRenewalThatNeverLeftTheDeviceAfterAnUnknownOutcomeKeepsTheMark() async throws {
+        try await holdSession()
+        CardsRelayStubURLProtocol.stub(path: renewalPath, answers: [.failure(.timedOut), .failure(.cannotFindHost)])
+
+        await assertThrows(.connectionFailed) { try await coordinator.sessionRefused(generation: 1, for: walletA) }
+
+        let stored = try await store.inner.load(key(walletA))
+        XCTAssertEqual(stored?.renewalStarted, true, "the credential may be spent, yet a relaunch would restore it")
+    }
+
+    /// Every 429 is a wait that CardsRelay answered before it looked at the credential: no presentation, mark cleared.
+    func testRenewalLimitedWithAnotherCodeThanRateLimitedSpendsNoPresentation() async throws {
+        try await holdSession()
+        let limited = #"{"code": "BRAND_NEW_LIMIT", "retryAfter": 5}"#
+        for _ in 0..<3 {
+            CardsRelayStubURLProtocol.stub(path: renewalPath, status: 429, body: limited)
+            await assertThrows(.unrecognised(code: "BRAND_NEW_LIMIT", httpStatus: 429, inputs: [], retryAfter: 5)) {
+                try await self.coordinator.sessionRefused(generation: 1, for: self.walletA)
+            }
+            let stored = try await store.inner.load(key(walletA))
+            XCTAssertEqual(stored?.renewalStarted, false, "the mark of a limited renewal is kept")
+        }
+        XCTAssertEqual(sentRefreshTokens.count, 3)
+        stubRenewal(answeringWith: 2)
+        let renewed = try await coordinator.sessionRefused(generation: 1, for: walletA)
+        XCTAssertEqual(renewed.accessToken, "test-access-2")
+    }
+
+    // MARK: - A failed end marks the record so a relaunch ends it (review T7)
+
+    private func relaunchedCredential() async throws -> CardsRelayCredential {
+        let relaunched = CardsRelaySessionCoordinators(
+            store: store, clock: testClock.clock,
+            transport: CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration()),
+            log: { _ in })
+        return try await relaunched.coordinator(for: .testnet).credential(for: walletA)
+    }
+
+    func testSignOutWhoseEndFailsMarksTheRecordSoARelaunchEndsIt() async throws {
+        try await holdSession()
+        await store.inner.setFailing(.end, true)
+
+        await assertThrows(.sessionStoreFailed) { try await coordinator.signOut(walletA) }
+
+        await store.inner.setFailing(.end, false)
+        await assertThrows(.renewalAbandoned) { try await self.relaunchedCredential() }
+        XCTAssertTrue(CardsRelayStubURLProtocol.requests.isEmpty, "the signed-out session was used after a relaunch")
+        XCTAssertEqual(recorder.lines.filter { $0.contains("ending the session's record failed, it is marked") }.count,
+                       1, "\(recorder.lines)")
+    }
+
+    /// `endSession` with an unmarked record (a refusal after the call's renewal): only the fallback marks it.
+    func testSignInAgainAfterTheCallsRenewalWhoseEndFailsMarksTheRecordSoARelaunchEndsIt() async throws {
+        try await holdSession()
+        await store.inner.setFailing(.end, true)
+
+        await assertThrows(.authInvalid) {
+            try await self.coordinator.sessionRefusedAfterRepeat(generation: 1, for: self.walletA)
+        }
+
+        let stored = try await store.inner.load(key(walletA))
+        XCTAssertEqual(stored, CardsRelayStoredSession(pair: pair(1), renewalStarted: true),
+                       "the ended session's record is unmarked, so a relaunch would restore it")
+        await store.inner.setFailing(.end, false)
+        await assertThrows(.renewalAbandoned) { try await self.relaunchedCredential() }
+        XCTAssertTrue(sentRefreshTokens.isEmpty)
+    }
+
+    func testSignOutWhoseEndAndMarkFailLogsBoth() async throws {
+        try await holdSession()
+        await store.inner.setFailing(.end, true)
+        await store.inner.setFailing(.markRenewalStarted, true)
+
+        await assertThrows(.sessionStoreFailed) { try await coordinator.signOut(walletA) }
+
+        let both = "ending the session's record failed, and marking it failed too"
+        XCTAssertEqual(recorder.lines.filter { $0.contains(both) }.count, 1, "\(recorder.lines)")
+    }
+
+    /// A sign-in while the sign-out's end is suspended owns the record: the failed end's fallback mark must not land on
+    /// the new sign-in's record (review T7).
+    func testFailedEndOfASignOutDoesNotMarkTheRecordOfASignInDuringTheEnd() async throws {
+        try await holdSession()
+        await store.holdEndBeforeApplying()
+        await store.inner.setFailing(.end, true)
+        let signingOut = Task { try await self.coordinator.signOut(self.walletA) }
+        await waitUntil("the sign-out's end to reach the store") { await self.store.endEntries >= 1 }
+        let adopting = Task { await self.coordinator.adopt(self.pair(2), for: self.walletA) }
+        await waitUntil("the sign-in's save to queue behind the end") {
+            await self.coordinator.queuedWrites(for: self.walletA) >= 1
+        }
+
+        await store.releasePreHeldWrites()
+        let signOutResult = await signingOut.result
+        let signedIn = await adopting.value
+
+        if case .success = signOutResult { XCTFail("the failed end was reported as a sign-out") }
+        let stored = try await store.inner.load(key(walletA))
+        XCTAssertEqual(stored, CardsRelayStoredSession(pair: pair(2), renewalStarted: false),
+                       "the sign-out's fallback mark landed on the new sign-in's record")
+        let held = try await coordinator.credential(for: walletA)
+        XCTAssertEqual(held, signedIn)
+    }
+
+    /// A sign-in after the failed sign-out owns the record: it is saved unmarked and restored by a relaunch.
+    func testSignInAfterASignOutWhoseEndFailedIsRestoredByARelaunch() async throws {
+        try await holdSession()
+        await store.inner.setFailing(.end, true)
+        await assertThrows(.sessionStoreFailed) { try await coordinator.signOut(walletA) }
+
+        _ = try await coordinator.adopt(pair(2), for: walletA, signOutsBefore: 1)
+
+        let stored = try await store.inner.load(key(walletA))
+        XCTAssertEqual(stored, CardsRelayStoredSession(pair: pair(2), renewalStarted: false))
+        let restored = try await relaunchedCredential()
+        XCTAssertEqual(restored.accessToken, "test-access-2")
+    }
+
     // MARK: - A refusal that is not about the session (AC-07c)
 
     /// Two calls wait on one renewal that is answered with `status`/`body`; checks the state afterwards and
@@ -1631,7 +1767,8 @@ final class CardsRelaySessionCoordinatorTests: XCTestCase {
         await assertThrows(.sessionStoreFailed) { try await coordinator.signOut(walletA) }
 
         let kept = try await store.inner.load(key(walletA))
-        XCTAssertNotNil(kept, "a failed end changes nothing in the store")
+        XCTAssertEqual(kept, CardsRelayStoredSession(pair: pair(1), renewalStarted: true),
+                       "a failed end leaves the record unmarked, so a relaunch would restore it")
         do {
             let credential = try await coordinator.credential(for: walletA)
             XCTFail("the session was used after the sign-out: \(credential)")
@@ -1826,7 +1963,8 @@ final class CardsRelaySessionCoordinatorTests: XCTestCase {
             try await coordinator.sessionRefusedAfterRepeat(generation: 1, for: walletA)
         }
 
-        assertOneStoreLine("ending")
+        XCTAssertEqual(storeLines, ["ending the session failed, it is not used again in this run",
+                                    "ending the session's record failed, it is marked so a relaunch ends it"])
         assertNoSecrets()
     }
 
