@@ -716350,6 +716350,9 @@
         }
       }
     },
+    "Your Platform balance changed while you were confirming. Nothing was sent. Go back, check the fee and confirm again." : {
+      "comment" : "Send from Platform: the balance changed between the confirmation and sending"
+    },
     "Your previous payment was found. Continue to finish creating the identity and username without paying again." : {
       "comment" : "DashPay registration recovery",
       "localizations" : {

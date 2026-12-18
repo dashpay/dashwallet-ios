@@ -1555,9 +1555,9 @@ final class SendViewModel: ObservableObject {
 
     /// What a Platform → Platform transfer must leave for its fee. With
     /// credits on the wallet's own post-quantum addresses it is not known:
-    /// Max is then not offered, a typed amount is held to the classical
-    /// headroom at least, and the SDK refuses, before it signs, an amount its
-    /// own reserve does not leave room for.
+    /// Max is then not offered, a typed amount is held to the balance only,
+    /// and the SDK refuses, before it signs, an amount its own reserve does
+    /// not leave room for.
     private var platformTransferReserve: OwnPlatformFunds.TransferReserve {
         OwnPlatformFunds.transferReserve(
             postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
@@ -1592,7 +1592,12 @@ final class SendViewModel: ObservableObject {
             // (`platformShieldCapacity`) in its route branches.
             return 0
         case .platformToPlatform:
-            return Self.platformTransferFeeReserveCredits
+            // An unknown reserve holds nothing back here: the classical
+            // figure is not a bound on it, and the SDK's own check decides.
+            switch platformTransferReserve {
+            case .known(let credits): return credits
+            case .unknown: return 0
+            }
         case .shieldedToCore:
             // Worst-case note selection for a bundle the size limit actually
             // admits, and the Core fee — same as the internal transfer's reserve.

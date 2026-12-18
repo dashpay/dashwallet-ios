@@ -149,9 +149,13 @@ final class WalletAccountDetailViewModel: ObservableObject {
                     entry.index == index
             }
 
-        detail = Self.project(
-            persisted, live: live,
-            platformCredits: WalletAccountsViewModel.platformCredits(of: persisted, context: context))
+        // A balance that cannot be read in full is not shown in part.
+        guard let platformCredits = try? WalletAccountsViewModel.platformCredits(of: persisted, context: context) else {
+            Self.logger.error("reload: platform credits fetch failed")
+            detail = nil
+            return
+        }
+        detail = Self.project(persisted, live: live, platformCredits: platformCredits)
     }
 
     private static func project(

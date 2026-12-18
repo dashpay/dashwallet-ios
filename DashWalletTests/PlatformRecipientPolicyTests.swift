@@ -254,7 +254,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         for (address, version, refusal) in table {
             var pins = 0
             let coordinator = coordinator(version: version) { pins += 1 }
-            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000)
+            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, feeShownAsUnknown: false)
             XCTAssertEqual(pins, 0)
             XCTAssertEqual(coordinator.phase, .failed(refusal.localizedDescription))
         }
@@ -266,7 +266,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
             var version = before
             let coordinator = ShieldedTransferCoordinator(
                 authorize: { version = 16 }, verifiedProtocolVersion: { version })
-            await coordinator.performPlatformSend(destination: classical, amountCredits: 1_000)
+            await coordinator.performPlatformSend(destination: classical, amountCredits: 1_000, feeShownAsUnknown: false)
             XCTAssertEqual(coordinator.phase, .failed(Refusal.retired.localizedDescription))
         }
     }
@@ -276,7 +276,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         for (address, version) in table {
             var pins = 0
             let coordinator = coordinator(version: version) { pins += 1 }
-            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000)
+            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, feeShownAsUnknown: false)
             XCTAssertEqual(pins, 1, "\(address) \(String(describing: version))")
         }
     }
@@ -285,7 +285,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         var pins = 0
         let coordinator = coordinator(version: 16) { pins += 1 }
         await coordinator.performPlatformSend(
-            destination: Sample.p2pqkh(isMainnet: !WalletEnvironment.isMainnet), amountCredits: 1_000)
+            destination: Sample.p2pqkh(isMainnet: !WalletEnvironment.isMainnet), amountCredits: 1_000, feeShownAsUnknown: false)
         XCTAssertEqual(pins, 0)
         XCTAssertEqual(
             coordinator.phase,

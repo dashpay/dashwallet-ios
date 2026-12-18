@@ -166,4 +166,14 @@ final class OwnPlatformFundsTests: XCTestCase {
             OwnPlatformFunds.appendingNotUsableForIdentityNote(to: "short", postQuantumCredits: 200_000_000),
             "short " + note)
     }
+
+    func testAConfirmationThatNamedTheClassicalFeeHoldsOnlyWithoutPostQuantumCredits() {
+        XCTAssertTrue(OwnPlatformFunds.transferConfirmationHolds(feeShownAsUnknown: false, postQuantumCredits: 0))
+        XCTAssertFalse(OwnPlatformFunds.transferConfirmationHolds(feeShownAsUnknown: false, postQuantumCredits: 1))
+    }
+
+    func testAConfirmationThatNamedNoFeeHoldsWhateverTheBalancesAre() {
+        XCTAssertTrue(OwnPlatformFunds.transferConfirmationHolds(feeShownAsUnknown: true, postQuantumCredits: 0))
+        XCTAssertTrue(OwnPlatformFunds.transferConfirmationHolds(feeShownAsUnknown: true, postQuantumCredits: 9))
+    }
 }

@@ -73,14 +73,14 @@ enum PlatformBalanceReader {
     /// The proven credits on the post-quantum addresses of one Platform
     /// payment account. `networkRaw` is the wallet row's; `nil` (metadata
     /// not filled in yet) matches every network the container holds. An
-    /// overflowing sum saturates; a failed fetch counts nothing.
+    /// overflowing sum saturates; a failed fetch throws.
     static func postQuantumCredits(
         context: ModelContext, walletId: Data, networkRaw: UInt32?, accountIndex: UInt32, keyClass: UInt32
-    ) -> UInt64 {
-        let rows = (try? context.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+    ) throws -> UInt64 {
+        let rows = try context.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
             predicate: #Predicate {
                 $0.walletId == walletId && $0.accountIndex == accountIndex && $0.keyClass == keyClass
-            }))) ?? []
+            }))
         return rows
             .filter { networkRaw == nil || $0.networkRaw == networkRaw }
             .reduce(UInt64(0)) { total, row in

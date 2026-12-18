@@ -1987,7 +1987,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// bech32m address, via `PlatformSendExecutor` (credit transfer, inputs
     /// auto-selected largest-first). Stages: `.signing → .broadcasting →
     /// .success` — a single opaque transition, no proof and no asset lock.
-    func performPlatformSend(destination: String, amountCredits: UInt64) async {
+    ///
+    /// `feeShownAsUnknown` is what the confirmation said about the fee; the
+    /// transfer is refused when that no longer holds.
+    func performPlatformSend(destination: String, amountCredits: UInt64, feeShownAsUnknown: Bool) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: platform→platform send amount=\(amountCredits, privacy: .private) credits")
 
@@ -2005,7 +2008,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             try await PlatformSendExecutor.shared.transfer(
                 destination: destination,
-                amount: amountCredits)
+                amount: amountCredits,
+                feeShownAsUnknown: feeShownAsUnknown)
         } catch {
             handlePlatformSpendError(Self.outsideRecipientError(error))
             return
