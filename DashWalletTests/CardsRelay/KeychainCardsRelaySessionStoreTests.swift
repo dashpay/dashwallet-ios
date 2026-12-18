@@ -28,7 +28,15 @@ private final class FailingCardsRelayKeychain: @unchecked Sendable {
     private var failRead = false
     private var failAdd = false
     private var failDelete = false
+    private var failItemRead = false
     private var failDeleteAccounts: Set<String> = []
+
+    /// Fails item reads only, while the account listing still works.
+    func set(itemRead: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        failItemRead = itemRead
+    }
 
     /// Fails every delete of the given accounts, whatever the all-deletes flag says.
     func failDelete(accounts: Set<String>) {
@@ -61,7 +69,7 @@ private final class FailingCardsRelayKeychain: @unchecked Sendable {
         let live = CardsRelayKeychain.live
         return CardsRelayKeychain(
             read: { [self] service, account in
-                if flag(\.failRead) { throw Failure() }
+                if flag(\.failRead) || flag(\.failItemRead) { throw Failure() }
                 return try live.read(service, account)
             },
             add: { [self] service, account, data in
@@ -80,9 +88,30 @@ private final class FailingCardsRelayKeychain: @unchecked Sendable {
     }
 }
 
+/// Defaults that can act as unreadable, as before the first unlock after a reboot, and record every write.
+private final class LockedDefaults: UserDefaults {
+    var unreadable = false
+    private(set) var writes: [String] = []
+
+    override func string(forKey defaultName: String) -> String? { unreadable ? nil : super.string(forKey: defaultName) }
+    override func stringArray(forKey defaultName: String) -> [String]? {
+        unreadable ? nil : super.stringArray(forKey: defaultName)
+    }
+    override func bool(forKey defaultName: String) -> Bool { unreadable ? false : super.bool(forKey: defaultName) }
+    override func set(_ value: Any?, forKey defaultName: String) {
+        writes.append(defaultName)
+        super.set(value, forKey: defaultName)
+    }
+    override func set(_ value: Bool, forKey defaultName: String) {
+        writes.append(defaultName)
+        super.set(value, forKey: defaultName)
+    }
+}
+
 final class KeychainCardsRelaySessionStoreTests: XCTestCase {
     private static let retiredKey = "cardsRelaySession.v1.retiredRecordIds"
     private static let installSweptKey = "cardsRelaySession.v1.installSwept"
+    private static let installIdKey = "cardsRelaySession.v1.installId"
 
     private let walletA = Data("test-wallet-a".utf8)
     private let walletB = Data("test-wallet-b".utf8)
@@ -206,6 +235,8 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         XCTAssertEqual(item.json["renewalStarted"] as? Bool, false)
         let recordId = try XCTUnwrap(item.json["recordId"] as? String)
         XCTAssertNotNil(UUID(uuidString: recordId))
+        let installId = try XCTUnwrap(item.json["installId"] as? String, "the item does not name its install")
+        XCTAssertEqual(installId, defaults.string(forKey: Self.installIdKey))
         XCTAssertEqual(itemCount(), 1)
     }
 
@@ -277,6 +308,7 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         try await signIn(store, k, email: emailA, pair: pair(1))
         let first = try XCTUnwrap(rawItem(account(walletA, "testnet"))).json["recordId"] as? String
 
+        try await store.end(k)
         try await signIn(store, k, email: emailB, pair: pair(2))
 
         let item = try XCTUnwrap(rawItem(account(walletA, "testnet")))
@@ -288,6 +320,31 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         XCTAssertEqual(loaded, CardsRelayStoredSession(pair: pair(2), renewalStarted: false))
         let state = try await store.signInState(for: k)
         XCTAssertEqual(state, .signedIn(email: emailB))
+    }
+
+    /// A sign-in staged its email and was never verified; the live session's renewal is saved meanwhile: the item
+    /// keeps the live session's record id and email (PR #1648 review), and the staged email stays for its own save.
+    func testARenewalSavedWhileAnotherEmailIsStagedKeepsTheRecordIdAndEmail() async throws {
+        let k = key(walletA, .testnet)
+        let store = makeStore()
+        try await signIn(store, k, email: emailA, pair: pair(1))
+        let before = try XCTUnwrap(rawItem(account(walletA, "testnet")))
+
+        await store.stageEmail(emailB, for: k)
+        try await store.save(pair(2), for: k)
+
+        let item = try XCTUnwrap(rawItem(account(walletA, "testnet")))
+        XCTAssertEqual(item.json["recordId"] as? String, before.json["recordId"] as? String)
+        XCTAssertEqual(item.json["email"] as? String, emailA, "the renewal took the unverified email")
+        XCTAssertEqual(item.json["accessToken"] as? String, "test-access-2")
+        let state = try await store.signInState(for: k)
+        XCTAssertEqual(state, .signedIn(email: emailA))
+
+        // The live item goes without `end` (which drops a staged email): the staged email is still there.
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+        try await store.save(pair(3), for: k)
+        let next = try await store.signInState(for: k)
+        XCTAssertEqual(next, .signedIn(email: emailB), "the staged email was lost to the renewal")
     }
 
     func testStagedEmailIsUsedOnceAndALaterStageReplacesAnEarlierOne() async throws {
@@ -514,7 +571,9 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         let store = makeStore()
         try await signIn(store, key(walletA, .testnet), email: emailA, pair: pair(1))
         try await signIn(store, key(walletB, .mainnet), email: emailB, pair: pair(2))
+        // A reinstall: the app's defaults are gone, the Keychain items stay.
         defaults.removeObject(forKey: Self.installSweptKey)
+        defaults.removeObject(forKey: Self.installIdKey)
     }
 
     /// Retires walletA's testnet item: its delete fails in `end`. Returns the retired record id.
@@ -528,7 +587,7 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         return id
     }
 
-    /// Reflection of the store shows nothing: not a staged email, not the keys written this run (self-review U1).
+    /// Reflection of the store shows nothing: not a staged email, not the install id (self-review U1).
     func testReflectionOfTheStoreShowsNoStagedEmail() async throws {
         let store = makeStore()
         await store.stageEmail(emailA, for: key(walletA, .testnet))
@@ -984,6 +1043,125 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         XCTAssertEqual(relaunched?.pair, pair(3), "the next launch deleted a sign-in of this run")
     }
 
+    /// The install sweep cannot delete one earlier item on this launch, a sign-in is saved, and the app ends before
+    /// the sweep finishes: the next launch's sweep keeps that sign-in (PR #1648 review).
+    func testASignInOfAnInstallWhoseSweepNeverFinishedSurvivesTheNextLaunch() async throws {
+        try await seedOldInstallItems()
+        failing.failDelete(accounts: [account(walletA, "testnet")])
+        let signedIn = key(walletB, .testnet)
+        try await signIn(makeStore(), signedIn, email: emailB, pair: pair(3))
+        XCTAssertNil(defaults.object(forKey: Self.installSweptKey))
+
+        failing.failDelete(accounts: [])
+        let relaunched = makeStore()
+        await relaunched.sweep()
+
+        XCTAssertTrue(defaults.bool(forKey: Self.installSweptKey))
+        XCTAssertNil(rawItem(account(walletA, "testnet")), "the earlier install's item survived")
+        let loaded = try await relaunched.load(signedIn)
+        XCTAssertEqual(loaded?.pair, pair(3), "the relaunch deleted a sign-in of this install")
+        let state = try await relaunched.signInState(for: signedIn)
+        XCTAssertEqual(state, .signedIn(email: emailB))
+    }
+
+    /// An earlier install's item the install sweep cannot delete is not read on a later launch either.
+    func testAnEarlierInstallsUndeletableItemIsNotReadOnALaterLaunch() async throws {
+        try await seedOldInstallItems()
+        failing.failDelete(accounts: [account(walletA, "testnet")])
+        await makeStore().sweep()
+
+        let relaunched = makeStore()
+        await relaunched.sweep()
+        let loaded = try await relaunched.load(key(walletA, .testnet))
+        XCTAssertNil(loaded, "a later launch read the earlier install's item")
+        let state = try await relaunched.signInState(for: key(walletA, .testnet))
+        XCTAssertEqual(state, .signedOut)
+    }
+
+    /// An item written before items named their install, by an install whose sweep had finished: it is this install's,
+    /// is read, and gets the install id with its next write.
+    func testAnItemWithoutAnInstallIdIsThisInstallsOnceTheSweepFinished() async throws {
+        let k = key(walletA, .testnet)
+        let legacy: [String: Any] = ["recordId": UUID().uuidString, "accessToken": "test-access-1",
+                                     "refreshToken": "test-refresh-1", "renewalStarted": false, "email": emailA]
+        try seedRaw(account(walletA, "testnet"), JSONSerialization.data(withJSONObject: legacy))
+        let store = makeStore()
+        await store.sweep()
+
+        let loaded = try await store.load(k)
+        XCTAssertEqual(loaded?.pair, pair(1))
+        let state = try await store.signInState(for: k)
+        XCTAssertEqual(state, .signedIn(email: emailA))
+        try await store.markRenewalStarted(for: k)
+        XCTAssertEqual(rawItem(account(walletA, "testnet"))?.json["installId"] as? String,
+                       defaults.string(forKey: Self.installIdKey))
+    }
+
+    /// The same item on an install whose sweep has not finished may be an earlier install's: it is deleted.
+    func testAnItemWithoutAnInstallIdIsSweptBeforeTheInstallSweepFinished() async throws {
+        defaults.removeObject(forKey: Self.installSweptKey)
+        let legacy: [String: Any] = ["recordId": UUID().uuidString, "accessToken": "test-access-1",
+                                     "refreshToken": "test-refresh-1", "renewalStarted": false, "email": emailA]
+        try seedRaw(account(walletA, "testnet"), JSONSerialization.data(withJSONObject: legacy))
+
+        await makeStore().sweep()
+
+        XCTAssertEqual(itemCount(), 0)
+    }
+
+    /// The install id did not reach the disk before the app ended, the item did: the next launch's id differs, and the
+    /// item, never read again, is deleted by the launch sweep instead of staying on the device.
+    func testAnItemOfAnInstallIdThatWasLostIsDeletedAtTheNextLaunch() async throws {
+        try await signIn(makeStore(), key(walletA, .testnet), email: emailA, pair: pair(1))
+        defaults.removeObject(forKey: Self.installIdKey)
+
+        let relaunched = makeStore()
+        await relaunched.sweep()
+
+        XCTAssertEqual(itemCount(), 0, "the unreadable session stayed on the device")
+    }
+
+    /// A launch before the first unlock after a reboot: the defaults and the items cannot be read. The store makes no
+    /// install id, writes nothing to the defaults and deletes nothing; once the device is unlocked, the session is
+    /// there (PR #1648 self-review).
+    func testALaunchBeforeTheFirstUnlockMakesNoInstallIdAndOverwritesNothing() async throws {
+        let retiredId = try await retireWalletATestnet()
+        try await signIn(makeStore(), key(walletB, .testnet), email: emailB, pair: pair(2))
+        let installId = try XCTUnwrap(defaults.string(forKey: Self.installIdKey))
+        let locked = try XCTUnwrap(LockedDefaults(suiteName: suiteName))
+        locked.unreadable = true
+        failing.set(itemRead: true)
+
+        let early = KeychainCardsRelaySessionStore(service: service, defaults: locked, keychain: failing.seam)
+        await early.sweep()
+        _ = try? await early.signInState(for: key(walletB, .testnet))
+
+        XCTAssertTrue(locked.writes.isEmpty, "written before the first unlock: \(locked.writes)")
+        XCTAssertEqual(itemCount(), 2, "an item was deleted before the first unlock")
+        locked.unreadable = false
+        failing.set(itemRead: false)
+        XCTAssertEqual(defaults.string(forKey: Self.installIdKey), installId)
+        XCTAssertEqual(retiredIds(), [retiredId])
+        let state = try await makeStore().signInState(for: key(walletB, .testnet))
+        XCTAssertEqual(state, .signedIn(email: emailB))
+    }
+
+    /// Reads and sweeps never make an install id; a write that the Keychain refused makes none either.
+    func testOnlyAWriteTheKeychainTookMakesTheInstallId() async throws {
+        let store = makeStore()
+        await store.sweep()
+        _ = try await store.signInState(for: key(walletA, .testnet))
+        XCTAssertNil(defaults.string(forKey: Self.installIdKey), "a read or a sweep made an install id")
+
+        failing.set(add: true)
+        await assertThrows { try await self.signIn(store, self.key(self.walletA, .testnet), email: self.emailA, pair: self.pair(1)) }
+        failing.set(add: false)
+        XCTAssertNil(defaults.string(forKey: Self.installIdKey), "a refused write made an install id")
+
+        try await signIn(store, key(walletA, .testnet), email: emailA, pair: pair(1))
+        XCTAssertNotNil(defaults.string(forKey: Self.installIdKey))
+    }
+
     // MARK: - Keychain unreadable
 
     func testSignInStateThrowsWhenTheKeychainCannotBeRead() async throws {
@@ -996,7 +1174,7 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
 
     func testWipeResetOfUserDefaultsStoresLeavesTheRetiredListAndTheInstallMarker() throws {
         let standard = UserDefaults.standard
-        let keys = [Self.retiredKey, Self.installSweptKey, "cardsRelaySession.v1.retiredAccountDigests"]
+        let keys = [Self.retiredKey, Self.installSweptKey, "cardsRelaySession.v1.retiredAccountDigests", Self.installIdKey]
         let saved = keys.map { standard.object(forKey: $0) }
         defer {
             for (name, value) in zip(keys, saved) {
@@ -1006,6 +1184,7 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         standard.set(["11111111-1111-4111-8111-111111111111"], forKey: Self.retiredKey)
         standard.set(true, forKey: Self.installSweptKey)
         standard.set(["test-digest"], forKey: keys[2])
+        standard.set("test-install-id", forKey: Self.installIdKey)
 
         SwiftDashSDKWalletWiper.resetUserDefaultsStoresForWipe()
 
@@ -1013,6 +1192,7 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
 
         XCTAssertEqual(standard.stringArray(forKey: Self.retiredKey), ["11111111-1111-4111-8111-111111111111"])
         XCTAssertEqual(standard.object(forKey: Self.installSweptKey) as? Bool, true)
+        XCTAssertEqual(standard.string(forKey: Self.installIdKey), "test-install-id")
     }
 
     // MARK: - Sweep log lines (public-api §6)
@@ -1031,6 +1211,7 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         await makeStore().sweep()
         failing.set(delete: true)
         defaults.removeObject(forKey: Self.installSweptKey)
+        defaults.removeObject(forKey: Self.installIdKey)
         await makeStore().sweep()
         DDLog.flushLog()
         DDLog.remove(capture)
@@ -1038,6 +1219,13 @@ final class KeychainCardsRelaySessionStoreTests: XCTestCase {
         let texts = capture.texts
         XCTAssertTrue(texts.contains { $0.contains("removed") }, "no sweep line names the outcome removed: \(texts)")
         XCTAssertTrue(texts.contains { $0.contains("failed") }, "no sweep line names the outcome failed: \(texts)")
+        // A sweep failure is retried later: a background failure, written as a warning (ADR-0085).
+        for text in texts where text.contains("failed") {
+            XCTAssertTrue(text.contains("WARNING"), "a sweep failure is not a warning: \(text)")
+        }
+        for text in texts where text.contains("removed") {
+            XCTAssertFalse(text.contains("WARNING"), "a removal is written as a warning: \(text)")
+        }
         for text in texts {
             for secret in secrets {
                 XCTAssertFalse(text.contains(secret), "a log line leaks an id, email or token: \(text)")

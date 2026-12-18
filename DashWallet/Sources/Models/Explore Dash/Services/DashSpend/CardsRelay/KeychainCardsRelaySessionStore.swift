@@ -20,6 +20,8 @@ import CryptoKit
 import Foundation
 import Security
 
+private let logger = AppLogger(category: "cardsrelay-session-store")
+
 /// The Keychain operations the session store needs, as closures so tests can fail any of them.
 struct CardsRelayKeychain: Sendable {
     struct Failure: Error {
@@ -119,6 +121,10 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
         var refreshToken: String
         var renewalStarted: Bool
         var email: String
+        /// The install that wrote the item. The defaults that hold the current one go with the app, the Keychain
+        /// stays, so an item with another id is an earlier install's. `nil` in an item written before the field
+        /// existed: it is this install's once the install sweep finished, because that sweep left no other item.
+        var installId: String?
 
         var description: String { "KeychainCardsRelaySessionStore.Item(<redacted>)" }
     }
@@ -126,10 +132,11 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
     private let service: String
     private static let retiredKey = "cardsRelaySession.v1.retiredRecordIds"
     private static let installSweptKey = "cardsRelaySession.v1.installSwept"
+    private static let installIdKey = "cardsRelaySession.v1.installId"
     /// SHA-256 digests of the accounts whose item could not be deleted and whose record id could not be read.
     private static let retiredAccountsKey = "cardsRelaySession.v1.retiredAccountDigests"
 
-    /// What the Keychain holds for one key, after the install marker and the retired list.
+    /// What the Keychain holds for one key, after its install id and the retired list.
     private enum Stored {
         case none
         case live(Item)
@@ -142,9 +149,7 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
     private var stagedEmails: [CardsRelaySessionKey: String] = [:]
     /// Set once a failed install sweep was logged: the retries of this run write no further failure lines.
     private var installSweepFailureLogged = false
-    /// The keys this run wrote. Readable while the install marker is unset (a failed install sweep); no other item is,
-    /// and the retries of the install sweep leave them alone.
-    private var writtenThisRun: Set<CardsRelaySessionKey> = []
+    private var cachedInstallId: String?
 
     init(service: String = "org.dash.cardsrelay.session",
          defaults: UserDefaults = .standard,
@@ -177,24 +182,27 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
         )
     }
 
+    /// A save over the key's live item is a renewal: it keeps the item's record id and email, whatever email is
+    /// staged. Only a save with no live item takes the staged email, as a new record; the email is then used up.
     func save(_ pair: CardsRelaySessionPair, for key: CardsRelaySessionKey) throws {
         runInstallSweepOnce()
-        let item: Item
-        if let email = stagedEmails[key] {
-            item = Item(recordId: UUID().uuidString,
-                        accessToken: pair.accessToken,
-                        refreshToken: pair.refreshToken,
-                        renewalStarted: false,
-                        email: email)
-        } else {
-            guard var existing = try readItem(key) else { throw CardsRelayKeychain.Failure(status: errSecItemNotFound) }
+        switch try lookup(key) {
+        case .live(var existing):
             existing.accessToken = pair.accessToken
             existing.refreshToken = pair.refreshToken
             existing.renewalStarted = false
-            item = existing
+            try writeItem(existing, for: key)
+        case .none, .retired, .undecodable:
+            guard let email = stagedEmails[key] else { throw CardsRelayKeychain.Failure(status: errSecItemNotFound) }
+            try writeItem(Item(recordId: UUID().uuidString,
+                               accessToken: pair.accessToken,
+                               refreshToken: pair.refreshToken,
+                               renewalStarted: false,
+                               email: email,
+                               installId: nil),
+                          for: key)
+            stagedEmails[key] = nil
         }
-        try writeItem(item, for: key)
-        stagedEmails[key] = nil
     }
 
     func markRenewalStarted(for key: CardsRelaySessionKey) throws {
@@ -244,19 +252,28 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
     // MARK: - Sweep
 
     /// Every entry point starts here, so nothing this run writes is older than the install sweep. A failed install
-    /// sweep is tried again by the next store call of the run, leaving the keys this run wrote alone, and sets the
-    /// marker once every other item is gone; a run that never finishes it leaves the marker unset for the next launch.
+    /// sweep is tried again by the next store call, on this launch or a later one, leaving every item of this install
+    /// alone, and sets the marker once every other item is gone.
     private func runInstallSweepOnce() {
         guard !defaults.bool(forKey: Self.installSweptKey) else { return }
         sweepInstall()
     }
 
     private func sweepInstall() {
-        let keep = Set(writtenThisRun.map(Self.account(for:)))
         let logsFailures = !installSweepFailureLogged
+        let current = currentInstallId()
         var allRemoved = true
         do {
-            for account in try keychain.accounts(service) where !keep.contains(account) {
+            for account in try keychain.accounts(service) {
+                let data: Data?
+                do {
+                    data = try keychain.read(service, account)
+                } catch {
+                    allRemoved = false
+                    continue
+                }
+                guard let data else { continue }
+                if let item = try? JSONDecoder().decode(Item.self, from: data), isOfThisInstall(item, current) { continue }
                 if !removeLogged(account, logsFailure: logsFailures) { allRemoved = false }
             }
         } catch {
@@ -264,10 +281,11 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
         }
         if allRemoved {
             defaults.set(true, forKey: Self.installSweptKey)
-            log("install sweep removed")
+            logger.info("\(CardsRelayLog.prefix, privacy: .public)install sweep removed")
         } else if logsFailures {
             installSweepFailureLogged = true
-            log("install sweep failed")
+            // The sweep is tried again later: a background failure (ADR-0085).
+            logger.warning("\(CardsRelayLog.prefix, privacy: .public)install sweep failed")
         }
     }
 
@@ -298,16 +316,25 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
                 continue
             }
             guard let data else { continue }
-            guard let id = (try? JSONDecoder().decode(Item.self, from: data))?.recordId else {
+            guard let item = try? JSONDecoder().decode(Item.self, from: data) else {
                 _ = removeLogged(account)
                 continue
             }
+            // Another install's item is never read; one the install sweep missed (it was written before this
+            // install's id reached the disk) is deleted here.
+            guard isOfThisInstall(item, currentInstallId()) else {
+                _ = removeLogged(account)
+                continue
+            }
+            let id = item.recordId
             guard retired.contains(id) else { continue }
             if removeLogged(account) { removed.insert(id) } else { failed.insert(id) }
         }
         let kept = retired.filter { failed.contains($0) || (!complete && !removed.contains($0)) }
-        defaults.set(kept, forKey: Self.retiredKey)
-        defaults.set(keptAccounts.sorted(), forKey: Self.retiredAccountsKey)
+        // Written only when something changed: a list read as empty while the defaults could not be read (a launch
+        // before the first unlock) never overwrites the real one.
+        if kept != retired { defaults.set(kept, forKey: Self.retiredKey) }
+        if keptAccounts != retiredAccounts { defaults.set(keptAccounts.sorted(), forKey: Self.retiredAccountsKey) }
     }
 
     /// Deletes one item and writes one outcome line without its account or any value.
@@ -315,16 +342,13 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
         do {
             try keychain.delete(service, account)
             liftRetirement(of: account)
-            log("sweep item removed")
+            logger.info("\(CardsRelayLog.prefix, privacy: .public)sweep item removed")
             return true
         } catch {
-            if logsFailure { log("sweep item failed") }
+            // The item stays retired or unswept and is tried again later: a background failure (ADR-0085).
+            if logsFailure { logger.warning("\(CardsRelayLog.prefix, privacy: .public)sweep item failed") }
             return false
         }
-    }
-
-    private func log(_ text: String) {
-        DWLogger.log(CardsRelayLog.prefix + text)
     }
 
     private var retiredIds: [String] { defaults.stringArray(forKey: Self.retiredKey) ?? [] }
@@ -369,8 +393,9 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
         try writeItem(item, for: key)
     }
 
-    /// The live item; `nil` when none, retired, or an earlier install's item the install sweep could not delete;
-    /// throws for an undecodable one.
+    /// The live item; `nil` when none, retired, or an earlier install's item the install sweep has not deleted yet;
+    /// throws for an undecodable one once the install sweep finished (before it, such an item may be an earlier
+    /// install's, and reads as none).
     private func readItem(_ key: CardsRelaySessionKey) throws -> Item? {
         switch try lookup(key) {
         case .none, .retired: return nil
@@ -379,18 +404,47 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
         }
     }
 
+    /// Only an item of this install is ever read as a session. Before the install sweep finished, an item that does
+    /// not decode may be an earlier install's too, so it reads as none.
     private func lookup(_ key: CardsRelaySessionKey) throws -> Stored {
-        guard defaults.bool(forKey: Self.installSweptKey) || writtenThisRun.contains(key) else { return .none }
         if retiredAccountDigests.contains(Self.digest(of: Self.account(for: key))) { return .retired }
         guard let data = try keychain.read(service, Self.account(for: key)) else { return .none }
-        guard let item = try? JSONDecoder().decode(Item.self, from: data) else { return .undecodable }
+        guard let item = try? JSONDecoder().decode(Item.self, from: data) else {
+            return defaults.bool(forKey: Self.installSweptKey) ? .undecodable : .none
+        }
+        guard isOfThisInstall(item, currentInstallId()) else { return .none }
         return retiredIds.contains(item.recordId) ? .retired : .live(item)
     }
 
+    /// `current`: `nil` when no install id was made yet (a fresh install), or the defaults cannot be read.
+    private func isOfThisInstall(_ item: Item, _ current: String?) -> Bool {
+        if let id = item.installId { return id == current }
+        return defaults.bool(forKey: Self.installSweptKey)
+    }
+
+    /// The current install's id as the defaults hold it; never made here. `nil` before the first write of this
+    /// install, and while the defaults cannot be read (a launch before the first unlock after a reboot): a read or a
+    /// sweep then hides this install's items and deletes nothing it can read, since the Keychain is locked too. Only a
+    /// read id is kept for the run.
+    private func currentInstallId() -> String? {
+        if let cachedInstallId { return cachedInstallId }
+        cachedInstallId = defaults.string(forKey: Self.installIdKey)
+        return cachedInstallId
+    }
+
+    /// Every write stamps the current install's id, so an item written before the field existed gets it too. The first
+    /// write of an install makes the id and keeps it in the defaults only once the Keychain took the item: a Keychain
+    /// write needs an unlocked device, and the defaults are readable then, so an existing id is never replaced.
     private func writeItem(_ item: Item, for key: CardsRelaySessionKey) throws {
+        let existing = currentInstallId()
+        var item = item
+        item.installId = existing ?? UUID().uuidString
         let account = Self.account(for: key)
         try keychain.add(service, account, JSONEncoder().encode(item))
-        writtenThisRun.insert(key)
+        if existing == nil, let made = item.installId {
+            defaults.set(made, forKey: Self.installIdKey)
+            cachedInstallId = made
+        }
         // The write replaced the retired item, so its retirement is done.
         liftRetirement(of: account)
     }
@@ -407,8 +461,7 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
     }
 }
 
-/// Reflection shows nothing of the store: a staged email and the keys written this run stay out of `dump` and
-/// `Mirror`.
+/// Reflection shows nothing of the store: a staged email and the install id stay out of `dump` and `Mirror`.
 extension KeychainCardsRelaySessionStore: CustomReflectable {
     nonisolated var customMirror: Mirror { Mirror(self, children: [:]) }
 }
