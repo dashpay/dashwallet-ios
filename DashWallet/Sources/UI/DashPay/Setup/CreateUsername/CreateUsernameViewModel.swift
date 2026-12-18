@@ -576,11 +576,12 @@ class CreateUsernameViewModel: ObservableObject {
         }
     }
 
-    /// Reads the network's protocol version again; the fee subscription
-    /// re-runs validation if the contested cost moved. Called when the form
-    /// appears, since the read at launch may not have reached the network.
-    func refreshContestedFee() {
+    /// Reads again what the network makes a name and a new identity cost; the
+    /// subscriptions re-run validation if either figure moved. Called when the
+    /// form appears, since an earlier read may not have reached the network.
+    func refreshNetworkCosts() {
         Task { await ContestedUsernameFee.shared.refresh() }
+        Task { await NewIdentityFeeReserve.shared.refresh() }
     }
 
     /// What a new identity is funded with for one name from `source` (the
@@ -1657,7 +1658,29 @@ class CreateUsernameViewModel: ObservableObject {
                 self.checkBalance()
             }
             .store(in: &cancellableBag)
-        refreshContestedFee()
+        refreshNetworkCosts()
+        // The network can turn out to register post-quantum keys, which need a
+        // larger Platform balance: the same validation runs again then.
+        NewIdentityFeeReserve.shared.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.validateUsername(username: self.username)
+                self.checkBalance()
+            }
+            .store(in: &cancellableBag)
+        // The reserve is read from the running wallet, which may start after
+        // this form or restart on another network while it is open.
+        NotificationCenter.default
+            .publisher(for: SwiftDashSDKHost.runtimeDidStartNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                Task { await NewIdentityFeeReserve.shared.refresh() }
+                self.validateUsername(username: self.username)
+                self.checkBalance()
+            }
+            .store(in: &cancellableBag)
         refreshWalletBackedValidationState()
         checkBalance()
         // Source from SwiftDashSDKWalletState. After M6 retired DashSync's
@@ -1829,12 +1852,17 @@ class CreateUsernameViewModel: ObservableObject {
             : nil
     }
 
-    /// Platform Payment can cover `duffs`. Nothing to cover always can: the
-    /// planner would otherwise demand a fee-source address for a zero spend.
+    /// Platform Payment can cover `duffs`, with the fee of a new identity's
+    /// keys, or of a top-up when the wallet has an identity. Nothing to cover
+    /// always can: the planner would otherwise demand a fee-source address for
+    /// a zero spend.
     private func canFundFromPlatform(_ duffs: UInt64) -> Bool {
         duffs == 0 || PlatformPaymentIdentityFundingPolicy.canFund(
             candidates: platformFundingCandidates,
-            fundingDuffs: duffs)
+            fundingDuffs: duffs,
+            feeReserveCredits: existingIdentityCredits == nil
+                ? NewIdentityFeeReserve.shared.credits
+                : PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits)
     }
 
     /// Update only the requirement-dependent picker flags while typing. The

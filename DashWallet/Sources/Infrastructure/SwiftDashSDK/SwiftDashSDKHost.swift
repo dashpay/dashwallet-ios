@@ -180,6 +180,7 @@ protocol SwiftDashSDKWalletRowStore: AnyObject {
     func loadFromPersistor() async throws -> [Wallet]
     func createWallet(
         mnemonic: String,
+        passphrase: String?,
         network: Network,
         name: String?,
         createDefaultAccounts: Bool,
@@ -1733,6 +1734,8 @@ final class SwiftDashSDKHost {
             do {
                 let created = try rows.createWallet(
                     mnemonic: entry.mnemonic,
+                    // The app creates and imports wallets without one.
+                    passphrase: nil,
                     network: network,
                     name: "dashwallet",
                     createDefaultAccounts: true,

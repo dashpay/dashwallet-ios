@@ -542236,6 +542236,9 @@
         }
       }
     },
+    "The network doesn't support this type of address yet. Ask the recipient for an address that starts with %@." : {
+      "comment" : "Send: post-quantum Platform address before the network accepts it; the placeholder is an address prefix such as dash1k"
+    },
     "The network fee for this payment is higher than shown. Nothing was sent." : {
       "comment" : "BIP70 payment error",
       "localizations" : {
@@ -542604,6 +542607,9 @@
           }
         }
       }
+    },
+    "The network no longer accepts payments to this type of address. Ask the recipient for an address that starts with %@." : {
+      "comment" : "Send: old Platform address the network stopped accepting; the placeholder is an address prefix such as dash1q"
     },
     "The network refused this sign-in for good. Ask the app for a new code." : {
       "comment" : "DashConnect App Connect v2",
@@ -670144,6 +670150,9 @@
           }
         }
       }
+    },
+    "We can't check yet whether the network supports this address. Check your connection and try again." : {
+      "comment" : "Send: post-quantum Platform address while the network's protocol version is unknown"
     },
     "We could not confirm this purchase with CTX. If the payment went through, the gift card will appear in your transaction list shortly — please check there before buying again." : {
       "comment" : "DashSpend",

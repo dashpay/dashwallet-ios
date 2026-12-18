@@ -320,8 +320,19 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// touching the shared store.
     private let failureStore: AssetLockFailureStore
 
-    init(failureStore: AssetLockFailureStore = .shared, authorize: (@MainActor () async throws -> Void)? = nil) {
+    /// The network's proved protocol version, `nil` while unknown. Read when
+    /// an outside Platform payment starts; injected so a test can set it.
+    private let verifiedProtocolVersion: @MainActor () -> UInt32?
+
+    init(
+        failureStore: AssetLockFailureStore = .shared,
+        authorize: (@MainActor () async throws -> Void)? = nil,
+        verifiedProtocolVersion: (@MainActor () -> UInt32?)? = nil
+    ) {
         self.failureStore = failureStore
+        // A local read of what the SDK has already proved, no query.
+        self.verifiedProtocolVersion = verifiedProtocolVersion
+            ?? { (try? SwiftDashSDKHost.shared.sdk?.protocolVersionInfo())?.verifiedVersion }
         let authorizer = DWIdentityAuthorizer()
         authorizeUser = authorize ?? { try await authorizer.authorize() }
     }
@@ -1540,6 +1551,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         let env: Environment
         do {
+            if let destinationOverride, !destinationOverride.isEmpty {
+                try checkOutsidePlatformRecipient(destinationOverride)
+            }
             env = try resolveEnvironment()
         } catch {
             handleFailure(error)
@@ -1584,6 +1598,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         do {
             try await authorize()
+            if !isOwnPlatformDestination {
+                try checkOutsidePlatformRecipient(platformAddress)
+            }
         } catch {
             handleFailure(error)
             return
@@ -1607,7 +1624,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
                case PlatformWalletError.shieldedSpendUnconfirmed = error {
                 schedulePlatformResync()
             }
-            handleSpendError(error, manager: env.manager)
+            handleSpendError(
+                isOwnPlatformDestination ? error : Self.outsideRecipientError(error),
+                manager: env.manager)
             return
         }
 
@@ -1937,6 +1956,28 @@ final class ShieldedTransferCoordinator: ObservableObject {
         scheduleShieldedResync(manager: env.manager)
     }
 
+    /// Refuses an outside Platform payment the network would not credit. Asked
+    /// before the PIN, and again after it: the version can become known while
+    /// the prompt is open, and a Shielded payment the network refuses reads as
+    /// unconfirmed and keeps its notes reserved. The Send screen shows the same
+    /// refusal on the address.
+    private func checkOutsidePlatformRecipient(_ address: String) throws {
+        guard case .platform(let generation)? = DashAddressClassifier.classify(address) else {
+            throw PlatformAddressSyncCoordinator.SendError.invalidDestination
+        }
+        if let refusal = PlatformRecipientPolicy.refusal(for: generation, verifiedVersion: verifiedProtocolVersion()) {
+            throw refusal
+        }
+    }
+
+    /// The network's own refusal of a retired address type, as the refusal the
+    /// Send screen names; every other error unchanged. Only for a payment to
+    /// someone else: its text asks the recipient for another address.
+    static func outsideRecipientError(_ error: Error) -> Error {
+        PlatformRefusal.of(error) == .platformAddressTypeRetired
+            ? PlatformRecipientPolicy.Refusal.retired : error
+    }
+
     /// External send: DIP-17 Platform credits → a third-party Platform
     /// bech32m address, via `PlatformSendExecutor` (credit transfer, inputs
     /// auto-selected largest-first). Stages: `.signing → .broadcasting →
@@ -1946,7 +1987,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         Self.logger.info("🛡️ SHIELD-TX :: platform→platform send amount=\(amountCredits, privacy: .private) credits")
 
         do {
+            try checkOutsidePlatformRecipient(destination)
             try await authorize()
+            try checkOutsidePlatformRecipient(destination)
         } catch {
             handleFailure(error)
             return
@@ -1959,7 +2002,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 destination: destination,
                 amount: amountCredits)
         } catch {
-            handlePlatformSpendError(error)
+            handlePlatformSpendError(Self.outsideRecipientError(error))
             return
         }
 

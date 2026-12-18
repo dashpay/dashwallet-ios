@@ -5,9 +5,10 @@
 //  Adds missing DashPay ENCRYPTION / DECRYPTION keys to the current
 //  identity via an IdentityUpdate transition (migration Row #18).
 //
-//  New registrations include both keys in IdentityCreate. This
-//  upgrader remains as a lazy fallback for identities created before
-//  that policy or whose Platform key set is otherwise incomplete.
+//  New registrations include both keys in IdentityCreate where the SDK
+//  takes them (before protocol version 16). This upgrader is the lazy
+//  fallback for every identity without them: one created before that
+//  policy, or with the post-quantum keys alone.
 //
 //  Key derivation/persistence is shared with the registration flow
 //  through `DWDashPayIdentityKeys`.

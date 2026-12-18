@@ -35,6 +35,8 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
     private let candidates: () -> [Policy.Candidate]?
     private let nextReceive: () -> Policy.Candidate?
     private let fundingDuffs: (_ isContested: Bool) -> UInt64
+    /// What the Platform address paying the retry's fee must keep.
+    private let feeReserveCredits: () -> UInt64
     private let holdsName: () -> Bool
     private let boundScope: () -> BoundScope?
 
@@ -54,6 +56,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         candidates: @escaping () -> [PlatformPaymentIdentityFundingPolicy.Candidate]?,
         nextReceive: @escaping () -> PlatformPaymentIdentityFundingPolicy.Candidate?,
         fundingDuffs: @escaping (_ isContested: Bool) -> UInt64,
+        feeReserveCredits: @escaping () -> UInt64 = { PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits },
         holdsName: @escaping () -> Bool,
         boundScope: @escaping () -> BoundScope?
     ) {
@@ -63,6 +66,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
         self.candidates = candidates
         self.nextReceive = nextReceive
         self.fundingDuffs = fundingDuffs
+        self.feeReserveCredits = feeReserveCredits
         self.holdsName = holdsName
         self.boundScope = boundScope
     }
@@ -106,6 +110,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
             fundingDuffs: {
                 ContestedUsernameFee.shared.amounts.newIdentityFundingDuffs(isContested: $0, fromShielded: false)
             },
+            feeReserveCredits: { NewIdentityFeeReserve.shared.credits },
             holdsName: { ShieldedChargedFailureStore.activeWalletHoldsName() },
             boundScope: currentBoundScope)
     }
@@ -155,7 +160,8 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
             retry = .init(
                 platformBalanceDuffs: current.reduce(0) { $0 + $1.balance } / Policy.creditsPerDuff,
                 amountToAddDuffs: Policy.amountToAddDuffs(
-                    candidates: current, nextReceive: next, fundingDuffs: fundingDuffs(record.isContested)))
+                    candidates: current, nextReceive: next, fundingDuffs: fundingDuffs(record.isContested),
+                    feeReserveCredits: feeReserveCredits()))
         }
         text = ShieldedChargedFailureExplanation.text(returnedDuffs: returned, retry: retry)
     }

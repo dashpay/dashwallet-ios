@@ -406,7 +406,7 @@ struct CreateUsernameView: View {
                 viewModel.configureInvitationMode(uri: invitationURI, amountDuffs: invitationAmountDuffs, invitation: pendingInvitation)
             }
             viewModel.refreshRegistrationRecoveryState()
-            viewModel.refreshContestedFee()
+            viewModel.refreshNetworkCosts()
             if let definedUsername, !definedUsername.isEmpty, viewModel.username.isEmpty {
                 viewModel.username = definedUsername
             }
