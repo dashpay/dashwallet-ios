@@ -1431,7 +1431,8 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
         XCTAssertTrue(vm.isContinueEnabled)
 
-        for refusal in [ShieldedRefusal.outsideWithdrawalRange, .tooManyNotes, .needsRecovery, .earlierPaymentPending] {
+        // (An earlier payment pending clears once a read no longer waits: `testAnEarlierPaymentPendingKeepsItsReason…`.)
+        for refusal in [ShieldedRefusal.outsideWithdrawalRange, .tooManyNotes, .needsRecovery] {
             await vm.confirmReportedAmountRefused(refusal)
             XCTAssertEqual(vm.state, .ready, "\(refusal)")
             XCTAssertEqual(vm.amountErrorMessage, refusal.typedReason)
@@ -1471,7 +1472,6 @@ final class SendAmountViewModelTests: XCTestCase {
         let vm = await makeVM(pinned: .shielded)
         planner.fundingCheck = .earlierPaymentPending
         await vm.setAmountText("1")
-        await vm.retryFee()
         XCTAssertEqual(vm.state, .ready)
         XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
@@ -1480,33 +1480,34 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// An earlier Shielded spend confirming is read again at every evaluation: once it settles the reason goes and the
-    /// ceiling applies.
+    /// ceiling applies (here a new read of the same source, as a sync brings).
     func testAnEarlierSpendReasonGoesOnceItSettlesAndTheCeilingApplies() async {
         planner.limits[.shieldedToCore] = .earlierSpendWaiting
         let vm = await makeVM(pinned: .shielded)
         await vm.setAmountText("1")
-        await vm.retryFee()
         XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
         planner.limits[.shieldedToCore] = .shieldedCeiling(1_000)
-        await vm.setAmountText("0.5")
-        await vm.retryFee()
+        await vm.pickSource(.shielded, facts: currentFacts)
         XCTAssertEqual(vm.state, .notEnough, "the ceiling applies once the spend settled")
         XCTAssertNotEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
     }
 
-    /// The last Continue's own reason wins over the earlier-payment reason Send's funding check read before it.
-    func testTheLastContinuesReasonWinsOverTheFundingChecksReason() async {
+    /// A live verdict Send can show wins over the last Continue's reason: an earlier spend still confirming over a
+    /// refusal for too many notes.
+    func testALiveWaitingVerdictWinsOverTheLastContinuesReason() async {
         let vm = await makeVM(pinned: .shielded)
-        planner.fundingCheck = .earlierPaymentPending
         await vm.setAmountText("1")
         await vm.confirmReportedAmountRefused(.tooManyNotes)
         XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.tooManyNotesText)
+        planner.fundingCheck = .earlierPaymentPending
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
         planner.fundingCheck = .notChecked
     }
 
-    /// An earlier payment still pending keeps its reason through the read that follows, while the ceiling it also
-    /// waits for cannot be read: no fee failure, Continue plans again. Another reason over an unreadable ceiling is
-    /// the fee failure as before. A Core link amount Shielded cannot deliver keeps Continue off until it is edited.
+    /// An earlier payment still pending keeps its reason through a read it makes unreadable: no fee failure, Continue
+    /// plans again; a completed read that no longer waits clears it. Another reason over an unreadable ceiling is the
+    /// fee failure as before. A Core link amount Shielded cannot deliver keeps Continue off until it is edited.
     func testAnEarlierPaymentPendingKeepsItsReasonThroughTheRefresh() async {
         let vm = await makeVM(pinned: .shielded)
         await vm.setAmountText("1")
@@ -1516,9 +1517,13 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
         XCTAssertTrue(vm.isContinueEnabled)
-        await vm.retryFee()
-        XCTAssertEqual(vm.state, .ready, "kept through a new read")
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.state, .ready, "kept through an unreadable read")
+        planner.fundingCheck = .notChecked
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertNil(vm.amountErrorMessage, "a read that no longer waits clears it")
 
+        planner.fundingCheck = .unknown
         await vm.confirmReportedAmountRefused(.tooManyNotes)
         XCTAssertEqual(vm.state, .feeFailed)
         planner.fundingCheck = .notChecked
@@ -1529,6 +1534,35 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isContinueEnabled)
         await vm.setAmountText("1")
         XCTAssertTrue(vm.isContinueEnabled)
+    }
+
+    /// Another source clears the last Continue's reason.
+    func testASourceChangeClearsTheLastContinuesReason() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.tooManyNotesText)
+        await vm.pickSource(.core, facts: currentFacts)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertNil(vm.amountErrorMessage)
+    }
+
+    /// A Continue while one is preparing starts nothing.
+    func testAContinueWhilePreparingStartsNothing() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        var release: CheckedContinuation<Void, Never>?
+        var started = 0
+        vm.onContinue = { _ in
+            started += 1
+            await withCheckedContinuation { release = $0 }
+        }
+        let first = Task { await vm.proceed() }
+        while release == nil { await Task.yield() }
+        await vm.proceed()
+        XCTAssertEqual(started, 1)
+        release?.resume()
+        await first.value
     }
 
     /// Preparation's preflight refused a typed Platform to Core amount: Send shows the fee failure at once and asks the

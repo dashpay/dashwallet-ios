@@ -47268,6 +47268,9 @@
     "about %@" : {
       "comment" : "External send"
     },
+    "about %1$@, %2$@" : {
+      "comment" : "External send: an estimated amount, then its fiat value"
+    },
     "About DashPay" : {
       "comment" : "DashPay FAQ title",
       "localizations" : {

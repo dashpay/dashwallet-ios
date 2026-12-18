@@ -86,15 +86,6 @@ final class ConfirmViewModel: ObservableObject {
     /// The running preparation: closing the sheet cancels it, so a plan that lands afterwards asks for no PIN.
     private var preparation: Task<Void, Never>?
 
-    /// Returns once this Confirm's preparation has ended, a cancelled one included: a payment request's build holds
-    /// the request's single send slot until then.
-    func waitForPreparationEnd() async {
-        await preparation?.value
-    }
-
-    /// The send is a payment request, whose build holds the request's single send slot while it runs.
-    var holdsPaymentRequestSlot: Bool { request.destination.verifiedRequest != nil }
-
     /// Called when the sheet closes onto Send.
     var onBackToSend: ((BackToSend) -> Void)?
     /// Called once with the outcome of the send; routing it is the flow's.
@@ -134,8 +125,12 @@ final class ConfirmViewModel: ObservableObject {
     /// What VoiceOver reads for an estimated amount ("about"); nil for an exact one, read as shown.
     var amountAccessibilityLabel: String? {
         guard isAmountEstimate else { return nil }
-        let about = String(localized: "about \(amountText)", comment: "External send")
-        return amountFiatText.map { about + ", " + $0 } ?? about
+        guard let fiat = amountFiatText else {
+            return String(localized: "about \(amountText)", comment: "External send")
+        }
+        // One format, so a translation can order the amount and its fiat value.
+        let format = String(localized: "about %1$@, %2$@", comment: "External send: an estimated amount, then its fiat value")
+        return String(format: format, amountText, fiat)
     }
     var amountDuffs: Int64 { Int64(clamping: request.amount) }
     var amountFiatText: String? { converter.fiatText(forDuffs: request.amount) }

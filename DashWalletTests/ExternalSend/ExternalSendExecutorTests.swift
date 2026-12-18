@@ -2773,50 +2773,38 @@ final class ExternalSendExecutorTests: XCTestCase {
         shieldedPlans.recipientOf = nil
     }
 
-    /// The gross-up decides a link amount, not the first plan: where Platform refuses the link amount after its Core
-    /// fee (79) though the app's range admits it, the Core-fee part comes from the sweep plan's quote, and the grossed
-    /// plan reaching the link amount pays it.
-    func testALinkAmountRefusedAfterItsCoreFeeIsStillGrossedUpFromTheSweepsQuote() async throws {
+    /// A link amount the first plan already delivers (no Core-fee part in its quote) is planned once.
+    func testALinkAmountTheFirstPlanDeliversIsPlannedOnce() async throws {
         let link = Self.linkAmount * 1000
-        shieldedPlans.sweepCredits = 5_000_000_000
-        shieldedPlans.coreFeeCredits = 226_000
-        shieldedPlans.errorFor = { amount in
-            amount == .exact(link)
-                ? PlatformWalletError.shieldedWithdrawalAmountOutOfRange("79", payment: Self.planRefused) : nil
-        }
+        shieldedPlans.coreFeeCredits = 0
         let executor = makeExecutor()
         let prepared = try await executor.prepare(
             route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
-        XCTAssertEqual(shieldedPlans.calls.map(\.amount), [.exact(link), .sweepAll, .exact(link + 226_000)])
-        XCTAssertEqual(prepared.shieldedPlan?.amountCredits, link + 226_000)
+        XCTAssertEqual(shieldedPlans.calls.map(\.amount), [.exact(link)])
         XCTAssertEqual(prepared.recipientAmount, Self.linkAmount)
-        shieldedPlans.errorFor = nil
     }
 
-    /// Only one outcome on a link is the link's own: a grossed plan made whose quote is still short. Every refusal of
-    /// the link's plans (the first, the sweep fallback, the grossed one) reads as for a typed amount.
+    /// Only one outcome on a link is the link's own: a grossed plan made whose quote is still short. A refusal of
+    /// either plan reads as for a typed amount; no sweep is asked.
     func testEveryRefusalOnALinkReadsAsForATypedAmount() async {
         let link = Self.linkAmount * 1000
         shieldedPlans.coreFeeCredits = 226_000
         shieldedPlans.sweepCredits = 5_000_000_000
         let outOfRange = PlatformWalletError.shieldedWithdrawalAmountOutOfRange("79", payment: Self.planRefused)
-        let retryable = PlatformWalletError.shieldedNoRecordedAnchor(
-            "19", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
+        let tooMany = PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused)
+        let pending = PlatformWalletError.shieldedTipPending("tip", payment: Self.planRefused)
+        let unsupported = PlatformWalletError.networkProtocolVersionUnsupported("81", payment: Self.planRefused)
+        let gross = ShieldedSpendAmount.exact(link + 226_000)
         let cases: [(String, (ShieldedSpendAmount) -> Error?, ExternalSendError)] = [
-            ("first plan notes short", { $0 == .exact(link) ? Self.fold : nil }, .balanceNotEnough),
-            ("sweep refused", { $0 == .exact(link) ? outOfRange : $0 == .sweepAll ? Self.fold : nil },
-             .balanceNotEnough),
-            ("sweep retryable", { $0 == .exact(link) ? outOfRange : $0 == .sweepAll ? retryable : nil },
-             .feeUnavailable),
-            ("grossed notes short", { $0 == .exact(link + 226_000) ? Self.fold : nil }, .balanceNotEnough),
-            ("grossed 78", { $0 == .exact(link + 226_000)
-                ? PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused) : nil },
-             .amountRefused(.tooManyNotes)),
-            ("grossed 79", { $0 == .exact(link + 226_000) ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
-            ("grossed tip pending", { $0 == .exact(link + 226_000)
-                ? PlatformWalletError.shieldedTipPending("tip", payment: Self.planRefused) : nil },
-             .amountRefused(.earlierPaymentPending)),
+            ("first 79", { $0 == .exact(link) ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
+            ("first notes short", { $0 == .exact(link) ? Self.fold : nil }, .balanceNotEnough),
+            ("first 78", { $0 == .exact(link) ? tooMany : nil }, .amountRefused(.tooManyNotes)),
+            ("first pending", { $0 == .exact(link) ? pending : nil }, .amountRefused(.earlierPaymentPending)),
+            ("first 81", { $0 == .exact(link) ? unsupported : nil }, .amountRefused(.permanent)),
+            ("grossed notes short", { $0 == gross ? Self.fold : nil }, .balanceNotEnough),
+            ("grossed 78", { $0 == gross ? tooMany : nil }, .amountRefused(.tooManyNotes)),
+            ("grossed 79", { $0 == gross ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
         ]
         let executor = makeExecutor()
         for (name, errorFor, expected) in cases {
@@ -2831,7 +2819,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             }
         }
         shieldedPlans.errorFor = nil
+        XCTAssertFalse(shieldedPlans.calls.contains { $0.amount == .sweepAll }, "no sweep on a link")
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
+        XCTAssertFalse(ShieldedRefusal.outsideWithdrawalRange.blocksContinue)
+        XCTAssertFalse(ShieldedRefusal.tooManyNotes.blocksContinue)
+        XCTAssertTrue(ShieldedRefusal.permanent.blocksContinue)
         XCTAssertTrue(ShieldedRefusal.recipientShortOfLinkText.hasSuffix("."))
     }
 

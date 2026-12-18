@@ -1058,28 +1058,19 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
-    /// A Core link's amount `linkCredits` paid from Shielded. The withdrawal's Core fee comes out of its reserve, so
-    /// the gross-up decides: a first plan of the link amount only quotes the Core-fee part (what the recipient would
-    /// miss); where Platform refuses that amount after its Core fee (79), the part is read from the sweep plan's
-    /// quote. The reserve is grossed up once by that part, at the same Core fee rate; the protocol's fee is never
-    /// assumed here. One outcome is the link's own: the grossed plan was made and its quote is still short
-    /// (`recipientShortOfLink`, Continue off). Every refusal of any of these plans is read as for a typed amount
-    /// (`plannedOrRefused`: the same reasons, the same Try again).
+    /// A Core link's amount `linkCredits` paid from Shielded. The withdrawal's Core fee comes out of its reserve and
+    /// does not depend on the amount or the notes, so a plan of the link amount quotes it: the part the recipient would
+    /// miss. The reserve is grossed up once by that part, at the same Core fee rate; the protocol's fee is never assumed
+    /// here. One outcome is the link's own: the grossed plan was made and its quote is still short
+    /// (`recipientShortOfLink`, Continue off). A refusal of either plan reads as for a typed amount
+    /// (`plannedOrRefused`).
+    /// TODO(shielded-link-near-minimum): a link amount within one Core fee above Platform's minimum withdrawal is
+    /// refused as outside the range (79) before any quote, though the grossed reserve would fit; an SDK plan aimed at
+    /// the recipient's amount would close it (dashpay/platform#7143).
     private func linkAmountPlan(_ linkCredits: UInt64, route: SendRoute) async throws -> PlannedShieldedSpend {
-        let coreFeePart: UInt64
-        do {
-            let first = try await shieldedPlans.plan(route: route, amount: .exact(linkCredits))
-            guard first.recipientCredits < linkCredits else { return first }
-            coreFeePart = linkCredits - first.recipientCredits
-        } catch {
-            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting())
-            guard refusal == .outsideWithdrawalRange else {
-                DWLogger.log("External send: Shielded link plan refused route=\(route) refusal=\(refusal)")
-                throw Self.continueError(refusal, isMax: false)
-            }
-            let sweep = try await plannedOrRefused(route: route, amount: .sweepAll, isMax: false)
-            coreFeePart = sweep.amountCredits - min(sweep.amountCredits, sweep.recipientCredits)
-        }
+        let first = try await plannedOrRefused(route: route, amount: .exact(linkCredits), isMax: false)
+        let coreFeePart = linkCredits - min(linkCredits, first.recipientCredits)
+        guard coreFeePart > 0 else { return first }
         let (grossCredits, overflow) = linkCredits.addingReportingOverflow(coreFeePart)
         guard !overflow else { throw ExternalSendError.amountRefused(.recipientShortOfLink) }
         let grossed = try await plannedOrRefused(route: route, amount: .exact(grossCredits), isMax: false)

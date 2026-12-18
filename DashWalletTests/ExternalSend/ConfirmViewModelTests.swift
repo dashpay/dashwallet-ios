@@ -347,25 +347,6 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(backToSend, [.cancelled])
     }
 
-    /// A Confirm left while it prepares ends its preparation only once the build returns, so the next Continue waits
-    /// for it (a payment request's send slot is held until then) instead of being refused as already sent.
-    func testTheNextContinueWaitsForALeftPreparationToEnd() async {
-        executor.holdPrepare = true
-        executor.prepareResults = [.success(fee)]
-        let vm = makeVM(route: .coreToCore)
-        let start = Task { await vm.start() }
-        while !executor.isPrepareHeld { await Task.yield() }
-        vm.cancel()
-        var ended = false
-        let waiter = Task { await vm.waitForPreparationEnd(); ended = true }
-        for _ in 0..<50 { await Task.yield() }
-        XCTAssertFalse(ended, "the build has not returned")
-        executor.releasePrepare()
-        await waiter.value
-        await start.value
-        XCTAssertTrue(ended)
-    }
-
     /// A Shielded Max whose plan no longer holds at send is a Max not confirmed: Send failed says so (the flow plans
     /// the Max again behind it), as for every Max.
     func testAShieldedMaxWhosePlanChangedAtSendIsSendFailed() async {

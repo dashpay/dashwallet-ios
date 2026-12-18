@@ -81,16 +81,10 @@ struct SourceFacts: Equatable {
     var funding: Funding = .pending
     /// nil while the amount is typed.
     var max: Max?
-    /// Confirm refused the typed amount on its binding fee, which can be above Send's estimate. Holds until the
-    /// amount or the source changes.
-    var confirmRefusedAmount = false
-    /// The reason shown under a typed amount Confirm refused: the reason of a refusal other than the balance
-    /// (`confirmRefusedAmount` is then false), or, for a Shielded source, any reason the SDK's plan gave, the balance
-    /// included; nil when there is none.
-    var confirmRefusalReason: String?
-    /// The refusal behind `confirmRefusalReason` is an earlier payment still pending: while it shows, a funding check
-    /// that cannot be read (the ceiling waits for that payment too) is not the fee failure; Continue plans again.
-    var confirmRefusalWaits = false
+    /// What the last Continue said about the typed amount, kept until the amount or the source changes, the next
+    /// Continue (unless it keeps Continue off), or a funding read that settles an earlier payment it waited for; nil
+    /// when there is none.
+    var confirmRefusal: ConfirmRefusal?
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?
     /// The Max (`max`, the request's own intent: a first tap or a re-plan) waits for the chain to sync before it is
@@ -106,5 +100,33 @@ struct SourceFacts: Equatable {
     var knownFee: UInt64? {
         if case .known(let value) = fee { return value }
         return nil
+    }
+}
+
+/// The last Continue's refusal of a typed amount, as Send keeps it (`SourceFacts.confirmRefusal`).
+enum ConfirmRefusal: Equatable {
+    /// The SDK's plan of a Shielded source refused it: its reason shows; Continue stays on unless the refusal keeps it
+    /// off (`ShieldedRefusal.blocksContinue`).
+    case shielded(ShieldedRefusal)
+    /// A Shielded source's notes cannot pay it: "Balance not enough" shows; Continue plans again.
+    case notEnough
+    /// Core to Core: the built transaction's fee, which Send never sees, did not fit; not enough, Continue off.
+    case coreMarked
+
+    /// Whether Continue stays off while it holds.
+    var blocksContinue: Bool {
+        switch self {
+        case .shielded(let refusal): return refusal.blocksContinue
+        case .notEnough: return false
+        case .coreMarked: return true
+        }
+    }
+
+    /// The refusal is an earlier payment still pending.
+    var waitsForEarlierPayment: Bool {
+        switch self {
+        case .shielded(let refusal): return refusal == .earlierPaymentPending
+        case .notEnough, .coreMarked: return false
+        }
     }
 }
