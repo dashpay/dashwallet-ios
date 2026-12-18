@@ -348,8 +348,24 @@ final class CardsRelayEndpointTests: XCTestCase {
     }
 
     func testTransportReportsAConnectionFailure() async {
-        CardsRelayStubURLProtocol.stub(path: "/merchants/merchant-1-fixed", answer: .failure(.notConnectedToInternet))
+        CardsRelayStubURLProtocol.stub(path: "/merchants/merchant-1-fixed", answer: .failure(.timedOut))
         let result = await makeTransport().send(.merchant(baseURL: base, id: "merchant-1-fixed"))
         XCTAssertEqual(result, .connectionFailure)
+    }
+
+    /// Only errors that say no connection or no host count as not sent.
+    func testTransportReportsARequestThatNeverLeftTheDevice() async {
+        let notSent: [URLError.Code] = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
+                                        .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff]
+        for code in notSent {
+            CardsRelayStubURLProtocol.stub(path: "/merchants/merchant-1-fixed", answer: .failure(code))
+            let result = await makeTransport().send(.merchant(baseURL: base, id: "merchant-1-fixed"))
+            XCTAssertEqual(result, .notSent, "\(code)")
+        }
+        for code in [URLError.Code.timedOut, .networkConnectionLost, .secureConnectionFailed] {
+            CardsRelayStubURLProtocol.stub(path: "/merchants/merchant-1-fixed", answer: .failure(code))
+            let result = await makeTransport().send(.merchant(baseURL: base, id: "merchant-1-fixed"))
+            XCTAssertEqual(result, .connectionFailure, "\(code)")
+        }
     }
 }
