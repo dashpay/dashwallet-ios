@@ -461,6 +461,7 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
     private func prepared(
         hashByte: UInt8,
         ensureOnline: @escaping () throws -> Void = {},
+        checkSendable: @escaping () throws -> Void = {},
         action: @escaping () throws -> CoreTransactionBroadcastOutcome
     ) -> PreparedStandardSend {
         PreparedStandardSend(
@@ -470,8 +471,69 @@ final class PreparedStandardSendBroadcastTests: XCTestCase {
             address: "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr",
             amount: 100_000,
             ensureOnlineAction: ensureOnline,
+            checkSendableAction: checkSendable,
             broadcastAction: action
         )
+    }
+
+    /// The pre-prompt check refuses without broadcasting and leaves the send as it was, so the
+    /// same prepared send still goes out once the condition clears.
+    func testCheckSendableRefusesWithoutBroadcastingAndKeepsTheSendReady() throws {
+        var sendable = false
+        var calls = 0
+        let send = prepared(
+            hashByte: 0xc7,
+            checkSendable: {
+                if !sendable { throw SwiftDashSDKTransactionSender.SendError.signerChanged }
+            }
+        ) {
+            calls += 1
+            return .accepted(txid: String(repeating: "c7", count: 32))
+        }
+
+        XCTAssertThrowsError(try send.checkSendable()) { error in
+            guard case SwiftDashSDKTransactionSender.SendError.signerChanged = error else {
+                return XCTFail("unexpected error \(error)")
+            }
+        }
+        XCTAssertEqual(calls, 0)
+
+        sendable = true
+        try send.checkSendable()
+        try send.broadcast()
+        XCTAssertEqual(calls, 1)
+    }
+
+    /// The signer check every prepared Core send runs before its prompt and at broadcast: it
+    /// refuses unless the selected and the running network, the host's wallet instance and the
+    /// active wallet id are all still the signer's.
+    func testSignerMismatchRefusesEveryChangeOfWalletOrNetwork() {
+        let signer = NSObject()
+        let id = Data(repeating: 0x5a, count: 32)
+        func mismatch(
+            signerWallet: AnyObject? = signer,
+            selected: SwiftDashSDK.Network? = .mainnet, running: SwiftDashSDK.Network? = .mainnet,
+            host: AnyObject? = signer, active: Data? = id
+        ) -> String? {
+            SwiftDashSDKTransactionSender.signerMismatch(
+                signerWallet: signerWallet, signerWalletId: id, signerNetwork: .mainnet,
+                selectedNetwork: selected, runningNetwork: running,
+                hostWallet: host, activeWalletId: active)
+        }
+
+        XCTAssertNil(mismatch())
+        // A network switch: the selection moves before the host is torn down.
+        XCTAssertEqual(mismatch(selected: .testnet), "network changed")
+        XCTAssertEqual(mismatch(running: .testnet), "network changed")
+        XCTAssertEqual(mismatch(running: nil), "network changed")
+        // A wallet switch: the active id moves before the host rebinds.
+        XCTAssertEqual(mismatch(active: Data(repeating: 0x6b, count: 32)), "wallet changed")
+        XCTAssertEqual(mismatch(active: nil), "wallet changed")
+        // The same wallet reopened by a runtime rebuild is another instance.
+        XCTAssertEqual(mismatch(host: NSObject()), "wallet changed")
+        XCTAssertEqual(mismatch(host: nil), "wallet changed")
+        // The signing wallet was released.
+        XCTAssertEqual(mismatch(signerWallet: nil), "wallet changed")
     }
 
     func testAcceptedRecordsRecentSendAndBecomesOneShot() throws {
