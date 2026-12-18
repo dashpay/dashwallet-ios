@@ -89,6 +89,7 @@ struct SwapConvertView: View {
         .padding(.top, Layout.topPadding)
         .frame(maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.2), value: viewModel.inputValue.isEmpty)
+        .animation(.easeInOut(duration: 0.2), value: viewModel.isShowingMaxUnavailable)
     }
 
     // MARK: - Conversion Card
@@ -123,7 +124,8 @@ struct SwapConvertView: View {
 
     @ViewBuilder
     private var receiveSection: some View {
-        if !viewModel.inputValue.isEmpty {
+        // Max's reason for not filling in anything is shown on the empty field too.
+        if !viewModel.inputValue.isEmpty || viewModel.isShowingMaxUnavailable {
             VStack(alignment: .center, spacing: 0) {
                 if viewModel.isLoading {
                     SwiftUI.ProgressView()
