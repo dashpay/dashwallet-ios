@@ -405,15 +405,15 @@ final class CoinJoinShieldPlannerTests: XCTestCase {
     // MARK: A fresh move after a failure
 
     /// With no committed lock to resume, a fresh drain follows only a failure
-    /// that proved nothing was sent: any other may have moved the coins.
+    /// Rust allows running again: nothing was sent, and the call is retryable.
     func testAFreshMoveFollowsOnlyAProvenNoSend() {
         typealias Model = CoinJoinMoveFundsViewModel
-        XCTAssertTrue(Model.mayMoveAfresh(phase: .failed("refused"), failureSentNothing: true))
-        XCTAssertFalse(Model.mayMoveAfresh(phase: .failed("refused"), failureSentNothing: false))
-        XCTAssertFalse(Model.mayMoveAfresh(phase: .submittedUnconfirmed, failureSentNothing: false))
-        XCTAssertFalse(Model.mayMoveAfresh(phase: .success, failureSentNothing: false))
-        XCTAssertFalse(Model.mayMoveAfresh(phase: .locking, failureSentNothing: false))
-        XCTAssertTrue(Model.mayMoveAfresh(phase: .idle, failureSentNothing: false))
+        XCTAssertTrue(Model.mayMoveAfresh(phase: .failed("refused"), maySendAgain: true))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .failed("refused"), maySendAgain: false))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .submittedUnconfirmed, maySendAgain: false))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .success, maySendAgain: false))
+        XCTAssertFalse(Model.mayMoveAfresh(phase: .locking, maySendAgain: false))
+        XCTAssertTrue(Model.mayMoveAfresh(phase: .idle, maySendAgain: false))
     }
 }
 

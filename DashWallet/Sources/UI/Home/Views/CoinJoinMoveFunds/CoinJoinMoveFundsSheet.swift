@@ -343,6 +343,18 @@ extension CoinJoinMoveFundsSheet {
         previewViewModel: .preview(amountDuffs: 99_000_000, stage: .submittedUnconfirmed))
 }
 
+#Preview("Submitted, unconfirmed — Resume") {
+    CoinJoinMoveFundsSheet(
+        previewViewModel: .preview(amountDuffs: 99_000_000, stage: .submittedUnconfirmed, resumable: true))
+}
+
+#Preview("Failed — shielded, no retry") {
+    CoinJoinMoveFundsSheet(
+        previewViewModel: .preview(
+            amountDuffs: 99_000_000,
+            stage: .failed(message: "The network did not accept the transaction.", destination: nil)))
+}
+
 #Preview("Failed — wallet, no retry") {
     CoinJoinMoveFundsSheet(
         previewViewModel: .preview(

@@ -178,8 +178,14 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// The move's result is unknown but its asset lock is recorded: resuming
     /// it continues this move and cannot pay twice.
     var canResumeUnconfirmedMove: Bool {
-        stage == .submittedUnconfirmed && coordinator.canResumeUnconfirmedAssetLock
+        stage == .submittedUnconfirmed && hasCommittedLock
+            && (coordinator.canResumeUnconfirmedAssetLock || resumeOfUnconfirmedStopped)
     }
+
+    /// A Resume from the unknown-result screen stopped (a cancelled PIN, a
+    /// refusal that left the lock held): the first result is still unknown
+    /// and the lock is still the way on.
+    private var resumeOfUnconfirmedStopped = false
 
     /// `coordinator.reset()` that keeps a committed lock for the retry: the
     /// reset clears the coordinator's copy of the outpoint.
@@ -188,19 +194,21 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         coordinator.reset()
     }
 
-    /// Where a cancelled PIN prompt leaves the sheet: the destination choice,
-    /// or — while a committed lock waits for its resume — the Shielded retry,
-    /// which resumes it.
-    /// A fresh drain may follow only a failure that proved nothing was sent:
-    /// any other may have moved the coins already.
-    nonisolated static func mayMoveAfresh(phase: ShieldedTransferCoordinator.Phase, failureSentNothing: Bool) -> Bool {
+    /// A fresh drain may follow only a failure Rust allows running again
+    /// (`lastFailureMaySendAgain`: nothing was sent, and the call is
+    /// retryable). This sheet has no confirmation step, so its Try again is
+    /// the same payment run again.
+    nonisolated static func mayMoveAfresh(phase: ShieldedTransferCoordinator.Phase, maySendAgain: Bool) -> Bool {
         switch phase {
-        case .failed: return failureSentNothing
+        case .failed: return maySendAgain
         case .idle: return true
         case .signing, .locking, .proving, .broadcasting, .success, .submittedUnconfirmed: return false
         }
     }
 
+    /// Where a cancelled PIN prompt leaves the sheet: the destination choice,
+    /// or — while a committed lock waits for its resume — the Shielded retry,
+    /// which resumes it.
     nonisolated static func stageAfterAuthCancel(committedLock: Bool) -> Stage {
         committedLock ? unresumedLockStage : .choice
     }
@@ -278,6 +286,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             await retryShielded()
             return
         }
+        resumeOfUnconfirmedStopped = false
         stage = .shielding
         preparation = nil
         consolidationSent = false
@@ -775,10 +784,15 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// left the CoinJoin account untouched.
     func retryShielded() async {
         guard !isInFlight else { return }
+        // A Resume from the unknown-result screen: whatever stops it, the
+        // first result stays unknown, so the sheet keeps saying so.
+        let continuesUnconfirmed = stage == .submittedUnconfirmed
         if let op = committedLock {
             guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
                 Self.logFailure("move to Shielded — resume refused, the active wallet changed")
-                stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
+                if !continuesUnconfirmed {
+                    stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
+                }
                 return
             }
             stage = .shielding
@@ -790,16 +804,23 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             switch coordinator.phase {
             case .success, .submittedUnconfirmed:
                 unresumedLock = nil
-            default:
-                break
+                resumeOfUnconfirmedStopped = false
+            case .idle, .signing, .locking, .proving, .broadcasting, .failed:
+                if continuesUnconfirmed {
+                    unresumedLock = op
+                    resumeOfUnconfirmedStopped = true
+                    SwiftDashSDKWalletState.shared.refreshCoinJoinBalance()
+                    stage = .submittedUnconfirmed
+                    return
+                }
             }
             finishFromCoordinatorPhase()
             return
         }
         // No committed lock to resume: plan afresh from the UTXO set as it is
-        // now, a consolidation that already landed included. Only after a
-        // failure that proved nothing was sent; any other offers no retry.
-        guard Self.mayMoveAfresh(phase: coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+        // now, a consolidation that already landed included. Only where Rust
+        // allows running the drain again; any other failure offers no retry.
+        guard Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
         else { return }
         resetCoordinator()
         await moveToShielded()
@@ -830,7 +851,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 // A committed lock is resumed; without one, a fresh move only
                 // after a failure that proved nothing was sent.
                 let retryable = hasCommittedLock
-                    || Self.mayMoveAfresh(phase: coordinator.phase, failureSentNothing: coordinator.lastFailureSentNothing)
+                    || Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
                 stage = .failed(message: message, destination: retryable ? .shielded : nil)
             }
         default:
@@ -848,9 +869,14 @@ extension CoinJoinMoveFundsViewModel {
     ///
     /// `stage` is `private(set)`, so this has to live in the same file as the
     /// property rather than beside the previews that use it.
-    static func preview(amountDuffs: UInt64, stage: Stage) -> CoinJoinMoveFundsViewModel {
+    /// `resumable`: an unknown result whose lock may be resumed.
+    static func preview(amountDuffs: UInt64, stage: Stage, resumable: Bool = false) -> CoinJoinMoveFundsViewModel {
         let model = CoinJoinMoveFundsViewModel(amountDuffs: amountDuffs)
         model.stage = stage
+        if resumable {
+            model.unresumedLock = .init(txidWire: Data(repeating: 1, count: 32), vout: 0)
+            model.resumeOfUnconfirmedStopped = true
+        }
         return model
     }
 }

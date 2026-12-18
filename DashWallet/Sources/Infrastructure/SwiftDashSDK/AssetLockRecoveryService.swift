@@ -140,12 +140,17 @@ struct AssetLockRecoveryService {
         /// rather than claiming a completion we did not witness.
         case completionUnconfirmed
         /// The transition was accepted but its result could not be read back
-        /// (`shieldedSpendUnconfirmed`). Distinct from both of the above: the
-        /// transfer may well be settling right now, so this is neither a
-        /// completion nor an answer about the outpoint. Re-submitting risks a
-        /// double-spend, so the retry is suppressed for this pass and the next
-        /// shielded sync is what resolves it.
+        /// (`ShieldedTransferCoordinator.wasAcceptedUnread`). Distinct from
+        /// both of the above: the transfer may well be settling right now, so
+        /// this is neither a completion nor an answer about the outpoint.
+        /// Re-submitting risks a double-spend, so the retry is suppressed for
+        /// this pass and the next shielded sync is what resolves it.
         case submittedAwaitingSync
+        /// The resume may have gone out: Rust classed its failure
+        /// `.maybeSent`, or gave it no class. Handled as
+        /// `submittedAwaitingSync`, but nothing says the network accepted it,
+        /// so the screens say it may have been submitted.
+        case mayHaveBeenSubmitted
     }
 
     /// Retry the transfer for the tracked lock at (`txidWire`, `vout`).
@@ -188,15 +193,15 @@ struct AssetLockRecoveryService {
             try Self.checkTerminalPhase(coordinator)
             // Branch on the coordinator's typed report, NOT on
             // `.submittedUnconfirmed`: that phase has two producers and only one
-            // of them says anything about this outpoint. `shieldedSpendUnconfirmed`
-            // means the transition was accepted but its result could not be read
-            // back — persisting an already-spent probe for it would report
-            // "Already spent" for a transfer that may still be settling, and
-            // would suppress the retry that settles it.
+            // of them says anything about this outpoint. A resume that may have
+            // gone out says nothing about it — persisting an already-spent probe
+            // for it would report "Already spent" for a transfer that may still
+            // be settling, and would suppress the retry that settles it.
             outcome = Self.outcome(
                 phase: coordinator.phase,
                 report: coordinator.lastResumeReport,
-                recipientSource: coordinator.lastResumeRecipientSource)
+                recipientSource: coordinator.lastResumeRecipientSource,
+                failure: coordinator.lastFailure)
         default:
             throw RecoveryError.unsupportedRoute
         }
@@ -210,16 +215,19 @@ struct AssetLockRecoveryService {
 
     /// What a coordinator resume that ended in `phase` without failing
     /// established.
+    /// `failure` is the coordinator's `lastFailure`: it tells a transition
+    /// the network accepted from one that only may have gone out.
     static func outcome(phase: ShieldedTransferCoordinator.Phase,
                         report: ShieldedTransferCoordinator.ResumeReport?,
-                        recipientSource: ShieldedResumeRecipient.Source?) -> Outcome {
+                        recipientSource: ShieldedResumeRecipient.Source?,
+                        failure: Error? = nil) -> Outcome {
         if phase == .submittedUnconfirmed, report != .alreadyConsumed {
-            // The other producer of that phase: accepted, result unread.
-            // No probe — nothing here is evidence about the outpoint, and
+            // The other producer of that phase: a resume that may have gone
+            // out. No probe — nothing here is evidence about the outpoint, and
             // recording one would report "Already spent" for a transfer
             // that may still be settling and suppress the retry that
             // settles it. Reporting `.completed` would be worse still.
-            return .submittedAwaitingSync
+            return unconfirmedOutcome(failure: failure)
         }
         if report == .alreadyConsumed {
             // The coordinator records the advisory probe for its captured
@@ -233,6 +241,14 @@ struct AssetLockRecoveryService {
             return .addedToOwnShielded
         }
         return .completed
+    }
+
+    /// The outcome of a resume that may have gone out: accepted by the
+    /// network with its result unread, or only possibly sent. Wording only;
+    /// both are handled the same way.
+    static func unconfirmedOutcome(failure: Error?) -> Outcome {
+        guard let failure else { return .submittedAwaitingSync }
+        return ShieldedTransferCoordinator.wasAcceptedUnread(failure) ? .submittedAwaitingSync : .mayHaveBeenSubmitted
     }
 
     // MARK: - Bulk recovery
@@ -577,7 +593,7 @@ struct AssetLockRecoveryService {
                 case .completed: step = .completed
                 case .addedToOwnShielded: step = .addedToOwnShielded
                 case .completionUnconfirmed: step = .alreadySpent
-                case .submittedAwaitingSync: step = .awaitingSync
+                case .submittedAwaitingSync, .mayHaveBeenSubmitted: step = .awaitingSync
                 }
                 Self.apply(step, to: &outcome, consecutiveFailures: &consecutiveFailures)
                 AssetLockRetryLog.logOutcome(
@@ -751,7 +767,7 @@ struct AssetLockRecoveryService {
             // lock held is a failure of this attempt, resumed again later.
             switch ShieldedTransferCoordinator.spendOutcome(error, spendCalled: true, lockHeld: true) {
             case .unknown:
-                return .submittedAwaitingSync
+                return Self.unconfirmedOutcome(failure: error)
             case .lockHeld, .nothingSent:
                 failureStore.record(txidWire: txidWire, vout: vout, error: error)
                 throw error

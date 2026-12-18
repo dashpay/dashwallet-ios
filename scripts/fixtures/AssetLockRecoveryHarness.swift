@@ -22,9 +22,15 @@ enum PlatformWalletError: Error {
     /// Rust's class for each case the tests raise (`payment_delivery`).
     var delivery: PlatformPaymentDelivery? {
         switch self {
-        case .transactionBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .assetLockAlreadyConsumed: return .maybeSent
+        // A consensus verdict comes after the broadcast.
+        case .transactionBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .assetLockAlreadyConsumed,
+             .consensusRejection: return .maybeSent
         case .transactionBroadcastRejected: return .notSent
-        case .consensusRejection, .walletOperation, .assetLockRecipientMismatch: return nil
+        // Rust names the lock it refused; the tests do not read which one.
+        case .assetLockRecipientMismatch:
+            return .lockHeld(AssetLockBuiltOutPoint(txid: Data(repeating: 0, count: 32), vout: 0))
+        // The stand-in for a failure Rust gave no class.
+        case .walletOperation: return nil
         }
     }
 }
@@ -172,6 +178,7 @@ final class ShieldedTransferCoordinator {
     var spendCalled = false
     var lockHeld = false
     var resuming = false
+    var unconfirmedMayResume = false
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment
@@ -225,6 +232,7 @@ final class ShieldedTransferCoordinator {
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     var binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding?
     var unresumedLock: ShieldedAssetLocksInFlight.OutPoint?
+    var resumeOfUnconfirmedStopped = false
     enum Preparation { case authorizing }
     var preparation: Preparation?
     var consolidationSent = false

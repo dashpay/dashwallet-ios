@@ -577,3 +577,18 @@ final class SpendOutcomeTests: XCTestCase {
             .unknown)
     }
 }
+
+/// The unban sheet's shielded top-up after the coordinator returned: only a
+/// proven no-send offers a second withdrawal; anything that may have gone
+/// out waits for the payout.
+final class UnbanTopUpOutcomeTests: XCTestCase {
+    private typealias Model = MasternodeUnbanViewModel
+
+    func testOnlyAProvenNoSendOffersTheTopUpAgain() {
+        XCTAssertEqual(Model.afterTopUp(phase: .failed("refused"), sentNothing: true), .offerAgain("refused"))
+        XCTAssertEqual(Model.afterTopUp(phase: .failed("refused"), sentNothing: false), .waitForPayout)
+        XCTAssertEqual(Model.afterTopUp(phase: .submittedUnconfirmed, sentNothing: false), .waitForPayout)
+        XCTAssertEqual(Model.afterTopUp(phase: .success, sentNothing: false), .waitForPayout)
+        XCTAssertEqual(Model.afterTopUp(phase: .idle, sentNothing: true), .nothingStarted)
+    }
+}

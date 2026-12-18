@@ -83,13 +83,17 @@ final class AssetLockDiagnosticsTests: XCTestCase {
     func testIdentityResumeWithAnUnknownResultWaitsForSync() async throws {
         let store = AssetLockFailureStore(defaults: defaults)
         let service = AssetLockRecoveryService(failureStore: store)
-        for (index, failure) in [
-            PlatformWalletError.walletOperation("timed out", payment: .maybeSent),
-            PlatformWalletError.walletOperation("no class"),
-        ].enumerated() {
+        // Only a transition the network accepted is "submitted"; the others
+        // may have been.
+        let cases: [(PlatformWalletError, AssetLockRecoveryService.Outcome)] = [
+            (.walletOperation("timed out", payment: .maybeSent), .mayHaveBeenSubmitted),
+            (.walletOperation("no class"), .mayHaveBeenSubmitted),
+            (.transactionBroadcastUnconfirmed("lost acknowledgement", payment: .maybeSent), .submittedAwaitingSync),
+        ]
+        for (index, (failure, expected)) in cases.enumerated() {
             let outcome = try await service.identityTopUpResumeOutcome(
                 txidWire: txidWire, vout: UInt32(10 + index), walletIdHex: "wallet-a") { throw failure }
-            XCTAssertEqual(outcome, .submittedAwaitingSync, "\(failure)")
+            XCTAssertEqual(outcome, expected, "\(failure)")
             XCTAssertNil(store.failure(txidWire: txidWire, vout: UInt32(10 + index)), "\(failure)")
         }
     }

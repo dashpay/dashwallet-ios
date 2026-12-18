@@ -127,6 +127,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
         return text[start:end].replace("private func", "func", 1)
     harness = harness.replace("// PRODUCTION_METHODS", "\n".join(methods).replace(
         "    private func handleFeeAboveCeiling(", "    func handleFeeAboveCeiling(").replace(
+        "    private func handlePlatformSpendError(", "    func handlePlatformSpendError(").replace(
         "    private func handleFailure(", "    func handleFailure("))
     harness = harness.replace("// COINJOIN_RETRY", caller_method(
         "DashWallet/Sources/UI/Home/Views/CoinJoinMoveFunds/CoinJoinMoveFundsViewModel.swift",
@@ -141,7 +142,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     helpers = []
     for marker in ("    private var committedLock:", "    private var hasCommittedLock:",
                    "    private func resetCoordinator()", "    nonisolated static func stageAfterAuthCancel(", "    private var coordinatorAuthWasCancelled: Bool",
-                   "    nonisolated static func mayMoveAfresh(",
+                   "    nonisolated static func mayMoveAfresh(", "    var canResumeUnconfirmedMove: Bool",
                    "    nonisolated static var unresumedLockStage:"):
         helpers.append(caller_method(coinjoin, marker).replace("private var", "var", 1))
     harness = harness.replace("// COINJOIN_HELPERS", "\n".join(helpers))
@@ -162,7 +163,8 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
         caller_method(runner, marker) for marker in (
             "    enum Phase: Equatable {", "    enum Notice: Equatable {",
             "    struct PlatformShieldCapacityChange: Equatable {",
-            "    func resumeCoreDrain(", "    private func apply(", "    private func notePlatformShieldCapacityChange(")))
+            "    func resumeCoreDrain(", "    private func apply(", "    private func notePlatformShieldCapacityChange(",
+            "    static func resumeWasRefused(")))
     policy = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift").read_text()
     start = policy.index("enum PossibleSendText {")
     end, depth = policy.index("{", start) + 1, 1

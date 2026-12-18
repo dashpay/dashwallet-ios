@@ -383,6 +383,10 @@ extension TXDetailViewController {
                     // double-spend, so say what is true and point at the sync
                     // rather than inviting another tap.
                     toast = (String(localized: "Submitted — waiting for the network to confirm", comment: "Asset-lock retry submitted but its result could not be read back"), .info)
+                case .mayHaveBeenSubmitted:
+                    // Nothing says the network accepted it: say only that it
+                    // may have gone out, and do not invite another tap.
+                    toast = (PossibleSendText.message, .info)
                 }
             } catch DWIdentityAuthorizer.AuthError.cancelled {
                 // Backing out of the PIN prompt is not an error state.
