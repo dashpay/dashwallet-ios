@@ -126,7 +126,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
     }
 
     private struct Identity: CurrentIdentityReading {
-        func currentIdentity() async -> SelectSourceIdentity? { SelectSourceIdentity(id: "own", username: "me") }
+        var id: String? = "own"
+        func currentIdentity() async -> SelectSourceIdentity? { id.map { SelectSourceIdentity(id: $0, username: "me") } }
     }
 
     @MainActor
@@ -171,8 +172,12 @@ final class SendAmountViewModelContactTests: XCTestCase {
     private let readable = PassthroughSubject<SendSource, Never>()
     private let planChecks = PlanChecks()
     private var smallestFee: UInt64? = 114_140_001
+    /// The Current identity Send reads; nil when it is not read.
+    private var ownIdentityID: String? = "own"
     /// The Current identity read a pick from Select source carries.
-    private var pickFacts: SendPairFacts { SendPairFacts(identity: SelectSourceIdentity(id: "own", username: "me")) }
+    private var pickFacts: SendPairFacts {
+        SendPairFacts(identity: ownIdentityID.map { SelectSourceIdentity(id: $0, username: "me") })
+    }
 
     /// Waits until `condition` holds, for up to 5 s of wall time: a busy test host cannot outrun it, as it can a
     /// fixed number of yields.
@@ -188,7 +193,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         return SendAmountViewModel(
             destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))), pinnedSource: nil,
             balances: balances, feeEstimator: Fees(), maxPlanner: maxPlanner, converter: Converter(),
-            currentIdentity: Identity(),
+            currentIdentity: Identity(id: ownIdentityID),
             initialRestoreSync: Just(false).eraseToAnyPublisher(), initialRestoreSyncNow: { false },
             decimalSeparator: ".", contactSmallestFee: { fee }, contactPlanChecks: planChecks,
             sourceBecameReadable: readable.eraseToAnyPublisher())
@@ -213,6 +218,17 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let neither = try makeVM()
         await neither.load()
         XCTAssertEqual(neither.source, .shielded)
+    }
+
+    /// Identity Shielded pays only from the Current identity: without one read, Send starts on Shielded with its route,
+    /// whatever Identity Shielded's balance shows.
+    func testWithoutACurrentIdentityTheStartingSourceIsShieldedWithARoute() async throws {
+        ownIdentityID = nil
+        balances.identityShielded = 200_000
+        let vm = try makeVM()
+        await vm.load()
+        XCTAssertEqual(vm.source, .shielded)
+        XCTAssertEqual(vm.route, .shieldedToContact)
     }
 
     func testTheStartingSourceIsNotChangedByALaterRead() async throws {
