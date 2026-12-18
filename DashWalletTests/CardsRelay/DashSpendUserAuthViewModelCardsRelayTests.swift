@@ -261,6 +261,49 @@ final class DashSpendUserAuthViewModelCardsRelayTests: XCTestCase { // swiftlint
         XCTAssertTrue(model.shouldClose)
     }
 
+    /// A code used without a session kept closes its step: Continue waits for a new code, which the screen still offers,
+    /// and a new code opens the step again (AC-04, ADR-0097).
+    func testASpentCodeLeavesOnlyANewCodeUntilOneIsSent() async {
+        for error in [CardsRelayError.sessionStoreFailed, CardsRelayError.unexpectedResponse(httpStatus: 200)] {
+            let model = await submitCode(error: error)
+            XCTAssertFalse(model.shouldClose, "\(error)")
+            model.input = "123456"
+            XCTAssertFalse(model.isContinueEnabled(at: clock.now), "\(error)")
+            XCTAssertTrue(model.canSendNewCode(at: clock.now), "\(error)")
+
+            stub.loginResult = .success(true)
+            model.sendNewCode()
+            await settle(model)
+            model.input = "654321"
+            XCTAssertTrue(model.isContinueEnabled(at: clock.now), "a new code did not open the step: \(error)")
+        }
+    }
+
+    /// After a spent code, only a new code that was sent opens Continue again: a failed request keeps it off, whatever
+    /// the failure (Roman, 2026-12-18).
+    func testAFailedNewCodeRequestKeepsContinueOff() async {
+        let cases: [Error] = [CardsRelayError.connectionFailed, CardsRelayError.serviceUnavailable,
+                              CardsRelayError.unexpectedResponse(httpStatus: 500), CardsRelayError.sessionStoreFailed,
+                              CardsRelayError.rateLimited(retryAfter: 0), CancellationError()]
+        for error in cases {
+            let model = await submitCode(error: CardsRelayError.sessionStoreFailed)
+            stub.loginResult = .failure(error)
+            model.sendNewCode()
+            await settle(model)
+            model.input = "654321"
+            XCTAssertFalse(model.isContinueEnabled(at: clock.now), "\(error)")
+        }
+    }
+
+    /// A closing screen sends nothing more while it is still on screen (PR #1650 review).
+    func testAClosingScreenEnablesNeitherContinueNorANewCode() async {
+        let model = await submitCode(error: CardsRelayError.noSession)
+        XCTAssertTrue(model.shouldClose)
+        model.input = "123456"
+        XCTAssertFalse(model.isContinueEnabled(at: clock.now))
+        XCTAssertFalse(model.canSendNewCode(at: clock.now))
+    }
+
     func testCancellationShowsNothing() async {
         let model = await submitCode(error: CancellationError())
         XCTAssertNil(model.message)

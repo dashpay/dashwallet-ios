@@ -19,10 +19,15 @@
 import Combine
 import Foundation
 
+private let logger = AppLogger(category: "cardsrelay-repository")
+
 /// What the merchant details screen asks of CardsRelay beyond the shared repository calls.
 @MainActor
 protocol CardsRelaySessionControl: DashSpendRepository {
-    func signOut() async throws
+    /// The wallet and network a sign-out the user asks for now acts on: read when the user acts, before any await.
+    func signOutTarget() -> CardsRelayCallContext
+    /// Signs out of the session of `target`, whatever wallet or network is active by the time it runs.
+    func signOut(from target: CardsRelayCallContext) async throws
     func checkSession() async throws
     /// The session is no longer used but the device still holds it.
     var isRemovalPending: Bool { get }
@@ -134,7 +139,7 @@ final class CardsRelayRepository: CardsRelaySessionControl {
         disarm()
         switch state {
         case .signedIn:
-            // A staged email would relabel the live session at its next renewal save.
+            // The store takes a save over a live session as its renewal: a new code's session would keep this one's email.
             log("call=login outcome=skippedSignedIn")
             return false
         case .removalPending, .signedOut:
@@ -178,6 +183,9 @@ final class CardsRelayRepository: CardsRelaySessionControl {
                                           isStillCurrent: isUnchanged(since: mark))
         } catch {
             try ensureUnchangedOrClose(since: mark, call: "verifyEmail")
+            // CardsRelay took the code, but no session was kept: the code is spent, so the step closes and the user asks
+            // for a new code (ADR-0097).
+            if (error as? CardsRelayError)?.usedTheCode == true, expectedMark == mark { disarm() }
             throw error
         }
         // The code was verified and its session saved for the wallet it was asked on. A switch from here on cancels
@@ -253,27 +261,32 @@ final class CardsRelayRepository: CardsRelaySessionControl {
         throw CancellationError()
     }
 
-    /// Runs `signOut()` and logs its outcome.
+    /// Signs out of the wallet and network active when the user asked, and logs the outcome.
     func logout() {
+        let target = signOutTarget()
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await signOut()
+                try await signOut(from: target)
                 log("call=logout outcome=success")
             } catch {
                 let outcome = (error as? CardsRelayError) == .sessionStoreFailed ? "sessionStoreFailed" : "failed"
-                log("call=logout outcome=\(outcome)")
+                // The user's Log Out failed (ADR-0085).
+                logger.error("\(CardsRelayLog.prefix, privacy: .public)call=logout outcome=\(outcome, privacy: .public)")
             }
         }
     }
 
     // MARK: - CardsRelay calls
 
-    func signOut() async throws {
-        let context = callContext.current()
-        guard let walletId = context.walletId else { return }
+    func signOutTarget() -> CardsRelayCallContext {
+        callContext.current()
+    }
+
+    func signOut(from target: CardsRelayCallContext) async throws {
+        guard let walletId = target.walletId else { return }
         do {
-            try await api.signOut(walletId: walletId, network: context.network)
+            try await api.signOut(walletId: walletId, network: target.network)
         } catch {
             await publishNow()
             throw error
@@ -285,15 +298,24 @@ final class CardsRelayRepository: CardsRelaySessionControl {
     /// state is not read, so a session this repository has not published yet is still checked.
     func checkSession() async throws {
         let context = callContext.current()
-        if let walletId = context.walletId {
-            let key = CardsRelaySessionKey(walletId: walletId, network: context.network)
-            switch try? await store.signInState(for: key) {
-            case .signedIn, nil:
-                break
-            case .removalPending, .signedOut:
-                await publishNow()
-                return
-            }
+        // No active wallet is no session: nothing is asked, on any network.
+        guard let walletId = context.walletId else {
+            await publishNow()
+            return
+        }
+        let key = CardsRelaySessionKey(walletId: walletId, network: context.network)
+        switch try? await store.signInState(for: key) {
+        case .signedIn, nil:
+            break
+        case .removalPending, .signedOut:
+            await publishNow()
+            return
+        }
+        // A switch during the store read: the stored session that was read is not the active wallet's, so the check
+        // is not sent; the new key's state is published instead.
+        guard callContext.current() == context else {
+            await publishNow()
+            return
         }
         do {
             _ = try await api.checkSession()
@@ -346,7 +368,10 @@ final class CardsRelayRepository: CardsRelaySessionControl {
                 state = try await store.signInState(for: key)
             } catch {
                 guard ticket == republishCounter else { return }
-                log("call=readState outcome=storeUnreadable")
+                // A switch that no notification followed landed during the read: read again under the new key.
+                guard callContext.current() == context else { return republish() }
+                // A refresh of the published state, retried by the next one (ADR-0085).
+                logger.warning("\(CardsRelayLog.prefix, privacy: .public)call=readState outcome=storeUnreadable")
                 guard publishedKey != key else { return }
                 publishedKey = key
                 isUserSignedIn = false
@@ -358,6 +383,8 @@ final class CardsRelayRepository: CardsRelaySessionControl {
             state = .signedOut
         }
         guard ticket == republishCounter else { return }
+        // A state read for one wallet is never published while another is active.
+        guard callContext.current() == context else { return republish() }
         publishedKey = key
         switch state {
         case .signedIn(let email):
@@ -379,12 +406,36 @@ final class CardsRelayRepository: CardsRelaySessionControl {
         do {
             return try await store.signInState(for: key)
         } catch {
-            log("call=login outcome=storeUnreadable")
+            // The user's sign-in failed (ADR-0085).
+            logger.error("\(CardsRelayLog.prefix, privacy: .public)call=login outcome=storeUnreadable")
             throw CardsRelayError.sessionStoreFailed
         }
     }
 
     private func log(_ line: String) {
         DWLogger.log(CardsRelayLog.prefix + line)
+    }
+}
+
+extension CardsRelayError {
+    /// Whether a failed code step still used up the code: CardsRelay accepted it, then the session was not kept.
+    /// The repository closes such a step, and the code screen then offers only a new code.
+    var usedTheCode: Bool {
+        switch self {
+        case .sessionStoreFailed:
+            return true
+        case .unexpectedResponse(let status):
+            return (200..<300).contains(status)
+        case .authInvalid, .noSession, .renewalAbandoned,
+             .serviceUnavailable, .connectionFailed, .stillProcessing,
+             .rateLimited, .codeInvalid, .codeExpired, .tooManyAttempts,
+             .merchantNotFound, .orderNotFound, .endpointNotFound,
+             .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
+             .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
+             .cryptoUnavailable, .merchantDisabled, .orderRefused, .idempotencyConflict,
+             .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
+             .notAvailableOnNetwork, .unrecognised, .orderMayExist:
+            return false
+        }
     }
 }
