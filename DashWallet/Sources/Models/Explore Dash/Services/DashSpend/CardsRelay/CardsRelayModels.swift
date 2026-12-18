@@ -480,3 +480,11 @@ extension CardsRelayOrder: Decodable {
         }
     }
 }
+
+/// What `CardsRelayAPI.checkSession()` found for the call's wallet and network.
+enum CardsRelaySessionState: Equatable {
+    /// No session for the wallet and network (also: no active wallet, a retired item, an earlier install's item).
+    case none
+    /// A session whose access credential is valid now, after a renewal if one was needed.
+    case active
+}

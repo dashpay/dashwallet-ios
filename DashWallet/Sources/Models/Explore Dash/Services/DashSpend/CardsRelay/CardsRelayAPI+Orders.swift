@@ -49,7 +49,9 @@ extension CardsRelayAPI {
                     // CardsRelay is processing the attempt: a cancelled call leaves an order that may exist.
                     if Task.isCancelled { throw CardsRelayError.orderMayExist(after: .stillProcessing) }
                 } catch let error as CardsRelayError {
-                    throw Self.mayExist(error, after: repeats) ? CardsRelayError.orderMayExist(after: error) : error
+                    // A renewal failure came after a refused send and before the next one: it placed nothing.
+                    let mayExist = renewal.renewing ? repeats > 0 : Self.mayExist(error, after: repeats)
+                    throw mayExist ? CardsRelayError.orderMayExist(after: error) : error
                 }
             }
         })
@@ -91,6 +93,8 @@ extension CardsRelayAPI {
     /// session instead of renewing again.
     struct RenewalState {
         var renewed = false
+        /// True while the call's renewal runs: a failure then came before the order was sent again.
+        var renewing = false
         /// The sign-in of the first credential the call sent; every later send carries it.
         var signIn: Int?
     }
@@ -148,7 +152,9 @@ extension CardsRelayAPI {
             if renewal.renewed {
                 try await endSession(coordinator, credential: credential, walletId: walletId, refused: refused)
             }
+            renewal.renewing = true
             let renewed = try await coordinator.sessionRefused(credential, for: walletId)
+            renewal.renewing = false
             guard renewed.signIn == credential.signIn else { throw CardsRelayError.authInvalid }
             renewal.renewed = true
             do {

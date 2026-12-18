@@ -486,7 +486,8 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             case .sendLoginCode:
                 return .sent(validFor: try await api.sendLoginCode(email: email).validFor)
             case .verifyLoginCode:
-                try await api.verifyLoginCode(code, email: email)
+                let expected = CardsRelaySessionKey(walletId: wallet, network: .testnet)
+                try await api.verifyLoginCode(code, email: email, expecting: expected)
                 return .verified
             case .merchant:
                 return .merchant(try await api.merchant(id: merchantId))

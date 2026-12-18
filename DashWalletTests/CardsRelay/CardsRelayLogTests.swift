@@ -328,4 +328,21 @@ final class CardsRelayLogTests: XCTestCase {
         XCTAssertTrue(line.contains("outcome=sessionStoreFailed"), line)
         assertNoSecrets(line)
     }
+
+    // MARK: - checkSession
+
+    func testCheckSessionLineHasCallNetworkAndOutcomeOnly() {
+        let line = CardsRelayLog.line(call: .checkSession, network: .testnet, outcome: .completed)
+        XCTAssertEqual(line, "call=checkSession network=testnet outcome=success")
+        assertNoSecrets(line)
+    }
+
+    func testCheckSessionFailureLineNamesTheOutcomeAndLeaksNothing() {
+        let line = CardsRelayLog.line(call: .checkSession, network: .testnet,
+                                      outcome: .failure(.renewalAbandoned, code: nil, messageLength: nil))
+        XCTAssertTrue(line.contains("call=checkSession"), line)
+        XCTAssertTrue(line.contains("outcome=renewalAbandoned"), line)
+        assertNoSecrets(line)
+    }
+
 }

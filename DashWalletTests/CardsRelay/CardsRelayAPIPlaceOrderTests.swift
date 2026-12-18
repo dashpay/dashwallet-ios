@@ -268,6 +268,23 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         XCTAssertEqual(sends.last?.header("Authorization"), "Bearer test-access-2")
     }
 
+    /// The only order send was refused (401), and the renewal never left the device: no order was placed, so the
+    /// failure is not «may exist» (self-review S1).
+    func testARenewalThatNeverLeftTheDeviceIsNoOrderThatMayExist() async throws {
+        try await signIn()
+        stub([answer(401, Fixtures.errorAuthInvalid)])
+        CardsRelayStubURLProtocol.stub(path: "/refresh-token", answer: .failure(.notConnectedToInternet))
+
+        do {
+            _ = try await makeAPI().placeOrder(fixedRequest)
+            XCTFail("the order call succeeded")
+        } catch {
+            XCTAssertEqual(error as? CardsRelayError, .connectionFailed,
+                           "a failure before the order was sent again read as \(error)")
+        }
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.map(\.path), [ordersPath, "/refresh-token"])
+    }
+
     func testEverySendOfAnAttemptIsByteIdenticalAcrossRenewalAndInProgressRepeats() async throws {
         try await signIn()
         stub([answer(409, Fixtures.errorRequestInProgress), answer(401, Fixtures.errorAuthInvalid),

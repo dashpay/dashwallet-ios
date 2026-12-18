@@ -187,7 +187,11 @@ extension CardsRelayEndpoint: TargetType {
 
 enum CardsRelayTransportResult: Equatable {
     case response(httpStatus: Int, body: Data)
+    /// Sent, or maybe sent: the server may have acted on it.
     case connectionFailure
+    /// Failed with an error that almost always comes before the request leaves the device (no connection, no host).
+    /// Counted as never seen by the server; see `neverSent` for the accepted exception.
+    case notSent
 }
 
 // MARK: - CardsRelayTransport
@@ -227,10 +231,31 @@ struct CardsRelayTransport {
                 switch result {
                 case .success(let response):
                     continuation.resume(returning: .response(httpStatus: response.statusCode, body: response.data))
-                case .failure:
-                    continuation.resume(returning: .connectionFailure)
+                case .failure(let error):
+                    continuation.resume(returning: Self.neverSent(error) ? .notSent : .connectionFailure)
                 }
             }
+        }
+    }
+
+    /// Whether the error says no connection or no host to send to, so the request is counted as never sent. Accepted
+    /// risk: the system can also report a lost connection (`notConnectedToInternet`, `dataNotAllowed`,
+    /// `internationalRoamingOff`) for a request already in flight (redirects are not followed, so no second host
+    /// sees it). For a renewal CardsRelay then has spent the refresh credential while the coordinator counted no
+    /// presentation: the next check presents it again, and if that send's outcome is unknown too, the coordinator's
+    /// one retry presents it a third time. CardsRelay then revokes the session family and the session ends, as an
+    /// abandoned renewal would end it; no other account or wallet is touched.
+    private static func neverSent(_ error: MoyaError) -> Bool {
+        guard case let .underlying(underlying, _) = error else { return false }
+        let urlError = (underlying as? AFError)?.underlyingError as? URLError ?? underlying as? URLError
+        guard let code = urlError?.code else { return false }
+        switch code {
+        case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+             .dataNotAllowed, .internationalRoamingOff:
+            return true
+        default:
+            // URLError.Code is Foundation's open set of raw codes: any other one may have reached the server.
+            return false
         }
     }
 }

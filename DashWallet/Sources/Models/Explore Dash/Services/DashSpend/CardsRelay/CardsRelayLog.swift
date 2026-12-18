@@ -24,6 +24,7 @@ import Foundation
 enum CardsRelayLog {
     enum Call: String {
         case sendLoginCode, verifyLoginCode, refreshToken, merchant, placeOrder, order, orderByTransaction, signOut
+        case checkSession
     }
 
     enum Outcome {
@@ -85,7 +86,8 @@ enum CardsRelayLog {
         switch call {
         case .order: return "order"
         case .merchant: return "merchant"
-        case .sendLoginCode, .verifyLoginCode, .refreshToken, .placeOrder, .orderByTransaction, .signOut: return nil
+        case .sendLoginCode, .verifyLoginCode, .refreshToken, .placeOrder, .orderByTransaction, .signOut, .checkSession:
+            return nil
         }
     }
 
