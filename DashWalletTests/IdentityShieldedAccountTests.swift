@@ -886,6 +886,65 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(sdk.readCalls.count, 3, "the hold end reads the identity's balance again")
     }
 
+    /// The coordinator hands the identity's store the figure it publishes for the identity's account:
+    /// none before two passes, then the read made while held plus the figure.
+    func testTheCoordinatorGivesTheStoreTheFigureItPublishes() async throws {
+        let sdk = FakeSDK()
+        sdk.readResults = Array(repeating: .success(.scannedThisSession(7)), count: 8)
+        let store = makeStore(sdk)
+        let account = IdentityShieldedAccountStore.accountBase
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
+            shieldedHoldReading: { _ in
+                ShieldedHoldRead(
+                    scope: ShieldedOwnershipScope(
+                        walletId: Data(repeating: 7, count: 32), network: "testnet",
+                        managerInstance: ObjectIdentifier(self.manager)),
+                    held: [account: ShieldedBalanceHold(
+                        reason: .awaitingScan, since: Date(timeIntervalSince1970: 1), missingCredits: 5)])
+            },
+            holdLog: { _ in })
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        await store.syncPassFinished()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        await waitUntil { sdk.readCalls.count == 2 }
+        XCTAssertEqual(store.state, .syncing, "no figure before two passes")
+
+        coordinator.shieldedPassCompleted()
+        coordinator.shieldedPassCompleted()
+        await waitUntil { store.state == .held(expected: 12) }
+        XCTAssertEqual(store.state, .held(expected: 12))
+    }
+
+    /// History names a contact payment from its record only for the active identity's scope of the wallet read
+    /// (the wiring of `paid:`).
+    func testHistoryNamesFromTheRecordsOfTheActiveIdentityOfTheWalletItReads() throws {
+        let suite = "IdentityShieldedAccountTests.records.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let records = ContactPaymentRecipientStore(defaults: defaults)
+        let store = makeStore(FakeSDK())
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
+            holdLog: { _ in })
+        let address = Data(repeating: 0x43, count: 43)
+        let alice = ContactPaymentRecipient(contactIdentityId: Data(repeating: 0xA1, count: 32), name: "alice")
+
+        XCTAssertTrue(SwiftDashSDKWalletSource.historyContactNames(
+            walletId: walletId, contacts: [], coordinator: coordinator, store: records).isEmpty, "no scope yet")
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        let scope = try XCTUnwrap(store.scope)
+        records.record(address: address, recipient: alice, scope: scope)
+
+        XCTAssertEqual(SwiftDashSDKWalletSource.historyContactNames(
+            walletId: walletId, contacts: [], coordinator: coordinator, store: records), [address: "alice"])
+        XCTAssertTrue(SwiftDashSDKWalletSource.historyContactNames(
+            walletId: Data(repeating: 8, count: 32), contacts: [], coordinator: coordinator, store: records).isEmpty,
+            "another wallet's History")
+    }
+
     func testAFailedHoldReadKeepsThePublishedHolds() async throws {
         let store = makeStore(FakeSDK())
         let since = Date(timeIntervalSince1970: 1)
