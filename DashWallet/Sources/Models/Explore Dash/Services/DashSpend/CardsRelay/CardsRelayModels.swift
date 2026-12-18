@@ -26,7 +26,8 @@ struct CardsRelayAmount: Hashable {
     let text: String
 
     /// The amount as a `Decimal`, read on demand; `nil` unless the whole text is an optional `-`, digits and an
-    /// optional fractional part (`Decimal(string:)` alone would read a numeric prefix and ignore the rest). A premium
+    /// optional fractional part (`Decimal(string:)` alone would read a numeric prefix and ignore the rest), at most
+    /// 30 bytes after the sign (`Decimal` would round a longer one; the limit of `GiftCardPaymentGuard`). A premium
     /// card's discount is negative.
     var decimal: Decimal? {
         guard Self.isPlainDecimal(text) else { return nil }
@@ -35,6 +36,7 @@ struct CardsRelayAmount: Hashable {
 
     private static func isPlainDecimal(_ text: String) -> Bool {
         let unsigned = text.utf8.first == UInt8(ascii: "-") ? text.utf8.dropFirst() : text.utf8[...]
+        guard unsigned.count <= 30 else { return false }
         let parts = unsigned.split(separator: UInt8(ascii: "."), omittingEmptySubsequences: false)
         return (1...2).contains(parts.count)
             && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") } }

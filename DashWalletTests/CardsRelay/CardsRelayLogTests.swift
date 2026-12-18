@@ -286,9 +286,48 @@ final class CardsRelayLogTests: XCTestCase {
         let allowed = "Az09.:-" + String(repeating: "x", count: 57)
         XCTAssertEqual(allowed.count, 64)
         let line = CardsRelayLog.line(call: .order, network: .mainnet,
-                                      outcome: .failure(.orderNotFound, code: allowed, messageLength: nil))
-        XCTAssertTrue(line.contains("code=\(allowed)"), line)
+                                      outcome: .failure(.orderNotFound, code: nil, messageLength: nil),
+                                      requestedId: allowed)
+        XCTAssertTrue(line.contains("order=\(allowed)"), line)
         XCTAssertFalse(line.contains(placeholder), line)
+    }
+
+    // MARK: - A code and an input name are written only in their own form (review T4, AC-26)
+
+    /// Shaped like a Dash address, a transaction id, a login code: none is a code or an input name.
+    private var valueShapedServerTexts: [String] {
+        ["yTfakeAddressFixture000000000000AB", String(repeating: "ab", count: 32),
+         String(repeating: "AB", count: 32), "123456", "0x1F"]
+    }
+
+    func testACodeIsWrittenOnlyInTheFormOfACode() {
+        let notCodes = ["lower_case", "MIXED_case", "HAS-DASH", "_LEADING", String(repeating: "A", count: 49)]
+        for code in valueShapedServerTexts + notCodes {
+            let line = CardsRelayLog.line(call: .placeOrder, network: .testnet,
+                                          outcome: .failure(.orderRefused, code: code, messageLength: nil))
+            XCTAssertTrue(line.contains("code=\(placeholder)"), line)
+        }
+        for code in ["ORDER_REFUSED", "A", "RATE_LIMITED_2", String(repeating: "A", count: 48)] {
+            let line = CardsRelayLog.line(call: .placeOrder, network: .testnet,
+                                          outcome: .failure(.orderRefused, code: code, messageLength: nil))
+            XCTAssertTrue(line.contains("code=\(code)"), line)
+        }
+    }
+
+    func testAnInputNameIsWrittenOnlyInTheFormOfAFieldName() {
+        for name in valueShapedServerTexts + ["9field", ".field", "has:colon", String(repeating: "a", count: 33)] {
+            let line = CardsRelayLog.line(call: .placeOrder, network: .testnet,
+                                          outcome: .failure(.invalidInput(inputs: [name]), code: nil,
+                                                            messageLength: nil))
+            XCTAssertTrue(line.contains("inputs=\(placeholder)"), line)
+        }
+        for name in ["email", "fiatAmount", "Idempotency-Key", "items.0.denomination", "refund_address",
+                     String(repeating: "a", count: 32)] {
+            let line = CardsRelayLog.line(call: .placeOrder, network: .testnet,
+                                          outcome: .failure(.invalidInput(inputs: [name]), code: nil,
+                                                            messageLength: nil))
+            XCTAssertTrue(line.contains("inputs=\(name)"), line)
+        }
     }
 
     // MARK: - Every id the client accepts reaches the line (T42, AC-26)
