@@ -121,7 +121,7 @@ struct SendSuccessDetailsView: View {
 #if DEBUG
 private func previewDetails(
     amount: Int64 = 12_345_000, isEstimate: Bool = false, fiat: String? = "€ 3.09", from: String = "Shielded balance",
-    to: String = "alice · dash1qx0f8kz3m2vlfh7t6m9d2r5u8yqe4pz0xn3j7u4k", fee: String = "0.0001 DASH"
+    to: String = "alice · dash1qx0f8kz3m2vlfh7t6m9d2r5u8yqe4pz0xn3j7u4k", fee: String? = "0.0001 DASH"
 ) -> SendSuccessDetails {
     let about: (String) -> String = { isEstimate ? "about " + $0 : $0 }
     let spoken = about(SendSuccessDetails.amountFigure(of: amount) + " DASH")
@@ -129,7 +129,7 @@ private func previewDetails(
         amountDuffs: amount, isAmountEstimate: isEstimate,
         amountAccessibilityText: [spoken, fiat.map(about)].compactMap { $0 }.joined(separator: ", "),
         fiatText: fiat.map { isEstimate ? "~ " + $0 : $0 }, fromText: from, toText: to, feeText: fee,
-        feeAccessibilityText: fee.hasPrefix("~ ") ? "about " + fee.dropFirst(2) : fee,
+        feeAccessibilityText: fee.map { $0.hasPrefix("~ ") ? "about " + $0.dropFirst(2) : $0 } ?? "",
         date: Date(timeIntervalSince1970: 1_796_000_000), dateText: "29 November 2026 at 10:13")
 }
 
@@ -150,6 +150,15 @@ private func previewDetails(
 
 #Preview("No fiat rate") {
     SendSuccessDetailsView(details: previewDetails(fiat: nil)) {}
+}
+
+#Preview("No network fee") {
+    SendSuccessDetailsView(details: previewDetails(fee: nil)) {}
+}
+
+#Preview("Largest text size") {
+    SendSuccessDetailsView(details: previewDetails(isEstimate: true, fee: "~ 0.00002 DASH")) {}
+        .dynamicTypeSize(.accessibility5)
 }
 
 #Preview("Long name, large amount") {
