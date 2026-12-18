@@ -3267,6 +3267,18 @@ final class DetachedSendOutcomesTests: XCTestCase {
         XCTAssertEqual(DetachedSendOutcomes.pending.count, 1, "kept, not lost")
     }
 
+    /// A send's details screen is not opened over whatever is on screen once its host is gone: the Sent Toast says it
+    /// went, as for a Core send's transaction screen.
+    func testASendDetailsSuccessAfterLeavingIsTheSentToast() {
+        let details = SendSuccessDetails(
+            amountDuffs: 1, isAmountEstimate: false, amountAccessibilityText: "", fiatText: nil, fromText: "",
+            toText: "", feeText: nil, feeAccessibilityText: "", date: Date(timeIntervalSince1970: 0), dateText: "")
+        ExternalSendHostController.reportAfterLeaving(
+            .success(.sendDetails(details), txidWire: nil, callbackURL: nil), walletGeneration: 7)
+        XCTAssertEqual(DetachedSendOutcomes.pending.first?.text, "Sent")
+        XCTAssertEqual(DetachedSendOutcomes.pending.count, 1)
+    }
+
     /// A failure after the screen closed says why, not only that nothing was sent.
     func testTheFailureToastSaysWhy() {
         let content = SendFailedContent(title: "Send failed", reason: "You are offline.",

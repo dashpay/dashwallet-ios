@@ -698,12 +698,31 @@ final class ConfirmViewModelTests: XCTestCase {
         for route in [SendRoute.coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
                       .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
                       .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform,
-                      .identityToIdentity, .identityToShielded] {
+                      .identityToIdentity] {
             let always = [SendRoute.platformToCore, .identityToCore, .coreToIdentity].contains(route)
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: false), always, "\(route) typed")
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: true),
                            always || route == .coreToShielded, "\(route) Max")
         }
+    }
+
+    /// What this sheet showed as an estimate stays one on the success screen: a Shielded withdrawal whose recipient
+    /// the plan quotes below the amount, and a Shielded Max whose sweep was rounded to duffs. An exact Shielded spend
+    /// stays exact.
+    func testSentDetailsMarkAShieldedQuoteOrRoundedSweepAsAnEstimate() async {
+        let date = Date(timeIntervalSince1970: 1_796_000_000)
+        executor.recipientShortfall = 226
+        let quoted = await readyVM(route: .shieldedToCore)
+        XCTAssertTrue(quoted.sentDetails(at: date).isAmountEstimate, "the recipient gets the quote, not the amount")
+
+        executor.recipientShortfall = 0
+        executor.isAmountRounded = true
+        let roundedMax = await readyVM(route: .shieldedToPlatform, isMax: true)
+        XCTAssertTrue(roundedMax.sentDetails(at: date).isAmountEstimate, "the sweep was rounded to duffs")
+
+        executor.isAmountRounded = false
+        let exact = await readyVM(route: .shieldedToPlatform)
+        XCTAssertFalse(exact.sentDetails(at: date).isAmountEstimate)
     }
 
     /// A Max amount is the balance less the fee: with an estimated fee it is an estimate too, marked and read so.
