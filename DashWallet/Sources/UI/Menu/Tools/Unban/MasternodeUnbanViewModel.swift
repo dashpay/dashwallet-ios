@@ -450,7 +450,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
         phase = .submitting
         prepared = nil
         do {
-            let outcome = try SwiftDashSDKTransactionSender.broadcast(transaction)
+            // No signer check yet: dashwallet-ios#1624.
+            let outcome = try SwiftDashSDKTransactionSender.broadcast(transaction, signedBy: nil)
             let txid = try SwiftDashSDKTransactionSender.requireAccepted(outcome)
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
             preview = nil
