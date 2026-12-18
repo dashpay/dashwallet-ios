@@ -18,6 +18,7 @@
 
 @testable import dashpay
 import Security
+import UIKit
 import XCTest
 
 private struct IdleCallContext: CardsRelayCallContextSource {
@@ -305,5 +306,46 @@ final class CardsRelaySessionCleanupTests: XCTestCase {
 
         XCTAssertEqual(signedOut, ids)
         XCTAssertEqual(events, ["signOut", "shieldedStop"])
+    }
+
+    // MARK: - Launch while the device is locked (ADR-0098)
+
+    /// The launch sweep waits for protected data: it runs at once when it is available, else once, at the first
+    /// unlock or activation that finds it available.
+    @MainActor
+    func testTheLaunchSweepWaitsForProtectedData() {
+        for name in [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.didBecomeActiveNotification] {
+            let center = NotificationCenter()
+            var available = false
+            var runs = 0
+            DWCardsRelayLaunch.whenProtectedDataIsAvailable({ available }, center: center) { runs += 1 }
+            XCTAssertEqual(runs, 0, "the sweep ran while the device was locked")
+
+            center.post(name: name, object: nil)
+            XCTAssertEqual(runs, 0, "the sweep ran on a signal while protected data was still unavailable")
+            available = true
+            center.post(name: name, object: nil)
+            XCTAssertEqual(runs, 1, "\(name.rawValue)")
+            center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+            center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+            XCTAssertEqual(runs, 1, "the sweep ran twice")
+        }
+
+        var runs = 0
+        DWCardsRelayLaunch.whenProtectedDataIsAvailable({ true }, center: NotificationCenter()) { runs += 1 }
+        XCTAssertEqual(runs, 1)
+    }
+
+    /// The app's launch entry goes through the wait, on the system's own answer.
+    func testTheLaunchEntryWaitsForTheSystemsProtectedData() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent(
+            "DashWallet/Sources/Models/Explore Dash/Services/DashSpend/CardsRelay/CardsRelaySessionCleanup.swift"),
+                                encoding: .utf8)
+        let entry = try XCTUnwrap(source.range(of: "static func sweepAtLaunch() {"))
+        let body = source[entry.upperBound...].prefix(400)
+        XCTAssertTrue(body.contains("whenProtectedDataIsAvailable({ UIApplication.shared.isProtectedDataAvailable }"),
+                      "the launch sweep does not wait for protected data")
     }
 }

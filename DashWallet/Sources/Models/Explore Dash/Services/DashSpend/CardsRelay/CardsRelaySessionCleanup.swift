@@ -17,6 +17,7 @@
 //  limitations under the License.
 
 import Foundation
+import UIKit
 
 /// Removes CardsRelay sessions that belong to a removed wallet and retries the removals that failed.
 /// Built on the same client and store as the repository, so the client's in-memory state drops the session too.
@@ -54,13 +55,43 @@ final class CardsRelaySessionCleanup {
     }
 }
 
-/// The launch entry point `AppDelegate.m` calls. The sweep runs on its own task, off the launch path.
+/// The launch entry point `AppDelegate.m` calls. The sweep runs on its own task, off the launch path, and only once
+/// the device's protected data can be read: launched while the device is locked (in the background, before the first
+/// unlock after a reboot included), UserDefaults may read as empty and the Keychain is locked, so it waits (ADR-0098).
 @objc(DWCardsRelayLaunch)
 final class DWCardsRelayLaunch: NSObject {
-    @objc
+    @MainActor @objc
     static func sweepAtLaunch() {
-        Task { @MainActor in
-            await DashSpendRepositoryFactory.shared.cardsRelaySessionCleanup.sweepAtLaunch()
+        whenProtectedDataIsAvailable({ UIApplication.shared.isProtectedDataAvailable }, center: .default) {
+            Task { @MainActor in
+                await DashSpendRepositoryFactory.shared.cardsRelaySessionCleanup.sweepAtLaunch()
+            }
         }
+    }
+
+    /// Runs `action` once: now when protected data is available, else at the first of
+    /// `protectedDataDidBecomeAvailableNotification` and `didBecomeActiveNotification` that finds it available. The
+    /// activation is the fallback for a process that was suspended when the device was unlocked.
+    @MainActor
+    static func whenProtectedDataIsAvailable(_ isAvailable: @escaping @MainActor () -> Bool, center: NotificationCenter,
+                                             _ action: @escaping @MainActor () -> Void) {
+        guard !isAvailable() else { return action() }
+        let token = ObserverToken()
+        let names = [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.didBecomeActiveNotification]
+        token.observers = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    guard !token.observers.isEmpty, isAvailable() else { return }
+                    token.observers.forEach(center.removeObserver)
+                    token.observers = []
+                    action()
+                }
+            }
+        }
+    }
+
+    /// Holds the one-shot observers so their own blocks can remove them.
+    private final class ObserverToken: @unchecked Sendable {
+        var observers: [NSObjectProtocol] = []
     }
 }

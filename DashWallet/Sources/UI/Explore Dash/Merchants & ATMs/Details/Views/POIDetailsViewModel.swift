@@ -21,6 +21,8 @@ import CoreLocation
 import MapKit
 import UIKit
 
+private let logger = AppLogger(category: "poi-details")
+
 private var isRunningInPreview: Bool {
     ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
 }
@@ -406,11 +408,20 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
                 break
             }
         } catch {
-            DWLogger.log(CardsRelayLog.prefix + "call=checkSession outcome=unexpectedError")
+            // The check runs when the details appear, not on a tap (ADR-0085).
+            logger.warning("\(CardsRelayLog.prefix, privacy: .public)call=checkSession outcome=unexpectedError")
         }
     }
 
-    func logout(provider: GiftCardProvider) async {
+    /// The Log Out tap: the CardsRelay sign-out acts on the wallet and network active at the tap, not on the ones
+    /// active when its task runs.
+    func requestLogout(provider: GiftCardProvider) {
+        let target = provider == .cardsRelay ? dependencies.cardsRelay.signOutTarget() : nil
+        Task { await logout(provider: provider, cardsRelayTarget: target) }
+    }
+
+    /// `cardsRelayTarget`: for CardsRelay, the target read at the tap (`requestLogout`); unused by the other providers.
+    func logout(provider: GiftCardProvider, cardsRelayTarget: CardsRelayCallContext?) async {
         switch provider {
         case .ctx:
             dependencies.ctx.logout()
@@ -419,26 +430,32 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
             dependencies.piggyCards?.logout()
         #endif
         case .cardsRelay:
-            await signOutOfCardsRelay()
+            guard let cardsRelayTarget else {
+                assertionFailure("a CardsRelay Log Out reads its target at the tap")
+                return
+            }
+            await signOutOfCardsRelay(from: cardsRelayTarget)
         }
     }
 
-    private func signOutOfCardsRelay() async {
+    private func signOutOfCardsRelay(from target: CardsRelayCallContext) async {
         guard !isSigningOut else { return }
         isSigningOut = true
         cardsRelaySignOuts += 1
         defer { isSigningOut = false }
 
         do {
-            try await dependencies.cardsRelay.signOut()
+            try await dependencies.cardsRelay.signOut(from: target)
         } catch {
+            // The user's Log Out failed (ADR-0085).
+            logger.error("\(CardsRelayLog.prefix, privacy: .public)call=logout outcome=failed")
             showSignOutProblem = true
         }
     }
 
     private var listsCardsRelay: Bool {
         guard case .merchant(let m) = merchant.category else { return false }
-        return m.giftCardProviders.contains { $0.providerId.lowercased() == CardsRelayConstants.exploreProviderId }
+        return m.giftCardProviders.contains { $0.providerId.lowercased() == CardsRelayConstants.exploreProviderId.lowercased() }
     }
     
     deinit {
@@ -694,7 +711,8 @@ private final class PreviewRepository: CardsRelaySessionControl {
     func login(email: String) async throws -> Bool { false }
     func verifyEmail(code: String) async throws -> Bool { false }
     func logout() {}
-    func signOut() async throws {}
+    func signOutTarget() -> CardsRelayCallContext { CardsRelayCallContext(walletId: nil, network: .testnet) }
+    func signOut(from target: CardsRelayCallContext) async throws {}
     func checkSession() async throws {}
 }
 #endif

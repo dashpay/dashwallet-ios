@@ -70,6 +70,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #if PIGGYCARDS_ENABLED
         var piggyCards: any PiggyCardsGiftCardOrdering
         #endif
+        var cardsRelay: any GiftCardProviderSession
         var payments: any GiftCardPaying
         var purchases: any GiftCardPurchaseRecording
 
@@ -78,9 +79,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         static func live() -> Dependencies {
             #if PIGGYCARDS_ENABLED
             return Dependencies(ctx: CTXSpendRepository.shared, piggyCards: PiggyCardsRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #else
             return Dependencies(ctx: CTXSpendRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #endif
         }
@@ -96,7 +99,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             return dependencies.piggyCards
         #endif
         case .cardsRelay:
-            return DashSpendRepositoryFactory.shared.cardsRelayRepository
+            return dependencies.cardsRelay
         }
     }
 
@@ -707,8 +710,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return nil
     }
 
-    var contactSupportButtonText: String {
-        String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
+    /// `nil` when the provider has no support channel: the error dialog then offers no support action.
+    var contactSupportButtonText: String? {
+        guard provider.supportEmail != nil else { return nil }
+        return String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
     }
 
     func contactSupport() {

@@ -39,9 +39,16 @@ Rules:
 - The list survives a wallet removal and a full wipe (the wiper clears only the keys it names), so a
   restored wallet never reads a retired item.
 - A new sign-in on the same wallet and network gets a new record id, so a retired id never blocks it.
-- An install marker in UserDefaults records that this install has swept the Keychain; a launch without it
-  deletes every item of service `org.dash.cardsrelay.session`, because the items then come from an earlier
-  install, and sets the marker once that delete succeeded.
+- Each item carries the id of the install that wrote it; every write sets it. The id is kept in UserDefaults, so
+  a reinstall gets a new one; it is made only by the first item write the Keychain takes, never by a read or a
+  sweep, so a launch before the first unlock after a reboot (UserDefaults cannot be read then) makes none and
+  deletes nothing (PR review 2026-12-18), and only an item of the current install is ever read as a session. An item written
+  before the field existed is this install's once the install sweep has finished (that sweep left no other
+  item), and is deleted before it. Every launch sweep also deletes an item of another install that is still
+  there (for example one whose install id never reached the disk). An install marker in
+  UserDefaults records that this install has swept the Keychain; until it is set, the store deletes every item
+  of service `org.dash.cardsrelay.session` of another install (or that does not decode) and sets the marker
+  once that delete succeeded.
 - An id leaves the list once its item is gone (deleted, or not found).
 - The sweep and the re-delete run inside the store actor, queued with that key's operations; they delete
   only retired items and items of an earlier install, never a live record, so the client's coordinator
@@ -57,13 +64,19 @@ Clarifications (review 2026-12-11, within this feature; the decision is unchange
   the defaults). The store treats a retired account like a retired id; a later successful write to that
   account (a new sign-in) replaces the item and lifts the retirement. The launch sweep deletes retired
   accounts and every item that does not decode, even with no retired id.
-- Keys written in this run stay readable while the install marker is unset, so a sign-in made after a
-  failed install sweep works in that run. A failed install sweep is tried again by the next store call of the
-  run, leaving those keys alone, and sets the marker once every other item is gone; the next launch then keeps
-  that sign-in.
+- A failed install sweep is tried again by the next store call, on this launch or a later one, and sets the
+  marker once every other install's item is gone. It never deletes an item of the current install, so a
+  sign-in made after a failed install sweep survives the relaunch too (PR review 2026-12-18: the earlier rule
+  kept such a sign-in in memory for one run only, and the next launch deleted it).
 
 Clarifications (re-review 2026-12-11, within this feature; the decision is unchanged):
 
+- The launch sweep waits for protected data: launched while the device is locked (in the background, before the
+  first unlock after a reboot included), the app runs it at the first `protectedDataDidBecomeAvailableNotification`
+  or activation that finds protected data available, not before (PR review 2026-12-18). A
+  process the system started before the first unlock that still reads UserDefaults as empty after the unlock could
+  take this install's items for another install's and delete them; accepted (Roman, 2026-12-18), it fails toward
+  signing out.
 - `load` does not delete a retired item. The «re-delete» is the next Log Out (`end`) or the launch sweep.
 - Any delete of a retired account's item that succeeds (`end`, the install sweep, the retired sweep) lifts the
   account's retirement at once, so a retried Log Out reads «signed out» without a relaunch.
@@ -75,9 +88,17 @@ Clarifications (re-review 2026-12-11, within this feature; the decision is uncha
 
 **Negative**
 - Two places to read on `load` (the item and the list).
-- If the first-launch sweep fails, the earlier install's items stay in the Keychain until a later launch
-  sweeps them: the install marker is set only after a sweep succeeds, and while it is absent `load` answers
-  «no record» for every key this run has not written, so those items are never read.
+- If a delete of the first-launch sweep fails, the earlier install's item stays in the Keychain until a later
+  sweep removes it: the install marker is set only after every delete succeeded, and an item of another install
+  is never read.
+- A retirement is durable against the app process ending at any point: UserDefaults hands the write to the
+  system's preferences process at once. It is not durable against a power loss or an OS crash before the system
+  writes it to disk (PR review 2026-12-18).
+- Two rare cases end a session of this install on the device, never read another install's one (accepted,
+  Roman, 2026-12-18): a power loss or an OS crash after a new install id was made and stamped into an item, before
+  the system writes UserDefaults to disk (the next launch takes the item for another install's and deletes it);
+  and an upgrade from a pre-release build of this feature whose install sweep never finished (its items carry no
+  install id). The wallet user signs in again.
 
 **Neutral**
 - The same list can serve a future CardsRelay story that must retire a session.

@@ -45,6 +45,8 @@ class DashSpendUserAuthViewModel: ObservableObject {
     private let repository: any DashSpendRepository
     private let now: () -> Date
     private var keptEmail: String?
+    /// The code was used without a session kept: its step is closed, so Continue waits for a new code.
+    @Published private(set) var needsNewCode = false
     private(set) var emailForCodeStep: String?
     private var waitMessage: Message?
     private var cancellables = Set<AnyCancellable>()
@@ -98,11 +100,13 @@ class DashSpendUserAuthViewModel: ObservableObject {
     var isContinueEnabled: Bool { isContinueEnabled(at: now()) }
 
     func canSendNewCode(at date: Date) -> Bool {
-        isCardsRelay && keptEmail != nil && !isLoading && !isSendingNewCode && !isWaiting(at: date)
+        // A switch closes the screen: until it is gone, nothing is sent from it.
+        isCardsRelay && keptEmail != nil && !shouldClose && !isLoading && !isSendingNewCode && !isWaiting(at: date)
     }
 
     func isContinueEnabled(at date: Date) -> Bool {
-        isInputValid(authType: screenType) && !isLoading && !isSendingNewCode && !isWaiting(at: date)
+        isInputValid(authType: screenType) && !shouldClose && !(screenType == .otp && needsNewCode) && !isLoading
+            && !isSendingNewCode && !isWaiting(at: date)
     }
 
     /// The longest wait taken from CardsRelay: it asks for at most an hour (5 codes an hour), and a longer or broken
@@ -172,6 +176,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
                     return
                 }
                 input = ""
+                needsNewCode = false
                 let text = String(localized: "We sent a new code to your email.", comment: "DashSpend sign-in")
                 message = Message(kind: .info, text: text)
             } catch {
@@ -235,8 +240,10 @@ class DashSpendUserAuthViewModel: ObservableObject {
                 }
             } catch {
                 guard !shouldClose else { return }
-                if step == .otp, Self.wasAccepted(error) {
-                    // CardsRelay took the code but the session was not kept: the code is spent.
+                if step == .otp, (error as? CardsRelayError)?.usedTheCode == true {
+                    // CardsRelay took the code but the session was not kept: the code is spent, and the step is closed;
+                    // only a new code goes on from here.
+                    needsNewCode = true
                     input = ""
                     let text = String(localized: "Signing in didn't finish on this device. Send a new code.",
                                       comment: "DashSpend sign-in")
@@ -245,27 +252,6 @@ class DashSpendUserAuthViewModel: ObservableObject {
                 }
                 show(error)
             }
-        }
-    }
-
-    /// Whether a failed code step still used up the code: CardsRelay accepted it, then the session was not kept.
-    private static func wasAccepted(_ error: Error) -> Bool {
-        guard let relayError = error as? CardsRelayError else { return false }
-        switch relayError {
-        case .sessionStoreFailed:
-            return true
-        case .unexpectedResponse(let status):
-            return (200..<300).contains(status)
-        case .authInvalid, .noSession, .renewalAbandoned,
-             .serviceUnavailable, .connectionFailed, .stillProcessing,
-             .rateLimited, .codeInvalid, .codeExpired, .tooManyAttempts,
-             .merchantNotFound, .orderNotFound, .endpointNotFound,
-             .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
-             .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
-             .cryptoUnavailable, .merchantDisabled, .orderRefused, .idempotencyConflict,
-             .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
-             .notAvailableOnNetwork, .unrecognised, .orderMayExist:
-            return false
         }
     }
 
