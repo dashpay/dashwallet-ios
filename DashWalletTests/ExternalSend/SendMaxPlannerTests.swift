@@ -79,7 +79,7 @@ final class SendMaxPlannerTests: XCTestCase {
             case .withdrawal(let check): return check
             case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
             case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
-            case .unknown: return nil
+            case .unknown, .earlierPaymentPending: return nil
             }
         }
         /// The SDK's Platform to Core maximum; nil reads as unreadable.
@@ -114,11 +114,35 @@ final class SendMaxPlannerTests: XCTestCase {
             limitReads += 1
             return shieldedCeiling
         }
+        /// What the app's records say of earlier Shielded spends.
+        var spendWaiting = ShieldedSpendWaiting.clear
+        func shieldedSpendWaiting() async -> ShieldedSpendWaiting { spendWaiting }
     }
+
+    /// Stands for `shieldedPlanSpend`'s sweep: `answer` for every plan, recording the route and amount asked.
+    private final class FakeShieldedPlans: ShieldedSpendPlanning {
+        var answer: Result<PlannedShieldedSpend, Error> = .failure(LiveShieldedSpendPlanner.PlanUnavailable())
+        private(set) var calls: [(route: SendRoute, amount: ShieldedSpendAmount)] = []
+
+        func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+            calls.append((route, amount))
+            return try answer.get()
+        }
+    }
+
+    private let shieldedPlans = FakeShieldedPlans()
+    /// Whether an earlier spend still confirms, as the app's records say.
+    private var shieldedWaiting = ShieldedSpendWaiting.clear
 
     private func livePlanner() -> LiveSendMaxPlanner {
         LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
-                           platformFunding: platformFunding)
+                           platformFunding: platformFunding, shieldedPlans: shieldedPlans,
+                           shieldedSpendWaiting: { [unowned self] in shieldedWaiting })
+    }
+
+    private static func planned(_ credits: UInt64, fee: UInt64 = 1) -> PlannedShieldedSpend {
+        PlannedShieldedSpend(amountCredits: credits, recipientCredits: credits, feeCredits: fee,
+                             totalDebitedCredits: credits + fee, digest: Data([0x01]))
     }
 
     /// The Core read the live planner gets: the fake balances' Core figure, and a fixed zero reason.
@@ -169,10 +193,59 @@ final class SendMaxPlannerTests: XCTestCase {
     func testTheLivePlannerSizesShieldedToIdentityByTheSweepPlanNotTheBalanceLessTheFee() async {
         balances.table = [.shielded: 3_000_000]
         estimator.results = [.shieldedToIdentity: .fee(13_001)]
+        shieldedPlans.answer = .success(Self.planned(2_000_000_000))
         let live = livePlanner()
         let plan = await live.maxPlan(route: .shieldedToIdentity)
-        XCTAssertNotEqual(plan.plan?.duffs, 3_000_000 - 13_001)
+        XCTAssertEqual(plan.plan?.duffs, 2_000_000)
         XCTAssertTrue(estimator.calls.isEmpty, "\(estimator.calls)")
+    }
+
+    /// The live planner reads the SDK's refusal of a sweep through the one reading (`ShieldedRefusal.read`): the fold
+    /// code is too little for the fee, a blocking code an earlier payment, 81 a refusal no retry lifts, a retryable
+    /// code the fee failure with Try again.
+    func testTheLivePlannerReadsTheSDKsSweepRefusalOnce() async {
+        let refused = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        let cases: [(Error, String?)] = [
+            (PlatformWalletError.walletOperation("notes", payment: refused),
+             InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)),
+            (PlatformWalletError.shieldedTipPending("tip", payment: refused),
+             NotSentReason.earlierPaymentPending.localizedMessage),
+            (PlatformWalletError.networkProtocolVersionUnsupported("81", payment: refused), ShieldedRefusal.permanentText),
+            (PlatformWalletError.shieldedRecoveryCorrupted("record", payment: refused), ShieldedRefusal.needsRecoveryText),
+            (PlatformWalletError.invalidHandle("not configured"), nil),
+            (PlatformWalletError.shieldedNoRecordedAnchor(
+                "19", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), nil),
+        ]
+        let live = livePlanner()
+        for (error, reason) in cases {
+            shieldedPlans.answer = .failure(error)
+            let plan = await live.maxPlan(route: .shieldedToShielded)
+            XCTAssertEqual(plan, .unavailable(reason: reason), "\(SendDecision.errorName(error))")
+        }
+    }
+
+    /// Every Shielded route's Max is the SDK's sweep plan of that route's own spend; while an earlier spend still
+    /// confirms, the planner says so without asking the SDK.
+    func testTheLivePlannerAsksTheSDKForEachShieldedRoutesSweep() async {
+        let routes: [SendRoute] = [.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity]
+        shieldedPlans.answer = .success(Self.planned(6_082_800, fee: 7_000_001))
+        let live = livePlanner()
+        for route in routes {
+            let plan = await live.maxPlan(route: route)
+            XCTAssertEqual(plan, .planned(SendMaxPlan(duffs: 6_082, sweepCredits: 6_082_800,
+                                                      sweepFeeCredits: 7_000_001)), "\(route)")
+        }
+        XCTAssertEqual(shieldedPlans.calls.map(\.route), routes)
+        XCTAssertEqual(shieldedPlans.calls.map(\.amount), routes.map { _ in .sweepAll })
+
+        shieldedWaiting = .waiting(5_000_000)
+        let waiting = await live.maxPlan(route: .shieldedToCore)
+        XCTAssertEqual(waiting, .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
+        // Records that cannot be read: the fee failure with Try again, still without asking the SDK.
+        shieldedWaiting = .unknown
+        let unknown = await live.maxPlan(route: .shieldedToCore)
+        XCTAssertEqual(unknown, .unavailable(reason: nil))
+        XCTAssertEqual(shieldedPlans.calls.count, routes.count)
     }
 
     /// The sweep answer from the notes: with the fee priced but no note prefix paying more than it, too little for the
@@ -194,18 +267,31 @@ final class SendMaxPlannerTests: XCTestCase {
     /// under one duff, a pool it cannot read; a pending drain, a drain without enough funds, one of too many inputs
     /// (planned, with its notice); a Core Max of 0; a Platform balance that cannot shield anything.
     func testTheLivePlannerSaysWhyThereIsNoMaxOnEachRoute() async {
-        func sweep(_ credits: UInt64) -> ShieldedSweepAvailability {
-            .ready(ShieldedSweepPlan(amountCredits: credits, feeCredits: 1, inputCredits: credits + 1,
-                                     remainingCredits: 0, followUpCredits: 0))
+        func sweep(_ credits: UInt64) -> Result<PlannedShieldedSpend, ShieldedRefusal> {
+            .success(Self.planned(credits))
         }
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.waitingForConfirmation(5_000_000), feeKind: .withdrawal),
-                       .unavailable(reason: SendViewModel.shieldedConfirmingMessage(5_000_000)))
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(999), feeKind: .withdrawal),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.unavailable, feeKind: .withdrawal), .unavailable(reason: nil))
-        // Priced, but no note pays more than its fee: too little for the fee, not the fee failure.
-        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.insufficientForFee, feeKind: .withdrawal),
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.unreadable), feeKind: .withdrawal),
+                       .unavailable(reason: nil))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.planChanged), feeKind: .withdrawal),
+                       .unavailable(reason: nil))
+        // Max has no smaller amount to suggest: no "send less".
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.tooManyNotes), feeKind: .withdrawal),
+                       .unavailable(reason: ShieldedRefusal.maxTooManyNotesText))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.needsRecovery), feeKind: .withdrawal),
+                       .unavailable(reason: ShieldedRefusal.needsRecoveryText))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.permanent), feeKind: .withdrawal),
+                       .unavailable(reason: ShieldedRefusal.permanentText))
+        // The notes cannot pay their fee: too little for the fee, not the fee failure.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.notesShort), feeKind: .withdrawal),
                        .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded)))
+        // An earlier payment blocks it: an earlier payment is still pending.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.earlierPaymentPending), feeKind: .transfer),
+                       .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
+        // The SDK caps a withdrawal sweep at the maximum, so its own bounds refuse one below the minimum.
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.failure(.outsideWithdrawalRange), feeKind: .withdrawal),
+                       .unavailable(reason: IdentityWithdrawViewModel.minimumWithdrawalMessage))
         // The plan's fee for the notes it spends goes with the Max, for Send to show.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500), feeKind: .transfer),
                        .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))

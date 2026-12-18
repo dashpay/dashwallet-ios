@@ -48,6 +48,8 @@ struct SourceFacts: Equatable {
         case refusedBySDK(PlatformWithdrawalAmountCheck)
         /// What the funding step draws on could not be read.
         case unknown
+        /// A Shielded amount waits for an earlier spend still confirming: Send says so, and Continue plans again.
+        case waitsForEarlierPayment
 
         init(_ check: SendFundingCheck) {
             switch check {
@@ -55,6 +57,7 @@ struct SourceFacts: Equatable {
             case .notFundable, .aboveShieldedCeiling: self = .refused
             case .withdrawal(let answer): self = answer.canWithdraw ? .ok : .refusedBySDK(answer)
             case .unknown: self = .unknown
+            case .earlierPaymentPending: self = .waitsForEarlierPayment
             }
         }
     }
@@ -78,9 +81,11 @@ struct SourceFacts: Equatable {
     var funding: Funding = .pending
     /// nil while the amount is typed.
     var max: Max?
-    /// Confirm refused the typed amount on its binding fee, which can be above Send's estimate. Holds until the
-    /// amount or the source changes.
-    var confirmRefusedAmount = false
+    /// What the last Continue said about the typed amount, kept until the amount or the source changes or the next
+    /// Continue (unless it keeps Continue off). An earlier payment the app's own records reported also goes with a
+    /// completed funding read that no longer waits; one a code of the SDK's own reported (`blockedByAnotherPayment`)
+    /// does not. nil when there is none.
+    var confirmRefusal: ConfirmRefusal?
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?
     /// The Max (`max`, the request's own intent: a first tap or a re-plan) waits for the chain to sync before it is
@@ -96,5 +101,58 @@ struct SourceFacts: Equatable {
     var knownFee: UInt64? {
         if case .known(let value) = fee { return value }
         return nil
+    }
+}
+
+/// The last Continue's refusal of a typed amount, as Send keeps it (`SourceFacts.confirmRefusal`).
+enum ConfirmRefusal: Equatable {
+    /// The SDK's plan of a Shielded source refused it: its reason shows; Continue stays on unless the refusal keeps it
+    /// off (`ShieldedRefusal.blocksContinue`).
+    case shielded(ShieldedRefusal)
+    /// A Shielded source's notes cannot pay it: "Balance not enough" shows; Continue plans again.
+    case notEnough
+    /// Core to Core: the built transaction's fee, which Send never sees, did not fit; not enough, Continue off.
+    case coreMarked
+
+    /// Whether Continue stays off while it holds.
+    var blocksContinue: Bool {
+        switch self {
+        case .shielded(let refusal): return refusal.blocksContinue
+        case .notEnough: return false
+        case .coreMarked: return true
+        }
+    }
+
+    /// The refusal is an earlier payment still pending, whichever said so.
+    var waitsForEarlierPayment: Bool {
+        switch self {
+        case .shielded(let refusal):
+            switch refusal {
+            case .earlierPaymentPending, .blockedByAnotherPayment:
+                return true
+            case .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged, .needsRecovery, .permanent,
+                 .recipientShortOfLink, .unreadable:
+                return false
+            }
+        case .notEnough, .coreMarked:
+            return false
+        }
+    }
+
+    /// The refusal came from the app's own records of an earlier spend, which a later read of them can clear; a code
+    /// of the SDK's own (`blockedByAnotherPayment`) is cleared only by an edit, another source or the next Continue.
+    var clearsWithEarlierSpendRecords: Bool {
+        switch self {
+        case .shielded(let refusal):
+            switch refusal {
+            case .earlierPaymentPending:
+                return true
+            case .blockedByAnotherPayment, .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged,
+                 .needsRecovery, .permanent, .recipientShortOfLink, .unreadable:
+                return false
+            }
+        case .notEnough, .coreMarked:
+            return false
+        }
     }
 }

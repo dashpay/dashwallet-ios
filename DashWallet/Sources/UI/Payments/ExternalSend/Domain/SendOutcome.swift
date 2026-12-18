@@ -31,6 +31,14 @@ struct MaxNotConfirmedAtSend: Error {
     let underlying: Error
 }
 
+/// A Shielded Max's sweep plan, made again right before its spend, was refused (`ShieldedRefusal`): only a plan ran,
+/// so nothing was dispatched, and Send failed says `reason`.
+struct ShieldedSpendPlanRefused: LocalizedError {
+    let reason: NotSentReason
+
+    var errorDescription: String? { reason.localizedMessage }
+}
+
 /// A Core to Shielded transfer that stopped before its SDK lock call (`ShieldedTransferCoordinator.reachedLocking`):
 /// nothing was built or sent, whatever `underlying` is.
 struct TransferStoppedBeforeLock: Error {
@@ -75,6 +83,8 @@ enum SendOutcome {
             self = .notSent(.expired)
         } else if error is MaxNotConfirmedAtSend {
             self = .notSent(.balanceChanged)
+        } else if let refused = error as? ShieldedSpendPlanRefused {
+            self = .notSent(refused.reason)
         } else if error is MinimumAmountRefusal {
             self = .notSent(.belowMinimum)
         } else if let stopped = error as? TransferStoppedBeforeLock {
@@ -204,6 +214,8 @@ enum SendOutcome {
             return .inFlight
         case .notSent?:
             if mayBeBlockedByAnotherPayment(error) { return .inFlight }
+            // Classed not sent, a withdrawal outside Platform's bounds for its Core fee says so.
+            if case .shieldedWithdrawalAmountOutOfRange = error { return .notSent(.amountOutOfRange) }
             if case .notSent(let reason) = outcomeByCase(for: error) { return .notSent(reason) }
             return .notSent(.failed)
         case nil:
@@ -220,13 +232,30 @@ enum SendOutcome {
     /// is read as blocked unless the wallet allows running it again. dashpay/platform#6010 tracks the signal from the
     /// wallet that would replace this inference. No other code carries a refusal another payment causes (some are
     /// shared by several refusals of their own).
-    private static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
+    static func mayBeBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
+        isNamedBlockedByAnotherPayment(error) || isNotRetryableFold(error)
+    }
+
+    /// The codes of their own that carry only refusals another payment causes (`mayBeBlockedByAnotherPayment`).
+    static func isNamedBlockedByAnotherPayment(_ error: PlatformWalletError) -> Bool {
+        blockReading(of: error) == .named
+    }
+
+    /// A code the FFI folds unnamed failures into (`walletOperation`, `unknown`) that the wallet does not allow
+    /// running again: blocked by another payment, or a refusal of its own the code cannot tell apart.
+    static func isNotRetryableFold(_ error: PlatformWalletError) -> Bool {
+        blockReading(of: error) == .fold && !error.isRetryable
+    }
+
+    private enum BlockReading { case named, fold, other }
+
+    private static func blockReading(of error: PlatformWalletError) -> BlockReading {
         switch error {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
              .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
-            return true
+            return .named
         case .walletOperation, .unknown:
-            return !error.isRetryable
+            return .fold
         case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .invalidNetwork, .identityNotFound,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
              .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds, .assetLockNotTracked,
@@ -248,7 +277,7 @@ enum SendOutcome {
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
              .consensusRejection:
-            return false
+            return .other
         }
     }
 
@@ -411,9 +440,16 @@ enum NotSentReason {
     case signingKeyUnavailable
     case identityNotFound
     case belowMinimum
+    /// A Shielded withdrawal's amount is outside what Platform accepts for its Core fee.
+    case amountOutOfRange
+    /// The wallet's Shielded recovery cannot run, so a Shielded spend's plan is refused until it does (read only where
+    /// a plan is made, `ShieldedRefusal`; a spend's own failure keeps the delivery class's reading).
+    case needsRecovery
+    /// A Shielded spend's plan was refused in a way only an app update lifts (read only where a plan is made).
+    case shieldedNeedsUpdate
     case expired
-    /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it, or could not be read
-    /// again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
+    /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it (for a Shielded Max,
+    /// the notes its SDK plan selected), or could not be read again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
     case balanceChanged
     case failed
 
@@ -425,6 +461,9 @@ enum NotSentReason {
         case .signingKeyUnavailable: return "signingKeyUnavailable"
         case .identityNotFound: return "identityNotFound"
         case .belowMinimum: return "belowMinimum"
+        case .amountOutOfRange: return "amountOutOfRange"
+        case .needsRecovery: return "needsRecovery"
+        case .shieldedNeedsUpdate: return "shieldedNeedsUpdate"
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
         case .failed: return "failed"
@@ -456,6 +495,18 @@ enum NotSentReason {
         case .belowMinimum:
             return String(
                 localized: "The amount is below the minimum for this payment. Your funds were not sent.",
+                comment: "External send")
+        case .amountOutOfRange:
+            return String(
+                localized: "The amount is outside the limits for a withdrawal to Core. Your funds were not sent.",
+                comment: "External send")
+        case .needsRecovery:
+            return String(
+                localized: "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays.",
+                comment: "External send")
+        case .shieldedNeedsUpdate:
+            return String(
+                localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
                 comment: "External send")
         case .expired:
             return String(

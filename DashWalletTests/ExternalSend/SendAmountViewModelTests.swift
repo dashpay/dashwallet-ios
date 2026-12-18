@@ -235,11 +235,18 @@ final class SendAmountViewModelTests: XCTestCase {
             fundingIsMax.append(isMax)
             fundingAmounts.append(amount)
             if holdFunding { await withCheckedContinuation { heldFunding = $0 } }
+            // A limit that waits for an earlier Shielded spend, or a ceiling, is read as the live funding step reads it.
+            switch limit {
+            case .earlierSpendWaiting, .shieldedCeiling:
+                return LivePlatformSendFunding.check(amountDuffs: amount, against: limit)
+            case .none, .unread, .shieldCapacity:
+                break
+            }
             guard route.isDecidedBySDKPreflight else { return fundingCheck }
             switch fundingCheck {
             case .notChecked, .fundable: return .withdrawal(.answer(amount * 1000, canWithdraw: true))
             case .notFundable, .aboveShieldedCeiling: return .withdrawal(.answer(amount * 1000, canWithdraw: false))
-            case .withdrawal, .unknown: return fundingCheck
+            case .withdrawal, .unknown, .earlierPaymentPending: return fundingCheck
             }
         }
 
@@ -314,7 +321,7 @@ final class SendAmountViewModelTests: XCTestCase {
             case .withdrawal(let check): return check
             case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
             case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
-            case .unknown: return nil
+            case .unknown, .earlierPaymentPending: return nil
             }
         }
         /// The SDK's Platform to Core maximum; nil reads as unreadable.
@@ -349,6 +356,9 @@ final class SendAmountViewModelTests: XCTestCase {
             limitReads += 1
             return shieldedCeiling
         }
+        /// What the app's records say of earlier Shielded spends.
+        var spendWaiting = ShieldedSpendWaiting.clear
+        func shieldedSpendWaiting() async -> ShieldedSpendWaiting { spendWaiting }
     }
 
     private func livePlanner() -> LiveSendMaxPlanner {
@@ -1408,6 +1418,209 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state, .ready)
     }
 
+    /// The SDK's plan refused a typed Shielded amount at Continue: Send shows why under the amount and keeps Continue
+    /// on, so the next tap plans again; an edit, a source change or the next Continue clears the reason. Only a
+    /// refusal an app update alone lifts keeps Continue off. Core to Core keeps its mark (Continue off).
+    func testATypedShieldedRefusalAtContinueShowsItsReasonWithoutBlocking() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+
+        await vm.confirmReportedNotEnough()
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
+        XCTAssertTrue(vm.isContinueEnabled)
+
+        // (An earlier payment pending clears once a read no longer waits: `testAnEarlierPaymentPendingKeepsItsReason…`.)
+        for refusal in [ShieldedRefusal.outsideWithdrawalRange, .tooManyNotes, .needsRecovery] {
+            await vm.confirmReportedAmountRefused(refusal)
+            XCTAssertEqual(vm.state, .ready, "\(refusal)")
+            XCTAssertEqual(vm.amountErrorMessage, refusal.typedReason)
+            XCTAssertTrue(vm.isContinueEnabled, "\(refusal)")
+        }
+
+        // The next Continue replaces the reason with its own result.
+        await vm.proceed()
+        XCTAssertNil(vm.amountErrorMessage)
+        XCTAssertEqual(continued.count, 1)
+
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        await vm.setAmountText("0.5")
+        XCTAssertNil(vm.amountErrorMessage, "an edit clears it")
+
+        await vm.confirmReportedAmountRefused(.permanent)
+        XCTAssertEqual(vm.state, .notEnough)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.permanentText)
+        XCTAssertFalse(vm.isContinueEnabled, "only an update lifts it")
+        await vm.retryFee()
+        XCTAssertFalse(vm.isContinueEnabled, "a new read keeps it")
+        await vm.setAmountText("0.4")
+        XCTAssertTrue(vm.isContinueEnabled)
+        XCTAssertNil(vm.amountErrorMessage)
+
+        // Core to Core keeps its mark until the amount changes.
+        let core = await makeVM()
+        await core.setAmountText("1")
+        await core.confirmReportedNotEnough()
+        XCTAssertEqual(core.state, .notEnough)
+        XCTAssertFalse(core.isContinueEnabled)
+    }
+
+    /// Send's funding check finds an earlier Shielded spend still confirming before any Continue: the earlier-payment
+    /// reason under the amount, not the fee failure, and Continue plans again.
+    func testAnEarlierSpendConfirmingIsItsReasonOnSendBeforeAnyContinue() async {
+        let vm = await makeVM(pinned: .shielded)
+        planner.fundingCheck = .earlierPaymentPending
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertTrue(vm.isContinueEnabled)
+        planner.fundingCheck = .notChecked
+    }
+
+    /// An earlier Shielded spend confirming is read again at every evaluation: once it settles the reason goes and the
+    /// ceiling applies (here a new read of the same source, as a sync brings).
+    func testAnEarlierSpendReasonGoesOnceItSettlesAndTheCeilingApplies() async {
+        planner.limits[.shieldedToCore] = .earlierSpendWaiting
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        planner.limits[.shieldedToCore] = .shieldedCeiling(1_000)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.state, .notEnough, "the ceiling applies once the spend settled")
+        XCTAssertNotEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+    }
+
+    /// A live verdict Send can show wins over the last Continue's reason: an earlier spend still confirming over a
+    /// refusal for too many notes.
+    func testALiveWaitingVerdictWinsOverTheLastContinuesReason() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.tooManyNotesText)
+        planner.fundingCheck = .earlierPaymentPending
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        planner.fundingCheck = .notChecked
+    }
+
+    /// An earlier payment still pending keeps its reason through a read it makes unreadable: no fee failure, Continue
+    /// plans again; a completed read that no longer waits clears it. Another reason over an unreadable ceiling is the
+    /// fee failure as before. A Core link amount Shielded cannot deliver keeps Continue off until it is edited.
+    func testAnEarlierPaymentPendingKeepsItsReasonThroughTheRefresh() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        planner.fundingCheck = .unknown
+        await vm.confirmReportedAmountRefused(.earlierPaymentPending)
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertTrue(vm.isContinueEnabled)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.state, .ready, "kept through an unreadable read")
+        planner.fundingCheck = .notChecked
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertNil(vm.amountErrorMessage, "a read that no longer waits clears it")
+
+        planner.fundingCheck = .unknown
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.state, .feeFailed)
+        planner.fundingCheck = .notChecked
+
+        await vm.setAmountText("2")
+        await vm.confirmReportedAmountRefused(.recipientShortOfLink)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.recipientShortOfLinkText)
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText("1")
+        XCTAssertTrue(vm.isContinueEnabled)
+    }
+
+    /// An earlier payment a code of the SDK's own reported is not cleared by the app's records saying no spend waits:
+    /// only an edit, another source or the next Continue clears it.
+    func testAnSDKsOwnBlockingCodeIsNotClearedByTheAppsRecords() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        planner.fundingCheck = .notChecked
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage, "kept")
+        XCTAssertTrue(vm.isContinueEnabled)
+    }
+
+    /// The next Continue clears the last Continue's reason (one that keeps Continue off cannot be continued).
+    func testTheNextContinueClearsTheLastContinuesReason() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.tooManyNotesText)
+        await vm.proceed()
+        XCTAssertNil(vm.amountErrorMessage)
+    }
+
+    /// Over an amount kept not enough (Continue off), the reason stays the refusal's own: a live earlier spend still
+    /// confirming does not replace it.
+    func testANotEnoughAmountKeepsItsOwnReasonOverALiveWaitingVerdict() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("2")
+        await vm.confirmReportedAmountRefused(.recipientShortOfLink)
+        XCTAssertEqual(vm.state, .notEnough)
+        planner.fundingCheck = .earlierPaymentPending
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.recipientShortOfLinkText)
+        planner.fundingCheck = .notChecked
+    }
+
+    /// An earlier payment a code of the SDK's own reported goes with an edit, another source, or the next Continue.
+    func testAnSDKsOwnBlockingCodeGoesWithAnEditASourceChangeOrTheNextContinue() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        await vm.setAmountText("0.5")
+        XCTAssertNil(vm.amountErrorMessage, "an edit")
+
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        await vm.pickSource(.core, facts: currentFacts)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertNil(vm.amountErrorMessage, "another source")
+
+        await vm.setAmountText("0.5")
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        await vm.proceed()
+        XCTAssertNil(vm.amountErrorMessage, "the next Continue")
+    }
+
+    /// Another source clears the last Continue's reason.
+    func testASourceChangeClearsTheLastContinuesReason() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.tooManyNotesText)
+        await vm.pickSource(.core, facts: currentFacts)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertNil(vm.amountErrorMessage)
+    }
+
+    /// A Continue while one is preparing starts nothing.
+    func testAContinueWhilePreparingStartsNothing() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        var release: CheckedContinuation<Void, Never>?
+        var started = 0
+        vm.onContinue = { _ in
+            started += 1
+            await withCheckedContinuation { release = $0 }
+        }
+        let first = Task { await vm.proceed() }
+        while release == nil { await Task.yield() }
+        await vm.proceed()
+        XCTAssertEqual(started, 1)
+        release?.resume()
+        await first.value
+    }
+
     /// Preparation's preflight refused a typed Platform to Core amount: Send shows the fee failure at once and asks the
     /// SDK again, so its reason shows; nothing is marked "not enough".
     func testAPlatformToCoreRefusalAtPreparationShowsTheSDKsReason() async {
@@ -2204,11 +2417,12 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// Preparation refused a typed amount on a route it checks as Send does (the Platform to Shielded capacity, the
-    /// Shielded ceiling, the balance less the estimate): Send's re-check decides, so an amount it now accepts is ready.
+    /// balance less the estimate): Send's re-check decides, so an amount it now accepts is ready. (A Shielded source is
+    /// refused by the SDK's plan, whose reason shows without blocking: `testATypedShieldedRefusalAtContinueShowsItsReasonWithoutBlocking`.)
     func testARefusalAtPreparationThatSendsReCheckAcceptsIsReady() async {
         let cases: [(SendSource, Destination, SendRoute)] = [
             (.platform, destination(.shieldedAddress, text: "shielded-" + coreText), .platformToShielded),
-            (.shielded, destination(), .shieldedToCore), (.core, destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded),
+            (.core, destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded),
         ]
         for (source, destination, route) in cases {
             let vm = await makeVM(destination, pinned: source)

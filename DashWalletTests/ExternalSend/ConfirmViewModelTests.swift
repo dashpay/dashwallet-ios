@@ -195,7 +195,6 @@ final class ConfirmViewModelTests: XCTestCase {
 
     private let estimateRoutes: [SendRoute] = [
         .coreToShielded, .coreToIdentity,
-        .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -274,6 +273,88 @@ final class ConfirmViewModelTests: XCTestCase {
         await vm.start()
         XCTAssertEqual(backToSend, [.authenticationNotCompleted])
         XCTAssertFalse(vm.isConfirmEnabled)
+    }
+
+    /// A Shielded spend runs the SDK plan made at Continue, so the amount, its pool fee and the total are exact. A
+    /// withdrawal's Core fee is only the plan's quote: Confirm says what the recipient receives after it, "about".
+    func testAShieldedSpendShowsThePlansExactPoolFeeAndQuotesAWithdrawalsRecipient() async {
+        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+            executor = FakeExecutor()
+            executor.recipientShortfall = route == .shieldedToCore ? 226 : 0
+            executor.prepareResults = [.success(fee)]
+            let vm = makeVM(route: route)
+            await vm.start()
+            XCTAssertTrue(vm.isFeeExact, "\(route)")
+            XCTAssertEqual(vm.amountDuffs, Int64(oneDash), "\(route)")
+            XCTAssertEqual(vm.feeText, fee.formattedDashAmount, "\(route)")
+            XCTAssertEqual(vm.totalText, (oneDash + fee).formattedDashAmount, "\(route)")
+            let quote = vm.warnings.filter { $0.contains("The recipient receives about") }
+            if route == .shieldedToCore {
+                XCTAssertEqual(quote, ["The recipient receives about \((oneDash - 226).formattedDashAmount) after the Core network fee."])
+            } else {
+                XCTAssertTrue(quote.isEmpty, "\(route)")
+            }
+        }
+    }
+
+    /// A typed Shielded amount the SDK refuses for a reason of its own (code 79 here) goes back to Send, which marks it
+    /// with that reason; nothing is sent.
+    func testAShieldedAmountTheSDKRefusesGoesBackToSendWithItsReason() async {
+        executor.prepareResults = [.failure(.amountRefused(.outsideWithdrawalRange))]
+        let vm = makeVM(route: .shieldedToCore)
+        await vm.start()
+        XCTAssertEqual(backToSend, [.amountRefused(.outsideWithdrawalRange)])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// A Shielded plan whose credits duffs round (the fee up, a Max's sweep down) shows its fee and total as an
+    /// estimate, visible and spoken; whole-duff credits stay exact.
+    func testARoundedShieldedPlanShowsAsAnEstimate() async {
+        executor.isRounded = true
+        let vm = await readyVM(route: .shieldedToPlatform)
+        XCTAssertFalse(vm.isFeeExact)
+        XCTAssertEqual(vm.feeText, "~ " + fee.formattedDashAmount)
+        XCTAssertEqual(vm.totalText, "~ " + (oneDash + fee).formattedDashAmount)
+        XCTAssertEqual(vm.feeAccessibilityValue, "about " + fee.formattedDashAmount)
+        XCTAssertFalse(vm.isAmountEstimate)
+        XCTAssertNil(vm.amountAccessibilityLabel)
+        executor.isAmountRounded = true
+        let roundedMax = await readyVM(route: .shieldedToPlatform, isMax: true)
+        XCTAssertTrue(roundedMax.isAmountEstimate)
+        let fiat = roundedMax.amountFiatText.map { ", " + $0 } ?? ""
+        XCTAssertEqual(roundedMax.amountAccessibilityLabel, "about " + oneDash.formattedDashAmount + fiat)
+        XCTAssertFalse(fiat.isEmpty, "the fiat value is kept")
+        executor.isAmountRounded = false
+        executor.isRounded = false
+        let exact = await readyVM(route: .shieldedToPlatform)
+        XCTAssertTrue(exact.isFeeExact)
+        XCTAssertFalse(exact.isAmountEstimate)
+    }
+
+    /// Leaving Confirm while it prepares (closed, or another source picked) cancels the preparation, so a plan that
+    /// lands afterwards asks for no PIN (the executor checks before its authentication gate).
+    func testClosingConfirmWhilePreparingCancelsThePreparation() async {
+        executor.holdPrepare = true
+        executor.prepareResults = [.success(fee)]
+        let vm = makeVM(route: .shieldedToShielded)
+        let start = Task { await vm.start() }
+        while !executor.isPrepareHeld { await Task.yield() }
+        vm.cancel()
+        executor.releasePrepare()
+        await start.value
+        XCTAssertEqual(executor.sawPrepareCancelled, true)
+        XCTAssertEqual(backToSend, [.cancelled])
+    }
+
+    /// A Shielded Max whose plan no longer holds at send is a Max not confirmed: Send failed says so (the flow plans
+    /// the Max again behind it), as for every Max.
+    func testAShieldedMaxWhosePlanChangedAtSendIsSendFailed() async {
+        let vm = await readyVM(route: .shieldedToShielded, isMax: true)
+        executor.sendOutcome = .notSent(.balanceChanged)
+        await vm.confirm()
+        XCTAssertEqual(outcomes.map(\.logName), [SendOutcome.notSent(.balanceChanged).logName])
+        XCTAssertEqual(backToSend, [])
     }
 
     func testBalanceNotEnoughGoesBackToSend() async {
@@ -839,6 +920,22 @@ private final class FakeExecutor: ExternalSendExecuting {
 
     var prepareResults: [Result<UInt64, ExternalSendError>] = []
     var sendOutcome: SendOutcome = .sent
+    /// Taken from the amount for what the recipient receives, as a Shielded withdrawal's Core fee is.
+    var recipientShortfall: UInt64 = 0
+    /// The prepared amount or fee was rounded from the plan's credits.
+    var isRounded = false
+    /// The prepared amount itself was rounded from the plan's credits.
+    var isAmountRounded = false
+    /// Holds `prepare` until `releasePrepare`, to leave Confirm while it plans.
+    var holdPrepare = false
+    private var prepareGate: CheckedContinuation<Void, Never>?
+    /// Whether the preparation's task was cancelled once `prepare` was released.
+    private(set) var sawPrepareCancelled: Bool?
+    var isPrepareHeld: Bool { prepareGate != nil }
+    func releasePrepare() {
+        prepareGate?.resume()
+        prepareGate = nil
+    }
     var holdSend = false
     /// The send reports a late lock proof (as the executor does past its delay) before it holds.
     var reportsSlowNetwork = false
@@ -858,11 +955,18 @@ private final class FakeExecutor: ExternalSendExecuting {
         owners.append(destinationOwner)
         prepareCalls.append(PrepareCall(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits))
+        if holdPrepare {
+            await withCheckedContinuation { prepareGate = $0 }
+            sawPrepareCancelled = Task.isCancelled
+        }
         guard !prepareResults.isEmpty else { throw ExternalSendError.feeUnavailable }
         switch prepareResults.removeFirst() {
         case .success(let fee):
             return PreparedExternalSend(
-                route: route, amount: amount, fee: fee, isMax: isMax, plan: .routed(destination: destination))
+                route: route, amount: amount, recipientAmount: amount - recipientShortfall,
+                recipientIsQuote: recipientShortfall > 0, fee: fee, isRounded: isRounded,
+                isAmountRounded: isAmountRounded, isMax: isMax,
+                plan: .routed(destination: destination))
         case .failure(let error):
             throw error
         }

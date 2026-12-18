@@ -49,10 +49,18 @@ struct ConfirmSheet: View {
 
     private var amount: some View {
         VStack(spacing: 4) {
-            // Every duff of the amount approved, not DashUIKit's default five digits.
-            DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
-                                 maximumFractionDigits: 8)
-                .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last duffs
+            HStack(spacing: 4) {
+                // A Max's sweep rounded to duffs is an estimate of what the plan sends.
+                if viewModel.isAmountEstimate {
+                    Text(verbatim: "~")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(Color.dash.primaryText)
+                }
+                // Every duff of the amount approved, not DashUIKit's default five digits.
+                DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
+                                     maximumFractionDigits: 8)
+                    .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last duffs
+            }
             if let fiat = viewModel.amountFiatText {
                 Text(fiat)
                     .dashFont(.subhead)
@@ -60,6 +68,7 @@ struct ConfirmSheet: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .modifier(EstimatedAmountLabel(label: viewModel.amountAccessibilityLabel))
     }
 
     private var card: some View {
@@ -338,7 +347,8 @@ private let unusedPlatformFeeNote = previewWarning(
 private func previewSheet(
     route: SendRoute = .coreToCore, destination: Destination? = nil, recipient: IdentityRecipient? = nil,
     amount: UInt64 = 150_000_000, state: ConfirmViewModel.State = .ready, fee: UInt64? = 1_000,
-    warnings: [ConfirmViewModel.Warning] = [], expanded: Bool = false, waitingForNetwork: Bool = false
+    warnings: [ConfirmViewModel.Warning] = [], expanded: Bool = false, waitingForNetwork: Bool = false,
+    amountRounded: Bool = false
 ) -> some View {
     let target = destination ?? Destination(type: .coreAddress, text: previewAddress)
     let vm = ConfirmViewModel(
@@ -346,7 +356,8 @@ private func previewSheet(
                                    isOwnIdentityDestination: recipient?.isOwnCurrentIdentity == true),
         recipient: recipient, executor: PreviewExecutor(), balances: PreviewBalances(),
         converter: PreviewConverter())
-    vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork)
+    vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork,
+                  amountRounded: amountRounded)
     if expanded { vm.toggleRecipient() }
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ConfirmSheet(viewModel: vm) }
@@ -370,6 +381,12 @@ private let identityDestination = Destination(type: .identityID, text: previewId
 /// From "Shielded balance", the two notices under the card, no Processing time.
 #Preview("Shielded to Core") {
     previewSheet(route: .shieldedToCore, warnings: [notInstantWarning, publicToCoreWarning])
+}
+
+/// A Shielded Max whose sweep duffs round: "~" before the amount, fee and total; "about" for VoiceOver.
+#Preview("Shielded Max, rounded to duffs") {
+    previewSheet(route: .shieldedToPlatform, destination: Destination(type: .platformAddress, text: previewAddress),
+                 amount: 6_082, fee: 7_001, amountRounded: true)
 }
 
 #Preview("Sending") { previewSheet(state: .sending) }
@@ -446,3 +463,16 @@ private let identityDestination = Destination(type: .identityID, text: previewId
 }
 
 #endif
+
+/// Reads an estimated amount as "about" for VoiceOver; an exact amount keeps its combined label.
+private struct EstimatedAmountLabel: ViewModifier {
+    let label: String?
+
+    func body(content: Content) -> some View {
+        if let label {
+            content.accessibilityLabel(label)
+        } else {
+            content
+        }
+    }
+}

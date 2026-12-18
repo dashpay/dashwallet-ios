@@ -42,6 +42,9 @@ final class ConfirmViewModel: ObservableObject {
         case feeFailed
         /// A restored wallet's first sync started running: Send shows its sync note and keeps Continue off.
         case initialRestoreSync
+        /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
+        /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
+        case amountRefused(ShieldedRefusal)
     }
 
     /// One line of the warning card.
@@ -73,6 +76,15 @@ final class ConfirmViewModel: ObservableObject {
     @Published private(set) var isRecipientExpanded = false
     /// The binding fee in DASH (an identity's credits converted); nil until prepared.
     @Published private var feeDuffs: UInt64?
+    /// What the recipient receives in DASH once prepared, when it is less than the amount: a Shielded withdrawal's
+    /// quote after its Core fee, which the SDK plan does not fix. nil otherwise.
+    private var quotedRecipientDuffs: UInt64?
+    /// The prepared amount or fee was rounded to duffs from the plan's credits: fee and total show as an estimate.
+    @Published private var isPreparedRounded = false
+    /// The prepared amount itself (a Max's sweep) was rounded down to duffs: the amount shows as an estimate.
+    @Published private var isPreparedAmountRounded = false
+    /// The running preparation: closing the sheet cancels it, so a plan that lands afterwards asks for no PIN.
+    private var preparation: Task<Void, Never>?
 
     /// Called when the sheet closes onto Send.
     var onBackToSend: ((BackToSend) -> Void)?
@@ -108,6 +120,18 @@ final class ConfirmViewModel: ObservableObject {
     // MARK: - What the sheet shows
 
     var amountText: String { request.amount.formattedDashAmount }
+    /// The amount is an estimate of the plan's credits, rounded to duffs: the sheet marks it "~".
+    var isAmountEstimate: Bool { isPreparedAmountRounded }
+    /// What VoiceOver reads for an estimated amount ("about"); nil for an exact one, read as shown.
+    var amountAccessibilityLabel: String? {
+        guard isAmountEstimate else { return nil }
+        guard let fiat = amountFiatText else {
+            return String(localized: "about \(amountText)", comment: "External send")
+        }
+        // One format, so a translation can order the amount and its fiat value.
+        let format = String(localized: "about %1$@, %2$@", comment: "External send: an estimated amount, then its fiat value")
+        return String(format: format, amountText, fiat)
+    }
     var amountDuffs: Int64 { Int64(clamping: request.amount) }
     var amountFiatText: String? { converter.fiatText(forDuffs: request.amount) }
     var fromText: String {
@@ -128,7 +152,7 @@ final class ConfirmViewModel: ObservableObject {
     var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
 
     /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~".
-    var isFeeExact: Bool { request.route.isFeeExact }
+    var isFeeExact: Bool { request.route.isFeeExact && !isPreparedRounded }
 
     /// The fee in DASH, "~ " before an estimate; nil while preparing.
     var feeText: String? {
@@ -159,7 +183,9 @@ final class ConfirmViewModel: ObservableObject {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
-        await prepare()
+        let preparation = Task { await prepare() }
+        self.preparation = preparation
+        await preparation.value
     }
 
     func toggleRecipient() {
@@ -198,6 +224,7 @@ final class ConfirmViewModel: ObservableObject {
     /// Discards the prepared send and returns to Send; does nothing while sending or once the sheet went back.
     func cancel() {
         guard state != .sending, !isClosed else { return }
+        preparation?.cancel()
         if let prepared {
             executor.discard(prepared)
             self.prepared = nil
@@ -214,8 +241,11 @@ final class ConfirmViewModel: ObservableObject {
 
     #if DEBUG
     /// Lets a SwiftUI preview show a state without the executor and the balance readers.
-    func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false) {
+    func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false,
+                    amountRounded: Bool = false) {
         self.state = state
+        isPreparedRounded = amountRounded
+        isPreparedAmountRounded = amountRounded
         isWaitingForNetwork = waitingForNetwork
         self.feeDuffs = feeDuffs
         warningItems = warnings
@@ -267,6 +297,9 @@ final class ConfirmViewModel: ObservableObject {
                 backToSend(reserveCheck == nil ? .feeFailed : .balanceNotEnough)
                 return
             }
+            if !isIdentitySource, result.recipientIsQuote { quotedRecipientDuffs = result.recipientAmount }
+            isPreparedRounded = result.isRounded
+            isPreparedAmountRounded = result.isAmountRounded
             warningItems = makeWarnings(reserveCheck: reserveCheck)
             guard !isClosed else { return }
             state = .ready
@@ -287,6 +320,8 @@ final class ConfirmViewModel: ObservableObject {
             backToSend(.feeFailed)
         case .initialRestoreSync:
             backToSend(.initialRestoreSync)
+        case .amountRefused(let refusal):
+            backToSend(.amountRefused(refusal))
         }
     }
 
@@ -324,6 +359,12 @@ final class ConfirmViewModel: ObservableObject {
         }
         if recipient != nil, let notice = SendAmountViewModel.recipientNotice(isOwnIdentity: request.isOwnIdentityDestination) {
             items.append(Self.line(.info, notice))
+        }
+        // The SDK plan fixes the amount and the pool fee; what the recipient receives after the Core fee is its quote.
+        if let quotedRecipientDuffs {
+            items.append(Self.line(.info, String(
+                localized: "The recipient receives about \(quotedRecipientDuffs.formattedDashAmount) after the Core network fee.",
+                comment: "External send")))
         }
         return items.enumerated().map { Warning(id: $0, style: $1.style, title: $1.title, subtitle: $1.subtitle) }
     }

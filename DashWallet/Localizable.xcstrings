@@ -47268,6 +47268,9 @@
     "about %@" : {
       "comment" : "External send"
     },
+    "about %1$@, %2$@" : {
+      "comment" : "External send: an estimated amount, then its fiat value"
+    },
     "About DashPay" : {
       "comment" : "DashPay FAQ title",
       "localizations" : {
@@ -227845,6 +227848,9 @@
           }
         }
       }
+    },
+    "From Shielded the recipient would get less than requested." : {
+      "comment" : "External send"
     },
     "From this wallet" : {
       "comment" : "Voting",
@@ -480582,6 +480588,9 @@
         }
       }
     },
+    "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays." : {
+      "comment" : "External send"
+    },
     "Shielded received" : {
       "comment" : "Transaction filter",
       "localizations" : {
@@ -520296,6 +520305,9 @@
         }
       }
     },
+    "The amount is outside the limits for a withdrawal to Core. Your funds were not sent." : {
+      "comment" : "External send"
+    },
     "The amount is set by the payment request." : {
       "comment" : "External send"
     },
@@ -546134,6 +546146,9 @@
         }
       }
     },
+    "The recipient receives about %@ after the Core network fee." : {
+      "comment" : "External send"
+    },
     "The recovery phrases stored on this device could not be read. Please try again." : {
       "comment" : "Recovery phrase",
       "localizations" : {
@@ -548524,6 +548539,9 @@
           }
         }
       }
+    },
+    "The Shielded balance is spread over more notes than one payment can carry." : {
+      "comment" : "External send"
     },
     "The sign-in may still land: some temporary keys (%lld) may not be placed yet. Disconnect again to be sure they are turned off." : {
       "comment" : "DashConnect: after a disconnect whose fence keys the read after it does not show",
@@ -567231,6 +567249,12 @@
         }
       }
     },
+    "This amount is outside what Platform allows for a withdrawal after the Core fee." : {
+      "comment" : "External send"
+    },
+    "This amount needs more notes than one payment can carry. Send less." : {
+      "comment" : "External send"
+    },
     "This app asks for more keys than one approval can add. Ask the app to ask for fewer." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -580931,6 +580955,9 @@
           }
         }
       }
+    },
+    "This payment can't be sent from Shielded right now. Update the app and try again." : {
+      "comment" : "External send"
     },
     "This payment goes to %ld addresses." : {
       "comment" : "Payment confirmation: a payment request with several outputs"
