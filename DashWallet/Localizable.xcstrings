@@ -7199,6 +7199,9 @@
         }
       }
     },
+    "%@ + fee" : {
+      "comment" : "Send from Platform confirmation: Total when the fee is not known before sending; the placeholder is a DASH amount"
+    },
     "%@ ~ %lu contacts / %lu profile updates" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -374128,6 +374131,9 @@
         }
       }
     },
+    "Pay from your Core balance instead." : {
+      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it"
+    },
     "Pay from your Dash balance?" : {
       "comment" : "Usernames: confirm the funding source",
       "localizations" : {
@@ -390686,6 +390692,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Platform P2P port"
+          }
+        }
+      }
+    },
+    "Platform Payment needs at least %@ DASH available; you have %@ DASH." : {
+      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Platform Payment needs at least %1$@ DASH available; you have %2$@ DASH."
           }
         }
       }
@@ -479116,6 +479133,9 @@
         }
       }
     },
+    "Set when sent" : {
+      "comment" : "Send from Platform confirmation: value of the Network fee row when the fee is not known before sending"
+    },
     "Set Your PIN" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -542888,6 +542908,9 @@
           }
         }
       }
+    },
+    "The network sets the fee when the transfer is sent and takes it from your Platform balance on top of the amount." : {
+      "comment" : "Send from Platform confirmation: shown when the fee is not known before sending"
     },
     "The network uses a newer protocol than this version of the app. Check for available updates." : {
       "comment" : "Protocol version advisory",

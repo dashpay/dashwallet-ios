@@ -70,6 +70,25 @@ enum PlatformBalanceReader {
             credits: credits, postQuantumCredits: postQuantumCredits)
     }
 
+    /// The proven credits on the post-quantum addresses of one Platform
+    /// payment account. `networkRaw` is the wallet row's; `nil` (metadata
+    /// not filled in yet) matches every network the container holds. An
+    /// overflowing sum saturates; a failed fetch counts nothing.
+    static func postQuantumCredits(
+        context: ModelContext, walletId: Data, networkRaw: UInt32?, accountIndex: UInt32, keyClass: UInt32
+    ) -> UInt64 {
+        let rows = (try? context.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+            predicate: #Predicate {
+                $0.walletId == walletId && $0.accountIndex == accountIndex && $0.keyClass == keyClass
+            }))) ?? []
+        return rows
+            .filter { networkRaw == nil || $0.networkRaw == networkRaw }
+            .reduce(UInt64(0)) { total, row in
+                let sum = total.addingReportingOverflow(row.balance ?? 0)
+                return sum.overflow ? .max : sum.partialValue
+            }
+    }
+
     private static func sum(_ amounts: [UInt64]) throws -> UInt64 {
         try amounts.reduce(UInt64(0)) { total, amount in
             let sum = total.addingReportingOverflow(amount)

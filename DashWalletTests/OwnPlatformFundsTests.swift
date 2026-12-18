@@ -133,4 +133,37 @@ final class OwnPlatformFundsTests: XCTestCase {
             "Too low. " + note)
         XCTAssertTrue(try XCTUnwrap(OwnPlatformFunds.notUsableForIdentityNote(postQuantumCredits: credits)).contains(amount))
     }
+
+    func testShieldMaxNamesTheHeadroomWhenClassicalAddressesHoldCredits() throws {
+        let message = OwnPlatformFunds.shieldMaxUnavailableMessage(
+            classicalCredits: 5, postQuantumCredits: 0, headroom: "headroom", empty: "empty")
+        XCTAssertEqual(message, "headroom")
+
+        let both = OwnPlatformFunds.shieldMaxUnavailableMessage(
+            classicalCredits: 5, postQuantumCredits: 200_000_000, headroom: "headroom", empty: "empty")
+        let note = try XCTUnwrap(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 200_000_000))
+        XCTAssertEqual(both, "headroom " + note)
+    }
+
+    func testShieldMaxDoesNotCallAPostQuantumOnlyBalanceEmpty() throws {
+        let message = OwnPlatformFunds.shieldMaxUnavailableMessage(
+            classicalCredits: 0, postQuantumCredits: 200_000_000, headroom: "headroom", empty: "empty")
+        XCTAssertEqual(message, try XCTUnwrap(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 200_000_000)))
+    }
+
+    func testShieldMaxCallsAWalletWithoutCreditsEmpty() {
+        XCTAssertEqual(
+            OwnPlatformFunds.shieldMaxUnavailableMessage(
+                classicalCredits: 0, postQuantumCredits: 0, headroom: "headroom", empty: "empty"),
+            "empty")
+    }
+
+    func testTheIdentityNoteFollowsTheMessageOnlyWithPostQuantumCredits() throws {
+        XCTAssertEqual(
+            OwnPlatformFunds.appendingNotUsableForIdentityNote(to: "short", postQuantumCredits: 0), "short")
+        let note = try XCTUnwrap(OwnPlatformFunds.notUsableForIdentityNote(postQuantumCredits: 200_000_000))
+        XCTAssertEqual(
+            OwnPlatformFunds.appendingNotUsableForIdentityNote(to: "short", postQuantumCredits: 200_000_000),
+            "short " + note)
+    }
 }

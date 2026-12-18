@@ -1564,6 +1564,12 @@ final class SendViewModel: ObservableObject {
             classicalReserveCredits: Self.platformTransferFeeReserveCredits)
     }
 
+    /// Whether the confirmation of a Platform → Platform transfer has no fee
+    /// figure to show.
+    var isPlatformTransferFeeUnknown: Bool {
+        route == .platformToPlatform && platformTransferReserve == .unknown
+    }
+
     /// `message`, followed by how much of the Platform balance a move to
     /// Shielded cannot reach, when there is such a part.
     private func withNotShieldableNote(_ message: String) -> String {
@@ -1986,6 +1992,13 @@ final class SendViewModel: ObservableObject {
             guard let maximum = platformWithdrawalMaximumForMax() else { return }
             platformWithdrawalMaximum = maximum
         }
+        if route == .platformToPlatform, platformTransferReserve == .unknown {
+            // Nothing reports the fee of a transfer that may spend
+            // post-quantum addresses, so no largest amount is offered and the
+            // amount on screen stays as it is.
+            shieldedMaxNotice = OwnPlatformFunds.transferMaxUnavailableMessage
+            return
+        }
         clearShieldedMaxSelection()
         let sourceDuffs: UInt64
         switch route {
@@ -2002,13 +2015,6 @@ final class SendViewModel: ObservableObject {
             coreDrainMax.select()
             return
         case .platformToPlatform:
-            guard case .known = platformTransferReserve else {
-                // Nothing reports the fee of a transfer that may spend
-                // post-quantum addresses, so no largest amount is offered.
-                shieldedMaxNotice = OwnPlatformFunds.transferMaxUnavailableMessage
-                sourceDuffs = 0
-                break
-            }
             sourceDuffs = creditsMinusFeeReserve(platformCredits) / 1000
         case .platformToShielded:
             // Max = the SDK preflight's executable capacity, floored to

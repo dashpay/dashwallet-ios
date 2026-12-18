@@ -47,8 +47,9 @@ struct WalletAccountRow: Identifiable, Equatable {
     /// Derived-and-used receive / change address counts for the footer.
     let receiveAddressCount: Int
     let changeAddressCount: Int
-    /// PlatformPayment only: total balance in credits and the flat DIP-17
-    /// pool's used/total counts. Zero elsewhere.
+    /// PlatformPayment only: total balance in credits over both address
+    /// types, and the classical DIP-17 pool's used/total counts. Zero
+    /// elsewhere.
     let platformCredits: UInt64
     let platformAddressesUsed: Int
     let platformAddressesTotal: Int
@@ -126,13 +127,31 @@ final class WalletAccountsViewModel: ObservableObject {
                     unconfirmed: live?.unconfirmed ?? account.balanceUnconfirmed,
                     receiveAddressCount: max(Int(account.externalHighestUsed) + 1, 0),
                     changeAddressCount: max(Int(account.internalHighestUsed) + 1, 0),
-                    platformCredits: account.platformAddresses.reduce(0) { $0 + $1.balance },
+                    platformCredits: Self.platformCredits(of: account, context: context),
                     platformAddressesUsed: account.platformAddresses.filter { $0.isUsed }.count,
                     platformAddressesTotal: account.platformAddresses.count,
                     registrationIndex: account.registrationIndex,
                     keyClass: account.keyClass)
             }
             .sorted { Self.sortKey(for: $0) < Self.sortKey(for: $1) }
+    }
+
+    /// The account's Platform credits over both address types. Only a
+    /// Platform payment account has post-quantum addresses.
+    static func platformCredits(of account: PersistentAccount, context: ModelContext) -> UInt64 {
+        let classical = account.platformAddresses.reduce(UInt64(0)) { total, address in
+            let sum = total.addingReportingOverflow(address.balance)
+            return sum.overflow ? .max : sum.partialValue
+        }
+        guard account.accountType == 14 else { return classical }
+        let postQuantum = PlatformBalanceReader.postQuantumCredits(
+            context: context,
+            walletId: account.wallet.walletId,
+            networkRaw: account.wallet.networkRaw,
+            accountIndex: account.accountIndex,
+            keyClass: account.keyClass)
+        let sum = classical.addingReportingOverflow(postQuantum)
+        return sum.overflow ? .max : sum.partialValue
     }
 
     /// Stable display order — grouped by logical priority rather than by raw

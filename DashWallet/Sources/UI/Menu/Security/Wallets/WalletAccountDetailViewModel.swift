@@ -149,12 +149,15 @@ final class WalletAccountDetailViewModel: ObservableObject {
                     entry.index == index
             }
 
-        detail = Self.project(persisted, live: live)
+        detail = Self.project(
+            persisted, live: live,
+            platformCredits: WalletAccountsViewModel.platformCredits(of: persisted, context: context))
     }
 
     private static func project(
         _ account: PersistentAccount,
-        live: PlatformWalletManager.AccountBalance?
+        live: PlatformWalletManager.AccountBalance?,
+        platformCredits: UInt64
     ) -> WalletAccountDetail {
         let showsBalance = account.accountType == 0 || account.accountType == 1 || account.accountType == 14
         let isPlatformPayment = account.accountType == 14
@@ -208,7 +211,7 @@ final class WalletAccountDetailViewModel: ObservableObject {
             isProviderKeyAccount: account.accountType == 10 || account.accountType == 11,
             confirmed: live?.confirmed ?? account.balanceConfirmed,
             unconfirmed: live?.unconfirmed ?? account.balanceUnconfirmed,
-            platformCredits: account.platformAddresses.reduce(0) { $0 + $1.balance },
+            platformCredits: platformCredits,
             externalPoolSize: account.coreAddresses.filter { $0.poolTypeTag == 0 }.count,
             internalPoolSize: account.coreAddresses.filter { $0.poolTypeTag == 1 }.count,
             externalHighestUsed: account.externalHighestUsed >= 0 ? account.externalHighestUsed : nil,

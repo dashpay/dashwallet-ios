@@ -776,11 +776,17 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
                 let availableDuffs =
                     available / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-                let shortfall = String(localized: "Platform Payment needs at least \(requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available; you have \(availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH. Add funds to Platform and try again.", comment: "DashPay Platform Payment funding shortfall")
+                let requiredText = requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+                let availableText = availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+                // Credits on post-quantum addresses cannot pay for this, and
+                // from protocol 16 every new credit lands there, so the
+                // advice to add funds is left out when the wallet holds any.
                 guard let note = OwnPlatformFunds.notUsableForIdentityNote(postQuantumCredits: postQuantum) else {
-                    return shortfall
+                    return String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH. Add funds to Platform and try again.", comment: "DashPay Platform Payment funding shortfall")
                 }
-                return shortfall + " " + note
+                let shortfall = String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH.", comment: "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it")
+                let advice = String(localized: "Pay from your Core balance instead.", comment: "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it")
+                return [shortfall, note, advice].joined(separator: " ")
             case .insufficientShieldedBalance:
                 return String(localized: "Not enough shielded balance to register an identity", comment: "DashPay")
             case .shieldedBalanceImmature(let readyAt):

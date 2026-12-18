@@ -1840,10 +1840,16 @@ final class InternalTransferViewModel: ObservableObject {
             guard let ceiling = platformIdentityFundableDuffs else {
                 return Self.feeEstimateUnavailableMessage
             }
+            // The top-up spends classical addresses only: say so when the
+            // balance card counts credits it cannot reach.
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: source.balanceName,
                 requestedDuffs: dashDuffsUnsigned,
-                spendableDuffs: ceiling)
+                spendableDuffs: ceiling).map {
+                    OwnPlatformFunds.appendingNotUsableForIdentityNote(
+                        to: $0,
+                        postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
+                }
         case .shielded:
             return shieldedSpendValidationMessage(reserveCredits: feeReserveCredits)
         }
@@ -2515,10 +2521,11 @@ final class InternalTransferViewModel: ObservableObject {
             routeMaxNotice = preservedNotice
             hasPlatformShieldCapacityChangeNotice = true
         } else if sourceDuffs == 0 {
-            routeMaxNotice = withNotShieldableNote(
-                capacity.accountBalanceCredits > 0
-                    ? Self.platformShieldHeadroomUnavailableMessage
-                    : Self.emptyBalanceMessage(.platform))
+            routeMaxNotice = OwnPlatformFunds.shieldMaxUnavailableMessage(
+                classicalCredits: capacity.accountBalanceCredits,
+                postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
+                headroom: Self.platformShieldHeadroomUnavailableMessage,
+                empty: Self.emptyBalanceMessage(.platform))
         }
         // No notice for a Max below the balance card — same reason as the
         // Core branches of `fillMaxFromWallet`.
