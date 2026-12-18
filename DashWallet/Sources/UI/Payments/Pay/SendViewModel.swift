@@ -1553,6 +1553,25 @@ final class SendViewModel: ObservableObject {
     /// top of the sent amount.
     private static let platformTransferFeeReserveCredits: UInt64 = 100_000_000
 
+    /// What a Platform → Platform transfer must leave for its fee. With
+    /// credits on the wallet's own post-quantum addresses it is not known:
+    /// Max is then not offered, a typed amount is held to the classical
+    /// headroom at least, and the SDK refuses, before it signs, an amount its
+    /// own reserve does not leave room for.
+    private var platformTransferReserve: OwnPlatformFunds.TransferReserve {
+        OwnPlatformFunds.transferReserve(
+            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
+            classicalReserveCredits: Self.platformTransferFeeReserveCredits)
+    }
+
+    /// `message`, followed by how much of the Platform balance a move to
+    /// Shielded cannot reach, when there is such a part.
+    private func withNotShieldableNote(_ message: String) -> String {
+        OwnPlatformFunds.appendingNotShieldableNote(
+            to: message,
+            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
+    }
+
     /// Fee/selection headroom (credits) the route requires ON TOP of the
     /// amount. `nil` = requirement unavailable → callers fail closed.
     private var feeReserveCredits: UInt64? {
@@ -1782,13 +1801,14 @@ final class SendViewModel: ObservableObject {
                     : nil
             }
             guard capacity.canShield else {
-                return InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
+                return withNotShieldableNote(
+                    InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: capacity.maxShieldableCredits,
-                feeReserveCredits: 0)
+                feeReserveCredits: 0).map(withNotShieldableNote)
 
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // The protocol refuses a withdrawal whose Core recipient would
@@ -1982,6 +2002,13 @@ final class SendViewModel: ObservableObject {
             coreDrainMax.select()
             return
         case .platformToPlatform:
+            guard case .known = platformTransferReserve else {
+                // Nothing reports the fee of a transfer that may spend
+                // post-quantum addresses, so no largest amount is offered.
+                shieldedMaxNotice = OwnPlatformFunds.transferMaxUnavailableMessage
+                sourceDuffs = 0
+                break
+            }
             sourceDuffs = creditsMinusFeeReserve(platformCredits) / 1000
         case .platformToShielded:
             // Max = the SDK preflight's executable capacity, floored to
@@ -2001,8 +2028,8 @@ final class SendViewModel: ObservableObject {
             }
             sourceDuffs = PlatformShieldAmountPolicy.maximumDuffs(capacity: capacity)
             if sourceDuffs == 0 {
-                shieldedMaxNotice =
-                    InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
+                shieldedMaxNotice = withNotShieldableNote(
+                    InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
             }
         case .platformToCore:
             guard let platformWithdrawalMaximum else { return }

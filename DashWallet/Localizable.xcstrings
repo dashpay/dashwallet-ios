@@ -11094,6 +11094,12 @@
         }
       }
     },
+    "%@ DASH of your Platform balance can't be moved to Shielded yet. You can send it or withdraw it to your Core balance." : {
+      "comment" : "Platform to Shielded: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
+    },
+    "%@ DASH of your Platform balance can't be used for this yet. You can send it or withdraw it to your Core balance." : {
+      "comment" : "Identity top-up or username payment from Platform: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
+    },
     "%@ fee" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -360649,6 +360655,9 @@
         }
       }
     },
+    "On Post-Quantum Addresses" : {
+      "comment" : "Sync diagnostics - part of the Platform balance on the wallet's own post-quantum addresses"
+    },
     "On the Dash network" : {
       "comment" : "DashPay Contacts: search results from DPNS, not the local contact list",
       "localizations" : {
@@ -535029,6 +535038,9 @@
           }
         }
       }
+    },
+    "The fee for this transfer isn't known in advance, so the largest amount can't be filled in. Enter an amount instead." : {
+      "comment" : "Send from Platform: Max is unavailable while part of the balance is on post-quantum addresses"
     },
     "The final amount you receive may differ from this estimate by up to %lld%% due to price slippage." : {
       "comment" : "Dash DEX",
