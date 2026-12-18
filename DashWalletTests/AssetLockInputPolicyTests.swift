@@ -604,13 +604,22 @@ final class ResumeStaysTheWayOnTests: XCTestCase {
             (nil, true),
             (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
                 "held", payment: PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false))), true),
+            // Rust gives a resume `.notSent` nowhere; any class but `.lockHeld`
+            // still names no lock to resume.
             (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
                 "not resumable", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))), false),
+            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
+                "not resumable", payment: .maybeSent)), false),
+            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.assetLockRecipientMismatch(
+                "other", payment: PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false))), false),
             (Coordinator.CoordinatorError.authCancelled, true),
             (Coordinator.CoordinatorError.walletReloading, true),
             (Coordinator.CoordinatorError.assetLockInFlight, true),
             (Coordinator.CoordinatorError.resumeRecipientMismatch, false),
             (Coordinator.CoordinatorError.drainRecipientUnknown, false),
+            // The address read before the resume call: its class is not the resume's.
+            (Coordinator.CoordinatorError.environmentUnavailable(PlatformWalletError.walletOperation(
+                "not bound", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))), true),
             (CancellationError(), true),
         ]
         for (failure, offered) in cases {

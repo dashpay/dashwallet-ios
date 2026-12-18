@@ -103,7 +103,9 @@ final class AssetLockDiagnosticsTests: XCTestCase {
                 // Rust refused the resume and the lock is still held.
                 throw PlatformWalletError.walletOperation(
                     "definite refusal",
-                    payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+                    payment: PlatformPaymentClass(
+                        delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 4, count: 36))!),
+                        isRetryable: false))
             }
             XCTFail("Expected refusal")
         } catch PlatformWalletError.walletOperation(let message, _) {

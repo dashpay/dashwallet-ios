@@ -65,6 +65,10 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertTrue(InternalTransferRunner.resumeWasRefused(
             phase: .failed("recipient"), failure: ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch))
         XCTAssertFalse(InternalTransferRunner.resumeWasRefused(phase: .submittedUnconfirmed, failure: nil))
+        XCTAssertFalse(InternalTransferRunner.resumeWasRefused(
+            phase: .failed("env"),
+            failure: ShieldedTransferCoordinator.CoordinatorError.environmentUnavailable(NotSentRefusal())),
+            "the environment read's class is not the resume's")
     }
 
     private static let drainContext = CoreShieldedDrainContext(
@@ -303,6 +307,32 @@ final class AssetLockRecoveryTests: XCTestCase {
         await caller.retryShielded()
         XCTAssertEqual(manager.calls, 1)
         XCTAssertEqual(caller.stage, .submittedUnconfirmed)
+    }
+
+    /// A CoinJoin Resume Rust refused for good (the lock will not resume:
+    /// `.maybeSent`) keeps the unknown result but withdraws the Resume.
+    func testACoinJoinResumeRefusedForGoodWithdrawsTheResume() async {
+        let wallet = Data(repeating: 0x36, count: 32)
+        let txid = Data(repeating: 0x7d, count: 32)
+        let manager = TestManager()
+        manager.error = MaybeSentRefusal()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .submittedUnconfirmed
+        coordinator.lastAssetLockOutPoint = .init(txidWire: txid, vout: 2)
+        coordinator.lastAssetLockContext = .init(walletId: wallet, networkScope: "testnet")
+        coordinator.unconfirmedMayResume = true
+        let caller = CoinJoinRetryHarness(coordinator)
+        let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding(walletId: wallet, network: "testnet")
+        SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = binding
+        caller.binding = binding
+        caller.stage = .submittedUnconfirmed
+
+        await caller.retryShielded()
+
+        XCTAssertEqual(manager.calls, 1)
+        XCTAssertEqual(caller.stage, .submittedUnconfirmed)
+        XCTAssertFalse(caller.canResumeUnconfirmedMove)
     }
 
     /// With no committed lock, a failure Rust does not allow running again
@@ -705,9 +735,9 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(coordinator.newAssetLockCalls, 0)
     }
 
-    /// A resume that may have gone out where Rust does not allow running it
-    /// again offers no Resume: the refusal would repeat.
-    func testAMaybeSentResumeOffersResumeOnlyWhereRustAllowsIt() async {
+    /// A resume that may have gone out offers no Resume on the payment
+    /// screen: Rust allows running no `.maybeSent` call again.
+    func testAMaybeSentResumeOffersNoResume() async {
         let wallet = Data(repeating: 0x4c, count: 32)
         let txid = Data(repeating: 0x4d, count: 32)
         let recipient = Data(repeating: 6, count: 43)
@@ -729,7 +759,7 @@ final class AssetLockRecoveryTests: XCTestCase {
 
         XCTAssertEqual(manager.calls, 1)
         XCTAssertEqual(coordinator.phase, .submittedUnconfirmed)
-        XCTAssertFalse(caller.canResumeUnconfirmedLock, "Rust marked it not retryable")
+        XCTAssertFalse(caller.canResumeUnconfirmedLock, "after .maybeSent the Home recovery finishes the lock")
         await coordinator.retryLastAssetLock(recipientRaw43: recipient)
         XCTAssertEqual(manager.calls, 1)
     }
@@ -765,15 +795,24 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(unsent.phase, .failed("test failure"))
     }
 
-    /// A Resume from the unknown-result screen that Rust refused without a
-    /// lock to resume (`.notSent`: the row is no longer resumable) keeps the
-    /// unknown result but offers no Resume: the refusal would repeat.
+    /// A Resume from the unknown-result screen of a lock Rust will not
+    /// resume (no longer tracked, already consumed: Rust classes it
+    /// `.maybeSent`) keeps the unknown result but offers no Resume: the
+    /// refusal would repeat. A recipient that did not match will not match
+    /// the next time either.
     func testAResumeRefusedForGoodOffersNoResumeAgain() async {
+        for refusal in [MaybeSentRefusal() as Error,
+                        PlatformWalletError.assetLockRecipientMismatch("other recipient")] {
+            await checkResumeRefusedForGood(refusal)
+        }
+    }
+
+    private func checkResumeRefusedForGood(_ refusal: Error) async {
         let wallet = Data(repeating: 0x52, count: 32)
         let txid = Data(repeating: 0x53, count: 32)
         let recipient = Data(repeating: 6, count: 43)
         let manager = TestManager()
-        manager.error = NotSentRefusal()
+        manager.error = refusal
         let coordinator = ShieldedTransferCoordinator(environment: .init(
             manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
         coordinator.phase = .submittedUnconfirmed
@@ -788,9 +827,9 @@ final class AssetLockRecoveryTests: XCTestCase {
 
         await coordinator.retryLastAssetLock(recipientRaw43: recipient)
 
-        XCTAssertEqual(manager.calls, 1)
-        XCTAssertEqual(coordinator.phase, .submittedUnconfirmed)
-        XCTAssertFalse(caller.canResumeUnconfirmedLock)
+        XCTAssertEqual(manager.calls, 1, "\(refusal)")
+        XCTAssertEqual(coordinator.phase, .submittedUnconfirmed, "\(refusal)")
+        XCTAssertFalse(caller.canResumeUnconfirmedLock, "\(refusal)")
     }
 
     /// The fee-ceiling refusal applies only with Rust's proof and no lock

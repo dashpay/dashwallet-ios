@@ -398,9 +398,9 @@ final class InternalTransferRunner: ObservableObject {
     }
 
     /// Whether a drain resume ended refused for its lock: `.failed` after a
-    /// refusal Rust classed (a resume ends `.failed` only when Rust left the
-    /// lock held) or the app's own recipient check. The app's gate refusals
-    /// carry no class.
+    /// refusal Rust classed for the resume call (`.lockHeld`, or `.notSent`
+    /// for a lock it will not resume) or the app's own recipient check. The
+    /// app's gate refusals, the environment read included, carry no class.
     static func resumeWasRefused(phase: ShieldedTransferCoordinator.Phase, failure: Error?) -> Bool {
         guard case .failed = phase, let failure else { return false }
         return SpendFailureProof.delivery(of: failure) != nil

@@ -858,7 +858,10 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 // after a failure that proved nothing was sent.
                 let retryable = hasCommittedLock
                     || Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
-                stage = .failed(message: message, destination: retryable ? .shielded : nil)
+                // After a failure that may have sent, say so (#1615).
+                stage = .failed(
+                    message: PossibleSendText.failure(message, sentNothing: coordinator.lastFailureSentNothing),
+                    destination: retryable ? .shielded : nil)
             }
         default:
             // The coordinator's single-flight gate refused the call (phase

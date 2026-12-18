@@ -133,6 +133,7 @@ final class ShieldedTransferCoordinator {
         case authFailed, shieldedBalanceUnavailable, shieldedPoolFeeUnavailable, shieldedSweepChanged
         case shieldedSweepWaiting(UInt64), shieldedAmountExceedsBundle(UInt64)
         case coinJoinDrainRequiresSync, drainBalanceChanged
+        case environmentUnavailable(Error)
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {

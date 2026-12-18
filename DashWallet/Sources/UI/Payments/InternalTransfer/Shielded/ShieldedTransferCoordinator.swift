@@ -253,9 +253,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Set while this attempt resumes a lock built earlier, rather than
     /// paying afresh. Cleared when an attempt begins.
     private var resuming = false
-    /// Whether an unknown result's recorded lock may be resumed: always for
-    /// a lock Rust says is held, and for `.maybeSent` only where Rust allows
-    /// running the call again. Cleared when an attempt begins.
+    /// Whether an unknown result's recorded lock may be resumed from the
+    /// payment screen: for a lock Rust says is held, never after `.maybeSent`
+    /// (Rust allows running none again; the Home recovery finishes it).
+    /// Cleared when an attempt begins.
     private var unconfirmedMayResume = false
 
     /// The lock to re-check after combining coins when the current failure is
@@ -401,6 +402,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// The asset lock's build would pay a higher miner fee than the one
         /// confirmed. Nothing was sent; the next confirmation shows this fee.
         case assetLockFeeRose(feeDuffs: UInt64)
+        /// The wallet's own shielded address could not be read before any
+        /// payment call. Its error's class belongs to that read, not to a
+        /// payment, so it is kept out of `transferFailed`.
+        case environmentUnavailable(Error)
         case transferFailed(Error)
 
         var errorDescription: String? {
@@ -481,7 +486,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "The network fee for this transfer is now \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
                     comment: "Core-funded transfer: the asset lock's miner fee rose above the confirmed one")
-            case .transferFailed(let underlying):
+            case .environmentUnavailable(let underlying), .transferFailed(let underlying):
                 return underlying.localizedDescription
             }
         }
@@ -2127,7 +2132,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             recipient = try basic.manager.shieldedDefaultAddress(walletId: basic.walletId, account: 0)
         } catch {
-            throw CoordinatorError.transferFailed(error)
+            throw CoordinatorError.environmentUnavailable(error)
         }
         guard let recipient, recipient.count == 43 else {
             throw CoordinatorError.noShieldedAddress
@@ -2438,6 +2443,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// passes too: resuming the same lock cannot pay twice.
     nonisolated static func resumeStaysTheWayOn(after failure: Error?) -> Bool {
         guard let failure else { return true }
+        // A recipient that did not match will not match the next time either,
+        // whether the app or Rust refused it.
+        if case PlatformWalletError.assetLockRecipientMismatch = AssetLockInputLimit.innermost(failure) {
+            return false
+        }
         if let delivery = SpendFailureProof.delivery(of: failure) {
             if case .lockHeld = delivery { return true }
             return false
@@ -2451,7 +2461,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
              .shieldedPoolFeeUnavailable, .addressFundingFeeUnavailable, .platformShieldCapacityChanged,
              .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle, .coinJoinDrainRequiresSync,
              .assetLockInFlight, .walletReloading, .drainRecipientUnavailable, .drainBalanceChanged,
-             .assetLockFeeRose, .transferFailed:
+             .assetLockFeeRose, .environmentUnavailable, .transferFailed:
             return true
         }
     }
