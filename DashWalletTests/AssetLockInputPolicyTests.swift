@@ -592,3 +592,29 @@ final class UnbanTopUpOutcomeTests: XCTestCase {
         XCTAssertEqual(Model.afterTopUp(phase: .idle, sentNothing: true), .nothingStarted)
     }
 }
+
+/// After a stopped resume of a recorded lock, whether its Resume is offered
+/// again: only where resuming is still the way on.
+final class ResumeStaysTheWayOnTests: XCTestCase {
+    private typealias Coordinator = ShieldedTransferCoordinator
+
+    func testOnlyAHeldLockOrAPassingRefusalKeepsTheResume() {
+        let held = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 9, count: 36))!
+        let cases: [(Error?, Bool)] = [
+            (nil, true),
+            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
+                "held", payment: PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false))), true),
+            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
+                "not resumable", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))), false),
+            (Coordinator.CoordinatorError.authCancelled, true),
+            (Coordinator.CoordinatorError.walletReloading, true),
+            (Coordinator.CoordinatorError.assetLockInFlight, true),
+            (Coordinator.CoordinatorError.resumeRecipientMismatch, false),
+            (Coordinator.CoordinatorError.drainRecipientUnknown, false),
+            (CancellationError(), true),
+        ]
+        for (failure, offered) in cases {
+            XCTAssertEqual(Coordinator.resumeStaysTheWayOn(after: failure), offered, "\(String(describing: failure))")
+        }
+    }
+}

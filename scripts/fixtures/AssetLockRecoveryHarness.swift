@@ -128,6 +128,11 @@ final class ShieldedTransferCoordinator {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
+        // The rest of production's cases, for its exhaustive switches.
+        case noNetwork, noModelContainer, noManager, noShieldedAddress, noReceiveAddress, noPlatformAddress
+        case authFailed, shieldedBalanceUnavailable, shieldedPoolFeeUnavailable, shieldedSweepChanged
+        case shieldedSweepWaiting(UInt64), shieldedAmountExceedsBundle(UInt64)
+        case coinJoinDrainRequiresSync, drainBalanceChanged
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {

@@ -765,6 +765,45 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(unsent.phase, .failed("test failure"))
     }
 
+    /// A Resume from the unknown-result screen that Rust refused without a
+    /// lock to resume (`.notSent`: the row is no longer resumable) keeps the
+    /// unknown result but offers no Resume: the refusal would repeat.
+    func testAResumeRefusedForGoodOffersNoResumeAgain() async {
+        let wallet = Data(repeating: 0x52, count: 32)
+        let txid = Data(repeating: 0x53, count: 32)
+        let recipient = Data(repeating: 6, count: 43)
+        let manager = TestManager()
+        manager.error = NotSentRefusal()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .submittedUnconfirmed
+        coordinator.lastAssetLockOutPoint = .init(txidWire: txid, vout: 1)
+        coordinator.lastAssetLockContext = .init(walletId: wallet, networkScope: "testnet")
+        coordinator.unconfirmedMayResume = true
+        CoreShieldedDrainService.resolveManager = { _ in manager }
+        defer { CoreShieldedDrainService.resolveManager = nil }
+        let caller = SendRetryHarness(coordinator)
+        caller.route = .coreToShielded
+        caller.destinationRaw43 = recipient
+
+        await coordinator.retryLastAssetLock(recipientRaw43: recipient)
+
+        XCTAssertEqual(manager.calls, 1)
+        XCTAssertEqual(coordinator.phase, .submittedUnconfirmed)
+        XCTAssertFalse(caller.canResumeUnconfirmedLock)
+    }
+
+    /// The fee-ceiling refusal applies only with Rust's proof and no lock
+    /// held: with a lock held it is not a refusal that sent nothing.
+    func testAFeeRefusalWithALockHeldIsNotAFeeRefusal() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.spendCalled = true
+        coordinator.lockHeld = true
+        XCTAssertFalse(coordinator.handleFeeAboveCeiling(NotSentRefusal(feeDuffs: 30_000), lockDuffs: 100_000))
+        XCTAssertNil(coordinator.raisedAssetLockFeeDuffs)
+    }
+
     func testStoppedResumeKeepsTheUnknownResultInsteadOfAFailure() async {
         let wallet = Data(repeating: 0x4a, count: 32)
         let txid = Data(repeating: 0x4b, count: 32)

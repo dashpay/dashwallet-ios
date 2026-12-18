@@ -99,6 +99,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    func finishNewAssetLock(", "    static func keepsLockForRetry(",
                    "    var inputLimitCheck: AssetLockInputLimit.Check?",
                    "    enum SpendOutcome: Equatable {", "    nonisolated static func spendOutcome(",
+                   "    nonisolated static func resumeStaysTheWayOn(",
                    "    private func endUnconfirmed("):
         start = production.index(marker)
         opening = production.index("{", start)

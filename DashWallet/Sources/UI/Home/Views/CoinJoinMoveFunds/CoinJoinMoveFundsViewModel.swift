@@ -790,6 +790,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         if let op = committedLock {
             guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
                 Self.logFailure("move to Shielded — resume refused, the active wallet changed")
+                DWLogger.log("CoinJoin move: Resume refused, the active wallet changed")
                 if !continuesUnconfirmed {
                     stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
                 }
@@ -808,7 +809,9 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             case .idle, .signing, .locking, .proving, .broadcasting, .failed:
                 if continuesUnconfirmed {
                     unresumedLock = op
-                    resumeOfUnconfirmedStopped = true
+                    // Only where resuming the lock again is still the way on.
+                    resumeOfUnconfirmedStopped =
+                        ShieldedTransferCoordinator.resumeStaysTheWayOn(after: coordinator.lastFailure)
                     SwiftDashSDKWalletState.shared.refreshCoinJoinBalance()
                     stage = .submittedUnconfirmed
                     return
@@ -821,7 +824,10 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         // now, a consolidation that already landed included. Only where Rust
         // allows running the drain again; any other failure offers no retry.
         guard Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
-        else { return }
+        else {
+            DWLogger.log("CoinJoin move: Try again refused, the last failure may have sent or is not retryable")
+            return
+        }
         resetCoordinator()
         await moveToShielded()
     }

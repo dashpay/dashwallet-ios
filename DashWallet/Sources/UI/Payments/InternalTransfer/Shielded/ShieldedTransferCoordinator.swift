@@ -2046,9 +2046,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if continuesUnconfirmed, case .failed = phase {
             lastAssetLockOutPoint = outpoint
             lastAssetLockContext = context
-            // The resume left the lock held (or refused it before the call):
-            // resuming it again is still the way on.
-            unconfirmedMayResume = true
+            // Only where resuming the lock again is still the way on: Rust
+            // left it held, or the app stopped the attempt for a reason that
+            // passes. A refusal that would repeat offers no Resume.
+            unconfirmedMayResume = Self.resumeStaysTheWayOn(after: lastFailure)
             phase = .submittedUnconfirmed
         }
     }
@@ -2421,23 +2422,37 @@ final class ShieldedTransferCoordinator: ObservableObject {
             if let outPoint { lastAssetLockOutPoint = outPoint }
             endUnconfirmed(error, manager: manager, mayResume: true)
         case .unknown:
-            // A lock recorded for a payment that may have gone out is resumed
-            // only where Rust allows running it again: a refusal it repeats
-            // would be offered forever.
-            endUnconfirmed(error, manager: manager, mayResume: Self.sdkAllowsRunningAgain(error))
+            // A lock recorded for a payment that may have gone out is not
+            // resumed from this screen: Rust allows running a `.maybeSent`
+            // call again nowhere, and a refusal it repeats would be offered
+            // forever. The Home recovery finishes the lock (Roman, 2026-12-18).
+            endUnconfirmed(error, manager: manager, mayResume: false)
         }
     }
 
-    /// Whether the network accepted the transition and only its result could
-    /// not be read back, rather than it only possibly having gone out. For
-    /// wording only: both are the same unknown result (`spendOutcome`).
-    nonisolated static func wasAcceptedUnread(_ error: Error) -> Bool {
-        switch AssetLockInputLimit.innermost(error) {
-        case PlatformWalletError.shieldedSpendUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-             SDKError.stateTransitionResultUnconfirmed:
-            return true
-        default:
+    /// After a resume of a recorded lock stopped, whether resuming it again
+    /// is still the way on. A refusal Rust classed decides by its class: only
+    /// `.lockHeld` names a lock to resume. The app's own refusals pass, except
+    /// a recipient that will not match and a drain whose recipient cannot be
+    /// known. Anything else (a cancelled prompt, an unreachable manager)
+    /// passes too: resuming the same lock cannot pay twice.
+    nonisolated static func resumeStaysTheWayOn(after failure: Error?) -> Bool {
+        guard let failure else { return true }
+        if let delivery = SpendFailureProof.delivery(of: failure) {
+            if case .lockHeld = delivery { return true }
             return false
+        }
+        guard let refusal = failure as? CoordinatorError else { return true }
+        switch refusal {
+        case .resumeRecipientMismatch, .drainRecipientUnknown:
+            return false
+        case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
+             .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable,
+             .shieldedPoolFeeUnavailable, .addressFundingFeeUnavailable, .platformShieldCapacityChanged,
+             .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle, .coinJoinDrainRequiresSync,
+             .assetLockInFlight, .walletReloading, .drainRecipientUnavailable, .drainBalanceChanged,
+             .assetLockFeeRose, .transferFailed:
+            return true
         }
     }
 

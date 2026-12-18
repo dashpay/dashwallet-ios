@@ -379,13 +379,9 @@ extension TXDetailViewController {
                     // same outpoint.
                     toast = (String(localized: "Already spent — nothing to transfer", comment: "Asset-lock retry found the lock already consumed"), .info)
                 case .submittedAwaitingSync:
-                    // Accepted, result not readable yet. Re-submitting risks a
-                    // double-spend, so say what is true and point at the sync
-                    // rather than inviting another tap.
-                    toast = (String(localized: "Submitted — waiting for the network to confirm", comment: "Asset-lock retry submitted but its result could not be read back"), .info)
-                case .mayHaveBeenSubmitted:
-                    // Nothing says the network accepted it: say only that it
-                    // may have gone out, and do not invite another tap.
+                    // It may have gone out; nothing proves the network took it.
+                    // Re-submitting risks a double-spend, so say only that and
+                    // point at the sync rather than inviting another tap.
                     toast = (PossibleSendText.message, .info)
                 }
             } catch DWIdentityAuthorizer.AuthError.cancelled {

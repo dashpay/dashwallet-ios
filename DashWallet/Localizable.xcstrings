@@ -308262,6 +308262,9 @@
         }
       }
     },
+    "May have been submitted" : {
+      "comment" : "InternalTransfer: heading of a transfer whose result is unknown"
+    },
     "May receive messages encrypted to you in %@" : {
       "comment" : "DashConnect App Connect v2: before approval, whether the app gets a key for messages is not known yet; the placeholder is the app's name",
       "localizations" : {
@@ -501545,6 +501548,7 @@
     },
     "Submitted — confirming" : {
       "comment" : "InternalTransfer",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -501808,6 +501812,7 @@
     },
     "Submitted — waiting for the network to confirm" : {
       "comment" : "Asset-lock retry submitted but its result could not be read back",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

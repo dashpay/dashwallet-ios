@@ -28,12 +28,7 @@ class TxDetailModel: NSObject {
 
     /// A result-unknown retry cannot offer another attempt on this details screen.
     func recordRecoveryOutcome(_ outcome: AssetLockRecoveryService.Outcome) {
-        switch outcome {
-        case .submittedAwaitingSync, .mayHaveBeenSubmitted:
-            recoverySubmittedUnconfirmed = true
-        case .completed, .addedToOwnShielded, .completionUnconfirmed:
-            break
-        }
+        if case .submittedAwaitingSync = outcome { recoverySubmittedUnconfirmed = true }
     }
 
     var transactionId: String
