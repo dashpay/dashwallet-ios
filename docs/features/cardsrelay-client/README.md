@@ -19,16 +19,18 @@ screens build none of their own.
 - **Server by network:** testnet calls go to `https://api-staging1.cardsrelay.com` and send
   `X-Client-Id: dcg_ios`. Mainnet calls are refused locally until CardsRelay gives a production
   server; adding it is one line in `CardsRelayConstants.baseURL(for:)`.
-- **Session renewal in one actor per network** (ADR-0094): at most one renewal per sign-in of a
-  wallet, a temporarily failed renewal retried once within 60 s with the same credential, and the
-  session ended locally rather than present a credential a third time. A session belongs to one wallet on
+- **Session renewal in one actor per network** (ADR-0094): at most one renewal in flight per sign-in
+  of a wallet, a temporarily failed renewal retried once within 60 s with the same credential (a
+  renewal that never left the device, no connection or no host, is not counted), and the session
+  ended locally rather than present a credential a third time. A session belongs to one wallet on
   one network. The client reads and writes it only through a `CardsRelaySessionStore` it is given
   (the sign-in screen supplies the secure store), and `signOut(walletId:network:)` ends it.
 - **Orders:** every send of one purchase attempt carries the caller's `Idempotency-Key` and the same
-  details. An order CardsRelay is still processing is sent again after the wait it asks for (held
-  to 1–10 s, at most 3 times). A send whose outcome is unknown (connection lost, unreadable answer,
-  server error, unknown answer, idempotency conflict), and any failure after a "still processing"
-  answer, is reported as "the order may exist".
+  details. The merchant id, the amount, the attempt key and the refund address (an address of the
+  call's network) are checked before anything is sent. An order CardsRelay is still processing is
+  sent again after the wait it asks for (held to 1–10 s, at most 3 times). A send whose outcome is
+  unknown (connection lost, unreadable answer, server error, unknown answer, idempotency conflict),
+  and any failure after a "still processing" answer, is reported as "the order may exist".
 - **Parsing:** every order state, reason, card kind, refund and multi-card field of CardsRelay's
   client API guide of 10 December 2026 is read. An unknown status or reason is kept as
   unrecognised and never fails the order; amounts keep CardsRelay's exact decimal text.
