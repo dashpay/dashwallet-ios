@@ -42,9 +42,9 @@ final class ConfirmViewModel: ObservableObject {
         case feeFailed
         /// A restored wallet's first sync started running: Send shows its sync note and keeps Continue off.
         case initialRestoreSync
-        /// The SDK refused a typed Shielded amount: Send shows the reason under it, and keeps Continue off only when
-        /// `blocksContinue` (a refusal an app update alone lifts).
-        case amountRefused(reason: String, blocksContinue: Bool)
+        /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
+        /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
+        case amountRefused(ShieldedRefusal)
     }
 
     /// One line of the warning card.
@@ -79,6 +79,10 @@ final class ConfirmViewModel: ObservableObject {
     /// What the recipient receives in DASH once prepared, when it is less than the amount: a Shielded withdrawal's
     /// quote after its Core fee, which the SDK plan does not fix. nil otherwise.
     private var quotedRecipientDuffs: UInt64?
+    /// The prepared amount or fee was rounded to duffs from the plan's credits: fee and total show as an estimate.
+    @Published private var isPreparedRounded = false
+    /// The running preparation: closing the sheet cancels it, so a plan that lands afterwards asks for no PIN.
+    private var preparation: Task<Void, Never>?
 
     /// Called when the sheet closes onto Send.
     var onBackToSend: ((BackToSend) -> Void)?
@@ -134,7 +138,7 @@ final class ConfirmViewModel: ObservableObject {
     var toAccessibilityValue: String { named(SendAmountViewModel.fullAddress(of: request.destination)) }
 
     /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~".
-    var isFeeExact: Bool { request.route.isFeeExact }
+    var isFeeExact: Bool { request.route.isFeeExact && !isPreparedRounded }
 
     /// The fee in DASH, "~ " before an estimate; nil while preparing.
     var feeText: String? {
@@ -165,7 +169,9 @@ final class ConfirmViewModel: ObservableObject {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
-        await prepare()
+        let preparation = Task { await prepare() }
+        self.preparation = preparation
+        await preparation.value
     }
 
     func toggleRecipient() {
@@ -204,6 +210,7 @@ final class ConfirmViewModel: ObservableObject {
     /// Discards the prepared send and returns to Send; does nothing while sending or once the sheet went back.
     func cancel() {
         guard state != .sending, !isClosed else { return }
+        preparation?.cancel()
         if let prepared {
             executor.discard(prepared)
             self.prepared = nil
@@ -273,7 +280,8 @@ final class ConfirmViewModel: ObservableObject {
                 backToSend(reserveCheck == nil ? .feeFailed : .balanceNotEnough)
                 return
             }
-            if !isIdentitySource, result.recipientAmount < result.amount { quotedRecipientDuffs = result.recipientAmount }
+            if !isIdentitySource, result.recipientIsQuote { quotedRecipientDuffs = result.recipientAmount }
+            isPreparedRounded = result.isRounded
             warningItems = makeWarnings(reserveCheck: reserveCheck)
             guard !isClosed else { return }
             state = .ready
@@ -294,8 +302,8 @@ final class ConfirmViewModel: ObservableObject {
             backToSend(.feeFailed)
         case .initialRestoreSync:
             backToSend(.initialRestoreSync)
-        case let .amountRefused(reason, blocksContinue):
-            backToSend(.amountRefused(reason: reason, blocksContinue: blocksContinue))
+        case .amountRefused(let refusal):
+            backToSend(.amountRefused(refusal))
         }
     }
 

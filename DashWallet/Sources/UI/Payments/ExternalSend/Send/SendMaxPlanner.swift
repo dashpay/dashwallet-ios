@@ -85,15 +85,15 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     private let fundingCandidates: PlatformFundingCandidatesReading
     private let platformFunding: PlatformSendFundingChecking
     private let shieldedPlans: ShieldedSpendPlanning
-    /// The published Shielded balance while an earlier spend is still confirming; nil when none waits.
-    private let shieldedSpendWaiting: @MainActor () -> UInt64?
+    /// Whether an earlier Shielded spend still confirms (`ShieldedTransferCoordinator.spendWaitingForConfirmation`).
+    private let shieldedSpendWaiting: @MainActor () -> ShieldedSpendWaiting
 
     nonisolated init(fees: SendFeeEstimating = ExternalSendFeeEstimator(),
                      coreRead: @escaping @MainActor () -> CoreMaxRead = { CoreMaxRead.live() },
                      fundingCandidates: PlatformFundingCandidatesReading = LivePlatformFundingCandidates(),
                      platformFunding: PlatformSendFundingChecking = LivePlatformSendFunding(),
                      shieldedPlans: ShieldedSpendPlanning = LiveShieldedSpendPlanner(),
-                     shieldedSpendWaiting: @escaping @MainActor () -> UInt64? = {
+                     shieldedSpendWaiting: @escaping @MainActor () -> ShieldedSpendWaiting = {
                          ShieldedTransferCoordinator.spendWaitingForConfirmation()
                      }) {
         self.fees = fees
@@ -236,14 +236,21 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says an earlier
     /// payment is pending, without asking the SDK.
     private func sweepPlan(_ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind) async -> SendMaxPlanResult {
-        if await MainActor.run(body: { shieldedSpendWaiting() != nil }) {
+        switch await MainActor.run(body: { shieldedSpendWaiting() }) {
+        case .clear:
+            break
+        case .waiting:
             return .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage)
+        // Earlier spends cannot be read: the fee failure, with Try again.
+        case .unknown:
+            DWLogger.log("External send: no Shielded Max route=\(route), earlier spends cannot be read")
+            return .unavailable(reason: nil)
         }
         let planned: Result<PlannedShieldedSpend, ShieldedRefusal>
         do {
             planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll))
         } catch {
-            let waiting = await MainActor.run(body: { shieldedSpendWaiting() != nil })
+            let waiting = await MainActor.run(body: { shieldedSpendWaiting() })
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: waiting)
             DWLogger.log("External send: no Shielded Max route=\(route) refusal=\(refusal)")
             planned = .failure(refusal)
@@ -284,7 +291,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         case .failure(.permanent):
             return .unavailable(reason: ShieldedRefusal.permanentText)
         // A plan change comes only from a spend; a plan not made is the fee failure with Try again.
-        case .failure(.planChanged), .failure(.unreadable):
+        case .failure(.planChanged), .failure(.unreadable), .failure(.recipientShortOfLink):
             return .unavailable(reason: nil)
         }
     }

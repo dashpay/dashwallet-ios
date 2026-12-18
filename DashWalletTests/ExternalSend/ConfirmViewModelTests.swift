@@ -300,13 +300,41 @@ final class ConfirmViewModelTests: XCTestCase {
     /// A typed Shielded amount the SDK refuses for a reason of its own (code 79 here) goes back to Send, which marks it
     /// with that reason; nothing is sent.
     func testAShieldedAmountTheSDKRefusesGoesBackToSendWithItsReason() async {
-        let reason = ShieldedRefusal.outsideWithdrawalRangeText
-        executor.prepareResults = [.failure(.amountRefused(reason: reason, blocksContinue: false))]
+        executor.prepareResults = [.failure(.amountRefused(.outsideWithdrawalRange))]
         let vm = makeVM(route: .shieldedToCore)
         await vm.start()
-        XCTAssertEqual(backToSend, [.amountRefused(reason: reason, blocksContinue: false)])
+        XCTAssertEqual(backToSend, [.amountRefused(.outsideWithdrawalRange)])
         XCTAssertTrue(outcomes.isEmpty)
         XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// A Shielded plan whose credits duffs round (the fee up, a Max's sweep down) shows its fee and total as an
+    /// estimate, visible and spoken; whole-duff credits stay exact.
+    func testARoundedShieldedPlanShowsAsAnEstimate() async {
+        executor.isRounded = true
+        let vm = await readyVM(route: .shieldedToPlatform)
+        XCTAssertFalse(vm.isFeeExact)
+        XCTAssertEqual(vm.feeText, "~ " + fee.formattedDashAmount)
+        XCTAssertEqual(vm.totalText, "~ " + (oneDash + fee).formattedDashAmount)
+        XCTAssertEqual(vm.feeAccessibilityValue, "about " + fee.formattedDashAmount)
+        executor.isRounded = false
+        let exact = await readyVM(route: .shieldedToPlatform)
+        XCTAssertTrue(exact.isFeeExact)
+    }
+
+    /// Leaving Confirm while it prepares (closed, or another source picked) cancels the preparation, so a plan that
+    /// lands afterwards asks for no PIN (the executor checks before its authentication gate).
+    func testClosingConfirmWhilePreparingCancelsThePreparation() async {
+        executor.holdPrepare = true
+        executor.prepareResults = [.success(fee)]
+        let vm = makeVM(route: .shieldedToShielded)
+        let start = Task { await vm.start() }
+        while !executor.isPrepareHeld { await Task.yield() }
+        vm.cancel()
+        executor.releasePrepare()
+        await start.value
+        XCTAssertEqual(executor.sawPrepareCancelled, true)
+        XCTAssertEqual(backToSend, [.cancelled])
     }
 
     /// A Shielded Max whose plan no longer holds at send is a Max not confirmed: Send failed says so (the flow plans
@@ -884,6 +912,18 @@ private final class FakeExecutor: ExternalSendExecuting {
     var sendOutcome: SendOutcome = .sent
     /// Taken from the amount for what the recipient receives, as a Shielded withdrawal's Core fee is.
     var recipientShortfall: UInt64 = 0
+    /// The prepared amount or fee was rounded from the plan's credits.
+    var isRounded = false
+    /// Holds `prepare` until `releasePrepare`, to leave Confirm while it plans.
+    var holdPrepare = false
+    private var prepareGate: CheckedContinuation<Void, Never>?
+    /// Whether the preparation's task was cancelled once `prepare` was released.
+    private(set) var sawPrepareCancelled: Bool?
+    var isPrepareHeld: Bool { prepareGate != nil }
+    func releasePrepare() {
+        prepareGate?.resume()
+        prepareGate = nil
+    }
     var holdSend = false
     /// The send reports a late lock proof (as the executor does past its delay) before it holds.
     var reportsSlowNetwork = false
@@ -903,11 +943,16 @@ private final class FakeExecutor: ExternalSendExecuting {
         owners.append(destinationOwner)
         prepareCalls.append(PrepareCall(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits))
+        if holdPrepare {
+            await withCheckedContinuation { prepareGate = $0 }
+            sawPrepareCancelled = Task.isCancelled
+        }
         guard !prepareResults.isEmpty else { throw ExternalSendError.feeUnavailable }
         switch prepareResults.removeFirst() {
         case .success(let fee):
             return PreparedExternalSend(
-                route: route, amount: amount, recipientAmount: amount - recipientShortfall, fee: fee, isMax: isMax,
+                route: route, amount: amount, recipientAmount: amount - recipientShortfall,
+                recipientIsQuote: recipientShortfall > 0, fee: fee, isRounded: isRounded, isMax: isMax,
                 plan: .routed(destination: destination))
         case .failure(let error):
             throw error

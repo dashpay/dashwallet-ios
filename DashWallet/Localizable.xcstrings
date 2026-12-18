@@ -227846,6 +227846,9 @@
         }
       }
     },
+    "From Shielded the recipient would get less than requested" : {
+      "comment" : "External send"
+    },
     "From this wallet" : {
       "comment" : "Voting",
       "localizations" : {

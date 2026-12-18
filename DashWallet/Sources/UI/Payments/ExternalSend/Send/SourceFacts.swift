@@ -85,6 +85,9 @@ struct SourceFacts: Equatable {
     /// (`confirmRefusedAmount` is then false), or, for a Shielded source, any reason the SDK's plan gave, the balance
     /// included; nil when there is none.
     var confirmRefusalReason: String?
+    /// The refusal behind `confirmRefusalReason` is an earlier payment still pending: while it shows, a funding check
+    /// that cannot be read (the ceiling waits for that payment too) is not the fee failure; Continue plans again.
+    var confirmRefusalWaits = false
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?
     /// The Max (`max`, the request's own intent: a first tap or a re-plan) waits for the chain to sync before it is

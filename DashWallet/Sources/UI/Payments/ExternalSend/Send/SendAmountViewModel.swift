@@ -438,7 +438,10 @@ final class SendAmountViewModel: ObservableObject {
         // A Max that found nothing, on an empty field too: why, or the fee failure when nothing could be read.
         if facts.max == .unplanned { return maxNotice == nil ? .feeFailed : .maxUnavailable }
         // An unknown funding verdict fails too, but not a typed amount above the balance less the fee (a Max is sized).
-        if facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee) { return .feeFailed }
+        // A typed amount refused for an earlier payment still pending keeps that reason, not the fee failure: the
+        // ceiling waits for the same payment, and Continue plans again.
+        if facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee),
+           !(facts.confirmRefusalWaits && !isMax && amountDuffs > 0) { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
         if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
@@ -559,6 +562,7 @@ final class SendAmountViewModel: ObservableObject {
         next.max = nil
         next.confirmRefusedAmount = false
         next.confirmRefusalReason = nil
+        next.confirmRefusalWaits = false
         next.aboveShieldedCeiling = nil
         if route?.isDecidedBySDKPreflight == true {
             next.funding = .pending
@@ -614,7 +618,8 @@ final class SendAmountViewModel: ObservableObject {
         if !isSameSource { preparationFailed = false }
         await readSource(newSource, max: isSameSource ? rereadIntent : isMaxAmount ? .replanning : nil,
                          confirmRefusedAmount: isSameSource && self.facts.confirmRefusedAmount,
-                         confirmRefusalReason: isSameSource ? self.facts.confirmRefusalReason : nil) {
+                         confirmRefusalReason: isSameSource ? self.facts.confirmRefusalReason : nil,
+                         confirmRefusalWaits: isSameSource && self.facts.confirmRefusalWaits) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }
@@ -633,17 +638,19 @@ final class SendAmountViewModel: ObservableObject {
         await confirmReportedRefusal(reason: nil, blocksContinue: false)
     }
 
-    /// Confirm's SDK plan refused a typed Shielded amount (`ShieldedRefusal.typedReason`): its reason shows under the
-    /// amount, and Continue plans it again; `blocksContinue` keeps Continue off for a refusal only an update lifts.
-    func confirmReportedAmountRefused(reason: String, blocksContinue: Bool) async {
-        await confirmReportedRefusal(reason: reason, blocksContinue: blocksContinue)
+    /// Confirm's SDK plan refused a typed Shielded amount: its reason (`ShieldedRefusal.typedReason`) shows under the
+    /// amount, and Continue plans it again, unless the refusal keeps Continue off (`blocksContinue`). An earlier
+    /// payment still pending stays that reason through the reads that follow (`SourceFacts.confirmRefusalWaits`).
+    func confirmReportedAmountRefused(_ refusal: ShieldedRefusal) async {
+        await confirmReportedRefusal(reason: refusal.typedReason, blocksContinue: refusal.blocksContinue,
+                                     waits: refusal == .earlierPaymentPending)
     }
 
     /// A typed amount on a route Send does not re-check as preparation does is marked. Core to Core stays marked,
     /// with Continue off, until the amount or the source changes. A Shielded source's refusal is the SDK plan's of the
     /// notes as they were: its reason (the balance's, by default) shows until an edit, a source change or the next
     /// Continue, which plans again; only `blocksContinue` keeps Continue off.
-    private func confirmReportedRefusal(reason: String?, blocksContinue: Bool) async {
+    private func confirmReportedRefusal(reason: String?, blocksContinue: Bool, waits: Bool = false) async {
         guard !isClosed else { return }
         let wasMax = isMaxAmount
         if route?.isDecidedBySDKPreflight == true, !wasMax {
@@ -656,7 +663,8 @@ final class SendAmountViewModel: ObservableObject {
         let blocks = marksRefusal && (!isShielded || blocksContinue)
         let shownReason = marksRefusal ? (reason ?? (isShielded ? Self.balanceNotEnoughText : nil)) : nil
         await readSource(source, max: wasMax ? .replanning : nil, confirmRefusedAmount: blocks && !wasMax,
-                         confirmRefusalReason: wasMax ? nil : shownReason) {
+                         confirmRefusalReason: wasMax ? nil : shownReason,
+                         confirmRefusalWaits: !wasMax && isShielded && waits) {
             // A typed amount was marked refused when the read began; an amount typed during the read cleared it.
             let isStillMax = self.facts.max == .replanning
             guard await self.replanMaxIfStillMax() else { return }
@@ -740,7 +748,10 @@ final class SendAmountViewModel: ObservableObject {
         guard isContinueEnabled, !isClosed, let route else { return }
         isContinuing = true
         // A reason the last Continue gave is replaced by this one's result.
-        if !facts.confirmRefusedAmount { facts.confirmRefusalReason = nil }
+        if !facts.confirmRefusedAmount {
+            facts.confirmRefusalReason = nil
+            facts.confirmRefusalWaits = false
+        }
         var sweepCredits: UInt64?
         if case .planned(let credits, _) = facts.max { sweepCredits = credits }
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
@@ -946,7 +957,7 @@ final class SendAmountViewModel: ObservableObject {
     /// balance, then runs `work`. A newer source operation cancels it: that one owns the snapshot and what follows,
     /// so `work` ends at the first step that reports it was overtaken, and every later step starts nothing.
     private func readSource(_ newSource: SendSource, max: SourceFacts.Max? = nil, confirmRefusedAmount: Bool = false,
-                            confirmRefusalReason: String? = nil,
+                            confirmRefusalReason: String? = nil, confirmRefusalWaits: Bool = false,
                             then work: @escaping @MainActor () async -> Void) async {
         guard !isClosed else { return }
         sourceTask?.cancel()
@@ -955,7 +966,7 @@ final class SendAmountViewModel: ObservableObject {
         maxNoticeEndsWithNextAnswer = maxNotice != nil
         let newRoute = SendPairPolicy.decide(source: newSource, destination: destination, facts: pairFacts).route
         facts = SourceFacts(source: newSource, route: newRoute, max: max, confirmRefusedAmount: confirmRefusedAmount,
-                            confirmRefusalReason: confirmRefusalReason)
+                            confirmRefusalReason: confirmRefusalReason, confirmRefusalWaits: confirmRefusalWaits)
         let planner = maxPlanner
         fundingLimitRead?.cancel()
         fundingLimitRead = newRoute.map { route in Task { await planner.fundingLimit(route: route) } }
@@ -1059,7 +1070,7 @@ final class SendAmountViewModel: ObservableObject {
     /// planned again sets its own.
     private func rereadSource() async {
         await readSource(source, max: rereadIntent, confirmRefusedAmount: facts.confirmRefusedAmount,
-                         confirmRefusalReason: facts.confirmRefusalReason) {
+                         confirmRefusalReason: facts.confirmRefusalReason, confirmRefusalWaits: facts.confirmRefusalWaits) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }

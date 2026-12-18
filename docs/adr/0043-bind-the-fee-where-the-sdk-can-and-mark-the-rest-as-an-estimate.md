@@ -70,10 +70,12 @@ a prepared figure that no longer fits sends the holder back to Send.
   estimate is designed to stay above it.
 - The Shielded binding is `shieldedPlanSpend` and the spends' `plan:` overloads
   (dashpay/platform#5865). Continue plans the exact credits, Confirm shows the plan's pool fee without
-  "~", and the spend runs that plan or is refused with `shieldedPlanChanged`. A withdrawal's Core fee
-  is only quoted by the plan, so Confirm gives what the recipient receives after it as an estimate.
-  The Send screen still shows a typed Shielded amount's fee as the two-action estimate; a Max shows
-  its sweep plan's fee.
+  "~" (with "~" where duffs round the plan's credits), and the spend runs that plan or is refused with
+  `shieldedPlanChanged`. A withdrawal's Core fee is only quoted by the plan, so Confirm gives what the
+  recipient receives after it as an estimate; a Core link's own amount is grossed up once by that
+  quote so it reaches the recipient, or Shielded does not pay the link. The Send amount check uses a
+  two-action fee estimate for a typed Shielded amount and the sweep plan's fee for Max. Confirm
+  displays the prepared pool fee.
 
 ## Links
 

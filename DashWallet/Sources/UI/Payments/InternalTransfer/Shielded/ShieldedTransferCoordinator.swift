@@ -568,8 +568,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         let balanceCoordinator = PlatformAddressSyncCoordinator.shared
         guard balanceCoordinator.shieldedBalanceState.isAvailable else { return .unavailable }
-        if let waiting = spendWaitingForConfirmation() {
-            return .waitingForConfirmation(waiting)
+        switch spendWaitingForConfirmation() {
+        case .waiting(let credits):
+            return .waitingForConfirmation(credits)
+        // The old screens read an unread record as no spend waiting, as before; the external send does not.
+        case .clear, .unknown:
+            break
         }
 
         let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
@@ -586,23 +590,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
             })
     }
 
-    /// The published Shielded balance while an earlier outgoing spend of the active wallet's account 0 is still
-    /// pending or the balance is reconciling: the persisted notes may then include inputs Rust has reserved in
-    /// memory. nil when no spend waits, and when no wallet is open.
-    static func spendWaitingForConfirmation() -> UInt64? {
+    /// Whether an earlier outgoing spend of the active wallet's account 0 is still pending or the balance is
+    /// reconciling (`.waiting` with the published Shielded balance): the persisted notes may then include inputs Rust
+    /// has reserved in memory. `.unknown` when the records cannot be read (no wallet or store open, a failed fetch).
+    static func spendWaitingForConfirmation() -> ShieldedSpendWaiting {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
-        else { return nil }
+        else { return .unknown }
         let walletId = wallet.walletId
         let pendingDescriptor = FetchDescriptor<PersistentShieldedActivity>(
             predicate: #Predicate {
                 $0.walletId == walletId && $0.accountIndex == 0 && $0.status == 0
             })
-        let hasPendingSpend = ((try? modelContainer.mainContext.fetch(pendingDescriptor)) ?? [])
-            .contains { !$0.spentNullifiers.isEmpty }
+        guard let pending = try? modelContainer.mainContext.fetch(pendingDescriptor) else { return .unknown }
+        let hasPendingSpend = pending.contains { !$0.spentNullifiers.isEmpty }
         let balanceCoordinator = PlatformAddressSyncCoordinator.shared
-        guard hasPendingSpend || balanceCoordinator.isShieldedBalanceReconciling else { return nil }
-        return balanceCoordinator.shieldedBalance
+        guard hasPendingSpend || balanceCoordinator.isShieldedBalanceReconciling else { return .clear }
+        return .waiting(balanceCoordinator.shieldedBalance)
     }
 
     /// Largest amount the pool can fund inside ONE transition now
@@ -722,7 +726,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
         // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
         let refusal = await Self.sweepRefusalAtSpend(
-            plannedDigest: plan.digest, isSpendWaiting: { Self.spendWaitingForConfirmation() != nil }) {
+            plannedDigest: plan.digest, isSpendWaiting: { Self.spendWaitingForConfirmation() }) {
             try await manager.shieldedPlanSpend(
                 walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
                 coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
@@ -741,11 +745,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// refusal of that plan is not sent, as only a plan ran (`ShieldedSpendPlanRefused`: a recovery to finish, or a
     /// failure with Retry), and an earlier payment that blocks it waits.
     nonisolated static func sweepRefusalAtSpend(
-        plannedDigest: Data, isSpendWaiting: @MainActor () -> Bool, replan: () async throws -> Data
+        plannedDigest: Data, isSpendWaiting: @MainActor () -> ShieldedSpendWaiting, replan: () async throws -> Data
     ) async -> Error? {
-        if await isSpendWaiting() {
+        switch await isSpendWaiting() {
+        case .clear:
+            break
+        case .waiting:
             DWLogger.log("Shielded Max at spend: an earlier spend still confirms")
             return CoordinatorError.shieldedSweepWaiting(nil)
+        case .unknown:
+            DWLogger.log("Shielded Max at spend: earlier spends cannot be read; Retry")
+            return ShieldedSpendPlanRefused(reason: .failed)
         }
         do {
             guard try await replan() == plannedDigest else {
@@ -767,7 +777,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return ShieldedSpendPlanRefused(reason: .needsRecovery)
             case .permanent:
                 return ShieldedSpendPlanRefused(reason: .shieldedNeedsUpdate)
-            case .unreadable:
+            // `recipientShortOfLink` is the app's own reading of a link at Continue; `read` never returns it.
+            case .unreadable, .recipientShortOfLink:
                 return ShieldedSpendPlanRefused(reason: .failed)
             }
         }

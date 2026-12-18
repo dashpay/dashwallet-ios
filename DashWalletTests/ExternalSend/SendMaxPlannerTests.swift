@@ -128,8 +128,8 @@ final class SendMaxPlannerTests: XCTestCase {
     }
 
     private let shieldedPlans = FakeShieldedPlans()
-    /// The published Shielded balance while an earlier spend confirms; nil when none waits.
-    private var shieldedWaiting: UInt64?
+    /// Whether an earlier spend still confirms, as the app's records say.
+    private var shieldedWaiting = ShieldedSpendWaiting.clear
 
     private func livePlanner() -> LiveSendMaxPlanner {
         LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
@@ -235,9 +235,13 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertEqual(shieldedPlans.calls.map(\.route), routes)
         XCTAssertEqual(shieldedPlans.calls.map(\.amount), routes.map { _ in .sweepAll })
 
-        shieldedWaiting = 5_000_000
+        shieldedWaiting = .waiting(5_000_000)
         let waiting = await live.maxPlan(route: .shieldedToCore)
         XCTAssertEqual(waiting, .unavailable(reason: NotSentReason.earlierPaymentPending.localizedMessage))
+        // Records that cannot be read: the fee failure with Try again, still without asking the SDK.
+        shieldedWaiting = .unknown
+        let unknown = await live.maxPlan(route: .shieldedToCore)
+        XCTAssertEqual(unknown, .unavailable(reason: nil))
         XCTAssertEqual(shieldedPlans.calls.count, routes.count)
     }
 

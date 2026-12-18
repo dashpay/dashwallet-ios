@@ -1421,12 +1421,11 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
         XCTAssertTrue(vm.isContinueEnabled)
 
-        for reason in [ShieldedRefusal.outsideWithdrawalRangeText, ShieldedRefusal.tooManyNotesText,
-                       ShieldedRefusal.needsRecoveryText, NotSentReason.earlierPaymentPending.localizedMessage] {
-            await vm.confirmReportedAmountRefused(reason: reason, blocksContinue: false)
-            XCTAssertEqual(vm.state, .ready, reason)
-            XCTAssertEqual(vm.amountErrorMessage, reason)
-            XCTAssertTrue(vm.isContinueEnabled, reason)
+        for refusal in [ShieldedRefusal.outsideWithdrawalRange, .tooManyNotes, .needsRecovery, .earlierPaymentPending] {
+            await vm.confirmReportedAmountRefused(refusal)
+            XCTAssertEqual(vm.state, .ready, "\(refusal)")
+            XCTAssertEqual(vm.amountErrorMessage, refusal.typedReason)
+            XCTAssertTrue(vm.isContinueEnabled, "\(refusal)")
         }
 
         // The next Continue replaces the reason with its own result.
@@ -1434,11 +1433,11 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(vm.amountErrorMessage)
         XCTAssertEqual(continued.count, 1)
 
-        await vm.confirmReportedAmountRefused(reason: ShieldedRefusal.tooManyNotesText, blocksContinue: false)
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
         await vm.setAmountText("0.5")
         XCTAssertNil(vm.amountErrorMessage, "an edit clears it")
 
-        await vm.confirmReportedAmountRefused(reason: ShieldedRefusal.permanentText, blocksContinue: true)
+        await vm.confirmReportedAmountRefused(.permanent)
         XCTAssertEqual(vm.state, .notEnough)
         XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.permanentText)
         XCTAssertFalse(vm.isContinueEnabled, "only an update lifts it")
@@ -1454,6 +1453,33 @@ final class SendAmountViewModelTests: XCTestCase {
         await core.confirmReportedNotEnough()
         XCTAssertEqual(core.state, .notEnough)
         XCTAssertFalse(core.isContinueEnabled)
+    }
+
+    /// An earlier payment still pending keeps its reason through the read that follows, while the ceiling it also
+    /// waits for cannot be read: no fee failure, Continue plans again. Another reason over an unreadable ceiling is
+    /// the fee failure as before. A Core link amount Shielded cannot deliver keeps Continue off until it is edited.
+    func testAnEarlierPaymentPendingKeepsItsReasonThroughTheRefresh() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        planner.fundingCheck = .unknown
+        await vm.confirmReportedAmountRefused(.earlierPaymentPending)
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertTrue(vm.isContinueEnabled)
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .ready, "kept through a new read")
+
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.state, .feeFailed)
+        planner.fundingCheck = .notChecked
+
+        await vm.setAmountText("2")
+        await vm.confirmReportedAmountRefused(.recipientShortOfLink)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.recipientShortOfLinkText)
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText("1")
+        XCTAssertTrue(vm.isContinueEnabled)
     }
 
     /// Preparation's preflight refused a typed Platform to Core amount: Send shows the fee failure at once and asks the
