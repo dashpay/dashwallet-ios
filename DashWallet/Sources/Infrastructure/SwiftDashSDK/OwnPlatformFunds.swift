@@ -112,6 +112,43 @@ enum OwnPlatformFunds {
             comment: "Identity top-up or username payment from Platform: the part of the balance on post-quantum addresses; the placeholder is a DASH amount")
     }
 
+    /// `message`, followed by `notUsableForIdentityNote` when there is one.
+    static func appendingNotUsableForIdentityNote(to message: String, postQuantumCredits: UInt64) -> String {
+        guard let note = notUsableForIdentityNote(postQuantumCredits: postQuantumCredits) else { return message }
+        return message + " " + note
+    }
+
+    /// Why Max of a move to Shielded filled in nothing: `headroom` when the
+    /// classical addresses hold credits the move cannot carry, the
+    /// not-shieldable note alone when only post-quantum addresses hold
+    /// credits, `empty` when nothing does.
+    static func shieldMaxUnavailableMessage(
+        classicalCredits: UInt64, postQuantumCredits: UInt64, headroom: String, empty: String
+    ) -> String {
+        if classicalCredits > 0 {
+            return appendingNotShieldableNote(to: headroom, postQuantumCredits: postQuantumCredits)
+        }
+        return notShieldableNote(postQuantumCredits: postQuantumCredits) ?? empty
+    }
+
+    /// The fee row of a transfer's confirmation when the reserve is unknown.
+    static let transferFeeUnknownText = String(
+        localized: "Set when sent",
+        comment: "Send from Platform confirmation: value of the Network fee row when the fee is not known before sending")
+
+    /// Under the confirmation's figures when the reserve is unknown.
+    static let transferFeeUnknownNote = String(
+        localized: "The network sets the fee when the transfer is sent and takes it from your Platform balance on top of the amount.",
+        comment: "Send from Platform confirmation: shown when the fee is not known before sending")
+
+    /// The Total row of a transfer's confirmation when the reserve is
+    /// unknown; `amount` is the formatted amount sent.
+    static func transferTotalWithUnknownFee(amount: String) -> String {
+        String(
+            localized: "\(amount) + fee",
+            comment: "Send from Platform confirmation: Total when the fee is not known before sending; the placeholder is a DASH amount")
+    }
+
     private static func dashAmount(_ credits: UInt64) -> String? {
         let duffs = credits / 1000
         return duffs > 0 ? duffs.formattedDashAmountWithoutCurrencySymbol : nil

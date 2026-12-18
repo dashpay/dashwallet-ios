@@ -1871,7 +1871,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let generation = lifecycleGeneration
         postQuantumDerivation = Task { [weak self] in
             do {
-                if try await addressWallet.p2pqkhAddressesToDerive() > 0 {
+                let missing = try await addressWallet.p2pqkhAddressesToDerive()
+                // After a stop or a wallet switch while the count was read,
+                // the derivation would read the outgoing wallet's mnemonic.
+                let stillCurrent = !Task.isCancelled && self?.lifecycleGeneration == generation
+                if missing > 0, stillCurrent {
                     let derived = try await addressWallet.deriveP2pqkhAddresses()
                     Self.logger.info("🛰️ PLATFORM-ADDR :: derived \(derived.count) own post-quantum addresses")
                 }
