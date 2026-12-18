@@ -67,7 +67,6 @@ struct GiftCardResponse: Codable {
     let cryptoAmount: String?
     let cryptoCurrency: String?
     let paymentCryptoNetwork: String?
-    let percentDiscount: String?
     let rate: String?
     let redeemType: String?
     let redeemUrl: String?
@@ -96,7 +95,6 @@ struct GiftCardResponse: Codable {
         case cryptoCurrency = "paymentCryptoCurrency"
         case paymentCryptoNetwork
         case paymentId
-        case percentDiscount
         case rate
         case redeemType
         case redeemUrl
@@ -120,9 +118,11 @@ struct MerchantResponse: Decodable {
     let logoUrl: String
     let enabled: Bool
 
-    // Support both production (savingsPercentage) and staging (userDiscount) field names
-    let savingsPercentage: Int?  // Production API field
-    let userDiscount: Int?        // Staging API field
+    // The buyer's discount in basis points (380 is 3.8%). `userDiscountBasisPoints` is CTX's
+    // new name for it; the other two carry the same value for clients that read the old names.
+    let userDiscountBasisPoints: Int?
+    let savingsPercentage: Int?
+    let userDiscount: Int?
 
     let denominationsType: String
     let denominations: [String]
@@ -143,6 +143,7 @@ struct MerchantResponse: Decodable {
         case name
         case logoUrl
         case enabled
+        case userDiscountBasisPoints
         case savingsPercentage
         case userDiscount
         case denominationsType
@@ -169,6 +170,8 @@ struct MerchantResponse: Decodable {
         logoUrl = try container.decodeIfPresent(String.self, forKey: .logoUrl) ?? ""
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
 
+        // A value of another type must not make the whole merchant unreadable.
+        userDiscountBasisPoints = try? container.decodeIfPresent(Int.self, forKey: .userDiscountBasisPoints)
         savingsPercentage = try container.decodeIfPresent(Int.self, forKey: .savingsPercentage)
         userDiscount = try container.decodeIfPresent(Int.self, forKey: .userDiscount)
 
@@ -214,9 +217,9 @@ struct MerchantResponse: Decodable {
         return []
     }
 
-    // Computed property to get discount value from either field
+    // Computed property to get discount value from any of its names
     var discount: Int {
-        return savingsPercentage ?? userDiscount ?? 0
+        return userDiscountBasisPoints ?? savingsPercentage ?? userDiscount ?? 0
     }
 
     // Computed property to get location count from either field
