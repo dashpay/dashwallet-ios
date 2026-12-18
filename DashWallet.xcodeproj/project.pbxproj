@@ -106,6 +106,7 @@
 		5ADPR0012E4A0000000000B1 /* DashPayContactAddressReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ADPR0012E4A0000000000F1 /* DashPayContactAddressReadiness.swift */; };
 		215F9BB0CAADF4D47D95C444 /* DWAvatarUploadClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5E2D975669CB53883D56803 /* DWAvatarUploadClientTests.swift */; };
 		D896E070D7E03D03C7F9265D /* ExploreQueryFailureLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C93B6251F7249EC7C152D70 /* ExploreQueryFailureLogTests.swift */; };
+		5E5DB0000000000000000B01 /* ExploreDatabaseSyncDecisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5DB0000000000000000F01 /* ExploreDatabaseSyncDecisionTests.swift */; };
 		2284B63F1C7BD28F0012ECDF /* BRAWKeypad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22F45A0A1C30EAB700B07A15 /* BRAWKeypad.swift */; };
 		22B03841025A55A573432CC9 /* WalletAccountsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 285B961142AB3AFF2442F4EB /* WalletAccountsScreen.swift */; };
 		2556F3C5C72D70A771C6C61A /* PaymentProtocolWireFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = E66B030D4B574621DA2C5816 /* PaymentProtocolWireFormat.swift */; };
@@ -3704,6 +3705,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		D5A0B007D5A0B007D5A0B007 /* DashSpendSinglePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashSpendSinglePanel.swift; sourceTree = "<group>"; };
 		D5E2D975669CB53883D56803 /* DWAvatarUploadClientTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DWAvatarUploadClientTests.swift; sourceTree = "<group>"; };
 		3C93B6251F7249EC7C152D70 /* ExploreQueryFailureLogTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExploreQueryFailureLogTests.swift; sourceTree = "<group>"; };
+		5E5DB0000000000000000F01 /* ExploreDatabaseSyncDecisionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExploreDatabaseSyncDecisionTests.swift; sourceTree = "<group>"; };
 		D6C0B001D6C0B001D6C0B001 /* GiftCardDetailsInfoCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftCardDetailsInfoCard.swift; sourceTree = "<group>"; };
 		D6C0B002D6C0B002D6C0B002 /* GiftCardDetailsMerchantHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftCardDetailsMerchantHeader.swift; sourceTree = "<group>"; };
 		D6C0B003D6C0B003D6C0B003 /* GiftCardPurchaseSelectionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftCardPurchaseSelectionSheet.swift; sourceTree = "<group>"; };
@@ -7318,6 +7320,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				DA5A00000000000000000005 /* DashPayIdentityKeysTests.swift */,
 				D5E2D975669CB53883D56803 /* DWAvatarUploadClientTests.swift */,
 				3C93B6251F7249EC7C152D70 /* ExploreQueryFailureLogTests.swift */,
+				5E5DB0000000000000000F01 /* ExploreDatabaseSyncDecisionTests.swift */,
 			);
 			path = DashWalletTests;
 			sourceTree = "<group>";
@@ -10485,6 +10488,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				DA5A00000000000000000004 /* DashPayIdentityKeysTests.swift in Sources */,
 				215F9BB0CAADF4D47D95C444 /* DWAvatarUploadClientTests.swift in Sources */,
 				D896E070D7E03D03C7F9265D /* ExploreQueryFailureLogTests.swift in Sources */,
+				5E5DB0000000000000000B01 /* ExploreDatabaseSyncDecisionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
