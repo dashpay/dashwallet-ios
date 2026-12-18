@@ -294,6 +294,17 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // SDK-owned Keychain material together. The current network is handled
         // last so a failure preparing the inactive network leaves the live
         // wallet untouched.
+        //
+        // On the wipe queue, every exit from here on signs the wallets the registry names out of CardsRelay once more:
+        // a code verification is sent only for the active wallet, so one that read the sign-out count after the
+        // deletions' sign-out is ended by it. The success path does it right after the registry reset below, after
+        // which no verification for a deleted wallet starts; an exit before that reset does it here.
+        var signedOutRegistryWallets = false
+        defer {
+            if !signedOutRegistryWallets {
+                signOutOfCardsRelayFromWipeQueue(walletIds: registryWalletIds())
+            }
+        }
         guard deleteWalletsFromSDK(walletIdsByNetwork) else {
             let elapsed = startedAt.duration(to: .now)
             logger.error(
@@ -339,9 +350,12 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // the network stores and the global SDK Keychain inventory are empty.
         // Devnet included: its ids are network-scoped, so a surviving
         // DW_ACTIVE_WALLET_ID_2 would point at deleted material.
+        let registryWalletIdsBeforeReset = registryWalletIds()
         WalletEnvironment.setActiveWalletId(nil, for: .mainnet)
         WalletEnvironment.setActiveWalletId(nil, for: .testnet)
         WalletEnvironment.setActiveWalletId(nil, for: .devnet)
+        signOutOfCardsRelayFromWipeQueue(walletIds: registryWalletIdsBeforeReset)
+        signedOutRegistryWallets = true
         // The wallet devnet was last entered from is gone too.
         WalletEnvironment.devnetProvisioningSourceWalletId = nil
 #if DASHPAY
@@ -659,55 +673,59 @@ final class SwiftDashSDKWalletWiper: NSObject {
             // another devnet's store. Sweeping first means the mnemonic
             // outlives every scope that still needs it to be found.
             // Every stored wallet leaves CardsRelay before anything is deleted, also on a network whose deletion
-            // backend cannot be built below and in the other devnet scopes swept next. This early call is for the
-            // sign-out only: the sweep and the backends below suspend after it, so each deletion loop runs the step
-            // again right before it deletes.
+            // backend cannot be built below and in the other devnet scopes swept next. The sweep and the backends
+            // below suspend after this sign-out, so every wallet collected here is signed out again once the
+            // deletions are over.
             let storedWalletIds = storedWalletIdsByNetwork.values.reduce(into: Set<Data>()) { $0.formUnion($1) }
-            await prepareForDeletion(of: storedWalletIds)
+            await deleteThenSignOut { deleting in
+                deleting.formUnion(storedWalletIds)
+                await prepareForDeletion(of: storedWalletIds)
 
-            if networks.contains(.devnet) {
-                await sweepOtherDevnetScopes(
-                    scopes: devnetScopes,
-                    walletIds: storedWalletIdsByNetwork[.devnet] ?? [],
-                    result: result)
-            }
+                if networks.contains(.devnet) {
+                    deleting.formUnion(await sweepOtherDevnetScopes(
+                        scopes: devnetScopes,
+                        walletIds: storedWalletIdsByNetwork[.devnet] ?? [],
+                        result: result))
+                }
 
-            for network in networks {
-                do {
-                    let backend = try await deletionBackend(for: network, forFullWipe: true)
-                    var walletIds = backend.loadedWalletIds
-                    walletIds.formUnion(storedWalletIdsByNetwork[network] ?? [])
-                    // Signs out the loaded wallets the stored list did not name. Nothing after this step suspends
-                    // before the deletions.
-                    await prepareForDeletion(of: walletIds.subtracting(storedWalletIds))
+                for network in networks {
+                    do {
+                        let backend = try await deletionBackend(for: network, forFullWipe: true)
+                        var walletIds = backend.loadedWalletIds
+                        walletIds.formUnion(storedWalletIdsByNetwork[network] ?? [])
+                        deleting.formUnion(walletIds)
+                        // Signs out the loaded wallets the stored list did not name. Nothing after this step suspends
+                        // before the deletions.
+                        await prepareForDeletion(of: walletIds.subtracting(storedWalletIds))
 
-                    for walletId in walletIds.sorted(by: {
-                        $0.lexicographicallyPrecedes($1)
-                    }) {
-                        do {
-                            try deleteWalletFromSDK(
-                                walletId,
-                                deleteWallet: { id in
-                                    try backend.delete(id)
-                                },
-                                leavesDashConnectToWipe: true,
-                                scope: network.persistenceScope)
-                        } catch {
-                            result.recordFailure()
-                            logDeletionFailure(error, walletId: walletId, network: network)
+                        for walletId in walletIds.sorted(by: {
+                            $0.lexicographicallyPrecedes($1)
+                        }) {
+                            do {
+                                try deleteWalletFromSDK(
+                                    walletId,
+                                    deleteWallet: { id in
+                                        try backend.delete(id)
+                                    },
+                                    leavesDashConnectToWipe: true,
+                                    scope: network.persistenceScope)
+                            } catch {
+                                result.recordFailure()
+                                logDeletionFailure(error, walletId: walletId, network: network)
+                            }
                         }
+                        // A detached per-network manager is owned by this loop:
+                        // shut it down deterministically before the next network
+                        // (or the post-wipe rebuild) can touch the same
+                        // process-cached ModelContainer. The live published
+                        // manager (isTemporary == false) is the runtime's to
+                        // tear down.
+                        await backend.shutDownIfOwned()
+                    } catch {
+                        result.recordFailure()
+                        logger.error(
+                            "failed to prepare \(network.networkName, privacy: .public) manager for wipe: \(error)")
                     }
-                    // A detached per-network manager is owned by this loop:
-                    // shut it down deterministically before the next network
-                    // (or the post-wipe rebuild) can touch the same
-                    // process-cached ModelContainer. The live published
-                    // manager (isTemporary == false) is the runtime's to
-                    // tear down.
-                    await backend.shutDownIfOwned()
-                } catch {
-                    result.recordFailure()
-                    logger.error(
-                        "failed to prepare \(network.networkName, privacy: .public) manager for wipe: \(error)")
                 }
             }
 
@@ -751,9 +769,55 @@ final class SwiftDashSDKWalletWiper: NSObject {
             awaitShieldedStop: { await PlatformAddressSyncCoordinator.shared.awaitPendingShieldedStop() })
     }
 
-    /// Signs the wallets out of CardsRelay on every network before they are deleted, through the shared client so its
-    /// in-memory state drops them too. Awaited, so a process killed during the wipe leaves no session of a deleted
-    /// wallet behind; a failed removal is retired by the store and retried by the launch sweep.
+    /// Runs a path's deletions, then signs every wallet it collected into `deleting` out of CardsRelay again, also
+    /// when the deletions threw. A code verification can complete while the path suspends between its first
+    /// sign-out and the deletions; this sign-out ends the session it saved, and `adopt` refuses a verification that
+    /// read the sign-out count before it.
+    static func deleteThenSignOut<Result>(
+        signOut: (Set<Data>) async -> Void,
+        delete: (_ deleting: inout Set<Data>) async throws -> Result
+    ) async rethrows -> Result {
+        var deleting: Set<Data> = []
+        do {
+            let result = try await delete(&deleting)
+            await signOut(deleting)
+            return result
+        } catch {
+            await signOut(deleting)
+            throw error
+        }
+    }
+
+    private static func deleteThenSignOut<Result>(
+        _ delete: (_ deleting: inout Set<Data>) async throws -> Result
+    ) async rethrows -> Result {
+        try await deleteThenSignOut(signOut: { await signOutOfCardsRelay(walletIds: $0) }, delete: delete)
+    }
+
+    /// The wallets the active-wallet registry names, on every network.
+    private static func registryWalletIds() -> Set<Data> {
+        Set(WalletEnvironment.NetworkKind.allCases.compactMap { WalletEnvironment.activeWalletId(for: $0) })
+    }
+
+    /// `signOutOfCardsRelay` from the wipe's queue, waiting until it is done.
+    private static func signOutOfCardsRelayFromWipeQueue(walletIds: Set<Data>) {
+        guard !walletIds.isEmpty else { return }
+        guard !Thread.isMainThread else {
+            logger.error("Refusing the wipe's CardsRelay sign-out wait on the main thread")
+            return
+        }
+        let finished = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await signOutOfCardsRelay(walletIds: walletIds)
+            finished.signal()
+        }
+        finished.wait()
+    }
+
+    /// Signs the wallets out of CardsRelay on every network, through the shared client so its in-memory state drops
+    /// them too. Awaited: a session that existed when it ran is gone once it returns, and a failed removal is retired
+    /// by the store and retried by the launch sweep. A sign-in saved after it returns is not covered, which is why
+    /// the deletion paths call it again after their deletions.
     private static func signOutOfCardsRelay(walletIds: Set<Data>) async {
         guard !walletIds.isEmpty else { return }
         let cleanup = await DashSpendRepositoryFactory.shared.cardsRelaySessionCleanup
@@ -775,12 +839,15 @@ final class SwiftDashSDKWalletWiper: NSObject {
     ///
     /// Store-only by construction: another devnet's DAPI is not reachable (and
     /// not worth reaching) just to delete local rows.
+    ///
+    /// Returns every wallet id it set out to delete, for the sign-out after the deletions.
     @MainActor
     private static func sweepOtherDevnetScopes(
         scopes: [String],
         walletIds: Set<Data>,
         result: WalletWipeResultAccumulator
-    ) async {
+    ) async -> Set<Data> {
+        var deleting: Set<Data> = []
         let current = Network.devnet.persistenceScope
         for scope in scopes where scope != current {
             do {
@@ -796,6 +863,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 var scopedWalletIds = backend.loadedWalletIds
                 scopedWalletIds.formUnion(walletIds)
                 guard !scopedWalletIds.isEmpty else { continue }
+                deleting.formUnion(scopedWalletIds)
                 // The stored ids were signed out before the sweep; the ones only this scope reports are signed out
                 // here. Nothing after this step suspends before the deletions.
                 await prepareForDeletion(of: scopedWalletIds.subtracting(walletIds))
@@ -819,6 +887,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                     "failed to open devnet scope \(scope, privacy: .public) for wipe: \(error)")
             }
         }
+        return deleting
     }
 
     private static func logDeletionFailure(
@@ -905,68 +974,73 @@ final class SwiftDashSDKWalletWiper: NSObject {
             deletions.removeAll()
         }
 
-        do {
-            for network in networks {
-                guard let walletId = walletIds[network] else { continue }
-                // Every OTHER devnet this device holds a store for, for the
-                // same reason the full wipe sweeps them: the devnet-scoped
-                // mnemonic is shared across devnets, so removing it while
-                // another devnet's rows survive leaves records nothing can
-                // enumerate afterwards. Store-only — another devnet's DAPI is
-                // neither reachable nor needed to delete local rows.
-                if network == .devnet {
-                    let current = Network.devnet.persistenceScope
-                    for scope in DevnetConfiguration.persistedDevnetScopes() where scope != current {
-                        let handler = try await SwiftDashSDKHost.shared.storeOnlyPersistenceHandler(
-                            for: .devnet,
-                            scope: scope)
+        // The sign-out after the deletions runs once the deleted wallets are no longer active, so no code
+        // verification for them can start after it.
+        try await deleteThenSignOut { deleting in
+            do {
+                for network in networks {
+                    guard let walletId = walletIds[network] else { continue }
+                    // Every OTHER devnet this device holds a store for, for the
+                    // same reason the full wipe sweeps them: the devnet-scoped
+                    // mnemonic is shared across devnets, so removing it while
+                    // another devnet's rows survive leaves records nothing can
+                    // enumerate afterwards. Store-only — another devnet's DAPI is
+                    // neither reachable nor needed to delete local rows.
+                    if network == .devnet {
+                        let current = Network.devnet.persistenceScope
+                        for scope in DevnetConfiguration.persistedDevnetScopes() where scope != current {
+                            let handler = try await SwiftDashSDKHost.shared.storeOnlyPersistenceHandler(
+                                for: .devnet,
+                                scope: scope)
+                            deletions.append(PendingDeletion(
+                                network: .devnet,
+                                walletId: walletId,
+                                backend: .offline(handler),
+                                scope: scope,
+                                preservesSharedSecrets: true))
+                        }
+                    }
+                    let backend = try await deletionBackend(for: network)
+                    if storedWalletIds.contains(walletId) || backend.loadedWalletIds.contains(walletId) {
                         deletions.append(PendingDeletion(
-                            network: .devnet,
+                            network: network,
                             walletId: walletId,
-                            backend: .offline(handler),
-                            scope: scope,
-                            preservesSharedSecrets: true))
+                            backend: backend,
+                            scope: network.persistenceScope))
+                    } else {
+                        // Built a detached manager only to find nothing to delete on
+                        // this network — shut it down now rather than leaving it to
+                        // the deinit fallback.
+                        await backend.shutDownIfOwned()
                     }
                 }
-                let backend = try await deletionBackend(for: network)
-                if storedWalletIds.contains(walletId) || backend.loadedWalletIds.contains(walletId) {
-                    deletions.append(PendingDeletion(
-                        network: network,
-                        walletId: walletId,
-                        backend: backend,
-                        scope: network.persistenceScope))
-                } else {
-                    // Built a detached manager only to find nothing to delete on
-                    // this network — shut it down now rather than leaving it to
-                    // the deinit fallback.
-                    await backend.shutDownIfOwned()
-                }
-            }
 
-            // Every deleted id: a deletion that keeps the shared secrets still removes the wallet from its store.
-            // Nothing after this step suspends before the deletions.
-            await prepareForDeletion(of: Set(deletions.map(\.walletId)))
-            for deletion in deletions {
-                try deleteWalletFromSDK(
-                    deletion.walletId,
-                    deleteWallet: { walletId in
-                        try deletion.backend.delete(
-                            walletId,
-                            preservingSharedSecrets: deletion.preservesSharedSecrets)
-                    },
-                    keepsWalletOnAnotherScope: deletion.preservesSharedSecrets,
-                    scope: deletion.scope)
+                // Every deleted id: a deletion that keeps the shared secrets still removes the wallet from its store.
+                // Nothing after this step suspends before the deletions.
+                deleting = Set(deletions.map(\.walletId))
+                await prepareForDeletion(of: deleting)
+                for deletion in deletions {
+                    try deleteWalletFromSDK(
+                        deletion.walletId,
+                        deleteWallet: { walletId in
+                            try deletion.backend.delete(
+                                walletId,
+                                preservingSharedSecrets: deletion.preservesSharedSecrets)
+                        },
+                        keepsWalletOnAnotherScope: deletion.preservesSharedSecrets,
+                        scope: deletion.scope)
 
-                let kind = WalletEnvironment.networkKind(for: deletion.network)
-                if WalletEnvironment.activeWalletId(for: kind) == deletion.walletId {
-                    WalletEnvironment.setActiveWalletId(nil, for: kind)
+                    let kind = WalletEnvironment.networkKind(for: deletion.network)
+                    if WalletEnvironment.activeWalletId(for: kind) == deletion.walletId {
+                        WalletEnvironment.setActiveWalletId(nil, for: kind)
+                    }
                 }
+            } catch {
+                await shutDownTemporaryManagers()
+                throw error
             }
-        } catch {
             await shutDownTemporaryManagers()
-            throw error
         }
-        await shutDownTemporaryManagers()
 
         let remaining = Set(try storage.listWalletIdsWithMnemonic())
         guard walletIds.values.allSatisfy({ !remaining.contains($0) }) else {

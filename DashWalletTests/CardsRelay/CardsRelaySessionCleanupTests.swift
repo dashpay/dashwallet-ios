@@ -97,10 +97,16 @@ final class CardsRelaySessionCleanupTests: XCTestCase {
     }
 
     private func makeCleanup(store: KeychainCardsRelaySessionStore) -> CardsRelaySessionCleanup {
+        makeCleanupAndCoordinators(store: store).cleanup
+    }
+
+    private func makeCleanupAndCoordinators(
+        store: KeychainCardsRelaySessionStore
+    ) -> (cleanup: CardsRelaySessionCleanup, coordinators: CardsRelaySessionCoordinators) {
         let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
         let coordinators = CardsRelaySessionCoordinators(store: store, transport: transport)
         let api = CardsRelayAPI(callContext: IdleCallContext(), coordinators: coordinators, transport: transport)
-        return CardsRelaySessionCleanup(api: api, store: store)
+        return (CardsRelaySessionCleanup(api: api, store: store), coordinators)
     }
 
     private func key(_ wallet: Data, _ network: WalletEnvironment.NetworkKind) -> CardsRelaySessionKey {
@@ -305,5 +311,104 @@ final class CardsRelaySessionCleanupTests: XCTestCase {
 
         XCTAssertEqual(signedOut, ids)
         XCTAssertEqual(events, ["signOut", "shieldedStop"])
+    }
+
+    // MARK: - Sign-in during a wallet deletion (#1653)
+
+    /// The full wipe and wallet removal both run their deletions through this step.
+    func testTheDeletionStepSignsOutEveryCollectedWalletAfterTheDeletions() async {
+        let ids: Set<Data> = [Data(repeating: 0xC3, count: 32), Data(repeating: 0xD4, count: 32)]
+        var events: [String] = []
+        var signedOut: Set<Data> = []
+
+        await SwiftDashSDKWalletWiper.deleteThenSignOut(
+            signOut: { walletIds in
+                signedOut = walletIds
+                events.append("signOut")
+            },
+            delete: { deleting in
+                deleting.formUnion(ids)
+                events.append("delete")
+            })
+
+        XCTAssertEqual(signedOut, ids)
+        XCTAssertEqual(events, ["delete", "signOut"])
+    }
+
+    func testTheDeletionStepSignsOutTheCollectedWalletsWhenTheDeletionsThrow() async {
+        struct DeletionFailed: Error { }
+        let ids: Set<Data> = [Data(repeating: 0xC3, count: 32)]
+        var signedOut: Set<Data>?
+
+        do {
+            try await SwiftDashSDKWalletWiper.deleteThenSignOut(
+                signOut: { signedOut = $0 },
+                delete: { deleting in
+                    deleting.formUnion(ids)
+                    throw DeletionFailed()
+                })
+            XCTFail("the deletion's error was not rethrown")
+        } catch {
+            XCTAssertTrue(error is DeletionFailed)
+        }
+
+        XCTAssertEqual(signedOut, ids)
+    }
+
+    /// A code verification that completes after the first sign-out, while the path suspends before its deletions,
+    /// leaves no session once the deletion step is over.
+    func testASignInSavedBeforeTheDeletionsIsEndedByTheSignOutAfterThem() async throws {
+        let store = makeStore()
+        let (cleanup, coordinators) = makeCleanupAndCoordinators(store: store)
+        let coordinator = coordinators.coordinator(for: .testnet)
+
+        await SwiftDashSDKWalletWiper.deleteThenSignOut(
+            signOut: { walletIds in
+                for walletId in walletIds { await cleanup.signOutEverywhere(walletId: walletId) }
+            },
+            delete: { deleting in
+                deleting.insert(walletA)
+                await cleanup.signOutEverywhere(walletId: walletA)
+                let signOutsBefore = await coordinator.signOutCount(for: walletA)
+                await store.stageEmail(emailA, for: key(walletA, .testnet))
+                _ = try? await coordinator.adopt(CardsRelaySessionPair(accessToken: "window-access",
+                                                                       refreshToken: "window-refresh"),
+                                                 for: walletA, signOutsBefore: signOutsBefore)
+                let saved = try? await store.load(key(walletA, .testnet))
+                XCTAssertNotNil(saved, "the window's sign-in was not saved")
+            })
+
+        let stored = try await store.load(key(walletA, .testnet))
+        XCTAssertNil(stored)
+    }
+
+    /// A code verification that read the sign-out count before the deletions and completes after them saves nothing.
+    func testASignInSentBeforeTheDeletionsAndAnsweredAfterThemIsRefused() async throws {
+        let store = makeStore()
+        let (cleanup, coordinators) = makeCleanupAndCoordinators(store: store)
+        let coordinator = coordinators.coordinator(for: .testnet)
+        var signOutsBefore = 0
+
+        await SwiftDashSDKWalletWiper.deleteThenSignOut(
+            signOut: { walletIds in
+                for walletId in walletIds { await cleanup.signOutEverywhere(walletId: walletId) }
+            },
+            delete: { deleting in
+                deleting.insert(walletA)
+                await cleanup.signOutEverywhere(walletId: walletA)
+                signOutsBefore = await coordinator.signOutCount(for: walletA)
+            })
+
+        await store.stageEmail(emailA, for: key(walletA, .testnet))
+        do {
+            _ = try await coordinator.adopt(CardsRelaySessionPair(accessToken: "late-access",
+                                                                  refreshToken: "late-refresh"),
+                                            for: walletA, signOutsBefore: signOutsBefore)
+            XCTFail("a sign-in sent before the deletions was adopted after them")
+        } catch {
+            XCTAssertEqual(error as? CardsRelayError, .noSession)
+        }
+        let stored = try await store.load(key(walletA, .testnet))
+        XCTAssertNil(stored)
     }
 }
