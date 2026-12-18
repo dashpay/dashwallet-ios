@@ -239,7 +239,7 @@ final class SendAmountViewModelTests: XCTestCase {
             switch fundingCheck {
             case .notChecked, .fundable: return .withdrawal(.answer(amount * 1000, canWithdraw: true))
             case .notFundable, .aboveShieldedCeiling: return .withdrawal(.answer(amount * 1000, canWithdraw: false))
-            case .withdrawal, .unknown: return fundingCheck
+            case .withdrawal, .unknown, .earlierPaymentPending: return fundingCheck
             }
         }
 
@@ -314,7 +314,7 @@ final class SendAmountViewModelTests: XCTestCase {
             case .withdrawal(let check): return check
             case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
             case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
-            case .unknown: return nil
+            case .unknown, .earlierPaymentPending: return nil
             }
         }
         /// The SDK's Platform to Core maximum; nil reads as unreadable.
@@ -349,6 +349,9 @@ final class SendAmountViewModelTests: XCTestCase {
             limitReads += 1
             return shieldedCeiling
         }
+        /// What the app's records say of earlier Shielded spends.
+        var spendWaiting = ShieldedSpendWaiting.clear
+        func shieldedSpendWaiting() async -> ShieldedSpendWaiting { spendWaiting }
     }
 
     private func livePlanner() -> LiveSendMaxPlanner {
@@ -1453,6 +1456,20 @@ final class SendAmountViewModelTests: XCTestCase {
         await core.confirmReportedNotEnough()
         XCTAssertEqual(core.state, .notEnough)
         XCTAssertFalse(core.isContinueEnabled)
+    }
+
+    /// Send's funding check finds an earlier Shielded spend still confirming before any Continue: the earlier-payment
+    /// reason under the amount, not the fee failure, and Continue plans again.
+    func testAnEarlierSpendConfirmingIsItsReasonOnSendBeforeAnyContinue() async {
+        let vm = await makeVM(pinned: .shielded)
+        planner.fundingCheck = .earlierPaymentPending
+        await vm.setAmountText("1")
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        XCTAssertTrue(vm.isContinueEnabled)
+        planner.fundingCheck = .notChecked
     }
 
     /// An earlier payment still pending keeps its reason through the read that follows, while the ceiling it also

@@ -411,7 +411,9 @@ final class SendAmountViewModel: ObservableObject {
             return withdrawalRefusalMessage
         // A planned Max's own notice, only while that Max is ready; a typed amount, the last Continue's reason.
         case .ready:
-            return isMax ? maxPlanNotice : facts.confirmRefusalReason
+            if isMax { return maxPlanNotice }
+            if facts.funding == .waitsForEarlierPayment { return NotSentReason.earlierPaymentPending.localizedMessage }
+            return facts.confirmRefusalReason
         case .amountEmpty, .estimating, .maxUnavailable:
             return nil
         }
@@ -457,7 +459,8 @@ final class SendAmountViewModel: ObservableObject {
         if amountDuffs == 0, !isMax { return .amountEmpty }
         switch facts.funding {
         case .refusedBySDK: return .withdrawalRefused
-        case .unknown: return .feeFailed
+        // Only a Shielded source's ceiling waits for an earlier payment; Platform to Core never reads it.
+        case .unknown, .waitsForEarlierPayment: return .feeFailed
         // The verdict for this amount is being asked: the last fee keeps the state, and Continue stays off.
         case .pending: return facts.knownFee == nil ? .estimating : .ready
         case .ok: return facts.knownFee == nil ? .feeFailed : .ready
@@ -1009,7 +1012,8 @@ final class SendAmountViewModel: ObservableObject {
             DWLogger.log("External send: fee estimate failed, route \(route.map { "\($0)" } ?? "none")")
         } else if route?.isDecidedBySDKPreflight == true ? isSDKAnswered
                     : facts.knownBalance != nil && facts.knownFee != nil
-                        && (facts.funding == .ok || facts.funding == .refused) {
+                        && (facts.funding == .ok || facts.funding == .refused
+                            || facts.funding == .waitsForEarlierPayment) {
             isFeeFailureStreakReported = false
             isFeeFailureDialogPresented = false
         }
@@ -1024,7 +1028,7 @@ final class SendAmountViewModel: ObservableObject {
         switch facts.funding {
         case .ok: return facts.knownFee != nil
         case .refusedBySDK, .refused: return true
-        case .pending, .unknown: return false
+        case .pending, .unknown, .waitsForEarlierPayment: return false
         }
     }
 
@@ -1270,7 +1274,7 @@ extension SendAmountViewModel {
             answered.fee = .failed
         case .withdrawal:
             answered.fee = .noAmount
-        case .unknown, .notChecked, .fundable, .notFundable, .aboveShieldedCeiling:
+        case .unknown, .notChecked, .fundable, .notFundable, .aboveShieldedCeiling, .earlierPaymentPending:
             answered.fee = .failed
         }
         if maxNoticeEndsWithNextAnswer { maxNotice = nil }

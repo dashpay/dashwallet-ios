@@ -81,6 +81,8 @@ final class ConfirmViewModel: ObservableObject {
     private var quotedRecipientDuffs: UInt64?
     /// The prepared amount or fee was rounded to duffs from the plan's credits: fee and total show as an estimate.
     @Published private var isPreparedRounded = false
+    /// The prepared amount itself (a Max's sweep) was rounded down to duffs: the amount shows as an estimate.
+    @Published private var isPreparedAmountRounded = false
     /// The running preparation: closing the sheet cancels it, so a plan that lands afterwards asks for no PIN.
     private var preparation: Task<Void, Never>?
 
@@ -118,6 +120,12 @@ final class ConfirmViewModel: ObservableObject {
     // MARK: - What the sheet shows
 
     var amountText: String { request.amount.formattedDashAmount }
+    /// The amount is an estimate of the plan's credits, rounded to duffs: the sheet marks it "~".
+    var isAmountEstimate: Bool { isPreparedAmountRounded }
+    /// What VoiceOver reads for an estimated amount ("about"); nil for an exact one, read as shown.
+    var amountAccessibilityLabel: String? {
+        isAmountEstimate ? String(localized: "about \(amountText)", comment: "External send") : nil
+    }
     var amountDuffs: Int64 { Int64(clamping: request.amount) }
     var amountFiatText: String? { converter.fiatText(forDuffs: request.amount) }
     var fromText: String {
@@ -227,8 +235,11 @@ final class ConfirmViewModel: ObservableObject {
 
     #if DEBUG
     /// Lets a SwiftUI preview show a state without the executor and the balance readers.
-    func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false) {
+    func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false,
+                    amountRounded: Bool = false) {
         self.state = state
+        isPreparedRounded = amountRounded
+        isPreparedAmountRounded = amountRounded
         isWaitingForNetwork = waitingForNetwork
         self.feeDuffs = feeDuffs
         warningItems = warnings
@@ -282,6 +293,7 @@ final class ConfirmViewModel: ObservableObject {
             }
             if !isIdentitySource, result.recipientIsQuote { quotedRecipientDuffs = result.recipientAmount }
             isPreparedRounded = result.isRounded
+            isPreparedAmountRounded = result.isAmountRounded
             warningItems = makeWarnings(reserveCheck: reserveCheck)
             guard !isClosed else { return }
             state = .ready

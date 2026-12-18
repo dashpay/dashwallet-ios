@@ -317,9 +317,17 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(vm.feeText, "~ " + fee.formattedDashAmount)
         XCTAssertEqual(vm.totalText, "~ " + (oneDash + fee).formattedDashAmount)
         XCTAssertEqual(vm.feeAccessibilityValue, "about " + fee.formattedDashAmount)
+        XCTAssertFalse(vm.isAmountEstimate)
+        XCTAssertNil(vm.amountAccessibilityLabel)
+        executor.isAmountRounded = true
+        let roundedMax = await readyVM(route: .shieldedToPlatform, isMax: true)
+        XCTAssertTrue(roundedMax.isAmountEstimate)
+        XCTAssertEqual(roundedMax.amountAccessibilityLabel, "about " + oneDash.formattedDashAmount)
+        executor.isAmountRounded = false
         executor.isRounded = false
         let exact = await readyVM(route: .shieldedToPlatform)
         XCTAssertTrue(exact.isFeeExact)
+        XCTAssertFalse(exact.isAmountEstimate)
     }
 
     /// Leaving Confirm while it prepares (closed, or another source picked) cancels the preparation, so a plan that
@@ -914,6 +922,8 @@ private final class FakeExecutor: ExternalSendExecuting {
     var recipientShortfall: UInt64 = 0
     /// The prepared amount or fee was rounded from the plan's credits.
     var isRounded = false
+    /// The prepared amount itself was rounded from the plan's credits.
+    var isAmountRounded = false
     /// Holds `prepare` until `releasePrepare`, to leave Confirm while it plans.
     var holdPrepare = false
     private var prepareGate: CheckedContinuation<Void, Never>?
@@ -952,7 +962,8 @@ private final class FakeExecutor: ExternalSendExecuting {
         case .success(let fee):
             return PreparedExternalSend(
                 route: route, amount: amount, recipientAmount: amount - recipientShortfall,
-                recipientIsQuote: recipientShortfall > 0, fee: fee, isRounded: isRounded, isMax: isMax,
+                recipientIsQuote: recipientShortfall > 0, fee: fee, isRounded: isRounded,
+                isAmountRounded: isAmountRounded, isMax: isMax,
                 plan: .routed(destination: destination))
         case .failure(let error):
             throw error

@@ -48,6 +48,8 @@ struct SourceFacts: Equatable {
         case refusedBySDK(PlatformWithdrawalAmountCheck)
         /// What the funding step draws on could not be read.
         case unknown
+        /// A Shielded amount waits for an earlier spend still confirming: Send says so, and Continue plans again.
+        case waitsForEarlierPayment
 
         init(_ check: SendFundingCheck) {
             switch check {
@@ -55,6 +57,7 @@ struct SourceFacts: Equatable {
             case .notFundable, .aboveShieldedCeiling: self = .refused
             case .withdrawal(let answer): self = answer.canWithdraw ? .ok : .refusedBySDK(answer)
             case .unknown: self = .unknown
+            case .earlierPaymentPending: self = .waitsForEarlierPayment
             }
         }
     }

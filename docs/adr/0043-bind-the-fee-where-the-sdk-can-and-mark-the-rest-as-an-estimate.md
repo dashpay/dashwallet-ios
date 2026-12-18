@@ -75,7 +75,8 @@ a prepared figure that no longer fits sends the holder back to Send.
   recipient receives after it as an estimate; a Core link's own amount is grossed up once by that
   quote so it reaches the recipient, or Shielded does not pay the link. The Send amount check uses a
   two-action fee estimate for a typed Shielded amount and the sweep plan's fee for Max. Confirm
-  displays the prepared pool fee.
+  displays the prepared pool fee; on a Core link's amount the fee it shows also includes the gross-up
+  (the Core fee the reserve carries for the recipient).
 
 ## Links
 

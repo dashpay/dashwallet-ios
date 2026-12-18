@@ -79,7 +79,7 @@ final class SendMaxPlannerTests: XCTestCase {
             case .withdrawal(let check): return check
             case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
             case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
-            case .unknown: return nil
+            case .unknown, .earlierPaymentPending: return nil
             }
         }
         /// The SDK's Platform to Core maximum; nil reads as unreadable.
@@ -114,6 +114,9 @@ final class SendMaxPlannerTests: XCTestCase {
             limitReads += 1
             return shieldedCeiling
         }
+        /// What the app's records say of earlier Shielded spends.
+        var spendWaiting = ShieldedSpendWaiting.clear
+        func shieldedSpendWaiting() async -> ShieldedSpendWaiting { spendWaiting }
     }
 
     /// Stands for `shieldedPlanSpend`'s sweep: `answer` for every plan, recording the route and amount asked.
