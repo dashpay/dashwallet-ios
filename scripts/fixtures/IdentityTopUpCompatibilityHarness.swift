@@ -91,11 +91,17 @@ enum PlatformPaymentIdentityFundingPolicy {
 
 enum Network: Hashable { case testnet, mainnet }
 
+/// The note about credits on post-quantum addresses is not under test here.
+enum OwnPlatformFunds {
+    static func notUsableForIdentityNote(postQuantumCredits: UInt64) -> String? { nil }
+}
+
 @MainActor final class PlatformAddressSyncCoordinator {
     struct Address { let address: String }
     struct Addresses { var nextReceiveAddress: Address? = .init(address: "destination") }
     static let shared = PlatformAddressSyncCoordinator()
     var derivedAddresses = Addresses()
+    var postQuantumPlatformBalance: UInt64 = 0
     func refreshShieldedBalanceAfterSpend(using manager: NativeManager) {}
     func syncNow() async {}
 }
