@@ -395,9 +395,7 @@ final class SendAmountViewModel: ObservableObject {
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
-            // A live verdict Send can show wins (an earlier spend still confirming, then Send's own not enough);
-            // otherwise a blocking refusal of the last Continue says why.
-            if facts.funding == .waitsForEarlierPayment { return NotSentReason.earlierPaymentPending.localizedMessage }
+            // Send's own not enough wins; otherwise a blocking refusal of the last Continue says why.
             if !isLiveNotEnough, let reason = confirmRefusalReason { return reason }
             // Within the balance less the fee but above one transition's ceiling (notes or maximum withdrawal): old Send's words.
             if let ceiling = facts.aboveShieldedCeiling, fitsBalanceLessFee {

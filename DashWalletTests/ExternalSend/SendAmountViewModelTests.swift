@@ -1559,17 +1559,37 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(vm.amountErrorMessage)
     }
 
-    /// Over an amount Send itself finds not enough, a live earlier spend still confirming shows first, before a
-    /// refusal the last Continue kept.
-    func testALiveWaitingVerdictShowsFirstOverNotEnough() async {
+    /// Over an amount kept not enough (Continue off), the reason stays the refusal's own: a live earlier spend still
+    /// confirming does not replace it.
+    func testANotEnoughAmountKeepsItsOwnReasonOverALiveWaitingVerdict() async {
         let vm = await makeVM(pinned: .shielded)
         await vm.setAmountText("2")
         await vm.confirmReportedAmountRefused(.recipientShortOfLink)
         XCTAssertEqual(vm.state, .notEnough)
         planner.fundingCheck = .earlierPaymentPending
         await vm.pickSource(.shielded, facts: currentFacts)
-        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.recipientShortOfLinkText)
         planner.fundingCheck = .notChecked
+    }
+
+    /// An earlier payment a code of the SDK's own reported goes with an edit, another source, or the next Continue.
+    func testAnSDKsOwnBlockingCodeGoesWithAnEditASourceChangeOrTheNextContinue() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        await vm.setAmountText("0.5")
+        XCTAssertNil(vm.amountErrorMessage, "an edit")
+
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        await vm.pickSource(.core, facts: currentFacts)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        XCTAssertNil(vm.amountErrorMessage, "another source")
+
+        await vm.setAmountText("0.5")
+        await vm.confirmReportedAmountRefused(.blockedByAnotherPayment)
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        await vm.proceed()
+        XCTAssertNil(vm.amountErrorMessage, "the next Continue")
     }
 
     /// Another source clears the last Continue's reason.

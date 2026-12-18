@@ -81,9 +81,10 @@ struct SourceFacts: Equatable {
     var funding: Funding = .pending
     /// nil while the amount is typed.
     var max: Max?
-    /// What the last Continue said about the typed amount, kept until the amount or the source changes, the next
-    /// Continue (unless it keeps Continue off), or a funding read that settles an earlier payment it waited for; nil
-    /// when there is none.
+    /// What the last Continue said about the typed amount, kept until the amount or the source changes or the next
+    /// Continue (unless it keeps Continue off). An earlier payment the app's own records reported also goes with a
+    /// completed funding read that no longer waits; one a code of the SDK's own reported (`blockedByAnotherPayment`)
+    /// does not. nil when there is none.
     var confirmRefusal: ConfirmRefusal?
     /// The funding step refused the amount as above the most one Shielded transition can carry (credits).
     var aboveShieldedCeiling: UInt64?
@@ -125,8 +126,16 @@ enum ConfirmRefusal: Equatable {
     /// The refusal is an earlier payment still pending, whichever said so.
     var waitsForEarlierPayment: Bool {
         switch self {
-        case .shielded(let refusal): return refusal == .earlierPaymentPending || refusal == .blockedByAnotherPayment
-        case .notEnough, .coreMarked: return false
+        case .shielded(let refusal):
+            switch refusal {
+            case .earlierPaymentPending, .blockedByAnotherPayment:
+                return true
+            case .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged, .needsRecovery, .permanent,
+                 .recipientShortOfLink, .unreadable:
+                return false
+            }
+        case .notEnough, .coreMarked:
+            return false
         }
     }
 
@@ -134,8 +143,16 @@ enum ConfirmRefusal: Equatable {
     /// of the SDK's own (`blockedByAnotherPayment`) is cleared only by an edit, another source or the next Continue.
     var clearsWithEarlierSpendRecords: Bool {
         switch self {
-        case .shielded(let refusal): return refusal == .earlierPaymentPending
-        case .notEnough, .coreMarked: return false
+        case .shielded(let refusal):
+            switch refusal {
+            case .earlierPaymentPending:
+                return true
+            case .blockedByAnotherPayment, .notesShort, .tooManyNotes, .outsideWithdrawalRange, .planChanged,
+                 .needsRecovery, .permanent, .recipientShortOfLink, .unreadable:
+                return false
+            }
+        case .notEnough, .coreMarked:
+            return false
         }
     }
 }
