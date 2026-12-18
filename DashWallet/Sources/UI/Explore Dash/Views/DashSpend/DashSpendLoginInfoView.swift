@@ -23,6 +23,8 @@ struct DashSpendLoginInfoView: View {
     let onCreateNewAccount: () -> Void
     let onLogIn: () -> Void
     let onTermsAndConditions: () -> Void
+    /// Called when the choice must close without a choice (a wallet or network switch for CardsRelay).
+    var onClose: () -> Void = {}
     @State private var inProgress: Bool = false
     
     var body: some View {
@@ -34,7 +36,9 @@ struct DashSpendLoginInfoView: View {
                 ) {
                     FeatureTopText(
                         title: String(localized: "Create an account or log into an existing one", comment: "DashSpend account title"),
-                        label: String(localized: "Terms & conditions", comment: "Terms & conditions"),
+                        label: provider.termsUrl == nil
+                            ? nil
+                            : String(localized: "Terms & conditions", comment: "Terms & conditions"),
                         labelIcon: .custom("external.link"),
                         linkAction: onTermsAndConditions
                     )
@@ -57,12 +61,22 @@ struct DashSpendLoginInfoView: View {
                 .padding(.bottom, 10)
             }
         }
+        .onReceive(provider.signInClosingSwitches.receive(on: RunLoop.main)) { onClose() }
     }
 }
 
-#Preview {
+#Preview("CTX") {
     DashSpendLoginInfoView(
         provider: .ctx,
+        onCreateNewAccount: {},
+        onLogIn: {},
+        onTermsAndConditions: {}
+    )
+}
+
+#Preview("CardsRelay, no terms link") {
+    DashSpendLoginInfoView(
+        provider: .cardsRelay,
         onCreateNewAccount: {},
         onLogIn: {},
         onTermsAndConditions: {}

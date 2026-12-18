@@ -70,6 +70,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #if PIGGYCARDS_ENABLED
         var piggyCards: any PiggyCardsGiftCardOrdering
         #endif
+        var cardsRelay: any GiftCardProviderSession
         var payments: any GiftCardPaying
         var purchases: any GiftCardPurchaseRecording
 
@@ -78,9 +79,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         static func live() -> Dependencies {
             #if PIGGYCARDS_ENABLED
             return Dependencies(ctx: CTXSpendRepository.shared, piggyCards: PiggyCardsRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #else
             return Dependencies(ctx: CTXSpendRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #endif
         }
@@ -95,6 +98,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         case .piggyCards:
             return dependencies.piggyCards
         #endif
+        case .cardsRelay:
+            return dependencies.cardsRelay
         }
     }
 
@@ -575,6 +580,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         let giftCardNote: String
 
         switch provider {
+        case .cardsRelay:
+            // TODO(MO-1187): ordering from CardsRelay is not built; nothing is ordered or paid.
+            DWLogger.log("Gift card purchase refused: CardsRelay ordering is not supported yet")
+            throw DashSpendError.customError(Self.cardsRelayUnsupportedMessage)
         case .ctx:
             let response = try await purchaseGiftCardAPI(cardValue: confirmedPrice)
 
@@ -701,8 +710,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return nil
     }
 
-    var contactSupportButtonText: String {
-        String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
+    /// `nil` when the provider has no support channel: the error dialog then offers no support action.
+    var contactSupportButtonText: String? {
+        guard provider.supportEmail != nil else { return nil }
+        return String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
     }
 
     func contactSupport() {
@@ -726,7 +737,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         body += "Platform: iOS\n"
         body += "App version: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown")\n"
         
-        if let emailURL = URL(string: "mailto:\(provider.supportEmail)?subject=\(subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")&body=\(body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
+        guard let supportEmail = provider.supportEmail else { return }
+        if let emailURL = URL(string: "mailto:\(supportEmail)?subject=\(subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")&body=\(body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
             UIApplication.shared.open(emailURL)
         }
     }
@@ -815,6 +827,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return dashAmount.plainDashAmount
     }
     
+    private static var cardsRelayUnsupportedMessage: String {
+        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "DashSpend")
+    }
+
     // MARK: - CTX Integration
 
     private func updateMerchantInfo() async {
@@ -838,6 +854,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
         do {
             switch provider {
+            case .cardsRelay:
+                // TODO(MO-1187): CardsRelay merchant details are not read until ordering exists.
+                throw DashSpendError.customError(Self.cardsRelayUnsupportedMessage)
             case .ctx:
                 let merchantInfo = try await dependencies.ctx.getMerchant(merchantId: merchantId)
 

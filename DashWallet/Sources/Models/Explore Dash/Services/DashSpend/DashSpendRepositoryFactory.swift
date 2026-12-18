@@ -49,6 +49,8 @@ class DashSpendRepositoryFactory {
         case .piggyCards:
             return createPiggyCardsRepository()
         #endif
+        case .cardsRelay:
+            return cardsRelayRepository
         }
     }
 
