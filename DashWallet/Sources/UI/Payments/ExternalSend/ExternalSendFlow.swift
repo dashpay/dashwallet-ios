@@ -500,7 +500,12 @@ final class ExternalSendFlow: ObservableObject {
         confirm.onLateOutcome = { [router, recorder, onLateFinish] outcome in
             Self.reportLate(outcome, request: request, router: router, recorder: recorder, report: onLateFinish)
         }
+        let left = preparing
         abandonPreparation()
+        // A payment request's preparation left mid-way still holds the request's single send slot until its build
+        // ends: this one waits for that, rather than being refused as already sent. Other routes hold no such slot.
+        if let left, left.holdsPaymentRequestSlot { await left.waitForPreparationEnd() }
+        guard !isEnded, self.sendViewModel === sendViewModel else { return abandon(confirm) }
         preparing = confirm
         await confirm.start()
         let isCurrent = preparing === confirm && step == .send && self.sendViewModel === sendViewModel

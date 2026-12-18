@@ -2794,35 +2794,60 @@ final class ExternalSendExecutorTests: XCTestCase {
         shieldedPlans.errorFor = nil
     }
 
-    /// Any refusal of the grossed plan for what it would carry (notes short, too many notes, out of range) is the one
-    /// link reason, Continue off; a refusal unrelated to the amount (an earlier payment) keeps its own reading.
-    func testEveryRefusalOfTheGrossedLinkPlanIsTheOneLinkReason() async {
+    /// Only one outcome on a link is the link's own: a grossed plan made whose quote is still short. Every refusal of
+    /// the link's plans (the first, the sweep fallback, the grossed one) reads as for a typed amount.
+    func testEveryRefusalOnALinkReadsAsForATypedAmount() async {
         let link = Self.linkAmount * 1000
         shieldedPlans.coreFeeCredits = 226_000
-        let cases: [(Error, ExternalSendError)] = [
-            (Self.fold, .amountRefused(.recipientShortOfLink)),
-            (PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused),
-             .amountRefused(.recipientShortOfLink)),
-            (PlatformWalletError.shieldedWithdrawalAmountOutOfRange("79", payment: Self.planRefused),
-             .amountRefused(.recipientShortOfLink)),
-            (PlatformWalletError.shieldedTipPending("tip", payment: Self.planRefused),
+        shieldedPlans.sweepCredits = 5_000_000_000
+        let outOfRange = PlatformWalletError.shieldedWithdrawalAmountOutOfRange("79", payment: Self.planRefused)
+        let retryable = PlatformWalletError.shieldedNoRecordedAnchor(
+            "19", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
+        let cases: [(String, (ShieldedSpendAmount) -> Error?, ExternalSendError)] = [
+            ("first plan notes short", { $0 == .exact(link) ? Self.fold : nil }, .balanceNotEnough),
+            ("sweep refused", { $0 == .exact(link) ? outOfRange : $0 == .sweepAll ? Self.fold : nil },
+             .balanceNotEnough),
+            ("sweep retryable", { $0 == .exact(link) ? outOfRange : $0 == .sweepAll ? retryable : nil },
+             .feeUnavailable),
+            ("grossed notes short", { $0 == .exact(link + 226_000) ? Self.fold : nil }, .balanceNotEnough),
+            ("grossed 78", { $0 == .exact(link + 226_000)
+                ? PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused) : nil },
+             .amountRefused(.tooManyNotes)),
+            ("grossed 79", { $0 == .exact(link + 226_000) ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
+            ("grossed tip pending", { $0 == .exact(link + 226_000)
+                ? PlatformWalletError.shieldedTipPending("tip", payment: Self.planRefused) : nil },
              .amountRefused(.earlierPaymentPending)),
         ]
         let executor = makeExecutor()
-        for (error, expected) in cases {
-            shieldedPlans.errorFor = { $0 == .exact(link + 226_000) ? error : nil }
+        for (name, errorFor, expected) in cases {
+            shieldedPlans.errorFor = errorFor
             do {
                 _ = try await executor.prepare(
                     route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
                     sweepCredits: nil, destinationOwner: .unknownToSite)
-                XCTFail("\(SendDecision.errorName(error))")
+                XCTFail(name)
             } catch {
-                XCTAssertEqual(error as? ExternalSendError, expected)
+                XCTAssertEqual(error as? ExternalSendError, expected, name)
             }
         }
         shieldedPlans.errorFor = nil
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
         XCTAssertTrue(ShieldedRefusal.recipientShortOfLinkText.hasSuffix("."))
+    }
+
+    /// A Core to Core preparation its Confirm left asks for no PIN: the standard send, which authenticates first, is
+    /// never started.
+    func testALeftCoreToCorePreparationAsksForNoPIN() async {
+        let executor = makeExecutor()
+        let task = Task { try await prepare(executor, .coreToCore) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("a left preparation went on")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .authenticationCancelled)
+        }
+        XCTAssertTrue(standard.prepareCalls.isEmpty)
     }
 
     /// Send's funding check reads an earlier Shielded spend still confirming as that, before any Continue: the

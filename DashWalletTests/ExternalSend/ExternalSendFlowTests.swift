@@ -1212,10 +1212,16 @@ final class ExternalSendFlowTests: XCTestCase {
         let held = try await continueWithAHeldPaymentRequest(paymentRequests, requests: requests)
         let (harness, send, proceeding) = (held.harness, held.send, held.proceeding)
 
-        await send.onContinue?(try XCTUnwrap(requests.last))
-        let latest = try XCTUnwrap(harness.flow.confirmViewModel)
+        // The left build still holds the request's single send slot: the second Continue waits for it to end
+        // instead of being refused as already sent.
+        let request = try XCTUnwrap(requests.last)
+        let second = Task { await send.onContinue?(request) }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(paymentRequests.prepared.count, 1, "the second build waits for the left one")
         paymentRequests.resumePrepare()
         await proceeding.value
+        await second.value
+        let latest = try XCTUnwrap(harness.flow.confirmViewModel)
 
         XCTAssertIdentical(harness.flow.confirmViewModel, latest, "the earlier preparation never replaces it")
         XCTAssertEqual(harness.flow.step, .confirm)

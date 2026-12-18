@@ -235,6 +235,13 @@ final class SendAmountViewModelTests: XCTestCase {
             fundingIsMax.append(isMax)
             fundingAmounts.append(amount)
             if holdFunding { await withCheckedContinuation { heldFunding = $0 } }
+            // A limit that waits for an earlier Shielded spend, or a ceiling, is read as the live funding step reads it.
+            switch limit {
+            case .earlierSpendWaiting, .shieldedCeiling:
+                return LivePlatformSendFunding.check(amountDuffs: amount, against: limit)
+            case .none, .unread, .shieldCapacity:
+                break
+            }
             guard route.isDecidedBySDKPreflight else { return fundingCheck }
             switch fundingCheck {
             case .notChecked, .fundable: return .withdrawal(.answer(amount * 1000, canWithdraw: true))
@@ -1469,6 +1476,31 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
         XCTAssertTrue(vm.isContinueEnabled)
+        planner.fundingCheck = .notChecked
+    }
+
+    /// An earlier Shielded spend confirming is read again at every evaluation: once it settles the reason goes and the
+    /// ceiling applies.
+    func testAnEarlierSpendReasonGoesOnceItSettlesAndTheCeilingApplies() async {
+        planner.limits[.shieldedToCore] = .earlierSpendWaiting
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        await vm.retryFee()
+        XCTAssertEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+        planner.limits[.shieldedToCore] = .shieldedCeiling(1_000)
+        await vm.setAmountText("0.5")
+        await vm.retryFee()
+        XCTAssertEqual(vm.state, .notEnough, "the ceiling applies once the spend settled")
+        XCTAssertNotEqual(vm.amountErrorMessage, NotSentReason.earlierPaymentPending.localizedMessage)
+    }
+
+    /// The last Continue's own reason wins over the earlier-payment reason Send's funding check read before it.
+    func testTheLastContinuesReasonWinsOverTheFundingChecksReason() async {
+        let vm = await makeVM(pinned: .shielded)
+        planner.fundingCheck = .earlierPaymentPending
+        await vm.setAmountText("1")
+        await vm.confirmReportedAmountRefused(.tooManyNotes)
+        XCTAssertEqual(vm.amountErrorMessage, ShieldedRefusal.tooManyNotesText)
         planner.fundingCheck = .notChecked
     }
 

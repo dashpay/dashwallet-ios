@@ -412,8 +412,9 @@ final class SendAmountViewModel: ObservableObject {
         // A planned Max's own notice, only while that Max is ready; a typed amount, the last Continue's reason.
         case .ready:
             if isMax { return maxPlanNotice }
-            if facts.funding == .waitsForEarlierPayment { return NotSentReason.earlierPaymentPending.localizedMessage }
-            return facts.confirmRefusalReason
+            // The last Continue's own reason wins over what Send's funding check read before it.
+            if let reason = facts.confirmRefusalReason { return reason }
+            return facts.funding == .waitsForEarlierPayment ? NotSentReason.earlierPaymentPending.localizedMessage : nil
         case .amountEmpty, .estimating, .maxUnavailable:
             return nil
         }
@@ -1184,8 +1185,15 @@ final class SendAmountViewModel: ObservableObject {
     }
 
     /// The current source's funding limit, read once with it.
+    /// The route's funding limit, read once per source; an earlier Shielded spend still confirming is read again at
+    /// every evaluation, so once it settles the ceiling applies.
     private func fundingLimit() async -> SendFundingLimit {
-        await fundingLimitRead?.value ?? .none
+        let limit = await fundingLimitRead?.value ?? .none
+        guard limit == .earlierSpendWaiting, let route else { return limit }
+        let planner = maxPlanner
+        let fresh = Task { await planner.fundingLimit(route: route) }
+        fundingLimitRead = fresh
+        return await fresh.value
     }
 
     /// Estimates the fee for the route and amount and asks whether the route's funding step can pay the amount; an
