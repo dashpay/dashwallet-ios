@@ -7199,6 +7199,9 @@
         }
       }
     },
+    "%@ + fee" : {
+      "comment" : "Send from Platform confirmation: Total when the fee is not known before sending; the placeholder is a DASH amount"
+    },
     "%@ ~ %lu contacts / %lu profile updates" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -11093,6 +11096,12 @@
           }
         }
       }
+    },
+    "%@ DASH of your Platform balance can't be moved to Shielded yet. You can send it or withdraw it to your Core balance." : {
+      "comment" : "Platform to Shielded: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
+    },
+    "%@ DASH of your Platform balance can't be used for this yet. You can send it or withdraw it to your Core balance." : {
+      "comment" : "Identity top-up or username payment from Platform: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
     },
     "%@ fee" : {
       "comment" : "Dash DEX",
@@ -360649,6 +360658,9 @@
         }
       }
     },
+    "On Post-Quantum Addresses" : {
+      "comment" : "Sync diagnostics - part of the Platform balance on the wallet's own post-quantum addresses"
+    },
     "On the Dash network" : {
       "comment" : "DashPay Contacts: search results from DPNS, not the local contact list",
       "localizations" : {
@@ -374115,6 +374127,9 @@
           }
         }
       }
+    },
+    "Pay from your Core balance instead." : {
+      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it"
     },
     "Pay from your Dash balance?" : {
       "comment" : "Usernames: confirm the funding source",
@@ -390674,6 +390689,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Platform P2P port"
+          }
+        }
+      }
+    },
+    "Platform Payment needs at least %@ DASH available; you have %@ DASH." : {
+      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Platform Payment needs at least %1$@ DASH available; you have %2$@ DASH."
           }
         }
       }
@@ -479104,6 +479130,9 @@
         }
       }
     },
+    "Set when sent" : {
+      "comment" : "Send from Platform confirmation: value of the Network fee row when the fee is not known before sending"
+    },
     "Set Your PIN" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -535030,6 +535059,9 @@
         }
       }
     },
+    "The fee for this transfer isn't known in advance, so the largest amount can't be filled in. Enter an amount instead." : {
+      "comment" : "Send from Platform: Max is unavailable while part of the balance is on post-quantum addresses"
+    },
     "The final amount you receive may differ from this estimate by up to %lld%% due to price slippage." : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -542873,6 +542905,9 @@
           }
         }
       }
+    },
+    "The network sets the fee when the transfer is sent and takes it from your Platform balance on top of the amount." : {
+      "comment" : "Send from Platform confirmation: shown when the fee is not known before sending"
     },
     "The network uses a newer protocol than this version of the app. Check for available updates." : {
       "comment" : "Protocol version advisory",
@@ -716305,6 +716340,9 @@
           }
         }
       }
+    },
+    "Your Platform balance changed while you were confirming. Nothing was sent. Go back, check the fee and confirm again." : {
+      "comment" : "Send from Platform: the balance changed between the confirmation and sending"
     },
     "Your previous payment was found. Continue to finish creating the identity and username without paying again." : {
       "comment" : "DashPay registration recovery",

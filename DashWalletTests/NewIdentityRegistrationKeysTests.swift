@@ -281,7 +281,7 @@ final class NewIdentityRegistrationKeysTests: XCTestCase {
         let reported = Coordinator.addressFundedCreateFailure(
             error, candidates: [candidate(1, balance)], totalCredits: balance,
             fundingDuffs: 3_000_000, feeReserveCredits: largerReserve)
-        guard case Coordinator.CoordinatorError.insufficientPlatformCredits(let required, let available) = reported
+        guard case Coordinator.CoordinatorError.insufficientPlatformCredits(let required, let available, _) = reported
         else { return nil }
         return (required, available)
     }

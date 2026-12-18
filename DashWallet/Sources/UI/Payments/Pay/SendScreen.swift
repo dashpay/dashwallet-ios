@@ -601,6 +601,7 @@ struct ExternalSendAmountScreen: View {
                     fiatText: viewModel.frozenCoreDrainSubmission?.fiatText
                         ?? viewModel.frozenPlatformWithdrawal?.fiatText ?? viewModel.fiatAmountString,
                     withdrawalFeeCredits: viewModel.frozenPlatformWithdrawal?.feeCredits,
+                    platformTransferFeeUnknown: viewModel.isPlatformTransferFeeUnknown,
                     isFullShieldedSweep: viewModel.isFullShieldedSweep,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
                     confirmedLockMinerFeeDuffs: viewModel.frozenCoreLockMinerFeeDuffs,
@@ -1261,6 +1262,10 @@ struct SendConfirmSheet: View {
     /// The fee the SDK reported for this amount, shown on the sheet — only
     /// meaningful for `.platformToCore`.
     var withdrawalFeeCredits: UInt64? = nil
+    /// `.platformToPlatform`: nothing reports the fee before sending
+    /// (`SendViewModel.isPlatformTransferFeeUnknown`), so the sheet names no
+    /// figure for it.
+    var platformTransferFeeUnknown: Bool = false
     var isFullShieldedSweep: Bool = false
     /// `.coreToShielded` Max: the whole eligible Core balance drains into the
     /// recipient's address through the SDK wallet drain. `dashDuffs` and
@@ -1491,7 +1496,8 @@ struct SendConfirmSheet: View {
             summaryRow(
                 label: String(localized: "Network fee", comment: ""),
                 value: networkFeeString)
-            if let breakdown = coreShieldedDrain?.feeBreakdownText {
+            if let breakdown = coreShieldedDrain?.feeBreakdownText
+                ?? (platformTransferFeeUnknown ? OwnPlatformFunds.transferFeeUnknownNote : nil) {
                 Text(breakdown)
                     .font(.footnote)
                     .foregroundColor(.dash.secondaryText)
@@ -1584,6 +1590,7 @@ struct SendConfirmSheet: View {
     }
 
     private var networkFeeString: String {
+        if platformTransferFeeUnknown { return OwnPlatformFunds.transferFeeUnknownText }
         guard let credits = networkFeeCredits else { return "—" }
         let dash = Decimal(credits) / Self.creditsPerDash
         return "~ " + CurrencyExchanger.shared.fiatAmountString(for: dash)
@@ -1614,7 +1621,9 @@ struct SendConfirmSheet: View {
             return signedTotal.formattedDashAmount
         }
         guard route == .coreToShielded else {
-            return dashDuffs.formattedDashAmount
+            return platformTransferFeeUnknown
+                ? OwnPlatformFunds.transferTotalWithUnknownFee(amount: dashDuffs.formattedDashAmount)
+                : dashDuffs.formattedDashAmount
         }
         guard let lockDuffs = coreLockDuffs, let minerFeeDuffs = coreLockMinerFeeDuffs else { return "—" }
         let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
@@ -1766,7 +1775,8 @@ struct SendConfirmSheet: View {
             case .platformToPlatform:
                 await coordinator.performPlatformSend(
                     destination: destinationAddress,
-                    amountCredits: creditsAmount)
+                    amountCredits: creditsAmount,
+                    feeShownAsUnknown: platformTransferFeeUnknown)
             case .platformToShielded:
                 guard let destinationRaw43 else {
                     coordinator.reset()

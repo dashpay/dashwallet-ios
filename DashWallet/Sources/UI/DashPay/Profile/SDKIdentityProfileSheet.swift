@@ -714,7 +714,12 @@ final class IdentityTopUpViewModel: ObservableObject {
             return nil
         } catch let error as PlatformPaymentIdentityFundingPolicy.PlanningError {
             if case .insufficient(let required, let available) = error {
-                errorMessage = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+                let shortfall = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+                // Only the Platform source plans its inputs here, and it
+                // spends classical addresses alone.
+                let note = OwnPlatformFunds.notUsableForIdentityNote(
+                    postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
+                errorMessage = note.map { shortfall + " " + $0 } ?? shortfall
             } else {
                 errorMessage = error.localizedDescription
             }
