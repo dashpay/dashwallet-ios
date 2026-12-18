@@ -284,11 +284,11 @@ extension SendScreenViewController: NavigationBarDisplayable {
 // MARK: - ExternalSendAmountHostingController
 
 /// The amount step's host. Holds the swipe-back, and the swipe-down of a
-/// sheet it sits in, while a contact payment is being signed or sent:
-/// leaving the step then would strand the signed payment, or hide its
-/// outcome — the failure, or the "don't send it again" notice — and leave the
-/// contact one tap from paying again. The screen's own back control is held
-/// the same way.
+/// sheet it sits in, while a contact payment is being signed or sent, or any
+/// send waits for the network: leaving the step then would strand the signed
+/// payment, or hide its outcome — the failure, or the "don't send it again"
+/// notice — and leave the recipient one tap from being paid again. The
+/// screen's own back control is held the same way.
 private final class ExternalSendAmountHostingController: UIHostingController<ExternalSendAmountScreen> {
     private let viewModel: SendViewModel
     private var sending: AnyCancellable?
@@ -305,14 +305,12 @@ private final class ExternalSendAmountHostingController: UIHostingController<Ext
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        #if DASHPAY
-        sending = viewModel.isContactPaymentInFlightPublisher
+        sending = viewModel.isSendBusyPublisher
             .receive(on: RunLoop.main)
             .sink { [weak self] isSending in
                 self?.navigationController?.interactivePopGestureRecognizer?.isEnabled = !isSending
                 self?.navigationController?.isModalInPresentation = isSending
             }
-        #endif
     }
 
     override func viewWillDisappear(_ animated: Bool) {
