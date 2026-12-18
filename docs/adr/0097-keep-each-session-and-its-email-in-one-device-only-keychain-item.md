@@ -38,9 +38,11 @@ writes fails. Reusing `KeychainService`
 (global keys, no protection attribute) is not an option: spec §6 rules it out.
 
 Shape: service `org.dash.cardsrelay.session`, account `<network>:<walletIdHex>`, value a JSON object
-`{recordId, accessToken, refreshToken, renewalStarted, email}` with a random `recordId` per sign-in (used by
-ADR-0098). `save` keeps the stored email unless an email is staged for that key; a staged email is used
-once and replaces the stored one. The store answers the email through `signInState(for:)`
+`{recordId, accessToken, refreshToken, renewalStarted, email, installId}` with a random `recordId` per sign-in (used by
+ADR-0098). A `save` over the key's live item is a renewal: it keeps the item's record id and email, even
+while an email is staged. Only a `save` with no live item for the key (none, retired or undecodable) takes the
+staged email, as a new item with a new record id; the staged email is then used up (PR review 2026-12-18:
+a renewal saved while an unverified sign-in had staged its email took that email). The store answers the email through `signInState(for:)`
 (`.signedIn(email:)`).
 
 ## Consequences
@@ -52,11 +54,13 @@ once and replaces the stored one. The store answers the email through `signInSta
 **Negative**
 - The store has two calls outside the MO-1198 protocol (stage an email, read the sign-in state); only the
   CardsRelay repository uses them.
-- A sign-in whose save failed is no sign-in: the client holds nothing, the code verification fails as a
-  temporary problem, and the wallet user asks for a new code (clarification, re-review 2026-12-11, within this
-  feature; the decision is unchanged). A renewal whose save failed still keeps the renewed pair for the rest of
+- A sign-in whose save failed is no sign-in: the client holds nothing, and the code is spent. The code screen
+  says signing in did not finish on this device, closes that code's step and offers only a new code until one was sent; a code
+  CardsRelay accepted with an answer the app cannot read is treated the same way (clarification, re-review
+  2026-12-11 and PR review 2026-12-18, within this feature; the decision is unchanged). A renewal whose save failed still keeps the renewed pair for the rest of
   the run: the stored item keeps its renewal mark, so the screen and the client agree, and the next launch ends
-  that session.
+  that session. Dropping the adopted pair is the coordinator's side of this rule; it comes with the session step
+  of the feature (dashpay/dashwallet-ios#1649), not with the store.
 
 **Neutral**
 - Moving the email into the protocol later is a local change in the store and the client.

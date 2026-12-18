@@ -384,6 +384,41 @@ final class CardsRelayRepositoryTests: XCTestCase {
         XCTAssertTrue(cleared, "wallet B shows wallet A's sign-in: \(observed.emails)")
     }
 
+    /// A wallet switch that no notification followed, landing while the state is read: the previous wallet's state is
+    /// not published for the new one (PR #1649 review).
+    func testARegistryWriteDuringTheStateReadPublishesTheNewWallet() async throws {
+        try await seedSignedIn(walletA, email: emailA)
+        let repository = makeRepository()
+        let observed = observe(repository)
+        _ = await eventually { observed.published(self.emailA) }
+
+        let registry = context
+        let walletB = walletB
+        failing.onNextRead { registry.writeRegistry(walletB) }
+        NotificationCenter.default.post(name: CardsRelaySessionCleanup.sessionsDidChange, object: nil)
+
+        let cleared = await eventually { !repository.isUserSignedIn && observed.published(nil) }
+        XCTAssertTrue(cleared, "wallet B shows wallet A's sign-in: \(observed.emails)")
+    }
+
+    /// The same, with an unreadable store: wallet A's state is not kept for wallet B (PR #1649 review).
+    func testARegistryWriteDuringAnUnreadableStateReadDoesNotKeepThePreviousWallet() async throws {
+        try await seedSignedIn(walletA, email: emailA)
+        let repository = makeRepository()
+        let observed = observe(repository)
+        _ = await eventually { observed.published(self.emailA) }
+        failing.set(read: true)
+        defer { failing.set(read: false) }
+
+        let registry = context
+        let walletB = walletB
+        failing.onNextRead { registry.writeRegistry(walletB) }
+        NotificationCenter.default.post(name: CardsRelaySessionCleanup.sessionsDidChange, object: nil)
+
+        let cleared = await eventually { !repository.isUserSignedIn && observed.published(nil) }
+        XCTAssertTrue(cleared, "wallet B shows wallet A's sign-in: \(observed.emails)")
+    }
+
     /// The same wallet with an unreadable store keeps what it published (OQ-1).
     func testAnUnreadableStoreForTheSameWalletKeepsItsPublishedState() async throws {
         try await seedSignedIn(walletA, email: emailA)
@@ -649,6 +684,35 @@ final class CardsRelayRepositoryTests: XCTestCase {
         XCTAssertFalse(repository.isUserSignedIn)
         let state = try await sessionStore.signInState(for: key(walletA))
         XCTAssertEqual(state, .signedOut)
+    }
+
+    /// A verified code whose session could not be saved closes its step: a retry sends nothing, the user asks for a
+    /// new code (PR #1649 review, ADR-0097).
+    func testAVerificationWhoseSaveFailedClosesTheStepAndARetrySendsNothing() async throws {
+        let repository = makeRepository()
+        _ = try await repository.login(email: emailA)
+        failing.set(add: true)
+        await assertThrows(.sessionStoreFailed) { try await repository.verifyEmail(code: "123456") }
+        failing.set(add: false)
+        let sent = requests("/verify-email").count
+
+        await assertThrows(.noSession) { try await repository.verifyEmail(code: "123456") }
+
+        XCTAssertEqual(requests("/verify-email").count, sent, "the retry sent the code again")
+        XCTAssertFalse(repository.isUserSignedIn)
+    }
+
+    /// The same for a code CardsRelay accepted with an answer the client could not read: the code is spent too.
+    func testAVerificationAcceptedWithAnUnreadableAnswerClosesTheStep() async throws {
+        let repository = makeRepository()
+        _ = try await repository.login(email: emailA)
+        CardsRelayStubURLProtocol.stub(path: "/verify-email", status: 200, body: "not json")
+        await assertThrows(.unexpectedResponse(httpStatus: 200)) { try await repository.verifyEmail(code: "123456") }
+        let sent = requests("/verify-email").count
+
+        await assertThrows(.noSession) { try await repository.verifyEmail(code: "123456") }
+
+        XCTAssertEqual(requests("/verify-email").count, sent, "the retry sent the spent code again")
     }
 
     /// A failed save whose clean-up delete also fails leaves no trace of a sign-in that never happened (review C1).
@@ -1185,7 +1249,7 @@ final class CardsRelayRepositoryTests: XCTestCase {
         let repository = makeRepository()
         let observed = observe(repository)
         _ = await eventually { repository.isUserSignedIn }
-        try await repository.signOut()
+        try await repository.signOut(from: repository.signOutTarget())
         let reached = await eventually { !repository.isUserSignedIn }
         XCTAssertTrue(reached)
         XCTAssertFalse(observed.signedIn.last ?? true)
@@ -1198,7 +1262,7 @@ final class CardsRelayRepositoryTests: XCTestCase {
         try await seedSignedIn(walletA, email: emailA)
         context.set(CardsRelayCallContext(walletId: nil, network: .testnet))
         let repository = makeRepository()
-        try await repository.signOut()
+        try await repository.signOut(from: repository.signOutTarget())
         let state = try await sessionStore.signInState(for: key(walletA))
         XCTAssertEqual(state, .signedIn(email: emailA))
     }
@@ -1209,7 +1273,7 @@ final class CardsRelayRepositoryTests: XCTestCase {
         let observed = observe(repository)
         _ = await eventually { repository.isUserSignedIn }
         failing.set(delete: true)
-        await assertThrows(.sessionStoreFailed) { try await repository.signOut() }
+        await assertThrows(.sessionStoreFailed) { try await repository.signOut(from: repository.signOutTarget()) }
         failing.set(delete: false)
         let reached = await eventually { observed.published(nil) }
         XCTAssertTrue(reached, "the email is no longer published")
@@ -1224,15 +1288,53 @@ final class CardsRelayRepositoryTests: XCTestCase {
         let repository = makeRepository()
         _ = await eventually { repository.isUserSignedIn }
         failing.set(read: true, delete: true)
-        await assertThrows(.sessionStoreFailed) { try await repository.signOut() }
+        await assertThrows(.sessionStoreFailed) { try await repository.signOut(from: repository.signOutTarget()) }
         failing.set(read: false, delete: false)
         let pending = await eventually { repository.isRemovalPending }
         XCTAssertTrue(pending)
 
-        try await repository.signOut()
+        try await repository.signOut(from: repository.signOutTarget())
 
         let reached = await eventually { !repository.isUserSignedIn && !repository.isRemovalPending }
         XCTAssertTrue(reached, "Log Out succeeded and the row still reads «Logging out didn't finish»")
+    }
+
+    /// `logout()` signs out of the wallet active when it was called, not of the one active when its task runs
+    /// (PR #1649 review).
+    func testLogoutSignsOutTheWalletActiveWhenItWasCalled() async throws {
+        try await seedSignedIn(walletA, email: emailA)
+        try await seedSignedIn(walletB, email: emailB)
+        let repository = makeRepository()
+        _ = await eventually { repository.isUserSignedIn }
+
+        repository.logout()
+        context.writeRegistry(walletB)
+
+        var a = try await sessionStore.signInState(for: key(walletA))
+        for _ in 0..<150 where a != .signedOut {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            a = try await sessionStore.signInState(for: key(walletA))
+        }
+        let b = try await sessionStore.signInState(for: key(walletB))
+        XCTAssertEqual(a, .signedOut, "the wallet of the tap is still signed in")
+        XCTAssertEqual(b, .signedIn(email: emailB), "the wallet active later was signed out")
+    }
+
+    /// A failed Log Out is the user's failed action: written as an error (ADR-0085).
+    func testAFailedLogoutIsWrittenAsAnError() async throws {
+        try await seedSignedIn(walletA, email: emailA)
+        let repository = makeRepository()
+        _ = await eventually { repository.isUserSignedIn }
+        failing.set(delete: true)
+        defer { failing.set(delete: false) }
+        let lines = await capturedLines {
+            repository.logout()
+            _ = await self.eventually { repository.isRemovalPending }
+            await self.settle()
+        }
+        let logout = lines.filter { $0.contains("call=logout outcome=") }
+        XCTAssertEqual(logout.count, 1, "\(lines)")
+        XCTAssertTrue(logout.allSatisfy { $0.contains("ERROR") }, "\(logout)")
     }
 
     func testLogoutPerformsTheSignOut() async throws {
@@ -1251,7 +1353,7 @@ final class CardsRelayRepositoryTests: XCTestCase {
         let observed = observe(repository)
         _ = try await repository.login(email: emailA)
         _ = try await repository.verifyEmail(code: "123456")
-        try await repository.signOut()
+        try await repository.signOut(from: repository.signOutTarget())
         let out = await eventually { !repository.isUserSignedIn }
         XCTAssertTrue(out)
 
@@ -1282,6 +1384,8 @@ final class CardsRelayRepositoryTests: XCTestCase {
         XCTAssertTrue(observed.published(emailA))
         XCTAssertEqual(lines.count, 1, "one log line: \(lines)")
         XCTAssertFalse(lines.contains { $0.contains(emailA) })
+        // A refresh of the published state, retried by the next one (ADR-0085).
+        XCTAssertTrue(lines.allSatisfy { $0.contains("WARNING") }, "\(lines)")
     }
 
     // MARK: - checkSession
@@ -1297,6 +1401,30 @@ final class CardsRelayRepositoryTests: XCTestCase {
         await assertThrows(.authInvalid) { try await repository.checkSession() }
         let reached = await eventually { !repository.isUserSignedIn }
         XCTAssertTrue(reached, "republished in every outcome, also a failing one")
+    }
+
+    /// No active wallet is no session on any network: nothing is asked, nothing is thrown (PR #1649 review).
+    func testCheckSessionWithNoActiveWalletOnMainnetSendsNothingAndPublishesSignedOut() async throws {
+        context.set(CardsRelayCallContext(walletId: nil, network: .mainnet))
+        let repository = makeRepository()
+        try await repository.checkSession()
+        XCTAssertFalse(repository.isUserSignedIn)
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
+    }
+
+    /// A switch to no wallet while the check reads the store: nothing is sent and the client writes no line.
+    func testASwitchDuringTheChecksStoreReadSendsNothing() async throws {
+        try await seedSignedIn(walletA, email: emailA)
+        let repository = makeRepository()
+        _ = await eventually { repository.isUserSignedIn }
+        let before = apiLines.lines.count
+        let registry = context
+        failing.onNextRead { registry.writeRegistry(nil) }
+
+        try await repository.checkSession()
+
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
+        XCTAssertEqual(apiLines.lines.count, before, "\(apiLines.lines)")
     }
 
     func testCheckSessionWithNoSessionRepublishesSignedOut() async throws {
@@ -1350,7 +1478,7 @@ final class CardsRelayRepositoryTests: XCTestCase {
             _ = try await repository.login(email: emailA)
             _ = try await repository.verifyEmail(code: " 12 34 56 ")
             _ = try await repository.login(email: emailB)
-            try await repository.signOut()
+            try await repository.signOut(from: repository.signOutTarget())
             repository.logout()
             try? await repository.checkSession()
             await settle()
