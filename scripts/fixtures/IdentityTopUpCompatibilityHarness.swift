@@ -91,6 +91,11 @@ enum PlatformPaymentIdentityFundingPolicy {
 
 enum Network: Hashable { case testnet, mainnet }
 
+enum PlatformRecipientPolicy {
+    enum OwnAddressType { case classical, postQuantum }
+    enum OwnFundingRefusal: Error { case versionUnknown }
+}
+
 /// The note about credits on post-quantum addresses is not under test here.
 enum OwnPlatformFunds {
     static func notUsableForIdentityNote(postQuantumCredits: UInt64) -> String? { nil }
@@ -102,6 +107,22 @@ enum OwnPlatformFunds {
     static let shared = PlatformAddressSyncCoordinator()
     var derivedAddresses = Addresses()
     var postQuantumPlatformBalance: UInt64 = 0
+    /// The network's proved protocol version; below 16 unless a test moves it.
+    var verifiedProtocolVersion: UInt32? = 15
+    struct OwnFundingAddress {
+        let bech32m: String
+        let storageBytes: Data
+        let type: PlatformRecipientPolicy.OwnAddressType
+    }
+    func ownFundingAddress(verifiedVersion: UInt32?) throws -> OwnFundingAddress {
+        guard let verifiedVersion else { throw PlatformRecipientPolicy.OwnFundingRefusal.versionUnknown }
+        guard let address = derivedAddresses.nextReceiveAddress?.address,
+              let storageBytes = AddressTransformer.parseBech32mAddress(address) else { throw NoOwnAddress() }
+        return OwnFundingAddress(
+            bech32m: address, storageBytes: storageBytes,
+            type: verifiedVersion < 16 ? .classical : .postQuantum)
+    }
+    struct NoOwnAddress: Error {}
     func refreshShieldedBalanceAfterSpend(using manager: NativeManager) {}
     func syncNow() async {}
 }
