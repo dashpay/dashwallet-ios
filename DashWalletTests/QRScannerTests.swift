@@ -1173,13 +1173,37 @@ final class QRScannerTests: XCTestCase {
         XCTAssertEqual(value, "https://example.com/connect?id=1")
     }
 
-    /// The payout field takes Core addresses only, but a Platform
-    /// destination is still payable from Send: offer it, don't reject it.
-    func testDashAddressFieldOffersSendForAPlatformAddress() {
-        let (scanner, recorder) = makeScanner(.addressInput(expectsDashAddress: true))
-        scanner.didDetectCodes(["dash:\(Self.platformAddress)"])
-        XCTAssertTrue(isOffer(scanner.status))
-        XCTAssertTrue(recorder.results.isEmpty)
+    /// Cancel after a result, or a second Cancel, is not passed on: the host
+    /// is already dismissing the scanner.
+    func testCancelAfterAResultIsNotPassedOn() {
+        let (scanner, _) = makeScanner(.rawText)
+        var cancels = 0
+        scanner.onCancel = { cancels += 1 }
+        scanner.didDetectCodes(["hello"])
+        scanner.cancel()
+        XCTAssertEqual(cancels, 0)
+
+        let (other, _) = makeScanner(.rawText)
+        other.onCancel = { cancels += 1 }
+        other.cancel()
+        other.cancel()
+        XCTAssertEqual(cancels, 1)
+    }
+
+    /// The payout field takes Core addresses only. A Platform destination
+    /// goes into it for the field to reject, as a typed one would; it is not
+    /// offered to Send, which would spend the user's own funds.
+    func testDashAddressFieldTakesAPlatformAddressForItsOwnCheck() {
+        for code in [Self.platformAddress, "dash:\(Self.platformAddress)"] {
+            let (scanner, recorder) = makeScanner(.addressInput(expectsDashAddress: true))
+            scanner.didDetectCodes([code])
+            XCTAssertFalse(isOffer(scanner.status), code)
+            guard case .text(let value) = recorder.results.first else {
+                return XCTFail("the payout field gets the scanned value: \(code)")
+            }
+            XCTAssertEqual(value, code)
+            XCTAssertFalse(value.isValidDashAddressForCurrentNetwork, code)
+        }
     }
 
     /// A foreign-scheme request is neither unwrapped into a Dash field nor

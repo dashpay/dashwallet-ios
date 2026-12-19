@@ -103,6 +103,9 @@ final class QRScannerViewModel: ObservableObject {
     }
 
     func cancel() {
+        // After a result the scanner is already closing: a late Cancel tap
+        // must not dismiss its host a second time.
+        guard !finished else { return }
         // A BIP70 fetch still in flight must not deliver after Cancel.
         finished = true
         bip70Coordinator?.cancelFetch()
@@ -190,6 +193,11 @@ final class QRScannerViewModel: ObservableObject {
                 } else if parsed.hasUnsupportedRequirement
                             || (expectsDashAddress && parsed.rURL == nil && parsed.address != nil && !parsed.isValidDashPaymentIntent) {
                     showInvalid(message: invalidQRMessage(for: parsed))
+                } else if expectsDashAddress, parsed.address != nil, !parsed.isAddressValidForCurrentNetwork {
+                    // A Platform or Shielded address in a Core-only field:
+                    // the field rejects it itself, as one typed in. Offering
+                    // Send here would offer a send of the user's own funds.
+                    finish(.text(value.trimmingCharacters(in: .whitespacesAndNewlines)))
                 } else if Self.isOfferablePayment(parsed) {
                     offerPaymentRedirect(parsed, fallbackMessage: nil)
                 } else {
