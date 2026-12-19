@@ -723,12 +723,11 @@ extension MainMenuScreen {
             // already been broadcast, and against a mock counter that had
             // nothing to do with the identity.
             Task { @MainActor in
-                // A profile change being written refuses the save before the credits are asked; the editor stays open.
-                switch await EditProfileSaveGate.step(
-                    isWriting: EditProfileSaveGate.liveWritingSource(),
-                    refuse: { await controller.showProfileSaveRefusal() },
-                    creditGate: { await controller.confirmAgainstIdentityCredits() }) {
-                case .refused:
+                // A profile change being written refuses the save before the credits are asked, an automatic one after
+                // up to 30 s of waiting; the editor stays open.
+                switch await EditProfileSaveGate.liveStep(for: controller) {
+                case .refused, .credits(.unanswered):
+                    // The editor stays open with its input: a refusal, or a credit warning that was never answered.
                     return
                 case .credits(.proceed):
                     break
@@ -745,11 +744,13 @@ extension MainMenuScreen {
                     return
                 }
 
-                viewModel.userProfileModel?.updateModel.update(
-                    withDisplayName: rawDisplayName,
-                    aboutMe: rawAboutMe,
-                    avatarURLString: avatarURLString,
-                    avatarImage: avatarImage)
+                let updateModel = viewModel.userProfileModel?.updateModel
+                EditProfileSaveGate.handOver(updateModel.map { model in
+                    {
+                        model.update(withDisplayName: rawDisplayName, aboutMe: rawAboutMe,
+                                     avatarURLString: avatarURLString, avatarImage: avatarImage)
+                    }
+                }, endPending: { DWProfileUpdateCoordinator.shared.endSavePending() })
                 controller.dismiss(animated: true)
             }
             #else

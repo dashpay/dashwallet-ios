@@ -81,7 +81,7 @@ extension UIViewController {
     @MainActor
     func confirmAgainstIdentityCredits() async -> IdentityCreditGate {
         guard let balance = IdentityCreditBalance.current() else {
-            _ = await showModalDialog(
+            let answer = await showModalDialog(
                 style: .warning,
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: String(localized: "Platform credits error", comment: "Credits"),
@@ -89,7 +89,10 @@ extension UIViewController {
                     localized: "Your credit balance could not be read. Check your connection and try again.",
                     comment: "Credits"),
                 positiveButtonText: String(localized: "OK", comment: ""))
-            return .stop
+            switch answer {
+            case .positive, .negative: return .stop
+            case .unanswered: return .unanswered
+            }
         }
 
         guard balance.isWarning || balance.isEmpty else { return .proceed }
@@ -110,17 +113,7 @@ extension UIViewController {
             positiveButtonText: String(localized: "Buy credits", comment: ""),
             negativeButtonText: String(localized: "Maybe later", comment: ""))
 
-        if buysCredits {
-            // Answered here, presented by the caller. This screen is dismissed
-            // the moment the gate says no, so anything pushed onto it now would
-            // be torn down with it — the top-up has to be presented after that
-            // dismissal, by whoever owns it.
-            return .topUp
-        }
-
-        // Warned but still able to pay for this one: let it through, as Android
-        // does. Empty means there is nothing to pay with.
-        return balance.isWarning && !balance.isEmpty ? .proceed : .stop
+        return IdentityCreditGate.decide(balance: balance, answer: buysCredits)
     }
 }
 
@@ -132,6 +125,22 @@ enum IdentityCreditGate {
     case stop
     /// The user asked to top up: dismiss the editor, then present the transfer.
     case topUp
+    /// The warning could not be shown, or went away without a tap: nothing is written and the screen stays.
+    case unanswered
+}
+
+extension IdentityCreditGate {
+    /// The answer to the low- or empty-balance warning. «Buy credits» tops up; this screen is dismissed the moment
+    /// the gate says no, so the top-up is presented after that dismissal, by whoever owns it. «Maybe later» lets
+    /// a warned write through, as Android does, while empty means there is nothing to pay with. No answer never
+    /// writes.
+    static func decide(balance: IdentityCreditBalance.Info, answer: ModalDialogAnswer) -> IdentityCreditGate {
+        switch answer {
+        case .positive: return .topUp
+        case .negative: return balance.isWarning && !balance.isEmpty ? .proceed : .stop
+        case .unanswered: return .unanswered
+        }
+    }
 }
 
 extension IdentityCreditGate {

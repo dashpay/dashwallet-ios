@@ -57,11 +57,27 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
             ProfileShieldedAddressDisplay.make(store: store, read: read, confirmation: nil, outcome: nil,
                                                network: .testnet, savingProfile: true).kind
         }
-        XCTAssertEqual(make(.writing, nil), .writing)
+        XCTAssertEqual(make(.writing(.holder(.publish)), nil), .writing)
         XCTAssertEqual(make(.unconfirmed(target: .own), nil), .unconfirmed)
-        for read: ProfileShieldedAddressReadResult in [.notReady, .unsupported, .notKnown, reading(.own)] {
+        for read: ProfileShieldedAddressReadResult? in [nil, .notReady, .unsupported, .notKnown, reading(.own)] {
             XCTAssertEqual(make(.idle, read), .updatingProfile)
+            XCTAssertEqual(make(.writing(.automatic), read), .updatingProfile,
+                           "an automatic write being waited for was not shown as «Updating the profile…»")
         }
+    }
+
+    /// AC-10: past the opening's wait, an automatic write still in flight shows what the read finds, never the
+    /// holder's «Writing the change» or «not confirmed yet».
+    func testAnAutomaticWriteNotWaitedForShowsTheRead() {
+        func make(_ read: ProfileShieldedAddressReadResult?) -> ProfileShieldedAddressDisplayState {
+            ProfileShieldedAddressDisplay.make(store: .writing(.automatic), read: read, confirmation: nil,
+                                               outcome: nil, network: .testnet)
+        }
+        XCTAssertEqual(make(nil).kind, .checking)
+        XCTAssertEqual(make(.notKnown).kind, .notKnown)
+        XCTAssertEqual(make(.notKnown).actions, [.checkAgain])
+        XCTAssertEqual(make(reading(.none)).kind, .notPublished)
+        XCTAssertEqual(make(reading(.own)).kind, .published)
     }
 
     func testNotKnownOffersCheckAgainOnly() {
@@ -196,7 +212,7 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
     }
 
     func testWritingOffersNoAction() {
-        let state = make(store: .writing, read: reading(.none))
+        let state = make(store: .writing(.holder(.publish)), read: reading(.none))
         XCTAssertEqual(state.kind, .writing)
         XCTAssertEqual(state.status, "Writing the change to the profile…")
         XCTAssertTrue(state.showsProgress)
@@ -241,7 +257,7 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
         let reads: [ProfileShieldedAddressReadResult?] = [nil, .notKnown, .notReady, .unsupported, reading(.own),
                                                           reading(.other(Self.otherBytes))]
         for read in reads {
-            XCTAssertEqual(make(store: .writing, read: read, confirmation: .remove).kind, .writing)
+            XCTAssertEqual(make(store: .writing(.holder(.publish)), read: read, confirmation: .remove).kind, .writing)
         }
     }
 
@@ -287,8 +303,9 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
     }
 
     func testWritingStillWinsOverAStartingChange() {
-        let state = ProfileShieldedAddressDisplay.make(store: .writing, read: reading(.none), confirmation: nil,
-                                                       outcome: nil, network: .testnet, starting: true)
+        let state = ProfileShieldedAddressDisplay.make(store: .writing(.holder(.publish)), read: reading(.none),
+                                                       confirmation: nil, outcome: nil, network: .testnet,
+                                                       starting: true)
         XCTAssertEqual(state.kind, .writing)
     }
 }

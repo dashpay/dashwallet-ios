@@ -68,34 +68,136 @@ final class InternalTransferIdentityShieldedTests: XCTestCase {
         }
     }
 
+    // MARK: Simple-mode source by the last known publish state (feature 5, AC-09)
+
+    func testAPublishedAddressOffersTheSourceInSimpleModeAlsoWhenEmpty() {
+        for state in [IdentityShieldedState.available(0), .available(1)] {
+            XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: state,
+                                             publishState: .published), "\(state)")
+        }
+    }
+
+    func testNotPublishedOrNoneKeepsFeatureOnesSourceRule() {
+        for publishState in [ProfileShieldedAddressPublishState.notPublished, nil] {
+            XCTAssertFalse(Offering.isOffered(on: .source, advancedMode: false, state: .available(0),
+                                              publishState: publishState), "\(String(describing: publishState))")
+            XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .available(1),
+                                             publishState: publishState), "\(String(describing: publishState))")
+        }
+    }
+
+    func testThePublishStateChangesNeitherAdvancedModeNorTheDestinationNorNoIdentity() {
+        let states: [IdentityShieldedState] = [.noIdentity, .syncing, .unknown, .held(expected: 1), .available(0)]
+        for publishState in [ProfileShieldedAddressPublishState.published, .notPublished, nil] {
+            for state in states {
+                XCTAssertEqual(
+                    Offering.isOffered(on: .source, advancedMode: true, state: state, publishState: publishState),
+                    Offering.isOffered(on: .source, advancedMode: true, state: state, publishState: nil))
+                for advanced in [false, true] {
+                    XCTAssertEqual(
+                        Offering.isOffered(on: .destination, advancedMode: advanced, state: state,
+                                           publishState: publishState),
+                        Offering.isOffered(on: .destination, advancedMode: advanced, state: state, publishState: nil))
+                }
+            }
+            XCTAssertFalse(Offering.isOffered(on: .source, advancedMode: false, state: .noIdentity,
+                                              publishState: publishState))
+        }
+    }
+
+    func testTheModelAsksThePublishStateOfTheActiveScope() async {
+        await makeAvailableStore(0)
+        let model = makeModel()
+        var asked: [IdentityShieldedScope] = []
+        model.lastKnownPublishState = { asked.append($0); return .published }
+        XCTAssertTrue(model.offersIdentityShielded(on: .source))
+        XCTAssertEqual(asked, [scopeA])
+        model.lastKnownPublishState = { _ in .notPublished }
+        XCTAssertFalse(model.offersIdentityShielded(on: .source))
+    }
+
+    func testAnOpenScreenFollowsAChangeOfThePublishState() async {
+        await makeAvailableStore(0)
+        let model = makeModel()
+        var publishState: ProfileShieldedAddressPublishState? = .published
+        model.lastKnownPublishState = { _ in publishState }
+        model.selectStandaloneSource(.identityShielded)
+        XCTAssertEqual(model.transferSource, .identityShielded)
+
+        let redraw = expectation(description: "the screen redraws on the change")
+        redraw.assertForOverFulfill = false
+        let watching = model.objectWillChange.sink { redraw.fulfill() }
+        defer { watching.cancel() }
+        publishState = .notPublished
+        NotificationCenter.default.post(name: ProfileShieldedAddressPublishRecord.didChangeNotification, object: nil)
+        await fulfillment(of: [redraw], timeout: 2)
+        XCTAssertNotEqual(model.transferSource, .identityShielded,
+                          "a selected source no longer offered is released, as when Advanced mode is turned off")
+        XCTAssertFalse(model.offersIdentityShielded(on: .source))
+    }
+
+    func testTheLiveScreenRedrawsOnAChangeOfThePublishState() async throws {
+        let model = InternalTransferViewModel()
+        var redraws = 0
+        let watching = model.objectWillChange.sink { redraws += 1 }
+        defer { watching.cancel() }
+        // The live screen's own sources announce their first values after it is built; wait until they are quiet.
+        var quietFor = 0
+        for _ in 0..<60 where quietFor < 5 {
+            let before = redraws
+            try await Task.sleep(nanoseconds: 50_000_000)
+            quietFor = redraws == before ? quietFor + 1 : 0
+        }
+        XCTAssertEqual(quietFor, 5, "the live screen never went quiet")
+        let before = redraws
+        NotificationCenter.default.post(name: ProfileShieldedAddressPublishRecord.didChangeNotification, object: nil)
+        for _ in 0..<20 where redraws == before { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertGreaterThan(redraws, before, "the screen the app builds follows the publish state too")
+    }
+
+    func testTheLiveSourceReadsTheDevicesPublishRecord() {
+        let scope = IdentityShieldedScope(walletId: Data((0..<32).map { _ in UInt8.random(in: 0...255) }),
+                                          network: "testnet", identityId: Data(repeating: 1, count: 32),
+                                          identityIndex: 0, managerInstance: ObjectIdentifier(manager))
+        let record = ProfileShieldedAddressPublishRecord(defaults: .standard)
+        defer { record.clear(walletIdHex: scope.walletId.hexEncodedString()) }
+        XCTAssertNil(InternalTransferViewModel.liveLastKnownPublishState(scope))
+        record.setLastKnownState(.published, scope: scope)
+        XCTAssertEqual(InternalTransferViewModel.liveLastKnownPublishState(scope), .published)
+    }
+
     // MARK: AC-14 offering table (pure function)
 
     func testSimpleDestinationIsOfferedForEveryStateWithAnIdentity() {
         let states: [IdentityShieldedState] = [.syncing, .unknown, .available(0), .available(1), .available(900_000)]
         for state in states {
-            XCTAssertTrue(Offering.isOffered(on: .destination, advancedMode: false, state: state), "\(state)")
+            XCTAssertTrue(Offering.isOffered(on: .destination, advancedMode: false, state: state,
+                                             publishState: nil), "\(state)")
         }
     }
 
     func testSimpleSourceIsOfferedWhenItHoldsMoneyAnUnmovableRemainderIncluded() {
-        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .available(1)))
-        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .available(900_000)))
+        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .available(1), publishState: nil))
+        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .available(900_000),
+                                         publishState: nil))
     }
 
     func testSimpleSourceIsOfferedWhileTheBalanceIsNotRead() {
-        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .syncing))
-        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .unknown))
+        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .syncing, publishState: nil))
+        XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: false, state: .unknown, publishState: nil))
     }
 
     func testSimpleSourceIsNotOfferedWhenKnownEmpty() {
-        XCTAssertFalse(Offering.isOffered(on: .source, advancedMode: false, state: .available(0)))
+        XCTAssertFalse(Offering.isOffered(on: .source, advancedMode: false, state: .available(0), publishState: nil))
     }
 
     func testAdvancedOffersBothSidesForEveryStateWithAnIdentity() {
         let states: [IdentityShieldedState] = [.syncing, .unknown, .available(0), .available(1), .available(900_000)]
         for state in states {
-            XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: true, state: state), "source \(state)")
-            XCTAssertTrue(Offering.isOffered(on: .destination, advancedMode: true, state: state), "dest \(state)")
+            XCTAssertTrue(Offering.isOffered(on: .source, advancedMode: true, state: state,
+                                             publishState: nil), "source \(state)")
+            XCTAssertTrue(Offering.isOffered(on: .destination, advancedMode: true, state: state,
+                                             publishState: nil), "dest \(state)")
         }
     }
 
@@ -103,8 +205,10 @@ final class InternalTransferIdentityShieldedTests: XCTestCase {
 
     func testNoIdentityOffersNeitherSideInEitherMode() {
         for advanced in [false, true] {
-            XCTAssertFalse(Offering.isOffered(on: .source, advancedMode: advanced, state: .noIdentity))
-            XCTAssertFalse(Offering.isOffered(on: .destination, advancedMode: advanced, state: .noIdentity))
+            XCTAssertFalse(Offering.isOffered(on: .source, advancedMode: advanced, state: .noIdentity,
+                                              publishState: nil))
+            XCTAssertFalse(Offering.isOffered(on: .destination, advancedMode: advanced, state: .noIdentity,
+                                              publishState: nil))
         }
     }
 

@@ -480097,6 +480097,9 @@
         }
       }
     },
+    "Shielded address not added" : {
+      "comment" : "Profile shielded address"
+    },
     "Shielded address on profile" : {
       "comment" : "Profile shielded address"
     },
@@ -708347,6 +708350,9 @@
           }
         }
       }
+    },
+    "Your identity's credits don't cover adding your shielded address to your profile. Add credits with Top Up in My Profile, then tap Publish there." : {
+      "comment" : "Profile shielded address"
     },
     "Your identity's credits don't cover this change. Add credits with Top Up on this screen." : {
       "comment" : "Profile shielded address"

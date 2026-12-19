@@ -346,6 +346,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
         WalletEnvironment.setActiveWalletId(nil, for: .devnet)
         // The wallet devnet was last entered from is gone too.
         WalletEnvironment.devnetProvisioningSourceWalletId = nil
+        // Nor may an identity's auto-publish mark keep a later wallet of the same seed from publishing.
+        clearProfileShieldedAddressRecordsForWipe()
 #if DASHPAY
         // The row reads its registration reports ahead of contest and
         // ownership state, so an old approval or "interrupted" would otherwise
@@ -951,6 +953,12 @@ final class SwiftDashSDKWalletWiper: NSObject {
         SPVChainResyncMarker.resetForWipe()
     }
 
+    /// The full wipe's clear of the automatic publish's record: every wallet's auto-publish mark and last known
+    /// publish state, beside the username registration records.
+    static func clearProfileShieldedAddressRecordsForWipe() {
+        ProfileShieldedAddressPublishRecord(defaults: .standard).clearAll()
+    }
+
     /// Full per-wallet SwiftDashSDK deletion of a single wallet: the Rust
     /// manager state + this wallet's SwiftData rows and Keychain mnemonic via
     /// `PlatformWalletManager.deleteWallet(walletId:)`. The app-side cleanup
@@ -1053,6 +1061,11 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // wallet's settled identity-recovery context (a backstop that never
         // runs).
         GeneratedWalletIdentityMarker.clear(walletId: walletId)
+        // Nor its identities' auto-publish mark and last known publish state, on every network; a wallet kept on
+        // another scope keeps them, as it keeps its username registration reports.
+        if !keepsWalletOnAnotherScope {
+            ProfileShieldedAddressPublishRecord(defaults: .standard).clear(walletIdHex: walletId.hexEncodedString())
+        }
 #if DASHPAY
         // Nor its username registration reports (in-flight, completed, lost,
         // failed instant name) and form drafts, which would resurface under

@@ -24,6 +24,8 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
 
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { Data(repeating: 1, count: 43) }
 
+        func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool? { true }
+
         func answer(_ result: ProfileShieldedAddressReadResult) {
             guard !waiting.isEmpty else { return }
             waiting.removeFirst().resume(returning: result)
@@ -94,6 +96,62 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         await settle()
         XCTAssertEqual(sut.display.kind, .checking, "a reopening showed the earlier opening's state")
         XCTAssertEqual(sectionReader.reads.count, 2)
+    }
+
+    // MARK: - Open and close reported to the store (spec AC-10)
+
+    func testAnOpeningWhoseModelGoesAwayWithoutOnDisappearIsClosed() async {
+        var sut: ProfileShieldedAddressSectionViewModel? = await opened(reading(.own))
+        XCTAssertTrue(store.isProfileOpen)
+        sut = nil
+        await settle()
+        XCTAssertFalse(store.isProfileOpen, "a My Profile that is gone kept the automatic publish waiting")
+
+        var closed: ProfileShieldedAddressSectionViewModel? = await opened(reading(.own))
+        closed?.onDisappear()
+        let other = await opened(reading(.own))
+        closed = nil
+        await settle()
+        XCTAssertTrue(store.isProfileOpen, "a closed opening was closed twice and ended another one")
+        other.onDisappear()
+    }
+
+    func testEachOpeningIsReportedToTheStoreOnceAndEveryCloseEndsIt() async {
+        store.setScope(scope())
+        let sut = viewModel()
+        XCTAssertFalse(store.isProfileOpen)
+        sut.onAppear()
+        XCTAssertTrue(store.isProfileOpen, "an open section was not reported, so the automatic publish would write")
+        sut.onAppear()
+        sut.onDisappear()
+        XCTAssertFalse(store.isProfileOpen, "a second onAppear of one opening was counted twice")
+        sut.onDisappear()
+        XCTAssertFalse(store.isProfileOpen)
+        sut.onAppear()
+        XCTAssertTrue(store.isProfileOpen, "a close without an opening ate the next opening")
+        sut.onDisappear()
+        XCTAssertFalse(store.isProfileOpen)
+    }
+
+    func testAnotherIdentityWhileOpenKeepsTheSectionOpen() async {
+        let sut = await opened(reading(.own))
+        store.setScope(scope(identity: 6))
+        await settle()
+        XCTAssertTrue(store.isProfileOpen)
+        sut.onDisappear()
+        XCTAssertFalse(store.isProfileOpen)
+    }
+
+    func testTwoSectionsKeepTheStoreOpenUntilBothClose() async {
+        store.setScope(scope())
+        let first = viewModel()
+        let second = viewModel()
+        first.onAppear()
+        second.onAppear()
+        first.onDisappear()
+        XCTAssertTrue(store.isProfileOpen)
+        second.onDisappear()
+        XCTAssertFalse(store.isProfileOpen)
     }
 
     func testWithoutAResolvedScopeTheSectionIsNotReadyAndReadsNothing() async {
@@ -545,5 +603,118 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         await settle()
         XCTAssertEqual(sut.display.kind, .unconfirmed)
         XCTAssertEqual(sectionReader.reads.count, 2, "«sent, not confirmed» waited for the save")
+    }
+
+    // MARK: - An automatic write being waited for (spec AC-10)
+
+    /// Starts an automatic publish of the scope that is held in its write, then opens the section.
+    private func openedDuringAnAutomaticWrite() async -> ProfileShieldedAddressSectionViewModel {
+        store.setScope(scope())
+        storeReader.results = [reading(.none), reading(.own)]
+        writer.hold = true
+        Task { _ = await store.executeAutomatic(scope: scope(), admit: { nil }) }
+        await settle()
+        XCTAssertTrue(writer.isHeld, "the automatic write did not start")
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        return sut
+    }
+
+    func testAnOpeningDuringAnAutomaticWriteSaysUpdatingAndReadsOnlyOnceTheWriteEnds() async {
+        let sut = await openedDuringAnAutomaticWrite()
+        XCTAssertEqual(sut.display.kind, .updatingProfile, "an automatic write was shown as the holder's own change")
+        XCTAssertEqual(sut.display.status, "Updating the profile…")
+        XCTAssertTrue(sut.display.showsProgress)
+        XCTAssertEqual(sut.display.actions, [])
+        XCTAssertTrue(sectionReader.reads.isEmpty, "the section read while the automatic write ran")
+
+        writer.release()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads, [scope()])
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sectionReader.reads.count, 1)
+    }
+
+    func testTheAutomaticWritesWaitEndsWithNotKnownAfter30SecondsAndCheckAgainReads() async {
+        let sut = await openedDuringAnAutomaticWrite()
+        XCTAssertEqual(clock.sleeps, [30])
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notKnown, "the automatic write held the section past 30 seconds")
+        XCTAssertEqual(sut.display.actions, [.checkAgain])
+        XCTAssertTrue(sectionReader.reads.isEmpty)
+
+        sut.checkAgain()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads, [scope()])
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished, "Check again during the automatic write showed no read")
+    }
+
+    func testAnAutomaticWriteWithNoKnownOutcomeNeverShowsNotConfirmedYet() async {
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await openedDuringAnAutomaticWrite()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        writer.release()
+        await settle()
+        XCTAssertNotEqual(sut.display.kind, .unconfirmed)
+        XCTAssertEqual(sut.display.kind, .checking)
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished, "the section did not show what its read found")
+    }
+
+    func testTheAutomaticWritesTimeLimitStopsCountingOnceTheWriteEnds() async {
+        let sut = await openedDuringAnAutomaticWrite()
+        XCTAssertEqual(clock.sleeps, [30], "the opening did not wait for the automatic write")
+        writer.release()
+        await settle()
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "the ended wait's limit replaced the opening's read")
+        XCTAssertEqual(sectionReader.reads, [scope()])
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    func testClosingWhileAnAutomaticWriteRunsReadsNothingWhenItEnds() async {
+        let sut = await openedDuringAnAutomaticWrite()
+        sut.onDisappear()
+        XCTAssertFalse(store.isProfileOpen)
+        writer.release()
+        await settle()
+        clock.pass(30)
+        await settle()
+        XCTAssertTrue(sectionReader.reads.isEmpty, "a closed section read the profile")
+
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "the next opening did not decide again")
+        XCTAssertEqual(sectionReader.reads, [scope()])
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    func testANewScopeWhileWaitingForAnAutomaticWriteReadsTheNewScopeOnce() async {
+        let sut = await openedDuringAnAutomaticWrite()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        store.setScope(scope(identity: 6))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "the old identity's automatic write held the new scope's read")
+        XCTAssertEqual(sectionReader.reads, [scope(identity: 6)], "the scope switch read the new scope more than once")
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+        // The store drops the old write's mark on the switch; its end is pinned by the store's tests.
+        writer.release()
+        await settle()
     }
 }
