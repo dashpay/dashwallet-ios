@@ -1499,6 +1499,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         {
             Self.logger.info("🪪 IDENT-COORD :: recovery — local identity exists at index \(Self.pinnedIdentityIndex, privacy: .public), skipping IdentityCreate")
             identityId = existingId
+            // No identity is created here: the slot is not being created (Identity Shielded scope).
+            creatingIdentityIndex = nil
             reconcileConsumedRecoveryLock(
                 recoveryLock,
                 identityId: existingId,
@@ -1515,6 +1517,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             {
                 Self.logger.info("🪪 IDENT-COORD :: recovery — Platform identity found at index \(Self.pinnedIdentityIndex, privacy: .public), skipping IdentityCreate")
                 identityId = platformIdentityId
+                // No identity is created here: the slot is not being created (Identity Shielded scope).
+                creatingIdentityIndex = nil
                 reconcileConsumedRecoveryLock(
                     recoveryLock,
                     identityId: platformIdentityId,
