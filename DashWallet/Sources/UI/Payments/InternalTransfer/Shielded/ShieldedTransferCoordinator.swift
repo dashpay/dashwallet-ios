@@ -2304,15 +2304,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// asset lock built for it holds its coins: Rust's `.notSent` is about
     /// one call, and the lock may still pay. Otherwise `proven`, the route's
     /// own proof where its failure replaced the SDK's error, or
-    /// `SpendFailureProof`. The Platform-address helpers' own refusals
-    /// (`PlatformAddressSyncCoordinator.SendError`) are all thrown before
-    /// their SDK call.
+    /// `SpendFailureProof`. A Platform-address helper's own refusal
+    /// (`PlatformAddressSyncCoordinator.SendError`) proves it where its case
+    /// says it is thrown before the SDK call.
     nonisolated static func failureProvesNothingSent(
         _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?
     ) -> Bool {
         guard !lockHeld else { return false }
         if let proven { return proven }
-        if AssetLockInputLimit.innermost(error) is PlatformAddressSyncCoordinator.SendError { return true }
+        if let refusal = AssetLockInputLimit.innermost(error) as? PlatformAddressSyncCoordinator.SendError {
+            return refusal.isRaisedBeforeItsSDKCall
+        }
         return SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
     }
 
@@ -2330,13 +2332,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Whether Rust allows running the failed call again (`isRetryable`).
-    /// The Platform-address helpers' own refusals come before their SDK call.
+    /// A Platform-address helper's refusal allows it where it came before
+    /// the SDK call.
     nonisolated static func sdkAllowsRunningAgain(_ error: Error) -> Bool {
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError:
             return refusal.isRetryable
-        case is PlatformAddressSyncCoordinator.SendError:
-            return true
+        case let refusal as PlatformAddressSyncCoordinator.SendError:
+            return refusal.isRaisedBeforeItsSDKCall
         default:
             return false
         }

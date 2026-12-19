@@ -510,6 +510,20 @@ final class SpendFailureProofTests: XCTestCase {
             refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
     }
 
+    /// The proof is each case's own answer, not the error's type.
+    func testAPlatformAddressRefusalProvesNoSendByItsCase() {
+        typealias SendError = PlatformAddressSyncCoordinator.SendError
+        let all: [SendError] = [.coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
+                                .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount,
+                                .mnemonicUnavailable, .keyDecodeFailed("x")]
+        for refusal in all {
+            let wrapped = Coordinator.CoordinatorError.transferFailed(refusal)
+            XCTAssertEqual(Coordinator.failureProvesNothingSent(wrapped, spendCalled: true, lockHeld: false, proven: nil),
+                           refusal.isRaisedBeforeItsSDKCall, "\(refusal)")
+            XCTAssertEqual(Coordinator.sdkAllowsRunningAgain(wrapped), refusal.isRaisedBeforeItsSDKCall, "\(refusal)")
+        }
+    }
+
     // MARK: Sending again
 
     private var maybeSent: PlatformWalletError { .walletOperation("timed out", payment: .maybeSent) }

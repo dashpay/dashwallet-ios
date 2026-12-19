@@ -2063,6 +2063,18 @@ extension PlatformAddressSyncCoordinator {
         case mnemonicUnavailable
         case keyDecodeFailed(String)
 
+        /// Whether the helper throws this case before its SDK call, so it
+        /// proves the payment sent nothing. Decided per case: a new case
+        /// thrown after the SDK call must answer `false` here.
+        public var isRaisedBeforeItsSDKCall: Bool {
+            switch self {
+            case .coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
+                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount, .mnemonicUnavailable,
+                 .keyDecodeFailed:
+                return true
+            }
+        }
+
         public var errorDescription: String? {
             switch self {
             case .coordinatorNotReady:
@@ -2075,7 +2087,7 @@ extension PlatformAddressSyncCoordinator {
                     comment: "")
             case .addressesUnreadable:
                 return String(
-                    localized: "Your Platform addresses could not be read. Nothing was sent. Try again.",
+                    localized: "Your Platform addresses could not be read. Try again.",
                     comment: "A Platform send stopped before it started: the wallet's addresses could not be read")
             case .invalidDestination:
                 return String(

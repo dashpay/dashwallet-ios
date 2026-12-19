@@ -715771,6 +715771,9 @@
         }
       }
     },
+    "Your Platform addresses could not be read. Try again." : {
+      "comment" : "A Platform send stopped before it started: the wallet's addresses could not be read"
+    },
     "Your Platform balance" : {
       "comment" : "Shielded activity: source/destination of an internal move",
       "localizations" : {
