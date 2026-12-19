@@ -230,7 +230,7 @@ final class ShieldedTransferCoordinator {
 @MainActor final class CoinJoinRetryHarness {
     enum Destination { case shielded }
     enum Stage: Equatable {
-        case choice, shielding, success(Destination), submittedUnconfirmed
+        case choice, movingToWallet, shielding, success(Destination), submittedUnconfirmed
         case failed(message: String, destination: Destination?)
     }
     var stage: Stage = .choice

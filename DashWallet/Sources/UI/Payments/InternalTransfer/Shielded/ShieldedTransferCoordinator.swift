@@ -478,7 +478,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
             case .assetLockRowMissing:
                 return String(
-                    localized: "This transfer can't be finished here yet. Your funds remain locked and safe; it can be finished from the Home screen once the wallet has synced.",
+                    localized: "This transfer can't be finished until the wallet has synced. Your funds remain locked and safe. Try again later.",
                     comment: "InternalTransfer recovery: the asset lock's row is not in the wallet's store yet")
             case .resumeRecipientMismatch:
                 return String(
@@ -1157,6 +1157,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // Gone only when another wallet or network is active; no wallet
             // bound for a moment passes.
             let gone = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() != nil
+            DWLogger.log("Shielded transfer: resume not started after the PIN, the lock's wallet is "
+                + (gone ? "not active" : "unavailable"))
             failBeforeResume(CoordinatorError.noWallet, next: gone ? .contextGone : .again)
             return
         }

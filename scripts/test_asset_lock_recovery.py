@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
     helpers = []
     for marker in ("    private var committedLock:", "    private var hasCommittedLock:",
                    "    private func resetCoordinator()", "    nonisolated static func stageAfterAuthCancel(", "    private var coordinatorAuthWasCancelled: Bool",
-                   "    nonisolated static func mayMoveAfresh(", "    var canResumeUnconfirmedMove: Bool",
+                   "    nonisolated static func mayMoveAfresh(", "    nonisolated static func offersRetry(", "    var canResumeUnconfirmedMove: Bool",
                    "    nonisolated static var unresumedLockStage:"):
         helpers.append(caller_method(coinjoin, marker).replace("private var", "var", 1))
     harness = harness.replace("// COINJOIN_HELPERS", "\n".join(helpers))

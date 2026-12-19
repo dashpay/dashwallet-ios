@@ -147,7 +147,8 @@ final class AssetLockRecoveryPassTests: XCTestCase {
 
     @MainActor
     func testAnInFlightOrReloadRefusalIsInProgressNotAFailure() {
-        for failure in [CoordinatorError.assetLockInFlight, .walletReloading] {
+        // A row sync has not written yet is waited for, not counted as a failure.
+        for failure in [CoordinatorError.assetLockInFlight, .walletReloading, .assetLockRowMissing] {
             let error = Service.terminalError(phase: .failed("refused"), lastFailure: failure)
             guard case .inProgress? = error as? Service.RecoveryError else {
                 return XCTFail("\(failure) maps to \(String(describing: error))")

@@ -1805,14 +1805,14 @@ struct SendConfirmSheet: View {
             }
             return
         }
-        // A lock refused over its fee ceiling retries with the fee the sheet
-        // shows now, the one the SDK reported.
         // A fresh payment only where the failure allows one: a tap that
         // outlived its button must not pay again.
         guard coordinator.lastFailureMaySendAgain else {
             DWLogger.log("Send: Try again not started, the failure does not allow another payment")
             return
         }
+        // A lock refused over its fee ceiling retries with the fee the sheet
+        // shows now, the one the SDK reported.
         let lockMinerFeeDuffs = coreLockMinerFeeDuffs
         if let raised = coordinator.raisedAssetLockFeeDuffs { raisedLockMinerFeeDuffs = raised }
         coordinator.reset()

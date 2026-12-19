@@ -775,18 +775,23 @@ struct AssetLockRecoveryService {
 
     /// The error `checkTerminalPhase` throws for a coordinator that ended in
     /// `phase` after `lastFailure`, or nil when it did not fail. A refusal
-    /// because the lock is in flight, or the wallet is reloading, is
-    /// `RecoveryError.inProgress`, which the pass counts as still in
-    /// progress, never as a failure.
+    /// because the lock is in flight, the wallet is reloading, or the lock's
+    /// row is not written yet (sync writes it) is `RecoveryError.inProgress`,
+    /// which the pass counts as still in progress, never as a failure.
     static func terminalError(phase: ShieldedTransferCoordinator.Phase, lastFailure: Error?) -> Error? {
         guard case .failed(let message) = phase else { return nil }
         if let failure = lastFailure as? ShieldedTransferCoordinator.CoordinatorError {
             switch failure {
             case .authCancelled:
                 return DWIdentityAuthorizer.AuthError.cancelled
-            case .assetLockInFlight, .walletReloading:
+            case .assetLockInFlight, .walletReloading, .assetLockRowMissing:
                 return RecoveryError.inProgress(message)
-            default:
+            case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
+                 .noPlatformAddress, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
+                 .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .shieldedSweepWaiting,
+                 .shieldedSweepChanged, .shieldedAmountExceedsBundle, .coinJoinDrainRequiresSync,
+                 .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch,
+                 .drainBalanceChanged, .assetLockFeeRose, .transferFailed:
                 break
             }
         }

@@ -423,6 +423,26 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertFalse(caller.canResumeUnconfirmedMove)
     }
 
+    /// A CoinJoin tap that outlived its button asks nothing: the screen no
+    /// longer offers the resume.
+    func testACoinJoinTapThatOutlivedItsButtonStartsNothing() async {
+        let wallet = Data(repeating: 0x68, count: 32)
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 0x69, count: 32), vout: 1)
+        let caller = CoinJoinRetryHarness(coordinator)
+        let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding(walletId: wallet, network: "testnet")
+        SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = binding
+        caller.binding = binding
+        caller.stage = .failed(message: "refused for good", destination: nil)
+        await caller.retryShielded()
+        XCTAssertEqual(coordinator.authorizations, 0)
+        XCTAssertEqual(manager.calls, 0)
+        XCTAssertEqual(caller.stage, .failed(message: "refused for good", destination: nil))
+    }
+
     /// With no committed lock, a failure Rust does not allow running again
     /// offers no Try again on the CoinJoin sheet.
     func testACoinJoinFailureRustDoesNotAllowAgainOffersNoRetry() {
@@ -533,8 +553,9 @@ final class AssetLockRecoveryTests: XCTestCase {
         caller.binding = .init(walletId: wallet, network: "testnet")
         SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = .init(walletId: Data([9]), network: "testnet")
         await caller.retryShielded()
-        // That wallet's recovery owns the lock: no Try again here.
-        XCTAssertEqual(caller.stage, .failed(message: "test failure", destination: nil))
+        // That wallet's recovery owns the lock: no Try again here, and the
+        // lock may still pay from it.
+        XCTAssertEqual(caller.stage, .failed(message: PossibleSendText.message, destination: nil))
         XCTAssertNotNil(caller.committedLock)
         XCTAssertEqual(coordinator.authorizations, 0)
         XCTAssertEqual(manager.calls, 0)
@@ -968,6 +989,12 @@ final class AssetLockRecoveryTests: XCTestCase {
             XCTAssertEqual(manager.calls, 0, "missing row: \(missingRow)")
             XCTAssertEqual(coordinator.phase, .submittedUnconfirmed, "missing row: \(missingRow)")
             XCTAssertEqual(coordinator.resumeNext, missingRow ? .refused : .contextGone)
+            if missingRow {
+                guard case ShieldedTransferCoordinator.CoordinatorError.assetLockRowMissing? =
+                    coordinator.lastFailure as? ShieldedTransferCoordinator.CoordinatorError else {
+                    return XCTFail("a missing row fails as assetLockRowMissing: \(String(describing: coordinator.lastFailure))")
+                }
+            }
             XCTAssertFalse(caller.canResumeUnconfirmedLock, "missing row: \(missingRow)")
         }
     }
@@ -1006,6 +1033,38 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(mismatch.authorizations, 0)
         XCTAssertEqual(mismatch.resumeNext, .refused)
         XCTAssertFalse(mismatch.mayRetryRecordedLock)
+    }
+
+    /// After the PIN, no wallet bound for a moment passes: the same lock is
+    /// still the way on.
+    func testNoWalletBoundAfterThePinKeepsTheResume() async {
+        let wallet = Data(repeating: 0x64, count: 32)
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding(walletId: wallet, network: "testnet")
+        coordinator.onAuthorize = { SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = nil }
+        await coordinator.resumeAssetLock(
+            outPointTxidWire: Data(repeating: 0x65, count: 32), outPointVout: 0, expecting: binding)
+        XCTAssertEqual(manager.calls, 0)
+        XCTAssertEqual(coordinator.resumeNext, .again)
+    }
+
+    /// A CoinJoin Try again from the failed stage with no wallet bound for a
+    /// moment asks nothing and keeps the Try again.
+    func testACoinJoinRetryWithNoWalletBoundKeepsTheRetry() async {
+        let wallet = Data(repeating: 0x66, count: 32)
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 0x67, count: 32), vout: 1)
+        let caller = CoinJoinRetryHarness(coordinator)
+        caller.binding = .init(walletId: wallet, network: "testnet")
+        SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = nil
+        await caller.retryShielded()
+        XCTAssertEqual(caller.stage, .failed(message: "test failure", destination: .shielded))
+        XCTAssertEqual(manager.calls, 0)
     }
 
     /// The lock's context check: gone only when another wallet or network is

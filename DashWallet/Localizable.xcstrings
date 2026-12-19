@@ -586090,7 +586090,7 @@
         }
       }
     },
-    "This transfer can't be finished here yet. Your funds remain locked and safe; it can be finished from the Home screen once the wallet has synced." : {
+    "This transfer can't be finished until the wallet has synced. Your funds remain locked and safe. Try again later." : {
       "comment" : "InternalTransfer recovery: the asset lock's row is not in the wallet's store yet"
     },
     "This transfer can't be retried from here." : {

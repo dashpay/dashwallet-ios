@@ -197,6 +197,15 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         coordinator.reset()
     }
 
+    /// Whether the stage on screen offers the Shielded retry its tap asks for.
+    nonisolated static func offersRetry(stage: Stage, canResumeUnconfirmedMove: Bool) -> Bool {
+        switch stage {
+        case .submittedUnconfirmed: return canResumeUnconfirmedMove
+        case .failed(_, let destination): return destination == .shielded
+        case .choice, .movingToWallet, .shielding, .success: return true
+        }
+    }
+
     /// A fresh drain may follow only a failure Rust allows running again
     /// (`lastFailureMaySendAgain`: nothing was sent, and the call is
     /// retryable). This sheet has no confirmation step, so its Try again is
@@ -791,6 +800,11 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         // A Resume from the unknown-result screen: whatever stops it, the
         // first result stays unknown, so the sheet keeps saying so.
         let continuesUnconfirmed = stage == .submittedUnconfirmed
+        // A tap that outlived its button: the screen no longer offers it.
+        if hasCommittedLock, !Self.offersRetry(stage: stage, canResumeUnconfirmedMove: canResumeUnconfirmedMove) {
+            DWLogger.log("CoinJoin move: Resume not started, this screen no longer offers it")
+            return
+        }
         if let op = committedLock {
             guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
                 Self.logFailure("move to Shielded — resume refused, the active wallet changed")
@@ -804,7 +818,11 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                     resumeOfUnconfirmedStopped = false
                 }
                 if !continuesUnconfirmed {
-                    stage = .failed(message: Self.genericFailureMessage, destination: gone ? nil : .shielded)
+                    // The committed lock may still pay from its own wallet:
+                    // say so rather than invite another try.
+                    stage = gone
+                        ? .failed(message: PossibleSendText.message, destination: nil)
+                        : .failed(message: Self.genericFailureMessage, destination: .shielded)
                 }
                 return
             }
