@@ -101,8 +101,9 @@ struct ShieldedActivityItem: Identifiable {
     /// the Base58Check Core address for a withdrawal, the bech32m
     /// Platform address for an unshield, the bech32m shielded address
     /// for a Sent row (the wallet's own or not; an own transfer's row
-    /// holds it too but shows it nowhere). Nil for other kinds, for
-    /// undecodable counterparties and for a row named for a contact.
+    /// holds it too but shows it nowhere). Nil for other kinds and for
+    /// undecodable counterparties. A row named for a contact holds it too:
+    /// the row shows only the name, its details show the address paid.
     let destinationAddress: String?
     /// True when the destination is NOT one of the active wallet's own
     /// addresses — the operation is money leaving the wallet, not an
@@ -128,7 +129,7 @@ struct ShieldedActivityItem: Identifiable {
     let ownTransfer: ShieldedOwnTransferPresentation?
     /// The contact a Sent row paid: the contact a contact payment of this scope recorded at the row's recipient at
     /// the hand-over to the SDK, else the one established contact of the active identity whose published shielded
-    /// address is the row's recipient (`ShieldedHistoryContactNames`). A named row holds no `destinationAddress`. Nil
+    /// address is the row's recipient (`ShieldedHistoryContactNames`). A named row keeps its `destinationAddress`. Nil
     /// for every other kind, for an own transfer, for an unrecorded address two contacts publish, and for the
     /// wallet's own address: the read's one own value, which also keeps a decoded
     /// recipient from `isExternalDestination` (an account of the wallet that cannot answer does not make it own).
@@ -203,9 +204,9 @@ struct ShieldedActivityItem: Identifiable {
         let effectiveKind = kindOverride ?? Kind(rawValue: row.kindTag) ?? .shieldedSpend
         let named = effectiveKind == .sent && ownTransfer == nil ? contactName : nil
         self.contactName = named
-        // A row named for a contact holds no address, so neither the row nor its details can show it (SCR-09,
-        // SCR-10).
-        self.destinationAddress = named == nil ? destinationAddress : nil
+        // A row named for a contact keeps its address: the name may come from an address a contact only publishes,
+        // so its details show where the payment went (SCR-10).
+        self.destinationAddress = destinationAddress
         entryId = row.entryId
         accountIndex = row.accountIndex
         kind = effectiveKind
@@ -344,9 +345,9 @@ struct ShieldedActivityItem: Identifiable {
     /// doc); an external unshield/withdrawal names the destination
     /// address (or an honest "External address" when the counterparty
     /// script couldn't be decoded); a Sent entry names its decoded
-    /// recipient and stays route-less when the counterparty didn't decode,
-    /// the row is named for a contact (it holds no address) or it is an own
-    /// transfer (its details name both sides).
+    /// recipient (a row named for a contact too) and stays route-less when
+    /// the counterparty didn't decode or it is an own transfer (its details
+    /// name both sides).
     var internalMoveRoute: (source: String, destination: String)? {
         let platform = String(localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
         let shielded = String(localized: "Your Shielded balance", comment: "Shielded activity: source/destination of an internal move")
@@ -363,9 +364,8 @@ struct ShieldedActivityItem: Identifiable {
         case .sent:
             // Only when the row holds the recipient address — a bare Sent
             // row (no counterparty recovered) keeps the sheet route-less
-            // rather than claiming a destination we don't know, a row
-            // named for a contact holds none (its title names the payee),
-            // and an own transfer has no `sentSourceText`.
+            // rather than claiming a destination we don't know, and an
+            // own transfer has no `sentSourceText`.
             guard let destinationAddress, let source = sentSourceText else { return nil }
             return (source, destinationAddress)
         case .received, .identityCreate, .shieldedSpend: return nil
@@ -989,8 +989,7 @@ private extension ShieldedActivityItem {
         minNotePosition = nil
         memoText = nil
         createdIdentityIdHex = nil
-        destinationAddress = contactName == nil
-            ? "dash1z7qpq9shieldedrecipientaddressforpreviews0000000000000000000000" : nil
+        destinationAddress = "dash1z7qpq9shieldedrecipientaddressforpreviews0000000000000000000000"
         isExternalDestination = true
         isAwaitingTransparentReceipt = false
     }
