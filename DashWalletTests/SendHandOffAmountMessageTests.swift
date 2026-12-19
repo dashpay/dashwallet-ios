@@ -437,11 +437,22 @@ final class SendHandOffAmountMessageTests: XCTestCase {
     #if DASHPAY
     // MARK: Send (contact route; the test host has no wallet, so any amount is short)
 
-    private func contactStep(amount: String = "0.5", idByte: UInt8 = 0xaa) -> SendViewModel {
+    /// A recipient in a wallet of its own, so an outcome recorded for it
+    /// reaches no other test.
+    private static func paymentRecipient(idByte: UInt8) -> ContactPaymentRecipient {
+        ContactPaymentRecipient(
+            identityId: Data(repeating: idByte, count: 32), displayName: "c",
+            walletId: Data((0..<32).map { _ in UInt8.random(in: 0...255) }),
+            ownerIdentityId: Data(repeating: 2, count: 32), network: .testnet)
+    }
+
+    private func contactStep(
+        amount: String = "0.5", idByte: UInt8 = 0xaa, recipient: ContactPaymentRecipient? = nil
+    ) -> SendViewModel {
         let contact = ContactItem.fixture(
             idByte: idByte, relationship: .established, createdAt: Date(timeIntervalSince1970: 0))
         let model = SendViewModel(contactLookup: { _ in contact })
-        model.setContactRecipient(contact)
+        model.setContactRecipient(contact, paymentRecipient: recipient ?? Self.paymentRecipient(idByte: idByte))
         model.amountText = amount
         XCTAssertNotNil(model.amountValidationMessage, "precondition: the amount is short")
         return model
@@ -531,11 +542,10 @@ final class SendHandOffAmountMessageTests: XCTestCase {
     }
 
     func testAContactSendWithAnUnknownOutcomeKeepsTheHandOff() async {
-        // Only this test uses this contact id: the record outlives the test.
-        let idByte: UInt8 = 0x5d
+        let recipient = Self.paymentRecipient(idByte: 0x5d)
         WalletSendService.shared.unknownContactPaymentOutcomes
-            .record(contactIdentityId: Data(repeating: idByte, count: 32))
-        let model = contactStep(idByte: idByte)
+            .record(scope: .init(recipient), contactIdentityId: recipient.identityId)
+        let model = contactStep(idByte: 0x5d, recipient: recipient)
         // The test host has no wallet to broadcast with: hand off as the
         // broadcast does.
         model.sendWasHandedOff()
@@ -548,11 +558,11 @@ final class SendHandOffAmountMessageTests: XCTestCase {
 
     func testAContactSendRefusedBeforeTheBroadcastIsNotHandedOff() async {
         // An earlier payment's unknown outcome does not make this one, which
-        // never went out, a hand-off. Only this test uses this contact id.
-        let idByte: UInt8 = 0x5e
+        // never went out, a hand-off.
+        let recipient = Self.paymentRecipient(idByte: 0x5e)
         WalletSendService.shared.unknownContactPaymentOutcomes
-            .record(contactIdentityId: Data(repeating: idByte, count: 32))
-        let model = contactStep(idByte: idByte)
+            .record(scope: .init(recipient), contactIdentityId: recipient.identityId)
+        let model = contactStep(idByte: 0x5e, recipient: recipient)
 
         let txid = await model.sendToContact()
 
