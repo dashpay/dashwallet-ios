@@ -470,6 +470,20 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sectionReader.reads, [scope()])
     }
 
+    // AC-13: a wait that times out before Identity Shielded is ready ends as not ready, which ranks above not known.
+    func testAWaitThatTimesOutWithoutAScopeSaysNotReady() async {
+        saves.send([Data(repeating: 5, count: 32)])
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notReady)
+        XCTAssertEqual(sut.display.actions, [])
+        XCTAssertTrue(sectionReader.reads.isEmpty)
+    }
+
     func testTheWaitsTimeLimitStopsCountingOnceTheSaveEnds() async {
         let sut = await openedDuringASave()
         XCTAssertEqual(sut.display.kind, .updatingProfile)

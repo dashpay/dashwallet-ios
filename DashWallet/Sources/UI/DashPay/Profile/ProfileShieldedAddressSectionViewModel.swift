@@ -444,6 +444,11 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             await clock.sleep(seconds: ProfileShieldedAddressReader.timeLimit)
             guard waitingForSave, waitGeneration == generation else { return }
             endWait(reason: "timedOut")
+            // Not ready ranks above not known (AC-13): without a scope the wait ends as the read would.
+            guard store.scope != nil else {
+                startRead(onCheckAgain: false)
+                return
+            }
             read = .notKnown
             refresh()
         }
