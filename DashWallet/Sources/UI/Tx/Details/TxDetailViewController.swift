@@ -394,8 +394,9 @@ extension TXDetailViewController {
                     fundingTypeRaw: retry.fundingTypeRaw,
                     statusBeforeRaw: retry.statusRaw)
             } catch AssetLockRecoveryService.RecoveryError.inProgress(let message) {
-                // Refused because another attempt is consuming the lock or a
-                // removal is reloading the wallet: nothing failed.
+                // Refused for now — another attempt is consuming the lock, a
+                // removal is reloading the wallet, or the lock's row is not
+                // written yet: nothing failed.
                 // The coordinator logged the refusal.
                 toast = (message, .info)
             } catch {

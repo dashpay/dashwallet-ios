@@ -50,8 +50,8 @@ struct AssetLockRecoveryService {
         case noIdentity
         case unsupportedRoute
         /// The coordinator refused the resume because a running transfer is
-        /// consuming, or may be consuming, the lock, or because a removal is
-        /// reloading the wallet.
+        /// consuming, or may be consuming, the lock, a removal is reloading
+        /// the wallet, or the lock's row is not written yet.
         case inProgress(String)
         /// A coordinator route's terminal failure: the text it showed, and
         /// the typed error behind it (`coordinator.lastFailure`) so the log
@@ -331,7 +331,8 @@ struct AssetLockRecoveryService {
         case addedToOwnShielded
         case alreadySpent
         case awaitingSync
-        /// Refused because a running transfer is crediting the lock.
+        /// Refused for now: a running transfer is crediting the lock, or its
+        /// row is not written yet.
         case inProgress
         case cancelled
         case failed(String)
@@ -387,7 +388,8 @@ struct AssetLockRecoveryService {
 
     /// The step for a lock whose resume threw anything but a PIN cancel: a
     /// refusal because a transfer started on the lock since the pass checked
-    /// it is in progress, anything else a failure.
+    /// it, or because its row is not written yet, is in progress; anything
+    /// else a failure.
     static func bulkStep(for error: Error) -> BulkStep {
         if case RecoveryError.inProgress? = error as? RecoveryError { return .inProgress }
         return .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)

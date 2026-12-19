@@ -202,7 +202,9 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         switch stage {
         case .submittedUnconfirmed: return canResumeUnconfirmedMove
         case .failed(_, let destination): return destination == .shielded
-        case .choice, .movingToWallet, .shielding, .success: return true
+        case .choice, .movingToWallet, .shielding: return true
+        // The lock was spent: nothing is left to resume.
+        case .success: return false
         }
     }
 
@@ -817,12 +819,11 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                     lockContextGone = true
                     resumeOfUnconfirmedStopped = false
                 }
-                if !continuesUnconfirmed {
-                    // The committed lock may still pay from its own wallet:
-                    // say so rather than invite another try.
-                    stage = gone
-                        ? .failed(message: PossibleSendText.message, destination: nil)
-                        : .failed(message: Self.genericFailureMessage, destination: .shielded)
+                // The committed lock may still pay from its own wallet: say so
+                // rather than invite another try. No wallet bound for a moment
+                // leaves the screen as it is, its text and its Try again.
+                if gone, !continuesUnconfirmed {
+                    stage = .failed(message: PossibleSendText.message, destination: nil)
                 }
                 return
             }

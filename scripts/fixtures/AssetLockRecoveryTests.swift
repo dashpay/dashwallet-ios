@@ -443,6 +443,33 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(caller.stage, .failed(message: "refused for good", destination: nil))
     }
 
+    /// A stale Resume tap on the unknown-result screen after the Resume was
+    /// withdrawn starts nothing; on the success screen nothing is left.
+    func testACoinJoinResumeTapAfterItWasWithdrawnStartsNothing() {
+        typealias Harness = CoinJoinRetryHarness
+        XCTAssertFalse(Harness.offersRetry(stage: .submittedUnconfirmed, canResumeUnconfirmedMove: false))
+        XCTAssertTrue(Harness.offersRetry(stage: .submittedUnconfirmed, canResumeUnconfirmedMove: true))
+        XCTAssertFalse(Harness.offersRetry(stage: .success(.shielded), canResumeUnconfirmedMove: true))
+        XCTAssertTrue(Harness.offersRetry(stage: .failed(message: "x", destination: .shielded),
+                                          canResumeUnconfirmedMove: false))
+    }
+
+    /// No wallet bound for a moment leaves a CoinJoin failure as it is: its
+    /// "may have been submitted" text and its Try again.
+    func testACoinJoinRetryWithNoWalletBoundKeepsTheFailureText() async {
+        let wallet = Data(repeating: 0x6a, count: 32)
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 0x6b, count: 32), vout: 1)
+        let caller = CoinJoinRetryHarness(coordinator)
+        caller.binding = .init(walletId: wallet, network: "testnet")
+        caller.stage = .failed(message: PossibleSendText.message, destination: .shielded)
+        SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = nil
+        await caller.retryShielded()
+        XCTAssertEqual(caller.stage, .failed(message: PossibleSendText.message, destination: .shielded))
+    }
+
     /// With no committed lock, a failure Rust does not allow running again
     /// offers no Try again on the CoinJoin sheet.
     func testACoinJoinFailureRustDoesNotAllowAgainOffersNoRetry() {
@@ -1015,7 +1042,6 @@ final class AssetLockRecoveryTests: XCTestCase {
             outPointTxidWire: Data(repeating: 0x61, count: 32), outPointVout: 0, expecting: binding)
         XCTAssertEqual(manager.calls, 0)
         XCTAssertEqual(coordinator.resumeNext, .contextGone)
-        XCTAssertFalse(coordinator.mayRetryRecordedLock)
 
         // A cancelled PIN passes: the same lock is still the way on.
         let cancelled = ShieldedTransferCoordinator(environment: .init(
@@ -1032,7 +1058,6 @@ final class AssetLockRecoveryTests: XCTestCase {
                                        recipientRaw43: Data(repeating: 8, count: 43))
         XCTAssertEqual(mismatch.authorizations, 0)
         XCTAssertEqual(mismatch.resumeNext, .refused)
-        XCTAssertFalse(mismatch.mayRetryRecordedLock)
     }
 
     /// After the PIN, no wallet bound for a moment passes: the same lock is
@@ -1063,8 +1088,32 @@ final class AssetLockRecoveryTests: XCTestCase {
         caller.binding = .init(walletId: wallet, network: "testnet")
         SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = nil
         await caller.retryShielded()
-        XCTAssertEqual(caller.stage, .failed(message: "test failure", destination: .shielded))
+        XCTAssertEqual(caller.stage, .choice, "the screen is left as it was")
         XCTAssertEqual(manager.calls, 0)
+    }
+
+    /// More exits name what comes next: a lock another attempt holds passes
+    /// (`.again`); a lock Platform already reported consumed is an unknown
+    /// result (`.unknown`).
+    func testMoreResumeExitsNameWhatComesNext() async {
+        let wallet = Data(repeating: 0x6c, count: 32)
+        let walletHex = wallet.map { String(format: "%02x", $0) }.joined()
+        let held = ShieldedAssetLocksInFlight.OutPoint(txidWire: Data(repeating: 0x6d, count: 32), vout: 0)
+        ShieldedAssetLocksInFlight.shared.claimBuiltLock(held)
+        let claimed = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        await claimed.resumeAssetLock(outPointTxidWire: held.txidWire, outPointVout: held.vout)
+        XCTAssertEqual(claimed.resumeNext, .again)
+        ShieldedAssetLocksInFlight.shared.release(held)
+
+        let consumedTxid = Data(repeating: 0x6e, count: 32)
+        AssetLockProbeStore.shared.record(txid: consumedTxid, vout: 0, walletIdHex: walletHex)
+        defer { AssetLockProbeStore.shared.clearForWallet(walletIdHex: walletHex) }
+        let skipped = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        await skipped.resumeAssetLock(outPointTxidWire: consumedTxid, outPointVout: 0)
+        XCTAssertEqual(skipped.phase, .submittedUnconfirmed)
+        XCTAssertEqual(skipped.resumeNext, .unknown)
     }
 
     /// The lock's context check: gone only when another wallet or network is

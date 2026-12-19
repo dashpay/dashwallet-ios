@@ -245,7 +245,7 @@ final class ShieldedTransferCoordinator {
     enum Preparation { case authorizing }
     var preparation: Preparation?
     var consolidationSent = false
-    static let genericFailureMessage = "test failure"
+    static let genericFailureMessage = "generic CoinJoin failure"
     nonisolated static var unresumedLockMessage: String { "Resume the existing lock" }
     static func log(_ message: String) {}
     static func logFailure(_ message: String) {}
