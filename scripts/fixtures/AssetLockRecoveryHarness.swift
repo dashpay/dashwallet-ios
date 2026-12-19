@@ -82,7 +82,7 @@ final class TestManager {
 // tests must explicitly supply an outcome instead of fabricating a manager.
 @MainActor
 struct CoreShieldedDrainService {
-    enum TestError: Error { case contextChanged, unavailable }
+    enum TestError: Error { case contextChanged, unavailable, requiresSync }
     typealias ServiceError = TestError
     static var marker: CoreShieldedDrainMarkerLookup = .unavailable
     /// The wallet/network context the service reports; `nil` reads as a
@@ -90,12 +90,12 @@ struct CoreShieldedDrainService {
     static var context: CoreShieldedDrainContext?
     func markerLookup() -> (CoreShieldedDrainMarkerLookup, CoreShieldedDrainContext?) { (Self.marker, Self.context) }
     static func currentContext() throws -> CoreShieldedDrainContext {
-        guard let context else { throw TestError.contextChanged }
+        guard let context else { throw TestError.unavailable }
         return context
     }
     static var resolveManager: ((CoreShieldedDrainContext) throws -> TestManager)?
     func manager(for context: CoreShieldedDrainContext) throws -> TestManager {
-        guard let resolveManager = Self.resolveManager else { throw TestError.contextChanged }
+        guard let resolveManager = Self.resolveManager else { throw TestError.unavailable }
         return try resolveManager(context)
     }
     /// The drain the runner looks up, and what each later status read returns.
@@ -134,6 +134,7 @@ final class ShieldedTransferCoordinator {
         case authFailed, shieldedBalanceUnavailable, shieldedPoolFeeUnavailable, shieldedSweepChanged
         case shieldedSweepWaiting(UInt64), shieldedAmountExceedsBundle(UInt64)
         case coinJoinDrainRequiresSync, drainBalanceChanged
+        case assetLockRowMissing
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {

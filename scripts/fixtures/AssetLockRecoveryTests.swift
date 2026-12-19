@@ -285,9 +285,16 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertTrue(caller.canResumeUnconfirmedMove, "the lock is still the way on")
         XCTAssertEqual(caller.newDrainCalls, 0)
 
-        // The wallet changed: the sheet keeps the unknown result, asks
-        // nothing, and withdraws the Resume (that wallet's recovery owns it).
+        // No wallet bound for a moment: nothing is asked, and the Resume stays.
         SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = nil
+        await caller.retryShielded()
+        XCTAssertEqual(manager.calls, 1)
+        XCTAssertEqual(caller.stage, .submittedUnconfirmed)
+        XCTAssertTrue(caller.canResumeUnconfirmedMove)
+
+        // Another wallet is active: the sheet keeps the unknown result, asks
+        // nothing, and withdraws the Resume (that wallet's recovery owns it).
+        SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = .init(walletId: Data([9]), network: "testnet")
         await caller.retryShielded()
         XCTAssertEqual(manager.calls, 1)
         XCTAssertEqual(caller.stage, .submittedUnconfirmed)
@@ -540,11 +547,25 @@ final class AssetLockRecoveryTests: XCTestCase {
             manager: manager, walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
         coordinator.phase = .failed("test failure")
         coordinator.lastFailure = NSError(domain: "test", code: 1)
+        coordinator.lastFailureMaySendAgain = true
         let caller = SendRetryHarness(coordinator)
         caller.tryAgain()
         XCTAssertEqual(caller.cancellations, 0)
         XCTAssertEqual(caller.confirmations, 1)
         XCTAssertEqual(coordinator.phase, .idle)
+    }
+
+    /// A tap that outlived its Try again button starts no fresh payment
+    /// after a failure that does not allow one.
+    func testTryAgainStartsNoPaymentTheFailureDoesNotAllow() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastFailureMaySendAgain = false
+        let caller = SendRetryHarness(coordinator)
+        caller.tryAgain()
+        XCTAssertEqual(caller.confirmations, 0)
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
     }
 
     func testFeeRefusalSubmitsAgainAtTheReportedFee() {
@@ -553,6 +574,7 @@ final class AssetLockRecoveryTests: XCTestCase {
             manager: manager, walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
         coordinator.phase = .failed("test failure")
         coordinator.lastFailure = ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000)
+        coordinator.lastFailureMaySendAgain = true
         let caller = SendRetryHarness(coordinator)
         caller.route = .coreToShielded
         caller.destinationRaw43 = Data(repeating: 2, count: 43)
@@ -575,6 +597,7 @@ final class AssetLockRecoveryTests: XCTestCase {
             manager: manager, walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
         coordinator.phase = .failed("test failure")
         coordinator.lastFailure = NSError(domain: "test", code: 1)
+        coordinator.lastFailureMaySendAgain = true
         let caller = SendRetryHarness(coordinator)
         caller.route = .coreToShielded
         caller.destinationRaw43 = Data(repeating: 2, count: 43)
@@ -958,7 +981,9 @@ final class AssetLockRecoveryTests: XCTestCase {
         let coordinator = ShieldedTransferCoordinator(environment: .init(
             manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
         let binding = SwiftDashSDKTransactionSender.CoinJoinWalletBinding(walletId: wallet, network: "testnet")
-        coordinator.onAuthorize = { SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = nil }
+        coordinator.onAuthorize = {
+            SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = .init(walletId: Data([9]), network: "testnet")
+        }
         await coordinator.resumeAssetLock(
             outPointTxidWire: Data(repeating: 0x61, count: 32), outPointVout: 0, expecting: binding)
         XCTAssertEqual(manager.calls, 0)

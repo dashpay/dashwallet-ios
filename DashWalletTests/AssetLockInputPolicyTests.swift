@@ -625,5 +625,29 @@ final class ResumeNextTests: XCTestCase {
         XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: nil), .resetAndResume)
         XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .refused), .ignore)
         XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .contextGone), .ignore)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .unknown), .ignore)
+    }
+
+    /// Finish now is offered unless the last resume would be refused the same
+    /// way, its result may have gone out, or its wallet is gone.
+    func testTheRecoverySheetOffersFinishOnlyWhereItWouldStart() {
+        typealias Sheet = ShieldedRecoveryViewModel
+        XCTAssertTrue(Sheet.offersFinish(phase: .idle, resumeNext: nil))
+        XCTAssertTrue(Sheet.offersFinish(phase: .failed("x"), resumeNext: .again))
+        XCTAssertTrue(Sheet.offersFinish(phase: .failed("x"), resumeNext: nil))
+        XCTAssertFalse(Sheet.offersFinish(phase: .failed("x"), resumeNext: .refused))
+        XCTAssertFalse(Sheet.offersFinish(phase: .failed("x"), resumeNext: .contextGone))
+    }
+
+    /// The lock's context check names every service error: only another
+    /// active wallet or network is gone.
+    func testTheContextCheckNamesEveryServiceError() {
+        typealias Coordinator = ShieldedTransferCoordinator
+        XCTAssertEqual(Coordinator.resumeNext(
+            afterContextCheckFailedWith: CoreShieldedDrainService.ServiceError.contextChanged), .contextGone)
+        XCTAssertEqual(Coordinator.resumeNext(
+            afterContextCheckFailedWith: CoreShieldedDrainService.ServiceError.unavailable), .again)
+        XCTAssertEqual(Coordinator.resumeNext(
+            afterContextCheckFailedWith: CoreShieldedDrainService.ServiceError.requiresSync), .again)
     }
 }

@@ -794,13 +794,17 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
         if let op = committedLock {
             guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
                 Self.logFailure("move to Shielded — resume refused, the active wallet changed")
-                DWLogger.log("CoinJoin move: Resume refused, the active wallet changed")
-                // That wallet's recovery owns the lock: no Resume or Try again
-                // here, whether the sheet shows the unknown result or a failure.
-                lockContextGone = true
-                resumeOfUnconfirmedStopped = false
+                // Gone only when another wallet is active: that wallet's
+                // recovery owns the lock, so no Resume or Try again here. No
+                // wallet bound for a moment passes: the button stays.
+                let gone = binding != nil && SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() != nil
+                DWLogger.log("CoinJoin move: Resume not started, the lock's wallet is \(gone ? "not active" : "unavailable")")
+                if gone {
+                    lockContextGone = true
+                    resumeOfUnconfirmedStopped = false
+                }
                 if !continuesUnconfirmed {
-                    stage = .failed(message: Self.genericFailureMessage, destination: nil)
+                    stage = .failed(message: Self.genericFailureMessage, destination: gone ? nil : .shielded)
                 }
                 return
             }

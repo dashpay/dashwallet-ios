@@ -398,6 +398,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case drainRecipientUnknown
         /// A Max drain's marker could not be read right now.
         case drainRecipientUnavailable
+        /// The lock's row is not in the wallet's store yet: it cannot be
+        /// resumed until sync writes it.
+        case assetLockRowMissing
         /// A resume named a different recipient than the one its lock was
         /// built for. Nothing was sent; the lock stays tracked.
         case resumeRecipientMismatch
@@ -473,6 +476,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     comment: "InternalTransfer recovery: drain recipient unknown")
             case .drainRecipientUnavailable:
                 return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
+            case .assetLockRowMissing:
+                return String(
+                    localized: "This transfer can't be finished here yet. Your funds remain locked and safe; it can be finished from the Home screen once the wallet has synced.",
+                    comment: "InternalTransfer recovery: the asset lock's row is not in the wallet's store yet")
             case .resumeRecipientMismatch:
                 return String(
                     localized: "This transfer can only be finished to the recipient it was started with. Nothing was sent. Your funds remain locked and safe.",
@@ -1075,7 +1082,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // The lock's row is missing: every resume is refused the same way
             // until sync writes it, which the Home recovery waits for
             // (Roman, 2026-12-19).
-            failBeforeResume(CoordinatorError.drainRecipientUnavailable, next: .refused)
+            failBeforeResume(CoordinatorError.assetLockRowMissing, next: .refused)
             return
         }
         Self.logger.info("🛡️ SHIELD-TX :: resume drain row=\(String(describing: row.identity), privacy: .public) recorded=\(row.recordedRecipientRaw43 != nil)")
@@ -1147,7 +1154,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         guard isStillBound(binding, env: env) else {
             Self.logger.error("🛡️ SHIELD-TX :: resume refused — the active wallet changed")
-            failBeforeResume(CoordinatorError.noWallet, next: .contextGone)
+            // Gone only when another wallet or network is active; no wallet
+            // bound for a moment passes.
+            let gone = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() != nil
+            failBeforeResume(CoordinatorError.noWallet, next: gone ? .contextGone : .again)
             return
         }
 
@@ -2511,11 +2521,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// active ones: gone only when another wallet or network is active; an
     /// unavailable wallet (a transition, a manager not up yet) passes.
     nonisolated static func resumeNext(afterContextCheckFailedWith error: Error) -> ResumeNext {
-        switch error {
-        case CoreShieldedDrainService.ServiceError.contextChanged:
-            return .contextGone
-        default:
-            return .again
+        guard let failure = error as? CoreShieldedDrainService.ServiceError else { return .again }
+        switch failure {
+        case .contextChanged: return .contextGone
+        case .unavailable, .requiresSync: return .again
         }
     }
 

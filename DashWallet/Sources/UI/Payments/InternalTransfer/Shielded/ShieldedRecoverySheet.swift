@@ -97,20 +97,19 @@ final class ShieldedRecoveryViewModel: ObservableObject {
         case ignore
     }
 
-    /// `resumeNext` is what the previous resume said about trying again: one
-    /// that would be refused the same way is not tried again from here.
     /// Whether Finish now is offered: not after a resume that would be
     /// refused the same way, or whose wallet is no longer active.
-    var canFinish: Bool {
-        Self.tapAction(for: coordinator.phase, resumeNext: coordinator.resumeNext) != .ignore
-            || !Self.isFailed(coordinator.phase)
+    var canFinish: Bool { Self.offersFinish(phase: coordinator.phase, resumeNext: coordinator.resumeNext) }
+
+    nonisolated static func offersFinish(
+        phase: ShieldedTransferCoordinator.Phase, resumeNext: ShieldedTransferCoordinator.ResumeNext?
+    ) -> Bool {
+        guard case .failed = phase else { return true }
+        return tapAction(for: phase, resumeNext: resumeNext) != .ignore
     }
 
-    private nonisolated static func isFailed(_ phase: ShieldedTransferCoordinator.Phase) -> Bool {
-        if case .failed = phase { return true }
-        return false
-    }
-
+    /// `resumeNext` is what the previous resume said about trying again: one
+    /// that would be refused the same way is not tried again from here.
     nonisolated static func tapAction(for phase: ShieldedTransferCoordinator.Phase,
                                       resumeNext: ShieldedTransferCoordinator.ResumeNext?) -> TapAction {
         switch phase {
@@ -220,7 +219,7 @@ final class ShieldedRecoveryViewModel: ObservableObject {
             case .ignore:
                 Self.logger.info("🛡️ SHIELD-TX :: recovery tap ignored phase=\(AppLogMessage.caseName(of: self.coordinator.phase) ?? "-", privacy: .public)")
                 DWLogger.log("Shielded recovery: Finish now not started, phase "
-                    + "\(AppLogMessage.caseName(of: self.coordinator.phase) ?? "-"), next \(String(describing: self.coordinator.resumeNext))")
+                    + "\(AppLogMessage.caseName(of: self.coordinator.phase) ?? "-"), next \(self.coordinator.resumeNext.map { "\($0)" } ?? "-")")
                 return
             }
 
