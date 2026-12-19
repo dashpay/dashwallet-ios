@@ -787,20 +787,30 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// the SDK from being asked. Throws when the wallet has no Platform
     /// address at all.
     private func withdrawalAccountIndex(context: ModelContext, walletId: Data) throws -> UInt32 {
-        let descriptor = FetchDescriptor<PersistentPlatformAddress>(
-            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
-        let rows = try context.fetch(descriptor)
+        let rows = try addressRows(context: context, walletId: walletId)
         guard let row = rows.max(by: {
             $0.balance < $1.balance || ($0.balance == $1.balance && $0.accountIndex > $1.accountIndex)
         }) else { throw SendError.noFundedAddress }
         return row.accountIndex
     }
 
+    /// The wallet's Platform address rows. Every spend helper reads them
+    /// before its SDK call, so a failed read is a `SendError`: the
+    /// coordinator counts every `SendError` as proof that nothing was sent.
+    private func addressRows(context: ModelContext, walletId: Data) throws -> [PersistentPlatformAddress] {
+        let descriptor = FetchDescriptor<PersistentPlatformAddress>(
+            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
+        do {
+            return try context.fetch(descriptor)
+        } catch {
+            DWLogger.log("Platform address read failed before a spend (\(type(of: error)))")
+            throw SendError.addressesUnreadable
+        }
+    }
+
     /// The highest-balance funded Platform address row.
     private func highestBalanceRow(context: ModelContext, walletId: Data) throws -> PersistentPlatformAddress {
-        let allDescriptor = FetchDescriptor<PersistentPlatformAddress>(
-            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
-        let allRows = try context.fetch(allDescriptor)
+        let allRows = try addressRows(context: context, walletId: walletId)
         guard let senderRow = allRows
             .filter({ $0.balance > 0 })
             .max(by: { $0.balance < $1.balance })
@@ -2045,6 +2055,7 @@ extension PlatformAddressSyncCoordinator {
     public enum SendError: LocalizedError {
         case coordinatorNotReady
         case noFundedAddress
+        case addressesUnreadable
         case invalidDestination
         case p2shNotSupported
         case noPlatformReceiveAddress
@@ -2062,6 +2073,10 @@ extension PlatformAddressSyncCoordinator {
                 return String(
                     localized: "No funded Platform address has enough balance to cover this amount plus fees.",
                     comment: "")
+            case .addressesUnreadable:
+                return String(
+                    localized: "Your Platform addresses could not be read. Nothing was sent. Try again.",
+                    comment: "A Platform send stopped before it started: the wallet's addresses could not be read")
             case .invalidDestination:
                 return String(
                     localized: "Destination address is not a valid Platform bech32m address.",

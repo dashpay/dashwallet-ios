@@ -501,6 +501,15 @@ final class SpendFailureProofTests: XCTestCase {
             refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
     }
 
+    /// The address read before `withdraw`/`transfer` is local: its failure
+    /// comes back as a `SendError`, so it settles as sent-nothing.
+    func testAnUnreadablePlatformAddressStoreSentNothing() {
+        let refusal = Coordinator.CoordinatorError.transferFailed(PlatformAddressSyncCoordinator.SendError.addressesUnreadable)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
+            refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
+    }
+
     // MARK: Sending again
 
     private var maybeSent: PlatformWalletError { .walletOperation("timed out", payment: .maybeSent) }
