@@ -526,7 +526,9 @@ final class IdentityShieldedAccountTests: XCTestCase {
 
     func testOnlyAnAttemptThatCreatesAnIdentityNamesASlot() {
         let existing = Data(repeating: 0x0E, count: 32)
-        XCTAssertEqual(DWIdentityRegistrationCoordinator.creatingSlot(for: .createIdentity), 0)
+        XCTAssertEqual(DWIdentityRegistrationCoordinator.creatingSlot(for: .createIdentity(existingIdentityId: nil)), 0)
+        XCTAssertNil(DWIdentityRegistrationCoordinator.creatingSlot(for: .createIdentity(existingIdentityId: existing)),
+                     "a resumed registration whose identity exists creates none: it stays registered")
         XCTAssertEqual(DWIdentityRegistrationCoordinator.creatingSlot(for: .purchase(existingIdentityId: nil)), 0,
                        "a purchase without an identity creates one")
         XCTAssertNil(DWIdentityRegistrationCoordinator.creatingSlot(for: .purchase(existingIdentityId: existing)),

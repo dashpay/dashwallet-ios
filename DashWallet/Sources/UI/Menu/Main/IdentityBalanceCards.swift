@@ -21,9 +21,11 @@ enum IdentityBalanceCardValue: Equatable {
         case .amount:
             return nil
         case .syncing:
-            return String(localized: "Syncing", comment: "Identity Shielded balance not read yet in this session")
+            return String(localized: "Syncing (More identity row)", defaultValue: "Syncing",
+                          comment: "More: an identity balance row whose balance is not read yet in this session")
         case .unknown:
-            return String(localized: "Unknown", comment: "Identity balance could not be read; never shown as zero")
+            return String(localized: "Unknown (More identity row)", defaultValue: "Unknown",
+                          comment: "More: an identity balance row whose balance could not be read; never shown as zero")
         }
     }
 }
@@ -37,7 +39,8 @@ struct IdentityBalanceCardsState: Equatable {
 @MainActor
 final class IdentityBalanceCardsViewModel: ObservableObject {
     static var creditsTitle: String {
-        String(localized: "Identity credits", comment: "More: the active identity's credits balance")
+        String(localized: "Identity credits (More row)", defaultValue: "Identity credits",
+               comment: "More: the title of the active identity's credits balance row")
     }
 
     static var shieldedTitle: String {

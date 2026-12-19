@@ -356,12 +356,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                                     trigger: trigger)
     }
 
-    /// A start that bound shielded sync for `manager` refreshes the scope; one that did not leaves it alone.
-    private func refreshIdentityShieldedScopeAtSyncStart(manager: PlatformWalletManager) {
-        guard shieldedPreparedManager === manager, shieldedBalances.isBound else { return }
-        refreshIdentityShieldedScope(trigger: "sync-start")
-    }
-
     /// The live inputs: the bound wallet and manager, only while they are the selected wallet's on the running
     /// network and the host's manager.
     private func liveIdentityShieldedScopeInputs() -> IdentityShieldedScopeInputs? {
@@ -1569,7 +1563,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                      log: platformLoopError != nil ? platformLoopLogReason : addressWalletLogReason)
 
         // The scope is read from the manager, wallet and network just set: refreshed before them it would drop.
-        refreshIdentityShieldedScopeAtSyncStart(manager: manager)
+        // Every start refreshes it, shielded bound or not, as every other trigger does: the identity's rows on
+        // More follow the identity, and an unbound account reads as not read yet (owner, 2026-12-19).
+        refreshIdentityShieldedScope(trigger: "sync-start")
 
         startShieldedRecoveryMonitoring()
         await subscribeToManager(manager: manager, walletId: resolvedWallet.walletId)

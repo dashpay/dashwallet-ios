@@ -539,16 +539,16 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
     /// The kinds of attempt that may create an identity.
     enum CreatingAttempt {
-        case createIdentity
+        case createIdentity(existingIdentityId: Data?)
         case purchase(existingIdentityId: Data?)
     }
 
-    /// The slot an attempt creates an identity in: the pinned one for a new identity, `nil` when an existing
-    /// identity buys the name (it stays registered and in the Identity Shielded scope).
+    /// The slot an attempt creates an identity in: the pinned one when it will create one, `nil` when an identity
+    /// already exists there — a name bought for it, or a resumed registration that skips IdentityCreate (it stays
+    /// registered and in the Identity Shielded scope).
     static func creatingSlot(for attempt: CreatingAttempt) -> UInt32? {
         switch attempt {
-        case .createIdentity: return pinnedIdentityIndex
-        case .purchase(let existing): return existing == nil ? pinnedIdentityIndex : nil
+        case .createIdentity(let existing), .purchase(let existing): return existing == nil ? pinnedIdentityIndex : nil
         }
     }
 
@@ -1162,7 +1162,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         currentUsername = username
         registrationWalletId = wallet.walletId
         registrationNetwork = network
-        creatingIdentityIndex = Self.creatingSlot(for: .createIdentity)
+        creatingIdentityIndex = Self.creatingSlot(for: .createIdentity(
+            existingIdentityId: lookupExistingIdentityId(walletId: wallet.walletId, modelContainer: modelContainer)))
         // A persisted identity-registration lock always wins over the
         // newly-selected funding source. The original Core payment has
         // already happened; presenting PP / shielded progress here would
