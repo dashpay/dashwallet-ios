@@ -302,8 +302,12 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private var isExecuting = false
     /// The Edit Profile saves running now, by identity.
     private var editProfileSaves: [Identifier] = []
-    /// True while this opening waits for an Edit Profile save of its scope's identity before its read.
+    /// True while this opening waits for an Edit Profile save of its scope's identity before its read. Only the
+    /// save's end, the time limit, a scope change or closing ends it; nothing reads meanwhile (AC-11).
     private var waitingForSave = false
+    /// Counts waits; the time limit of an older wait is dropped. Reads do not move it, so a read or a write that
+    /// ends during the wait leaves its time limit running.
+    private var waitCount = 0
     private var openedAt: Date?
     /// The kind and the not-usable actions last logged, so a change of either is logged once.
     private var shown: (kind: ProfileShieldedAddressDisplayState.Kind,
@@ -433,7 +437,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             return
         }
         generation += 1
-        let waitGeneration = generation
+        waitCount += 1
+        let thisWait = waitCount
         scope = next
         read = nil
         isReading = false
@@ -442,7 +447,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         refresh()
         Task { @MainActor in
             await clock.sleep(seconds: ProfileShieldedAddressReader.timeLimit)
-            guard waitingForSave, waitGeneration == generation else { return }
+            guard waitingForSave, thisWait == waitCount else { return }
             endWait(reason: "timedOut")
             // Not ready ranks above not known (AC-13): without a scope the wait ends as the read would.
             guard store.scope != nil else {
@@ -531,8 +536,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
                 isReading = false
                 self.scope = store.scope
                 read = fresh
-            } else if read == nil, !isReading {
-                // Nothing to show and nothing being read: read the current scope again.
+            } else if read == nil, !isReading, !waitingForSave {
+                // Nothing to show and nothing being read: read the current scope again. A wait for a save reads
+                // when it ends.
                 startRead(onCheckAgain: false)
             }
             switch execution.outcome {
