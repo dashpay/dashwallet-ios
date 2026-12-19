@@ -224,20 +224,43 @@ final class MasternodeUnbanViewModel: ObservableObject {
 
         await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits)
 
-        switch topUpCoordinator.phase {
-        case .success, .submittedUnconfirmed:
-            // `.submittedUnconfirmed` is non-retryable but the payout can
-            // still arrive — same waiting posture, the poller decides.
+        switch Self.afterTopUp(phase: topUpCoordinator.phase, sentNothing: topUpCoordinator.lastFailureSentNothing) {
+        case .waitForPayout:
             persistPending()
             phase = .waitingForFunds
             startBalancePolling()
-        case .failed(let message):
+        case .offerAgain(let message):
             errorText = message
+            // Nothing was sent: the next tap is a new withdrawal, which the
+            // coordinator refuses until it is back to idle.
+            topUpCoordinator.reset()
             phase = .needsFunds
-        default:
-            // Cancelled auth leaves the coordinator idle; nothing was sent
-            // and nothing was persisted.
+        case .nothingStarted:
             phase = .needsFunds
+        }
+    }
+
+    /// What the sheet does once the shielded top-up returned.
+    enum TopUpNext: Equatable {
+        /// The payout may arrive: persist the intent and wait for it.
+        case waitForPayout
+        /// Nothing was sent: show why and offer the top-up again.
+        case offerAgain(String)
+        /// The coordinator never started (a cancelled PIN leaves it idle).
+        case nothingStarted
+    }
+
+    /// A success, a result that may have gone out, and a failure that did
+    /// not prove nothing was sent all wait for the payout; only a proven
+    /// no-send offers a second withdrawal.
+    nonisolated static func afterTopUp(phase: ShieldedTransferCoordinator.Phase, sentNothing: Bool) -> TopUpNext {
+        switch phase {
+        case .success, .submittedUnconfirmed:
+            return .waitForPayout
+        case .failed(let message):
+            return sentNothing ? .offerAgain(message) : .waitForPayout
+        case .idle, .signing, .locking, .proving, .broadcasting:
+            return .nothingStarted
         }
     }
 

@@ -525,3 +525,129 @@ final class SpendFailureProofTests: XCTestCase {
     }
 
 }
+
+/// `ShieldedTransferCoordinator.spendOutcome`: the one reading of a failed
+/// spend that picks its phase, from Rust's class and never from error cases.
+final class SpendOutcomeTests: XCTestCase {
+    private typealias Coordinator = ShieldedTransferCoordinator
+    private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+
+    func testRustsClassDecidesAfterTheSpendCall() {
+        let held = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 7, count: 32) + Data([2, 0, 0, 0]))!
+        let heldLock = PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false)
+        let cases: [(Error, Coordinator.SpendOutcome)] = [
+            (PlatformWalletError.walletOperation("refused", payment: notSent), .nothingSent),
+            (PlatformWalletError.walletOperation("timed out", payment: .maybeSent), .unknown),
+            (PlatformWalletError.walletOperation("no class"), .unknown),
+            (NSError(domain: "app", code: 1), .unknown),
+            (PlatformWalletError.walletOperation("held", payment: heldLock),
+             .lockHeld(.init(txidWire: Data(repeating: 7, count: 32), vout: 2))),
+            (Coordinator.CoordinatorError.transferFailed(
+                PlatformWalletError.walletOperation("wrapped", payment: .maybeSent)), .unknown),
+        ]
+        for (error, outcome) in cases {
+            XCTAssertEqual(Coordinator.spendOutcome(error, spendCalled: true, lockHeld: false), outcome, "\(error)")
+        }
+    }
+
+    func testAFailureBeforeTheSpendCallSentNothing() {
+        XCTAssertEqual(
+            Coordinator.spendOutcome(NSError(domain: "app", code: 1), spendCalled: false, lockHeld: false),
+            .nothingSent)
+        XCTAssertEqual(
+            Coordinator.spendOutcome(PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
+                                     spendCalled: true, lockHeld: false),
+            .nothingSent, "the Platform-address helpers refuse before their SDK call")
+    }
+
+    /// A lock built for the payment holds its coins: a `.notSent` call, or one
+    /// with no class before the spend, does not prove nothing was sent. Rust's
+    /// `.maybeSent` still wins: a resume may have consumed the lock.
+    func testAHeldLockKeepsTheOutcomeOnTheLock() {
+        XCTAssertEqual(
+            Coordinator.spendOutcome(PlatformWalletError.walletOperation("refused", payment: notSent),
+                                     spendCalled: true, lockHeld: true),
+            .lockHeld(nil))
+        XCTAssertEqual(
+            Coordinator.spendOutcome(NSError(domain: "app", code: 1), spendCalled: false, lockHeld: true),
+            .lockHeld(nil))
+        XCTAssertEqual(
+            Coordinator.spendOutcome(PlatformWalletError.walletOperation("timed out", payment: .maybeSent),
+                                     spendCalled: true, lockHeld: true),
+            .unknown)
+    }
+}
+
+/// The unban sheet's shielded top-up after the coordinator returned: only a
+/// proven no-send offers a second withdrawal; anything that may have gone
+/// out waits for the payout.
+final class UnbanTopUpOutcomeTests: XCTestCase {
+    private typealias Model = MasternodeUnbanViewModel
+
+    func testOnlyAProvenNoSendOffersTheTopUpAgain() {
+        XCTAssertEqual(Model.afterTopUp(phase: .failed("refused"), sentNothing: true), .offerAgain("refused"))
+        XCTAssertEqual(Model.afterTopUp(phase: .failed("refused"), sentNothing: false), .waitForPayout)
+        XCTAssertEqual(Model.afterTopUp(phase: .submittedUnconfirmed, sentNothing: false), .waitForPayout)
+        XCTAssertEqual(Model.afterTopUp(phase: .success, sentNothing: false), .waitForPayout)
+        XCTAssertEqual(Model.afterTopUp(phase: .idle, sentNothing: true), .nothingStarted)
+    }
+}
+
+/// What the resume call's own failure says about resuming the same lock
+/// again: Rust's class decides, and a recipient that will not match is
+/// refused whatever its class.
+final class ResumeNextTests: XCTestCase {
+    private typealias Coordinator = ShieldedTransferCoordinator
+
+    func testTheResumeCallsClassDecides() {
+        let held = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 9, count: 36))!
+        let heldClass = PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false)
+        let cases: [(Error, Coordinator.ResumeNext)] = [
+            (PlatformWalletError.walletOperation("held", payment: heldClass), .again),
+            (PlatformWalletError.walletOperation(
+                "not resumable", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)), .refused),
+            (PlatformWalletError.walletOperation("timed out", payment: .maybeSent), .unknown),
+            (PlatformWalletError.walletOperation("no class"), .unknown),
+            (PlatformWalletError.assetLockRecipientMismatch("other", payment: heldClass), .refused),
+            (Coordinator.CoordinatorError.transferFailed(
+                PlatformWalletError.walletOperation("held", payment: heldClass)), .again),
+        ]
+        for (error, next) in cases {
+            XCTAssertEqual(Coordinator.resumeNext(afterResumeCallFailedWith: error), next, "\(error)")
+        }
+    }
+
+    /// The Home recovery sheet does not try again a resume that would be
+    /// refused the same way, nor one whose wallet is gone.
+    func testTheRecoverySheetSkipsAResumeThatWouldRepeat() {
+        typealias Sheet = ShieldedRecoveryViewModel
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .again), .resetAndResume)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: nil), .resetAndResume)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .refused), .ignore)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .contextGone), .ignore)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .unknown), .ignore)
+    }
+
+    /// Finish now is offered unless the last resume would be refused the same
+    /// way, its result may have gone out, or its wallet is gone.
+    func testTheRecoverySheetOffersFinishOnlyWhereItWouldStart() {
+        typealias Sheet = ShieldedRecoveryViewModel
+        XCTAssertTrue(Sheet.offersFinish(phase: .idle, resumeNext: nil))
+        XCTAssertTrue(Sheet.offersFinish(phase: .failed("x"), resumeNext: .again))
+        XCTAssertTrue(Sheet.offersFinish(phase: .failed("x"), resumeNext: nil))
+        XCTAssertFalse(Sheet.offersFinish(phase: .failed("x"), resumeNext: .refused))
+        XCTAssertFalse(Sheet.offersFinish(phase: .failed("x"), resumeNext: .contextGone))
+    }
+
+    /// The lock's context check names every service error: only another
+    /// active wallet or network is gone.
+    func testTheContextCheckNamesEveryServiceError() {
+        typealias Coordinator = ShieldedTransferCoordinator
+        XCTAssertEqual(Coordinator.resumeNext(
+            afterContextCheckFailedWith: CoreShieldedDrainService.ServiceError.contextChanged), .contextGone)
+        XCTAssertEqual(Coordinator.resumeNext(
+            afterContextCheckFailedWith: CoreShieldedDrainService.ServiceError.unavailable), .again)
+        XCTAssertEqual(Coordinator.resumeNext(
+            afterContextCheckFailedWith: CoreShieldedDrainService.ServiceError.requiresSync), .again)
+    }
+}

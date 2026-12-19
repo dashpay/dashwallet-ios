@@ -1789,7 +1789,7 @@ struct SendConfirmSheet: View {
 
     private var retriesRecordedLock: Bool {
         route == .coreToShielded && !isCoreDrain
-            && coordinator.lastAssetLockOutPoint != nil && destinationRaw43 != nil
+            && coordinator.mayRetryRecordedLock && destinationRaw43 != nil
     }
 
     private func tryAgain() {
@@ -1803,6 +1803,12 @@ struct SendConfirmSheet: View {
             Task {
                 await coordinator.retryLastAssetLock(recipientRaw43: destinationRaw43)
             }
+            return
+        }
+        // A fresh payment only where the failure allows one: a tap that
+        // outlived its button must not pay again.
+        guard coordinator.lastFailureMaySendAgain else {
+            DWLogger.log("Send: Try again not started, the failure does not allow another payment")
             return
         }
         // A lock refused over its fee ceiling retries with the fee the sheet

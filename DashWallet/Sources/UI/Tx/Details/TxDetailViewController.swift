@@ -379,10 +379,10 @@ extension TXDetailViewController {
                     // same outpoint.
                     toast = (String(localized: "Already spent — nothing to transfer", comment: "Asset-lock retry found the lock already consumed"), .info)
                 case .submittedAwaitingSync:
-                    // Accepted, result not readable yet. Re-submitting risks a
-                    // double-spend, so say what is true and point at the sync
-                    // rather than inviting another tap.
-                    toast = (String(localized: "Submitted — waiting for the network to confirm", comment: "Asset-lock retry submitted but its result could not be read back"), .info)
+                    // It may have gone out; nothing proves the network took it.
+                    // Re-submitting risks a double-spend, so say only that and
+                    // point at the sync rather than inviting another tap.
+                    toast = (PossibleSendText.message, .info)
                 }
             } catch DWIdentityAuthorizer.AuthError.cancelled {
                 // Backing out of the PIN prompt is not an error state.
@@ -394,8 +394,9 @@ extension TXDetailViewController {
                     fundingTypeRaw: retry.fundingTypeRaw,
                     statusBeforeRaw: retry.statusRaw)
             } catch AssetLockRecoveryService.RecoveryError.inProgress(let message) {
-                // Refused because another attempt is consuming the lock or a
-                // removal is reloading the wallet: nothing failed.
+                // Refused for now — another attempt is consuming the lock, a
+                // removal is reloading the wallet, or the lock's row is not
+                // written yet: nothing failed.
                 // The coordinator logged the refusal.
                 toast = (message, .info)
             } catch {

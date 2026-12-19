@@ -25,7 +25,8 @@ struct ShieldedSubmittedUnconfirmedView: View {
                 .foregroundColor(.dash.blue)
                 .padding(.top, 24)
 
-            Text(String(localized: "Submitted — confirming", comment: "InternalTransfer"))
+            // Nothing proves the network accepted it: say only that it may have.
+            Text(String(localized: "May have been submitted", comment: "InternalTransfer: heading of a transfer whose result is unknown"))
                 .font(.title3)
                 .fontWeight(.semibold)
                 .foregroundColor(.dash.primaryText)
@@ -77,7 +78,7 @@ struct ShieldedSubmittedUnconfirmedView: View {
 
 
 @available(iOS 17, *)
-#Preview("Submitted — confirming") {
+#Preview("May have been submitted") {
     ShieldedSubmittedUnconfirmedView(onDone: {})
         .background(Color.dash.primaryBackground)
 }

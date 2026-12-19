@@ -199,10 +199,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case proving
         case broadcasting
         case success
-        /// Broadcast was accepted by relay but its result couldn't be
-        /// confirmed (SDK `shieldedSpendUnconfirmed`). Terminal + NON-retryable:
-        /// re-submitting risks a double-spend / wasted fee. The effect lands via
-        /// the next shielded sync.
+        /// The payment may have gone out: Rust classed its failure
+        /// `.maybeSent` or `.lockHeld`, or gave it no class after the spend
+        /// call (`spendOutcome`). Terminal: re-submitting risks paying twice.
+        /// The effect lands via the next sync; a recorded lock may offer its
+        /// Resume (`canResumeUnconfirmedAssetLock`).
         case submittedUnconfirmed
         case failed(String)
 
@@ -249,6 +250,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// the start of a resume, and once a fresh build reported its lock.
     /// Cleared when an attempt begins.
     private var lockHeld = false
+    /// Set while this attempt resumes a lock built earlier, rather than
+    /// paying afresh. Cleared when an attempt begins.
+    private var resuming = false
+    /// What a stopped resume says about trying that lock again, decided by
+    /// the step where it stopped. Cleared when an attempt begins.
+    /// Published: a change can withdraw a Resume without a phase change.
+    @Published private(set) var resumeNext: ResumeNext?
+    /// Whether an unknown result's recorded lock may be resumed from the
+    /// payment screen: for a lock Rust says is held, never after `.maybeSent`
+    /// (Rust allows running none again; the Home recovery finishes it).
+    /// Cleared when an attempt begins.
+    @Published private var unconfirmedMayResume = false
 
     /// The lock to re-check after combining coins when the current failure is
     /// the asset-lock input limit (`CoreCoinConsolidationSheet`); nil otherwise.
@@ -270,10 +283,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// What a resume established beyond its terminal phase. `.submittedUnconfirmed`
     /// has two producers — `alreadyConsumedAssetLockResumePhase` (Platform says
-    /// this outpoint is already spent) and `handleSpendError`
-    /// (`shieldedSpendUnconfirmed`: the transition was accepted but its result
-    /// could not be read back) — and only the first is evidence about the
-    /// outpoint. Callers that persist a verdict, such as
+    /// this outpoint is already spent) and `handlePlatformSpendError` (a
+    /// failure that may have gone out) — and only the first is evidence about
+    /// the outpoint. Callers that persist a verdict, such as
     /// `AssetLockRecoveryService` writing an already-spent probe, must branch on
     /// this rather than on the phase, which cannot tell the two apart.
     /// Cleared when a transfer starts and on `reset()`.
@@ -343,12 +355,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `performAssetLock` or `performWalletDrain` built, as the SDK reported
     /// it, so a failed attempt's "Try again" can RESUME the existing lock
     /// instead of building a second one. Set when a fresh attempt fails,
-    /// unless its broadcast was definitely rejected, and when a resume of a
-    /// lock is refused (another attempt has it, or a removal is reloading the
-    /// wallet). A Max drain records the outpoint it reported too, but its
-    /// screens resume a drain from its marker, not from here. Cleared on
-    /// `reset()` and at the start of a fresh attempt. A fresh Core → Platform
-    /// attempt never sets it.
+    /// unless Rust classed the failure `.notSent` (the lock is gone again),
+    /// to Rust's outpoint when it classed one `.lockHeld`, and when a resume
+    /// of a lock is refused (another attempt has it, or a removal is
+    /// reloading the wallet). A Max drain records the outpoint it reported
+    /// too, but its screens resume a drain from its marker, not from here.
+    /// Cleared on `reset()` and at the start of a fresh attempt. On a fresh
+    /// Core → Platform attempt it is set only from Rust's `.lockHeld`, and
+    /// no shielded Resume reads it there (`lastAssetLockContext` is nil).
     private(set) var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
 
     /// The lock this coordinator has registered in `ShieldedAssetLocksInFlight`.
@@ -384,6 +398,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case drainRecipientUnknown
         /// A Max drain's marker could not be read right now.
         case drainRecipientUnavailable
+        /// The lock's row is not in the wallet's store yet: it cannot be
+        /// resumed until sync writes it.
+        case assetLockRowMissing
         /// A resume named a different recipient than the one its lock was
         /// built for. Nothing was sent; the lock stays tracked.
         case resumeRecipientMismatch
@@ -459,6 +476,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     comment: "InternalTransfer recovery: drain recipient unknown")
             case .drainRecipientUnavailable:
                 return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
+            case .assetLockRowMissing:
+                return String(
+                    localized: "This transfer can't be finished until the wallet has synced. Your funds remain locked and safe. Try again later.",
+                    comment: "InternalTransfer recovery: the asset lock's row is not in the wallet's store yet")
             case .resumeRecipientMismatch:
                 return String(
                     localized: "This transfer can only be finished to the recipient it was started with. Nothing was sent. Your funds remain locked and safe.",
@@ -711,7 +732,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 // of it, and the shared sheet offers to combine them.
                 if case PlatformWalletError.assetLockTooManyInputs = error {
                     handleFailure(AssetLockInputLimit.TooManyInputsError(
-                        check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget)),
+                        check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget),
+                        delivery: SpendFailureProof.delivery(of: error)),
                         sentNothing: true, maySendAgain: Self.sdkAllowsRunningAgain(error))
                 } else {
                     handleFailure(error, sentNothing: true, maySendAgain: Self.sdkAllowsRunningAgain(error))
@@ -1010,7 +1032,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 statusBeforeRaw: statusBeforeRaw,
                 store: failureStore)
         }
-        func failBeforeResume(_ error: Error) {
+        func failBeforeResume(_ error: Error, next: ResumeNext) {
+            resumeNext = next
             if case CoordinatorError.authCancelled = error {
                 logResumeOutcome("outcome=cancelled")
             } else {
@@ -1030,7 +1053,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             env = try resolveEnvironment()
         } catch {
-            failBeforeResume(error)
+            failBeforeResume(error, next: .again)
             return
         }
 
@@ -1042,6 +1065,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
            AssetLockProbeStore.shared.contains(outPointTxidWire, vout: outPointVout, walletIdHex: probeWalletIdHex) {
             logResumeOutcome("outcome=skippedConsumedReport")
             lastResumeReport = .alreadyConsumed
+            resumeNext = .unknown
             phase = .submittedUnconfirmed
             return
         }
@@ -1055,7 +1079,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             outPointTxidWire: outPointTxidWire, vout: outPointVout,
             walletId: env.walletId, in: env.modelContainer)
         else {
-            failBeforeResume(CoordinatorError.drainRecipientUnavailable)
+            // The lock's row is missing: every resume is refused the same way
+            // until sync writes it, which the Home recovery waits for
+            // (Roman, 2026-12-19).
+            failBeforeResume(CoordinatorError.assetLockRowMissing, next: .refused)
             return
         }
         Self.logger.info("🛡️ SHIELD-TX :: resume drain row=\(String(describing: row.identity), privacy: .public) recorded=\(row.recordedRecipientRaw43 != nil)")
@@ -1068,6 +1095,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             Self.logGateRefusal(
                 .assetLockInFlight, event: "resume", txidWire: outPointTxidWire, vout: outPointVout,
                 fundingTypeRaw: Self.shieldedAssetLockFundingType, statusBeforeRaw: statusBeforeRaw)
+            resumeNext = .again
             handleFailure(CoordinatorError.assetLockInFlight)
             return
         }
@@ -1100,9 +1128,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case .refuse(let refusal):
             Self.logger.error("🛡️ SHIELD-TX :: resume refused — recipient \(String(describing: refusal), privacy: .public)")
             switch refusal {
-            case .mismatch: failBeforeResume(CoordinatorError.resumeRecipientMismatch)
-            case .drainRecipientUnknown: failBeforeResume(CoordinatorError.drainRecipientUnknown)
-            case .drainRecipientUnavailable: failBeforeResume(CoordinatorError.drainRecipientUnavailable)
+            case .mismatch: failBeforeResume(CoordinatorError.resumeRecipientMismatch, next: .refused)
+            case .drainRecipientUnknown: failBeforeResume(CoordinatorError.drainRecipientUnknown, next: .refused)
+            case .drainRecipientUnavailable: failBeforeResume(CoordinatorError.drainRecipientUnavailable, next: .again)
             }
             return
         }
@@ -1112,7 +1140,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if row.identity != .none, drainContext == nil {
             drainContext = markerContext ?? (try? CoreShieldedDrainService.currentContext())
             guard drainContext != nil else {
-                failBeforeResume(CoordinatorError.drainRecipientUnavailable)
+                failBeforeResume(CoordinatorError.drainRecipientUnavailable, next: .again)
                 return
             }
         }
@@ -1120,13 +1148,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             try await authorize()
         } catch {
-            failBeforeResume(error)
+            failBeforeResume(error, next: .again)
             return
         }
 
         guard isStillBound(binding, env: env) else {
             Self.logger.error("🛡️ SHIELD-TX :: resume refused — the active wallet changed")
-            failBeforeResume(CoordinatorError.noWallet)
+            // Gone only when another wallet or network is active; no wallet
+            // bound for a moment passes.
+            let gone = SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() != nil
+            DWLogger.log("Shielded transfer: resume not started after the PIN, the lock's wallet is "
+                + (gone ? "not active" : "unavailable"))
+            failBeforeResume(CoordinatorError.noWallet, next: gone ? .contextGone : .again)
             return
         }
 
@@ -1134,7 +1167,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             do {
                 _ = try CoreShieldedDrainService().manager(for: drainContext)
             } catch {
-                failBeforeResume(error)
+                failBeforeResume(error, next: Self.resumeNext(afterContextCheckFailedWith: error))
                 return
             }
         }
@@ -1159,18 +1192,19 @@ final class ShieldedTransferCoordinator: ObservableObject {
             logResumeOutcome("outcome=completed")
         } catch {
             guard let mappedPhase = Self.alreadyConsumedAssetLockResumePhase(for: error) else {
+                resumeNext = Self.resumeNext(afterResumeCallFailedWith: error)
                 // An ambiguous submission is not a proven failure of this lock.
-                switch error {
-                case PlatformWalletError.shieldedSpendUnconfirmed,
-                     SDKError.stateTransitionResultUnconfirmed,
-                     PlatformWalletError.transactionBroadcastUnconfirmed:
+                // Logged by the phase it ends in: a refused recipient may still
+                // be an unknown result (Rust classed it `.maybeSent`).
+                if Self.spendOutcome(error, spendCalled: spendCalled, lockHeld: lockHeld) == .unknown {
                     logResumeOutcome("outcome=submittedUnconfirmed")
-                default:
+                } else {
                     recordResumeFailure(error)
                 }
                 handleSpendError(error, manager: env.manager)
                 return
             }
+            resumeNext = .unknown
             logResumeOutcome("outcome=alreadyConsumed")
             // A DAPI endpoint reported this exact outpoint as consumed, but
             // rejection responses are not quorum-authenticated. Rust retains
@@ -1299,15 +1333,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Ends the status poll of a fresh-build attempt whose funding call
     /// returned and takes over the claim its handler made, so the terminal
     /// phase releases it. After a failure (`armingRetryAfter` set) it also
-    /// records the lock's outpoint for "Try again", unless the broadcast was
-    /// definitely rejected, which removes the lock again. A lock the SDK kept
+    /// records the lock's outpoint for "Try again", unless Rust classed the
+    /// failure `.notSent`, which says the lock is gone again. A lock the SDK kept
     /// stays tracked even when its row could not be saved, so the outpoint is
     /// recorded without reading the row.
     func finishNewAssetLock(_ capture: NewAssetLockCapture, armingRetryAfter failure: Error? = nil) {
         stopAssetLockPolling()
         guard let key = capture.withLock({ $0 }) else { return }
-        // A built lock holds the payment's coins unless its broadcast was
-        // definitely rejected, which removes it again.
+        // A built lock holds the payment's coins unless Rust classed the
+        // failure `.notSent`, which removes it again.
         if failure.map(Self.keepsLockForRetry) ?? true { lockHeld = true }
         // A fresh build starts from `beginTransfer()`, which claims nothing,
         // and the terminal phase clears `inFlightOutPoint`, so another claim
@@ -1325,10 +1359,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Whether a fresh build's lock is still there after `failure`: every
-    /// failure except a definite broadcast rejection, which removes it again.
+    /// failure except one Rust classed `.notSent`, which removes it again.
     static func keepsLockForRetry(after failure: Error) -> Bool {
-        if case PlatformWalletError.transactionBroadcastRejected = failure { return false }
-        return true
+        // Rust classes a failure after the lock went out `.lockHeld` or
+        // `.maybeSent`; only `.notSent` (a definite broadcast rejection) says
+        // the lock is gone again. A failure with no class keeps it.
+        SpendFailureProof.delivery(of: failure) != .notSent
     }
 
     /// Route 2: DIP-17 transparent Platform Payment credits → Type 15 shield.
@@ -1405,10 +1441,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     addressSigner: signer)
             }
         } catch {
-            if case PlatformWalletError.shieldedInsufficientBalance = error {
+            if case PlatformWalletError.shieldedInsufficientBalance = error,
+               SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled) {
                 handleFailure(
                     CoordinatorError.platformShieldCapacityChanged(maxShieldableCredits: nil),
-                    sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled),
+                    sentNothing: true,
                     maySendAgain: Self.sdkAllowsRunningAgain(error))
                 // The rejection came from live Platform state while the
                 // preflight reads cache, so another immediate preflight would
@@ -1521,12 +1558,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 toCoreAddress: coreAddress,
                 amount: submittedAmount)
         } catch {
-            // shieldedSpendUnconfirmed means the spend may already be on
-            // chain (non-retryable), so its payout can still arrive — tag
-            // the destination so the incoming tx classifies as a shielded
+            // A spend that may be on chain can still pay out: tag the
+            // destination so the incoming tx classifies as a shielded
             // withdrawal either way. External payouts never land in this
             // wallet, so there is nothing to tag.
-            if paysOwnWallet, case PlatformWalletError.shieldedSpendUnconfirmed = error {
+            if paysOwnWallet, Self.spendOutcome(error, spendCalled: spendCalled, lockHeld: lockHeld) != .nothingSent {
                 ShieldedWithdrawalStore.shared.record(address: coreAddress)
             }
             handleSpendError(error, manager: env.manager)
@@ -1625,13 +1661,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 toPlatformAddress: platformAddress,
                 amount: submittedAmount)
         } catch {
-            // The transition may already have credited our Platform address.
-            // There is no proof height on this ambiguous path, so never invent
-            // an absolute balance; let the height-aware BLAST sync reconcile it.
-            if isOwnPlatformDestination,
-               case PlatformWalletError.shieldedSpendUnconfirmed = error {
-                schedulePlatformResync()
-            }
+            // A transition that may have credited our Platform address is
+            // reconciled by the height-aware BLAST sync `endUnconfirmed`
+            // schedules; never invent an absolute balance here.
             handleSpendError(error, manager: env.manager)
             return
         }
@@ -1724,8 +1756,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } catch {
             finishNewAssetLock(newLock)
-            // No outpoint is recorded for a fresh Core → Platform lock, but a
-            // definitely rejected broadcast removed it: nothing holds the coins.
+            // A failure Rust classed `.notSent` removed the lock again: nothing
+            // holds the coins.
             if !Self.keepsLockForRetry(after: error) { lockHeld = false }
             if handleFeeAboveCeiling(error, lockDuffs: lockValueDuffs) { return }
             handlePlatformSpendError(error)
@@ -1814,11 +1846,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 schedulePlatformResync()
                 return
             }
-            switch error {
-            case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-                 PlatformWalletError.shieldedSpendUnconfirmed:
-                break
-            default:
+            // An ambiguous submission is not a proven failure of this lock.
+            if Self.spendOutcome(error, spendCalled: spendCalled, lockHeld: lockHeld) != .unknown {
                 AssetLockRetryLog.recordFailure(
                     error,
                     prefix: AssetLockRetryLog.shieldPrefix,
@@ -2007,8 +2036,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// twice: consensus consumes a lock once. False once Platform reported
     /// the lock consumed.
     var canResumeUnconfirmedAssetLock: Bool {
-        phase == .submittedUnconfirmed && lastAssetLockOutPoint != nil
+        phase == .submittedUnconfirmed && unconfirmedMayResume && lastAssetLockOutPoint != nil
             && lastAssetLockContext != nil && lastResumeReport == nil
+    }
+
+    /// Whether a `.failed` attempt's recorded lock is offered again: only
+    /// where the resume that stopped says resuming is still the way on
+    /// (`resumeNext`), never after a refusal that would repeat.
+    var mayRetryRecordedLock: Bool {
+        guard case .failed = phase, lastAssetLockOutPoint != nil else { return false }
+        // No resume has run yet (nil): resuming the recorded lock is the way on.
+        return resumeNext?.allowsAnotherResume ?? true
     }
 
     /// Retry the existing lock after fresh authorization. Retain its outpoint
@@ -2018,14 +2056,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
     func retryLastAssetLock(recipientRaw43: Data? = nil) async {
         let continuesUnconfirmed = canResumeUnconfirmedAssetLock
         let retryable: Bool
-        if case .failed = phase { retryable = true } else { retryable = continuesUnconfirmed }
+        if case .failed = phase { retryable = mayRetryRecordedLock } else { retryable = continuesUnconfirmed }
         guard retryable, let outpoint = lastAssetLockOutPoint,
-              let context = lastAssetLockContext else { return }
+              let context = lastAssetLockContext else {
+            DWLogger.log("Shielded transfer: Try again refused, the recorded lock will not resume from here")
+            return
+        }
         do {
             _ = try CoreShieldedDrainService().manager(for: context)
         } catch {
-            // The earlier result is still unknown; a refused resume must not
-            // turn it into a failure the sheet answers with a fresh payment.
+            // The lock's wallet or network is no longer active: no Resume
+            // here; that wallet's recovery owns the lock. The earlier result is
+            // still unknown; a refused resume must not turn it into a failure
+            // the sheet answers with a fresh payment.
+            let next = Self.resumeNext(afterContextCheckFailedWith: error)
+            DWLogger.log("Shielded transfer: Resume not started, the lock's wallet is unavailable (next: \(next))")
+            resumeNext = next
+            unconfirmedMayResume = next.allowsAnotherResume
             if !continuesUnconfirmed { handleFailure(error) }
             return
         }
@@ -2044,6 +2091,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if continuesUnconfirmed, case .failed = phase {
             lastAssetLockOutPoint = outpoint
             lastAssetLockContext = context
+            // Only where resuming the lock again is still the way on: Rust
+            // left it held, or the app stopped the attempt for a reason that
+            // passes. A refusal that would repeat offers no Resume.
+            unconfirmedMayResume = resumeNext?.allowsAnotherResume ?? true
             phase = .submittedUnconfirmed
         }
     }
@@ -2068,6 +2119,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastFailureMaySendAgain = false
         spendCalled = false
         lockHeld = false
+        resuming = false
+        unconfirmedMayResume = false
+        resumeNext = nil
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .idle
@@ -2159,6 +2213,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastFailureMaySendAgain = false
         spendCalled = false
         lockHeld = false
+        resuming = false
+        unconfirmedMayResume = false
+        resumeNext = nil
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .signing
@@ -2188,6 +2245,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // coins, so no failure of the resume proves that nothing was sent.
         spendCalled = true
         lockHeld = true
+        resuming = true
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
         switch ShieldedAssetLocksInFlight.shared.admitResume(outPoint, drainOperation: drainOperation) {
         case .walletReloading:
@@ -2197,12 +2255,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // building a new one.
             lastAssetLockOutPoint = outPoint
             onRefusal(.walletReloading)
+            resumeNext = .again
             handleFailure(CoordinatorError.walletReloading)
             return false
         case .claimedElsewhere:
             Self.logger.info("🛡️ SHIELD-TX :: resume refused vout=\(vout): the lock is still being consumed by another attempt")
             lastAssetLockOutPoint = outPoint
             onRefusal(.assetLockInFlight)
+            resumeNext = .again
             handleFailure(CoordinatorError.assetLockInFlight)
             return false
         case .admitted:
@@ -2212,6 +2272,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         _ = beginTransfer()
         spendCalled = true
         lockHeld = true
+        resuming = true
         inFlightOutPoint = outPoint
         return true
     }
@@ -2371,51 +2432,154 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return error.localizedDescription
     }
 
-    /// Map a shielded-spend FFI error to the right terminal phase. The SDK
-    /// throws `PlatformWalletError.shieldedSpendUnconfirmed` when the broadcast
-    /// was accepted by relay but its result couldn't be confirmed — the host
-    /// must NOT re-submit (a retry risks a double-spend / wasted fee). Surface
-    /// that as the distinct, non-retryable `.submittedUnconfirmed` and kick a
-    /// shielded sync so the effect lands; everything else is a normal failure.
+    /// `handlePlatformSpendError` for a shielded route: an unknown result
+    /// resyncs the route's own manager.
     private func handleSpendError(_ error: Error, manager: PlatformWalletManager) {
-        if case PlatformWalletError.shieldedSpendUnconfirmed = error {
-            Self.logger.info("🛡️ SHIELD-TX :: broadcast unconfirmed — awaiting sync, retry suppressed")
-            phase = .submittedUnconfirmed
-            scheduleShieldedResync(manager: manager)
-        } else {
-            handlePlatformSpendError(error)
-        }
+        handlePlatformSpendError(error, manager: manager)
     }
 
     /// The SDK refused the lock because its build would pay a higher miner
     /// fee than the confirmed one. Nothing was sent: keeps the reported fee
     /// for the next confirmation and fails with it. False for any other error.
     private func handleFeeAboveCeiling(_ error: Error, lockDuffs: UInt64) -> Bool {
-        guard let feeDuffs = AssetLockFeeQuote.refusedFeeDuffs(error) else { return false }
+        guard let feeDuffs = AssetLockFeeQuote.refusedFeeDuffs(error),
+              SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled), !lockHeld
+        else { return false }
         Self.logger.error("🛡️ SHIELD-TX :: asset lock refused — its fee is above the confirmed one")
         AssetLockFeeQuote.recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs)
         // Running the same call again would be refused the same way; sending
         // again is a new confirmation at the reported fee.
-        let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
         handleFailure(
             CoordinatorError.assetLockFeeRose(feeDuffs: feeDuffs),
-            sentNothing: sentNothing, maySendAgain: sentNothing)
+            sentNothing: true, maySendAgain: true)
         return true
     }
 
-    /// An ambiguous broadcast cannot prove the dispatch did not execute.
-    /// Keep the submitted state so this sheet never offers a fresh payment.
-    private func handlePlatformSpendError(_ error: Error) {
-        switch error {
-        case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-             PlatformWalletError.shieldedSpendUnconfirmed:
-            phase = .submittedUnconfirmed
-            schedulePlatformResync()
-            if let manager = SwiftDashSDKHost.shared.manager {
-                scheduleShieldedResync(manager: manager)
-            }
-        default:
+    /// An SDK spend call failed: its phase follows Rust's class
+    /// (`spendOutcome`), never a list of error cases. A failure that proved
+    /// nothing was sent ends `.failed`. Any other ends `.submittedUnconfirmed`,
+    /// so no screen offers a fresh payment; a lock that holds the payment's
+    /// coins is recorded there for its Resume. A resume's own refusal of a
+    /// held lock stays `.failed`: trying again resumes that lock.
+    private func handlePlatformSpendError(_ error: Error, manager: PlatformWalletManager? = nil) {
+        switch Self.spendOutcome(error, spendCalled: spendCalled, lockHeld: lockHeld) {
+        case .nothingSent:
             handleFailure(CoordinatorError.transferFailed(error))
+        case .lockHeld where resuming:
+            handleFailure(CoordinatorError.transferFailed(error))
+        case .lockHeld(let outPoint):
+            if let outPoint { lastAssetLockOutPoint = outPoint }
+            endUnconfirmed(error, manager: manager, mayResume: true)
+        case .unknown:
+            // A lock recorded for a payment that may have gone out is not
+            // resumed from this screen: Rust allows running a `.maybeSent`
+            // call again nowhere, and a refusal it repeats would be offered
+            // forever. The Home recovery finishes the lock (Roman, 2026-12-18).
+            endUnconfirmed(error, manager: manager, mayResume: false)
+        }
+    }
+
+    /// What the resume call's own failure says about resuming the lock
+    /// again. Rust names a lock `.lockHeld` only where resuming can finish it,
+    /// except a recipient that will not match; it gives `.notSent` to a lock
+    /// it will not resume; `.maybeSent` or no class may have gone out.
+    nonisolated static func resumeNext(afterResumeCallFailedWith error: Error) -> ResumeNext {
+        if case PlatformWalletError.assetLockRecipientMismatch = AssetLockInputLimit.innermost(error) {
+            return .refused
+        }
+        switch SpendFailureProof.delivery(of: error) {
+        case .lockHeld?: return .again
+        case .notSent?: return .refused
+        case .maybeSent?, nil: return .unknown
+        }
+    }
+
+    /// What a stopped resume says about resuming the same lock again. Every
+    /// exit of a resume names one, so a new exit has to decide.
+    enum ResumeNext: Equatable {
+        /// Resuming the same lock is still the way on: an app gate stopped it
+        /// for a reason that passes, or Rust refused it with the lock held.
+        case again
+        /// The same resume would be refused the same way: a recipient that
+        /// will not match, a lock Rust will not resume, a missing row.
+        case refused
+        /// It may have gone out: wait for sync. No Resume on the payment
+        /// screen; the Home recovery finishes the lock.
+        case unknown
+        /// The wallet or network it belongs to is no longer active; that
+        /// wallet's recovery owns the lock.
+        case contextGone
+
+        /// Whether a Resume or Try again of the same lock is offered again.
+        var allowsAnotherResume: Bool {
+            switch self {
+            case .again: return true
+            case .refused, .unknown, .contextGone: return false
+            }
+        }
+    }
+
+    /// A failed check that the lock's wallet and network are still the
+    /// active ones: gone only when another wallet or network is active; an
+    /// unavailable wallet (a transition, a manager not up yet) passes.
+    nonisolated static func resumeNext(afterContextCheckFailedWith error: Error) -> ResumeNext {
+        guard let failure = error as? CoreShieldedDrainService.ServiceError else { return .again }
+        switch failure {
+        case .contextChanged: return .contextGone
+        case .unavailable, .requiresSync: return .again
+        }
+    }
+
+    /// What a failed spend says about the payment.
+    enum SpendOutcome: Equatable {
+        /// Before the spend call, or Rust classed it `.notSent`, and no lock
+        /// built for the payment holds its coins.
+        case nothingSent
+        /// A lock built for the payment holds its coins: only resuming it
+        /// continues the payment. Rust's outpoint, nil when it is the lock
+        /// this attempt recorded.
+        case lockHeld(ShieldedAssetLocksInFlight.OutPoint?)
+        /// Rust classed it `.maybeSent`, or gave it no class after the spend
+        /// call: it may have gone out.
+        case unknown
+    }
+
+    /// Rust's class decides first: it already knows whether a resume may
+    /// have consumed its lock (`.maybeSent`) or left it held (`.lockHeld`).
+    /// The app's own `lockHeld` only keeps a `.notSent` call, or one with no
+    /// class before the spend, from proving that nothing was sent.
+    nonisolated static func spendOutcome(_ error: Error, spendCalled: Bool, lockHeld: Bool) -> SpendOutcome {
+        switch SpendFailureProof.delivery(of: error) {
+        case .lockHeld(let held)?:
+            return .lockHeld(ShieldedAssetLocksInFlight.OutPoint(txidWire: held.txid, vout: held.vout))
+        case .maybeSent?:
+            return .unknown
+        case .notSent?:
+            return lockHeld ? .lockHeld(nil) : .nothingSent
+        case nil:
+            // The Platform-address helpers' own refusals come before their SDK call.
+            let beforeTheCall = !spendCalled
+                || AssetLockInputLimit.innermost(error) is PlatformAddressSyncCoordinator.SendError
+            guard beforeTheCall else { return .unknown }
+            return lockHeld ? .lockHeld(nil) : .nothingSent
+        }
+    }
+
+    /// The payment may have gone out: the same state as an unconfirmed
+    /// broadcast, waiting for sync, with no fresh payment offered.
+    private func endUnconfirmed(_ error: Error, manager: PlatformWalletManager?, mayResume: Bool) {
+        lastFailure = error
+        lastFailureSentNothing = false
+        lastFailureMaySendAgain = false
+        unconfirmedMayResume = mayResume
+        let innermost = AssetLockInputLimit.innermost(error)
+        DWLogger.log("Shielded transfer: result unknown (\(type(of: innermost))"
+            + ".\(AppLogMessage.caseName(of: innermost) ?? "-")), "
+            + "lock recorded: \(lastAssetLockOutPoint != nil), may resume: \(mayResume)")
+        phase = .submittedUnconfirmed
+        schedulePlatformResync()
+        if let manager = manager ?? SwiftDashSDKHost.shared.manager {
+            scheduleShieldedResync(manager: manager)
         }
     }
 

@@ -45,7 +45,9 @@ struct CoinJoinMoveFundsSheet: View {
             case .success(let destination):
                 successBody(destination: destination)
             case .submittedUnconfirmed:
-                ShieldedSubmittedUnconfirmedView(onDone: onDismiss)
+                ShieldedSubmittedUnconfirmedView(
+                    onDone: onDismiss,
+                    onResume: viewModel.canResumeUnconfirmedMove ? { retry(.shielded) } : nil)
             case .failed(let message, let destination):
                 failedBody(message: message, destination: destination)
             }
@@ -339,6 +341,18 @@ extension CoinJoinMoveFundsSheet {
 #Preview("Submitted, unconfirmed") {
     CoinJoinMoveFundsSheet(
         previewViewModel: .preview(amountDuffs: 99_000_000, stage: .submittedUnconfirmed))
+}
+
+#Preview("Submitted, unconfirmed — Resume") {
+    CoinJoinMoveFundsSheet(
+        previewViewModel: .preview(amountDuffs: 99_000_000, stage: .submittedUnconfirmed, resumable: true))
+}
+
+#Preview("Failed — shielded, no retry") {
+    CoinJoinMoveFundsSheet(
+        previewViewModel: .preview(
+            amountDuffs: 99_000_000,
+            stage: .failed(message: "The network did not accept the transaction.", destination: nil)))
 }
 
 #Preview("Failed — wallet, no retry") {

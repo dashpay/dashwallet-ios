@@ -97,10 +97,25 @@ final class ShieldedRecoveryViewModel: ObservableObject {
         case ignore
     }
 
-    nonisolated static func tapAction(for phase: ShieldedTransferCoordinator.Phase) -> TapAction {
+    /// Whether Finish now is offered: not after a resume that would be
+    /// refused the same way, or whose wallet is no longer active.
+    var canFinish: Bool { Self.offersFinish(phase: coordinator.phase, resumeNext: coordinator.resumeNext) }
+
+    nonisolated static func offersFinish(
+        phase: ShieldedTransferCoordinator.Phase, resumeNext: ShieldedTransferCoordinator.ResumeNext?
+    ) -> Bool {
+        guard case .failed = phase else { return true }
+        return tapAction(for: phase, resumeNext: resumeNext) != .ignore
+    }
+
+    /// `resumeNext` is what the previous resume said about trying again: one
+    /// that would be refused the same way is not tried again from here.
+    nonisolated static func tapAction(for phase: ShieldedTransferCoordinator.Phase,
+                                      resumeNext: ShieldedTransferCoordinator.ResumeNext?) -> TapAction {
         switch phase {
         case .idle: return .resume
-        case .failed: return .resetAndResume
+        case .failed:
+            return (resumeNext?.allowsAnotherResume ?? true) ? .resetAndResume : .ignore
         case .signing, .locking, .proving, .broadcasting, .success, .submittedUnconfirmed: return .ignore
         }
     }
@@ -195,7 +210,7 @@ final class ShieldedRecoveryViewModel: ObservableObject {
             // Decided after the preflight await: a second tap may have started
             // an attempt in the meantime. No suspension point separates this
             // check from the coordinator's own single-flight gate.
-            switch Self.tapAction(for: coordinator.phase) {
+            switch Self.tapAction(for: coordinator.phase, resumeNext: coordinator.resumeNext) {
             case .resume:
                 break
             case .resetAndResume:
@@ -203,6 +218,8 @@ final class ShieldedRecoveryViewModel: ObservableObject {
                 coordinator.reset()
             case .ignore:
                 Self.logger.info("🛡️ SHIELD-TX :: recovery tap ignored phase=\(AppLogMessage.caseName(of: self.coordinator.phase) ?? "-", privacy: .public)")
+                DWLogger.log("Shielded recovery: Finish now not started, phase "
+                    + "\(AppLogMessage.caseName(of: self.coordinator.phase) ?? "-"), next \(self.coordinator.resumeNext.map { "\($0)" } ?? "-")")
                 return
             }
 
@@ -306,15 +323,27 @@ struct ShieldedRecoverySheet: View {
 
             Spacer(minLength: 12)
 
-            ButtonsGroup(
-                orientation: .horizontal,
-                size: .large,
-                positiveButtonText: String(localized: "Finish now", comment: "InternalTransfer recovery"),
-                positiveButtonAction: finish,
-                negativeButtonText: String(localized: "Close", comment: ""),
-                negativeButtonAction: onDismiss)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+            if viewModel.canFinish {
+                ButtonsGroup(
+                    orientation: .horizontal,
+                    size: .large,
+                    positiveButtonText: String(localized: "Finish now", comment: "InternalTransfer recovery"),
+                    positiveButtonAction: finish,
+                    negativeButtonText: String(localized: "Close", comment: ""),
+                    negativeButtonAction: onDismiss)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            } else {
+                // The last resume would be refused the same way, or its wallet
+                // is no longer active: nothing to finish from here.
+                DashButton(
+                    text: String(localized: "Close", comment: ""),
+                    style: .filled,
+                    stretch: true,
+                    action: onDismiss)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            }
         }
     }
 

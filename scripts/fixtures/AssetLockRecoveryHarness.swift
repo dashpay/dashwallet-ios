@@ -19,6 +19,23 @@ enum PlatformWalletError: Error {
     case assetLockRecipientMismatch(String)
     case transactionBroadcastRejected(String)
     var isRetryable: Bool { false }
+    /// Rust's class for each case the tests raise (`payment_delivery`).
+    var delivery: PlatformPaymentDelivery? {
+        switch self {
+        // A consensus verdict comes after the broadcast.
+        case .transactionBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .assetLockAlreadyConsumed,
+             .consensusRejection: return .maybeSent
+        case .transactionBroadcastRejected: return .notSent
+        // Rust names the lock it refused; the tests do not read which one.
+        // Rust names no lock for a mismatch on a consumption-unknown row.
+        case .assetLockRecipientMismatch(let detail) where detail == "consumption unknown":
+            return .maybeSent
+        case .assetLockRecipientMismatch:
+            return .lockHeld(AssetLockBuiltOutPoint(txid: Data(repeating: 0, count: 32), vout: 0))
+        // The stand-in for a failure Rust gave no class.
+        case .walletOperation: return nil
+        }
+    }
 }
 /// Stands in for `PlatformRefusal`'s extractor the copied
 /// `AssetLockFailureStore` calls.
@@ -68,19 +85,20 @@ final class TestManager {
 // tests must explicitly supply an outcome instead of fabricating a manager.
 @MainActor
 struct CoreShieldedDrainService {
-    enum TestError: Error { case contextChanged }
+    enum TestError: Error { case contextChanged, unavailable, requiresSync }
+    typealias ServiceError = TestError
     static var marker: CoreShieldedDrainMarkerLookup = .unavailable
     /// The wallet/network context the service reports; `nil` reads as a
     /// wallet that is not ready, as in production.
     static var context: CoreShieldedDrainContext?
     func markerLookup() -> (CoreShieldedDrainMarkerLookup, CoreShieldedDrainContext?) { (Self.marker, Self.context) }
     static func currentContext() throws -> CoreShieldedDrainContext {
-        guard let context else { throw TestError.contextChanged }
+        guard let context else { throw TestError.unavailable }
         return context
     }
     static var resolveManager: ((CoreShieldedDrainContext) throws -> TestManager)?
     func manager(for context: CoreShieldedDrainContext) throws -> TestManager {
-        guard let resolveManager = Self.resolveManager else { throw TestError.contextChanged }
+        guard let resolveManager = Self.resolveManager else { throw TestError.unavailable }
         return try resolveManager(context)
     }
     /// The drain the runner looks up, and what each later status read returns.
@@ -114,6 +132,12 @@ final class ShieldedTransferCoordinator {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
+        // The rest of production's cases, for its exhaustive switches.
+        case noNetwork, noModelContainer, noManager, noShieldedAddress, noReceiveAddress, noPlatformAddress
+        case authFailed, shieldedBalanceUnavailable, shieldedPoolFeeUnavailable, shieldedSweepChanged
+        case shieldedSweepWaiting(UInt64), shieldedAmountExceedsBundle(UInt64)
+        case coinJoinDrainRequiresSync, drainBalanceChanged
+        case assetLockRowMissing
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {
@@ -163,6 +187,9 @@ final class ShieldedTransferCoordinator {
     var lastFailureMaySendAgain = false
     var spendCalled = false
     var lockHeld = false
+    var resuming = false
+    var unconfirmedMayResume = false
+    var resumeNext: ResumeNext?
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment
@@ -174,12 +201,17 @@ final class ShieldedTransferCoordinator {
     func authorize() async throws {
         authorizations += 1
         onAuthorize?()
+        // Production's `authorize()` maps a cancelled prompt to `authCancelled`.
+        if authorizationError is CancellationError { throw CoordinatorError.authCancelled }
         if let authorizationError { throw authorizationError }
     }
     func stopAssetLockPolling() {}
     // `handleFailure` is production's (PRODUCTION_METHODS); only its text is the harness's.
     static func failureMessage(for error: Error, sentNothing: Bool) -> String {
         if error is CancellationError { return CoordinatorError.authCancelled.errorDescription! }
+        if case CoordinatorError.authCancelled? = error as? CoordinatorError {
+            return CoordinatorError.authCancelled.errorDescription!
+        }
         // Production's input-limit branch, so a test sees which proof `handleFailure` passed.
         if AssetLockInputLimit.check(for: error) != nil, !sentNothing { return PossibleSendText.message }
         return "test failure"
@@ -201,8 +233,8 @@ final class ShieldedTransferCoordinator {
 @MainActor final class CoinJoinRetryHarness {
     enum Destination { case shielded }
     enum Stage: Equatable {
-        case choice, shielding, success(Destination), submittedUnconfirmed
-        case failed(message: String, destination: Destination)
+        case choice, movingToWallet, shielding, success(Destination), submittedUnconfirmed
+        case failed(message: String, destination: Destination?)
     }
     var stage: Stage = .choice
     var isInFlight = false
@@ -211,10 +243,12 @@ final class ShieldedTransferCoordinator {
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     var binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding?
     var unresumedLock: ShieldedAssetLocksInFlight.OutPoint?
+    var resumeOfUnconfirmedStopped = false
+    var lockContextGone = false
     enum Preparation { case authorizing }
     var preparation: Preparation?
     var consolidationSent = false
-    static let genericFailureMessage = "test failure"
+    static let genericFailureMessage = "generic CoinJoin failure"
     nonisolated static var unresumedLockMessage: String { "Resume the existing lock" }
     static func log(_ message: String) {}
     static func logFailure(_ message: String) {}
@@ -310,9 +344,30 @@ enum AssetLockFeeQuote {
 /// The production proof reads Rust's class; here only `NotSentRefusal` has one.
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
-        !afterSpendCall || AssetLockInputLimit.innermost(error) is NotSentRefusal
+        !afterSpendCall || delivery(of: error) == .notSent
+    }
+    /// The production proof reads Rust's class from the SDK's error; here the
+    /// three stand-ins carry one.
+    static func delivery(of error: Error) -> PlatformPaymentDelivery? {
+        switch AssetLockInputLimit.innermost(error) {
+        case let refusal as PlatformWalletError: return refusal.delivery
+        case is NotSentRefusal: return .notSent
+        case is MaybeSentRefusal: return .maybeSent
+        case let refusal as LockHeldRefusal: return .lockHeld(refusal.outPoint)
+        default: return nil
+        }
     }
 }
+/// The SDK's class of a failed payment (`PlatformWalletResult.swift`).
+enum PlatformPaymentDelivery: Equatable {
+    case notSent, maybeSent
+    case lockHeld(AssetLockBuiltOutPoint)
+}
+struct AssetLockBuiltOutPoint: Equatable { let txid: Data; let vout: UInt32 }
+/// An SDK failure Rust classed `.maybeSent`.
+struct MaybeSentRefusal: Error {}
+/// An SDK failure Rust classed `.lockHeld(outPoint)`.
+struct LockHeldRefusal: Error { let outPoint: AssetLockBuiltOutPoint }
 enum AssetLockInputLimit {
     struct Check: Equatable {}
     static func check(for error: Error) -> Check? {

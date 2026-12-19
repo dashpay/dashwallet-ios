@@ -50,8 +50,8 @@ struct AssetLockRecoveryService {
         case noIdentity
         case unsupportedRoute
         /// The coordinator refused the resume because a running transfer is
-        /// consuming, or may be consuming, the lock, or because a removal is
-        /// reloading the wallet.
+        /// consuming, or may be consuming, the lock, a removal is reloading
+        /// the wallet, or the lock's row is not written yet.
         case inProgress(String)
         /// A coordinator route's terminal failure: the text it showed, and
         /// the typed error behind it (`coordinator.lastFailure`) so the log
@@ -139,12 +139,13 @@ struct AssetLockRecoveryService {
         /// do without proving this particular transfer succeeded — say that
         /// rather than claiming a completion we did not witness.
         case completionUnconfirmed
-        /// The transition was accepted but its result could not be read back
-        /// (`shieldedSpendUnconfirmed`). Distinct from both of the above: the
-        /// transfer may well be settling right now, so this is neither a
+        /// The resume may have gone out: Rust classed its failure
+        /// `.maybeSent`, or gave it no class. Distinct from both of the above:
+        /// the transfer may well be settling right now, so this is neither a
         /// completion nor an answer about the outpoint. Re-submitting risks a
         /// double-spend, so the retry is suppressed for this pass and the next
-        /// shielded sync is what resolves it.
+        /// sync is what resolves it. Nothing proves the network accepted it,
+        /// so the screens say it may have been submitted.
         case submittedAwaitingSync
     }
 
@@ -188,11 +189,10 @@ struct AssetLockRecoveryService {
             try Self.checkTerminalPhase(coordinator)
             // Branch on the coordinator's typed report, NOT on
             // `.submittedUnconfirmed`: that phase has two producers and only one
-            // of them says anything about this outpoint. `shieldedSpendUnconfirmed`
-            // means the transition was accepted but its result could not be read
-            // back — persisting an already-spent probe for it would report
-            // "Already spent" for a transfer that may still be settling, and
-            // would suppress the retry that settles it.
+            // of them says anything about this outpoint. A resume that may have
+            // gone out says nothing about it — persisting an already-spent probe
+            // for it would report "Already spent" for a transfer that may still
+            // be settling, and would suppress the retry that settles it.
             outcome = Self.outcome(
                 phase: coordinator.phase,
                 report: coordinator.lastResumeReport,
@@ -214,8 +214,8 @@ struct AssetLockRecoveryService {
                         report: ShieldedTransferCoordinator.ResumeReport?,
                         recipientSource: ShieldedResumeRecipient.Source?) -> Outcome {
         if phase == .submittedUnconfirmed, report != .alreadyConsumed {
-            // The other producer of that phase: accepted, result unread.
-            // No probe — nothing here is evidence about the outpoint, and
+            // The other producer of that phase: a resume that may have gone
+            // out. No probe — nothing here is evidence about the outpoint, and
             // recording one would report "Already spent" for a transfer
             // that may still be settling and suppress the retry that
             // settles it. Reporting `.completed` would be worse still.
@@ -331,7 +331,8 @@ struct AssetLockRecoveryService {
         case addedToOwnShielded
         case alreadySpent
         case awaitingSync
-        /// Refused because a running transfer is crediting the lock.
+        /// Refused for now: a running transfer is crediting the lock, or its
+        /// row is not written yet.
         case inProgress
         case cancelled
         case failed(String)
@@ -359,9 +360,9 @@ struct AssetLockRecoveryService {
             consecutiveFailures = 0
             outcome.alreadySpent += 1
         case .awaitingSync:
-            // The network took it; only the read-back is missing. Also not a
-            // failure, so it resets the run too — a batch of these must not
-            // trip the stop rule.
+            // It may have gone out; the next sync tells. Also not a failure,
+            // so it resets the run too — a batch of these must not trip the
+            // stop rule.
             consecutiveFailures = 0
             outcome.awaitingSync += 1
         case .inProgress:
@@ -387,7 +388,8 @@ struct AssetLockRecoveryService {
 
     /// The step for a lock whose resume threw anything but a PIN cancel: a
     /// refusal because a transfer started on the lock since the pass checked
-    /// it is in progress, anything else a failure.
+    /// it, or because its row is not written yet, is in progress; anything
+    /// else a failure.
     static func bulkStep(for error: Error) -> BulkStep {
         if case RecoveryError.inProgress? = error as? RecoveryError { return .inProgress }
         return .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
@@ -742,15 +744,23 @@ struct AssetLockRecoveryService {
         do {
             try await submit()
             return .completed
-        } catch SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-                PlatformWalletError.shieldedSpendUnconfirmed {
-            return .submittedAwaitingSync
         } catch PlatformWalletError.assetLockAlreadyConsumed {
             probeStore.record(txid: txidWire, vout: vout, walletIdHex: walletIdHex)
             return .completionUnconfirmed
         } catch {
-            failureStore.record(txidWire: txidWire, vout: vout, error: error)
-            throw error
+            // Rust's class decides: a resume that may have consumed the lock
+            // (`.maybeSent`, or no class) waits for sync; one that left the
+            // lock held is a failure of this attempt, resumed again later.
+            switch ShieldedTransferCoordinator.spendOutcome(error, spendCalled: true, lockHeld: true) {
+            case .unknown:
+                let inner = AssetLockInputLimit.innermost(error)
+                DWLogger.log("Identity top-up resume: result unknown (\(type(of: inner))"
+                    + ".\(AppLogMessage.caseName(of: inner) ?? "-"))")
+                return .submittedAwaitingSync
+            case .lockHeld, .nothingSent:
+                failureStore.record(txidWire: txidWire, vout: vout, error: error)
+                throw error
+            }
         }
     }
 
@@ -767,18 +777,23 @@ struct AssetLockRecoveryService {
 
     /// The error `checkTerminalPhase` throws for a coordinator that ended in
     /// `phase` after `lastFailure`, or nil when it did not fail. A refusal
-    /// because the lock is in flight, or the wallet is reloading, is
-    /// `RecoveryError.inProgress`, which the pass counts as still in
-    /// progress, never as a failure.
+    /// because the lock is in flight, the wallet is reloading, or the lock's
+    /// row is not written yet (sync writes it) is `RecoveryError.inProgress`,
+    /// which the pass counts as still in progress, never as a failure.
     static func terminalError(phase: ShieldedTransferCoordinator.Phase, lastFailure: Error?) -> Error? {
         guard case .failed(let message) = phase else { return nil }
         if let failure = lastFailure as? ShieldedTransferCoordinator.CoordinatorError {
             switch failure {
             case .authCancelled:
                 return DWIdentityAuthorizer.AuthError.cancelled
-            case .assetLockInFlight, .walletReloading:
+            case .assetLockInFlight, .walletReloading, .assetLockRowMissing:
                 return RecoveryError.inProgress(message)
-            default:
+            case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
+                 .noPlatformAddress, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
+                 .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .shieldedSweepWaiting,
+                 .shieldedSweepChanged, .shieldedAmountExceedsBundle, .coinJoinDrainRequiresSync,
+                 .drainRecipientUnknown, .drainRecipientUnavailable, .resumeRecipientMismatch,
+                 .drainBalanceChanged, .assetLockFeeRose, .transferFailed:
                 break
             }
         }
