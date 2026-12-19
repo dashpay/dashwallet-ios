@@ -9,6 +9,7 @@
 
 #if DASHPAY
 
+import DashUIKit
 import SwiftUI
 import UIKit
 
@@ -23,12 +24,13 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
     var isNavigationBarHidden: Bool { true }
 
     private let viewModel = SendToContactPickerViewModel()
+    private let establishedContacts = LiveEstablishedContacts()
 
     private lazy var hostingController: UIHostingController<SendToContactPickerScreen> = {
         let screen = SendToContactPickerScreen(
             viewModel: viewModel,
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },
-            onSelect: { [weak self] contact in self?.pushAmountStep(for: contact) })
+            onSelect: { [weak self] contact in self?.select(contact) })
         return UIHostingController(rootView: screen)
     }()
 
@@ -63,6 +65,46 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
         viewModel.refresh()
     }
 
+    /// An established contact of the active identity gets the pay choice (pay-contact-shielded AC-01); every other
+    /// row goes to today's Core payment.
+    private func select(_ contact: ContactItem) {
+        let hasActiveIdentity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId != nil
+        switch SendToContactEntry.route(
+            for: contact, hasActiveIdentity: hasActiveIdentity, contacts: establishedContacts) {
+        case .payChoice: presentPayChoice(for: contact)
+        case .corePayment: pushAmountStep(for: contact)
+        }
+    }
+
+    /// SCR-02 as a sheet over the picker: Core continues to today's payment, Shielded opens Send for the contact.
+    private func presentPayChoice(for contact: ContactItem) {
+        let payChoice = ContactPayChoiceViewModel(contact: contact, reader: ContactRecipientReader())
+        payChoice.onCore = { [weak self] in
+            self?.dismiss(animated: true) { self?.pushAmountStep(for: contact) }
+        }
+        payChoice.onShielded = { [weak self] in
+            self?.dismiss(animated: true) { self?.openShieldedPayment(to: contact) }
+        }
+        let sheet = ContactPayChoiceSheet(viewModel: payChoice, onClose: { [weak self] in
+            self?.dismiss(animated: true)
+        })
+        let width = view.bounds.width
+        let initialHeight = UIHostingController(rootView: sheet)
+            .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let host = ContactPayChoiceSheetHost(rootView: AnyView(sheet), initialHeight: initialHeight)
+        host.view.backgroundColor = UIColor(Color.dash.primaryBackground)
+        present(host, animated: true)
+    }
+
+    /// #1358's Send flow, opened on Send with the contact as the destination.
+    private func openShieldedPayment(to contact: ContactItem) {
+        guard let destination = SendToContactEntry.shieldedDestination(for: contact) else { return }
+        let flow = ExternalSendFlow()
+        let host = ExternalSendHostController(flow: flow)
+        present(host, animated: true)
+        Task { await flow.start(destination: destination) }
+    }
+
     /// Straight to the amount step: the contact IS the destination, and Core is
     /// the only balance that can fund it, so the address step and the From step
     /// have nothing left to ask. Back from there returns here.
@@ -76,3 +118,19 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
 }
 
 #endif
+
+/// The pay choice's sheet, sized to its content (`SelfSizingSheetDetent`), again whenever the content changes
+/// (Checking, the read's answer, Check again).
+final class ContactPayChoiceSheetHost: UIHostingController<AnyView> {
+    private var detent: SelfSizingSheetDetent?
+    var measuredHeight: CGFloat { detent?.measuredHeight ?? 0 }
+
+    init(rootView: AnyView, initialHeight: CGFloat) {
+        super.init(rootView: rootView)
+        self.rootView = AnyView(rootView.reportsSheetHeight { [weak self] in self?.detent })
+        detent = SelfSizingSheetDetent(controller: self, initialHeight: initialHeight)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}

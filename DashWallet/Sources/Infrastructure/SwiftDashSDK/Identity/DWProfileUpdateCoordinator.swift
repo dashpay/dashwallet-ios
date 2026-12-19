@@ -107,6 +107,11 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
     /// True while one profile write runs; a second one, of either kind, is refused before anything is signed.
     private(set) var isWriting = false
 
+    /// The identities whose Edit Profile save is running now, one entry per save: from `updateProfile`'s call,
+    /// once its identity is resolved, to its end on every path (the PIN included, cancelled or failed alike).
+    /// A shielded-address write is not such a save. My Profile's shielded-address section waits on it.
+    @Published private(set) var editProfileSaves: [Identifier] = []
+
     private let writer: DWProfileDocumentWriting
     /// What a finished write tells the rest of the app; tests pass a no-op.
     private let didWrite: @MainActor () -> Void
@@ -228,6 +233,8 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
             throw CoordinatorError.noIdentity
         }
         Self.logger.info("🪪 PROFILE-COORD :: identity resolved \(identityId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…, awaiting auth")
+        editProfileSaves.append(identityId)
+        defer { endEditProfileSave(of: identityId) }
 
         // Yield a beat before triggering the PIN/biometric prompt.
         // The caller's typical flow is:
@@ -266,6 +273,11 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
 
         return try await saveFields(displayName: displayName, publicMessage: publicMessage, avatarUrl: avatarUrl,
                                     avatarBytes: avatarBytes, identityId: identityId)
+    }
+
+    private func endEditProfileSave(of identityId: Identifier) {
+        guard let index = editProfileSaves.firstIndex(of: identityId) else { return }
+        editProfileSaves.remove(at: index)
     }
 
     /// Force-invalidates the helper so the next UI read picks up the new fields, then posts the canonical

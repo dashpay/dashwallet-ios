@@ -738,9 +738,8 @@ final class SendAmountViewModel: ObservableObject {
         rereadIfReadableMeanwhile()
     }
 
-    /// A contact's starting source, decided once (AC-05, OD-04, OD-29): Identity Shielded when the policy lets it pay
-    /// (a Current identity is read) and its balance is read and more than the smallest transfer fee, otherwise
-    /// Shielded, also when neither is read.
+    /// A contact's starting source, decided once (AC-05, OD-04, OD-29): Identity Shielded when its balance is read and
+    /// more than the smallest transfer fee, otherwise Shielded, also when neither is read.
     /// Logged only when `load` will use it: a pick that cancelled the load has the screen.
     private func contactStartingSource() async -> StartingSource {
         let identityShielded = await balances.spendableBalance(of: .identityShielded)
@@ -749,16 +748,11 @@ final class SendAmountViewModel: ObservableObject {
         let identityCredits = identityShielded.map {
             $0.multipliedReportingOverflow(by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         }
-        // Whether Identity Shielded can pay at all is the policy's answer, as for every other reader of a source.
-        let identityShieldedPays = SendPairPolicy.decide(
-            source: .identityShielded, destination: destination, facts: pairFacts).route != nil
-        if identityShieldedPays, let identityCredits, !identityCredits.overflow, let fee,
-           identityCredits.partialValue > fee {
+        if let identityCredits, !identityCredits.overflow, let fee, identityCredits.partialValue > fee {
             if !Task.isCancelled { DWLogger.log("Contact payment Send: starts on identityShielded") }
             return StartingSource(source: .identityShielded, sourceChanged: false)
         }
-        let reason = !identityShieldedPays ? "identityShielded does not pay this contact"
-            : identityCredits == nil ? "identityShielded not read"
+        let reason = identityCredits == nil ? "identityShielded not read"
             : fee == nil ? "transfer fee not read" : "identityShielded not above the transfer fee"
         if !Task.isCancelled { DWLogger.log("Contact payment Send: starts on shielded, \(reason)") }
         return StartingSource(source: .shielded, sourceChanged: false)

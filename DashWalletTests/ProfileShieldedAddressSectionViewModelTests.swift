@@ -52,9 +52,13 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
     private let sectionReader = HeldReader()
     private let readiness = PassthroughSubject<Void, Never>()
 
+    private let saves = CurrentValueSubject<[Identifier], Never>([])
+    private let clock = ProfileShieldedAddressReaderTests.FakeClock()
+
     private func viewModel() -> ProfileShieldedAddressSectionViewModel {
         ProfileShieldedAddressSectionViewModel(store: store, reader: sectionReader,
-                                               readiness: readiness.eraseToAnyPublisher())
+                                               readiness: readiness.eraseToAnyPublisher(), clock: clock,
+                                               editProfileSaves: saves.eraseToAnyPublisher())
     }
 
     private func settle() async {
@@ -193,14 +197,37 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .checking)
     }
 
-    func testRemoveOfTheOnlyFieldShowsTheReasonAndAsksNothing() async {
-        let sut = await opened(reading(.own, otherFields: false))
-        sut.tapRemove()
-        XCTAssertEqual(sut.display.detailLines, [ProfileShieldedAddressDisplay.Texts.onlyField])
-        sut.confirm()
-        await settle()
+    func testRemoveOfTheOnlyFieldIsNotUsableWithItsReasonBeforeAnyTapAndATapChangesNothing() async {
+        let addresses: [ShieldedAddressReading.Address] = [
+            .own, .other(ProfileShieldedAddressReaderTests.validShieldedBytes),
+        ]
+        for address in addresses {
+            let sut = await opened(reading(address, otherFields: false))
+            XCTAssertTrue(sut.display.detailLines.contains(ProfileShieldedAddressDisplay.Texts.onlyField))
+            XCTAssertEqual(sut.display.disabledActions, [.remove])
+            let before = sut.display
+            sut.handle(.remove)
+            sut.tapRemove()
+            XCTAssertEqual(sut.display, before, "a tap of a Remove that is not usable changed the section")
+            sut.confirm()
+            await settle()
+        }
         XCTAssertEqual(authorizer.prompts, 0)
         XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testAReadThatFindsAnotherFieldMakesRemoveUsable() async {
+        let sut = await opened(reading(.own, otherFields: false))
+        XCTAssertEqual(sut.display.disabledActions, [.remove])
+        sut.onDisappear()
+        sut.onAppear()
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.disabledActions, [])
+        XCTAssertFalse(sut.display.detailLines.contains(ProfileShieldedAddressDisplay.Texts.onlyField))
+        sut.tapRemove()
+        XCTAssertEqual(sut.display.actions, [.confirmRemove, .cancel])
     }
 
     func testConfirmedRemoveRunsThroughTheStore() async {
@@ -412,5 +439,111 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         await settle()
         XCTAssertFalse(sut.display.showsProgress)
         XCTAssertEqual(sut.display.actions, [.publish])
+    }
+
+    // MARK: - An Edit Profile save being written (AC-11, AC-13)
+
+    /// Opens the section while an Edit Profile save of `identity` is being written.
+    private func openedDuringASave(of identity: UInt8 = 5) async -> ProfileShieldedAddressSectionViewModel {
+        saves.send([Data(repeating: identity, count: 32)])
+        store.setScope(scope())
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        return sut
+    }
+
+    func testAnOpeningDuringASaveSaysUpdatingAndReadsOnlyOnceTheSaveEnds() async {
+        let sut = await openedDuringASave()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        XCTAssertEqual(sut.display.status, "Updating the profile…")
+        XCTAssertTrue(sut.display.showsProgress)
+        XCTAssertEqual(sut.display.actions, [])
+        XCTAssertTrue(sectionReader.reads.isEmpty, "the section read while the save was being written")
+
+        saves.send([])
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads, [scope()])
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sut.display.actions, [.remove])
+        XCTAssertTrue(sut.display.isUsable(.remove), "a display name just saved did not make Remove usable")
+        XCTAssertEqual(sectionReader.reads.count, 1)
+    }
+
+    func testTheWaitEndsWithNotKnownAfter30SecondsAndCheckAgainReadsDuringTheSave() async {
+        let sut = await openedDuringASave()
+        XCTAssertEqual(clock.sleeps, [30], "the wait's limit is not the read's 30 seconds")
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notKnown)
+        XCTAssertEqual(sut.display.actions, [.checkAgain])
+        XCTAssertTrue(sectionReader.reads.isEmpty)
+
+        sut.checkAgain()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "Check again waited for the save")
+        XCTAssertEqual(sectionReader.reads, [scope()])
+    }
+
+    func testTheWaitsTimeLimitStopsCountingOnceTheSaveEnds() async {
+        let sut = await openedDuringASave()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        saves.send([])
+        await settle()
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "the ended wait's limit replaced the opening's read")
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+    }
+
+    func testAnotherIdentitysSaveDoesNotHoldTheRead() async {
+        let sut = await openedDuringASave(of: 6)
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads, [scope()])
+    }
+
+    func testClosingWhileWaitingReadsNothingWhenTheSaveEnds() async {
+        let sut = await openedDuringASave()
+        sut.onDisappear()
+        saves.send([])
+        await settle()
+        clock.pass(30)
+        await settle()
+        XCTAssertTrue(sectionReader.reads.isEmpty, "a closed section read the profile")
+
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "the next opening did not decide again")
+        XCTAssertEqual(sectionReader.reads.count, 1)
+    }
+
+    func testANewScopeWhileWaitingDecidesAgain() async {
+        let sut = await openedDuringASave()
+        store.setScope(scope(identity: 6))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "a save of the old identity held the new scope's read")
+        XCTAssertEqual(sectionReader.reads, [scope(identity: 6)])
+    }
+
+    func testNoWaitWhileAChangeIsNotConfirmed() async {
+        storeReader.results = [reading(.none)]
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .unconfirmed)
+        sut.onDisappear()
+
+        saves.send([scope().identityId])
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .unconfirmed)
+        XCTAssertEqual(sectionReader.reads.count, 2, "«sent, not confirmed» waited for the save")
     }
 }

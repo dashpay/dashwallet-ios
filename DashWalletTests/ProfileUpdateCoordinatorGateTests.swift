@@ -143,6 +143,100 @@ final class ProfileUpdateCoordinatorGateTests: XCTestCase {
         XCTAssertEqual(writer.writes.count, 2)
     }
 
+    // MARK: - The Edit Profile save in flight (AC-11)
+
+    private typealias FakeAuthorizer = ProfileShieldedAddressStoreTests.FakeAuthorizer
+
+    private func editProfileCoordinator(_ writer: FakeWriter,
+                                        authorizer: FakeAuthorizer) -> DWProfileUpdateCoordinator {
+        let identity = identity
+        return DWProfileUpdateCoordinator(writer: writer, didWrite: {}, authorizer: authorizer, candidates: {
+            [IdentityShieldedIdentityCandidate(identityId: identity, identityIndex: 0, isRegistered: true,
+                                               isMain: true)]
+        })
+    }
+
+    private func save(_ sut: DWProfileUpdateCoordinator) async throws {
+        try await sut.updateProfile(displayName: "Alice", publicMessage: nil, avatarUrl: nil, avatarBytes: nil)
+    }
+
+    func testASuccessfulSaveIsPublishedForItsIdentityFromThePINToItsEnd() async throws {
+        let writer = FakeWriter()
+        writer.holdWrites = true
+        let authorizer = FakeAuthorizer()
+        let sut = editProfileCoordinator(writer, authorizer: authorizer)
+        var duringPrompt: [Identifier]?
+        authorizer.duringPrompt = { duringPrompt = sut.editProfileSaves }
+        XCTAssertEqual(sut.editProfileSaves, [])
+
+        let running = Task { try await self.save(sut) }
+        while writer.heldCount == 0 { await Task.yield() }
+        XCTAssertEqual(duringPrompt, [identity], "the PIN of a save was not published as the save")
+        XCTAssertEqual(sut.editProfileSaves, [identity])
+
+        writer.release()
+        try await running.value
+        XCTAssertEqual(sut.editProfileSaves, [])
+    }
+
+    func testASaveCancelledAtThePINEndsItsSignal() async {
+        let authorizer = FakeAuthorizer()
+        authorizer.error = DWIdentityAuthorizer.AuthError.cancelled
+        let sut = editProfileCoordinator(FakeWriter(), authorizer: authorizer)
+        var duringPrompt: [Identifier]?
+        authorizer.duringPrompt = { duringPrompt = sut.editProfileSaves }
+        do {
+            try await save(sut)
+            XCTFail("a cancelled PIN saved")
+        } catch DWProfileUpdateCoordinator.CoordinatorError.authCancelled {} catch {
+            XCTFail("unexpected \(error)")
+        }
+        XCTAssertEqual(duringPrompt, [identity])
+        XCTAssertEqual(sut.editProfileSaves, [])
+    }
+
+    func testAFailedSaveEndsItsSignal() async {
+        let writer = FakeWriter()
+        writer.holdWrites = true
+        writer.errors = [PlatformWalletError.unknown("lost")]
+        let sut = editProfileCoordinator(writer, authorizer: FakeAuthorizer())
+        let running = Task { try await self.save(sut) }
+        while writer.heldCount == 0 { await Task.yield() }
+        XCTAssertEqual(sut.editProfileSaves, [identity])
+        writer.release()
+        do {
+            try await running.value
+            XCTFail("the error was swallowed")
+        } catch {}
+        XCTAssertEqual(writer.writes.count, 1)
+        XCTAssertEqual(sut.editProfileSaves, [])
+    }
+
+    func testASaveRefusedWhileAShieldedWriteRunsEndsItsSignalAndTheShieldedWriteIsNoSave() async throws {
+        let writer = FakeWriter()
+        writer.holdWrites = true
+        let authorizer = FakeAuthorizer()
+        let sut = editProfileCoordinator(writer, authorizer: authorizer)
+        let shielded = Task {
+            try await sut.writeShieldedAddress(.set(self.address), identityId: self.identity, profileExists: true)
+        }
+        await settle()
+        XCTAssertEqual(sut.editProfileSaves, [], "a shielded write was published as an Edit Profile save")
+
+        var duringPrompt: [Identifier]?
+        authorizer.duringPrompt = { duringPrompt = sut.editProfileSaves }
+        do {
+            try await save(sut)
+            XCTFail("a second write was admitted")
+        } catch DWProfileUpdateCoordinator.CoordinatorError.writeInFlight {}
+        XCTAssertEqual(duringPrompt, [identity])
+        XCTAssertEqual(sut.editProfileSaves, [])
+
+        writer.release()
+        _ = try await shielded.value
+        XCTAssertEqual(sut.editProfileSaves, [])
+    }
+
     // MARK: - What each write carries (AC-11, AC-02)
 
     func testAnEditProfileSaveKeepsEveryPaymentAddress() async throws {

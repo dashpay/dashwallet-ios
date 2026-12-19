@@ -111198,7 +111198,7 @@
       }
     },
     "Check again" : {
-      "comment" : "Profile shielded address"
+      "comment" : "Pay contact\nProfile shielded address"
     },
     "Check date & time settings" : {
       "comment" : "TimeSkew",
@@ -114362,7 +114362,7 @@
       "comment" : "Profile shielded address"
     },
     "Checking…" : {
-      "comment" : "External send\nUsernames\nVoting",
+      "comment" : "External send\nPay contact\nUsernames\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -140986,7 +140986,7 @@
       }
     },
     "Core" : {
-      "comment" : "Dash Core chain\nExternal send",
+      "comment" : "Dash Core chain\nExternal send\nPay contact",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -226257,7 +226257,7 @@
       }
     },
     "From" : {
-      "comment" : "Dash DEX\nDashSpend\nExternal send",
+      "comment" : "Dash DEX\nDashSpend\nExternal send\nHistory details: the balance a payment left\nHistory details: the balance a transfer left",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -371738,7 +371738,7 @@
       }
     },
     "Pay %@" : {
-      "comment" : "DashSpend: pay the Dash amount that follows"
+      "comment" : "DashSpend: pay the Dash amount that follows\nPay contact"
     },
     "Pay and get paid instantly with easy to use payment flows" : {
       "localizations" : {
@@ -404351,6 +404351,9 @@
         }
       }
     },
+    "Private payment. The contact won't see who sent it." : {
+      "comment" : "Pay contact"
+    },
     "Private payments" : {
       "comment" : "DashPay intro: feature title",
       "localizations" : {
@@ -429856,6 +429859,9 @@
           }
         }
       }
+    },
+    "Regular payment to this contact" : {
+      "comment" : "Pay contact"
     },
     "Rejected – %@" : {
       "comment" : "Usernames — Home row title after a username request was refused",
@@ -473514,7 +473520,7 @@
       }
     },
     "Sent to %@" : {
-      "comment" : "DashPay payment row — recipient's display name",
+      "comment" : "DashPay payment row — recipient's display name\nShielded activity: a private payment to a DashPay contact",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478774,7 +478780,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "External send\nSettings: advanced mode\nShielded activity: funds moved into the private shielded balance",
+      "comment" : "External send\nPay contact\nSettings: advanced mode\nShielded activity: funds moved into the private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -571268,6 +571274,9 @@
     "This contact's shielded address has changed." : {
       "comment" : "External send"
     },
+    "This contact's username is not known yet" : {
+      "comment" : "Pay contact"
+    },
     "This contact's username no longer exists. Trying again won't help." : {
       "comment" : "External send"
     },
@@ -631264,6 +631273,9 @@
           }
         }
       }
+    },
+    "Updating the profile…" : {
+      "comment" : "Profile shielded address"
     },
     "Upgrade" : {
       "localizations" : {

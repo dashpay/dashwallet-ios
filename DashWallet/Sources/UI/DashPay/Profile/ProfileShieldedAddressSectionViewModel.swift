@@ -16,8 +16,6 @@ import SwiftDashSDK
 enum ProfileShieldedAddressConfirmation: Equatable {
     case remove
     case replace
-    /// Remove was tapped while the address is the profile's only field: the reason, no confirmation.
-    case onlyFieldReason
 }
 
 enum ProfileShieldedAddressSectionAction: Equatable {
@@ -34,6 +32,7 @@ struct ProfileShieldedAddressDisplayState: Equatable {
     enum Kind: Equatable {
         case writing
         case unconfirmed
+        case updatingProfile
         case notReady
         case notAvailable
         case checking
@@ -50,25 +49,37 @@ struct ProfileShieldedAddressDisplayState: Equatable {
     let shortForm: String?
     let detailLines: [String]
     let actions: [ProfileShieldedAddressSectionAction]
+    /// Actions shown in `actions` but not usable; a tap of one does nothing.
+    var disabledActions: Set<ProfileShieldedAddressSectionAction> = []
     let outcomeLine: String?
+
+    /// Whether `action` is shown and usable.
+    func isUsable(_ action: ProfileShieldedAddressSectionAction) -> Bool {
+        actions.contains(action) && !disabledActions.contains(action)
+    }
 }
 
 /// Maps the store's state for the scope, this opening's read, the in-place step and the last outcome to what the
-/// section shows. First match wins: writing, unconfirmed, not ready, not available, checking / not known, then
-/// the profile's state.
+/// section shows. First match wins: writing, unconfirmed, an Edit Profile save being waited for, not ready, not
+/// available, checking / not known, then the profile's state.
 enum ProfileShieldedAddressDisplay {
     /// `starting` is the window from a tap that starts a change until the store writes or returns: the PIN and
-    /// the fresh read.
+    /// the fresh read. `savingProfile` is the opening's wait for an Edit Profile save of the scope's identity.
     static func make(store: ProfileShieldedAddressScopeState, read: ProfileShieldedAddressReadResult?,
                      confirmation: ProfileShieldedAddressConfirmation?, outcome: ProfileShieldedAddressOutcome?,
-                     network: Network?, starting: Bool = false) -> ProfileShieldedAddressDisplayState {
+                     network: Network?, starting: Bool = false,
+                     savingProfile: Bool = false) -> ProfileShieldedAddressDisplayState {
+        // An Edit Profile save being waited for ranks below the store's writing and mark, above every read.
+        if savingProfile, store == .idle {
+            return state(.updatingProfile, Texts.updatingProfile, progress: true, outcome: outcomeLine(outcome))
+        }
         let shown = shownState(store: store, read: read, confirmation: confirmation, outcome: outcome,
                                network: network)
         // While a change starts, the state stays with a spinner and offers nothing (OD-51); writing still wins.
         guard starting, store == .idle else { return shown }
         return ProfileShieldedAddressDisplayState(kind: shown.kind, status: shown.status, showsProgress: true,
                                                   shortForm: shown.shortForm, detailLines: shown.detailLines,
-                                                  actions: [], outcomeLine: nil)
+                                                  actions: [], disabledActions: [], outcomeLine: nil)
     }
 
     private static func shownState(store: ProfileShieldedAddressScopeState, read: ProfileShieldedAddressReadResult?,
@@ -118,23 +129,25 @@ enum ProfileShieldedAddressDisplay {
         return state(.notPublished, Texts.notPublished, details: notice, actions: [.publish], outcome: outcome)
     }
 
-    /// Published, with the in-place step over it: Remove's confirmation, or the reason when the address is the
-    /// profile's only field.
+    /// Published, with Remove's confirmation in place over it. While the address is the profile's only field,
+    /// Remove is shown not usable with the reason, and no confirmation is shown.
     private static func published(_ reading: ShieldedAddressReading, confirmation: ProfileShieldedAddressConfirmation?,
                                   outcome: String?) -> ProfileShieldedAddressDisplayState {
+        guard reading.hasOtherFields else {
+            return state(.published, Texts.published, details: [Texts.onlyField], actions: [.remove],
+                         disabled: [.remove], outcome: withoutOnlyField(outcome))
+        }
         switch confirmation {
-        case .some(.remove) where reading.hasOtherFields:
+        case .some(.remove):
             return state(.published, Texts.published, details: Texts.confirmRemoveOwn,
                          actions: [.confirmRemove, .cancel], outcome: nil)
-        case .some(.remove), .some(.onlyFieldReason):
-            return state(.published, Texts.published, details: [Texts.onlyField], actions: [.remove], outcome: nil)
         case .some(.replace), .none:
             return state(.published, Texts.published, actions: [.remove], outcome: outcome)
         }
     }
 
-    /// Another address, with the in-place step over it: Replace's or Remove's confirmation, or the reason when
-    /// the address is the profile's only field (Replace stays offered).
+    /// Another address, with Replace's or Remove's confirmation in place over it. While the address is the
+    /// profile's only field, Remove is shown not usable with the reason and Replace stays usable.
     private static func another(_ reading: ShieldedAddressReading, shortForm: String,
                                 confirmation: ProfileShieldedAddressConfirmation?,
                                 outcome: String?) -> ProfileShieldedAddressDisplayState {
@@ -145,14 +158,20 @@ enum ProfileShieldedAddressDisplay {
         case .some(.remove) where reading.hasOtherFields:
             return state(.another, Texts.another, shortForm: shortForm, details: Texts.confirmRemoveAnother,
                          actions: [.confirmRemove, .cancel], outcome: nil)
-        case .some(.remove), .some(.onlyFieldReason):
-            return state(.another, Texts.another, shortForm: shortForm,
-                         details: [Texts.anotherExplanation, Texts.onlyField], actions: [.replace, .remove],
-                         outcome: nil)
-        case .none:
+        case .some(.remove), .none:
+            guard reading.hasOtherFields else {
+                return state(.another, Texts.another, shortForm: shortForm,
+                             details: [Texts.anotherExplanation, Texts.onlyField], actions: [.replace, .remove],
+                             disabled: [.remove], outcome: withoutOnlyField(outcome))
+            }
             return state(.another, Texts.another, shortForm: shortForm, details: [Texts.anotherExplanation],
                          actions: [.replace, .remove], outcome: outcome)
         }
+    }
+
+    /// The outcome line under a state that already shows the only-field reason: that reason is not repeated.
+    private static func withoutOnlyField(_ line: String?) -> String? {
+        line == Texts.onlyField ? nil : line
     }
 
     private static func notKnown(_ line: String?) -> ProfileShieldedAddressDisplayState {
@@ -162,9 +181,11 @@ enum ProfileShieldedAddressDisplay {
     private static func state(_ kind: ProfileShieldedAddressDisplayState.Kind, _ status: String, progress: Bool = false,
                               shortForm: String? = nil, details: [String] = [],
                               actions: [ProfileShieldedAddressSectionAction] = [],
+                              disabled: Set<ProfileShieldedAddressSectionAction> = [],
                               outcome: String?) -> ProfileShieldedAddressDisplayState {
         ProfileShieldedAddressDisplayState(kind: kind, status: status, showsProgress: progress, shortForm: shortForm,
-                                           detailLines: details, actions: actions, outcomeLine: outcome)
+                                           detailLines: details, actions: actions, disabledActions: disabled,
+                                           outcomeLine: outcome)
     }
 
     /// The line an ended change leaves under the state shown after it; nil when it leaves none.
@@ -187,6 +208,7 @@ enum ProfileShieldedAddressDisplay {
         static let title = String(localized: "Shielded address on profile", comment: "Profile shielded address")
         static let checking = String(localized: "Checking the profile…", comment: "Profile shielded address")
         static let notKnown = String(localized: "Not known yet", comment: "Profile shielded address")
+        static let updatingProfile = String(localized: "Updating the profile…", comment: "Profile shielded address")
         static let notReady = String(localized: "Identity Shielded is not ready yet",
                                      comment: "Profile shielded address")
         static let notAvailable = String(localized: "Not available on this network yet",
@@ -278,12 +300,19 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private var generation = 0
     private var isReading = false
     private var isExecuting = false
+    /// The Edit Profile saves running now, by identity.
+    private var editProfileSaves: [Identifier] = []
+    /// True while this opening waits for an Edit Profile save of its scope's identity before its read.
+    private var waitingForSave = false
     private var openedAt: Date?
-    private var shownKind: ProfileShieldedAddressDisplayState.Kind?
+    /// The kind and the not-usable actions last logged, so a change of either is logged once.
+    private var shown: (kind: ProfileShieldedAddressDisplayState.Kind,
+                        disabled: Set<ProfileShieldedAddressSectionAction>)?
     private var subscriptions = Set<AnyCancellable>()
 
     init(store: ProfileShieldedAddressStore, reader: ProfileShieldedAddressStateReading,
-         readiness: AnyPublisher<Void, Never>, clock: ProfileShieldedAddressClock? = nil) {
+         readiness: AnyPublisher<Void, Never>, clock: ProfileShieldedAddressClock? = nil,
+         editProfileSaves: AnyPublisher<[Identifier], Never> = Just([]).eraseToAnyPublisher()) {
         self.store = store
         self.reader = reader
         self.clock = clock ?? SystemProfileShieldedAddressClock()
@@ -300,6 +329,10 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in Task { @MainActor in self?.scopeChanged() } }
             .store(in: &subscriptions)
+        // Taken at once, not on a later hop, so an opening right after `init` sees a save already running.
+        editProfileSaves
+            .sink { [weak self] saves in MainActor.assumeIsolated { self?.savesChanged(saves) } }
+            .store(in: &subscriptions)
     }
 
     /// The section over the session's store, a reader of its own and Identity Shielded's state ticks.
@@ -308,17 +341,20 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         return ProfileShieldedAddressSectionViewModel(
             store: coordinator.profileShieldedAddress,
             reader: PlatformAddressSyncCoordinator.liveProfileShieldedAddressReader(),
-            readiness: coordinator.identityShielded.$state.map { _ in () }.eraseToAnyPublisher())
+            readiness: coordinator.identityShielded.$state.map { _ in () }.eraseToAnyPublisher(),
+            editProfileSaves: DWProfileUpdateCoordinator.shared.$editProfileSaves.eraseToAnyPublisher())
     }
 
-    /// A new opening: starts from «Checking», with no step and no outcome from an earlier one, and reads.
+    /// A new opening: with no step and no outcome from an earlier one, it reads, or first waits for an Edit Profile
+    /// save of the scope's identity that is still running.
     func onAppear() {
         openedAt = clock.now
-        shownKind = nil
+        shown = nil
         DWLogger.log("PROFILE-SHIELDED section opened")
         confirmation = nil
         outcome = nil
-        startRead(onCheckAgain: false)
+        if waitingForSave { endWait(reason: "reopened") }
+        startOpeningRead()
     }
 
     /// Forwards a tap of the section.
@@ -333,14 +369,19 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         }
     }
 
-    /// Leaving My Profile drops the in-place step; nothing is written.
+    /// Leaving My Profile drops the in-place step and ends a wait for a save, so nothing is read for this
+    /// opening when the save ends; nothing is written.
     func onDisappear() {
         confirmation = nil
+        if waitingForSave {
+            endWait(reason: "closed")
+            generation += 1
+        }
         refresh()
     }
 
     func checkAgain() {
-        guard display.actions.contains(.checkAgain) else { return }
+        guard display.isUsable(.checkAgain) else { return }
         confirmation = nil
         outcome = nil
         startRead(onCheckAgain: true)
@@ -348,20 +389,20 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     /// Publish goes straight to the PIN: the notice is already on screen.
     func tapPublish() {
-        guard display.actions.contains(.publish) else { return }
+        guard display.isUsable(.publish) else { return }
         execute(.publish)
     }
 
-    /// Remove shows its confirmation in place, or the reason when the address is the profile's only field.
+    /// Remove shows its confirmation in place; a Remove shown not usable does nothing.
     func tapRemove() {
-        guard display.actions.contains(.remove), let reading = read?.reading else { return }
+        guard display.isUsable(.remove) else { return }
         outcome = nil
-        confirmation = reading.hasOtherFields ? .remove : .onlyFieldReason
+        confirmation = .remove
         refresh()
     }
 
     func tapReplace() {
-        guard display.actions.contains(.replace) else { return }
+        guard display.isUsable(.replace) else { return }
         outcome = nil
         confirmation = .replace
         refresh()
@@ -369,9 +410,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     func confirm() {
         switch confirmation {
-        case .some(.remove) where display.actions.contains(.confirmRemove): execute(.remove)
-        case .some(.replace) where display.actions.contains(.confirmReplace): execute(.replace)
-        case .some(.remove), .some(.replace), .some(.onlyFieldReason), .none: break
+        case .some(.remove) where display.isUsable(.confirmRemove): execute(.remove)
+        case .some(.replace) where display.isUsable(.confirmReplace): execute(.replace)
+        case .some(.remove), .some(.replace), .none: break
         }
     }
 
@@ -381,6 +422,51 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     }
 
     // MARK: - Internals
+
+    /// The opening's read, held while an Edit Profile save of the scope's identity runs (AC-11). No wait while
+    /// the store writes or holds the mark (AC-12): those states rank above it.
+    private func startOpeningRead() {
+        let next = store.scope
+        let storeState = next.map { store.state(for: $0) } ?? .idle
+        guard storeState == .idle, savesHoldRead(of: next) else {
+            startRead(onCheckAgain: false)
+            return
+        }
+        generation += 1
+        let waitGeneration = generation
+        scope = next
+        read = nil
+        isReading = false
+        waitingForSave = true
+        DWLogger.log("PROFILE-SHIELDED section waits for an Edit Profile save")
+        refresh()
+        Task { @MainActor in
+            await clock.sleep(seconds: ProfileShieldedAddressReader.timeLimit)
+            guard waitingForSave, waitGeneration == generation else { return }
+            endWait(reason: "timedOut")
+            read = .notKnown
+            refresh()
+        }
+    }
+
+    /// Whether a running Edit Profile save holds the read of `scope`: a save of its identity, or any save while the
+    /// scope is not resolved (the save is of the active identity, which the scope is not yet).
+    private func savesHoldRead(of scope: IdentityShieldedScope?) -> Bool {
+        guard let scope else { return !editProfileSaves.isEmpty }
+        return editProfileSaves.contains(scope.identityId)
+    }
+
+    private func savesChanged(_ saves: [Identifier]) {
+        editProfileSaves = saves
+        guard waitingForSave, !savesHoldRead(of: scope) else { return }
+        endWait(reason: "saveEnded")
+        startRead(onCheckAgain: false)
+    }
+
+    private func endWait(reason: String) {
+        waitingForSave = false
+        DWLogger.log("PROFILE-SHIELDED section wait ended reason=\(reason)")
+    }
 
     private func startRead(onCheckAgain: Bool) {
         generation += 1
@@ -413,7 +499,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             outcome = nil
         }
         confirmation = nil
-        startRead(onCheckAgain: false)
+        if waitingForSave { endWait(reason: "scopeChanged") }
+        startOpeningRead()
     }
 
     /// While the section says «not ready», each readiness tick of the scope owner reads by itself.
@@ -456,11 +543,12 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         let next = ProfileShieldedAddressDisplay.make(store: storeState, read: read, confirmation: confirmation,
                                                       outcome: outcome,
                                                       network: scope.flatMap(ProfileShieldedAddressReader.network(of:)),
-                                                      starting: isExecuting)
-        if next.kind != shownKind, let openedAt {
-            shownKind = next.kind
+                                                      starting: isExecuting, savingProfile: waitingForSave)
+        if next.kind != shown?.kind || next.disabledActions != shown?.disabled, let openedAt {
+            shown = (next.kind, next.disabledActions)
             let elapsed = String(format: "%.1f", clock.now.timeIntervalSince(openedAt))
-            DWLogger.log("PROFILE-SHIELDED section shows kind=\(Self.name(next.kind)) elapsed=\(elapsed)s")
+            let remove = next.disabledActions.contains(.remove) ? " remove=notUsable reason=onlyField" : ""
+            DWLogger.log("PROFILE-SHIELDED section shows kind=\(Self.name(next.kind))\(remove) elapsed=\(elapsed)s")
         }
         display = next
     }
@@ -469,6 +557,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         switch kind {
         case .writing: "writing"
         case .unconfirmed: "unconfirmed"
+        case .updatingProfile: "updatingProfile"
         case .notReady: "notReady"
         case .notAvailable: "notAvailable"
         case .checking: "checking"
