@@ -529,6 +529,34 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(clock.sleeps.last, 30, "a new opening gets its own 30 seconds")
     }
 
+    func testAScopeChangeAfterTheOpeningsLimitEndsAtOnceWithoutWaiting() async {
+        saves.send([Data(repeating: 5, count: 32)])
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notReady)
+
+        store.setScope(scope())
+        await settle()
+        XCTAssertEqual(clock.sleeps, [30], "a new wait started after the opening's limit")
+        XCTAssertEqual(sut.display.kind, .notKnown)
+        XCTAssertTrue(sectionReader.reads.isEmpty, "the section read during the save")
+    }
+
+    func testABackwardClockNeverStretchesTheWaitBeyondTheLimit() async {
+        saves.send([Data(repeating: 5, count: 32)])
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        clock.now -= 3_600
+        store.setScope(scope())
+        await settle()
+        XCTAssertEqual(clock.sleeps.last, 30)
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+    }
+
     func testTheWaitsTimeLimitStopsCountingOnceTheSaveEnds() async {
         let sut = await openedDuringASave()
         XCTAssertEqual(sut.display.kind, .updatingProfile)

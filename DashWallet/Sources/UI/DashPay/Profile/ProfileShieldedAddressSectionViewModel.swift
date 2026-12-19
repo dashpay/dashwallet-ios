@@ -392,6 +392,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         guard display.isUsable(.checkAgain) else { return }
         confirmation = nil
         outcome = nil
+        // A read the user asks for replaces the opening's: a wait for a save ends with it.
+        if waitingForSave { endWait(reason: "checkAgain") }
         startRead(onCheckAgain: true)
     }
 
@@ -440,9 +442,20 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             startRead(onCheckAgain: false)
             return
         }
-        let deadline = waitDeadline ?? clock.now.addingTimeInterval(ProfileShieldedAddressReader.timeLimit)
+        let limit = ProfileShieldedAddressReader.timeLimit
+        let deadline = waitDeadline ?? clock.now.addingTimeInterval(limit)
         waitDeadline = deadline
-        let remaining = max(0, deadline.timeIntervalSince(clock.now))
+        // Never more than the limit, whatever the device clock did since the deadline was set.
+        let remaining = min(limit, max(0, deadline.timeIntervalSince(clock.now)))
+        guard remaining > 0 else {
+            // The opening already waited its limit: it ends as a timed-out wait does, without waiting again.
+            generation += 1
+            scope = next
+            isReading = false
+            DWLogger.log("PROFILE-SHIELDED section wait ended reason=limitPassed")
+            endAtLimit()
+            return
+        }
         generation += 1
         waitCount += 1
         let thisWait = waitCount
@@ -456,14 +469,19 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             await clock.sleep(seconds: remaining)
             guard waitingForSave, thisWait == waitCount else { return }
             endWait(reason: "timedOut")
-            // Not ready ranks above not known (AC-13): without a scope the wait ends as the read would.
-            guard store.scope != nil else {
-                startRead(onCheckAgain: false)
-                return
-            }
-            read = .notKnown
-            refresh()
+            endAtLimit()
         }
+    }
+
+    /// The end of a wait that reached the opening's limit: not known, or not ready without a scope, which ranks
+    /// above it (AC-13).
+    private func endAtLimit() {
+        guard store.scope != nil else {
+            startRead(onCheckAgain: false)
+            return
+        }
+        read = .notKnown
+        refresh()
     }
 
     /// Whether a running Edit Profile save holds the read of `scope`: a save of its identity, or any save while the
