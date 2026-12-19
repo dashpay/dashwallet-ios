@@ -97,10 +97,17 @@ final class ShieldedRecoveryViewModel: ObservableObject {
         case ignore
     }
 
-    nonisolated static func tapAction(for phase: ShieldedTransferCoordinator.Phase) -> TapAction {
+    /// `resumeNext` is what the previous resume said about trying again: one
+    /// that would be refused the same way is not tried again from here.
+    nonisolated static func tapAction(for phase: ShieldedTransferCoordinator.Phase,
+                                      resumeNext: ShieldedTransferCoordinator.ResumeNext? = nil) -> TapAction {
         switch phase {
         case .idle: return .resume
-        case .failed: return .resetAndResume
+        case .failed:
+            switch resumeNext {
+            case .refused?, .contextGone?: return .ignore
+            case .again?, .unknown?, nil: return .resetAndResume
+            }
         case .signing, .locking, .proving, .broadcasting, .success, .submittedUnconfirmed: return .ignore
         }
     }
@@ -195,7 +202,7 @@ final class ShieldedRecoveryViewModel: ObservableObject {
             // Decided after the preflight await: a second tap may have started
             // an attempt in the meantime. No suspension point separates this
             // check from the coordinator's own single-flight gate.
-            switch Self.tapAction(for: coordinator.phase) {
+            switch Self.tapAction(for: coordinator.phase, resumeNext: coordinator.resumeNext) {
             case .resume:
                 break
             case .resetAndResume:

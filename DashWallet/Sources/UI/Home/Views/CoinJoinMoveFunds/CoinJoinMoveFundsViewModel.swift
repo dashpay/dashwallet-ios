@@ -791,6 +791,8 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
                 Self.logFailure("move to Shielded — resume refused, the active wallet changed")
                 DWLogger.log("CoinJoin move: Resume refused, the active wallet changed")
+                // That wallet's recovery owns the lock: no Resume here.
+                resumeOfUnconfirmedStopped = false
                 if !continuesUnconfirmed {
                     stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
                 }
@@ -810,8 +812,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 if continuesUnconfirmed {
                     unresumedLock = op
                     // Only where resuming the lock again is still the way on.
-                    resumeOfUnconfirmedStopped =
-                        ShieldedTransferCoordinator.resumeStaysTheWayOn(after: coordinator.lastFailure)
+                    resumeOfUnconfirmedStopped = coordinator.resumeNext == .again
                     SwiftDashSDKWalletState.shared.refreshCoinJoinBalance()
                     stage = .submittedUnconfirmed
                     return
@@ -856,8 +857,9 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             } else {
                 // A committed lock is resumed where that is still the way on;
                 // without one, a fresh move only where Rust allows it.
+                // A failure before any resume (nil) keeps the committed lock's retry.
                 let retryable = hasCommittedLock
-                    ? ShieldedTransferCoordinator.resumeStaysTheWayOn(after: coordinator.lastFailure)
+                    ? (coordinator.resumeNext ?? .again) == .again
                     : Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
                 // After a failure that may have sent, say so (#1615).
                 stage = .failed(

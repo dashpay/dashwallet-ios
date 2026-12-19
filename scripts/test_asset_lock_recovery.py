@@ -99,7 +99,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
                    "    func finishNewAssetLock(", "    static func keepsLockForRetry(",
                    "    var inputLimitCheck: AssetLockInputLimit.Check?",
                    "    enum SpendOutcome: Equatable {", "    nonisolated static func spendOutcome(",
-                   "    nonisolated static func resumeStaysTheWayOn(", "    nonisolated static func loggedError(",
+                   "    nonisolated static func resumeNext(afterResumeCallFailedWith", "    enum ResumeNext: Equatable {",
                    "    var mayRetryRecordedLock: Bool",
                    "    private func endUnconfirmed("):
         start = production.index(marker)
@@ -165,8 +165,7 @@ with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directo
         caller_method(runner, marker) for marker in (
             "    enum Phase: Equatable {", "    enum Notice: Equatable {",
             "    struct PlatformShieldCapacityChange: Equatable {",
-            "    func resumeCoreDrain(", "    private func apply(", "    private func notePlatformShieldCapacityChange(",
-            "    static func resumeWasRefused(")))
+            "    func resumeCoreDrain(", "    private func apply(", "    private func notePlatformShieldCapacityChange(")))
     policy = (repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/AssetLockInputPolicy.swift").read_text()
     start = policy.index("enum PossibleSendText {")
     end, depth = policy.index("{", start) + 1, 1

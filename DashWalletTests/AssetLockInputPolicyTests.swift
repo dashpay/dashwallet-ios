@@ -593,54 +593,37 @@ final class UnbanTopUpOutcomeTests: XCTestCase {
     }
 }
 
-/// After a stopped resume of a recorded lock, whether its Resume is offered
-/// again: only where resuming is still the way on.
-final class ResumeStaysTheWayOnTests: XCTestCase {
+/// What the resume call's own failure says about resuming the same lock
+/// again: Rust's class decides, and a recipient that will not match is
+/// refused whatever its class.
+final class ResumeNextTests: XCTestCase {
     private typealias Coordinator = ShieldedTransferCoordinator
 
-    func testOnlyAHeldLockOrAPassingRefusalKeepsTheResume() {
+    func testTheResumeCallsClassDecides() {
         let held = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 9, count: 36))!
-        let cases: [(Error?, Bool)] = [
-            (nil, true),
-            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
-                "held", payment: PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false))), true),
-            // Any class but `.lockHeld` names no lock to resume.
-            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
-                "not resumable", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))), false),
-            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.walletOperation(
-                "not resumable", payment: .maybeSent)), false),
-            (Coordinator.CoordinatorError.transferFailed(PlatformWalletError.assetLockRecipientMismatch(
-                "other", payment: PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false))), false),
-            (Coordinator.CoordinatorError.authCancelled, true),
-            (Coordinator.CoordinatorError.walletReloading, true),
-            (Coordinator.CoordinatorError.assetLockInFlight, true),
-            (Coordinator.CoordinatorError.resumeRecipientMismatch, false),
-            (Coordinator.CoordinatorError.drainRecipientUnknown, false),
-            // The address read before the resume call: its class is not the resume's.
-            (Coordinator.CoordinatorError.environmentUnavailable(PlatformWalletError.walletOperation(
-                "not bound", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))), true),
-            (CancellationError(), true),
+        let heldClass = PlatformPaymentClass(delivery: .lockHeld(held), isRetryable: false)
+        let cases: [(Error, Coordinator.ResumeNext)] = [
+            (PlatformWalletError.walletOperation("held", payment: heldClass), .again),
+            (PlatformWalletError.walletOperation(
+                "not resumable", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)), .refused),
+            (PlatformWalletError.walletOperation("timed out", payment: .maybeSent), .unknown),
+            (PlatformWalletError.walletOperation("no class"), .unknown),
+            (PlatformWalletError.assetLockRecipientMismatch("other", payment: heldClass), .refused),
+            (Coordinator.CoordinatorError.transferFailed(
+                PlatformWalletError.walletOperation("held", payment: heldClass)), .again),
         ]
-        for (failure, offered) in cases {
-            XCTAssertEqual(Coordinator.resumeStaysTheWayOn(after: failure), offered, "\(String(describing: failure))")
+        for (error, next) in cases {
+            XCTAssertEqual(Coordinator.resumeNext(afterResumeCallFailedWith: error), next, "\(error)")
         }
     }
-}
 
-/// The wallet's own shielded address is read before any payment call: its
-/// failure must not carry that read's class as a payment's.
-final class OwnShieldedAddressReadTests: XCTestCase {
-    func testAFailedReadIsAnEnvironmentFailureWithoutAPaymentClass() {
-        let notBound = PlatformWalletError.walletOperation(
-            "not bound", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
-        XCTAssertThrowsError(try ShieldedTransferCoordinator.readOwnShieldedAddress { throw notBound }) { error in
-            guard case ShieldedTransferCoordinator.CoordinatorError.environmentUnavailable = error else {
-                return XCTFail("\(error)")
-            }
-            XCTAssertNil(SpendFailureProof.delivery(of: error), "the read's class is not a payment's")
-            XCTAssertTrue(ShieldedTransferCoordinator.resumeStaysTheWayOn(after: error))
-            XCTAssertTrue(ShieldedTransferCoordinator.loggedError(error) is PlatformWalletError)
-        }
-        XCTAssertEqual(try ShieldedTransferCoordinator.readOwnShieldedAddress { Data([1]) }, Data([1]))
+    /// The Home recovery sheet does not try again a resume that would be
+    /// refused the same way, nor one whose wallet is gone.
+    func testTheRecoverySheetSkipsAResumeThatWouldRepeat() {
+        typealias Sheet = ShieldedRecoveryViewModel
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .again), .resetAndResume)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: nil), .resetAndResume)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .refused), .ignore)
+        XCTAssertEqual(Sheet.tapAction(for: .failed("x"), resumeNext: .contextGone), .ignore)
     }
 }

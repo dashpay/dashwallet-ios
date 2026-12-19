@@ -751,7 +751,7 @@ struct AssetLockRecoveryService {
             // lock held is a failure of this attempt, resumed again later.
             switch ShieldedTransferCoordinator.spendOutcome(error, spendCalled: true, lockHeld: true) {
             case .unknown:
-                let inner = ShieldedTransferCoordinator.loggedError(error)
+                let inner = AssetLockInputLimit.innermost(error)
                 DWLogger.log("Identity top-up resume: result unknown (\(type(of: inner))"
                     + ".\(AppLogMessage.caseName(of: inner) ?? "-"))")
                 return .submittedAwaitingSync

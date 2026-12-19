@@ -41,34 +41,17 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(runner.notice, .drainPending)
     }
 
-    /// A resume Rust refused with the lock still held keeps the failure: the
-    /// next step is another resume, not a wait for sync.
-    func testDrainRunnerKeepsAResumeRustRefusedWhileTheDrainIsPending() async {
+    /// A resume Rust refused with the lock still held leaves the pending
+    /// drain pending: its own Resume is the way on.
+    func testDrainRunnerLeavesAPendingDrainPendingAfterARefusalThatPasses() async {
         let recipient = Data(repeating: 7, count: 43)
         let (runner, manager) = drainRunner(
             recorded: recipient, markerRecipient: recipient, statusRead: .success(Self.pendingDrain(0x93)))
         manager.error = LockHeldRefusal(outPoint: .init(txid: Data(repeating: 0x93, count: 32), vout: 0))
         _ = await runner.resumeCoreDrain(context: Self.drainContext)
         XCTAssertEqual(manager.calls, 1)
-        XCTAssertEqual(runner.phase, .failed("test failure"))
-    }
-
-    /// The app's own gate refusals (another attempt holds the lock) say
-    /// nothing about the drain: it stays pending.
-    func testADrainResumeRefusedByTheAppsGateIsNotAFailureOfTheLock() {
-        XCTAssertFalse(InternalTransferRunner.resumeWasRefused(
-            phase: .failed("in use"), failure: ShieldedTransferCoordinator.CoordinatorError.assetLockInFlight))
-        XCTAssertTrue(InternalTransferRunner.resumeWasRefused(
-            phase: .failed("refused"),
-            failure: ShieldedTransferCoordinator.CoordinatorError.transferFailed(
-                PlatformWalletError.transactionBroadcastRejected("x"))))
-        XCTAssertTrue(InternalTransferRunner.resumeWasRefused(
-            phase: .failed("recipient"), failure: ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch))
-        XCTAssertFalse(InternalTransferRunner.resumeWasRefused(phase: .submittedUnconfirmed, failure: nil))
-        XCTAssertFalse(InternalTransferRunner.resumeWasRefused(
-            phase: .failed("env"),
-            failure: ShieldedTransferCoordinator.CoordinatorError.environmentUnavailable(NotSentRefusal())),
-            "the environment read's class is not the resume's")
+        XCTAssertEqual(runner.phase, .submittedUnconfirmed)
+        XCTAssertEqual(runner.notice, .drainPending)
     }
 
     private static let drainContext = CoreShieldedDrainContext(
@@ -302,11 +285,13 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertTrue(caller.canResumeUnconfirmedMove, "the lock is still the way on")
         XCTAssertEqual(caller.newDrainCalls, 0)
 
-        // The wallet changed: the sheet keeps the unknown result, asks nothing.
+        // The wallet changed: the sheet keeps the unknown result, asks
+        // nothing, and withdraws the Resume (that wallet's recovery owns it).
         SwiftDashSDKTransactionSender.CoinJoinWalletBinding.selected = nil
         await caller.retryShielded()
         XCTAssertEqual(manager.calls, 1)
         XCTAssertEqual(caller.stage, .submittedUnconfirmed)
+        XCTAssertFalse(caller.canResumeUnconfirmedMove)
     }
 
     /// A CoinJoin Resume Rust refused for good (the lock will not resume:
@@ -338,26 +323,41 @@ final class AssetLockRecoveryTests: XCTestCase {
     /// After a `.failed` attempt, the Send sheet offers its recorded lock
     /// again only where resuming is still the way on.
     func testTheSendSheetRetriesARecordedLockOnlyWhereThatIsTheWayOn() {
-        let cases: [(Error, Bool)] = [
-            (ShieldedTransferCoordinator.CoordinatorError.walletReloading, true),
-            (ShieldedTransferCoordinator.CoordinatorError.transferFailed(
-                LockHeldRefusal(outPoint: .init(txid: Data(repeating: 1, count: 32), vout: 0))), true),
-            (ShieldedTransferCoordinator.CoordinatorError.transferFailed(NotSentRefusal()), false),
-            (ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch, false),
-            (ShieldedTransferCoordinator.CoordinatorError.transferFailed(
-                PlatformWalletError.assetLockRecipientMismatch("other")), false),
+        let cases: [(ShieldedTransferCoordinator.ResumeNext, Bool)] = [
+            (.again, true), (.refused, false), (.unknown, false), (.contextGone, false),
         ]
         for (failure, offered) in cases {
             let coordinator = ShieldedTransferCoordinator(environment: .init(
                 manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
             coordinator.phase = .failed("test failure")
-            coordinator.lastFailure = failure
+            coordinator.resumeNext = failure
             coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 2, count: 32), vout: 0)
             let caller = SendRetryHarness(coordinator)
             caller.route = .coreToShielded
             caller.destinationRaw43 = Data(repeating: 6, count: 43)
             XCTAssertEqual(caller.canTryAgain, offered, "\(failure)")
         }
+    }
+
+    /// `retryLastAssetLock` itself refuses a recorded lock that will not
+    /// resume, whatever button called it: no PIN, no resume call.
+    func testRetryLastAssetLockRefusesALockThatWillNotResume() async {
+        let wallet = Data(repeating: 0x5a, count: 32)
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.resumeNext = .refused
+        coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 0x5b, count: 32), vout: 0)
+        coordinator.lastAssetLockContext = .init(walletId: wallet, networkScope: "testnet")
+        CoreShieldedDrainService.resolveManager = { _ in manager }
+        defer { CoreShieldedDrainService.resolveManager = nil }
+
+        await coordinator.retryLastAssetLock(recipientRaw43: Data(repeating: 6, count: 43))
+
+        XCTAssertEqual(coordinator.authorizations, 0)
+        XCTAssertEqual(manager.calls, 0)
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
     }
 
     /// A CoinJoin resume Rust refused with the lock still held says the move
@@ -911,6 +911,41 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(manager.calls, 1, "\(refusal)")
         XCTAssertEqual(coordinator.phase, .submittedUnconfirmed, "\(refusal)")
         XCTAssertFalse(caller.canResumeUnconfirmedLock, "\(refusal)")
+    }
+
+    /// A lock whose row is missing is refused before the PIN, the same way
+    /// on every tap: the Send sheet withdraws its Resume and leaves the lock
+    /// to the Home recovery (Roman, 2026-12-19). A lock whose wallet is no
+    /// longer active withdraws it too.
+    func testAResumeThatCannotStartHereWithdrawsTheResume() async {
+        for missingRow in [true, false] {
+            let wallet = Data(repeating: 0x5c, count: 32)
+            let manager = TestManager()
+            let coordinator = ShieldedTransferCoordinator(environment: .init(
+                manager: manager, walletId: wallet, shieldedRecipient: Data(repeating: 1, count: 43)))
+            coordinator.phase = .submittedUnconfirmed
+            coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 0x5d, count: 32), vout: 1)
+            coordinator.lastAssetLockContext = .init(walletId: wallet, networkScope: "testnet")
+            coordinator.unconfirmedMayResume = true
+            if missingRow {
+                ShieldedTransferCoordinator.rowLookup = { nil }
+                CoreShieldedDrainService.resolveManager = { _ in manager }
+            } else {
+                CoreShieldedDrainService.resolveManager = { _ in throw CoreShieldedDrainService.TestError.contextChanged }
+            }
+            defer { CoreShieldedDrainService.resolveManager = nil }
+            let caller = SendRetryHarness(coordinator)
+            caller.route = .coreToShielded
+            caller.destinationRaw43 = Data(repeating: 6, count: 43)
+            XCTAssertTrue(caller.canResumeUnconfirmedLock)
+
+            await coordinator.retryLastAssetLock(recipientRaw43: caller.destinationRaw43)
+
+            XCTAssertEqual(manager.calls, 0, "missing row: \(missingRow)")
+            XCTAssertEqual(coordinator.phase, .submittedUnconfirmed, "missing row: \(missingRow)")
+            XCTAssertEqual(coordinator.resumeNext, missingRow ? .refused : .contextGone)
+            XCTAssertFalse(caller.canResumeUnconfirmedLock, "missing row: \(missingRow)")
+        }
     }
 
     /// The fee-ceiling refusal applies only with Rust's proof and no lock

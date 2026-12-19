@@ -133,7 +133,6 @@ final class ShieldedTransferCoordinator {
         case authFailed, shieldedBalanceUnavailable, shieldedPoolFeeUnavailable, shieldedSweepChanged
         case shieldedSweepWaiting(UInt64), shieldedAmountExceedsBundle(UInt64)
         case coinJoinDrainRequiresSync, drainBalanceChanged
-        case environmentUnavailable(Error)
         var errorDescription: String? { "Authentication cancelled" }
     }
     enum Phase: Equatable {
@@ -185,6 +184,7 @@ final class ShieldedTransferCoordinator {
     var lockHeld = false
     var resuming = false
     var unconfirmedMayResume = false
+    var resumeNext: ResumeNext?
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment

@@ -317,11 +317,11 @@ final class InternalTransferRunner: ObservableObject {
         defer { isAwaitingAuthorization = false }
         let service = CoreShieldedDrainService()
         var attemptedResume = false
-        // A resume refused for this lock — by Rust with the lock still held,
-        // or by the app's own recipient check — keeps the failure `apply`
-        // showed, whatever the status re-read says or throws: the next step is
-        // a resume of that lock, not a wait for sync. The app's other gate
-        // refusals (the lock in use, a reloading wallet) leave it pending.
+        // A resume that would be refused the same way (`resumeNext ==
+        // .refused`: a recipient that will not match, a lock Rust will not
+        // resume, a missing row) keeps the failure `apply` showed, whatever
+        // the status re-read says or throws. Any other stop leaves the drain
+        // pending: its Resume is the drain's own.
         var resumeRefused = false
         do {
             let lookup: (operation: CoreShieldedDrainOperation, outcome: WalletDrainOutcome)?
@@ -367,7 +367,7 @@ final class InternalTransferRunner: ObservableObject {
                     recipientRaw43: pending.operation.recipient.externalRaw43,
                     expectedDrainContext: context, retryUnverifiedConsumption: true)
             }
-            resumeRefused = Self.resumeWasRefused(phase: coordinator.phase, failure: coordinator.lastFailure)
+            resumeRefused = coordinator.resumeNext == .refused
             let status = try await service.status(for: pending.operation)
             if status.drainVerdict == .completed {
                 // A concurrent resume can consume the lock while authorization
@@ -395,16 +395,6 @@ final class InternalTransferRunner: ObservableObject {
             }
         }
         return nil
-    }
-
-    /// Whether a drain resume ended refused for its lock: `.failed` after a
-    /// refusal Rust classed for the resume call (a resume ends `.failed` only
-    /// for one that names no unknown result) or the app's own recipient check. The
-    /// app's gate refusals, the environment read included, carry no class.
-    static func resumeWasRefused(phase: ShieldedTransferCoordinator.Phase, failure: Error?) -> Bool {
-        guard case .failed = phase, let failure else { return false }
-        return SpendFailureProof.delivery(of: failure) != nil
-            || ShieldedTransferCoordinator.isRecipientMismatch(failure)
     }
 
     /// The asset lock `request` builds from Core coins, for the input
