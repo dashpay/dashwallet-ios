@@ -309,6 +309,10 @@ extension SwiftDashSDKHost {
         var coinJoinRecovery: any CoinJoinRecoveryFlagResetting
         var restoreSyncGate: any InitialRestoreSyncGating
         var localStoreRoots: () throws -> WalletLocalStoreRoots
+        /// Where the host says it stopped (`runtimeDidStopNotification`).
+        var notificationCenter: NotificationCenter = .default
+        /// The contested-username fee the host's start and stop reset.
+        var contestedUsernameFee: @MainActor () -> ContestedUsernameFee = { ContestedUsernameFee.shared }
 
         @MainActor
         static var production: Collaborators {
@@ -1258,18 +1262,41 @@ final class SwiftDashSDKHost {
         return metrics
     }
 
+    /// Posted on main once a stop dropped the host's wallet and container: whatever was read from the old wallet,
+    /// network or identity is no longer the bound scope's (a network switch or Core start that failed, a stop).
+    static let runtimeDidStopNotification = Notification.Name("SwiftDashSDKHostRuntimeDidStop")
+
+    /// A stop's two steps in their one order: the host drops its references, then announces the stop, so whoever
+    /// hears it never reads the old wallet.
+    static func stopInOrder(dropReferences: () -> Void, announce: () -> Void) {
+        dropReferences()
+        announce()
+    }
+
+    /// The stop's log line: only a stop that dropped a runtime the host held writes one.
+    static func stopLogLine(heldRuntime: Bool) -> String? {
+        heldRuntime ? "HOST stopped" : nil
+    }
+
     /// Drop the host's references AFTER the manager teardown has completed.
     /// Split out of `stopAsync` so the shutdown-first ordering is the only
     /// public shape; never call this with a still-configured manager.
     private func clearRuntimeReferences() {
-        manager = nil
-        wallet = nil
-        sdk = nil
-        modelContainer = nil
-        runningNetwork = nil
-        ContestedUsernameFee.shared.runtimeDidStop()
-
-        DWLogger.log("HOST stopped")
+        let heldRuntime = manager != nil || wallet != nil || sdk != nil || modelContainer != nil
+            || runningNetwork != nil
+        Self.stopInOrder(
+            dropReferences: {
+                manager = nil
+                wallet = nil
+                sdk = nil
+                modelContainer = nil
+                runningNetwork = nil
+                collaborators.contestedUsernameFee().runtimeDidStop()
+            },
+            announce: {
+                if let line = Self.stopLogLine(heldRuntime: heldRuntime) { DWLogger.log(line) }
+                collaborators.notificationCenter.post(name: Self.runtimeDidStopNotification, object: nil)
+            })
     }
 
     // MARK: - Runtime bootstrap
@@ -1970,7 +1997,7 @@ final class SwiftDashSDKHost {
         wallet = resolvedWallet
         modelContainer = handles.modelContainer
         runningNetwork = handles.network
-        ContestedUsernameFee.shared.runtimeDidStart()
+        collaborators.contestedUsernameFee().runtimeDidStart()
         protocolCompatibility.attach(
             client: SwiftDashSDKProtocolCompatibilityClient(sdk: handles.sdk),
             network: String(describing: handles.network))

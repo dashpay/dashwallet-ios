@@ -114,8 +114,10 @@ final class ContactPaymentRecipientStoreTests: XCTestCase {
         let center = NotificationCenter()
         let source = CountingTransactionSource()
         let controlSource = CountingTransactionSource()
-        let home = HomeViewModel(transactionSource: source, recordCenter: center)
-        let control = HomeViewModel(transactionSource: controlSource, recordCenter: NotificationCenter())
+        let home = HomeViewModel(transactionSource: source, recordCenter: center, walletCenter: NotificationCenter(),
+                                 contactPayments: ShieldedContactPayments())
+        let control = HomeViewModel(transactionSource: controlSource, recordCenter: NotificationCenter(),
+                                    walletCenter: NotificationCenter(), contactPayments: ShieldedContactPayments())
         let settled = Date().addingTimeInterval(3)
         while source.passes == 0 || controlSource.passes == 0, Date() < settled {
             try? await Task.sleep(nanoseconds: 10_000_000)

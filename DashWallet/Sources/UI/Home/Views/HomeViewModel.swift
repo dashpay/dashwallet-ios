@@ -60,6 +60,11 @@ class HomeViewModel: ObservableObject {
 
     /// Where the app's own records post (`recordReloadNotifications`).
     private let recordCenter: NotificationCenter
+    /// Where the wallet the rows were read from says it changed or stopped (`activeWalletDidChangeNotification`,
+    /// `runtimeDidStopNotification`).
+    private let walletCenter: NotificationCenter
+    /// Where each History pass publishes the shielded Sent rows it names for a contact, for the contacts' profiles.
+    private let contactPayments: ShieldedContactPayments
     private var cancellableBag = Set<AnyCancellable>()
     private let queue = DispatchQueue(label: "HomeViewModel", qos: .userInitiated)
     /// Whether a reconcile pass is queued or running. `queue` is serial, so
@@ -73,6 +78,9 @@ class HomeViewModel: ObservableObject {
     /// single follow-up pass, so a burst of N notifications costs two passes
     /// (the one running plus one more that sees all of it), not N.
     private var reloadPassRequestedAgain = false
+    /// No History pass is running or waiting to run again; a pass's writes (its rows, the contacts' store) have
+    /// landed by then.
+    var isReloadPassIdle: Bool { !reloadPassInFlight && !reloadPassRequestedAgain }
     /// Triggers that arrived while a pass was in flight. They are not served
     /// by that pass — it is already past reading its inputs — but by the one
     /// follow-up pass `finishReloadPass()` schedules, however many arrived.
@@ -85,7 +93,8 @@ class HomeViewModel: ObservableObject {
     private var coinJoinSweepDialogShown: Bool = false
 
     static let shared: HomeViewModel = {
-        return HomeViewModel(transactionSource: SwiftDashSDKWalletSource())
+        return HomeViewModel(transactionSource: SwiftDashSDKWalletSource(), walletCenter: .default,
+                             contactPayments: .shared)
     }()
 
     private let transactionSource: TransactionSource
@@ -273,9 +282,13 @@ class HomeViewModel: ObservableObject {
     init(
         transactionSource: TransactionSource,
         evonodeEpochBlocksMonitor: EvonodeEpochBlocksMonitor = .shared,
-        recordCenter: NotificationCenter = .default
+        recordCenter: NotificationCenter = .default,
+        walletCenter: NotificationCenter,
+        contactPayments: ShieldedContactPayments
     ) {
         self.recordCenter = recordCenter
+        self.walletCenter = walletCenter
+        self.contactPayments = contactPayments
         self.transactionSource = transactionSource
         self.evonodeEpochBlocksMonitor = evonodeEpochBlocksMonitor
         syncModel.networkStatusDidChange = { status in
@@ -324,7 +337,10 @@ class HomeViewModel: ObservableObject {
     private init(previewShortcuts: [ShortcutAction]) {
         self.transactionSource = HomeViewModelPreviewTransactionSource()
         self.recordCenter = .default
+        self.walletCenter = .default
         self.evonodeEpochBlocksMonitor = .shared
+        // Never written by a preview: only a live wallet source publishes to it.
+        self.contactPayments = .shared
         self.isPreviewMode = true
         self.shortcutItems = previewShortcuts
     }
@@ -341,7 +357,31 @@ class HomeViewModel: ObservableObject {
             Self.historyReloads(for: PlatformAddressSyncCoordinator.shared.identityShielded)
                 .sink { [weak self] in self?.txReloadRequests.send() }
                 .store(in: &cancellableBag)
+            Self.scopeChanges(of: PlatformAddressSyncCoordinator.shared.identityShielded)
+                .sink { [weak self] in self?.contactPayments.clear() }
+                .store(in: &cancellableBag)
         }
+        // The host stopped (a network switch or Core start that failed, a stop): the rows were read from a wallet no
+        // longer bound, and a pass that read it before the stop is stale. A switch that succeeds clears again once
+        // the new wallet is bound (`activeWalletDidChangeNotification`).
+        walletCenter.publisher(for: SwiftDashSDKHost.runtimeDidStopNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.contactPayments.clear() } }
+            .store(in: &cancellableBag)
+    }
+
+    /// One event each time the active identity's scope (wallet, network, identity) changes: the rows a profile lists
+    /// were the old scope's until History's next pass.
+    @MainActor
+    static func scopeChanges(of store: IdentityShieldedAccountStore) -> AnyPublisher<Void, Never> {
+        var lastScope = store.scope
+        return store.$state
+            .compactMap { _ -> Void? in
+                let scope = store.scope
+                defer { lastScope = scope }
+                return scope != lastScope ? () : nil
+            }
+            .eraseToAnyPublisher()
     }
 
     /// One reload request each time the store's scope changes or its balance turns available.
@@ -394,7 +434,7 @@ class HomeViewModel: ObservableObject {
             }
             .store(in: &cancellableBag)
 
-        NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
+        walletCenter.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.clearCachedData()
@@ -412,9 +452,19 @@ class HomeViewModel: ObservableObject {
             .store(in: &cancellableBag)
     }
 
+    /// Hands this pass's shielded rows to the contacts' profiles (`ShieldedContactPayments`); only a live wallet's,
+    /// and only while the scope is still the one the pass started in (`generation`).
+    private func publishContactPayments(_ shieldedItems: [ShieldedActivityItem], generation: Int) {
+        guard transactionSource.isLiveWalletSource else { return }
+        let contactPayments = contactPayments
+        DispatchQueue.main.async { contactPayments.replace(with: shieldedItems, generation: generation) }
+    }
+
     /// Clears all cached transaction data when switching networks
     private func clearCachedData() {
         DWLogger.log("HomeViewModel: Network changed, clearing cached transaction data")
+        // The rows a contact's profile lists were the old wallet's or network's until History's next pass.
+        MainActor.assumeIsolated { contactPayments.clear() }
 
         // Dispatch to self.queue to ensure thread-safe access to txByHash, coinJoinTxSets
         // These properties are also accessed/modified in reloadTxDataSource() on self.queue
@@ -670,8 +720,10 @@ class HomeViewModel: ObservableObject {
             // it started.
             let selectedFilters = self.selectedFilters
             let startedAt = Date()
+            let generation = self.contactPayments.generation
             self.queue.async { [weak self] in
-                self?.performReload(selectedFilters: selectedFilters, startedAt: startedAt)
+                self?.performReload(selectedFilters: selectedFilters, startedAt: startedAt,
+                                    contactPaymentsGeneration: generation)
                 self?.finishReloadPass()
             }
         }
@@ -704,7 +756,9 @@ class HomeViewModel: ObservableObject {
         }
     }
 
-    private func performReload(selectedFilters: Set<TransactionFilterCategory>, startedAt: Date) {
+    /// `contactPaymentsGeneration`: `ShieldedContactPayments.generation` when the pass was requested (main actor).
+    private func performReload(selectedFilters: Set<TransactionFilterCategory>, startedAt: Date,
+                               contactPaymentsGeneration: Int) {
         // `startedAt` is stamped when the pass was REQUESTED, on the main
         // actor. `workStartedAt` is when it actually got the queue. Reporting
         // only their sum reads a backlog as a slow pass — which is exactly how
@@ -767,7 +821,8 @@ class HomeViewModel: ObservableObject {
             selectedFilters: selectedFilters,
             startedAt: startedAt,
             workStartedAt: workStartedAt,
-            pageCompleted: false)
+            pageCompleted: false,
+            contactPaymentsGeneration: contactPaymentsGeneration)
     }
 
     /// Replace the window cache with a freshly fetched first page.
@@ -838,6 +893,7 @@ class HomeViewModel: ObservableObject {
         isLoadingMoreHistory = true
         let selectedFilters = self.selectedFilters
         let startedAt = Date()
+        let generation = MainActor.assumeIsolated { contactPayments.generation }
         queue.async { [weak self] in
             guard let self else { return }
             let workStartedAt = Date()
@@ -864,7 +920,8 @@ class HomeViewModel: ObservableObject {
                 selectedFilters: selectedFilters,
                 startedAt: startedAt,
                 workStartedAt: workStartedAt,
-                pageCompleted: true)
+                pageCompleted: true,
+                contactPaymentsGeneration: generation)
         }
     }
 
@@ -898,7 +955,8 @@ class HomeViewModel: ObservableObject {
         selectedFilters: Set<TransactionFilterCategory>,
         startedAt: Date,
         workStartedAt: Date,
-        pageCompleted: Bool
+        pageCompleted: Bool,
+        contactPaymentsGeneration: Int
     ) {
         let transactions = timelineInputTransactions()
 
@@ -914,6 +972,7 @@ class HomeViewModel: ObservableObject {
         // row that resolves once that day is paged in.
         let shieldedItems = SwiftDashSDKWalletSource.fetchShieldedActivity(
             coreTransactions: transactions)
+        publishContactPayments(shieldedItems, generation: contactPaymentsGeneration)
         // An own withdrawal's row gives way to its Core payout in the same loaded window.
         let creditSendItems = SwiftDashSDKWalletSource.fetchCreditSendActivity(coreTransactions: transactions)
         self.coinJoinTxSets = [:]
@@ -998,19 +1057,9 @@ class HomeViewModel: ObservableObject {
         let unknownDateKey = String(
             localized: "Date unknown",
             comment: "History group header for restored shielded operations whose original date is not recoverable")
+        items.sortInHistoryOrder()
         let groupedItems = Dictionary(
-            grouping: items.sorted(by: { lhs, rhs in
-                guard lhs.date == rhs.date else { return lhs.date > rhs.date }
-                // Equal dates: the shared `.distantPast` sentinel of the
-                // "Date unknown" band orders by exact on-chain sequence,
-                // newest (highest note position) first; same-timestamp
-                // dated rows (same-block bursts) fall through to the id so
-                // their order is stable across rebuilds.
-                let lhsKey = lhs.chainOrderKey ?? 0
-                let rhsKey = rhs.chainOrderKey ?? 0
-                guard lhsKey == rhsKey else { return lhsKey > rhsKey }
-                return lhs.id > rhs.id
-            }),
+            grouping: items,
             by: {
                 $0.hasKnownDate
                     ? DWDateFormatter.sharedInstance.dateOnly(from: $0.date)
@@ -1261,8 +1310,7 @@ class HomeViewModel: ObservableObject {
 
                             // Add to new group (similar to new item logic)
                             if let newGroupIndex = self.txItems.firstIndex(where: { $0.id == newDateKey }) {
-                                self.txItems[newGroupIndex].items.append(txItem)
-                                self.txItems[newGroupIndex].items.sort { $0.date > $1.date }
+                                self.txItems[newGroupIndex].items.insertInHistoryOrder(txItem)
                             } else {
                                 let newGroup = TransactionGroup(id: newDateKey, date: txItem.date, items: [txItem])
                                 let insertIndex = self.txItems.firstIndex(where: { $0.date < txItem.date })
@@ -1280,11 +1328,7 @@ class HomeViewModel: ObservableObject {
                         DispatchQueue.main.async {
                             guard groupIndex < self.txItems.count,
                                   itemIndex < self.txItems[groupIndex].items.count else { return }
-                            var updatedGroup = self.txItems[groupIndex]
-                            var updatedItems = updatedGroup.items
-                            updatedItems[itemIndex] = txItem
-                            updatedGroup.items = updatedItems
-                            self.txItems[groupIndex] = updatedGroup
+                            self.txItems[groupIndex].items.replaceInHistoryOrder(at: itemIndex, with: txItem)
                         }
                     }
                 }
@@ -1297,8 +1341,7 @@ class HomeViewModel: ObservableObject {
                 // a full reload may replace all groups between these queues.
                 DispatchQueue.main.async {
                     if let currentGroupIndex = self.txItems.firstIndex(where: { $0.id == newDateKey }) {
-                        self.txItems[currentGroupIndex].items.append(txItem)
-                        self.txItems[currentGroupIndex].items.sort { $0.date > $1.date }
+                        self.txItems[currentGroupIndex].items.insertInHistoryOrder(txItem)
                     } else {
                         let newGroup = TransactionGroup(id: newDateKey, date: txItem.date, items: [txItem])
                         let insertIndex = self.txItems.firstIndex(where: { $0.date < txItem.date })
@@ -2210,24 +2253,24 @@ class SwiftDashSDKWalletSource: TransactionSource {
             return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
         }
         let accounts = onMain { historyIdentityAccounts(walletId: walletId) }
-        let contactNames = onMain {
-            historyContactNames(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts)
+        let contacts = onMain {
+            historyContacts(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts)
         }
         return fetchShieldedActivity(container: container, walletId: walletId,
                                      coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
                                      activeIdentityAccount: accounts.active,
                                      walletIdentityAccounts: accounts.wallet,
-                                     contactNamesByAddress: contactNames,
+                                     contactsByAddress: contacts,
                                      answering: ownershipAnswering(walletId: walletId))
     }
 
-    /// The contact names History's shielded rows of `walletId` take: the contact list's, and each recorded contact
-    /// payment's (`paidContactRecipients`).
+    /// The contacts History's shielded rows of `walletId` are named for, by address: the contact list's, and each
+    /// recorded contact payment's (`paidContactRecipients`).
     @MainActor
-    static func historyContactNames(
+    static func historyContacts(
         walletId: Data, contacts: [ContactItem], coordinator: PlatformAddressSyncCoordinator = .shared,
         store: ContactPaymentRecipientStore = .shared
-    ) -> [Data: String] {
+    ) -> [Data: ShieldedContactAttribution] {
         ShieldedHistoryContactNames.byAddress(
             contacts, paid: paidContactRecipients(walletId: walletId, coordinator: coordinator, store: store))
     }
@@ -2389,14 +2432,14 @@ class SwiftDashSDKWalletSource: TransactionSource {
         withdrawalStore: ShieldedWithdrawalStore = .shared,
         activeIdentityAccount: UInt32? = nil,
         walletIdentityAccounts: [UInt32] = [],
-        contactNamesByAddress: [Data: String] = [:],
+        contactsByAddress: [Data: ShieldedContactAttribution] = [:],
         owns: @escaping (UInt32, Data) -> Bool? = { _, _ in nil }
     ) -> [ShieldedActivityItem] {
         fetchShieldedActivity(
             container: container, walletId: walletId, coreTransactions: coreTransactions,
             ownShieldedRaw43: ownShieldedRaw43, withdrawalStore: withdrawalStore,
             activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            contactNamesByAddress: contactNamesByAddress, answering: answering(owns))
+            contactsByAddress: contactsByAddress, answering: answering(owns))
     }
 
     /// As above, with every ownership question of the read answered in one call.
@@ -2408,7 +2451,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         withdrawalStore: ShieldedWithdrawalStore = .shared,
         activeIdentityAccount: UInt32?,
         walletIdentityAccounts: [UInt32] = [],
-        contactNamesByAddress: [Data: String] = [:],
+        contactsByAddress: [Data: ShieldedContactAttribution] = [:],
         answering: OwnershipAnswering
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
@@ -2421,7 +2464,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         // listed, old identities' included.
         let (paired, ownedAddresses) = pairedShieldedActivity(
             rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            namedAddresses: Set(contactNamesByAddress.keys), answering: answering)
+            namedAddresses: Set(contactsByAddress.keys), answering: answering)
         let listedRows = rowsThePairingKept(rows, paired: paired)
         let ownTransfers = ownTransferPresentations(paired)
 
@@ -2597,7 +2640,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     ownTransfer: ownTransfers[
                         ShieldedActivityItem.id(entryId: row.entryId, accountIndex: row.accountIndex)],
                     // The wallet's own address names no contact, whoever publishes it (AC-17).
-                    contactName: isOwnDestination ? nil : contactNamesByAddress[row.counterparty]))
+                    contact: isOwnDestination ? nil : contactsByAddress[row.counterparty]))
             default:
                 items.append(ShieldedActivityItem(
                     row: row,

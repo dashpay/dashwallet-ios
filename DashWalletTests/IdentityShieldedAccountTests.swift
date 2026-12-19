@@ -932,15 +932,16 @@ final class IdentityShieldedAccountTests: XCTestCase {
         let address = Data(repeating: 0x43, count: 43)
         let alice = ContactPaymentRecipient(contactIdentityId: Data(repeating: 0xA1, count: 32), name: "alice")
 
-        XCTAssertTrue(SwiftDashSDKWalletSource.historyContactNames(
+        XCTAssertTrue(SwiftDashSDKWalletSource.historyContacts(
             walletId: walletId, contacts: [], coordinator: coordinator, store: records).isEmpty, "no scope yet")
         coordinator.refreshIdentityShieldedScope(trigger: "test")
         let scope = try XCTUnwrap(store.scope)
         records.record(address: address, recipient: alice, scope: scope)
 
-        XCTAssertEqual(SwiftDashSDKWalletSource.historyContactNames(
-            walletId: walletId, contacts: [], coordinator: coordinator, store: records), [address: "alice"])
-        XCTAssertTrue(SwiftDashSDKWalletSource.historyContactNames(
+        XCTAssertEqual(SwiftDashSDKWalletSource.historyContacts(
+            walletId: walletId, contacts: [], coordinator: coordinator, store: records).mapValues(\.name),
+            [address: "alice"])
+        XCTAssertTrue(SwiftDashSDKWalletSource.historyContacts(
             walletId: Data(repeating: 8, count: 32), contacts: [], coordinator: coordinator, store: records).isEmpty,
             "another wallet's History")
     }
@@ -1260,6 +1261,23 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(reloads, 3, "available again after syncing")
         store.setScope(nil)
         XCTAssertEqual(reloads, 4)
+        subscription.cancel()
+    }
+
+    /// The profiles' shielded rows are cleared on every scope change and only then (pay-contact-from-profile
+    /// ADR-0001): a balance turning available is the same scope.
+    func testTheContactPaymentsAreClearedOnEveryScopeChangeOnly() async {
+        let sdk = FakeSDK()
+        let store = makeStore(sdk)
+        var changes = 0
+        let subscription = HomeViewModel.scopeChanges(of: store).sink { changes += 1 }
+        store.setScope(scopeA)
+        XCTAssertEqual(changes, 1)
+        sdk.readResults = [.success(.scannedThisSession(1))]
+        await store.syncPassFinished()
+        XCTAssertEqual(changes, 1, "the same scope turned available")
+        store.setScope(nil)
+        XCTAssertEqual(changes, 2)
         subscription.cancel()
     }
 
