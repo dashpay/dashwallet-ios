@@ -27,6 +27,9 @@ enum PlatformWalletError: Error {
              .consensusRejection: return .maybeSent
         case .transactionBroadcastRejected: return .notSent
         // Rust names the lock it refused; the tests do not read which one.
+        // Rust names no lock for a mismatch on a consumption-unknown row.
+        case .assetLockRecipientMismatch(let detail) where detail == "consumption unknown":
+            return .maybeSent
         case .assetLockRecipientMismatch:
             return .lockHeld(AssetLockBuiltOutPoint(txid: Data(repeating: 0, count: 32), vout: 0))
         // The stand-in for a failure Rust gave no class.

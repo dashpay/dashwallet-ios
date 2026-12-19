@@ -28,6 +28,29 @@ final class AssetLockRecoveryTests: XCTestCase {
         }
     }
 
+    /// A drain resume refused for good keeps the failure: a missing row
+    /// keeps `.failed` though the drain reads pending; a recipient mismatch
+    /// Rust classed `.maybeSent` (consumption unknown) is an unknown result,
+    /// reported as pending.
+    func testDrainRunnerKeepsOnlyARefusalThatEndedFailed() async {
+        let recipient = Data(repeating: 7, count: 43)
+        let (missing, missingManager) = drainRunner(
+            recorded: recipient, markerRecipient: recipient, statusRead: .success(Self.pendingDrain(0x94)))
+        ShieldedTransferCoordinator.rowLookup = { nil }
+        _ = await missing.resumeCoreDrain(context: Self.drainContext)
+        XCTAssertEqual(missingManager.calls, 0)
+        guard case .failed = missing.phase else { return XCTFail("missing row: \(missing.phase)") }
+
+        let (unknown, unknownManager) = drainRunner(
+            recorded: recipient, markerRecipient: recipient, statusRead: .success(Self.pendingDrain(0x95)))
+        unknownManager.error = PlatformWalletError.assetLockRecipientMismatch("consumption unknown")
+        _ = await unknown.resumeCoreDrain(context: Self.drainContext)
+        XCTAssertEqual(unknownManager.calls, 1)
+        XCTAssertEqual(unknown.coordinator.resumeNext, .refused)
+        XCTAssertEqual(unknown.phase, .submittedUnconfirmed)
+        XCTAssertEqual(unknown.notice, .drainPending)
+    }
+
     /// A resume that may have gone out (no class from Rust) reports the
     /// pending drain as pending.
     func testDrainRunnerReportsAnUnknownResumeOfAPendingDrainAsPending() async {
@@ -1075,9 +1098,10 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(coordinator.resumeNext, .again)
     }
 
-    /// A CoinJoin Try again from the failed stage with no wallet bound for a
-    /// moment asks nothing and keeps the Try again.
-    func testACoinJoinRetryWithNoWalletBoundKeepsTheRetry() async {
+    /// A CoinJoin resume with no wallet bound for a moment asks nothing and
+    /// leaves the screen as it was (the failed stage's case:
+    /// `testACoinJoinRetryWithNoWalletBoundKeepsTheFailureText`).
+    func testACoinJoinRetryWithNoWalletBoundLeavesTheScreen() async {
         let wallet = Data(repeating: 0x66, count: 32)
         let manager = TestManager()
         let coordinator = ShieldedTransferCoordinator(environment: .init(
