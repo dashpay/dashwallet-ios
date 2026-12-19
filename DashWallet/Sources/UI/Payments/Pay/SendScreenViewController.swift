@@ -211,11 +211,25 @@ extension DWBasePayViewController {
     /// source a contact payment can have).
     func pushExternalSendAmount(viewModel: SendViewModel,
                                 onSendCompleted: @escaping () -> Void) {
+        // A new send: a model kept by the host (the Payments tab's Send form)
+        // may still hold the hand-off of the one it finished.
+        viewModel.endSendHandOff()
         let screen = ExternalSendAmountScreen(
             viewModel: viewModel,
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },
             onContinueCore: { [weak self] address, amountDuffs in
-                self?.continueCore(address: address, amountDuffs: amountDuffs)
+                guard let self else { return }
+                // The processor signs and broadcasts over this step: from its
+                // confirm until it is known to have sent nothing, the amount is
+                // not judged against the balance that payment spends.
+                self.paymentSendingDidChange = { [weak viewModel] sending in
+                    if sending {
+                        viewModel?.sendWasHandedOff()
+                    } else {
+                        viewModel?.endSendHandOff()
+                    }
+                }
+                self.continueCore(address: address, amountDuffs: amountDuffs)
             },
             onContinueContact: { [weak self] in
                 // Not through `self?`: the review's Send committed the
@@ -274,11 +288,11 @@ extension SendScreenViewController: NavigationBarDisplayable {
 // MARK: - ExternalSendAmountHostingController
 
 /// The amount step's host. Holds the swipe-back, and the swipe-down of a
-/// sheet it sits in, while a contact payment is being signed or sent:
-/// leaving the step then would strand the signed payment, or hide its
-/// outcome — the failure, or the "don't send it again" notice — and leave the
-/// contact one tap from paying again. The screen's own back control is held
-/// the same way.
+/// sheet it sits in, while a contact payment is being signed or sent, or any
+/// send waits for the network: leaving the step then would strand the signed
+/// payment, or hide its outcome — the failure, or the "don't send it again"
+/// notice — and leave the recipient one tap from being paid again. The
+/// screen's own back control is held the same way.
 private final class ExternalSendAmountHostingController: UIHostingController<ExternalSendAmountScreen> {
     private let viewModel: SendViewModel
     private var sending: AnyCancellable?
@@ -295,14 +309,12 @@ private final class ExternalSendAmountHostingController: UIHostingController<Ext
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        #if DASHPAY
-        sending = viewModel.isContactPaymentInFlightPublisher
+        sending = viewModel.isSendBusyPublisher
             .receive(on: RunLoop.main)
             .sink { [weak self] isSending in
                 self?.navigationController?.interactivePopGestureRecognizer?.isEnabled = !isSending
                 self?.navigationController?.isModalInPresentation = isSending
             }
-        #endif
     }
 
     override func viewWillDisappear(_ animated: Bool) {

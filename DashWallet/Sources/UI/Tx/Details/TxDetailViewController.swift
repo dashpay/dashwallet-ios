@@ -808,11 +808,22 @@ class SuccessTxDetailViewController: TXDetailViewController, NavigationBarDispla
     internal var closeButton: ActionButton!
 
     override func closeAction() {
+        // Close and VoiceOver's escape both land here: the send flow finishes once.
+        guard !isBeingDismissed else { return }
         dismiss(animated: true) { [weak self] in
             if let wSelf = self {
                 wSelf.delegate?.txDetailViewControllerDidFinish(controller: wSelf)
             }
         }
+    }
+
+    /// Presented with only Close as the way out (`modalInPresentation`):
+    /// VoiceOver's escape closes it the same way, so the send flow finishes
+    /// and the sent payment leaves the form.
+    override func accessibilityPerformEscape() -> Bool {
+        guard presentedViewController == nil else { return super.accessibilityPerformEscape() }
+        closeAction()
+        return true
     }
 
     override func configureHierarchy() {

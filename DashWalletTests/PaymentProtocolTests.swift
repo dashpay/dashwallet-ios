@@ -2163,6 +2163,26 @@ final class BIP70PaymentServiceTests: XCTestCase {
         intent.amount = 42_000_000
         XCTAssertEqual(intent.amount, 42_000_000)
     }
+
+    // MARK: Diagnostic log lines
+
+    func testExpiryIsLoggedAsTimeLeft() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(BIP70PaymentService.expiryDescription(0, now: now), "never")
+        XCTAssertEqual(BIP70PaymentService.expiryDescription(1_000_840, now: now), "in 840 s")
+        XCTAssertEqual(BIP70PaymentService.expiryDescription(999_988, now: now), "expired 12 s ago")
+    }
+
+    func testTextFromOutsideTheAppIsLoggedOnOneLineAndCut() {
+        XCTAssertEqual(AppLogMessage.singleLine("Thank you\nfor your order", maxLength: 200), "Thank you for your order")
+        XCTAssertEqual(AppLogMessage.singleLine(String(repeating: "a", count: 500), maxLength: 200).count, 200)
+        XCTAssertEqual(AppLogMessage.singleLine("a\rb\u{2028}c\u{0007}d", maxLength: 200), "a b c d")
+    }
+
+    func testAnyExpiryAMerchantSendsIsPrintable() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertTrue(BIP70PaymentService.expiryDescription(UInt64.max, now: now).hasPrefix("in "))
+    }
 }
 
 /// Redirects every https request to the same path over http, and serves a payment request there.

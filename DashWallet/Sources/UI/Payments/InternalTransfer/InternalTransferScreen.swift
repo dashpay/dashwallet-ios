@@ -199,7 +199,8 @@ struct InternalTransferScreen: View {
                 identityTopUp: submission.identityTopUp,
                 identityWithdrawal: submission.identityWithdrawal,
                 onCancel: { confirmation = nil },
-                onSubmitted: {
+                onSubmitted: { handedOff in
+                    if handedOff { viewModel.transferWasHandedOff() }
                     leavesAfterConfirmation = true
                     confirmation = nil
                 },

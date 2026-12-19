@@ -54,6 +54,11 @@ final class SendViewModel: ObservableObject {
         didSet { destinationDidChange() }
     }
     @Published private(set) var destination: DestinationKind? = nil
+    /// A confirmed send is waiting for the network (`SendInFlight`): from the broadcast to its
+    /// outcome. The amount step's Continue shows progress and the step cannot be left meanwhile,
+    /// so the outcome lands on the screen the send ran from.
+    @Published private(set) var isSendWaitingForNetwork = SendInFlight.isActive
+
     #if DASHPAY
     /// The DashPay contact this send pays, when the flow was opened from the
     /// contact picker instead of the address field.
@@ -75,10 +80,12 @@ final class SendViewModel: ObservableObject {
     /// payment or hide its outcome. False while the review itself is open —
     /// the review sheet covers the step then.
     var isContactPaymentInFlight: Bool { isPreparingContactPayment || contactReview.isSending }
-    var isContactPaymentInFlightPublisher: AnyPublisher<Bool, Never> {
-        $contactReview.map(\.isSending)
-            .combineLatest($isPreparingContactPayment)
-            .map { $0 || $1 }
+    /// The step is busy with a send: a contact payment in flight or any send waiting for the
+    /// network. The host holds its back and dismiss gestures while it is true.
+    var isSendBusyPublisher: AnyPublisher<Bool, Never> {
+        $isSendWaitingForNetwork
+            .combineLatest($contactReview.map(\.isSending), $isPreparingContactPayment)
+            .map { $0 || $1 || $2 }
             .removeDuplicates()
             .eraseToAnyPublisher()
     }
@@ -191,6 +198,10 @@ final class SendViewModel: ObservableObject {
             isSending = false
         }
     }
+    #else
+    var isSendBusyPublisher: AnyPublisher<Bool, Never> {
+        $isSendWaitingForNetwork.removeDuplicates().eraseToAnyPublisher()
+    }
     #endif
     /// The balance the user is sending FROM. Constrained to
     /// `validSources`; re-picked automatically when the destination changes.
@@ -207,8 +218,15 @@ final class SendViewModel: ObservableObject {
     /// `source` isn't mistaken for a user pick.
     private var isDerivingSource = false
     private var isApplyingMax = false
+    /// Set while a unit switch re-renders the amount.
+    private var isConvertingUnit = false
     @Published var amountText: String = "0" {
         didSet {
+            // Only the user's edit ends a hand-off (their Max tap ends it in
+            // `fillMaxFromWallet`): Max re-applied after a quote or a
+            // balance publication, or the amount re-rendered in the other
+            // unit, is not a new entry.
+            if !isApplyingMax, !isConvertingUnit, amountText != oldValue { endSendHandOff() }
             #if DASHPAY
             // A new amount is a new attempt — including one Max filled in, so
             // this precedes the guard below. The previous failure described an
@@ -406,6 +424,9 @@ final class SendViewModel: ObservableObject {
                 defer { isApplyingMax = false }
                 amountText = text
             } else {
+                // The same amount in the other unit: not a new entry.
+                isConvertingUnit = true
+                defer { isConvertingUnit = false }
                 convertAmountText(from: oldValue, to: unit)
             }
         }
@@ -537,6 +558,12 @@ final class SendViewModel: ObservableObject {
         SyncingActivityMonitor.shared.add(observer: self)
         isChainSynced = SyncingActivityMonitor.shared.state == .syncDone
 
+        // Both notifications are posted on the main queue, in claim order.
+        NotificationCenter.default.publisher(for: SendInFlight.didBeginNotification).map { _ in true }
+            .merge(with: NotificationCenter.default.publisher(for: SendInFlight.didEndNotification).map { _ in false })
+            .sink { [weak self] in self?.isSendWaitingForNetwork = $0 }
+            .store(in: &cancellables)
+
         // A nested `ObservableObject` does not announce through its owner.
         coreDrainMaxCancellable = coreDrainMax.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -561,6 +588,9 @@ final class SendViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                // Another wallet or network: the handed-off send spent the
+                // previous one's balance. A rebind of the same wallet keeps it.
+                if self.activeWalletContext() != self.handOffWalletContext { self.endSendHandOff() }
                 self.withdrawalAmountChecker.reset()
                 self.preflightTask?.cancel()
                 self.preflightTask = nil
@@ -752,6 +782,7 @@ final class SendViewModel: ObservableObject {
     }
 
     private func destinationDidChange() {
+        endSendHandOff()
         #if DASHPAY
         // A contact send has no address. Its destination was set outright by
         // `setContactRecipient`, so it must not be re-derived from the empty
@@ -803,6 +834,7 @@ final class SendViewModel: ObservableObject {
     }
 
     private func sourceDidChange() {
+        endSendHandOff()
         if !isDerivingSource {
             userPickedSource = true
         }
@@ -1093,6 +1125,14 @@ final class SendViewModel: ObservableObject {
     /// - Returns: the payment's wire-order txid on success; `nil` when it
     ///   failed, with the reason on `amountValidationMessage`.
     func sendToContact() async -> Data? {
+        let txid = await broadcastReviewedContactPayment()
+        // A payment known not to have gone out hands the step back with its
+        // reason. An unknown outcome keeps it: the payment may have been sent.
+        if txid == nil, !isSendingToContact, !contactSendOutcomeIsUnknown { endSendHandOff() }
+        return txid
+    }
+
+    private func broadcastReviewedContactPayment() async -> Data? {
         // Taking the review spends it: a second call finds nothing to send.
         guard let duffs = updateContactReview({ $0.take() }) else { return nil }
         defer { updateContactReview { $0.finish() } }
@@ -1114,6 +1154,8 @@ final class SendViewModel: ObservableObject {
         }
         contactSendError = nil
         contactBalanceMissDuffs = nil
+        // The payment goes out from here; a review refused above sent nothing.
+        sendWasHandedOff()
 
         do {
             // The PIN prompt comes inside the broadcast and can stay up for a
@@ -1664,6 +1706,43 @@ final class SendViewModel: ObservableObject {
             || (source == .platform && !platformBalanceState.isAvailable))
     }
 
+    /// Set from the moment a send of this step goes out (a contact payment's
+    /// broadcast, the L1 payment processor's confirm, or `SendConfirmSheet`
+    /// finishing) until it is known to have sent nothing, the entry changes,
+    /// or the amount step is opened again. That send spends the balance the
+    /// amount was checked against, and this step can be on screen meanwhile:
+    /// while a sheet over it closes, or before the success screen opens.
+    @Published private(set) var isSendHandedOff = false
+    /// The wallet and network the handed-off send spends.
+    private var handOffWalletContext: ActiveWalletContext?
+    /// Reads the active wallet and network; a test replaces it.
+    var activeWalletContext: () -> ActiveWalletContext = { .current }
+
+    /// A send of the amount on screen went out: the amount is no longer judged
+    /// against the balance it is spending.
+    func sendWasHandedOff() {
+        guard !isSendHandedOff else { return }
+        DWLogger.log("Send: handed off, the balance check stops until it is known unsent or the entry changes")
+        isSendHandedOff = true
+        handOffWalletContext = activeWalletContext()
+    }
+
+    /// A send from a form its host keeps left as sent (it went out, or may
+    /// have): its recipient and amount are not offered again.
+    func clearAfterSend() {
+        DWLogger.log("Send: the kept form is cleared after its send left as sent")
+        amountText = "0"
+        addressText = ""
+    }
+
+    /// The send is known to have sent nothing, the entry changed, or the
+    /// amount step opens for a new send: the amount is judged again.
+    func endSendHandOff() {
+        guard isSendHandedOff else { return }
+        DWLogger.log("Send: hand-off ended, the balance check resumes")
+        isSendHandedOff = false
+    }
+
     /// Inline explanation for an amount rejected before Confirm. Keep zero
     /// quiet until the user types.
     var amountValidationMessage: String? {
@@ -1711,7 +1790,8 @@ final class SendViewModel: ObservableObject {
             return Self.feeEstimateUnavailableMessage
         }
 
-        return insufficientBalanceMessage
+        // A handed-off send is spending the balance this would judge against.
+        return isSendHandedOff ? nil : insufficientBalanceMessage
     }
 
     /// Why `requestedDuffs` cannot go on the Core → Core route, or nil when it
@@ -1972,6 +2052,9 @@ final class SendViewModel: ObservableObject {
 
     /// Source-aware Max fill — same envelopes as the internal transfer.
     func fillMaxFromWallet() {
+        // The user's Max is their edit, like typing, even when it writes the
+        // amount already there: it ends the hand-off.
+        endSendHandOff()
         if hasUnavailableSourceBalance {
             clearShieldedMaxSelection()
             shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")

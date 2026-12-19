@@ -504,7 +504,9 @@ class GiftCardDetailsViewModel: ObservableObject {
             DWLogger.log("DashSpend: CTX gift card status: \(Self.loggableCTXStatus(response.status)), "
                 + "number: \(response.cardNumber?.isEmpty == false), "
                 + "redeemUrl: \(response.redeemUrl?.isEmpty == false), "
-                + "barcodeUrl: \(response.barcodeUrl?.isEmpty == false)")
+                + "barcodeUrl: \(response.barcodeUrl?.isEmpty == false), "
+                + "currency: \(AppLogMessage.singleLine(response.cryptoCurrency ?? "", maxLength: 16)), "
+                + "created: \(AppLogMessage.singleLine(response.created ?? "nil", maxLength: 40))")
 
             switch response.status.lowercased() {
             case "fulfilled":
