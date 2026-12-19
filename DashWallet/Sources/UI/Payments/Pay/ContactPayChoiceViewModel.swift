@@ -1,0 +1,121 @@
+//
+//  Created by Roman Chornyi
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+import Foundation
+
+/// The pay choice of an established contact (SCR-02, AC-01, AC-02, AC-03): Core always, Shielded once a fresh read
+/// shows the contact can be paid privately. One read per opening and one per Check again; a new opening reuses
+/// nothing. The app never picks the way on its own.
+@MainActor
+final class ContactPayChoiceViewModel: ObservableObject {
+    enum ShieldedState: Equatable {
+        case checking
+        case payable
+        case usernameNotKnown
+        case usernameMoved
+        case notPublished
+        case couldNotBeChecked
+
+        var isSelectable: Bool { self == .payable }
+        var offersCheckAgain: Bool { self == .couldNotBeChecked }
+
+        /// The Shielded row's helpText: what a private payment does, or why it cannot be chosen now.
+        var reason: String {
+            switch self {
+            case .checking:
+                return String(localized: "Checking…", comment: "Pay contact")
+            case .payable:
+                return String(localized: "Private payment. The contact won't see who sent it.", comment: "Pay contact")
+            case .usernameNotKnown:
+                return String(localized: "This contact's username is not known yet", comment: "Pay contact")
+            case .usernameMoved:
+                return String(localized: "This contact's username now belongs to someone else", comment: "Pay contact")
+            case .notPublished:
+                return String(localized: "This contact has not published a shielded address", comment: "Pay contact")
+            case .couldNotBeChecked:
+                return String(localized: "Could not be checked", comment: "Pay contact")
+            }
+        }
+    }
+
+    let contact: ContactItem
+    @Published private(set) var shielded: ShieldedState
+
+    /// The host's next step for each way: Core's existing payment, or Send for a shielded payment.
+    var onCore: (() -> Void)?
+    var onShielded: (() -> Void)?
+
+    private let reader: ContactRecipientReading
+    private var didOpen = false
+
+    /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
+    var title: String {
+        String(localized: "Pay \(contact.displayTitle)", comment: "Pay contact")
+    }
+
+    init(contact: ContactItem, reader: ContactRecipientReading) {
+        self.contact = contact
+        self.reader = reader
+        shielded = Self.hasUsername(contact) ? .checking : .usernameNotKnown
+    }
+
+    /// The opening's one read; a second appearance of the same sheet reads nothing.
+    func open() async {
+        guard !didOpen else { return }
+        didOpen = true
+        await read()
+    }
+
+    /// One more read, offered only after a read that could not be checked.
+    func checkAgain() async {
+        guard shielded.offersCheckAgain else { return }
+        await read()
+    }
+
+    func chooseCore() {
+        onCore?()
+    }
+
+    func chooseShielded() {
+        guard shielded.isSelectable else { return }
+        onShielded?()
+    }
+
+    private func read() async {
+        guard let username = contact.username, !username.isEmpty else {
+            shielded = .usernameNotKnown
+            return
+        }
+        shielded = .checking
+        let answer = await reader.read(username: username, contactIdentityId: contact.contactIdentityId)
+        shielded = Self.state(for: answer)
+    }
+
+    private static func hasUsername(_ contact: ContactItem) -> Bool {
+        contact.username.map { !$0.isEmpty } ?? false
+    }
+
+    private static func state(for answer: ContactRecipientAnswer) -> ShieldedState {
+        switch answer {
+        case .payable: return .payable
+        case .usernameMoved: return .usernameMoved
+        case .notPublished: return .notPublished
+        // On the pay choice a name that no longer exists is one more answer that could not be checked (SCR-02).
+        case .nameGone, .couldNotBeChecked: return .couldNotBeChecked
+        }
+    }
+}
