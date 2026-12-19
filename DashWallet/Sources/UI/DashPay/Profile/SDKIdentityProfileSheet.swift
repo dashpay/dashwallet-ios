@@ -814,6 +814,7 @@ final class IdentityTopUpViewModel: ObservableObject {
         // destination when it returns; the unshield's own fee comes from
         // the shielded side on top of `credits`.
         stepLabel = String(localized: "Step 1 of 2 — moving Dash out of your Shielded balance…", comment: "Identity top-up sheet — shielded route progress")
+        spendCalled = true
         let unshield = {
             try await manager.shieldedUnshield(
                 walletId: wallet.walletId,
@@ -822,7 +823,6 @@ final class IdentityTopUpViewModel: ObservableObject {
                 toPlatformAddress: destination,
                 amount: credits)
         }
-        spendCalled = true
         if let proofTiming {
             try await proofTiming.measure(unshield)
         } else {
