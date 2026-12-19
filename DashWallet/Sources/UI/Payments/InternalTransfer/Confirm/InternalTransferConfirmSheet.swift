@@ -33,10 +33,11 @@ struct InternalTransferConfirmSheet: View {
     @State private var isSubmitting = false
 
     var onCancel: () -> Void
-    /// Called once the transfer has been authorized and handed off — the host
-    /// closes the sheet and returns the user to the history. NOT a completion
-    /// callback: the transfer is still running when this fires.
-    var onSubmitted: () -> Void
+    /// Called once the sheet is done with the user — the host closes the sheet
+    /// and returns the user to the history. `true` when the transfer was
+    /// authorized and handed off (it is still running: NOT a completion
+    /// callback), `false` when the runner refused it and nothing was sent.
+    var onSubmitted: (_ handedOff: Bool) -> Void
     var onPlatformShieldCapacityChanged: (UInt64?, Bool) -> Void
 
     init(
@@ -55,7 +56,7 @@ struct InternalTransferConfirmSheet: View {
         identityTopUp: IdentityTopUpTransfer? = nil,
         identityWithdrawal: IdentityWithdrawalTransfer? = nil,
         onCancel: @escaping () -> Void,
-        onSubmitted: @escaping () -> Void,
+        onSubmitted: @escaping (_ handedOff: Bool) -> Void,
         onPlatformShieldCapacityChanged: @escaping (UInt64?, Bool) -> Void
     ) {
         _viewModel = StateObject(wrappedValue: InternalTransferConfirmViewModel(
@@ -159,9 +160,13 @@ struct InternalTransferConfirmSheet: View {
         guard !isSubmitting else { return }
         isSubmitting = true
         Task {
-            let handedOff = await viewModel.confirm()
+            let result = await viewModel.confirm()
             isSubmitting = false
-            if handedOff { onSubmitted() }
+            switch result {
+            case .handedOff: onSubmitted(true)
+            case .refused: onSubmitted(false)
+            case .staysOpen: break
+            }
         }
     }
 
@@ -214,7 +219,7 @@ private func confirmSheetSample(
         identityTopUp: identityTopUp,
         identityWithdrawal: identityWithdrawal,
         onCancel: {},
-        onSubmitted: {},
+        onSubmitted: { _ in },
         onPlatformShieldCapacityChanged: { _, _ in })
 }
 

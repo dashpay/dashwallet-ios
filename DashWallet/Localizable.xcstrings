@@ -554807,7 +554807,7 @@
       }
     },
     "The transfer may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your balances and history before making another transfer." : {
-      "comment" : "Identity transfer result unknown",
+      "comment" : "A payment's result is unknown: it may have been sent",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -715832,6 +715832,9 @@
           }
         }
       }
+    },
+    "Your Platform addresses could not be read. Try again." : {
+      "comment" : "A Platform send stopped before it started: the wallet's addresses could not be read"
     },
     "Your Platform balance" : {
       "comment" : "Shielded activity: source/destination of an internal move",
