@@ -2088,7 +2088,7 @@ extension PlatformAddressSyncCoordinator {
             switch self {
             case .coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
                  .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount, .mnemonicUnavailable,
-                 .keyDecodeFailed:
+                 .keyDecodeFailed, .notSubmitted:
                 return true
             }
         }
