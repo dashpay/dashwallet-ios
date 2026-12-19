@@ -484,6 +484,28 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertTrue(sectionReader.reads.isEmpty)
     }
 
+    // T28: the wait lasts at most 30 s even when a write that started before it ends during it.
+    func testAWriteEndingDuringTheWaitKeepsTheWaitsTimeLimit() async {
+        storeReader.results = [reading(.none), reading(.own), reading(.none)]
+        let sut = await opened(reading(.none))
+        writer.hold = true
+        sut.tapPublish()
+        await settle()
+        XCTAssertTrue(writer.isHeld)
+
+        saves.send([Data(repeating: 6, count: 32)])
+        store.setScope(scope(identity: 6))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+
+        writer.release()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .updatingProfile, "the save is still being written")
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notKnown)
+    }
+
     func testTheWaitsTimeLimitStopsCountingOnceTheSaveEnds() async {
         let sut = await openedDuringASave()
         XCTAssertEqual(sut.display.kind, .updatingProfile)
