@@ -340,25 +340,27 @@ final class ShieldedHistoryContactNameTests: XCTestCase {
         XCTAssertEqual(byAccount[identity]?.compactMap(\.sentSourceText), ["Identity Shielded"])
     }
 
-    // MARK: - No address on a named row (SCR-09, SCR-10)
+    // MARK: - A named row's address (SCR-09, SCR-10)
 
-    /// A row named for a contact shows the payee's address nowhere: no pill on the row (nor what VoiceOver reads
-    /// from it), no «Type» holding it and no «To» with Copy in the details; the details still name the source.
-    /// The same address on a plain row keeps all three.
-    func testANamedRowShowsNoAddressOnItsRowOrInItsDetails() throws {
+    /// A row named for a contact shows only the name on the row: no pill (nor what VoiceOver reads from it) and no
+    /// «Type» in the details. Its details still show the full address the payment went to, with Copy, because the
+    /// name may come from an address a contact only publishes. The same address on a plain row keeps its pill.
+    func testANamedRowShowsTheAddressOnlyInItsDetails() throws {
         let named = try XCTUnwrap(read(names: [aliceAddress: "Alice"]) {
             self.insert($0, id: 1, account: self.shielded, status: .confirmed, counterparty: self.aliceAddress)
         }.first)
         XCTAssertEqual(named.title, "Sent to Alice")
-        XCTAssertNil(named.destinationAddress)
         XCTAssertNil(named.detailsText)
-        XCTAssertNil(named.internalMoveRoute)
-        XCTAssertEqual(named.sentSourceText, "Shielded")
+        let namedAddress = try XCTUnwrap(named.destinationAddress)
+        XCTAssertTrue(named.isExternalDestination)
+        XCTAssertEqual(named.internalMoveRoute?.source, "Shielded")
+        XCTAssertEqual(named.internalMoveRoute?.destination, namedAddress)
 
         let plain = try XCTUnwrap(read(names: [:]) {
             self.insert($0, id: 1, account: self.shielded, status: .confirmed, counterparty: self.aliceAddress)
         }.first)
         let address = try XCTUnwrap(plain.destinationAddress)
+        XCTAssertEqual(address, namedAddress)
         XCTAssertEqual(plain.detailsText, ShieldedActivityItem.shortAddress(address))
         XCTAssertEqual(plain.internalMoveRoute?.destination, address)
     }
