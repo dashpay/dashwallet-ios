@@ -591,6 +591,14 @@ final class InternalTransferRunner: ObservableObject {
 
 // MARK: - Identity Shielded review
 
+/// Sends a reviewed contact payment.
+@MainActor
+protocol ContactPaymentSending: AnyObject {
+    func sendContactPayment(_ review: ContactPaymentReview) async -> ContactPaymentSendOutcome
+}
+
+extension InternalTransferRunner: ContactPaymentSending {}
+
 extension InternalTransferRunner: IdentityShieldedPlanSending {
     /// Sends a reviewed Identity Shielded plan through the runner's coordinator, so one transfer at a time
     /// holds across every Internal Transfer route (ADR-0091). Refused while a route transfer runs or waits
@@ -603,5 +611,18 @@ extension InternalTransferRunner: IdentityShieldedPlanSending {
         isAwaitingAuthorization = true
         defer { isAwaitingAuthorization = false }
         return await coordinator.sendReviewedPlan(review)
+    }
+
+    /// Sends a reviewed contact payment through the same coordinator and door as a reviewed plan, so a contact
+    /// payment and an Internal Transfer spend never run at once (ADR-0006 of identity-shielded, amended by
+    /// pay-contact-shielded).
+    func sendContactPayment(_ review: ContactPaymentReview) async -> ContactPaymentSendOutcome {
+        guard phase != .inFlight, !isAwaitingAuthorization else {
+            DWLogger.log("Contact payment \(ContactPaymentLog.source(review.source)): refused, busy")
+            return .busy
+        }
+        isAwaitingAuthorization = true
+        defer { isAwaitingAuthorization = false }
+        return await coordinator.sendContactPayment(review)
     }
 }

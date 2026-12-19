@@ -70,6 +70,17 @@ private final class FakeSpendSDK: ShieldedSpendSDK {
     func shieldedWithdraw(account: UInt32, toCoreAddress: String, amount: UInt64) async throws {}
     func shieldedUnshield(account: UInt32, toPlatformAddress: String, amount: UInt64) async throws {}
     func shieldedTransfer(account: UInt32, recipientRaw43: Data, amount: UInt64) async throws {}
+    func shieldedWithdraw(
+        account: UInt32, toCoreAddress: String, amount: UInt64, coreFeePerByte: UInt32, plan: ShieldedSpendPlan
+    ) async throws {}
+    func shieldedUnshield(
+        account: UInt32, toPlatformAddress: String, amount: UInt64, plan: ShieldedSpendPlan
+    ) async throws {}
+    func shieldedTransfer(
+        account: UInt32, recipientRaw43: Data, amount: UInt64, plan: ShieldedSpendPlan
+    ) async throws {}
+
+    func shieldedTip(_ review: ContactPaymentReview) async throws {}
 
     func shieldedTransfer(account: UInt32, recipientRaw43: Data, plan: IdentityShieldedSpendPlan) async throws {
         events.append(.transfer(account: account, recipient: recipientRaw43, digest: plan.digest))

@@ -59,6 +59,7 @@ struct SelectSourceSheet: View {
                 if row.isSelectable {
                     DashUIKit.RadioButtonRow(
                         title: row.title,
+                        trailingText: row.statusText,
                         icon: row.source.icon,
                         isSelected: row.isSelected,
                         action: { viewModel.tap(row.source) })
@@ -113,7 +114,7 @@ extension SendSource {
     var icon: DashUIKit.DashIconSource {
         switch self {
         case .core: return DashIcon.Menu.dashLogoSquare.source
-        case .shielded: return DashIcon.Features.shield.source
+        case .shielded, .identityShielded: return DashIcon.Features.shield.source
         case .platform: return DashIcon.Features.platform.source
         case .identity: return DashIcon.Features.identity.source
         }
@@ -142,8 +143,17 @@ private struct PreviewHost: View {
 }
 
 private func previewRow(_ source: SendSource, _ title: String,
-                        reason: UnavailableReason? = nil) -> SelectSourceViewModel.Row {
-    SelectSourceViewModel.Row(source: source, title: title, unavailableReason: reason, isSelected: false)
+                        reason: UnavailableReason? = nil, status: String? = nil) -> SelectSourceViewModel.Row {
+    SelectSourceViewModel.Row(source: source, title: title, unavailableReason: reason, isSelected: false,
+                              statusText: status)
+}
+
+/// A contact payment's sources (pay-contact-shielded SCR-05): only the two shielded ones.
+private func contactRows(identityShieldedStatus: String? = nil) -> [SelectSourceViewModel.Row] {
+    [
+        previewRow(.shielded, "Shielded"),
+        previewRow(.identityShielded, "Identity Shielded", status: identityShieldedStatus)
+    ]
 }
 
 private let allAvailable = [
@@ -174,6 +184,16 @@ private let identityUnavailable = [
         previewRow(.platform, "Platform", reason: .paymentRequestCoreOnly),
         previewRow(.identity, "Identity", reason: .paymentRequestCoreOnly)
     ])
+}
+
+#Preview("Contact") { previewSheet(contactRows(), selected: .identityShielded) }
+
+#Preview("Contact, Identity Shielded syncing") {
+    previewSheet(contactRows(identityShieldedStatus: "Syncing"), selected: .shielded)
+}
+
+#Preview("Contact, Identity Shielded unknown") {
+    previewSheet(contactRows(identityShieldedStatus: "Unknown"), selected: .shielded)
 }
 
 #Preview("No identity row") { previewSheet(Array(allAvailable.prefix(3))) }

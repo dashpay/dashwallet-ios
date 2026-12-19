@@ -103,8 +103,9 @@ final class DestinationParserTests: XCTestCase {
 
     // MARK: - SendSource
 
-    func testSendSourceHasTheFourSources() {
-        XCTAssertEqual(Set(SendSource.allCases), [.core, .shielded, .platform, .identity])
+    /// Identity Shielded is offered only for a contact payment (pay-contact-shielded).
+    func testSendSourceHasTheFiveSources() {
+        XCTAssertEqual(Set(SendSource.allCases), [.core, .shielded, .platform, .identity, .identityShielded])
     }
 
     // MARK: - Fixture sanity

@@ -2706,40 +2706,7 @@ final class InternalTransferViewModel: ObservableObject {
         case .idle, .planning:
             return nil
         case .result(let outcome):
-            switch outcome {
-            case .refusedMissing(let credits):
-                return String.localizedStringWithFormat(
-                    String(
-                        localized: "You need %@ DASH more to cover this amount and the transfer fee",
-                        comment: "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"),
-                    IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
-            case .refusedEmptySource(let credits):
-                return String.localizedStringWithFormat(
-                    String(
-                        localized: "You need %@ DASH more to cover this amount",
-                        comment: "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"),
-                    IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
-            case .refusedAboveOneTransfer(let max):
-                return String.localizedStringWithFormat(
-                    String(
-                        localized: """
-                        Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer
-                        """,
-                        comment: "Internal transfer, Identity Shielded: one transfer cannot carry the amount"),
-                    IdentityShieldedCreditsDisplay.duffsRoundedDown(max).formattedDashAmountWithoutCurrencySymbol)
-            case .refusedUnmovableRemainder(.notLargerThanFee):
-                return String(
-                    localized: "This balance is not larger than the transfer fee and cannot be moved",
-                    comment: "Internal transfer, Identity Shielded: the balance cannot leave the account")
-            case .refusedUnmovableRemainder(.splitBelowFee):
-                return String(
-                    localized: """
-                    This balance is split into amounts smaller than their transfer fee, so it cannot be moved.
-                    """,
-                    comment: "Internal transfer, Identity Shielded: each note of the balance costs more than it holds")
-            case .fits, .failed:
-                return nil
-            }
+            return outcome.refusalMessage
         }
     }
 

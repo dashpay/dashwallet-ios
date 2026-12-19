@@ -271,9 +271,10 @@ final class SendPairPolicyTests: XCTestCase {
         let reasons: [UnavailableReason] = [.coreToOtherIdentity, .coreToPlatformAddress,
                                             .platformToScriptFormPlatformAddress, .identityToOwnIdentity,
                                             .identityWithoutShieldedAccount, .identityToOwnShieldedAddress,
-                                            .paymentRequestCoreOnly, .noCurrentIdentity]
-        XCTAssertEqual(Set(reasons).count, 7)
-        XCTAssertEqual(Set(reasons.map(\.localizedMessage)).count, 7)
+                                            .paymentRequestCoreOnly, .noCurrentIdentity,
+                                            .onlyShieldedPaysContact, .identityShieldedPaysOnlyContacts]
+        XCTAssertEqual(Set(reasons).count, reasons.count)
+        XCTAssertEqual(Set(reasons.map(\.localizedMessage)).count, reasons.count)
         for reason in reasons {
             XCTAssertFalse(reason.localizedMessage.isEmpty, "\(reason)")
         }
@@ -551,4 +552,111 @@ final class SendPairPolicyTests: XCTestCase {
             XCTAssertFalse(warnings(source, dest, isMax: true).contains(.emptyingCoreBalance), label)
         }
     }
+
+    // MARK: - Contact payment (pay-contact-shielded AC-05, AC-09)
+
+    #if DASHPAY
+    private func contact(username: String? = "alice", alias: String? = nil) -> ContactItem {
+        ContactItem.fixture(idByte: 0xc1, relationship: .established, username: username, alias: alias,
+                            createdAt: Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    private func contactDestination() throws -> Destination {
+        Destination(contact: try XCTUnwrap(ContactTarget(contact: contact())))
+    }
+
+    func testAContactTargetIsMadeOnlyFromAContactWithAUsername() throws {
+        XCTAssertNil(ContactTarget(contact: contact(username: nil)))
+        XCTAssertNil(ContactTarget(contact: contact(username: "")))
+        let target = try XCTUnwrap(ContactTarget(contact: contact(alias: "Alice B.")))
+        XCTAssertEqual(target.identityId, Data(repeating: 0xc1, count: 32))
+        XCTAssertEqual(target.username, "alice")
+        XCTAssertEqual(target.name, "Alice B.")
+        let destination = Destination(contact: target)
+        XCTAssertEqual(destination.type, .dashPayContact(target))
+        XCTAssertEqual(destination.text, "alice")
+        XCTAssertNil(destination.amountDuffs)
+        XCTAssertNil(destination.paymentRequestURL)
+        XCTAssertFalse(destination.isCallbackRequired)
+    }
+
+    func testOnlyAShieldedBalancePaysAContact() throws {
+        let destination = try contactDestination()
+        XCTAssertEqual(decide(.shielded, destination), .route(.shieldedToContact))
+        XCTAssertEqual(decide(.identityShielded, destination), .route(.identityShieldedToContact))
+        for source in [SendSource.core, .platform, .identity] {
+            XCTAssertEqual(decide(source, destination), .unavailable(.onlyShieldedPaysContact), "\(source)")
+        }
+        XCTAssertEqual(UnavailableReason.onlyShieldedPaysContact.localizedMessage,
+                       "Only a Shielded balance can make a shielded payment to a contact")
+    }
+
+    func testIdentityShieldedNeedsACurrentIdentity() throws {
+        let noIdentity = SendPairFacts(ownIdentityID: nil, ownShieldedRaw43: ownShieldedRaw43)
+        XCTAssertEqual(SendPairPolicy.decide(source: .identityShielded, destination: try contactDestination(),
+                                             facts: noIdentity),
+                       .unavailable(.noCurrentIdentity))
+    }
+
+    /// A contact is offered only the sources that can pay it.
+    func testAContactIsOfferedOnlyTheShieldedSources() throws {
+        let destination = try contactDestination()
+        for source in SendSource.allCases {
+            let expected: Bool
+            switch source {
+            case .shielded, .identityShielded: expected = true
+            case .core, .platform, .identity: expected = false
+            }
+            XCTAssertEqual(SendPairPolicy.offers(source, for: destination), expected, "\(source)")
+        }
+    }
+    #endif
+
+    /// Identity Shielded is a source for a contact payment only: for every other destination it is not listed, so
+    /// #1358's routes and Select source stay as they were.
+    func testIdentityShieldedIsNotOfferedForAnyOtherDestination() throws {
+        let others = [destination(.coreAddress), destination(.shieldedAddress), destination(.platformAddress),
+                      destination(.identityID, text: otherID), destination(.identityID, text: ownID),
+                      destination(.paymentRequest, text: "")]
+        for dest in others {
+            XCTAssertFalse(SendPairPolicy.offers(.identityShielded, for: dest), "\(dest.type)")
+            // A payment request meets its own refusal first: only Core pays one.
+            let expected: UnavailableReason = dest.type == .paymentRequest
+                ? .paymentRequestCoreOnly : .identityShieldedPaysOnlyContacts
+            XCTAssertEqual(decide(.identityShielded, dest), .unavailable(expected), "\(dest.type)")
+            for source in [SendSource.core, .shielded, .platform, .identity] {
+                XCTAssertTrue(SendPairPolicy.offers(source, for: dest), "\(source) -> \(dest.type)")
+            }
+        }
+    }
+
+    func testTheContactRoutesSpendAShieldedBalanceAtTheExactFee() {
+        XCTAssertEqual(SendRoute.shieldedToContact.source, .shielded)
+        XCTAssertEqual(SendRoute.identityShieldedToContact.source, .identityShielded)
+        XCTAssertTrue(SendRoute.shieldedToContact.isFeeExact)
+        XCTAssertTrue(SendRoute.identityShieldedToContact.isFeeExact)
+    }
+
+    func testSendBalancesHoldNoIdentityShieldedBalance() {
+        XCTAssertNil(balances(1, 2, 3).balance(of: .identityShielded))
+    }
+
+    #if DASHPAY
+    func testAShieldedPaymentToAContactMakesNothingPublic() throws {
+        let destination = try contactDestination()
+        for source in [SendSource.shielded, .identityShielded] {
+            for isMax in [false, true] {
+                XCTAssertFalse(warnings(source, destination, isMax: isMax).contains(.shieldedMadePublic),
+                               "\(source)")
+            }
+        }
+    }
+
+    func testAContactNeverStartsFromCorePlatformOrIdentity() throws {
+        let destination = try contactDestination()
+        let start = self.start(destination, balances(100, 0, 100))
+        XCTAssertEqual(start.source, .shielded)
+        XCTAssertEqual(self.start(destination, balances(100, 0, 100), pinned: .core).source, .shielded)
+    }
+    #endif
 }

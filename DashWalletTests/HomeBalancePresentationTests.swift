@@ -129,4 +129,38 @@ final class HomeBalancePresentationTests: XCTestCase {
         XCTAssertEqual(balance.totalDuffs, 30)
         XCTAssertTrue(balance.isPartial)
     }
+
+    /// Home reads Shielded's held state and expected balance from the one hold read.
+    func testHomeTakesShieldedsHeldStateAndFigureFromTheHoldRead() {
+        let since = Date(timeIntervalSince1970: 1)
+        let held = ShieldedHoldState(
+            held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300_000)],
+            shieldedReconciling: false)
+        let balance = HomeBalancePresentation(
+            transparentDuffs: 10, platformState: .unavailable, shieldedCredits: 700_000, showsPlatformBalance: false,
+            holds: held)
+        XCTAssertTrue(balance.isShieldedHeld)
+        XCTAssertEqual(balance.shieldedRowDuffs, 1_000)
+        XCTAssertEqual(balance.totalDuffs, 1_010)
+        let notHeld = HomeBalancePresentation(
+            transparentDuffs: 10, platformState: .unavailable, shieldedCredits: 700_000, showsPlatformBalance: false,
+            holds: .none)
+        XCTAssertFalse(notHeld.isShieldedHeld)
+        XCTAssertEqual(notHeld.shieldedRowDuffs, 700)
+    }
+
+    /// Home's row and total and Sync info show no amount for a held Shielded while develop's transient zero keeps
+    /// the read from before the transfer.
+    func testATransientZeroShowsAHeldShieldedWithNoAmount() {
+        let held = ShieldedHoldState(
+            held: [0: ShieldedBalanceHold(
+                reason: .awaitingScan, since: Date(timeIntervalSince1970: 1), missingCredits: 300_000)],
+            shieldedReconciling: true)
+        let balance = HomeBalancePresentation(
+            transparentDuffs: 10, platformState: .unavailable, shieldedCredits: 1_000_000, showsPlatformBalance: false,
+            holds: held)
+        XCTAssertTrue(balance.isShieldedHeld)
+        XCTAssertNil(balance.shieldedRowDuffs)
+        XCTAssertEqual(ShieldedSyncInfoScreen.balanceText(credits: 1_000_000, holds: held), "Syncing")
+    }
 }
