@@ -17,7 +17,6 @@
 
 #import "DWAppRootViewController.h"
 
-#import "DWLockScreenViewController.h"
 #import "DWRootModel.h"
 #import "DWSetupViewController.h"
 #import "DWUIKit.h"
@@ -661,7 +660,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
         return;
     }
 
-    [self showLockControllerWithMode:DWLockScreenViewControllerUnlockMode_Instantly];
+    [self showLockControllerWithMode:DWLockScreenViewControllerUnlockModeInstantly];
 }
 
 - (void)hideAndRemoveOverlayImageView {

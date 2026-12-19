@@ -142,6 +142,26 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         PinStore.hasValue(for: .pin)
     }
 
+    /// What the keychain holds for the PIN. `hasPin()` reads a record it
+    /// cannot read back as no record; this keeps the two apart.
+    enum PinRecord {
+        case set
+        case missing
+        /// There is a record, but reading or decoding it failed.
+        case unreadable
+    }
+
+    var pinRecord: PinRecord {
+        switch PinStore.read(account: .pin) {
+        case .missing:
+            return .missing
+        case .failed:
+            return .unreadable
+        case .found(let data):
+            return KeychainCodec.decodeString(data) == nil ? .unreadable : .set
+        }
+    }
+
     /// The stored PIN, or nil when none is set. The pod's `getPin:` for the
     /// callers that need the digits directly (wallet create/recover, which
     /// hand the PIN to SwiftDashSDK).
@@ -279,44 +299,18 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         return Precheck(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: nil)
     }
 
-    // MARK: Lock-screen ObjC facades (DWLockScreenModel / DWSetPinModel)
-
-    /// ObjC-visible box for `Precheck` (the struct can't cross into ObjC).
-    @objc(DWAuthPrecheck)
-    final class ObjCPrecheck: NSObject {
-        @objc let shouldContinueAuthentication: Bool
-        @objc let shouldLockout: Bool
-        @objc let attemptsMessage: String?
-        init(_ precheck: Precheck) {
-            shouldContinueAuthentication = precheck.shouldContinueAuthentication
-            shouldLockout = precheck.shouldLockout
-            attemptsMessage = precheck.attemptsMessage
-        }
-    }
-
-    @objc func authenticationPrecheckObjc() -> ObjCPrecheck {
-        ObjCPrecheck(authenticationPrecheck())
-    }
-
-    /// Whether `pin` matches (recording the failure/success as `verifyPin`
-    /// does). The lock screen only needs the boolean.
-    @objc(verifyPinString:)
-    func verifyPinObjc(_ pin: String) -> Bool {
-        verifyPin(pin) == .authenticated
-    }
+    // MARK: Lock screen
 
     /// Biometrics-only unlock (no PIN fallback) — the lock screen's
     /// Face/Touch ID button.
     @MainActor
-    @objc func authenticateUsingBiometricsOnly(_ completion: @escaping (Bool) -> Void) {
+    func authenticateUsingBiometricsOnly(_ completion: @escaping (Bool) -> Void) {
         Task { @MainActor in
             let result = await evaluateBiometrics()
             if case .success = result { didAuthenticate = true }
             completion(result == .success)
         }
     }
-
-    @objc var maxFailCount: UInt64 { LockoutPolicy.maxFailCount }
 
     // MARK: - Biometric capability (DSBiometricsAuthenticator replacement)
 
