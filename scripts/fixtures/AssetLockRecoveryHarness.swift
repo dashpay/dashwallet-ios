@@ -82,7 +82,8 @@ final class TestManager {
 // tests must explicitly supply an outcome instead of fabricating a manager.
 @MainActor
 struct CoreShieldedDrainService {
-    enum TestError: Error { case contextChanged }
+    enum TestError: Error { case contextChanged, unavailable }
+    typealias ServiceError = TestError
     static var marker: CoreShieldedDrainMarkerLookup = .unavailable
     /// The wallet/network context the service reports; `nil` reads as a
     /// wallet that is not ready, as in production.
@@ -239,6 +240,7 @@ final class ShieldedTransferCoordinator {
     var binding: SwiftDashSDKTransactionSender.CoinJoinWalletBinding?
     var unresumedLock: ShieldedAssetLocksInFlight.OutPoint?
     var resumeOfUnconfirmedStopped = false
+    var lockContextGone = false
     enum Preparation { case authorizing }
     var preparation: Preparation?
     var consolidationSent = false

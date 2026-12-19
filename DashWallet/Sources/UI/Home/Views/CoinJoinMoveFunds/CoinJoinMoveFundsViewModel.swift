@@ -178,14 +178,17 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     /// The move's result is unknown but its asset lock is recorded: resuming
     /// it continues this move and cannot pay twice.
     var canResumeUnconfirmedMove: Bool {
-        stage == .submittedUnconfirmed && hasCommittedLock
+        stage == .submittedUnconfirmed && hasCommittedLock && !lockContextGone
             && (coordinator.canResumeUnconfirmedAssetLock || resumeOfUnconfirmedStopped)
     }
 
     /// A Resume from the unknown-result screen stopped (a cancelled PIN, a
     /// refusal that left the lock held): the first result is still unknown
     /// and the lock is still the way on.
-    private var resumeOfUnconfirmedStopped = false
+    @Published private var resumeOfUnconfirmedStopped = false
+    /// The lock's wallet is no longer the active one: that wallet's recovery
+    /// owns it, so this sheet offers no Resume or Try again for it.
+    @Published private var lockContextGone = false
 
     /// `coordinator.reset()` that keeps a committed lock for the retry: the
     /// reset clears the coordinator's copy of the outpoint.
@@ -287,6 +290,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             return
         }
         resumeOfUnconfirmedStopped = false
+        lockContextGone = false
         stage = .shielding
         preparation = nil
         consolidationSent = false
@@ -791,10 +795,12 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
             guard let binding, binding == SwiftDashSDKTransactionSender.CoinJoinWalletBinding.current() else {
                 Self.logFailure("move to Shielded — resume refused, the active wallet changed")
                 DWLogger.log("CoinJoin move: Resume refused, the active wallet changed")
-                // That wallet's recovery owns the lock: no Resume here.
+                // That wallet's recovery owns the lock: no Resume or Try again
+                // here, whether the sheet shows the unknown result or a failure.
+                lockContextGone = true
                 resumeOfUnconfirmedStopped = false
                 if !continuesUnconfirmed {
-                    stage = .failed(message: Self.genericFailureMessage, destination: .shielded)
+                    stage = .failed(message: Self.genericFailureMessage, destination: nil)
                 }
                 return
             }
@@ -812,7 +818,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 if continuesUnconfirmed {
                     unresumedLock = op
                     // Only where resuming the lock again is still the way on.
-                    resumeOfUnconfirmedStopped = coordinator.resumeNext == .again
+                    resumeOfUnconfirmedStopped = coordinator.resumeNext?.allowsAnotherResume ?? true
                     SwiftDashSDKWalletState.shared.refreshCoinJoinBalance()
                     stage = .submittedUnconfirmed
                     return
@@ -859,7 +865,7 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
                 // without one, a fresh move only where Rust allows it.
                 // A failure before any resume (nil) keeps the committed lock's retry.
                 let retryable = hasCommittedLock
-                    ? (coordinator.resumeNext ?? .again) == .again
+                    ? (coordinator.resumeNext?.allowsAnotherResume ?? true)
                     : Self.mayMoveAfresh(phase: coordinator.phase, maySendAgain: coordinator.lastFailureMaySendAgain)
                 // After a failure that may have sent, say so (#1615).
                 stage = .failed(

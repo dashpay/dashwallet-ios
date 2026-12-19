@@ -367,7 +367,7 @@ final class InternalTransferRunner: ObservableObject {
                     recipientRaw43: pending.operation.recipient.externalRaw43,
                     expectedDrainContext: context, retryUnverifiedConsumption: true)
             }
-            resumeRefused = coordinator.resumeNext == .refused
+            if case .failed = coordinator.phase, case .refused? = coordinator.resumeNext { resumeRefused = true }
             let status = try await service.status(for: pending.operation)
             if status.drainVerdict == .completed {
                 // A concurrent resume can consume the lock while authorization

@@ -16,24 +16,24 @@ final class ShieldedRecoveryTapActionTests: XCTestCase {
     private typealias Phase = ShieldedTransferCoordinator.Phase
 
     func testIdleStartsAnAttempt() {
-        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .idle), .resume)
+        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .idle, resumeNext: nil), .resume)
     }
 
     func testFailureResetsBeforeRetrying() {
-        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .failed("boom")), .resetAndResume)
+        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .failed("boom"), resumeNext: nil), .resetAndResume)
     }
 
     func testRunningAttemptIsNeverDoubled() {
         let running: [Phase] = [.signing, .locking, .proving, .broadcasting]
         for phase in running {
-            XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: phase), .ignore, "\(phase)")
+            XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: phase, resumeNext: nil), .ignore, "\(phase)")
         }
     }
 
     func testFinishedVerdictsAreNotRetried() {
-        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .success), .ignore)
+        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .success, resumeNext: nil), .ignore)
         // Re-submitting an unconfirmed broadcast risks a double spend.
-        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .submittedUnconfirmed), .ignore)
+        XCTAssertEqual(ShieldedRecoveryViewModel.tapAction(for: .submittedUnconfirmed, resumeNext: nil), .ignore)
     }
 
     func testInFlightMatchesTheRunningPhases() {

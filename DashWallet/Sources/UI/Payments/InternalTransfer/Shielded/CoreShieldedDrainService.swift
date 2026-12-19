@@ -257,8 +257,10 @@ struct CoreShieldedDrainService {
     }
 
     func manager(for context: CoreShieldedDrainContext) throws -> PlatformWalletManager {
-        guard try Self.currentContext() == context,
-              let manager = SwiftDashSDKHost.shared.manager else { throw ServiceError.contextChanged }
+        guard try Self.currentContext() == context else { throw ServiceError.contextChanged }
+        // The same wallet and network, with no manager up yet: unavailable,
+        // not changed.
+        guard let manager = SwiftDashSDKHost.shared.manager else { throw ServiceError.unavailable }
         return manager
     }
 

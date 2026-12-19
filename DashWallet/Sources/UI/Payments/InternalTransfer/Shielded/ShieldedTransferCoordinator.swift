@@ -255,12 +255,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
     private var resuming = false
     /// What a stopped resume says about trying that lock again, decided by
     /// the step where it stopped. Cleared when an attempt begins.
-    private(set) var resumeNext: ResumeNext?
+    /// Published: a change can withdraw a Resume without a phase change.
+    @Published private(set) var resumeNext: ResumeNext?
     /// Whether an unknown result's recorded lock may be resumed from the
     /// payment screen: for a lock Rust says is held, never after `.maybeSent`
     /// (Rust allows running none again; the Home recovery finishes it).
     /// Cleared when an attempt begins.
-    private var unconfirmedMayResume = false
+    @Published private var unconfirmedMayResume = false
 
     /// The lock to re-check after combining coins when the current failure is
     /// the asset-lock input limit (`CoreCoinConsolidationSheet`); nil otherwise.
@@ -1154,7 +1155,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             do {
                 _ = try CoreShieldedDrainService().manager(for: drainContext)
             } catch {
-                failBeforeResume(error, next: .contextGone)
+                failBeforeResume(error, next: Self.resumeNext(afterContextCheckFailedWith: error))
                 return
             }
         }
@@ -1181,7 +1182,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             guard let mappedPhase = Self.alreadyConsumedAssetLockResumePhase(for: error) else {
                 resumeNext = Self.resumeNext(afterResumeCallFailedWith: error)
                 // An ambiguous submission is not a proven failure of this lock.
-                if resumeNext == .unknown {
+                // Logged by the phase it ends in: a refused recipient may still
+                // be an unknown result (Rust classed it `.maybeSent`).
+                if Self.spendOutcome(error, spendCalled: spendCalled, lockHeld: lockHeld) == .unknown {
                     logResumeOutcome("outcome=submittedUnconfirmed")
                 } else {
                     recordResumeFailure(error)
@@ -2031,7 +2034,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     var mayRetryRecordedLock: Bool {
         guard case .failed = phase, lastAssetLockOutPoint != nil else { return false }
         // No resume has run yet (nil): resuming the recorded lock is the way on.
-        return (resumeNext ?? .again) == .again
+        return resumeNext?.allowsAnotherResume ?? true
     }
 
     /// Retry the existing lock after fresh authorization. Retain its outpoint
@@ -2054,9 +2057,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // here; that wallet's recovery owns the lock. The earlier result is
             // still unknown; a refused resume must not turn it into a failure
             // the sheet answers with a fresh payment.
-            DWLogger.log("Shielded transfer: Resume refused, the lock's wallet is no longer active")
-            resumeNext = .contextGone
-            unconfirmedMayResume = false
+            let next = Self.resumeNext(afterContextCheckFailedWith: error)
+            DWLogger.log("Shielded transfer: Resume not started, the lock's wallet is unavailable (next: \(next))")
+            resumeNext = next
+            unconfirmedMayResume = next.allowsAnotherResume
             if !continuesUnconfirmed { handleFailure(error) }
             return
         }
@@ -2078,7 +2082,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // Only where resuming the lock again is still the way on: Rust
             // left it held, or the app stopped the attempt for a reason that
             // passes. A refusal that would repeat offers no Resume.
-            unconfirmedMayResume = resumeNext == .again
+            unconfirmedMayResume = resumeNext?.allowsAnotherResume ?? true
             phase = .submittedUnconfirmed
         }
     }
@@ -2493,6 +2497,26 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// The wallet or network it belongs to is no longer active; that
         /// wallet's recovery owns the lock.
         case contextGone
+
+        /// Whether a Resume or Try again of the same lock is offered again.
+        var allowsAnotherResume: Bool {
+            switch self {
+            case .again: return true
+            case .refused, .unknown, .contextGone: return false
+            }
+        }
+    }
+
+    /// A failed check that the lock's wallet and network are still the
+    /// active ones: gone only when another wallet or network is active; an
+    /// unavailable wallet (a transition, a manager not up yet) passes.
+    nonisolated static func resumeNext(afterContextCheckFailedWith error: Error) -> ResumeNext {
+        switch error {
+        case CoreShieldedDrainService.ServiceError.contextChanged:
+            return .contextGone
+        default:
+            return .again
+        }
     }
 
     /// What a failed spend says about the payment.
