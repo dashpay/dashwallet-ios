@@ -221,6 +221,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// The shielded-address change of the active identity's profile and its «sent, not confirmed» mark, for this
     /// session. Its scope is set on the line that sets `identityShielded`'s.
     let profileShieldedAddress: ProfileShieldedAddressStore
+    /// Publishes the active identity's shielded address on its profile by itself (feature 5, ADR-0001); ticked
+    /// from the scope, Identity Shielded's and the store's state, My Profile closed, the foreground, the
+    /// registration status and the end of a pending Edit Profile save.
+    let profileShieldedAddressAutoPublisher: ProfileShieldedAddressAutoPublisher
+    private var autoPublishObservers = Set<AnyCancellable>()
     private(set) var identityShieldedPassesSinceKnown = 0
     /// Whether a pass was running when the identity became known: its end is not counted.
     private var identityShieldedSkipsRunningPass = false
@@ -284,6 +289,50 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     private let identityShieldedScopeInputs: IdentityShieldedScopeInputsRead
 
+    /// What the auto-publisher is built over besides the profile store; tests bring their own.
+    struct AutoPublishDependencies {
+        let reader: ProfileShieldedAddressStateReading
+        let record: ProfileShieldedAddressPublishRecord
+        /// The profile coordinator: its writes and pending saves are another write, and its first save asks the
+        /// auto-publisher whether it carries the address.
+        let profileCoordinator: DWProfileUpdateCoordinator
+        let hasRegisteredUsername: @MainActor (IdentityShieldedScope) -> Bool
+        let log: (String) -> Void
+
+        init(reader: ProfileShieldedAddressStateReading, record: ProfileShieldedAddressPublishRecord,
+             profileCoordinator: DWProfileUpdateCoordinator,
+             hasRegisteredUsername: @escaping @MainActor (IdentityShieldedScope) -> Bool,
+             log: @escaping (String) -> Void = { DWLogger.log($0) }) {
+            self.reader = reader
+            self.record = record
+            self.profileCoordinator = profileCoordinator
+            self.hasRegisteredUsername = hasRegisteredUsername
+            self.log = log
+        }
+
+        /// The host's SDK, the device's record, the app's profile coordinator and the identity's usernames (the
+        /// pending contested label is not among them).
+        @MainActor
+        static func live() -> AutoPublishDependencies {
+            AutoPublishDependencies(
+                reader: PlatformAddressSyncCoordinator.liveProfileShieldedAddressReader(),
+                record: ProfileShieldedAddressPublishRecord(defaults: .standard),
+                profileCoordinator: .shared,
+                hasRegisteredUsername: { scope in
+                    let info = DWCurrentUserIdentityInfo.shared
+                    return hasRegisteredUsername(scope: scope, snapshotIdentityId: info.identityId,
+                                                 usernames: info.usernames)
+                })
+        }
+
+        /// The identity snapshot's usernames count only when the snapshot is of the scope's identity: after a switch
+        /// of wallet or identity the snapshot may still hold the one before.
+        static func hasRegisteredUsername(scope: IdentityShieldedScope, snapshotIdentityId: Data?,
+                                          usernames: [String]) -> Bool {
+            snapshotIdentityId == scope.identityId && !usernames.isEmpty
+        }
+    }
+
     /// Evaluates the hold predicate for the bound wallet, `nil` when there is none; tests bring their own.
     typealias ShieldedHoldReading = @MainActor (PlatformAddressSyncCoordinator) -> ShieldedHoldRead?
 
@@ -305,6 +354,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             $0.liveIdentityShieldedScopeInputs()
         },
         profileShieldedAddressStore: ProfileShieldedAddressStore? = nil,
+        autoPublish: AutoPublishDependencies? = nil,
         shieldedHoldReading: ShieldedHoldReading? = nil,
         holdClock: @escaping () -> Date = Date.init,
         holdLog: @escaping (String) -> Void = { DWLogger.log($0) },
@@ -317,7 +367,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
     ) {
         self.identityShielded = identityShieldedStore
-        self.profileShieldedAddress = profileShieldedAddressStore ?? Self.liveProfileShieldedAddressStore()
+        let profileStore = profileShieldedAddressStore ?? Self.liveProfileShieldedAddressStore()
+        self.profileShieldedAddress = profileStore
+        let autoPublish = autoPublish ?? .live()
+        let profileCoordinator = autoPublish.profileCoordinator
+        self.profileShieldedAddressAutoPublisher = ProfileShieldedAddressAutoPublisher(
+            store: profileStore, reader: autoPublish.reader, record: autoPublish.record,
+            sources: .init(
+                hasRegisteredUsername: autoPublish.hasRegisteredUsername,
+                isOtherWriteInFlight: { [weak profileCoordinator] in
+                    profileCoordinator?.isWriting == true || profileCoordinator?.savePending == true
+                }),
+            log: autoPublish.log)
         self.shieldedResolver = shieldedResolver
         self.identityShieldedScopeInputs = identityShieldedScopeInputs
         self.shieldedHoldReading = shieldedHoldReading ?? { $0.liveShieldedHoldRead() }
@@ -367,13 +428,38 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "wallet-change") }
             .store(in: &balanceObservers)
+        profileCoordinator.firstSaveAddresses = profileShieldedAddressAutoPublisher
+        observeAutoPublishTicks(identityShieldedStore: identityShieldedStore, profileCoordinator: profileCoordinator,
+                                notificationCenter: notificationCenter)
+    }
+
+    /// Every source that can change the automatic publish's decision ticks it. A `@Published` value is sent before
+    /// it is stored, so the tick runs on the next main-actor turn.
+    private func observeAutoPublishTicks(identityShieldedStore: IdentityShieldedAccountStore,
+                                         profileCoordinator: DWProfileUpdateCoordinator,
+                                         notificationCenter: NotificationCenter) {
+        let tick: () -> Void = { [weak publisher = profileShieldedAddressAutoPublisher] in
+            Task { @MainActor in publisher?.tick() }
+        }
+        let store = profileShieldedAddress
+        store.$scope.sink { _ in tick() }.store(in: &autoPublishObservers)
+        store.$state.sink { _ in tick() }.store(in: &autoPublishObservers)
+        store.$isProfileOpen.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
+        identityShieldedStore.$state.sink { _ in tick() }.store(in: &autoPublishObservers)
+        profileCoordinator.$savePending.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
+        for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
+            notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
+        }
     }
 
     /// A reader of the active identity's profile over the host's SDK; the section reads through one of its own.
     static func liveProfileShieldedAddressReader() -> ProfileShieldedAddressReader {
         let host = SwiftDashSDKHost.shared
-        return ProfileShieldedAddressReader(calls: SwiftDashSDKProfileShieldedAddressCalls(
-            manager: { host.manager }, wallet: { host.wallet }, sdk: { host.sdk }, network: { host.runningNetwork }))
+        return ProfileShieldedAddressReader(
+            calls: SwiftDashSDKProfileShieldedAddressCalls(
+                manager: { host.manager }, wallet: { host.wallet }, sdk: { host.sdk },
+                network: { host.runningNetwork }),
+            record: ProfileShieldedAddressPublishRecord(defaults: .standard))
     }
 
     /// The store over the host's SDK, the PIN or biometric gate and the profile coordinator.

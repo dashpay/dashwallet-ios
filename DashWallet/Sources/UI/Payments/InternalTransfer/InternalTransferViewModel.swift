@@ -86,8 +86,11 @@ enum IdentityShieldedEndpointOffering {
 
     /// No active identity: offered on neither side. Otherwise Advanced offers
     /// both sides; Simple offers the destination, and the source unless the
-    /// balance is known to be empty (a balance not read yet is offered).
-    static func isOffered(on side: Side, advancedMode: Bool, state: IdentityShieldedState) -> Bool {
+    /// balance is known to be empty (a balance not read yet is offered) — or,
+    /// empty too, when this device last read the identity's profile as naming
+    /// its own shielded address (`publishState`).
+    static func isOffered(on side: Side, advancedMode: Bool, state: IdentityShieldedState,
+                          publishState: ProfileShieldedAddressPublishState?) -> Bool {
         switch state {
         case .noIdentity:
             return false
@@ -96,8 +99,15 @@ enum IdentityShieldedEndpointOffering {
         case .available(let amount):
             switch side {
             case .destination: return true
-            case .source: return advancedMode || amount > 0
+            case .source: return advancedMode || amount > 0 || isPublished(publishState)
             }
+        }
+    }
+
+    private static func isPublished(_ publishState: ProfileShieldedAddressPublishState?) -> Bool {
+        switch publishState {
+        case .some(.published): return true
+        case .some(.notPublished), .none: return false
         }
     }
 
@@ -673,6 +683,20 @@ final class InternalTransferViewModel: ObservableObject {
 
     private let identityShieldedStore: IdentityShieldedAccountStore
 
+    /// The last known publish state of a scope's profile shielded address; previews and tests bring their own.
+    var lastKnownPublishState: @MainActor (IdentityShieldedScope) -> ProfileShieldedAddressPublishState? =
+        InternalTransferViewModel.liveLastKnownPublishState
+
+    /// The device's publish record, which every proved profile reading on this device replaces.
+    static func liveLastKnownPublishState(_ scope: IdentityShieldedScope) -> ProfileShieldedAddressPublishState? {
+        ProfileShieldedAddressPublishRecord(defaults: .standard).lastKnownState(scope)
+    }
+
+    /// The active identity's last known publish state; none without a scope.
+    private var identityShieldedPublishState: ProfileShieldedAddressPublishState? {
+        identityShieldedStore.scope.flatMap { lastKnownPublishState($0) }
+    }
+
     /// Plans the Shielded <-> Identity Shielded transfer; every figure and refusal the form
     /// shows for that pair is read off its state (ADR-0088).
     private let identityShieldedPlanner: IdentityShieldedTransferPlanner
@@ -780,7 +804,8 @@ final class InternalTransferViewModel: ObservableObject {
 
     func offersIdentityShielded(on side: IdentityShieldedEndpointOffering.Side) -> Bool {
         IdentityShieldedEndpointOffering.isOffered(
-            on: side, advancedMode: isAdvancedMode, state: identityShieldedStore.state)
+            on: side, advancedMode: isAdvancedMode, state: identityShieldedStore.state,
+            publishState: identityShieldedPublishState)
     }
 
     /// Releases Identity Shielded when it is no longer offered on its side
@@ -788,6 +813,19 @@ final class InternalTransferViewModel: ObservableObject {
     private func releaseIdentityShieldedIfNotOffered() {
         guard let side = identityShieldedSide, !offersIdentityShielded(on: side) else { return }
         identityShieldedSide = nil
+    }
+
+    /// The last known publish state decides the Simple-mode Identity Shielded source and is no `@Published` value:
+    /// a publish or a Remove read back while this screen is up redraws the offer and releases a selection it no
+    /// longer offers, as turning Advanced mode off does.
+    private func observePublishRecord() {
+        NotificationCenter.default.publisher(for: ProfileShieldedAddressPublishRecord.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+                self?.releaseIdentityShieldedIfNotOffered()
+            }
+            .store(in: &cancellables)
     }
 
     private func observeIdentityShieldedStore() {
@@ -799,7 +837,8 @@ final class InternalTransferViewModel: ObservableObject {
                 // `@Published` emits before the store holds the new value.
                 guard let side = self.identityShieldedSide else { return }
                 if !IdentityShieldedEndpointOffering.isOffered(
-                    on: side, advancedMode: self.isAdvancedMode, state: state) {
+                    on: side, advancedMode: self.isAdvancedMode, state: state,
+                    publishState: self.identityShieldedPublishState) {
                     self.identityShieldedSide = nil
                     return
                 }
@@ -1548,6 +1587,8 @@ final class InternalTransferViewModel: ObservableObject {
             .sink { [weak self] _ in self?.applyAdvancedMode() }
             .store(in: &cancellables)
 
+        observePublishRecord()
+
         NotificationCenter.default.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -1688,6 +1729,7 @@ final class InternalTransferViewModel: ObservableObject {
         identityShieldedPlanner = previewIdentityShieldedPlanner
         forwardIdentityShieldedPlannerChanges()
         observeIdentityShieldedStore()
+        observePublishRecord()
         source = previewSource
         sendTarget = previewTarget
         receiveSource = previewSource
@@ -1748,7 +1790,8 @@ final class InternalTransferViewModel: ObservableObject {
         identityShieldedPlanner: IdentityShieldedTransferPlanner? = nil,
         shieldedHolds: ShieldedHoldState? = nil,
         shieldedReconciling: Bool = false,
-        shieldedSpendCeilingCredits: UInt64? = nil
+        shieldedSpendCeilingCredits: UInt64? = nil,
+        publishState: ProfileShieldedAddressPublishState? = nil
     ) -> InternalTransferViewModel {
         let model = InternalTransferViewModel(
             previewSource: source,
@@ -1772,6 +1815,8 @@ final class InternalTransferViewModel: ObservableObject {
                 ?? ShieldedHoldState(held: [:], shieldedReconciling: shieldedReconciling))
         // The note set's one-transfer ceiling, which the live form reads from SwiftData.
         model.shieldedSpendCeilingCredits = shieldedSpendCeilingCredits
+        // The profile's last known publish state, which the live form reads from the device's record.
+        model.lastKnownPublishState = { _ in publishState }
         return model
     }
     #endif

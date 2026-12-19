@@ -4,7 +4,8 @@
 //
 //  Session-scoped store of the profile's shielded-address change (ADR-0002):
 //  runs one confirmed change (PIN, scope compare, fresh read, write, read
-//  back) and holds «being written» and the «sent, not confirmed» mark for
+//  back) or one automatic publish (the same without the PIN), counts the
+//  openings of My Profile, and holds «being written» and the «sent, not confirmed» mark for
 //  the wallet, network and identity it was sent for. Owned by
 //  `PlatformAddressSyncCoordinator`, which sets its scope on the line that
 //  sets Identity Shielded's; another wallet, network or identity drops both.
@@ -30,7 +31,7 @@ struct ProfileShieldedAddressScopeKey: Equatable {
 
 enum ProfileShieldedAddressStoreState: Equatable {
     case idle
-    case writing(ProfileShieldedAddressScopeKey, ProfileShieldedAddressAction)
+    case writing(ProfileShieldedAddressScopeKey, ProfileShieldedAddressWriteKind)
     /// «Sent, not confirmed»: the change aimed at `target` and its outcome is not known.
     case unconfirmed(ProfileShieldedAddressScopeKey, target: ShieldedAddressReading.Address)
 }
@@ -38,7 +39,8 @@ enum ProfileShieldedAddressStoreState: Equatable {
 /// What the store holds for one scope.
 enum ProfileShieldedAddressScopeState: Equatable {
     case idle
-    case writing
+    /// A write of the scope is in flight: the holder's confirmed action or the app's automatic publish.
+    case writing(ProfileShieldedAddressWriteKind)
     case unconfirmed(target: ShieldedAddressReading.Address)
 }
 
@@ -53,6 +55,9 @@ struct ProfileShieldedAddressExecution: Equatable {
 protocol ProfileShieldedAddressStateReading: AnyObject {
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult
     func defaultAddress(scope: IdentityShieldedScope) -> Data?
+    /// Whether the scope's network can hold a shielded address in a profile; nil when the check fails or does not
+    /// finish in time.
+    func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool?
 }
 
 /// The PIN or biometric check; throws when it is cancelled or fails.
@@ -68,6 +73,10 @@ final class ProfileShieldedAddressStore: ObservableObject {
     @Published private(set) var state: ProfileShieldedAddressStoreState = .idle
     /// The session's scope, set by the scope owner; the section follows it while My Profile is open.
     @Published private(set) var scope: IdentityShieldedScope?
+    /// Whether a My Profile section is open; the automatic publish waits while it is.
+    @Published private(set) var isProfileOpen = false
+
+    private var openSections = 0
 
     private let reader: ProfileShieldedAddressStateReading
     private let authorizer: ProfileShieldedAddressAuthorizing
@@ -101,7 +110,7 @@ final class ProfileShieldedAddressStore: ObservableObject {
         let key = ProfileShieldedAddressScopeKey(scope)
         switch state {
         case .idle: return .idle
-        case .writing(let writingKey, _): return writingKey == key ? .writing : .idle
+        case let .writing(writingKey, kind): return writingKey == key ? .writing(kind) : .idle
         case let .unconfirmed(markKey, target): return markKey == key ? .unconfirmed(target: target) : .idle
         }
     }
@@ -124,13 +133,24 @@ final class ProfileShieldedAddressStore: ObservableObject {
     }
 
     /// Records a write in flight for `scope`; false while another write is held.
-    func beginWriting(scope: IdentityShieldedScope, action: ProfileShieldedAddressAction) -> Bool {
+    func beginWriting(scope: IdentityShieldedScope, kind: ProfileShieldedAddressWriteKind) -> Bool {
         switch state {
         case .writing: return false
         case .idle, .unconfirmed: break
         }
-        state = .writing(ProfileShieldedAddressScopeKey(scope), action)
+        state = .writing(ProfileShieldedAddressScopeKey(scope), kind)
         return true
+    }
+
+    /// A My Profile section opened; each opening is closed by one `sectionClosed()`.
+    func sectionOpened() {
+        openSections += 1
+        isProfileOpen = true
+    }
+
+    func sectionClosed() {
+        openSections = max(0, openSections - 1)
+        isProfileOpen = openSections > 0
     }
 
     /// Sets the «sent, not confirmed» mark of `scope`: the change aimed at `target` and its outcome is not known.
@@ -190,7 +210,107 @@ final class ProfileShieldedAddressStore: ObservableObject {
         return await write(update, intent: intent, fresh: fresh)
     }
 
+    /// The automatic publish of `scope`'s own default address, at most once per call and never retried: refused
+    /// while a change is being written; then the same scope, a fresh read that shows no address, and the write
+    /// of only `.set(defaultAddress)` with no PIN, held as `.writing(_, .automatic)`; then a read back. `admit`
+    /// is asked before the read and again after it, with nothing awaited between that answer and the write's
+    /// start. Never sets the «sent, not confirmed» mark, which belongs to the holder's own actions.
+    func executeAutomatic(
+        scope intended: IdentityShieldedScope,
+        admit: @MainActor () -> ProfileShieldedAutomaticAdmission.Stop?
+    ) async -> ProfileShieldedAddressAutomaticOutcome {
+        if let stop = automaticStop(intended, admit: admit, step: "refused reason") { return stop }
+        let fresh = await reader.read(scope: intended)
+        // From here to `beginWriting` nothing is awaited: what was checked still holds when the write starts.
+        if let stop = automaticStop(intended, admit: admit, step: "guard") { return stop }
+        if let stop = Self.automaticStop(fresh) { return stop }
+        guard let reading = fresh.reading, let address = reader.defaultAddress(scope: intended) else {
+            return .notSent(.notReady)
+        }
+        guard beginWriting(scope: intended, kind: .automatic) else { return .notSent(.writing) }
+        DWLogger.log("PROFILE-SHIELDED automatic guard=passed")
+        let key = ProfileShieldedAddressScopeKey(intended)
+        let written = await writeOutcome(.set(address), identityId: intended.identityId,
+                                         profileExists: reading.profileExists)
+        guard state == .writing(key, .automatic) else {
+            DWLogger.log("PROFILE-SHIELDED automatic write=\(Self.name(written)) dropped reason=sessionEnded")
+            return Self.automaticOutcome(of: written)
+        }
+        DWLogger.log("PROFILE-SHIELDED automatic write=\(Self.name(written))")
+        switch written {
+        case .confirmed:
+            let back = await reader.read(scope: intended)
+            let shown = state == .writing(key, .automatic)
+            if shown { state = .idle }
+            let published = shown && back.reading?.address == .own
+            DWLogger.log("PROFILE-SHIELDED automatic readBack=\(published ? "target" : shown ? "other" : "dropped")")
+            return published ? .published : .notConfirmed
+        case .unconfirmed, .refusedCredits, .refused, .notSent, .cancelled:
+            state = .idle
+            return Self.automaticOutcome(of: written)
+        }
+    }
+
     // MARK: - Internals
+
+    /// Why the automatic write of `intended` may not go on: a change of any scope being written, the session's
+    /// scope changed, an open My Profile, or the admission's answer (the device's mark, the holder's mark).
+    private func automaticStop(
+        _ intended: IdentityShieldedScope, admit: @MainActor () -> ProfileShieldedAutomaticAdmission.Stop?,
+        step: String
+    ) -> ProfileShieldedAddressAutomaticOutcome? {
+        switch state {
+        case .writing:
+            DWLogger.log("PROFILE-SHIELDED automatic \(step)=writing")
+            return .notSent(.writing)
+        case .idle, .unconfirmed:
+            break
+        }
+        guard scope == intended else {
+            DWLogger.log("PROFILE-SHIELDED automatic \(step)=scopeChanged")
+            return .notSent(.scopeChanged)
+        }
+        guard !isProfileOpen else {
+            DWLogger.log("PROFILE-SHIELDED automatic \(step)=profileOpen")
+            return .notSent(.profileOpen)
+        }
+        guard let stop = admit() else { return nil }
+        let reason = ProfileShieldedAutomaticAdmission.notSent(stop)
+        DWLogger.log("PROFILE-SHIELDED automatic \(step)=\(Self.name(reason))")
+        return .notSent(reason)
+    }
+
+    /// Why a fresh read stops the automatic write: it proves nothing, or the profile already names an address — a
+    /// value that is not an address of the network counts as another address, never as none.
+    private static func automaticStop(
+        _ fresh: ProfileShieldedAddressReadResult
+    ) -> ProfileShieldedAddressAutomaticOutcome? {
+        switch fresh {
+        case .reading(let reading):
+            switch reading.address {
+            case .own: return .alreadyPublished
+            case .other: return .anotherAddress
+            case .none: return reading.holdsUnreadableAddress ? .anotherAddress : nil
+            }
+        case .notKnown: return .notSent(.readFailed)
+        case .unsupported: return .notSent(.unsupported)
+        case .notReady: return .notSent(.notReady)
+        }
+    }
+
+    /// A written change's outcome as the automatic publish names it; a write whose read back did not run is not
+    /// confirmed.
+    private static func automaticOutcome(
+        of written: ProfileShieldedAddressOutcome
+    ) -> ProfileShieldedAddressAutomaticOutcome {
+        switch written {
+        case .confirmed, .unconfirmed: .notConfirmed
+        case .refusedCredits: .refusedCredits
+        case .refused: .refused
+        case .notSent: .notSent(.anotherWriteInFlight)
+        case .cancelled: .notSent(.writing)
+        }
+    }
 
     private enum GuardResult {
         case pass(ShieldedAddressReading)
@@ -233,12 +353,12 @@ final class ProfileShieldedAddressStore: ObservableObject {
         case .publish, .replace: target = .own
         case .remove: target = .none
         }
-        guard beginWriting(scope: intent.scope, action: intent.action) else {
+        guard beginWriting(scope: intent.scope, kind: .holder(intent.action)) else {
             return ProfileShieldedAddressExecution(outcome: .notSent(.anotherWriteInFlight), read: nil)
         }
         let outcome = await writeOutcome(update, identityId: intent.scope.identityId,
                                          profileExists: fresh.profileExists)
-        guard state == .writing(key, intent.action) else {
+        guard state == .writing(key, .holder(intent.action)) else {
             // The session of the change ended while it was written: its outcome belongs to no shown scope.
             DWLogger.log("PROFILE-SHIELDED \(action) write=\(Self.name(outcome)) dropped reason=sessionEnded")
             return ProfileShieldedAddressExecution(outcome: outcome, read: nil)
@@ -267,15 +387,10 @@ final class ProfileShieldedAddressStore: ObservableObject {
         } catch DWProfileUpdateCoordinator.CoordinatorError.writeInFlight {
             return .notSent(.anotherWriteInFlight)
         } catch {
-            switch PlatformRefusal.of(error) {
-            case .some(.identityBalanceTooLow): return .refusedCredits
-            case .some(.assetLockOutPointConsumed), .some(.documentNotFound), .some(.duplicateUniqueIndex),
-                 .some(.addressBalanceTooLow), .some(.combinedAddressBalanceTooLow), .some(.voterNotFound),
-                 .some(.votePollNotFound), .some(.votePollNotAvailable), .some(.votedTooManyTimes),
-                 .some(.voteAlreadyPresent), .some(.incorrectVotingAddress), .some(.incorrectVoterIdentityId),
-                 .some(.other):
-                return .refused
-            case .none: return .unconfirmed
+            switch ProfileShieldedAddressRefusal.of(error) {
+            case .credits: return .refusedCredits
+            case .other: return .refused
+            case nil: return .unconfirmed
             }
         }
     }
@@ -286,7 +401,7 @@ final class ProfileShieldedAddressStore: ObservableObject {
                           target: ShieldedAddressReading.Address) async -> ProfileShieldedAddressExecution {
         let action = Self.name(intent.action)
         let back = await reader.read(scope: intent.scope)
-        guard state == .writing(ProfileShieldedAddressScopeKey(intent.scope), intent.action) else {
+        guard state == .writing(ProfileShieldedAddressScopeKey(intent.scope), .holder(intent.action)) else {
             DWLogger.log("PROFILE-SHIELDED \(action) readBack dropped reason=sessionEnded")
             return ProfileShieldedAddressExecution(outcome: .confirmed, read: nil)
         }
@@ -305,6 +420,20 @@ final class ProfileShieldedAddressStore: ObservableObject {
         case .publish: "publish"
         case .remove: "remove"
         case .replace: "replace"
+        }
+    }
+
+    private static func name(_ reason: ProfileShieldedAutomaticNotSentReason) -> String {
+        switch reason {
+        case .writing: "writing"
+        case .scopeChanged: "scopeChanged"
+        case .readFailed: "readFailed"
+        case .unsupported: "unsupported"
+        case .notReady: "notReady"
+        case .anotherWriteInFlight: "anotherWrite"
+        case .profileOpen: "profileOpen"
+        case .unconfirmedMark: "unconfirmedMark"
+        case .marked: "marked"
         }
     }
 

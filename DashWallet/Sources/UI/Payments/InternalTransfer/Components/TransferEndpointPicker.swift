@@ -315,10 +315,11 @@ func previewIdentityShieldedStore(_ state: IdentityShieldedState) -> IdentityShi
 func identityShieldedPreviewModel(
     _ state: IdentityShieldedState,
     advanced: Bool = false,
-    selected: IdentityShieldedEndpointOffering.Side? = nil
+    selected: IdentityShieldedEndpointOffering.Side? = nil,
+    publishState: ProfileShieldedAddressPublishState? = nil
 ) -> InternalTransferViewModel {
     let model = InternalTransferViewModel.makeForPreview(
-        advancedMode: advanced, identityShieldedStore: previewIdentityShieldedStore(state))
+        advancedMode: advanced, identityShieldedStore: previewIdentityShieldedStore(state), publishState: publishState)
     if let selected {
         switch selected {
         case .source: model.selectStandaloneSource(.identityShielded)
@@ -332,6 +333,13 @@ func identityShieldedPreviewModel(
 @available(iOS 17, *)
 #Preview("To · Identity Shielded") {
     endpointPickerSample(.destination, viewModel: identityShieldedPreviewModel(.available(5_000_000)))
+}
+
+/// Simple mode, the profile last read as naming the identity's address: Identity Shielded is a source even with
+/// an empty balance.
+@available(iOS 17, *)
+#Preview("Simple mode, published, zero balance") {
+    endpointPickerSample(.source, viewModel: identityShieldedPreviewModel(.available(0), publishState: .published))
 }
 
 /// Simple mode, source not read yet: the row carries «Syncing».

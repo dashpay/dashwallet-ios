@@ -1,0 +1,156 @@
+//
+//  ProfileShieldedAddressPublishRecord.swift
+//  DashWallet
+//
+//  What this device remembers about the profile's shielded address for one
+//  identity of one wallet on one network (ADR-0002): the auto-publish mark,
+//  which is only ever set and goes only with a wipe, and the last known
+//  publish state, which each proved profile reading replaces. No address,
+//  credits figure or Platform text is stored.
+//
+
+import Foundation
+
+/// The last known publish state; the raw values are the stored strings, and any other stored string reads as none.
+enum ProfileShieldedAddressPublishState: String {
+    case published
+    case notPublished
+}
+
+final class ProfileShieldedAddressPublishRecord {
+    static let markBase = "profileShieldedAddressPublishMark"
+    static let stateBase = "profileShieldedAddressLastKnownState"
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func isMarked(_ scope: IdentityShieldedScope) -> Bool {
+        guard let key = Self.key(Self.markBase, scope) else { return false }
+        return defaults.bool(forKey: key)
+    }
+
+    /// Sets the mark. There is no way to unset it: only `clear(walletIdHex:)` and `clearAll()` remove it. A write
+    /// whose facts were read with no `await` before it; one after an `await` passes a ticket.
+    func recordMark(_ scope: IdentityShieldedScope) {
+        guard let key = Self.key(Self.markBase, scope) else { return }
+        defaults.set(true, forKey: key)
+    }
+
+    func lastKnownState(_ scope: IdentityShieldedScope) -> ProfileShieldedAddressPublishState? {
+        guard let key = Self.key(Self.stateBase, scope) else { return nil }
+        return defaults.string(forKey: key).flatMap(ProfileShieldedAddressPublishState.init(rawValue:))
+    }
+
+    /// A write whose facts were read with no `await` before it; one after an `await` passes a ticket.
+    func setLastKnownState(_ state: ProfileShieldedAddressPublishState, scope: IdentityShieldedScope) {
+        setLastKnownState(state, scope: scope, since: ticket(scope))
+    }
+
+    /// Posted, with the record's `UserDefaults` as the object, after a last known state was written or the record
+    /// was cleared; possibly off the main thread (a wipe clears on its own queue).
+    static let didChangeNotification = Notification.Name("ProfileShieldedAddressPublishRecordDidChange")
+
+    /// The clears a write must not cross: taken when the operation behind the write starts (before its first
+    /// `await`), it makes the write a no-op once the whole record or the scope's wallet was cleared since.
+    struct Ticket: Equatable {
+        fileprivate let all: Int
+        fileprivate let wallet: Int
+    }
+
+    func ticket(_ scope: IdentityShieldedScope) -> Ticket {
+        Self.lock.withLock { currentTicket(walletIdHex: scope.walletId.hexEncodedString()) }
+    }
+
+    /// Sets the mark unless the record or the scope's wallet was cleared after `ticket` was taken.
+    func recordMark(_ scope: IdentityShieldedScope, since ticket: Ticket) {
+        Self.lock.withLock {
+            guard currentTicket(walletIdHex: scope.walletId.hexEncodedString()) == ticket else { return }
+            recordMark(scope)
+        }
+    }
+
+    /// Replaces the last known state unless the record or the scope's wallet was cleared after `ticket` was taken.
+    func setLastKnownState(_ state: ProfileShieldedAddressPublishState, scope: IdentityShieldedScope,
+                           since ticket: Ticket) {
+        let written: Bool = Self.lock.withLock {
+            guard currentTicket(walletIdHex: scope.walletId.hexEncodedString()) == ticket,
+                  let key = Self.key(Self.stateBase, scope) else { return false }
+            defaults.set(state.rawValue, forKey: key)
+            return true
+        }
+        if written { announceChange() }
+    }
+
+    /// Removes both bases' keys of one wallet, on every network.
+    func clear(walletIdHex: String) {
+        let wallet = walletIdHex.lowercased()
+        guard !wallet.isEmpty else { return }
+        Self.lock.withLock {
+            Self.clears[ObjectIdentifier(defaults), default: Clears()].wallets[wallet, default: 0] += 1
+            removeKeys(ofWallet: wallet)
+        }
+        announceChange()
+    }
+
+    private func removeKeys(ofWallet wallet: String) {
+        for key in defaults.dictionaryRepresentation().keys {
+            for base in Self.bases {
+                let prefix = Self.prefix(base)
+                guard key.hasPrefix(prefix) else { continue }
+                let segments = key.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
+                if segments.count == 3, segments[1] == wallet {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
+    }
+
+    /// Removes every wallet's keys of both bases, for the full wipe.
+    func clearAll() {
+        let prefixes = Self.bases.map(Self.prefix)
+        Self.lock.withLock {
+            Self.clears[ObjectIdentifier(defaults), default: Clears()].all += 1
+            for key in defaults.dictionaryRepresentation().keys where prefixes.contains(where: { key.hasPrefix($0) }) {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        announceChange()
+    }
+
+    /// How many times each record over one `UserDefaults` was cleared in this run of the app: every instance over
+    /// the same defaults (the wiper makes its own) shares them. Writes and clears hold the lock, so a clear never
+    /// falls between a write's check and its write.
+    private struct Clears {
+        var all = 0
+        var wallets: [String: Int] = [:]
+    }
+
+    private static let lock = NSLock()
+    private static var clears: [ObjectIdentifier: Clears] = [:]
+
+    /// Call with the lock held.
+    private func currentTicket(walletIdHex: String) -> Ticket {
+        let seen = Self.clears[ObjectIdentifier(defaults)] ?? Clears()
+        return Ticket(all: seen.all, wallet: seen.wallets[walletIdHex.lowercased()] ?? 0)
+    }
+
+    private func announceChange() {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: defaults)
+    }
+
+    private static let bases = [markBase, stateBase]
+
+    private static func prefix(_ base: String) -> String {
+        "\(base).v1."
+    }
+
+    /// `<base>.v1.<network>.<walletIdHex>.<identityIdHex>`, or none for a scope without a wallet or identity id.
+    private static func key(_ base: String, _ scope: IdentityShieldedScope) -> String? {
+        guard !scope.walletId.isEmpty, !scope.identityId.isEmpty else { return nil }
+        let wallet = scope.walletId.hexEncodedString(), identity = scope.identityId.hexEncodedString()
+        return "\(prefix(base))\(scope.network).\(wallet).\(identity)"
+    }
+}

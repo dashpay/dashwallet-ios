@@ -117,6 +117,8 @@ let kStaleRatesDuration: TimeInterval = 30 * 60 // 30 minutes
 @objc
 class MainTabbarController: UITabBarController {
     private var cancellableBag = Set<AnyCancellable>()
+    /// Shows the automatic publish's credits message on the visible screen, for this tab bar's lifetime.
+    private var profileShieldedAddressCreditsNotice: ProfileShieldedAddressCreditsNotice?
     private var ratesFetchErrorShown = false
     private var ratesVolatileWarningShown = false
     private var paymentIsOpened = false
@@ -253,6 +255,9 @@ class MainTabbarController: UITabBarController {
         delegate = self
         tabBar.barTintColor = .dw_background()
         setupRatesErrorHandling()
+        profileShieldedAddressCreditsNotice = ProfileShieldedAddressCreditsNotice(
+            autoPublisher: PlatformAddressSyncCoordinator.shared.profileShieldedAddressAutoPublisher,
+            environment: .live(window: { [weak self] in self?.view.window }))
     }
 }
 

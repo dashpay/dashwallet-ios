@@ -23,6 +23,16 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         }
 
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { defaultAddressValue }
+
+        /// The support answer; nil when the check fails or does not finish.
+        var supportValue: Bool? = true
+        /// Runs before the support check answers, e.g. to switch the scope while it runs.
+        var beforeSupport: (() -> Void)?
+
+        func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool? {
+            beforeSupport?()
+            return supportValue
+        }
     }
 
     @MainActor
@@ -157,8 +167,8 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
     func testAScopeChangeStopsShowingARunningWrite() {
         let a = scope()
         store.setScope(a)
-        XCTAssertTrue(store.beginWriting(scope: a, action: .publish))
-        XCTAssertEqual(store.state(for: a), .writing)
+        XCTAssertTrue(store.beginWriting(scope: a, kind: .holder(.publish)))
+        XCTAssertEqual(store.state(for: a), .writing(.holder(.publish)))
         store.setScope(scope(identity: 6))
         XCTAssertEqual(store.state, .idle)
     }
@@ -166,9 +176,9 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
     func testOnlyOneWriteIsHeldAtATime() {
         let a = scope()
         store.setScope(a)
-        XCTAssertTrue(store.beginWriting(scope: a, action: .publish))
-        XCTAssertFalse(store.beginWriting(scope: a, action: .remove))
-        XCTAssertEqual(store.state, .writing(ProfileShieldedAddressScopeKey(a), .publish))
+        XCTAssertTrue(store.beginWriting(scope: a, kind: .holder(.publish)))
+        XCTAssertFalse(store.beginWriting(scope: a, kind: .holder(.remove)))
+        XCTAssertEqual(store.state, .writing(ProfileShieldedAddressScopeKey(a), .holder(.publish)))
     }
 
     func testAReadShowingTheTargetEndsTheMark() {
@@ -228,7 +238,7 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
     func testAnIntentWhileWritingIsRefused() async {
         let a = scope()
         store.setScope(a)
-        XCTAssertTrue(store.beginWriting(scope: a, action: .publish))
+        XCTAssertTrue(store.beginWriting(scope: a, kind: .holder(.publish)))
         let execution = await store.execute(ProfileShieldedAddressIntent(action: .publish, scope: a,
                                                                          decided: reading(.none)))
         XCTAssertEqual(execution.outcome, .notSent(.anotherWriteInFlight))
@@ -424,7 +434,7 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         let first = Task { await self.store.execute(self.intent(.publish, self.reading(.none))) }
         await settle()
         XCTAssertTrue(writer.isHeld)
-        XCTAssertEqual(store.state(for: a), .writing)
+        XCTAssertEqual(store.state(for: a), .writing(.holder(.publish)))
 
         let second = await store.execute(intent(.publish, reading(.none)))
         XCTAssertEqual(second.outcome, .notSent(.anotherWriteInFlight))
@@ -465,6 +475,29 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         let execution = await store.execute(intent(.publish, reading(.none, profile: false)))
         XCTAssertEqual(execution, ProfileShieldedAddressExecution(outcome: .refused, read: again))
         XCTAssertEqual(store.state, .idle)
+    }
+
+    func testOneClassifierSortsEveryPlatformRefusalForBothWritesThatCarryTheAddress() {
+        let codes: [UInt32] = [
+            PlatformConsensusCode.assetLockOutPointAlreadyConsumed, PlatformConsensusCode.documentNotFound,
+            PlatformConsensusCode.duplicateUniqueIndex, PlatformConsensusCode.identityInsufficientBalance,
+            PlatformConsensusCode.masternodeNotFound, PlatformConsensusCode.votePollNotFound,
+            PlatformConsensusCode.votePollNotAvailableForVoting, PlatformConsensusCode.masternodeVotedTooManyTimes,
+            PlatformConsensusCode.masternodeVoteAlreadyPresent, PlatformConsensusCode.masternodeIncorrectVotingAddress,
+            PlatformConsensusCode.masternodeIncorrectVoterIdentityId, PlatformConsensusCode.addressNotEnoughFunds,
+            PlatformConsensusCode.addressesNotEnoughFunds, 49_999,
+        ]
+        for code in codes {
+            let expected: ProfileShieldedAddressRefusal =
+                code == PlatformConsensusCode.identityInsufficientBalance ? .credits : .other
+            XCTAssertEqual(ProfileShieldedAddressRefusal.of(rejection(code)), expected, "\(code)")
+            XCTAssertEqual(DWProfileUpdateCoordinator.firstSaveOutcome(of: rejection(code)),
+                           .refused(credits: expected == .credits), "\(code)")
+        }
+        for error: Error in [PlatformWalletError.unknown("connection lost"), FakeFailure()] {
+            XCTAssertNil(ProfileShieldedAddressRefusal.of(error), "\(error)")
+            XCTAssertEqual(DWProfileUpdateCoordinator.firstSaveOutcome(of: error), .unknown, "\(error)")
+        }
     }
 
     func testAnErrorWithoutAConsensusCodeIsNotConfirmedNeverNotSent() async {
@@ -565,5 +598,242 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
                                                                          decided: reading(.none)))
         XCTAssertEqual(execution.outcome, .unconfirmed)
         writer.error = nil
+    }
+
+    // MARK: - The automatic write
+
+    /// The admission the store is given; a test sets it to stand for the device's mark or the holder's mark.
+    private var admission: ProfileShieldedAutomaticAdmission.Stop?
+
+    private func automatic(_ scope: IdentityShieldedScope) async -> ProfileShieldedAddressAutomaticOutcome {
+        await store.executeAutomatic(scope: scope) { [unowned self] in
+            let state = self.store.state(for: scope)
+            return self.admission ?? ProfileShieldedAutomaticAdmission.stop(isMarked: false, storeState: state)
+        }
+    }
+
+    func testAnAutomaticWriteSetsOnlyTheOwnDefaultAddressWithNoPINAndReadsBack() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none)), .reading(reading(.own))]
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .published)
+        XCTAssertEqual(authorizer.prompts, 0)
+        XCTAssertEqual(writer.writes, [RecordingWriter.Write(update: .set(Data(repeating: 1, count: 43)),
+                                                             identityId: a.identityId, profileExists: true)])
+        XCTAssertEqual(reader.reads.count, 2, "a fresh read before the write and a read back after it")
+        XCTAssertEqual(store.state, .idle)
+    }
+
+    func testAnAutomaticWriteWithNoProfileCreatesOneHoldingOnlyTheAddress() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none, profile: false, otherFields: false)), .reading(reading(.own))]
+        _ = await automatic(a)
+        XCTAssertEqual(writer.writes.map(\.profileExists), [false])
+    }
+
+    func testTheStoreHoldsAnAutomaticWritingStateWhileTheWriteRuns() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none)), .reading(reading(.own))]
+        writer.hold = true
+        let run = Task { await self.automatic(a) }
+        await settle()
+        XCTAssertTrue(writer.isHeld)
+        XCTAssertEqual(store.state, .writing(ProfileShieldedAddressScopeKey(a), .automatic))
+        XCTAssertEqual(store.state(for: a), .writing(.automatic))
+        writer.release()
+        _ = await run.value
+        XCTAssertEqual(store.state, .idle)
+    }
+
+    func testAFreshReadThatShowsTheOwnOrAnotherAddressWritesNothing() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.own))]
+        let own = await automatic(a)
+        reader.results = [.reading(reading(.other(other)))]
+        let another = await automatic(a)
+        XCTAssertEqual(own, .alreadyPublished)
+        XCTAssertEqual(another, .anotherAddress)
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(store.state, .idle)
+    }
+
+    func testAReadThatProvesNothingWritesNothing() async {
+        let a = scope()
+        store.setScope(a)
+        let cases: [(ProfileShieldedAddressReadResult, ProfileShieldedAutomaticNotSentReason)] = [
+            (.notKnown, .readFailed), (.unsupported, .unsupported), (.notReady, .notReady),
+        ]
+        for (read, reason) in cases {
+            reader.results = [read]
+            let outcome = await automatic(a)
+            XCTAssertEqual(outcome, .notSent(reason))
+        }
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testNoDefaultAddressAfterTheReadWritesNothing() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none))]
+        reader.defaultAddressValue = nil
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .notSent(.notReady))
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testAnotherScopeOrAScopeChangedDuringTheReadWritesNothing() async {
+        let a = scope()
+        store.setScope(scope(identity: 6))
+        let stale = await automatic(a)
+        XCTAssertEqual(stale, .notSent(.scopeChanged))
+
+        store.setScope(a)
+        reader.results = [.reading(reading(.none))]
+        reader.beforeAnswer = { [unowned self] in self.store.setScope(self.scope(identity: 6)) }
+        let switched = await automatic(a)
+        XCTAssertEqual(switched, .notSent(.scopeChanged))
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testMyProfileOpenedBeforeOrDuringTheFreshReadWritesNothing() async {
+        let a = scope()
+        store.setScope(a)
+        store.sectionOpened()
+        let open = await automatic(a)
+        XCTAssertEqual(open, .notSent(.profileOpen))
+        XCTAssertTrue(reader.reads.isEmpty)
+        store.sectionClosed()
+
+        reader.results = [.reading(reading(.none))]
+        reader.beforeAnswer = { [unowned self] in self.store.sectionOpened() }
+        let openedDuringRead = await automatic(a)
+        XCTAssertEqual(openedDuringRead, .notSent(.profileOpen))
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(store.state, .idle)
+    }
+
+    func testTheHoldersUnconfirmedMarkBeforeOrDuringTheFreshReadWritesNothingAndKeepsTheMark() async {
+        let a = scope()
+        store.setScope(a)
+        store.setUnconfirmed(scope: a, target: .own)
+        let marked = await automatic(a)
+        XCTAssertEqual(marked, .notSent(.unconfirmedMark))
+        XCTAssertTrue(reader.reads.isEmpty)
+
+        store.setScope(nil)
+        store.setScope(a)
+        reader.results = [.reading(reading(.none))]
+        reader.beforeAnswer = { [unowned self] in self.store.setUnconfirmed(scope: a, target: .own) }
+        let markedDuringRead = await automatic(a)
+        XCTAssertEqual(markedDuringRead, .notSent(.unconfirmedMark))
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(store.state(for: a), .unconfirmed(target: .own), "the automatic write ended the holder's mark")
+    }
+
+    func testTheDevicesMarkRecordedDuringTheFreshReadWritesNothing() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none))]
+        reader.beforeAnswer = { [unowned self] in self.admission = .marked }
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .notSent(.marked))
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testAFieldThatIsNotAnAddressOfTheNetworkIsNeverReplaced() async {
+        let a = scope()
+        store.setScope(a)
+        var unreadable = reading(.none)
+        unreadable.holdsUnreadableAddress = true
+        reader.results = [.reading(unreadable)]
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .anotherAddress)
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testAnAutomaticWriteIsRefusedWhileAnotherWriteIsHeld() async {
+        let a = scope()
+        store.setScope(a)
+        XCTAssertTrue(store.beginWriting(scope: a, kind: .holder(.publish)))
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .notSent(.writing))
+        XCTAssertTrue(reader.reads.isEmpty)
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testTheCoordinatorsGateTakenIsNotSent() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none))]
+        writer.error = DWProfileUpdateCoordinator.CoordinatorError.writeInFlight
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .notSent(.anotherWriteInFlight))
+        XCTAssertEqual(store.state, .idle)
+    }
+
+    func testCertainRefusalsAreTold() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none))]
+        writer.error = rejection(PlatformConsensusCode.identityInsufficientBalance)
+        let credits = await automatic(a)
+        reader.results = [.reading(reading(.none))]
+        writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
+        let other = await automatic(a)
+        XCTAssertEqual(credits, .refusedCredits)
+        XCTAssertEqual(other, .refused)
+        XCTAssertEqual(store.state, .idle, "never feature 2's «sent, not confirmed» mark")
+    }
+
+    func testAnUnknownErrorOrAReadBackWithoutTheAddressIsNotConfirmedWithoutTheMark() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none))]
+        writer.error = FakeFailure()
+        let failed = await automatic(a)
+        XCTAssertEqual(failed, .notConfirmed)
+        XCTAssertEqual(store.state, .idle)
+
+        writer.error = nil
+        for back in [ProfileShieldedAddressReadResult.reading(reading(.none)), .notKnown] {
+            reader.results = [.reading(reading(.none)), back]
+            let outcome = await automatic(a)
+            XCTAssertEqual(outcome, .notConfirmed)
+            XCTAssertEqual(store.state, .idle)
+            XCTAssertEqual(store.state(for: a), .idle)
+        }
+    }
+
+    func testAnAutomaticWriteWhoseSessionEndedIsNotShown() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none)), .reading(reading(.own))]
+        writer.hold = true
+        let run = Task { await self.automatic(a) }
+        await settle()
+        store.setScope(scope(identity: 6))
+        writer.release()
+        let outcome = await run.value
+        XCTAssertEqual(outcome, .notConfirmed)
+        XCTAssertEqual(store.state, .idle)
+    }
+
+    // MARK: - My Profile open count
+
+    func testMyProfileIsOpenWhileAnyOpeningIsNotClosed() {
+        XCTAssertFalse(store.isProfileOpen)
+        store.sectionOpened()
+        store.sectionOpened()
+        store.sectionClosed()
+        XCTAssertTrue(store.isProfileOpen)
+        store.sectionClosed()
+        XCTAssertFalse(store.isProfileOpen)
+        store.sectionClosed()
+        store.sectionOpened()
+        XCTAssertTrue(store.isProfileOpen, "an extra close never makes a later opening count as closed")
     }
 }

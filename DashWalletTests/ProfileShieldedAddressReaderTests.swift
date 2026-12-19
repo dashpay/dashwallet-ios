@@ -73,7 +73,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         XCTAssertEqual(try decode(response([document])).get().shieldedAddress, Self.validShieldedBytes)
     }
 
-    func testBytesThatAreNotAValidShieldedAddressReadAsNone() {
+    func testBytesThatAreNotAValidShieldedAddressReadAsNoneThatHoldsAnUnreadableAddress() {
         let short = profile(["displayName": "Alice",
                              "shieldedAddress": Data(repeating: 7, count: 42).base64EncodedString()])
         var badKey = Data(repeating: 7, count: 11)
@@ -83,7 +83,17 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         for document in [short, identityKey] {
             XCTAssertEqual(decode(response([document])),
                            .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: true,
-                                                                   hasOtherFields: true)))
+                                                                   hasOtherFields: true,
+                                                                   holdsUnreadableAddress: true)))
+        }
+        let absent = profile(["displayName": "Alice"])
+        XCTAssertFalse(try decode(response([absent])).get().holdsUnreadableAddress)
+        for emptyValue: Any in ["", [NSNumber]()] {
+            let empty = profile(["displayName": "Alice", "shieldedAddress": emptyValue])
+            XCTAssertEqual(decode(response([empty])),
+                           .success(ProfileShieldedAddressDocument(shieldedAddress: nil, profileExists: true,
+                                                                   hasOtherFields: true)),
+                           "an empty value is no value, not an unreadable address")
         }
     }
 
@@ -153,6 +163,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         var documents: Result<[String: Any], Error> = .success(["documents": []])
         var ownership: Result<Bool?, Error> = .success(true)
         var holdQuery = false
+        var holdSupport = false
         private var heldQuery: CheckedContinuation<Void, Never>?
         private(set) var calls: [String] = []
 
@@ -163,6 +174,7 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
 
         func supportsShieldedAddress(scope: IdentityShieldedScope) async throws -> Bool {
             calls.append("support")
+            if holdSupport { await withCheckedContinuation { heldQuery = $0 } }
             return try support.get()
         }
 
@@ -213,8 +225,17 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
     }
 
+    private let recordSuite = "ProfileShieldedAddressReaderTests.\(UUID().uuidString)"
+    private lazy var recordDefaults = UserDefaults(suiteName: recordSuite) ?? UserDefaults()
+    private lazy var record = ProfileShieldedAddressPublishRecord(defaults: recordDefaults)
+
+    override func tearDown() {
+        recordDefaults.removePersistentDomain(forName: recordSuite)
+        super.tearDown()
+    }
+
     private func reader(_ calls: FakeCalls, _ clock: FakeClock? = nil) -> ProfileShieldedAddressReader {
-        ProfileShieldedAddressReader(calls: calls, clock: clock ?? FakeClock())
+        ProfileShieldedAddressReader(calls: calls, record: record, clock: clock ?? FakeClock())
     }
 
     private func named(_ bytes: Data, otherFields: Bool = true) -> [String: Any] {
@@ -298,12 +319,12 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         XCTAssertEqual(refused, .notKnown)
     }
 
-    func testAnInvalidAddressOnTheProfileReadsAsNotPublishedWithoutAnOwnershipCheck() async {
+    func testAnInvalidAddressOnTheProfileReadsAsNotPublishedHoldingAnUnreadableAddressWithoutAnOwnershipCheck() async {
         let calls = FakeCalls()
         calls.documents = .success(named(Data(repeating: 7, count: 42)))
         let result = await reader(calls).read(scope: scope)
         XCTAssertEqual(result, .reading(ShieldedAddressReading(address: .none, profileExists: true,
-                                                               hasOtherFields: true)))
+                                                               hasOtherFields: true, holdsUnreadableAddress: true)))
         XCTAssertFalse(calls.calls.contains("ownership"))
     }
 
@@ -340,6 +361,31 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         clock.pass(31)
     }
 
+    func testTheSupportCheckAloneAnswersYesNoOrNotKnown() async {
+        let calls = FakeCalls()
+        let yes = await reader(calls).supportsShieldedAddress(scope: scope)
+        calls.support = .success(false)
+        let no = await reader(calls).supportsShieldedAddress(scope: scope)
+        calls.support = .failure(FakeFailure())
+        let failed = await reader(calls).supportsShieldedAddress(scope: scope)
+        XCTAssertEqual([yes, no, failed], [true, false, nil])
+        XCTAssertEqual(Set(calls.calls), ["support"])
+    }
+
+    func testASupportCheckThatTakesLongerThanThirtySecondsIsNotKnown() async {
+        let calls = FakeCalls()
+        calls.holdSupport = true
+        let clock = FakeClock()
+        let sut = reader(calls, clock)
+        let check = Task { await sut.supportsShieldedAddress(scope: self.scope) }
+        await settle()
+        XCTAssertEqual(clock.sleeps, [30])
+        clock.pass(31)
+        let result = await check.value
+        XCTAssertNil(result)
+        calls.releaseQuery()
+    }
+
     func testReadingNeverWrites() async {
         // The seam has no write call at all; every read path calls only the four read calls.
         let calls = FakeCalls()
@@ -358,5 +404,127 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         XCTAssertNil(reader(calls).defaultAddress(scope: scope))
         calls.defaultAddress = .failure(FakeFailure())
         XCTAssertNil(reader(calls).defaultAddress(scope: scope))
+    }
+
+    // MARK: - The publish record
+
+    func testTheOwnAddressRecordsTheMarkAndPublished() async {
+        let calls = FakeCalls()
+        calls.documents = .success(named(Self.validShieldedBytes))
+        calls.ownership = .success(true)
+        _ = await reader(calls).read(scope: scope)
+        XCTAssertTrue(record.isMarked(scope))
+        XCTAssertEqual(record.lastKnownState(scope), .published)
+    }
+
+    func testAnotherAddressRecordsTheMarkAndNotPublished() async {
+        let calls = FakeCalls()
+        calls.documents = .success(named(Self.validShieldedBytes))
+        calls.ownership = .success(false)
+        _ = await reader(calls).read(scope: scope)
+        XCTAssertTrue(record.isMarked(scope))
+        XCTAssertEqual(record.lastKnownState(scope), .notPublished)
+    }
+
+    func testAFieldThatIsNotAnAddressOfTheNetworkRecordsTheMarkAndNotPublished() async {
+        let calls = FakeCalls()
+        calls.documents = .success(response([profile(["displayName": "Alice",
+                                                      "shieldedAddress": Data(repeating: 7, count: 42)
+                                                          .base64EncodedString()])]))
+        let result = await reader(calls).read(scope: scope)
+        XCTAssertEqual(result.reading?.address, ShieldedAddressReading.Address.none)
+        XCTAssertEqual(result.reading?.holdsUnreadableAddress, true)
+        XCTAssertTrue(record.isMarked(scope))
+        XCTAssertEqual(record.lastKnownState(scope), .notPublished)
+    }
+
+    func testNoAddressRecordsNotPublishedWithoutTheMark() async {
+        for documents in [response([]), response([profile(["displayName": "Alice"])])] {
+            let calls = FakeCalls()
+            calls.documents = .success(documents)
+            _ = await reader(calls).read(scope: scope)
+            XCTAssertFalse(record.isMarked(scope))
+            XCTAssertEqual(record.lastKnownState(scope), .notPublished)
+        }
+    }
+
+    func testNoAddressAfterARemoveKeepsTheMark() async {
+        let calls = FakeCalls()
+        calls.documents = .success(named(Self.validShieldedBytes))
+        _ = await reader(calls).read(scope: scope)
+        calls.documents = .success(response([profile(["displayName": "Alice"])]))
+        _ = await reader(calls).read(scope: scope)
+        XCTAssertTrue(record.isMarked(scope))
+        XCTAssertEqual(record.lastKnownState(scope), .notPublished)
+    }
+
+    func testReadingsThatProveNothingRecordNothingAndKeepThePreviousState() async {
+        let published = FakeCalls()
+        published.documents = .success(response([]))
+        _ = await reader(published).read(scope: scope)
+        XCTAssertEqual(record.lastKnownState(scope), .notPublished)
+
+        let notReady = FakeCalls()
+        notReady.defaultAddress = .success(nil)
+        let unsupported = FakeCalls()
+        unsupported.support = .success(false)
+        let failedQuery = FakeCalls()
+        failedQuery.documents = .failure(FakeFailure())
+        let unknownOwnership = FakeCalls()
+        unknownOwnership.documents = .success(named(Self.validShieldedBytes))
+        unknownOwnership.ownership = .success(nil)
+        for calls in [notReady, unsupported, failedQuery, unknownOwnership] {
+            _ = await reader(calls).read(scope: scope)
+            XCTAssertFalse(record.isMarked(scope))
+            XCTAssertEqual(record.lastKnownState(scope), .notPublished)
+        }
+    }
+
+    func testAReadThatEndsAfterAWipeRecordsNothing() async {
+        let wallet = scope.walletId.hexEncodedString()
+        for clear in [{ (r: ProfileShieldedAddressPublishRecord) in r.clearAll() },
+                      { (r: ProfileShieldedAddressPublishRecord) in r.clear(walletIdHex: wallet) }] {
+            let calls = FakeCalls()
+            calls.holdQuery = true
+            calls.documents = .success(named(Self.validShieldedBytes))
+            let sut = reader(calls)
+            let read = Task { await sut.read(scope: self.scope) }
+            await settle()
+            XCTAssertTrue(calls.queryIsHeld)
+            clear(ProfileShieldedAddressPublishRecord(defaults: recordDefaults))
+            calls.releaseQuery()
+            _ = await read.value
+            XCTAssertFalse(record.isMarked(scope), "the read started before the wipe: its reading is not recorded")
+            XCTAssertNil(record.lastKnownState(scope))
+        }
+    }
+
+    func testAReadCutByTheLimitRecordsNothingEvenWhenItsAnswerArrivesLate() async {
+        let calls = FakeCalls()
+        calls.holdQuery = true
+        calls.documents = .success(named(Self.validShieldedBytes))
+        let clock = FakeClock()
+        let sut = reader(calls, clock)
+        let read = Task { await sut.read(scope: self.scope) }
+        await settle()
+        clock.pass(31)
+        let result = await read.value
+        XCTAssertEqual(result, .notKnown)
+        calls.releaseQuery()
+        await settle()
+        XCTAssertFalse(record.isMarked(scope))
+        XCTAssertNil(record.lastKnownState(scope))
+    }
+
+    func testAMainnetReadingIsRecordedTheSameWay() async {
+        let mainnet = IdentityShieldedScope(walletId: scope.walletId,
+                                            network: IdentityShieldedScope.networkKey(.mainnet),
+                                            identityId: scope.identityId, identityIndex: 1,
+                                            managerInstance: scope.managerInstance)
+        let calls = FakeCalls()
+        calls.documents = .success(response([]))
+        _ = await reader(calls).read(scope: mainnet)
+        XCTAssertEqual(record.lastKnownState(mainnet), .notPublished)
+        XCTAssertNil(record.lastKnownState(scope))
     }
 }

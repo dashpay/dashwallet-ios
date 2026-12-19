@@ -66,6 +66,34 @@ protocol DWShieldedAddressProfileWriting: AnyObject {
                               profileExists: Bool) async throws -> DashPayProfile
 }
 
+/// Whether the first save that creates the profile may carry the shielded address (the automatic publish's own
+/// checks), and how that save ended.
+@MainActor
+protocol DWFirstSaveShieldedAddressProviding: AnyObject {
+    /// Whether the save may carry the address: the automatic publish may publish now and the network is proved to
+    /// hold the field. Records nothing.
+    func firstSaveSupported(identityId: Identifier) async -> Bool
+    /// The default address to carry, with the session's attempt recorded; nil when it may not be carried.
+    /// Synchronous: asked on the line before the carrying write.
+    func claimFirstSaveAddress(identityId: Identifier) -> Data?
+    /// The carrying save ended, with how its write ended.
+    func firstSaveEnded(identityId: Identifier, outcome: DWFirstSaveOutcome)
+}
+
+/// How the first Edit Profile save that carried the shielded address ended.
+enum DWFirstSaveOutcome: Equatable {
+    /// Written: the profile holds the address unless another write changed it.
+    case written
+    /// The create met a wrong-verb refusal; the update that follows leaves the address out.
+    case flippedToUpdate
+    /// Platform refused it for certain: `credits` when the identity's credits do not cover it.
+    case refused(credits: Bool)
+    /// The write may have been applied; its result is not known.
+    case unknown
+    /// The app stopped before anything was signed.
+    case notSent
+}
+
 @MainActor
 final class SwiftDashSDKProfileDocumentWriter: DWProfileDocumentWriting {
     func cachedProfileExists(identityId: Identifier) -> Bool {
@@ -94,7 +122,7 @@ final class SwiftDashSDKProfileDocumentWriter: DWProfileDocumentWriting {
 }
 
 @MainActor
-final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
+final class DWProfileUpdateCoordinator: ObservableObject, DWShieldedAddressProfileWriting {
 
     static let shared = DWProfileUpdateCoordinator()
 
@@ -111,6 +139,15 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
     /// once its identity is resolved, to its end on every path (the PIN included, cancelled or failed alike).
     /// A shielded-address write is not such a save. My Profile's shielded-address section waits on it.
     @Published private(set) var editProfileSaves: [Identifier] = []
+
+    /// An Edit Profile save passed its gate and has not ended: from the gate (or the start of `updateProfile`) to
+    /// the end of its write, to its PIN being cancelled, or to the gate stopping it. The automatic publish waits
+    /// while it is set, and another save is refused.
+    @Published private(set) var savePending = false
+
+    /// Decides whether the first save carries the shielded address; set by the scope owner, none in a build or
+    /// a test without the automatic publish.
+    weak var firstSaveAddresses: DWFirstSaveShieldedAddressProviding?
 
     private let writer: DWProfileDocumentWriting
     /// What a finished write tells the rest of the app; tests pass a no-op.
@@ -226,6 +263,9 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
         avatarUrl: String?,
         avatarBytes: Data?
     ) async throws -> DashPayProfile {
+        // A save that did not come through Edit Profile's gate (a retry) is pending from here.
+        beginSavePending()
+        defer { endSavePending() }
         Self.logger.info("🪪 PROFILE-COORD :: updateProfile displayName=\(displayName != nil, privacy: .public) avatar=\(avatarUrl != nil, privacy: .public) bytes=\(avatarBytes?.count ?? 0, privacy: .public)")
 
         guard let identityId = IdentityShieldedIdentityCandidate.active(in: try candidates())?.identityId else {
@@ -289,10 +329,22 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
             object: nil)
     }
 
-    /// Writes Edit Profile's fields for `identityId` once the holder is authorized. The shielded address and
-    /// the other payment addresses are kept (`.keep`), so a save never writes one. The verb comes from the
-    /// SDK's cached profile and flips once on the SDK's wrong-verb refusal. An empty text is sent as no text:
-    /// DIP-15 needs at least one character in each profile string field, and has no «clear» signal.
+    /// Marks an Edit Profile save that passed its gate as pending.
+    func beginSavePending() {
+        savePending = true
+    }
+
+    /// Ends the pending save: its write ended, its PIN was cancelled, or it stopped before either.
+    func endSavePending() {
+        savePending = false
+    }
+
+    /// Writes Edit Profile's fields for `identityId` once the holder is authorized. The other payment addresses
+    /// are kept (`.keep`); the shielded address is kept too, except in the save that creates the profile, which
+    /// carries the default address when `firstSaveAddresses` gives one (ADR-0003). The verb comes from the
+    /// SDK's cached profile and flips once on the SDK's wrong-verb refusal; a create that flips to update leaves
+    /// the address out. An empty text is sent as no text: DIP-15 needs at least one character in each profile
+    /// string field, and has no «clear» signal.
     @discardableResult
     func saveFields(displayName: String?, publicMessage: String?, avatarUrl: String?, avatarBytes: Data?,
                     identityId: Identifier) async throws -> DashPayProfile {
@@ -303,14 +355,29 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
             avatarBytes: avatarBytes)
         return try await admitted(kind: "fields") {
             let preferCreate = !self.writer.cachedProfileExists(identityId: identityId)
+            let provider = self.firstSaveAddresses
+            let supported = preferCreate ? await provider?.firstSaveSupported(identityId: identityId) ?? false : false
+            // Claimed with nothing awaited before the write starts: what the claim checked still holds at signing.
+            let carried = supported ? provider?.claimFirstSaveAddress(identityId: identityId) : nil
+            var first = update
+            if let carried { first.shieldedAddress = .set(carried) }
             do {
-                return try await self.write(update, identityId: identityId, create: preferCreate)
+                let profile = try await self.write(first, identityId: identityId, create: preferCreate)
+                if carried != nil { self.firstSaveAddresses?.firstSaveEnded(identityId: identityId, outcome: .written) }
+                return profile
             } catch let firstError {
                 // Flip the verb only when the error makes it unambiguous that we picked the wrong one.
                 // Transport / decoding / network errors are propagated as-is — they would fail the same way
                 // with the opposite verb and the resulting noise on the fallback would mask the real failure.
                 guard Self.isWrongVerb(firstError, preferCreate: preferCreate) else {
+                    if carried != nil {
+                        self.firstSaveAddresses?.firstSaveEnded(identityId: identityId,
+                                                                outcome: Self.firstSaveOutcome(of: firstError))
+                    }
                     throw CoordinatorError.profileWrite(firstError)
+                }
+                if carried != nil {
+                    self.firstSaveAddresses?.firstSaveEnded(identityId: identityId, outcome: .flippedToUpdate)
                 }
                 DWLogger.log("PROFILE-WRITE fields wrong verb, retrying with the other one")
                 do {
@@ -364,6 +431,24 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
     }
 
     // MARK: - Internals
+
+    /// How a failed carrying write ended: the coordinator's own errors come before anything is signed; Platform's
+    /// certain refusals as the automatic write classifies them; anything else is not known.
+    static func firstSaveOutcome(of error: Error) -> DWFirstSaveOutcome {
+        if let own = error as? CoordinatorError {
+            switch own {
+            case .noWallet, .noModelContainer, .noIdentity, .authCancelled, .authFailed, .writeInFlight:
+                return .notSent
+            case .profileWrite(let inner):
+                return firstSaveOutcome(of: inner)
+            }
+        }
+        switch ProfileShieldedAddressRefusal.of(error) {
+        case .credits: return .refused(credits: true)
+        case .other: return .refused(credits: false)
+        case nil: return .unknown
+        }
+    }
 
     private static func nilIfEmpty(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }

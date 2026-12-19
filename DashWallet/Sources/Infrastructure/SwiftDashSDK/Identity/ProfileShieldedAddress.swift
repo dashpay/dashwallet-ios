@@ -25,6 +25,9 @@ struct ShieldedAddressReading: Equatable {
     let profileExists: Bool
     /// Whether the profile holds any field besides the shielded address.
     let hasOtherFields: Bool
+    /// The shielded-address field holds a value that is not an address of the scope's network: `address` is
+    /// `.none`, yet the field is not empty, so an automatic write must not replace it.
+    var holdsUnreadableAddress = false
 }
 
 /// One read of the profile's shielded-address state.
@@ -86,6 +89,107 @@ enum ProfileShieldedAddressOutcome: Equatable {
     case notSent(ProfileShieldedAddressNotSentReason)
     /// The PIN or biometric check was cancelled or failed; nothing is reported.
     case cancelled
+}
+
+/// Platform's certain refusal of a profile write that carried the shielded address. The holder's write, the
+/// automatic write and the first Edit Profile save all sort Platform's errors here.
+enum ProfileShieldedAddressRefusal: Equatable {
+    /// The identity's credits do not cover the write.
+    case credits
+    /// Refused for another reason.
+    case other
+
+    /// The certain refusal `error` carries, or `nil` when it carries no consensus code: the write may have been
+    /// applied (OD-37).
+    static func of(_ error: Error) -> ProfileShieldedAddressRefusal? {
+        switch PlatformRefusal.of(error) {
+        case .some(.identityBalanceTooLow): .credits
+        case .some(.assetLockOutPointConsumed), .some(.documentNotFound), .some(.duplicateUniqueIndex),
+             .some(.addressBalanceTooLow), .some(.combinedAddressBalanceTooLow), .some(.voterNotFound),
+             .some(.votePollNotFound), .some(.votePollNotAvailable), .some(.votedTooManyTimes),
+             .some(.voteAlreadyPresent), .some(.incorrectVotingAddress), .some(.incorrectVoterIdentityId),
+             .some(.other):
+            .other
+        case .none: nil
+        }
+    }
+}
+
+/// Who a profile write of the shielded address is for: the holder's confirmed action, or the app's automatic
+/// publish.
+enum ProfileShieldedAddressWriteKind: Equatable {
+    case holder(ProfileShieldedAddressAction)
+    case automatic
+}
+
+/// Why an automatic write signed nothing.
+enum ProfileShieldedAutomaticNotSentReason: Equatable {
+    /// The store holds a change being written.
+    case writing
+    /// The wallet, network or identity is not the session's, or changed before the write.
+    case scopeChanged
+    /// The fresh read failed or did not finish in time.
+    case readFailed
+    /// The network's profiles cannot hold a shielded address.
+    case unsupported
+    /// Identity Shielded cannot name its default address in this session.
+    case notReady
+    /// Another profile write took the profile coordinator's gate.
+    case anotherWriteInFlight
+    /// A My Profile section is open: the automatic write waits until it closes.
+    case profileOpen
+    /// The holder's «sent, not confirmed» mark stands: the automatic write waits until a read ends it.
+    case unconfirmedMark
+    /// The device's auto-publish mark was recorded meanwhile: nothing is published for the scope again.
+    case marked
+}
+
+/// Whether the app may write the shielded address by itself for a scope now: the one predicate the automatic write
+/// and the first save's carry both ask at their last synchronous point before signing.
+enum ProfileShieldedAutomaticAdmission {
+    enum Stop: Equatable {
+        /// The device's mark: the identity's address was seen, removed or refused for credits.
+        case marked
+        /// The holder's «sent, not confirmed» mark.
+        case unconfirmedMark
+        /// A change of the scope is being written; its read back may set a mark.
+        case writing
+    }
+
+    static func stop(isMarked: Bool, storeState: ProfileShieldedAddressScopeState) -> Stop? {
+        if isMarked { return .marked }
+        switch storeState {
+        case .idle: return nil
+        case .writing: return .writing
+        case .unconfirmed: return .unconfirmedMark
+        }
+    }
+
+    /// The automatic write's outcome for a stop: nothing was sent.
+    static func notSent(_ stop: Stop) -> ProfileShieldedAutomaticNotSentReason {
+        switch stop {
+        case .marked: return .marked
+        case .unconfirmedMark: return .unconfirmedMark
+        case .writing: return .writing
+        }
+    }
+}
+
+/// How one automatic write ended. The first three cases signed nothing; the others are a signed write.
+enum ProfileShieldedAddressAutomaticOutcome: Equatable {
+    /// The fresh read shows the identity's own address; nothing written.
+    case alreadyPublished
+    /// The fresh read shows another address; nothing written.
+    case anotherAddress
+    case notSent(ProfileShieldedAutomaticNotSentReason)
+    /// Written, and the read back shows the own address.
+    case published
+    /// Platform refused it for certain: the identity's credits do not cover it.
+    case refusedCredits
+    /// Platform refused it for certain for another reason.
+    case refused
+    /// It may have been applied: an error that is not a certain refusal, or a read back without the address.
+    case notConfirmed
 }
 
 enum ProfileShieldedAddress {

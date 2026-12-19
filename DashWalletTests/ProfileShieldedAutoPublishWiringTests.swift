@@ -1,0 +1,255 @@
+//
+//  ProfileShieldedAutoPublishWiringTests.swift
+//  DashWalletTests
+//
+//  The sync coordinator owns one auto-publisher over its profile store, the
+//  given record and reader, hands it to the profile coordinator for the first
+//  save, and ticks it from every live source: the scope, Identity Shielded's
+//  state, the store's state, My Profile closed, the app's return to the
+//  foreground, the registration status and the end of a pending save. A first
+//  save runs inside its pending save, so what it leaves is decided when that
+//  pending save ends.
+//
+
+@testable import dashpay
+import SwiftDashSDK
+import UIKit
+import XCTest
+
+@MainActor
+final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
+    private typealias FakeReader = ProfileShieldedAddressStoreTests.FakeReader
+    private typealias FakeAuthorizer = ProfileShieldedAddressStoreTests.FakeAuthorizer
+    private typealias RecordingWriter = ProfileShieldedAddressStoreTests.RecordingWriter
+    private typealias FakeWriter = ProfileUpdateCoordinatorGateTests.FakeWriter
+
+    @MainActor
+    private final class NoSDK: IdentityShieldedSDKCalling {
+        func prepare(scope: IdentityShieldedScope) async throws {}
+        func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { .noHistory }
+    }
+
+    private final class Manager {}
+
+    private let manager = Manager()
+    private let walletId = Data(repeating: 7, count: 32)
+    private let center = NotificationCenter()
+    private let reader = FakeReader()
+    private let writer = RecordingWriter()
+    private let suite = "ProfileShieldedAutoPublishWiringTests.\(UUID().uuidString)"
+    private lazy var defaults = UserDefaults(suiteName: suite) ?? UserDefaults()
+    private lazy var record = ProfileShieldedAddressPublishRecord(defaults: defaults)
+    private lazy var store = ProfileShieldedAddressStore(reader: reader, authorizer: FakeAuthorizer(), writer: writer)
+    private let profileWriter = FakeWriter()
+    private lazy var profileCoordinator = DWProfileUpdateCoordinator(
+        writer: profileWriter, didWrite: {}, authorizer: FakeAuthorizer(),
+        candidates: {
+            [IdentityShieldedIdentityCandidate(identityId: Data(repeating: 1, count: 32), identityIndex: 0,
+                                               isRegistered: true, isMain: true)]
+        })
+    private var hasUsername = true
+    private var lines: [String] = []
+    /// What the coordinator resolves the scope from when the registration status asks it to.
+    private var scopeInputs: PlatformAddressSyncCoordinator.IdentityShieldedScopeInputs?
+
+    private lazy var coordinator = PlatformAddressSyncCoordinator(
+        identityShieldedStore: IdentityShieldedAccountStore(sdk: NoSDK()),
+        notificationCenter: center,
+        identityShieldedScopeInputs: { [unowned self] _ in self.scopeInputs },
+        profileShieldedAddressStore: store,
+        autoPublish: .init(
+            reader: reader, record: record, profileCoordinator: profileCoordinator,
+            hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
+            log: { [unowned self] in self.lines.append($0) }))
+
+    override func setUp() {
+        super.setUp()
+        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true, hasOtherFields: true))
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    private func setScope(identity: UInt8 = 1, network: String = "1") {
+        let candidates = [IdentityShieldedIdentityCandidate(identityId: Data(repeating: identity, count: 32),
+                                                            identityIndex: 0, isRegistered: true, isMain: true)]
+        scopeInputs = .init(walletId: walletId, network: network, managerInstance: ObjectIdentifier(manager),
+                            candidates: candidates)
+        coordinator.updateIdentityShieldedScope(walletId: walletId, network: network, candidates: candidates,
+                                                managerInstance: ObjectIdentifier(manager))
+    }
+
+    private func settle() async {
+        for _ in 0..<40 { await Task.yield() }
+    }
+
+    /// Sets the scope while the publish waits for a username, so the next tick source is what lets it go on.
+    private func waitingScope() async {
+        hasUsername = false
+        setScope()
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        hasUsername = true
+    }
+
+    // MARK: - Ownership
+
+    func testOnlyTheScopesOwnIdentityUsernamesCount() {
+        typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
+        let scope = IdentityShieldedScope(walletId: Data(repeating: 1, count: 32),
+                                          network: IdentityShieldedScope.networkKey(.testnet),
+                                          identityId: Data(repeating: 5, count: 32), identityIndex: 0,
+                                          managerInstance: ObjectIdentifier(self))
+        XCTAssertTrue(Dependencies.hasRegisteredUsername(scope: scope, snapshotIdentityId: scope.identityId,
+                                                         usernames: ["alice2"]))
+        XCTAssertFalse(Dependencies.hasRegisteredUsername(scope: scope, snapshotIdentityId: scope.identityId,
+                                                          usernames: []))
+        let before = Data(repeating: 6, count: 32)
+        XCTAssertFalse(Dependencies.hasRegisteredUsername(scope: scope, snapshotIdentityId: before,
+                                                          usernames: ["alice2"]),
+                       "the snapshot of the identity before a switch counted for the new one")
+        XCTAssertFalse(Dependencies.hasRegisteredUsername(scope: scope, snapshotIdentityId: nil,
+                                                          usernames: ["alice2"]))
+    }
+
+    func testTheCoordinatorOwnsOneAutoPublisherAndHandsItToTheFirstSave() {
+        _ = coordinator
+        XCTAssertIdentical(profileCoordinator.firstSaveAddresses, coordinator.profileShieldedAddressAutoPublisher)
+    }
+
+    func testTheAutoPublisherReadsTheGivenRecord() async throws {
+        await waitingScope()
+        record.recordMark(try XCTUnwrap(store.scope))
+        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(lines.last, "AUTO-PUBLISH skipped reason=marked")
+    }
+
+    func testNoScopeAtLaunchReadsNothing() async {
+        _ = coordinator
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle()
+        XCTAssertTrue(reader.reads.isEmpty)
+        XCTAssertEqual(lines, ["AUTO-PUBLISH skipped reason=noScope"])
+    }
+
+    // MARK: - Tick sources
+
+    func testTheScopeTicks() async {
+        setScope()
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    func testOffTestnetTheScopeTicksAndNothingIsWritten() async {
+        setScope(network: "0")
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(lines.last, "AUTO-PUBLISH skipped reason=notTestnet")
+    }
+
+    func testTheRegistrationStatusTicks() async {
+        await waitingScope()
+        center.post(name: .DWDashPayRegistrationStatusUpdated, object: nil)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    func testTheReturnToTheForegroundTicks() async {
+        await waitingScope()
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    func testIdentityShieldedsStateTicks() async {
+        reader.defaultAddressValue = nil
+        setScope()
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        reader.defaultAddressValue = Data(repeating: 1, count: 43)
+        await coordinator.identityShielded.syncPassFinished()
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    func testClosingMyProfileTicks() async {
+        store.sectionOpened()
+        setScope()
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        store.sectionClosed()
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    func testTheEndOfTheStoresMarkTicks() async throws {
+        hasUsername = false
+        setScope()
+        let scope = try XCTUnwrap(store.scope)
+        store.setUnconfirmed(scope: scope, target: .own)
+        hasUsername = true
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        store.endMark(scope: scope, read: reader.fallback, onCheckAgain: true)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    func testTheEndOfAPendingSaveTicks() async {
+        profileCoordinator.beginSavePending()
+        setScope()
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(lines.last, "AUTO-PUBLISH waiting reason=anotherWrite")
+        profileCoordinator.endSavePending()
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    // MARK: - A first save, decided when its pending save ends
+
+    private func firstSave() async throws {
+        try await profileCoordinator.updateProfile(displayName: "Alice", publicMessage: nil, avatarUrl: nil,
+                                                   avatarBytes: nil)
+    }
+
+    func testAFirstSaveThatGivesItsAttemptBackIsDecidedWhenItsPendingSaveEnds() async throws {
+        await waitingScope()
+        reader.supportValue = nil
+        profileWriter.holdWrites = true
+        let save = Task { try await self.firstSave() }
+        for _ in 0..<100 where profileWriter.heldCount == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        await settle()
+        guard profileWriter.heldCount == 1 else { return XCTFail("the save never reached its write") }
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH firstSave carries=no reason=supportUnknown"), "\(lines)")
+        XCTAssertTrue(writer.writes.isEmpty, "the attempt is free, but the save is still pending")
+        profileWriter.release()
+        try await save.value
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1, "the end of the pending save decides the given-back attempt")
+    }
+
+    func testAFirstSaveThatFlipsToUpdateIsDecidedWhenItsPendingSaveEnds() async throws {
+        await waitingScope()
+        profileWriter.errors = [PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.duplicateUniqueIndex, kind: .state),
+            "duplicate unique index")]
+        try await firstSave()
+        XCTAssertEqual(profileWriter.writes.map(\.verb), [.create, .update])
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1, "the end of the pending save decides the given-back attempt")
+    }
+
+    func testAFirstSaveThatCarriedTheAddressIsReadBackWhenItsPendingSaveEnds() async throws {
+        await waitingScope()
+        try await firstSave()
+        XCTAssertEqual(profileWriter.writes.map(\.verb), [.create])
+        await settle()
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH readBack result=none"), "\(lines)")
+        XCTAssertTrue(writer.writes.isEmpty, "the first save used the attempt")
+    }
+}
