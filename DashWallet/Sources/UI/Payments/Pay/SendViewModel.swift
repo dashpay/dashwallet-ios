@@ -114,10 +114,16 @@ final class SendViewModel: ObservableObject {
 
     /// A contact send step that reads contacts from `contactLookup` instead
     /// of the contacts service.
-    convenience init(contactLookup: @escaping @MainActor (Data) -> ContactItem?) {
+    convenience init(contactLookup: @escaping @MainActor (Data) -> ContactItem?,
+                     coreSendGate: CoreSendGateReading? = nil) {
         self.init()
         self.contactLookup = contactLookup
+        if let coreSendGate { self.coreSendGate = coreSendGate }
     }
+
+    /// What a contact's Core payment may spend and why it falls short: the live wallet's, or fixed figures for a
+    /// preview or a test.
+    private var coreSendGate: CoreSendGateReading = SwiftDashSDKWalletState.shared
 
     /// The contact is not among the active wallet's established contacts any
     /// more — removed, or the active wallet has no such contact. Cleared when
@@ -675,7 +681,8 @@ final class SendViewModel: ObservableObject {
         isChainSynced: Bool = true,
         shieldedHolds: ShieldedHoldState = .none,
         destination: DestinationKind? = nil,
-        shieldedSpendCeilingCredits: UInt64? = nil
+        shieldedSpendCeilingCredits: UInt64? = nil,
+        contactRecipient: ContactItem? = nil
     ) -> SendViewModel {
         let model = SendViewModel(
             previewPinnedSource: pinnedSource,
@@ -689,8 +696,11 @@ final class SendViewModel: ObservableObject {
             previewShieldedHolds: shieldedHolds)
         // A resolved recipient and the note set's one-transfer ceiling, which the live screen reads from the
         // address parse and SwiftData.
-        model.destination = destination
+        model.destination = contactRecipient == nil ? destination : .core
         model.shieldedSpendCeilingCredits = shieldedSpendCeilingCredits
+        // A contact's Core payment, as `setContactRecipient` opens it, without its contacts and wallet reads.
+        model.contactRecipient = contactRecipient
+        model.coreSendGate = FixedCoreSendGate(spendableDuffs: coreDuffs)
         return model
     }
     #endif
@@ -817,7 +827,11 @@ final class SendViewModel: ObservableObject {
     /// The destination is assigned rather than parsed — there is no text to
     /// parse — and the source is put on Core, the only balance
     /// `contactValidSources` admits.
-    func setContactRecipient(_ contact: ContactItem) {
+    ///
+    /// `presetDuffs` is the amount «Pay via Core» carries from Send: the step
+    /// opens in DASH with it, checked as the same amount typed would be. nil
+    /// leaves the amount as the step opens today (after Max on Send).
+    func setContactRecipient(_ contact: ContactItem, presetDuffs: UInt64? = nil) {
         contactRecipient = contact
         // Every host of the amount step gets the newer snapshots, not just one:
         // `paymentChannelBroken` can change while the step is open. Only
@@ -839,6 +853,18 @@ final class SendViewModel: ObservableObject {
         // Not the user's pick: it is the only legal source, and recording it
         // as a pick would let it survive a later destination change.
         setSourceWithoutClaimingUserIntent(.core)
+        if let presetDuffs {
+            unit = .dash
+            amountText = Self.presetAmountText(duffs: presetDuffs)
+        }
+    }
+
+    /// A carried DASH amount as the amount field shows a typed one: every duff, no grouping, and the locale's decimal
+    /// separator, so it reads as Send showed it (pay-contact-from-profile AC-05). The field reads only "," and ".",
+    /// so a locale with another separator gets the dot, which reads back to the same duffs.
+    static func presetAmountText(duffs: UInt64, locale: Locale = .current) -> String {
+        let text = InternalTransferViewModel.formatTyped(duffs.dashAmount, fractionDigits: 8)
+        return locale.decimalSeparator == "," ? text.replacingOccurrences(of: ".", with: ",") : text
     }
 
     /// Re-read the contact from the contacts service: a contact that is gone,
@@ -1646,7 +1672,7 @@ final class SendViewModel: ObservableObject {
     private func coreToCoreShortfallMessage(requestedDuffs: UInt64) -> String? {
         let gate = coreToCoreGate
         if let reserveDuffs = gate.feeReserveDuffs,
-           case .confirming(let duffs) = SwiftDashSDKWalletState.shared.sendVerdict(
+           case .confirming(let duffs) = coreSendGate.sendVerdict(
                requestedDuffs: requestedDuffs,
                ceilingDuffs: gate.ceilingDuffs,
                reserveDuffs: reserveDuffs) {
@@ -1793,12 +1819,21 @@ final class SendViewModel: ObservableObject {
     /// button accepts.
     var coreToCoreSpendableDuffs: UInt64 { coreToCoreGate.ceilingDuffs }
 
+    /// What Max fills on the Core → Core route: a contact's Core payment the figure its gate and texts read
+    /// (`coreSendGate`), any other send the wallet's fee-aware spendable.
+    private var coreToCoreMaxDuffs: UInt64 {
+        #if DASHPAY
+        if contactRecipient != nil { return coreToCoreSpendableDuffs }
+        #endif
+        return SwiftDashSDKWalletState.shared.feeAwareMaxSendable()
+    }
+
     /// `coreToCoreSpendableDuffs` with the fee reserve it holds back — `nil`
     /// for the typed-address gate, which holds nothing back.
     private var coreToCoreGate: (ceilingDuffs: UInt64, feeReserveDuffs: UInt64?) {
         #if DASHPAY
         if contactRecipient != nil {
-            let gate = SwiftDashSDKWalletState.shared.feeAwareMaxSendableAndReserve()
+            let gate = coreSendGate.feeAwareMaxSendableAndReserve()
             return (gate.max, gate.reserve)
         }
         #endif
@@ -1907,7 +1942,7 @@ final class SendViewModel: ObservableObject {
             // Fee-aware max: spendable minus the send fee reserve (mirrors
             // DSAccount.maxOutputAmount), never the raw total — which would
             // include unconfirmed/immature funds and leave no room for the fee.
-            sourceDuffs = SwiftDashSDKWalletState.shared.feeAwareMaxSendable()
+            sourceDuffs = coreToCoreMaxDuffs
         case .coreToShielded:
             // Whole-wallet drain to the destination's Orchard address: the
             // SDK prices every eligible Core account with the fee on top and
@@ -2074,5 +2109,32 @@ extension SendViewModel: SyncingActivityMonitorObserver {
         Task { @MainActor in
             self.isChainSynced = state == .syncDone
         }
+    }
+}
+
+/// What a contact's Core payment may spend (`SwiftDashSDKWalletState`'s fee-aware gate) and its verdict on an amount
+/// above it.
+@MainActor
+protocol CoreSendGateReading {
+    func feeAwareMaxSendableAndReserve() -> (max: UInt64, reserve: UInt64)
+    func sendVerdict(requestedDuffs: UInt64, ceilingDuffs: UInt64, reserveDuffs: @autoclosure () -> UInt64)
+        -> SendFundsVerdict
+}
+
+extension SwiftDashSDKWalletState: CoreSendGateReading {}
+
+/// Fixed Core figures for previews and tests: `spendableDuffs` less `reserveDuffs` may be sent, and nothing above
+/// that is waiting to confirm.
+struct FixedCoreSendGate: CoreSendGateReading {
+    let spendableDuffs: UInt64
+    var reserveDuffs: UInt64 = 10_000
+
+    func feeAwareMaxSendableAndReserve() -> (max: UInt64, reserve: UInt64) {
+        (SwiftDashSDKWalletState.feeAwareMax(spendable: spendableDuffs, reserve: reserveDuffs), reserveDuffs)
+    }
+
+    func sendVerdict(requestedDuffs: UInt64, ceilingDuffs: UInt64, reserveDuffs: @autoclosure () -> UInt64)
+        -> SendFundsVerdict {
+        requestedDuffs > ceilingDuffs ? .insufficient : .fits
     }
 }

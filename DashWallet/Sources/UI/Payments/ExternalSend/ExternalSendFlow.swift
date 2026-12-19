@@ -44,6 +44,10 @@ final class ExternalSendFlow: ObservableObject {
         /// The in-progress info Toast over Home.
         case toast(title: String, message: String)
         case success(SendSuccessView, txidWire: Data?, callbackURL: URL?)
+        /// The payer's «Pay via Core» on a contact payment: nothing was sent or held, and the entry that opened Send
+        /// opens its own Core payment to `contact` with `duffs` (nil after Max, so Core works out its own maximum).
+        /// Raised only by `payViaCore(duffs:)`; the app never switches a payment to Core on its own.
+        case payViaCore(ContactTarget, duffs: UInt64?)
     }
 
     /// A payment request that could not be fetched and has no address of its own to fall back to. Recoverable: the
@@ -273,6 +277,13 @@ final class ExternalSendFlow: ObservableObject {
         finish(.closed)
     }
 
+    /// The payer's «Pay via Core»: ends a contact payment, dropping what was prepared, so the entry can open its Core
+    /// payment. A payment that is not to a contact has no Core payment to carry to and ends nothing.
+    func payViaCore(duffs: UInt64?) {
+        guard case .dashPayContact(let contact) = destination?.type else { return }
+        finish(.payViaCore(contact, duffs: duffs))
+    }
+
     func closeFromSendFailed() {
         finish(.closed)
     }
@@ -394,6 +405,7 @@ final class ExternalSendFlow: ObservableObject {
             contactSmallestFee: contactSmallestFee, contactPlanChecks: contactPlanChecks,
             sourceBecameReadable: sourceBecameReadable)
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
+        send.onPayViaCore = { [weak self] in self?.payViaCore(duffs: $0) }
         sendViewModel = send
         step = .send
     }

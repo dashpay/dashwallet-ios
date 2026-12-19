@@ -18,6 +18,7 @@
 import Combine
 @testable import dashpay
 import SwiftDashSDK
+import UIKit
 import XCTest
 
 /// The coordinator behind every external-send entry point (AC-14, AC-15, AC-20): which screen each entry point opens
@@ -1339,6 +1340,44 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertTrue(harness.finishes.all.isEmpty, "the flow stays open for Retry or Close")
     }
 
+    /// Retry moves the same flow from Send failed back to Send inside the same host: the end after it lands on the
+    /// host's origin, here the profile that presented it, which stays (pay-contact-from-profile AC-03).
+    func testAnEndAfterRetryLandsOnTheHostsOrigin() async throws {
+        let harness = makeHarness()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        let profile = UIViewController()
+        root.present(profile, animated: false)
+        await eventually(root.presentedViewController === profile && !profile.isBeingPresented, "profile shown")
+        let host = ExternalSendHostController(flow: harness.flow, origin: .presenter)
+        profile.present(host, animated: false)
+        await eventually(profile.presentedViewController === host && !host.isBeingPresented, "host shown")
+        var reported: [ExternalSendFlow.Finish?] = []
+        let ended = expectation(description: "onEnd")
+        host.onEnd = { reported.append($0); ended.fulfill() }
+
+        harness.executor.sendOutcome = .notSent(.rejected)
+        let send = try await openSend(harness)
+        await send.proceed()
+        await harness.flow.confirmViewModel?.confirm()
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        harness.flow.retryFromSendFailed()
+        XCTAssertEqual(harness.flow.step, .send)
+        harness.executor.sendOutcome = .inFlight
+        await send.proceed()
+        await harness.flow.confirmViewModel?.confirm()
+
+        await fulfillment(of: [ended], timeout: 10)
+        XCTAssertEqual(reported.count, 1)
+        XCTAssertIdentical(root.presentedViewController, profile, "the profile stays under the end")
+        XCTAssertNil(profile.presentedViewController, "the host is gone")
+        window.isHidden = true
+    }
+
     func testIdentityNotFoundOpensSendFailedNotTheInProgressToast() async throws {
         let harness = makeHarness()
         harness.executor.sendOutcome = .notSent(.identityNotFound)
@@ -1368,6 +1407,39 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(send.source, .core)
         XCTAssertTrue(send.isContinueEnabled, "Continue authenticates again")
         XCTAssertTrue(harness.finishes.all.isEmpty)
+    }
+
+    /// Close on Send failed, from a host over the profile: the opener hears the end once the host is gone, ended then
+    /// settled, and the profile stays (re-review P2).
+    func testCloseOnSendFailedOverTheProfileReportsTheEndOnce() async throws {
+        let harness = makeHarness()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        let profile = UIViewController()
+        root.present(profile, animated: false)
+        await eventually(root.presentedViewController === profile && !profile.isBeingPresented, "profile shown")
+        let host = ExternalSendHostController(flow: harness.flow, origin: .presenter)
+        profile.present(host, animated: false)
+        await eventually(profile.presentedViewController === host && !host.isBeingPresented, "host shown")
+        var events: [ExternalSendHostController.EndReport.Event] = []
+        host.onEnd = { events.append(.ended($0)) }
+        host.onSettled = { events.append(.settled) }
+
+        harness.executor.sendOutcome = .notSent(.failed)
+        let confirm = try await openConfirm(harness)
+        await confirm.confirm()
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        harness.flow.closeFromSendFailed()
+
+        await eventually(events.count == 2, "ended and settled")
+        XCTAssertEqual(events, [.ended(.closed), .settled])
+        XCTAssertIdentical(root.presentedViewController, profile, "the profile stays under the end")
+        XCTAssertNil(profile.presentedViewController, "the host is gone")
+        window.isHidden = true
     }
 
     func testCloseOnSendFailedClosesTheFlow() async throws {
@@ -1642,6 +1714,51 @@ final class ExternalSendFlowTests: XCTestCase {
     private func settle(_ send: SendAmountViewModel, _ done: () -> Bool) async {
         let deadline = Date().addingTimeInterval(5)
         while !done(), Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+    }
+
+    // MARK: - «Pay via Core» (pay-contact-from-profile AC-05, AC-06)
+
+    /// The payer's tap ends the flow once with the contact and the amount; nothing prepared stays and nothing is
+    /// reported after it.
+    func testPayViaCoreEndsTheContactPaymentOnceWithTheAmount() async throws {
+        let harness = makeHarness(balances: [.shielded: 3 * oneDash])
+        let send = try await openContactSend(harness)
+        await send.setAmountText("0.5")
+        harness.executor.contactRefusal = .notPublished
+        await send.proceed()
+
+        harness.flow.payViaCore(duffs: oneDash / 2)
+        harness.flow.close()
+        harness.flow.payViaCore(duffs: oneDash)
+
+        let target = try XCTUnwrap(ContactTarget(contact: ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))))
+        XCTAssertEqual(harness.finishes.all, [.payViaCore(target, duffs: oneDash / 2)])
+        XCTAssertNil(harness.flow.confirmViewModel)
+    }
+
+    /// After Max the Core payment opens with no amount: Core works out its own maximum.
+    func testPayViaCoreCarriesNoAmountAfterMax() async throws {
+        let harness = makeHarness(balances: [.shielded: 3 * oneDash])
+        _ = try await openContactSend(harness)
+
+        harness.flow.payViaCore(duffs: nil)
+
+        guard case .payViaCore(_, let duffs) = harness.finishes.all.first else {
+            return XCTFail("\(harness.finishes.all)")
+        }
+        XCTAssertNil(duffs)
+    }
+
+    /// Only a contact payment can be carried to Core; a payment to an address ends nothing.
+    func testPayViaCoreDoesNothingForAPaymentThatIsNotToAContact() async throws {
+        let harness = makeHarness()
+        _ = try await openSend(harness)
+
+        harness.flow.payViaCore(duffs: oneDash)
+
+        XCTAssertTrue(harness.finishes.all.isEmpty)
+        XCTAssertEqual(harness.flow.step, .send)
     }
 
     /// Continue's prepare refused the contact payment: the flow returns to the same Send, which shows the refusal

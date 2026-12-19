@@ -191,7 +191,8 @@ extension UIViewController {
     /// check and raises.
     func presentDashUIKitToast(style: ToastStyle,
                                message: String,
-                               duration: TimeInterval = 3.5) {
+                               duration: TimeInterval = 3.5,
+                               onGone: (() -> Void)? = nil) {
         var owner: UIViewController = self
         while let parent = owner.parent { owner = parent }
 
@@ -215,6 +216,7 @@ extension UIViewController {
             host.willMove(toParent: nil)
             host.view.removeFromSuperview()
             host.removeFromParent()
+            onGone?()
         }
     }
 }
