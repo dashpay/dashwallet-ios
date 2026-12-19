@@ -506,6 +506,29 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .notKnown)
     }
 
+    // T28 (owner, 2026-12-19): one opening waits at most 30 s in all, even when a scope change restarts the wait.
+    func testAScopeResolvedDuringTheWaitKeepsTheOpeningsDeadline() async {
+        saves.send([Data(repeating: 5, count: 32)])
+        let sut = viewModel()
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(clock.sleeps, [30])
+
+        clock.now += 25
+        store.setScope(scope())
+        await settle()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        XCTAssertEqual(clock.sleeps, [30, 5], "the restarted wait took a new 30 seconds")
+        clock.pass(5)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notKnown)
+
+        sut.onDisappear()
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(clock.sleeps.last, 30, "a new opening gets its own 30 seconds")
+    }
+
     func testTheWaitsTimeLimitStopsCountingOnceTheSaveEnds() async {
         let sut = await openedDuringASave()
         XCTAssertEqual(sut.display.kind, .updatingProfile)
