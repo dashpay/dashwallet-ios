@@ -54,6 +54,11 @@ final class SendViewModel: ObservableObject {
         didSet { destinationDidChange() }
     }
     @Published private(set) var destination: DestinationKind? = nil
+    /// A confirmed send is waiting for the network (`SendInFlight`): from the broadcast to its
+    /// outcome. The amount step's Continue shows progress and the step cannot be left meanwhile,
+    /// so the outcome lands on the screen the send ran from.
+    @Published private(set) var isSendWaitingForNetwork = SendInFlight.isActive
+
     #if DASHPAY
     /// The DashPay contact this send pays, when the flow was opened from the
     /// contact picker instead of the address field.
@@ -75,10 +80,12 @@ final class SendViewModel: ObservableObject {
     /// payment or hide its outcome. False while the review itself is open —
     /// the review sheet covers the step then.
     var isContactPaymentInFlight: Bool { isPreparingContactPayment || contactReview.isSending }
-    var isContactPaymentInFlightPublisher: AnyPublisher<Bool, Never> {
-        $contactReview.map(\.isSending)
-            .combineLatest($isPreparingContactPayment)
-            .map { $0 || $1 }
+    /// The step is busy with a send: a contact payment in flight or any send waiting for the
+    /// network. The host holds its back and dismiss gestures while it is true.
+    var isSendBusyPublisher: AnyPublisher<Bool, Never> {
+        $isSendWaitingForNetwork
+            .combineLatest($contactReview.map(\.isSending), $isPreparingContactPayment)
+            .map { $0 || $1 || $2 }
             .removeDuplicates()
             .eraseToAnyPublisher()
     }
@@ -88,8 +95,8 @@ final class SendViewModel: ObservableObject {
     var contactReviewFeeDuffs: UInt64? { contactReview.feeDuffs }
     /// Amount plus fee, as the SDK computed it for the signed payment.
     var contactReviewTotalDuffs: UInt64? { contactReview.totalDuffs }
-    /// From the Send tap on the amount step until the review opens: the PIN
-    /// prompt and the signing.
+    /// From the Send tap on the amount step until the review opens: the
+    /// signing.
     @Published private(set) var isPreparingContactPayment = false
     /// The signed payment the open review shows; broadcast by
     /// `sendToContact`, abandoned when the review closes without Send.
@@ -190,6 +197,10 @@ final class SendViewModel: ObservableObject {
         mutating func finish() {
             isSending = false
         }
+    }
+    #else
+    var isSendBusyPublisher: AnyPublisher<Bool, Never> {
+        $isSendWaitingForNetwork.removeDuplicates().eraseToAnyPublisher()
     }
     #endif
     /// The balance the user is sending FROM. Constrained to
@@ -537,6 +548,12 @@ final class SendViewModel: ObservableObject {
         }
         SyncingActivityMonitor.shared.add(observer: self)
         isChainSynced = SyncingActivityMonitor.shared.state == .syncDone
+
+        // Both notifications are posted on the main queue, in claim order.
+        NotificationCenter.default.publisher(for: SendInFlight.didBeginNotification).map { _ in true }
+            .merge(with: NotificationCenter.default.publisher(for: SendInFlight.didEndNotification).map { _ in false })
+            .sink { [weak self] in self?.isSendWaitingForNetwork = $0 }
+            .store(in: &cancellables)
 
         // A nested `ObservableObject` does not announce through its owner.
         coreDrainMaxCancellable = coreDrainMax.objectWillChange
@@ -927,12 +944,12 @@ final class SendViewModel: ObservableObject {
         return result
     }
 
-    /// The amount step's Send: asks for the PIN, has the SDK sign the payment
-    /// of the amount as it reads now, and opens the review on it with the
-    /// exact fee. Nothing is broadcast; see `sendToContact`.
+    /// The amount step's Send: has the SDK sign the payment of the amount as
+    /// it reads now, and opens the review on it with the exact fee. No PIN
+    /// prompt and nothing is broadcast; see `sendToContact`.
     /// - Returns: true when the review should open. False when the entry
-    ///   cannot be sent, the PIN prompt was cancelled, or signing failed — the
-    ///   reason, if any, is on `amountValidationMessage`.
+    ///   cannot be sent or signing failed — the reason, if any, is on
+    ///   `amountValidationMessage`.
     func prepareContactReview() async -> Bool {
         // The service's snapshot can be newer than the last change
         // notification this step has handled.
@@ -972,8 +989,8 @@ final class SendViewModel: ObservableObject {
             reportContactSendFailure(error)
             return false
         }
-        // The PIN prompt was up long enough for the contact to go, another
-        // wallet to open, a resync to start, or the amount step to close; a
+        // Signing took long enough for the contact to go, another wallet to
+        // open, a resync to start, or the amount step to close; a
         // payment that could not go out, or has no step to review it on, is
         // released instead of shown.
         refreshContactRecipient()
@@ -1083,11 +1100,12 @@ final class SendViewModel: ObservableObject {
         TxDetailModel(txidWire: txidWire)
     }
 
-    /// Broadcast the reviewed contact payment.
+    /// Ask for the PIN, then broadcast the reviewed contact payment.
     ///
-    /// The payment was signed, with the PIN, before the review opened
-    /// (`prepareContactReview`), so this only sends it: the amount and fee the
-    /// review showed are the ones that leave the wallet. It is the only route
+    /// The payment was signed before the review opened
+    /// (`prepareContactReview`), so the amount and fee the review showed are
+    /// the ones that leave the wallet; a cancelled prompt releases the payment
+    /// and sends nothing. It is the only route
     /// the amount step executes itself rather than handing on to the L1
     /// payment processor or `SendConfirmSheet`.
     ///
@@ -1131,7 +1149,16 @@ final class SendViewModel: ObservableObject {
         sendWasHandedOff()
 
         do {
-            let txid = try await WalletSendService.shared.broadcastContactPayment(prepared, contact: contactRecipient)
+            // The PIN prompt comes inside the broadcast and can stay up for a
+            // while: the same checks run again once it is answered.
+            let txid = try await WalletSendService.shared.broadcastContactPayment(
+                prepared, contact: contactRecipient,
+                stillWanted: { [weak self] in
+                    guard let self else { return false }
+                    self.refreshContactRecipient()
+                    return self.contactRecipient?.contactIdentityId == prepared.contactIdentityId
+                        && self.contactPaymentCanGoOut
+                })
             // Project the freshly recorded Sent entry to SwiftData right away
             // — the entry lives only in Rust memory until a projection runs,
             // and an app kill before one would lose it permanently (the SDK
@@ -1142,6 +1169,9 @@ final class SendViewModel: ObservableObject {
             // the row.
             Tx.shared.updateRateIfNeeded(txHashData: txid, date: Date())
             return txid
+        } catch is WalletSendService.ContactPaymentWithdrawn {
+            // The unavailable-contact, unknown-outcome and sync messages say why.
+            return nil
         } catch {
             reportContactSendFailure(error)
             return nil
@@ -1724,6 +1754,9 @@ final class SendViewModel: ObservableObject {
 
         switch route {
         case .coreToCore:
+            if let belowMinimum = CoreTxConstants.belowMinimumOutputMessage(duffs: dashDuffsUnsigned) {
+                return belowMinimum
+            }
             return coreToCoreShortfallMessage(requestedDuffs: dashDuffsUnsigned)
 
         case .coreToShielded:
@@ -1905,7 +1938,8 @@ final class SendViewModel: ObservableObject {
         guard dashDuffsUnsigned > 0, let route, !isBlockedBySync else { return false }
         switch route {
         case .coreToCore:
-            return dashDuffsUnsigned <= coreToCoreSpendableDuffs
+            return dashDuffsUnsigned >= CoreTxConstants.minOutputAmount
+                && dashDuffsUnsigned <= coreToCoreSpendableDuffs
         case .coreToShielded:
             // Fee-on-top: the lock value is amount + pool fee, and the
             // asset-lock funding is an L1 spend — validate against the

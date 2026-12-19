@@ -13,6 +13,156 @@ enum CoreTxConstants {
     /// DashSync's TX_MIN_OUTPUT_AMOUNT: TX_FEE_PER_B(1) × 3 × (TX_OUTPUT_SIZE(34) +
     /// TX_INPUT_SIZE(148)) = 546 duffs — the standard dust threshold; no txout below this.
     static let minOutputAmount: UInt64 = 546
+
+    /// Why a payment of `duffs` cannot go out, or nil when it can. Nodes drop a
+    /// transaction with an output below the dust threshold without answering, so
+    /// such a payment is refused before it is signed.
+    static func belowMinimumOutputMessage(duffs: UInt64) -> String? {
+        duffs < minOutputAmount ? minimumOutputMessage : nil
+    }
+
+    static var minimumOutputMessage: String {
+        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)", comment: "Send Dash")
+    }
+}
+
+/// The one confirmed send that is waiting for the network, app-wide. While it waits, no other
+/// send starts, and links that would replace the screen are refused. The Send screen shows the
+/// wait on its Continue button and stays until the outcome (`SendViewModel` follows `didBegin`
+/// and `didEnd`).
+///
+/// Claimed around the wait itself — a standard send's broadcast, a merchant request's
+/// build, acknowledgement and awaited broadcast, a contact payment's send — with `end()` in a
+/// `defer`. A merchant request sent without waiting for the verdict (gift cards) releases it once
+/// the merchant has acknowledged: the merchant holds the signed transaction from then on, and the
+/// broadcast that follows in the background decides nothing the user waits for.
+///
+/// The wallet runtime stops only between sends: every stop (a reset, a switch, a wipe's teardown,
+/// an SPV stop or restart, the host's own stop) closes the slot first (`closeForRuntimeStop`),
+/// waits for the send holding it to get its outcome, and reopens it when the stop is done. A send
+/// that tries to start while the slot is closed is refused as well, with its own text.
+@objc(DWSendInFlight)
+final class SendInFlight: NSObject {
+    @objc static let didBeginNotification = Notification.Name("DWSendInFlightDidBegin")
+    @objc static let didEndNotification = Notification.Name("DWSendInFlightDidEnd")
+
+    private static let lock = NSLock()
+    private static var active = false
+    /// Runtime stops in progress; while above zero no send starts.
+    private static var closures = 0
+    /// Runtime stops waiting for the active send's outcome.
+    private static var drainWaiters: [CheckedContinuation<Void, Never>] = []
+
+    @objc static var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active
+    }
+
+    /// Claims the slot, or throws the refusal when another send already holds it.
+    static func begin() throws {
+        lock.lock()
+        if let refusal = refusalUnderLock() {
+            lock.unlock()
+            throw refusal
+        }
+        active = true
+        // Queued under the lock, so "began" and "ended" reach the main queue in claim order.
+        post(didBeginNotification)
+        lock.unlock()
+    }
+
+    /// Releases the slot. The "ended" notification is queued on the main queue before the
+    /// caller queues the outcome there, so the button's progress is gone before the outcome shows.
+    static func end() {
+        lock.lock()
+        active = false
+        post(didEndNotification)
+        let waiters = drainWaiters
+        drainWaiters = []
+        lock.unlock()
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Throws the refusal while another send waits or the wallet is stopping, for the checks
+    /// that run before the PIN.
+    static func refuseIfActive() throws {
+        if let refusal = currentRefusal { throw refusal }
+    }
+
+    /// Why a send may not start now, or nil: another send waits, or the wallet is stopping.
+    @objc static var currentRefusal: NSError? {
+        lock.lock()
+        defer { lock.unlock() }
+        return refusalUnderLock()
+    }
+
+    /// Called with `lock` held.
+    private static func refusalUnderLock() -> NSError? {
+        if closures > 0 { return stoppingRefusal }
+        if active { return refusal }
+        return nil
+    }
+
+    /// Closes the slot for a runtime stop, and returns once no send holds it. Pair with
+    /// `reopenAfterRuntimeStop()`.
+    static func closeForRuntimeStop() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            closures += 1
+            if active {
+                drainWaiters.append(waiter)
+                lock.unlock()
+            } else {
+                lock.unlock()
+                waiter.resume()
+            }
+        }
+    }
+
+    static func reopenAfterRuntimeStop() {
+        lock.lock()
+        closures = max(0, closures - 1)
+        lock.unlock()
+    }
+
+    /// Runs `work` holding the slot, and releases it as soon as `work` returns or throws —
+    /// before the caller reports the outcome.
+    static func holding<T>(_ work: () async throws -> T) async throws -> T {
+        try begin()
+        defer { end() }
+        return try await work()
+    }
+
+    /// Either refusal: nothing was sent and nothing stays reserved.
+    @objc(isRefusalError:)
+    static func isRefusal(_ error: NSError) -> Bool {
+        guard error.domain == WalletSendService.errorDomain else { return false }
+        return error.code == WalletSendService.ErrorCode.sendInFlight.rawValue
+            || error.code == WalletSendService.ErrorCode.walletStopping.rawValue
+    }
+
+    private static var refusal: NSError {
+        WalletSendService.makeError(
+            code: .sendInFlight,
+            description: String(
+                localized: "Another payment is being sent. Try again when it has finished.",
+                comment: "Send refused while an earlier payment waits for the network"))
+    }
+
+    private static var stoppingRefusal: NSError {
+        WalletSendService.makeError(
+            code: .walletStopping,
+            description: String(
+                localized: "Nothing was sent: the wallet is stopping or restarting. Try again once it is running.",
+                comment: "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"))
+    }
+
+    private static func post(_ name: Notification.Name) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: name, object: nil)
+        }
+    }
 }
 
 @objc(DWPreparedStandardSend)
@@ -22,6 +172,10 @@ final class PreparedStandardSend: NSObject {
     @objc let fee: UInt64
     @objc let address: String
     @objc let amount: UInt64
+
+    /// What the send takes from the wallet, amount plus fee: the figure the PIN / biometric
+    /// prompt is given, so the biometric spending limit counts the fee too.
+    @objc var debit: UInt64 { amount + fee }
 
     /// Wire-order txid (`Transaction.txHashData` convention — the storage/
     /// metadata key order). `txHash` stays DISPLAY order (see `buildAndSign`);
@@ -42,6 +196,7 @@ final class PreparedStandardSend: NSObject {
     /// reserved inputs (the captured `FinalizedCoreTransaction`'s deinit).
     private let broadcastAction: () throws -> CoreTransactionBroadcastOutcome
     private let ensureOnlineAction: () throws -> Void
+    private let checkSendableAction: () throws -> Void
 
     /// A rejected or local failure returns to `ready`. An ambiguous network
     /// outcome is terminal for this prepared transaction: broadcasting it again
@@ -62,7 +217,8 @@ final class PreparedStandardSend: NSObject {
         fee: UInt64,
         address: String,
         amount: UInt64,
-        coreTransaction: FinalizedCoreTransaction
+        coreTransaction: FinalizedCoreTransaction,
+        signer: SwiftDashSDKTransactionSender.SendSigner
     ) {
         self.txData = txData
         self.txHash = txHash
@@ -70,10 +226,15 @@ final class PreparedStandardSend: NSObject {
         self.address = address
         self.amount = amount
         self.broadcastAction = {
-            try SwiftDashSDKTransactionSender.broadcast(coreTransaction)
+            // Refused if another wallet or network became active since the build.
+            try SwiftDashSDKTransactionSender.broadcast(coreTransaction, signedBy: signer)
         }
         self.ensureOnlineAction = {
             try WalletSendService.ensureOnline()
+        }
+        self.checkSendableAction = {
+            try WalletSendService.ensureOnline()
+            try SwiftDashSDKTransactionSender.ensureSignerActive(signer)
         }
         super.init()
     }
@@ -87,6 +248,7 @@ final class PreparedStandardSend: NSObject {
         address: String,
         amount: UInt64,
         ensureOnlineAction: @escaping () throws -> Void = {},
+        checkSendableAction: @escaping () throws -> Void = {},
         broadcastAction: @escaping () throws -> CoreTransactionBroadcastOutcome
     ) {
         self.txData = txData
@@ -95,8 +257,18 @@ final class PreparedStandardSend: NSObject {
         self.address = address
         self.amount = amount
         self.ensureOnlineAction = ensureOnlineAction
+        self.checkSendableAction = checkSendableAction
         self.broadcastAction = broadcastAction
         super.init()
+    }
+
+    /// The checks that need no PIN and can already refuse this send: the connection, and the
+    /// wallet and network it was signed with. Run before the prompt, so a send that cannot go out
+    /// neither asks nor uses up the biometric allowance; `broadcast()` runs them again.
+    @objc(checkSendableAndReturnError:)
+    func checkSendable() throws {
+        try SendInFlight.refuseIfActive()
+        try checkSendableAction()
     }
 
     @objc(broadcastAndReturnError:)
@@ -121,6 +293,8 @@ final class PreparedStandardSend: NSObject {
 
         let outcome: CoreTransactionBroadcastOutcome
         do {
+            try SendInFlight.begin()
+            defer { SendInFlight.end() }
             // Catches airplane mode toggled on the confirm sheet after the tx
             // was prepared. Claiming the state first ensures a stored unknown
             // result is returned without consulting changing network state.
@@ -318,7 +492,7 @@ final class WalletSendService: NSObject {
             throw Self.makeError(
                 code: .initialRestoreSync,
                 description: String(
-                    localized: "Your restored wallet is completing its initial sync. Sending from your Transparent balance will be available once it finishes.",
+                    localized: "Your restored wallet is completing its initial sync. Sending from your Core balance will be available once it finishes.",
                     comment: "Core send blocked during a restored wallet's initial sync"))
         }
     }
@@ -340,10 +514,11 @@ final class WalletSendService: NSObject {
         }
     }
 
-    func prepareStandardSendForConfirmation(address: String, amount: UInt64, sessionAuthSufficient: Bool = false) async throws -> PreparedStandardSend {
+    /// Builds and signs a standard send for the confirmation, without a PIN prompt: the
+    /// confirmation's Send asks for it, for the whole debit, before the broadcast.
+    func prepareStandardSendForConfirmation(address: String, amount: UInt64) async throws -> PreparedStandardSend {
         Self.logger.info("💸 TXSEND :: preparing standard send")
         try Self.ensureInitialRestoreSyncCompleted()
-        try await sendAuthorizer.authorizeSend(spendAmount: amount, sessionAuthSufficient: sessionAuthSufficient)
         let prepared = try buildPreparedStandardSend(address: address, amount: amount)
         Self.logger.info("💸 TXSEND :: standard send prepared")
         return prepared
@@ -386,8 +561,10 @@ final class WalletSendService: NSObject {
     ) async throws -> Data {
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
-        let preparedSend = try await prepareStandardSendForConfirmation(
-            address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient)
+        let preparedSend = try await prepareStandardSendForConfirmation(address: address, amount: amount)
+        try preparedSend.checkSendable()
+        try await sendAuthorizer.authorizeSend(
+            spendAmount: preparedSend.debit, sessionAuthSufficient: sessionAuthSufficient)
         return try Self.broadcastCarryingUnknownOutcome(preparedSend)
     }
 
@@ -405,22 +582,27 @@ final class WalletSendService: NSObject {
 
     /// - Returns: the wire-order txid of the broadcast transaction
     ///   (`Transaction.txHashData` convention).
+    ///
+    /// Builds first, then asks for the PIN for the whole debit, then broadcasts, as `send`
+    /// does. A refused prompt drops the build, which releases its inputs.
     func sendSwapDeposit(vaultAddress: String, amount: UInt64, memo: String) async throws -> Data {
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
-        try await sendAuthorizer.authorizeSend(spendAmount: amount)
 
+        let preparedSend: PreparedStandardSend
         do {
-            let preparedSend = try buildPreparedSwapDeposit(
+            preparedSend = try buildPreparedSwapDeposit(
                 vaultAddress: vaultAddress,
                 amount: amount,
                 memo: memo
             )
-            try preparedSend.broadcast()
-            return preparedSend.txidWire
         } catch SwiftDashSDKTransactionSender.SendError.invalidSwapMemo(let reason) {
             throw Self.makeError(code: .invalidSwapMemo, description: reason)
         }
+        try preparedSend.checkSendable()
+        try await sendAuthorizer.authorizeSend(spendAmount: preparedSend.debit)
+        try preparedSend.broadcast()
+        return preparedSend.txidWire
     }
 
     /// Move the CoinJoin coins `quote` priced into the user's own BIP44
@@ -581,9 +763,9 @@ final class WalletSendService: NSObject {
         }
     }
 
-    /// DashPay pay-to-contact, first half: the spend-auth gate (same
-    /// `sendAuthorizer` as every other spend), then the SDK signs the payment
-    /// without broadcasting it — the contact's DIP-15 address is derived
+    /// DashPay pay-to-contact, first half: the SDK signs the payment without
+    /// broadcasting it and without a PIN prompt (`broadcastContactPayment`
+    /// asks for it) — the contact's DIP-15 address is derived
     /// Rust-side and never crosses the FFI. The returned payment carries the
     /// exact fee for the confirmation; nothing has left the wallet yet.
     func prepareContactPayment(
@@ -592,14 +774,11 @@ final class WalletSendService: NSObject {
         memo: String? = nil
     ) async throws -> PreparedContactPayment {
         Self.logger.info("💸 TXSEND :: pay-to-contact preparing — \(amount, privacy: .private) duffs")
-        // Refused before the PIN prompt: see `UnknownContactPaymentOutcomes`.
+        try SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum([amount])
+        // Refused before signing: see `UnknownContactPaymentOutcomes`.
         try refuseContactWithUnknownOutcome(contactIdentityId)
         try Self.ensureInitialRestoreSyncCompleted()
         try Self.ensureOnline()
-        // spendAmount engages the biometric spending limit (C7.4) —
-        // without it the gate is non-monetary and Face ID alone would
-        // authorize a contact payment of any size.
-        try await sendAuthorizer.authorizeSend(spendAmount: amount)
 
         let context: (wallet: ManagedPlatformWallet, ourId: Data, network: WalletEnvironment.NetworkKind)? =
             await MainActor.run {
@@ -641,31 +820,75 @@ final class WalletSendService: NSObject {
             payment: payment)
     }
 
-    /// DashPay pay-to-contact, second half: broadcasts the payment the user
-    /// confirmed. No PIN here — `prepareContactPayment` asked for it.
+    /// The caller's own checks on a contact payment refused it after the PIN prompt
+    /// (`broadcastContactPayment`'s `stillWanted`): the payment was abandoned, nothing was
+    /// sent, and the caller already shows why.
+    struct ContactPaymentWithdrawn: Error {}
+
+    /// DashPay pay-to-contact, second half: asks for the PIN, then broadcasts
+    /// the payment the user confirmed. A refused prompt abandons the payment.
     ///
-    /// - Parameter contact: the contact as the review showed it, which names
-    ///   the payment on the success screen.
+    /// - Parameters:
+    ///   - contact: the contact as the review showed it, which names the
+    ///     payment on the success screen.
+    ///   - stillWanted: the caller's own go / no-go checks (the contact is
+    ///     still there, its channel works, the wallet is not resyncing), run
+    ///     again after the prompt, which can stay up for a while. `false`
+    ///     abandons the payment and throws `ContactPaymentWithdrawn`.
     /// - Returns: the 32-byte transaction id, wire order.
     @discardableResult
-    func broadcastContactPayment(_ prepared: PreparedContactPayment, contact: ContactItem?) async throws -> Data {
+    func broadcastContactPayment(
+        _ prepared: PreparedContactPayment,
+        contact: ContactItem?,
+        stillWanted: @MainActor () -> Bool = { true }
+    ) async throws -> Data {
         let contactIdentityId = prepared.contactIdentityId
-        // While this one waited on the confirmation, another payment to this
-        // contact may have ended unknown, the device may have gone offline,
-        // or another wallet or DashPay identity may have become active.
+        // While this one waited on the confirmation and the prompt, another
+        // payment to this contact may have ended unknown, the device may have
+        // gone offline, or another wallet or DashPay identity may have become
+        // active. The cheap refusals run before the prompt too, so a payment
+        // that cannot go out does not ask for the PIN or use up the
+        // biometric allowance.
         do {
+            try SendInFlight.refuseIfActive()
             try refuseContactWithUnknownOutcome(contactIdentityId)
+            try Self.ensureInitialRestoreSyncCompleted()
             try Self.ensureOnline()
             try await refuseIfSenderChanged(prepared)
+            // spendAmount engages the biometric spending limit (C7.4) —
+            // without it the gate is non-monetary and Face ID alone would
+            // authorize a contact payment of any size.
+            try await sendAuthorizer.authorizeSend(spendAmount: prepared.total)
+            try refuseContactWithUnknownOutcome(contactIdentityId)
+            try Self.ensureInitialRestoreSyncCompleted()
+            try Self.ensureOnline()
+            try await refuseIfSenderChanged(prepared)
+            guard await stillWanted() else {
+                Self.logger.info("💸 TXSEND :: pay-to-contact withdrawn after the prompt")
+                throw ContactPaymentWithdrawn()
+            }
         } catch {
             await abandonContactPayment(prepared)
             throw error
         }
 
+        do {
+            try SendInFlight.refuseIfActive()
+        } catch {
+            await abandonContactPayment(prepared)
+            throw error
+        }
         let (txid, feeDuffs): (Data, UInt64)
         do {
-            (txid, feeDuffs) = try await prepared.wallet.sendPreparedDashPayPayment(prepared.payment)
+            (txid, feeDuffs) = try await SendInFlight.holding {
+                try await prepared.wallet.sendPreparedDashPayPayment(prepared.payment)
+            }
         } catch {
+            // Another send took the slot after the check above: nothing was sent.
+            if SendInFlight.isRefusal(error as NSError) {
+                await abandonContactPayment(prepared)
+                throw error
+            }
             let mapped = Self.contactPaymentError(from: error)
             if Self.isBroadcastUnknownError(mapped as NSError) {
                 unknownContactPaymentOutcomes.record(contactIdentityId: contactIdentityId)
@@ -720,17 +943,25 @@ final class WalletSendService: NSObject {
     ///
     /// The selected network and the active wallet id move first on a switch,
     /// while the host still publishes the old wallet until its teardown ends —
-    /// so the network, the wallet id and the wallet handle are all compared;
+    /// so the selected and the running network, the wallet id and the wallet handle are all compared;
     /// a wallet id alone can repeat across networks. The identity is read
     /// fresh rather than from the cached snapshot, and one that cannot be
     /// read refuses too: the user prepares again.
     private func refuseIfSenderChanged(_ prepared: PreparedContactPayment) async throws {
         let mismatch: String? = await MainActor.run {
             let network = WalletEnvironment.networkKind
-            guard network == prepared.network else { return "network changed" }
-            guard SwiftDashSDKHost.shared.wallet === prepared.wallet,
-                  WalletEnvironment.activeWalletId(for: network) == prepared.wallet.walletId
-            else { return "wallet changed" }
+            guard network == prepared.network, let sdkNetwork = WalletEnvironment.network else {
+                return "network changed"
+            }
+            // The same predicate as every prepared Core send's signer check.
+            let host = SwiftDashSDKHost.shared
+            if let mismatch = SwiftDashSDKTransactionSender.signerMismatch(
+                signerWallet: prepared.wallet, signerWalletId: prepared.wallet.walletId,
+                signerNetwork: sdkNetwork, selectedNetwork: sdkNetwork,
+                runningNetwork: host.runningNetwork, hostWallet: host.wallet,
+                activeWalletId: WalletEnvironment.activeWalletId(for: network)) {
+                return mismatch
+            }
             guard let identityId = DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId else {
                 return "identity unreadable"
             }
@@ -808,33 +1039,31 @@ final class WalletSendService: NSObject {
         error.domain == errorDomain && error.code == ErrorCode.broadcastUnknown.rawValue
     }
 
-    /// ObjC facade over `AuthenticationGate` for completion-based callers
-    /// (DWPaymentProcessor's broadcast paths). Reads the user's biometric
-    /// preference like every other spend gate, and guarantees the completion
-    /// fires exactly once, on the main actor — a silently-non-presenting PIN
-    /// prompt reports as not-authenticated after the watchdog instead of
-    /// never calling back.
-    @objc(authenticateSpendWithCompletion:)
-    static func authenticateSpend(completion: @escaping (_ authenticated: Bool, _ cancelled: Bool) -> Void) {
-        authenticateSpend(spendAmount: nil, completion: completion)
+    /// A payment refused because an output is below `CoreTxConstants.minOutputAmount`. Its
+    /// message names only the minimum, so it can be shown wherever a refusal is shown.
+    @objc(isOutputBelowMinimumError:)
+    static func isOutputBelowMinimumError(_ error: NSError) -> Bool {
+        if case .outputBelowMinimum = (error as Error) as? SwiftDashSDKTransactionSender.SendError { return true }
+        return false
     }
 
-    /// `authenticateSpend(completion:)` with the amount being spent, so the biometric spending
-    /// limit applies: over the remaining allowance the PIN is asked for, and a biometric
-    /// approval counts against the allowance.
-    @objc(authenticateSpendOfAmount:completion:)
-    static func authenticateSpend(amount: UInt64, completion: @escaping (_ authenticated: Bool, _ cancelled: Bool) -> Void) {
-        authenticateSpend(spendAmount: amount, completion: completion)
-    }
-
-    /// The one gate call behind both Objective-C selectors.
-    private static func authenticateSpend(spendAmount: UInt64?,
-                                          completion: @escaping (_ authenticated: Bool, _ cancelled: Bool) -> Void) {
+    /// The send gate for completion-based callers (DWPaymentProcessor's broadcast paths): the
+    /// same PIN / biometric prompt, outcome log and errors as every send of this service. The
+    /// completion fires exactly once, on the main actor, with nil when the user authorized, or
+    /// the `authenticationCancelled` / `authenticationFailed` error (`isAuthenticationCancelledError`
+    /// tells them apart); a silently-non-presenting prompt fails after the watchdog instead of
+    /// never calling back. `amount` is what the send debits, so the biometric spending limit
+    /// applies: over the remaining allowance the PIN is asked for, and a biometric approval
+    /// counts against the allowance.
+    @objc(authorizeSpendOfAmount:completion:)
+    func authorizeSpend(amount: UInt64, completion: @escaping (NSError?) -> Void) {
         Task { @MainActor in
-            let outcome = await AuthenticationGate.authenticate(
-                biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
-                spendAmount: spendAmount)
-            completion(outcome == .ok, outcome == .cancelled)
+            do {
+                try await sendAuthorizer.authorizeSend(spendAmount: amount)
+                completion(nil)
+            } catch {
+                completion(error as NSError)
+            }
         }
     }
 
@@ -954,7 +1183,7 @@ final class WalletSendService: NSObject {
     }
 
     private func buildPreparedStandardSend(address: String, amount: UInt64) throws -> PreparedStandardSend {
-        let (tx, txHash) = try SwiftDashSDKTransactionSender.buildAndSign(address: address, amount: amount)
+        let (tx, txHash, signer) = try SwiftDashSDKTransactionSender.buildAndSign(address: address, amount: amount)
 
         return PreparedStandardSend(
             txData: try tx.serializedData(),
@@ -962,12 +1191,13 @@ final class WalletSendService: NSObject {
             fee: tx.fee,
             address: address,
             amount: amount,
-            coreTransaction: tx
+            coreTransaction: tx,
+            signer: signer
         )
     }
 
     private func buildPreparedSwapDeposit(vaultAddress: String, amount: UInt64, memo: String) throws -> PreparedStandardSend {
-        let (tx, txHash) = try SwiftDashSDKTransactionSender.buildAndSignSwapDeposit(
+        let (tx, txHash, signer) = try SwiftDashSDKTransactionSender.buildAndSignSwapDeposit(
             vaultAddress: vaultAddress,
             amountDuffs: amount,
             memo: memo
@@ -979,7 +1209,8 @@ final class WalletSendService: NSObject {
             fee: tx.fee,
             address: vaultAddress,
             amount: amount,
-            coreTransaction: tx
+            coreTransaction: tx,
+            signer: signer
         )
     }
 }
@@ -1093,6 +1324,8 @@ private extension WalletSendService {
         case broadcastUnknown = 10
         case invalidSwapMemo = 11
         case coinJoinSweepPartial = 12
+        case sendInFlight = 13
+        case walletStopping = 14
     }
 
     static let errorDomain = "org.dashfoundation.dash.wallet-send-service"

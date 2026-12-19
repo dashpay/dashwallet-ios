@@ -23,14 +23,17 @@ enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
 enum TestBoundaryError: Error { case unusedRoute }
-struct ModelContainer {}
+final class ModelContainer {}
 struct TestAuthorizer { func authorize() async throws {} }
 extension UInt64 {
     var dashAmount: UInt64 { self }
     var formattedDashAmountWithoutCurrencySymbol: String { String(self) }
 }
 struct MnemonicResolver {}
-struct KeychainSigner { init(modelContainer: ModelContainer) {} }
+struct KeychainSigner {
+    let network: Network
+    init(modelContainer: ModelContainer, network: Network) { self.network = network }
+}
 enum SwiftDashSDKContactsService { enum ServiceError: Error { case noWallet } }
 enum AddressTransformer {
     static func parseBech32mAddress(_ address: String) -> Data? { Data(repeating: 1, count: 21) }
@@ -53,6 +56,8 @@ enum PlatformPaymentIdentityFundingPolicy {
     /// Identities this wallet manages; `managedIdentity` throws for any other.
     var managedIdentityIds: Set<Data> = [Data([2])]
     var topUpCalls = 0
+    /// The network of the signer each identity top-up was given.
+    var signerNetworks: [Network] = []
     var failure: Error?
     var afterTopUp: () -> Void = {}
     func managedIdentity(identityId: Data) throws -> Data {
@@ -67,6 +72,7 @@ enum PlatformPaymentIdentityFundingPolicy {
         identityId: Data, inputs: [IdentityAddressInput], addressSigner: KeychainSigner
     ) async throws -> UInt64 {
         topUpCalls += 1
+        signerNetworks.append(addressSigner.network)
         if let failure { throw failure }
         afterTopUp()
         return 97
@@ -93,9 +99,10 @@ enum PlatformPaymentIdentityFundingPolicy {
     var manager: NativeManager? = NativeManager()
     var modelContainer: ModelContainer? = ModelContainer()
     var runningNetwork: Network? = .testnet
+    // PRODUCTION_HOST_SIGNER
 }
 
-enum Network: Hashable { case testnet }
+enum Network: Hashable { case testnet, mainnet }
 
 @MainActor final class PlatformAddressSyncCoordinator {
     struct Address { let address: String }

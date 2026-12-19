@@ -465,7 +465,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     comment: "InternalTransfer recovery: resume recipient differs from the recorded one")
             case .drainBalanceChanged:
                 return String(
-                    localized: "Your Transparent balance changed after you reviewed this transfer. Go back and tap Max again.",
+                    localized: "Your Core balance changed after you reviewed this transfer. Go back and tap Max again.",
                     comment: "Send: external Max drain, balance grew before confirm")
             case .assetLockFeeRose(let feeDuffs):
                 let fee = feeDuffs.formattedDashAmountWithoutCurrencySymbol

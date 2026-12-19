@@ -266,6 +266,10 @@ struct DashSpendPayScreen: View {
             } else {
                 showErrorDialog = true
             }
+        } else if SendInFlight.isRefusal(error as NSError) {
+            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
+            errorMessage = error.localizedDescription
+            showErrorDialog = true
         } else {
             errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "")
             errorMessage = error.localizedDescription

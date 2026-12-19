@@ -7,13 +7,15 @@ import XCTest
     override func setUp() async throws {
         host.wallet = ManagedPlatformWallet()
         host.manager = NativeManager()
+        host.modelContainer = ModelContainer()
+        host.runningNetwork = .testnet
         SwiftDashSDKTransactionSender.coins = nil
     }
 
     func topUp() async throws -> UInt64 {
         try await IdentityTopUpViewModel().topUpFromShielded(
             identityId: Data([2]), amountDuffs: 100,
-            wallet: host.wallet!, modelContainer: ModelContainer())
+            wallet: host.wallet!, modelContainer: host.modelContainer!)
     }
 
     func testAmbiguousSecondLegRetainsUnknownOutcome() async {
@@ -388,4 +390,25 @@ import XCTest
         XCTAssertEqual(model.errorMessage, PossibleSendText.message)
     }
 
+    func testTheSecondLegSignsOnTheRunningNetwork() async throws {
+        for network in [Network.mainnet, .testnet] {
+            host.wallet = ManagedPlatformWallet()
+            host.runningNetwork = network
+            _ = try await topUp()
+            XCTAssertEqual(host.wallet!.signerNetworks, [network])
+        }
+    }
+
+    func testAStoreSwitchDuringTheUnshieldStopsTheSecondLeg() async {
+        host.manager!.afterUnshield = { [host] in host.modelContainer = ModelContainer() }
+        let model = IdentityTopUpViewModel()
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNil(result)
+        XCTAssertTrue(model.movedToPlatform)
+        XCTAssertFalse(model.submittedUnconfirmed)
+        XCTAssertTrue(model.errorMessage?.contains(
+            IdentityTopUpViewModel.TopUpError.walletChanged.errorDescription!) == true)
+        XCTAssertEqual(host.manager!.unshieldCalls, 1)
+        XCTAssertEqual(host.wallet!.topUpCalls, 0)
+    }
 }

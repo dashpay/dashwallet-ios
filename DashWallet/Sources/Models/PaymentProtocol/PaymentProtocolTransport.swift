@@ -38,9 +38,16 @@ final class PaymentProtocolTransport: PaymentProtocolTransporting {
         self.requiresHTTPS = requiresHTTPS
     }
 
+    /// The most one request may take in all, however the server paces its answer.
+    static let resourceTimeout: TimeInterval = 60
+
     static func makeDefaultSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
+        // An overall limit too: the request timeout is per idle interval, so a server that
+        // trickles its answer would otherwise hold a request — and the send waiting on it —
+        // open for days.
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: configuration)
     }
