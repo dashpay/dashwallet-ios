@@ -1942,6 +1942,26 @@ struct SyncGateNote: View {
 }
 
 #if DEBUG
+/// The source step for a shielded address with every balance read.
+#Preview("Source · shielded address") {
+    SendSourceScreen(
+        viewModel: .makeForPreview(source: .shielded, destination: .shielded(raw43: Data(repeating: 7, count: 43))),
+        onBack: {}, onContinue: {})
+}
+
+/// The same while a transfer holds Shielded: its row reads «Syncing» with no amount.
+#Preview("Source · Shielded held") {
+    SendSourceScreen(
+        viewModel: .makeForPreview(
+            source: .shielded,
+            shieldedHolds: ShieldedHoldState(
+                held: [0: ShieldedBalanceHold(
+                    reason: .awaitingScan, since: Date(timeIntervalSince1970: 1_800_000_000))],
+                shieldedReconciling: false),
+            destination: .shielded(raw43: Data(repeating: 7, count: 43))),
+        onBack: {}, onContinue: {})
+}
+
 /// Shielded is the source and a transfer holds it: «Syncing», the SCR-04 note, nothing planned (SCR-11).
 #Preview("Send · Shielded held") {
     ExternalSendAmountScreen(

@@ -359095,11 +359095,14 @@
         }
       }
     },
+    "Nothing was sent: an earlier transfer from this balance is still confirming. Try again once it settles." : {
+      "comment" : "A shielded spend refused before sending: an earlier transfer from the same balance has no outcome yet"
+    },
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
     },
-    "Nothing was sent. %@" : {
-      "comment" : "A shielded spend refused before sending because the balance is held; the reason follows"
+    "Nothing was sent: your Shielded balance is updating. Try again in a few minutes." : {
+      "comment" : "A shielded spend refused before sending: the balance waits for a sync"
     },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",

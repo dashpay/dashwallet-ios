@@ -122,7 +122,12 @@ final class ShieldedHeldRoutesTests: XCTestCase {
     }
 
     func testAHoldRefusalSaysNothingWasSent() {
-        let text = ShieldedSpendRefusal.held(.pending).errorDescription ?? ""
-        XCTAssertTrue(text.hasPrefix("Nothing was sent."), text)
+        for reason in [ShieldedHoldReason.pending, .awaitingScan] {
+            let text = ShieldedSpendRefusal.held(reason).errorDescription ?? ""
+            XCTAssertTrue(text.hasPrefix("Nothing was sent"), text)
+        }
+        XCTAssertTrue(
+            (ShieldedSpendRefusal.held(.pending).errorDescription ?? "").contains("an earlier transfer"),
+            "the pending transfer is an earlier one, not this attempt")
     }
 }

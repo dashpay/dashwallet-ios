@@ -443,8 +443,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// dropped with its balance's scope is not looked at again.
     func endShieldedSpend(_ ticket: ShieldedSpendTicket, sentNothing: Bool) {
         guard var mark = shieldedSpendMarks[ticket.id] else { return }
+        var releasingPending: Set<UInt32> = []
         if sentNothing {
             shieldedSpendMarks[ticket.id] = nil
+            // Its own pending row was the only spend on the account: a failed row holds nothing.
+            if !shieldedSpendMarks.values.contains(where: { $0.scope == mark.scope && $0.account == mark.account }) {
+                releasingPending = [mark.account]
+            }
         } else {
             // A pass running now may have started before the spend landed: the one after it counts.
             mark.passesToRelease = isShieldedPassRunning(self) ? 2 : 1
@@ -452,7 +457,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
         // Published whether or not the read below finds a wallet to read.
         publishShieldedHolds(held: shieldedHolds.held)
-        shieldedSpendOutcome()
+        shieldedSpendOutcome(releasingPending: releasingPending)
     }
 
     /// A completed pass of the balance's scope counts down the marks of that scope that wait for passes, and
@@ -477,8 +482,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// A shielded spend's outcome (confirmed, rejected or unknown), from every route: evaluates the hold now, reads
     /// the identity's balance again, asks for a pass now and 4, 12 and 24 s later. The passes end no hold: only a
     /// pass that finds the notes does.
-    func shieldedSpendOutcome() {
-        evaluateShieldedHolds(trigger: "outcome")
+    func shieldedSpendOutcome(releasingPending: Set<UInt32> = []) {
+        evaluateShieldedHolds(trigger: "outcome", releasingPending: releasingPending)
         if identityShielded.scope != nil {
             Task { [identityShielded] in await identityShielded.syncPassFinished() }
         }
@@ -510,7 +515,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// after the newest row holding the account (`ShieldedHoldFigureBaseline`). The holds are the Shielded balance's
     /// wallet and network's: a read with nothing to read (no manager yet, a runtime rebuilt for the same wallet)
     /// changes nothing, and only a change of the balance's scope drops them.
-    func evaluateShieldedHolds(trigger: String, endsHolds: Bool = false) {
+    ///
+    /// `releasingPending`: accounts whose spend just sent nothing for certain and no other spend marks; their pending
+    /// hold is not kept by a non-pass read that no longer holds them (its row failed: a certain rejection holds
+    /// nothing, AC-17).
+    func evaluateShieldedHolds(trigger: String, endsHolds: Bool = false, releasingPending: Set<UInt32> = []) {
         guard let fresh = shieldedHoldReading(self) else { return }
         let now = holdClock()
         let readScope = ShieldedBalanceController.Scope(walletId: fresh.scope.walletId, network: fresh.scope.network)
@@ -518,8 +527,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         var read = fresh.readFailed
             ? failedHoldRead(fresh, previous: previous ?? [:], now: now, trigger: trigger) : fresh
         if !endsHolds, !read.readFailed {
+            let kept = (previous ?? [:]).filter { !(releasingPending.contains($0.key) && $0.value.reason == .pending) }
             read = ShieldedHoldRead(
-                scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(previous ?? [:], read.held),
+                scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(kept, read.held),
                 readFailed: read.readFailed)
         }
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
