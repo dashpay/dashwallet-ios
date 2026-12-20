@@ -769,6 +769,8 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// The last Shielded balance read, kept across an unavailable spell.
     private var lastKnownShieldedCredits: UInt64?
+    /// The last Identity Shielded balance the form planned against, while it is the source.
+    private var lastIdentityShieldedCredits: UInt64?
 
     /// Applies the sync owner's published hold read; internal so the form tests drive it.
     func applyShieldedHolds(_ holds: ShieldedHoldState) {
@@ -832,9 +834,14 @@ final class InternalTransferViewModel: ObservableObject {
                 if self.isIdentityShieldedHeld { return }
                 switch (side, state) {
                 case (.source, .syncing), (.source, .unknown), (.source, .unresolved), (.source, .noIdentity):
-                    self.amountText = "0"
-                case (.source, .available):
-                    // The identity's free notes changed: planned again once the store holds the new value.
+                    self.lastIdentityShieldedCredits = nil
+                    // Once the store holds the new value, so the amount's plan reads it.
+                    Task { @MainActor [weak self] in self?.amountText = "0" }
+                case (.source, .available(let credits)):
+                    // The identity's free notes changed: planned again once the store holds the new value. A pass
+                    // end that read the same balance changes nothing.
+                    guard credits != self.lastIdentityShieldedCredits else { break }
+                    self.lastIdentityShieldedCredits = credits
                     Task { @MainActor [weak self] in self?.sourceFreeNotesChanged() }
                 case (.destination, .syncing), (.destination, .unknown), (.destination, .unresolved),
                      (.destination, .noIdentity), (.destination, .available):
@@ -964,8 +971,6 @@ final class InternalTransferViewModel: ObservableObject {
         applyingRouteChange {
             switch destination {
             case .balance(let network):
-                // The forced Shielded source is already what is shown: no release.
-                if identityShieldedSide == .destination, network == .shielded { return }
                 identityShieldedSide = nil
                 isIdentityDestination = false
                 // With the identity on the FROM side, `source` is not in play
@@ -1004,7 +1009,6 @@ final class InternalTransferViewModel: ObservableObject {
         applyingRouteChange {
             switch source {
             case .balance(let network):
-                if identityShieldedSide == .source, network == .shielded { return }
                 identityShieldedSide = nil
                 isIdentitySource = false
                 if isIdentityDestination {
@@ -3100,6 +3104,15 @@ final class InternalTransferViewModel: ObservableObject {
 
     private func identityShieldedSideDidChange() {
         refreshPendingForPair()
+        // A Max chosen before is not this pair's: no route Max or Core drain stays, and no sweep is asked again.
+        clearMaxSelection()
+        identityShieldedRequestedAmount = nil
+        // The balance the pair is planned against from now: a pass end that reads it again changes nothing.
+        if identityShieldedSide == .source, case .available(let credits) = identityShieldedStore.state {
+            lastIdentityShieldedCredits = credits
+        } else {
+            lastIdentityShieldedCredits = nil
+        }
         identityShieldedMaxToken += 1
         if identityShieldedSide == nil {
             identityShieldedPlanner.clear()
@@ -3114,11 +3127,13 @@ final class InternalTransferViewModel: ObservableObject {
         identityShieldedMaxToken += 1
         guard identityShieldedSide != nil else { return }
         guard let account = identityShieldedSourceAccount, identityShieldedSourceCredits != nil else {
+            identityShieldedRequestedAmount = nil
             identityShieldedPlanner.clear()
             return
         }
-        // No amount yet: an unmovable remainder is named now, not after an amount or Max.
+        // No amount yet: an unmovable remainder is named now, not after an amount or Max; no sweep is asked again.
         guard dashDuffsUnsigned > 0 else {
+            identityShieldedRequestedAmount = nil
             identityShieldedPlanner.probeRemainder(account: account)
             return
         }
@@ -3133,9 +3148,13 @@ final class InternalTransferViewModel: ObservableObject {
         clearMaxSelection()
         identityShieldedMaxToken += 1
         let token = identityShieldedMaxToken
-        guard isIdentityShieldedMaxEnabled,
-              let account = identityShieldedSourceAccount,
-              identityShieldedSourceCredits != nil else { return }
+        // The balance decides, not an earlier answer: a remainder refused before is asked again once it changed.
+        guard identityShieldedSide != nil, let account = identityShieldedSourceAccount,
+              let credits = identityShieldedSourceCredits, credits > 0 else {
+            identityShieldedRequestedAmount = nil
+            identityShieldedPlanner.clear()
+            return
+        }
         identityShieldedRequestedAmount = .sweepAll
         let request = identityShieldedPlanner.request(account: account, amount: .sweepAll)
         Task { [weak self] in

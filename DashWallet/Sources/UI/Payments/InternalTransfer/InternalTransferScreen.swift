@@ -677,6 +677,29 @@ private func heldPreviewStore() -> IdentityShieldedAccountStore {
         planner: IdentityShieldedTransferPlanner(plan: { _, _ in throw IdentityShieldedPreviewFailure() }))
 }
 
+/// A transfer holds Shielded: its card says «Syncing» with no amount, the note says the balances are updating,
+/// and neither Max nor Continue is offered.
+@available(iOS 17, *)
+#Preview("Route · Shielded held") {
+    InternalTransferScreen(
+        viewModel: .makeForPreview(
+            source: .shielded, target: .core, amountText: "0.1",
+            shieldedHolds: ShieldedHoldState(
+                held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: Date(timeIntervalSince1970: 1_800_000_000))],
+                shieldedReconciling: false)))
+}
+
+/// The transfer that holds Shielded has no settled outcome yet: the note says it is still confirming.
+@available(iOS 17, *)
+#Preview("Route · Shielded held · pending") {
+    InternalTransferScreen(
+        viewModel: .makeForPreview(
+            source: .shielded, target: .core, amountText: "0.1",
+            shieldedHolds: ShieldedHoldState(
+                held: [0: ShieldedBalanceHold(reason: .pending, since: Date(timeIntervalSince1970: 1_800_000_000))],
+                shieldedReconciling: false)))
+}
+
 /// Send-sheet embedding: source pinned, host draws its own title.
 @available(iOS 17, *)
 #Preview("Send sheet · no header") {

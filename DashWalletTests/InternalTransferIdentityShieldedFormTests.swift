@@ -211,6 +211,44 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertEqual(identityCalls.amounts, [.sweepAll])
     }
 
+    func testPickingShieldedOnTheIdentityShieldedSideReleasesThePair() async {
+        let calls = Calls()
+        let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
+        XCTAssertEqual(model.identityShieldedSide, .destination)
+        model.selectStandaloneDestination(.balance(.shielded))
+        XCTAssertNil(model.identityShieldedSide, "the tap is taken: Shielded becomes the destination")
+    }
+
+    func testAMaxTheHolderClearedIsNotFilledAgainWhenTheBalanceChanges() async {
+        let calls = Calls()
+        let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
+        model.fillMaxFromWallet()
+        await waitUntil { model.identityShieldedPlan != nil }
+        model.amountText = "0"
+        let asked = calls.amounts.count
+
+        model.applyShieldedBalanceState(.refreshed(balance + 1_000_000))
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(model.amountText, "0", "the holder's empty amount stays")
+        XCTAssertFalse(calls.amounts.dropFirst(asked).contains(.sweepAll), "no sweep is asked again")
+    }
+
+    func testAPassEndThatReadsTheSameIdentityBalanceDoesNotPlanAgain() async {
+        let calls = Calls()
+        let store = await store(balance: balance)
+        let model = identityToShielded(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.identityShieldedPlan != nil }
+        let asked = calls.amounts.count
+
+        await store.syncPassFinished()
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(calls.amounts.count, asked, "the same balance read again changes no plan")
+        XCTAssertNotNil(model.identityShieldedPlan)
+    }
+
     func testAZeroAmountAsksNothing() async {
         let calls = Calls()
         let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
