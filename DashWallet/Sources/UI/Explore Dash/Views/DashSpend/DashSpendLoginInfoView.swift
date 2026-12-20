@@ -74,7 +74,7 @@ struct DashSpendLoginInfoView: View {
     )
 }
 
-#Preview("CardsRelay, no terms link") {
+#Preview("CardsRelay: logo and terms link") {
     DashSpendLoginInfoView(
         provider: .cardsRelay,
         onCreateNewAccount: {},

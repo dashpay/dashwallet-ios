@@ -46,8 +46,7 @@ enum GiftCardProvider: CaseIterable {
             return "piggycards.logo"
         #endif
         case .cardsRelay:
-            // TODO(cardsrelay-logo): placeholder until CardsRelay sends a logo
-            return "dashspend.logo"
+            return "cardsrelay.logo"
         }
     }
 
@@ -60,7 +59,7 @@ enum GiftCardProvider: CaseIterable {
             return "https://piggy.cards/index.php?route=information/information&information_id=5"
         #endif
         case .cardsRelay:
-            return nil
+            return CardsRelayConstants.termsUrl
         }
     }
 
@@ -75,5 +74,29 @@ enum GiftCardProvider: CaseIterable {
         case .cardsRelay:
             return nil
         }
+    }
+
+    /// PiggyCards' lowercased explore provider texts, outside the flag so a build without PiggyCards can still
+    /// recognise (and hide) its merchants.
+    static let piggyCardsExploreIds = ["piggycards", "piggy cards"]
+
+    /// Lowercased provider texts the explore database uses for this provider.
+    var exploreIds: [String] {
+        switch self {
+        case .ctx:
+            return ["ctx"]
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return GiftCardProvider.piggyCardsExploreIds
+        #endif
+        case .cardsRelay:
+            return [CardsRelayConstants.exploreProviderId.lowercased()]
+        }
+    }
+
+    /// The one mapping of explore provider text to a provider; nil for unknown text.
+    static func from(exploreId: String) -> GiftCardProvider? {
+        let id = exploreId.lowercased()
+        return allCases.first { $0.exploreIds.contains(id) }
     }
 }

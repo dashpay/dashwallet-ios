@@ -62,24 +62,36 @@ class MerchantItemCell: PointOfUseItemCell {
         let paymentIconName = isGiftCard ? "image.explore.dash.wts.payment.gift-card" : "image.explore.dash.wts.payment.dash";
         paymentTypeIconView.image = UIImage(named: paymentIconName)
         
-        // Show the highest discount from all providers
-        var maxDiscountBasisPoints = 0
-        if !merchant.giftCardProviders.isEmpty {
-            // If we have provider-specific data, use the max discount
-            maxDiscountBasisPoints = merchant.giftCardProviders.map { $0.savingsPercentage }.max() ?? 0
-        } else {
-            // Fallback to the merchant-level discount (legacy)
-            maxDiscountBasisPoints = Int(merchant.toSavingPercentages())
-        }
-
-        if maxDiscountBasisPoints > 0 {
+        if let text = Self.listSavingsText(for: merchant) {
             savingsLabel.isHidden = false
-            // Convert from basis points to percentage and round to nearest whole number (e.g., 400 -> 4%)
-            let discountPercentage = round(Double(maxDiscountBasisPoints) / 100.0)
-            savingsLabel.text = String(format: String(localized: "~%.0f%%", comment: "Savings percentage"), discountPercentage)
+            savingsLabel.text = text
         } else {
             savingsLabel.isHidden = true
         }
+    }
+
+    /// The list label of a merchant, or nil when it shows none.
+    static func listSavingsText(for merchant: ExplorePointOfUse.Merchant) -> String? {
+        let basisPoints = listSavingsBasisPoints(providers: merchant.giftCardProviders,
+                                                 merchantLevelBasisPoints: merchant.savingsBasisPoints)
+        guard let basisPoints else { return nil }
+        return listSavingsText(basisPoints: basisPoints)
+    }
+
+    /// The best positive savings among the enabled provider entries, in basis points.
+    /// Without provider entries, the merchant-level discount (legacy) is used.
+    static func listSavingsBasisPoints(providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo],
+                                       merchantLevelBasisPoints: Int) -> Int? {
+        let basisPoints = providers.isEmpty
+            ? merchantLevelBasisPoints
+            : providers.filter { $0.isEnabled == true }.map { $0.savingsPercentage }.max() ?? 0
+        return basisPoints > 0 ? basisPoints : nil
+    }
+
+    /// Converts basis points to a percentage rounded to the nearest whole number (e.g., 400 -> ~4%).
+    static func listSavingsText(basisPoints: Int) -> String {
+        let discountPercentage = round(Double(basisPoints) / 100.0)
+        return String(format: String(localized: "~%.0f%%", comment: "Savings percentage"), discountPercentage)
     }
 }
 
@@ -151,7 +163,8 @@ private struct MerchantItemCellRepresentable: UIViewRepresentable {
                     providerId: "ctx",
                     savingsPercentage: 400,
                     denominationsType: "Fixed",
-                    sourceId: nil
+                    sourceId: nil,
+                    isEnabled: true
                 )
             ]
         )
@@ -174,13 +187,63 @@ private struct MerchantItemCellRepresentable: UIViewRepresentable {
                     providerId: "ctx",
                     savingsPercentage: 1000,
                     denominationsType: "Fixed",
-                    sourceId: nil
+                    sourceId: nil,
+                    isEnabled: true
                 ),
                 ExplorePointOfUse.Merchant.GiftCardProviderInfo(
                     providerId: "ctx",
                     savingsPercentage: 500,
                     denominationsType: "Fixed",
-                    sourceId: nil
+                    sourceId: nil,
+                    isEnabled: true
+                )
+            ]
+        )
+    )
+    .frame(width: 375, height: 60)
+    .background(Color(.systemBackground))
+    .padding()
+}
+
+#Preview("Gift card — disabled entry only, no label") {
+    MerchantItemCellRepresentable(
+        pointOfUse: .previewMock(
+            name: "Target",
+            logoLocation: "https://piggy.cards/image/catalog/piggycards/logo2023_mobile.png",
+            paymentMethod: .giftCard,
+            type: .online,
+            savingsBasisPoints: 0,
+            giftCardProviders: [
+                ExplorePointOfUse.Merchant.GiftCardProviderInfo(
+                    providerId: "CardsRelay",
+                    savingsPercentage: 900,
+                    denominationsType: "min-max",
+                    sourceId: nil,
+                    isEnabled: false
+                )
+            ]
+        )
+    )
+    .frame(width: 375, height: 60)
+    .background(Color(.systemBackground))
+    .padding()
+}
+
+#Preview("Gift card — premium only, no label") {
+    MerchantItemCellRepresentable(
+        pointOfUse: .previewMock(
+            name: "Mock Premium",
+            logoLocation: "https://piggy.cards/image/catalog/piggycards/logo2023_mobile.png",
+            paymentMethod: .giftCard,
+            type: .online,
+            savingsBasisPoints: 0,
+            giftCardProviders: [
+                ExplorePointOfUse.Merchant.GiftCardProviderInfo(
+                    providerId: "CardsRelay",
+                    savingsPercentage: -920,
+                    denominationsType: "fixed",
+                    sourceId: nil,
+                    isEnabled: true
                 )
             ]
         )

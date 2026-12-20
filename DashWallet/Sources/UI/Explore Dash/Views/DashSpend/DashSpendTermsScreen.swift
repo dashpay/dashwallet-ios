@@ -29,6 +29,20 @@ struct DashSpendTermsScreen: View {
     let onClose: (() -> Void)?
     let onAuthSuccess: () -> Void
 
+    /// The screen's icon: CardsRelay's own logo; CTX and PiggyCards keep the DashSpend logo.
+    static func iconName(for provider: GiftCardProvider) -> String {
+        switch provider {
+        case .cardsRelay:
+            return provider.logoName
+        case .ctx:
+            return "dashspend.logo"
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return "dashspend.logo"
+        #endif
+        }
+    }
+
     init(provider: GiftCardProvider, onClose: (() -> Void)? = nil, onAuthSuccess: @escaping () -> Void) {
         self.provider = provider
         self.onClose = onClose
@@ -53,7 +67,7 @@ struct DashSpendTermsScreen: View {
                 })
                 
                 TextIntro(
-                    icon: .custom("dashspend.logo", maxHeight: 32),
+                    icon: .custom(Self.iconName(for: provider), maxHeight: 32),
                     inProgress: Binding.constant(false)
                 ) {
                     FeatureTopText(

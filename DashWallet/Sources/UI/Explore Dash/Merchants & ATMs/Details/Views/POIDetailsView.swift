@@ -312,70 +312,64 @@ struct POIDetailsView: View {
     }
     
     
+    @ViewBuilder
     private var singleProviderInfoView: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(viewModel.selectedProvider?.displayName ?? "")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.dash.primaryText)
+        if let state = viewModel.singleProviderState {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    // A disabled entry greys its name, as a disabled picker row does; the status keeps its full
+                    // contrast, since it says why «Buy» is unavailable.
+                    Text(state.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(state.isEnabled ? .dash.primaryText : .dash.secondaryText)
 
-                if let selectedProvider = viewModel.selectedProvider,
-                   let providerData = viewModel.supportedProviders[selectedProvider] {
-                    Text(providerStatusText(for: selectedProvider, isFixed: providerData.isFixed))
+                    Text(state.statusText)
                         .font(.system(size: 13))
                         .foregroundColor(.dash.secondaryText)
                 }
-            }
 
-            Spacer()
+                Spacer()
 
-            if let selectedProvider = viewModel.selectedProvider,
-               let providerData = viewModel.supportedProviders[selectedProvider],
-               providerData.discount > 0 {
-                Text(formatDiscount(providerData.discount))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.dash.primaryText)
+                if let text = state.figure?.text {
+                    Text(text)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.dash.primaryText)
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color.gray.opacity(0.1))
+            .cornerRadius(10)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.accessibilityLabel)
+            .accessibilityValue(state.accessibilityValue)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color.gray.opacity(0.1))
-        .cornerRadius(10)
     }
 
     // MARK: - Helper Views
 
     @ViewBuilder
     private func providerRow(for provider: GiftCardProvider) -> some View {
-        let providerData = viewModel.supportedProviders[provider] ?? (isFixed: false, discount: 0)
-        let discount = providerData.discount
-
-        RadioButtonRow(
-            title: provider.displayName,
-            subtitle: providerStatusText(for: provider, isFixed: providerData.isFixed),
-            trailingText: discount > 0 ? formatDiscount(discount) : nil,
-            isSelected: viewModel.selectedProvider == provider,
-            style: .radio
-        ) {
-            viewModel.selectProvider(provider)
+        if let state = viewModel.providerRowState(for: provider) {
+            RadioButtonRow(
+                title: state.title,
+                subtitle: state.statusText,
+                trailingText: state.figure?.text,
+                isSelected: state.isSelected,
+                style: .radio
+            ) {
+                viewModel.selectProvider(provider)
+            }
+            .disabled(!state.isEnabled)
+            .accessibilityLabel(state.accessibilityLabel)
+            .accessibilityValue(state.accessibilityValue)
+            .background(state.isSelected ? Color.dash.blue.opacity(0.05) : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(state.isSelected ? Color.dash.blue : Color.dash.secondaryText.opacity(0.2), lineWidth: 1)
+            )
+            .cornerRadius(12)
         }
-        .background(viewModel.selectedProvider == provider ? Color.dash.blue.opacity(0.05) : Color.clear)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(viewModel.selectedProvider == provider ? Color.dash.blue : Color.dash.secondaryText.opacity(0.2), lineWidth: 1)
-        )
-        .cornerRadius(12)
-    }
-
-    private func providerStatusText(for provider: GiftCardProvider, isFixed: Bool) -> String {
-        // Check provider-specific availability
-        // For CTX provider, check if merchant is enabled
-        if provider == .ctx && !viewModel.merchantEnabled {
-            return String(localized: "Temporarily unavailable", comment: "DashSpend")
-        }
-
-        // For other providers or when merchant is enabled, show denomination type
-        return isFixed ? String(localized: "Fixed amounts", comment: "DashSpend") : String(localized: "Flexible amounts", comment: "DashSpend")
     }
 
     // MARK: - Country Restriction View
@@ -552,13 +546,6 @@ struct POIDetailsView: View {
         .frame(height: 48)
     }
     
-    /// Format discount percentage with appropriate decimal places
-    /// - Parameter discountBasisPoints: Discount in basis points (e.g., 50 = 0.5%, 1000 = 10%)
-    /// - Returns: Formatted string (e.g., "-0.5%", "-10%")
-    private func formatDiscount(_ discountBasisPoints: Int) -> String {
-        return PercentageFormatter.format(basisPoints: discountBasisPoints, includeSign: true)
-    }
-
     private var separatorView: some View {
         Rectangle()
             .fill(Color.dash.primaryText.opacity(0.3))
@@ -585,12 +572,14 @@ extension ExplorePointOfUse {
                         .init(
                             providerId: "piggycards",
                             savingsPercentage: 150,
-                            denominationsType: "Flexible"
+                            denominationsType: "Flexible",
+                            isEnabled: true
                         ),
                         .init(
                             providerId: "ctx",
                             savingsPercentage: 100,
-                            denominationsType: "Flexible"
+                            denominationsType: "Flexible",
+                            isEnabled: true
                         ),
                     ]
                 )
@@ -615,15 +604,31 @@ extension ExplorePointOfUse {
 
 private extension ExplorePointOfUse {
     /// A gift card merchant that lists the given provider ids, for previews.
-    static func previewGiftCardMerchant(providerIds: [String]) -> ExplorePointOfUse {
+    static func previewGiftCardMerchant(providerIds: [String], cardsRelayEnabled: Bool = true) -> ExplorePointOfUse {
         ExplorePointOfUse(
             id: 2, name: "Burger King",
             category: .merchant(.init(
                 merchantId: "burger-king-123", paymentMethod: .giftCard, type: .online, deeplink: nil,
                 savingsBasisPoints: 150, denominationsType: "Flexible", redeemType: "online",
-                giftCardProviders: providerIds.map { .init(providerId: $0, savingsPercentage: 150, denominationsType: "Flexible") })),
+                giftCardProviders: providerIds.map { id in
+                    .init(providerId: id, savingsPercentage: 150, denominationsType: "Flexible",
+                          isEnabled: id == "cardsrelay" ? cardsRelayEnabled : true)
+                })),
             active: true, city: nil, territory: nil, address1: nil, address2: nil, address3: nil, address4: nil,
             latitude: nil, longitude: nil, website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: "preview")
+    }
+}
+
+private extension GiftCardProvider {
+    /// The explore database id of the provider, for previews.
+    var previewId: String {
+        switch self {
+        case .ctx: return "ctx"
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards: return "piggycards"
+        #endif
+        case .cardsRelay: return "cardsrelay"
+        }
     }
 }
 
@@ -633,8 +638,10 @@ private func previewDetails(providers: [(provider: GiftCardProvider, isFixed: Bo
                             email: String? = nil,
                             isSignedIn: Bool = false,
                             isSigningOut: Bool = false,
-                            isRemovalPending: Bool = false) -> some View {
-    let merchant = ExplorePointOfUse.previewGiftCardMerchant(providerIds: ["ctx", "cardsrelay"])
+                            isRemovalPending: Bool = false,
+                            cardsRelayEnabled: Bool = true) -> some View {
+    let merchant = ExplorePointOfUse.previewGiftCardMerchant(providerIds: providers.map { $0.provider.previewId },
+                                                             cardsRelayEnabled: cardsRelayEnabled)
     let viewModel = POIDetailsViewModel.preview(merchant: merchant, providers: providers, selected: selected, email: email,
                                                 isSignedIn: isSignedIn, isSigningOut: isSigningOut,
                                                 isRemovalPending: isRemovalPending)
@@ -644,6 +651,39 @@ private func previewDetails(providers: [(provider: GiftCardProvider, isFixed: Bo
 
 #Preview("Default: CardsRelay signed out, CTX offered") {
     previewDetails(providers: [(.cardsRelay, true, 150), (.ctx, false, 100)], selected: .cardsRelay)
+}
+
+#Preview("Three rows: CardsRelay last") {
+    #if PIGGYCARDS_ENABLED
+    previewDetails(providers: [(.ctx, false, 500), (.piggyCards, true, 300), (.cardsRelay, true, 150)], selected: .ctx)
+    #else
+    previewDetails(providers: [(.ctx, false, 500), (.cardsRelay, true, 150)], selected: .ctx)
+    #endif
+}
+
+#Preview("Premium CardsRelay row") {
+    previewDetails(providers: [(.ctx, false, 500), (.cardsRelay, true, -920)], selected: .ctx)
+}
+
+#Preview("Disabled CardsRelay row") {
+    previewDetails(providers: [(.ctx, false, 500), (.cardsRelay, true, 1000)], selected: .ctx, cardsRelayEnabled: false)
+}
+
+#Preview("Single provider: CardsRelay") {
+    previewDetails(providers: [(.cardsRelay, true, 1000)], selected: .cardsRelay)
+}
+
+#Preview("Single provider: disabled CardsRelay, Buy unavailable") {
+    previewDetails(providers: [(.cardsRelay, true, 1000)], selected: nil, cardsRelayEnabled: false)
+}
+
+#Preview("Single provider: disabled CardsRelay, signed in, no Log Out") {
+    previewDetails(providers: [(.cardsRelay, true, 1000)], selected: nil, email: "jane.doe@example.com",
+                   isSignedIn: true, cardsRelayEnabled: false)
+}
+
+#Preview("Premium CTX row") {
+    previewDetails(providers: [(.ctx, false, -250), (.cardsRelay, true, 150)], selected: .ctx)
 }
 
 #Preview("Single provider") {
