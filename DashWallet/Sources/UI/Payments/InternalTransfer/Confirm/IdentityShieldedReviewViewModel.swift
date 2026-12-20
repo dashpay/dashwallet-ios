@@ -64,13 +64,16 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
                     comment: "Identity Shielded transfer: the outcome is not known yet")
             case .busy:
                 return String(
-                    localized: "A transfer is still confirming.",
-                    comment: "Identity Shielded transfer: a second confirm was refused")
+                    localized: "Another transfer is in progress. Nothing was sent.",
+                    comment: "Identity Shielded transfer: refused while another transfer or confirm runs")
             }
         }
     }
 
     @Published private(set) var isStale = false
+    /// Why the last confirm was refused before anything was sent (a held or unread source); the review stays and can
+    /// be confirmed again.
+    @Published private(set) var refusalText: String?
     @Published private(set) var isConfirming = false
     @Published private(set) var notice: Notice?
     @Published private var plan: IdentityShieldedSpendPlan
@@ -156,6 +159,7 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
         guard !isConfirming, !isSpent else { return false }
         isConfirming = true
         defer { isConfirming = false }
+        refusalText = nil
 
         switch await sender.sendReviewedPlan(review) {
         case .authCancelled:
@@ -168,6 +172,10 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
             return close(with: .stillConfirming)
         case .busy:
             return close(with: .busy)
+        case .refused(let refusal):
+            // Nothing was sent and the review is still valid: it stays, saying why, to be confirmed again.
+            refusalText = refusal.errorDescription
+            return false
         case .staleScope:
             // The wallet, network or main identity changed: a plan of the old scope is never shown again.
             // The sheet closes without a notice; the form drops this plan and plans again

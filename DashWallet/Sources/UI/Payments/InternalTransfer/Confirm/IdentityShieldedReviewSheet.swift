@@ -44,6 +44,13 @@ struct IdentityShieldedReviewSheet: View {
                             backgroundColor: Color.dash.yellowAlpha10)
                     }
 
+                    if let refusal = viewModel.refusalText {
+                        DashUIKit.SystemMessageView(
+                            title: refusal,
+                            icon: DashIcon.SystemMessage.timerSmall.source,
+                            backgroundColor: Color.dash.yellowAlpha10)
+                    }
+
                     DashUIKit.SwapAmountView(
                         amount: viewModel.amountText,
                         secondaryText: viewModel.fiatText,
@@ -181,6 +188,14 @@ private func reviewSheetSample(_ viewModel: IdentityShieldedReviewViewModel) -> 
         replan: {
             .fits(plan: fresh, amount: fresh.amount, fee: fresh.fee, total: fresh.totalDebited, stays: .none)
         })
+    return reviewSheetSample(viewModel)
+        .task { _ = await viewModel.confirm() }
+}
+
+/// A send the sync owner refused because an earlier transfer still holds the source: the review stays, saying why.
+@available(iOS 17, *)
+#Preview("Refused, source held") {
+    let viewModel = reviewSample(sender: PreviewSender(outcome: .refused(.held(.pending))))
     return reviewSheetSample(viewModel)
         .task { _ = await viewModel.confirm() }
 }

@@ -335,7 +335,8 @@ final class IdentityShieldedReviewTests: XCTestCase {
         let closes = await model.confirm()
         XCTAssertTrue(closes)
         XCTAssertEqual(model.notice, .busy)
-        XCTAssertEqual(IdentityShieldedReviewViewModel.Notice.busy.message, "A transfer is still confirming.")
+        XCTAssertEqual(
+            IdentityShieldedReviewViewModel.Notice.busy.message, "Another transfer is in progress. Nothing was sent.")
         XCTAssertEqual(sender.reviews.count, 1)
 
         let again = await model.confirm()
@@ -344,6 +345,20 @@ final class IdentityShieldedReviewTests: XCTestCase {
     }
 
     // MARK: No raw Platform text anywhere
+
+    func testARefusedSendKeepsTheReviewSaysWhyAndConfirmsLater() async {
+        let sender = FakeSender([.refused(.held(.pending)), .confirmed])
+        let model = model(sender: sender)
+        let closes = await model.confirm()
+        XCTAssertFalse(closes, "nothing was sent and the review is still valid")
+        XCTAssertEqual(model.refusalText, ShieldedSpendRefusal.held(.pending).errorDescription)
+        XCTAssertNil(model.notice)
+
+        let again = await model.confirm()
+        XCTAssertTrue(again)
+        XCTAssertEqual(model.notice, .done)
+        XCTAssertNil(model.refusalText)
+    }
 
     func testNoNoticeCarriesPlatformText() {
         let notices: [IdentityShieldedReviewViewModel.Notice] = [.done, .failed, .stillConfirming, .busy]

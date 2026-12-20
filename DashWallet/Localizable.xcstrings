@@ -46684,9 +46684,6 @@
         }
       }
     },
-    "A transfer is still confirming." : {
-      "comment" : "Identity Shielded transfer: a second confirm was refused"
-    },
     "A transfer is still confirming. Don't resend it." : {
       "comment" : "Internal Transfer: a submitted transfer has no settled outcome yet"
     },
@@ -71056,6 +71053,9 @@
     },
     "Another payment is being sent. Try again when it has finished." : {
       "comment" : "Send refused while an earlier payment waits for the network"
+    },
+    "Another transfer is in progress. Nothing was sent." : {
+      "comment" : "Identity Shielded transfer: refused while another transfer or confirm runs"
     },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
