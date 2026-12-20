@@ -403,9 +403,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     private var shieldedSpendMarks: [UUID: ShieldedSpendMark] = [:]
 
-    /// Whether a spend from `account` may start now, without marking anything: refused while the published holds are
-    /// not the Shielded balance's own (`.balanceNotRead`) or while `account` is held. A screen's last check before
-    /// the PIN; `beginShieldedSpend` checks again right before the SDK call.
+    /// Reads the holds again and checks a spend from `account` without marking anything: a screen's last check
+    /// before the PIN; `beginShieldedSpend` checks again right before the SDK call.
+    func checkShieldedSpendNow(account: UInt32) throws {
+        evaluateShieldedHolds(trigger: "spend-check")
+        try checkShieldedSpend(account: account)
+    }
+
+    /// Whether a spend from `account` may start on the published read: refused while the published holds are not the
+    /// Shielded balance's own (`.balanceNotRead`) or while `account` is held.
     func checkShieldedSpend(account: UInt32) throws {
         guard let balanceScope = shieldedBalances.scope, shieldedHoldScope == balanceScope else {
             throw ShieldedSpendRefusal.balanceNotRead
@@ -441,14 +447,20 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             mark.releaseAfterPass = shieldedPassCount + (isShieldedPassRunning(self) ? 2 : 1)
             shieldedSpendMarks[ticket.id] = mark
         }
+        // Published whether or not the read below finds a wallet to read.
+        publishShieldedHolds(held: shieldedHolds.held)
         shieldedSpendOutcome()
     }
 
-    /// A completed pass releases the marks it was waiting for.
+    /// A completed pass releases the marks it was waiting for, published whether or not the pass's read finds a
+    /// wallet to read.
     private func releaseShieldedSpendMarks() {
-        shieldedSpendMarks = shieldedSpendMarks.filter { mark in
+        let kept = shieldedSpendMarks.filter { mark in
             mark.value.releaseAfterPass.map { shieldedPassCount < $0 } ?? true
         }
+        guard kept.count != shieldedSpendMarks.count else { return }
+        shieldedSpendMarks = kept
+        publishShieldedHolds(held: shieldedHolds.held)
     }
 
     /// A shielded spend's outcome (confirmed, rejected or unknown), from every route: evaluates the hold now, reads
@@ -541,8 +553,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// The Shielded balance is now for another wallet or network, or for none (a wallet or network switch, a wipe):
-    /// the holds and spend marks of the old one are dropped, and the new one is held as `unread` until its first
-    /// read (after its restore, `prepareLocalShieldedState`).
+    /// the holds of the old one are dropped, and the new one is held as `unread` until its first read (after its
+    /// restore, `prepareLocalShieldedState`). Spend marks stay with their own scope, which `publishShieldedHolds`
+    /// counts only while it is the balance's: a spend still running when its wallet comes back holds it again.
     private func shieldedBalanceScopeDidChange(_ scope: ShieldedBalanceController.Scope?) {
         if shieldedHoldScope != nil, shieldedHoldScope != scope {
             holdLog("SHIELDED-HOLD dropped reason=balance-scope-changed")
@@ -551,7 +564,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             shieldedHoldScope = nil
             shieldedHoldFigures = ShieldedHoldFigureBaseline()
         }
-        shieldedSpendMarks = shieldedSpendMarks.filter { $0.value.scope == scope }
         publishShieldedHolds(held: shieldedHoldScope == nil ? [:] : shieldedHolds.held)
     }
 
