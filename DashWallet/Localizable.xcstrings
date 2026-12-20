@@ -481278,7 +481278,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "Settings: advanced mode\nShielded activity: funds moved into the private shielded balance\nThe private shielded balance",
+      "comment" : "Settings: advanced mode\nThe private shielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
