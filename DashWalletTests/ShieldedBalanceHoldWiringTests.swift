@@ -54,6 +54,8 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
     }
 
     private var passRequests = 0
+    /// What the coordinator reads as «a shielded pass is running now».
+    private var passRunning = false
     private var sleeps: [TimeInterval] = []
     /// While set, each outcome sleep waits until `releaseSleeps()`.
     private var holdSleeps = false
@@ -85,6 +87,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
             },
             holdClock: { [unowned self] in self.now },
             holdLog: { [unowned self] in self.lines.append($0) },
+            isShieldedPassRunning: { [unowned self] _ in self.passRunning },
             shieldedPassRequest: { [unowned self] _ in self.passRequests += 1 },
             outcomeSleep: { [unowned self] seconds in
                 self.sleeps.append(seconds)
@@ -346,26 +349,26 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
 
     // MARK: Boundaries
 
-    func testWipeAndStopClearThePublishedRead() throws {
+    func testAWipeClearsTheBalanceAndWithItThePublishedRead() async throws {
         try insertHeldPayment()
-        let coordinator = makeCoordinator()
-        coordinator.evaluateShieldedHolds(trigger: "launch")
+        let coordinator = await readCoordinator()
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
 
-        coordinator.resetIdentityShieldedScopeForWipe()
+        coordinator.clearDisplay(preservingShieldedBalance: false)
 
-        XCTAssertEqual(coordinator.shieldedHolds, .none)
+        XCTAssertEqual(coordinator.shieldedHolds.held, [:])
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
-    func testANetworkSwitchClearsThePublishedRead() throws {
+    func testANetworkSwitchClearsThePublishedRead() async throws {
         try insertHeldPayment()
-        let coordinator = makeCoordinator()
-        coordinator.evaluateShieldedHolds(trigger: "launch")
+        let coordinator = await readCoordinator()
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
 
         coordinator.prepareForNetworkSwitch()
 
-        XCTAssertEqual(coordinator.shieldedHolds, .none)
+        XCTAssertEqual(coordinator.shieldedHolds.held, [:])
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
     func testAnIdentityChangeWithNoIdentityKeepsTheWalletsHoldWithoutLoggingItAgain() throws {
@@ -406,17 +409,6 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "only a read that finds the notes ends a hold")
     }
 
-    func testAWipeStopOrSwitchClearsThePublishedHolds() throws {
-        try insertHeldPayment()
-        let coordinator = makeCoordinator()
-        coordinator.evaluateShieldedHolds(trigger: "launch")
-        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
-
-        coordinator.resetIdentityShieldedScopeForWipe()
-
-        XCTAssertEqual(coordinator.shieldedHolds, .none)
-    }
-
     // MARK: Develop's transient zero through the one read
 
     func testTheTransientZeroFlagHoldsShieldedThroughTheOneRead() {
@@ -443,28 +435,183 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         }
     }
 
-    // MARK: Every outcome path of a spend outside the coordinator (T91, EF7)
+    // MARK: One spend gate: every outcome path, marks, the balance's scope (T91, EF7; Fable 2026-12-20)
 
     private struct SpendFailure: Error {}
 
-    func testASpendOutcomeIsToldOnSuccessAndOnEveryError() async throws {
-        var told = 0
-        let value = try await reportingShieldedSpendOutcome(outcome: { told += 1 }, { 7 })
+    @MainActor
+    private final class FakeGate: ShieldedSpendGate {
+        var refusal: ShieldedSpendRefusal?
+        var begun: [UInt32] = []
+        var ended: [Bool] = []
+        func beginShieldedSpend(account: UInt32) throws -> ShieldedSpendTicket {
+            if let refusal { throw refusal }
+            begun.append(account)
+            return ShieldedSpendTicket(id: UUID(), account: account)
+        }
+        func endShieldedSpend(_ ticket: ShieldedSpendTicket, sentNothing: Bool) { ended.append(sentNothing) }
+    }
+
+    func testEverySpendEndsOnceWithItsProofOnSuccessAndOnEveryError() async throws {
+        let gate = FakeGate()
+        let value = try await runShieldedSpend(gate: gate) { 7 }
         XCTAssertEqual(value, 7)
-        XCTAssertEqual(told, 1, "success")
+        XCTAssertEqual(gate.ended, [false], "a success may have sent")
 
         for error: Error in [
             PlatformWalletError.shieldedSpendUnconfirmed("not known"),
             PlatformWalletError.shieldedBroadcastFailed("refused"),
             SpendFailure(),
         ] {
-            told = 0
+            gate.ended = []
             do {
-                _ = try await reportingShieldedSpendOutcome(outcome: { told += 1 }, { () -> Int in throw error })
+                _ = try await runShieldedSpend(gate: gate) { () -> Int in throw error }
                 XCTFail("the error is rethrown")
             } catch {}
-            XCTAssertEqual(told, 1, "\(error)")
+            XCTAssertEqual(gate.ended, [SpendFailureProof.sentNothing(error, afterSpendCall: true)], "\(error)")
         }
+    }
+
+    func testARefusedSpendNeverCallsTheSDKAndEndsNothing() async {
+        let gate = FakeGate()
+        gate.refusal = .held(.pending)
+        var called = false
+        do {
+            _ = try await runShieldedSpend(gate: gate) { called = true }
+            XCTFail("refused")
+        } catch let refusal as ShieldedSpendRefusal {
+            XCTAssertEqual(refusal, .held(.pending))
+        } catch {
+            XCTFail("\(error)")
+        }
+        XCTAssertFalse(called)
+        XCTAssertEqual(gate.ended, [])
+    }
+
+    private func restoreBalance(
+        _ coordinator: PlatformAddressSyncCoordinator, wallet: Data? = nil, state: dashpay.ShieldedBalanceState = .refreshed(1_000)
+    ) async {
+        await coordinator.shieldedBalances.restore(
+            scope: .init(walletId: wallet ?? walletId, network: "testnet"), owner: ObjectIdentifier(manager),
+            load: { state })
+    }
+
+    /// A coordinator whose balance and holds are read for `walletId`.
+    private func readCoordinator() async -> PlatformAddressSyncCoordinator {
+        let coordinator = makeCoordinator()
+        await restoreBalance(coordinator)
+        coordinator.evaluateShieldedHolds(trigger: "restore")
+        return coordinator
+    }
+
+    private func begin(_ coordinator: PlatformAddressSyncCoordinator) -> Result<ShieldedSpendTicket, Error> {
+        Result { try coordinator.beginShieldedSpend(account: 0) }
+    }
+
+    func testASecondSpendIsRefusedWhileOneRunsAndUntilAPassAfterItsOutcome() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "held from the spend's start")
+        XCTAssertEqual(coordinator.shieldedHolds.reason(of: 0), .pending)
+        XCTAssertThrowsError(try coordinator.beginShieldedSpend(account: 0)) {
+            XCTAssertEqual($0 as? ShieldedSpendRefusal, .held(.pending))
+        }
+
+        coordinator.endShieldedSpend(ticket, sentNothing: false)
+        XCTAssertThrowsError(try coordinator.beginShieldedSpend(account: 0), "sent: held until a pass after it")
+
+        completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "no row holds it: the pass releases the mark")
+        XCTAssertNoThrow(try coordinator.beginShieldedSpend(account: 0))
+    }
+
+    func testASpendThatSentNothingForCertainIsReleasedWithNoPass() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0)
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertNoThrow(try coordinator.beginShieldedSpend(account: 0))
+    }
+
+    func testAMarkOutlivesThePassThatWasRunningAtItsOutcome() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0)
+        passRunning = true
+        coordinator.endShieldedSpend(ticket, sentNothing: false)
+        passRunning = false
+
+        completedPass(coordinator)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "that pass may have started before the spend landed")
+        completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
+    func testASpendBeforeTheBalancesHoldsAreReadIsRefusedAsNotRead() async {
+        readWallet = nil
+        let coordinator = makeCoordinator()
+        XCTAssertThrowsError(try coordinator.beginShieldedSpend(account: 0)) {
+            XCTAssertEqual($0 as? ShieldedSpendRefusal, .balanceNotRead, "no balance yet")
+        }
+        await restoreBalance(coordinator)
+        XCTAssertThrowsError(try coordinator.beginShieldedSpend(account: 0)) {
+            XCTAssertEqual($0 as? ShieldedSpendRefusal, .balanceNotRead, "a balance with no hold read of its own")
+        }
+    }
+
+    func testAStopKeepsTheHoldsOfTheBalanceItKeeps() async throws {
+        try insertHeldPayment()
+        let coordinator = await readCoordinator()
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        coordinator.resetIdentityShieldedScopeForWipe()
+        coordinator.evaluateShieldedHolds(trigger: "sync-start")
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the same wallet: only a pass that finds the notes ends it")
+    }
+
+    func testABalanceOfAnotherWalletDropsTheHoldsAndTheMarks() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0)
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertNotNil(coordinator.shieldedHolds.held[0])
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [0])
+
+        await restoreBalance(coordinator, wallet: otherWalletId, state: .unavailable)
+
+        XCTAssertEqual(coordinator.shieldedHolds.held, [:])
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [])
+        coordinator.endShieldedSpend(ticket, sentNothing: false)
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [], "the old wallet's spend is not looked at again")
+    }
+
+    func testABalanceShownBeforeItsHoldsAreReadIsHeldAndOneNotShownIsNot() async {
+        let coordinator = makeCoordinator()
+        await restoreBalance(coordinator, state: .unavailable)
+        XCTAssertFalse(coordinator.shieldedHolds.unread, "no balance shown")
+
+        await restoreBalance(coordinator, wallet: otherWalletId)
+        XCTAssertTrue(coordinator.shieldedHolds.unread)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertNil(coordinator.shieldedHolds.expectedCredits(of: 0, read: 1_000))
+
+        readWallet = otherWalletId
+        coordinator.evaluateShieldedHolds(trigger: "restore")
+        XCTAssertFalse(coordinator.shieldedHolds.unread)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
+    // MARK: The one-transaction ceiling, apart from Max
+
+    func testTheCeilingIsReadFromTheNotesAloneAndFailsClosedWithoutThem() {
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [], feeKind: .transfer) { _ in 1 }, .noNotes)
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [5_000], feeKind: .transfer) { _ in nil },
+            .unreadable)
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [5_000], feeKind: .transfer) { _ in 1_000 },
+            .known(4_000))
     }
 
     // MARK: Only accounts that can answer this session; only an SDK error is unknown (T94, EG1)

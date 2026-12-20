@@ -39,7 +39,7 @@ class ShieldedSpendOutcomeGuardTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         for line, method in [(2, "shieldedUnshield"), (3, "shieldedWithdraw"), (4, "shieldedTransfer"),
                              (5, "shieldedIdentityCreateFromPool"), (6, "shieldedIdentityTopUpFromPool")]:
-            self.assertIn("DashWallet/Sources/A.swift:%d: %s outside reportingShieldedSpendOutcome" % (line, method),
+            self.assertIn("DashWallet/Sources/A.swift:%d: %s outside runShieldedSpend" % (line, method),
                           res.stdout)
 
     def test_every_other_note_spending_method_outside_the_block_fails(self):
@@ -53,16 +53,16 @@ class ShieldedSpendOutcomeGuardTest(unittest.TestCase):
                            "func a() async throws {\n    _ = try await manager.%s(walletId: w)\n}\n" % name)
                 res = self.run_guard()
                 self.assertEqual(res.returncode, 1, name)
-                self.assertIn("DashWallet/Sources/A.swift:2: %s outside reportingShieldedSpendOutcome" % name,
+                self.assertIn("DashWallet/Sources/A.swift:2: %s outside runShieldedSpend" % name,
                               res.stdout)
 
     def test_a_call_inside_the_block_passes(self):
         self.write("DashWallet/Sources/A.swift",
                    "func a() async throws {\n"
-                   "    try await reportingShieldedSpendOutcome {\n"
+                   "    try await runShieldedSpend {\n"
                    "        try await manager.shieldedUnshield(walletId: w, amount: 1)\n"
                    "    }\n"
-                   "    let id = try await reportingShieldedSpendOutcome(outcome: tell) {\n"
+                   "    let id = try await runShieldedSpend(gate: gate) {\n"
                    "        try await manager.shieldedIdentityCreateFromPool(walletId: w)\n"
                    "    }\n"
                    "}\n")
@@ -72,7 +72,7 @@ class ShieldedSpendOutcomeGuardTest(unittest.TestCase):
     def test_a_call_after_the_block_still_fails(self):
         self.write("DashWallet/Sources/A.swift",
                    "func a() async throws {\n"
-                   "    try await reportingShieldedSpendOutcome { try await work() }\n"
+                   "    try await runShieldedSpend { try await work() }\n"
                    "    try await manager.shieldedUnshield(walletId: w, amount: 1)\n"
                    "}\n")
         res = self.run_guard()
@@ -85,10 +85,12 @@ class ShieldedSpendOutcomeGuardTest(unittest.TestCase):
                    "let s = \"manager.shieldedTransfer(\"\n")
         self.assertEqual(self.run_guard().returncode, 0)
 
-    def test_the_transfer_coordinator_reports_through_its_own_resync(self):
+    def test_the_transfer_coordinator_is_not_exempt(self):
         self.write("DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift",
                    "func a() async throws {\n    try await env.sdk.shieldedWithdraw(account: 0)\n}\n")
-        self.assertEqual(self.run_guard().returncode, 0)
+        res = self.run_guard()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("ShieldedTransferCoordinator.swift:2: shieldedWithdraw outside", res.stdout)
 
     def test_the_app_sources_pass_today(self):
         res = self.run_guard(ROOT)

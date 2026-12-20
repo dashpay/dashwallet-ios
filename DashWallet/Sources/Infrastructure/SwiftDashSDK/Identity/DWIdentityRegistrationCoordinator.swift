@@ -3588,8 +3588,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
-            // The sync owner hears the outcome on every path, an error included (AC-10, AC-17).
-            let identityId = try await reportingShieldedSpendOutcome {
+            // The sync owner refuses a held source before the call (nothing sent) and hears the outcome on every
+            // path, an error included (AC-10, AC-17).
+            let identityId = try await runShieldedSpend {
                 self.clearShieldedChargedFailureRecord()
                 return try await manager.shieldedIdentityCreateFromPool(
                     walletId: walletId,
@@ -3605,6 +3606,12 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     identitySigner: signer)
             }
             return identityId
+        } catch let refusal as ShieldedSpendRefusal {
+            // Refused before the call: nothing was sent, and the balance reads as updating.
+            switch refusal {
+            case .held(let reason): throw CoordinatorError.shieldedBalanceUpdating(pending: reason == .pending)
+            case .balanceNotRead: throw CoordinatorError.shieldedBalanceUpdating(pending: false)
+            }
         } catch let unconfirmed as ShieldedIdentityCreateUnconfirmedError {
             Self.logger.error("🪪 IDENT-COORD :: shielded create unconfirmed id=\(unconfirmed.identityId.map { String(format: "%02x", $0) }.joined().prefix(8), privacy: .public)…")
             throw shieldedCreateFailureError(
