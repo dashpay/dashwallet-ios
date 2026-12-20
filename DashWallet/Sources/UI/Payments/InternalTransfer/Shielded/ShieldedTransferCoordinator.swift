@@ -580,13 +580,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// The ceiling over `noteValues`: no notes, a best candidate's payout, or unreadable without a fee estimate.
+    /// The ceiling over `noteValues`: no notes; unreadable without a fee estimate; else the best candidate's payout,
+    /// or 0 when no note covers the fee of the action that would carry it.
     static func oneTransactionCeiling(
         noteValues: [UInt64], feeKind: PlatformWalletManager.ShieldedFeeKind, feeForActions: (Int) -> UInt64?
     ) -> ShieldedSpendCeiling {
         guard !noteValues.isEmpty else { return .noNotes }
+        guard feeForActions(1) != nil else { return .unreadable }
         guard let best = ShieldedSweepPlanner.bestCandidate(noteValues: noteValues, feeForActions: feeForActions)
-        else { return .unreadable }
+        else { return .known(0) }
         return .known(recipientCredits(ofSpend: best.amountCredits, feeKind: feeKind))
     }
 
@@ -624,7 +626,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// route and amount, Max included; `runShieldedSpend` checks again right before the SDK call.
     private func rejectIfShieldedHeld() -> Bool {
         do {
-            try PlatformAddressSyncCoordinator.shared.checkShieldedSpend(account: 0)
+            try PlatformAddressSyncCoordinator.shared.checkShieldedSpendNow(account: 0)
             return false
         } catch {
             DWLogger.log("Shielded spend refused before authorization: \(error)")

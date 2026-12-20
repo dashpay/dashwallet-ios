@@ -569,7 +569,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the same wallet: only a pass that finds the notes ends it")
     }
 
-    func testABalanceOfAnotherWalletDropsTheHoldsAndTheMarks() async throws {
+    func testABalanceOfAnotherWalletDropsTheHoldsAndAMarkHoldsOnlyItsOwnWallet() async throws {
         let coordinator = await readCoordinator()
         let ticket = try coordinator.beginShieldedSpend(account: 0)
         try insertHeldPayment()
@@ -580,9 +580,14 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         await restoreBalance(coordinator, wallet: otherWalletId, state: .unavailable)
 
         XCTAssertEqual(coordinator.shieldedHolds.held, [:])
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [], "the other wallet's spend does not hold this one")
+
+        // Back to the first wallet while its spend still runs: the spend holds it again.
+        await restoreBalance(coordinator)
+        coordinator.evaluateShieldedHolds(trigger: "restore")
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [0])
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
         XCTAssertEqual(coordinator.shieldedHolds.spending, [])
-        coordinator.endShieldedSpend(ticket, sentNothing: false)
-        XCTAssertEqual(coordinator.shieldedHolds.spending, [], "the old wallet's spend is not looked at again")
     }
 
     func testABalanceShownBeforeItsHoldsAreReadIsHeldAndOneNotShownIsNot() async {
@@ -601,6 +606,31 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
+    func testAMarkReleasedWithNothingToReadIsStillPublished() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0)
+        readWallet = nil
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [], "the mark's release does not wait for a read")
+
+        readWallet = walletId
+        let sent = try coordinator.beginShieldedSpend(account: 0)
+        coordinator.endShieldedSpend(sent, sentNothing: false)
+        readWallet = nil
+        completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [])
+    }
+
+    func testTheCheckBeforeThePINReadsTheHoldsFirst() async throws {
+        readWallet = nil
+        let coordinator = makeCoordinator()
+        await restoreBalance(coordinator)
+        XCTAssertThrowsError(try coordinator.checkShieldedSpend(account: 0), "the restore's read found nothing")
+
+        readWallet = walletId
+        XCTAssertNoThrow(try coordinator.checkShieldedSpendNow(account: 0), "a read now answers")
+    }
+
     // MARK: The one-transaction ceiling, apart from Max
 
     func testTheCeilingIsReadFromTheNotesAloneAndFailsClosedWithoutThem() {
@@ -612,6 +642,9 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(
             ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [5_000], feeKind: .transfer) { _ in 1_000 },
             .known(4_000))
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [500], feeKind: .transfer) { _ in 1_000 },
+            .known(0), "notes below their fee carry nothing: the amount is refused as too large, not as a retry")
     }
 
     // MARK: Only accounts that can answer this session; only an SDK error is unknown (T94, EG1)
