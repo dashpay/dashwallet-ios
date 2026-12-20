@@ -98,7 +98,7 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
         case .available(let amount):
             shielded = .amount(credits: amount)
         case .held(let expected):
-            shielded = .syncingAmount(credits: expected)
+            shielded = expected.map { .syncingAmount(credits: $0) } ?? .syncing
         }
         let hidden = isBalanceHidden()
         return IdentityBalanceCardsState(credits: Self.concealed(creditsValue(), if: hidden),

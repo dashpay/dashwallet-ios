@@ -102,4 +102,16 @@ final class ShieldedHeldRoutesTests: XCTestCase {
         guard case .ready(let plan) = answer else { return XCTFail("\(answer)") }
         XCTAssertEqual(plan.amountCredits + plan.feeCredits, 1_000_000)
     }
+
+    func testTheSweepReadPlansNothingWhileTheNotesDoNotAddUpToThePublishedBalance() {
+        // A sync found a transfer's outputs before it marked the notes the transfer spent.
+        var answer = ShieldedTransferCoordinator.sweepAvailability(
+            holds: .none, balance: .refreshed(1_000_000),
+            noteValues: { [1_000_000, 400_000] }, feeForActions: { _ in 1_000 })
+        XCTAssertEqual(answer, .unavailable)
+        answer = ShieldedTransferCoordinator.sweepAvailability(
+            holds: .none, balance: .refreshed(1_400_000),
+            noteValues: { [1_000_000, 400_000] }, feeForActions: { _ in 1_000 })
+        guard case .ready = answer else { return XCTFail("\(answer)") }
+    }
 }

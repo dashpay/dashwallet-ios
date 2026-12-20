@@ -374,4 +374,10 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         XCTAssertEqual(viewModel.cards,
                        IdentityBalanceCardsState(credits: .amount(credits: 4_000_000), shielded: .amount(credits: 1_000_000)))
     }
+
+    func testAHoldWithNoFigureShowsSyncingWithNoAmount() async {
+        await makeAvailable(scopeA, credits: 3_000_000)
+        store.setHeld(true)
+        XCTAssertEqual(viewModel.cards?.shielded, .syncing)
+    }
 }

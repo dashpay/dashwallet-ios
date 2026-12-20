@@ -453,6 +453,22 @@ struct UsernameFundingPrivacyScreen: View {
         .background(Color.dash.primaryBackground)
 }
 
+/// A transfer holds Shielded: «Syncing», the SCR-04 note, funding from it blocked until a sync finds the notes.
+#Preview("Shielded held after a transfer") {
+    UsernameFundingPrivacyScreen(
+        previewViewModel: .makeForPreview(
+            balance: "0.30999774",
+            hasMinimumRequiredBalance: true,
+            shieldedReadiness: ShieldedIdentityFundingReadiness.Snapshot(
+                state: .balanceUpdating(pending: false),
+                requiredCredits: ShieldedIdentityFundingReadiness.standardDenominationCredits,
+                matureCredits: ShieldedIdentityFundingReadiness.standardDenominationCredits,
+                unspentCredits: ShieldedIdentityFundingReadiness.standardDenominationCredits,
+                poolNoteCount: 400)),
+        onShieldFunds: {})
+        .background(Color.dash.primaryBackground)
+}
+
 /// The one blocker the user cannot clear from this wallet: the shared pool is
 /// under the consensus minimum. Warning styling, real counts, shield-first off.
 #Preview("Privacy pool too small") {

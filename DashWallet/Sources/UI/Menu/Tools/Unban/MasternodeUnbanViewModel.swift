@@ -101,6 +101,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
     @Published private(set) var isShieldedBalanceAvailable = false
     /// A transfer holds the Shielded balance (the sync owner's published hold): no top-up from it.
     @Published private(set) var isShieldedHeld = false
+    /// Why the Shielded balance is held, for the sheet's note; nil when it is not.
+    @Published private(set) var shieldedHoldReason: ShieldedHoldReason?
 
     /// Drives the shielded→L1 top-up; same coordinator the transfer screens
     /// use, constructed per flow.
@@ -134,8 +136,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
                 self?.isShieldedBalanceAvailable = state.isAvailable
             }
+        // On the next turn, once the sync owner stores the hold read the ceiling checks: a hold's end reads it again.
         shieldedHoldObserver = PlatformAddressSyncCoordinator.shared.$shieldedHolds
-            .sink { [weak self] holds in self?.isShieldedHeld = holds.isHeld(0) }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] holds in
+                self?.isShieldedHeld = holds.isHeld(0)
+                self?.shieldedHoldReason = holds.reason(of: 0)
+                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
+            }
         if let pending = PendingMasternodeUnbanStore.shared.pending(forProTxHash: record.proTxHash) {
             if let port = pending.platformP2PPort {
                 p2pPortText = String(port)

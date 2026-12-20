@@ -1237,11 +1237,12 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     /// Applies the sync owner's published hold read; internal so the form tests drive it. The hold's end reads the
-    /// note set's ceiling again.
+    /// note set's ceiling again, on the next turn: the sync owner publishes before it stores the read the ceiling
+    /// checks.
     func applyShieldedHolds(_ holds: ShieldedHoldState) {
         guard holds != shieldedHolds else { return }
         shieldedHolds = holds
-        refreshShieldedSpendCeiling()
+        Task { @MainActor [weak self] in self?.refreshShieldedSpendCeiling() }
     }
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
 

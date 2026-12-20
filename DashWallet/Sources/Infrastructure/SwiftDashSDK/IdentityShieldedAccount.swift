@@ -54,8 +54,9 @@ enum IdentityShieldedState: Equatable {
     case unknown
     case available(UInt64)
     /// Held after a transfer: the balance once the transfer's own outputs are found (a read made while held, plus
-    /// what the hold still has to find), shown with Syncing; not spendable until the hold ends.
-    case held(expected: UInt64)
+    /// what the hold still has to find), shown with Syncing, or nil while that is not known; not spendable until
+    /// the hold ends.
+    case held(expected: UInt64?)
 }
 
 /// The SDK's answer for the identity's account, reduced to what the store needs.
@@ -135,21 +136,8 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// SDK refuses (before the wallet's shielded bind) changes nothing: the pass end prepares again.
     func setScope(_ newScope: IdentityShieldedScope?) {
         guard newScope != scope else { return }
-        scope = newScope
-        scopeEpoch &+= 1
-        keptPasses = 0
-        holdGeneration += 1
-        isHeld = false
-        heldMissingCredits = nil
-        heldRead = nil
-        holdEndRead?.cancel()
-        holdEndRead = nil
-        holdStartRead?.cancel()
-        holdStartRead = nil
-        preparedScope = nil
+        reset(to: newScope)
         state = newScope == nil ? .noIdentity : .syncing
-        preparationTask?.cancel()
-        preparationTask = nil
         guard let newScope else { return }
         let epoch = scopeEpoch
         preparationTask = Task { [weak self, sdk] in
@@ -163,6 +151,23 @@ final class IdentityShieldedAccountStore: ObservableObject {
             self.preparedScope = newScope
             self.passRequest?()
         }
+    }
+
+    private func reset(to newScope: IdentityShieldedScope?) {
+        scope = newScope
+        scopeEpoch &+= 1
+        keptPasses = 0
+        holdGeneration += 1
+        isHeld = false
+        heldMissingCredits = nil
+        heldRead = nil
+        holdEndRead?.cancel()
+        holdEndRead = nil
+        holdStartRead?.cancel()
+        holdStartRead = nil
+        preparedScope = nil
+        preparationTask?.cancel()
+        preparationTask = nil
     }
 
     /// Whether the published hold holds the identity's account; a new scope starts not held.
@@ -189,6 +194,8 @@ final class IdentityShieldedAccountStore: ObservableObject {
             holdGeneration += 1
             heldMissingCredits = nil
             heldRead = nil
+            // The held state, with or without a figure, stays until the hold end's read replaces it: a screen that
+            // keeps a held source's amount plans it again then.
             holdStartRead?.cancel()
             holdStartRead = nil
             holdEndRead = Task { [weak self] in
@@ -200,32 +207,39 @@ final class IdentityShieldedAccountStore: ObservableObject {
         guard !isHeld else {
             if missingCredits != heldMissingCredits {
                 // A read from before the figure changed may still count the notes it describes: only a read started
-                // from now on is added to it.
+                // from now on is added to it, and one starts now.
                 heldMissingCredits = missingCredits
                 holdGeneration += 1
                 heldRead = nil
+                holdStartRead?.cancel()
+                holdStartRead = Task { [weak self] in
+                    guard let self, self.scope == heldScope else { return }
+                    await self.syncPassFinished()
+                }
             }
-            showHeld()
+            showHeld(keepingUnknown: true)
             return
         }
         heldMissingCredits = missingCredits
         isHeld = true
         holdGeneration += 1
         heldRead = nil
-        state = .syncing
+        state = .held(expected: nil)
         holdStartRead = Task { [weak self] in
             guard let self, self.scope == heldScope else { return }
             await self.syncPassFinished()
         }
     }
 
-    private func showHeld() {
+    /// `keepingUnknown`: the hold was published again with no new read, so a failed read keeps saying Unknown until
+    /// a read answers (AC-02); a read that answers replaces it.
+    private func showHeld(keepingUnknown: Bool = false) {
         guard let heldRead, let heldMissingCredits else {
-            state = .syncing
+            if !(keepingUnknown && state == .unknown) { state = .held(expected: nil) }
             return
         }
         let (expected, overflow) = heldRead.addingReportingOverflow(heldMissingCredits)
-        state = overflow ? .syncing : .held(expected: expected)
+        state = .held(expected: overflow ? nil : expected)
     }
 
     /// Waits for the preparation started by the last `setScope`.
@@ -330,7 +344,8 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// Keeps the last state for this pass end, or turns the card Unknown once `keptPassLimit` pass ends in a
     /// row kept it.
     private func keepLastState(_ step: String, _ error: Error, epoch: UInt64, generation: Int) {
-        guard sdk.mayBeLastingFailure(error) else {
+        // A read of an earlier hold generation is not a pass end of this one: the read of the new generation counts.
+        guard generation == holdGeneration, sdk.mayBeLastingFailure(error) else {
             DWLogger.log("IDENTITY-SHIELDED \(step) kept the last state reason=\(AppLogMessage.errorSummary(error))")
             return
         }
@@ -357,6 +372,11 @@ final class IdentityShieldedAccountStore: ObservableObject {
         case .available(let credits) where isHeld:
             heldRead = credits
             showHeld()
+        case .syncing where isHeld:
+            // Not read yet: the held figure is dropped, and the account stays held with no amount. A failed read
+            // still says Unknown (AC-02).
+            heldRead = nil
+            state = .held(expected: nil)
         case .noIdentity, .syncing, .unknown, .held:
             heldRead = nil
             state = newState

@@ -326,6 +326,121 @@ final class IdentityShieldedAccountTests: XCTestCase {
 
     func testInitialStateIsNoIdentity() {
         XCTAssertEqual(makeStore(FakeSDK()).state, .noIdentity)
+    }
+
+    func testHoldStartIsHeldWithNoFigure() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(5))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        store.setHeld(true)
+        XCTAssertEqual(store.state, .held(expected: nil))
+    }
+
+    func testANotReadYetAnswerWhileHeldStaysHeld() async {
+        for answer in [IdentityShieldedBalanceReading.restored, .noHistory] {
+            let sdk = FakeSDK()
+            let store = makeStore(sdk)
+            store.setScope(scopeA)
+            store.setHeld(true, missingCredits: 600)
+            sdk.readResults = [.success(answer)]
+            await store.syncPassFinished()
+            XCTAssertEqual(store.state, .held(expected: nil), "\(answer)")
+        }
+    }
+
+    // AC-02: a failed read says Unknown, held or not.
+    func testAFailedReadWhileHeldIsUnknown() async {
+        for answer in [IdentityShieldedBalanceReading.accountMissing, .unbound] {
+            let sdk = FakeSDK()
+            let store = makeStore(sdk)
+            store.setScope(scopeA)
+            // The hold's start reads at once, and so does the pass: both fail.
+            sdk.readResults = [.success(answer), .success(answer)]
+            store.setHeld(true, missingCredits: 600)
+            await store.syncPassFinished()
+            await waitUntil { sdk.readCalls.count == 2 }
+            XCTAssertEqual(store.state, .unknown, "\(answer)")
+        }
+    }
+
+    func testAFailedReadWhileHeldStaysUnknownWhenTheFigureChanges() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.unbound), .success(.unbound)]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        store.setHeld(true, missingCredits: 600)
+        await store.syncPassFinished()
+        await waitUntil { sdk.readCalls.count == 2 }
+        XCTAssertEqual(store.state, .unknown)
+        store.setHeld(true, missingCredits: 900)
+        XCTAssertEqual(store.state, .unknown)
+    }
+
+    func testAFigureChangeWhileHeldReadsAgainAndShowsTheNewExpectedBalance() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(1_000)), .success(.scannedThisSession(1_000))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        store.setHeld(true, missingCredits: 600)
+        await waitUntil { store.state == .held(expected: 1_600) }
+        XCTAssertEqual(store.state, .held(expected: 1_600))
+
+        store.setHeld(true, missingCredits: 900)
+
+        await waitUntil { store.state == .held(expected: 1_900) }
+        XCTAssertEqual(store.state, .held(expected: 1_900), "a read starts with the new figure, no pass end needed")
+    }
+
+    func testAReadDroppedByAHoldChangeIsNotAKeptPassEnd() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(1))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(1))
+
+        // The busy store answers every read: three reads per pass end, the first pass end's read is overtaken by a
+        // hold start.
+        sdk.readResults = Array(repeating: .failure(TransientFailure()), count: 9)
+        sdk.holdReads = true
+        let overtaken = Task { await store.syncPassFinished() }
+        await waitForHeldRead(sdk)
+        store.setHeld(true)
+        sdk.holdReads = false
+        sdk.releaseHeldRead()
+        await overtaken.value
+        await store.syncPassFinished()
+
+        XCTAssertEqual(store.state, .held(expected: nil), "two kept pass ends of this hold, not three")
+    }
+
+    func testASuccessfulReadWhileHeldReplacesUnknown() async {
+        let sdk = FakeSDK()
+        // The hold start's read and the pass end's read may be one read (one read runs at a time): every read of
+        // this part fails.
+        sdk.readResults = [.success(.unbound), .success(.unbound)]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        store.setHeld(true)
+        await store.syncPassFinished()
+        await settle()
+        XCTAssertEqual(store.state, .unknown)
+        sdk.readResults = [.success(.scannedThisSession(500))]
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .held(expected: nil), "a read answered; the hold's figure is not known")
+    }
+
+    func testAHoldEndWithNoFigureStaysHeldUntilItsRead() async {
+        let sdk = FakeSDK()
+        sdk.holdReads = true
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        store.setHeld(true)
+        XCTAssertEqual(store.state, .held(expected: nil))
+        store.setHeld(false)
+        XCTAssertEqual(store.state, .held(expected: nil), "until the hold end's read answers")
         XCTAssertNil(makeStore(FakeSDK()).scope)
     }
 
@@ -574,7 +689,9 @@ final class IdentityShieldedAccountTests: XCTestCase {
     }
 
     func testEveryStateCaseIsNamedExplicitly() {
-        let states: [IdentityShieldedState] = [.noIdentity, .syncing, .unknown, .available(1), .held(expected: 1)]
+        let states: [IdentityShieldedState] = [
+            .noIdentity, .syncing, .unknown, .available(1), .held(expected: 1), .held(expected: nil),
+        ]
         for state in states {
             switch state {
             case .noIdentity, .syncing, .unknown, .available, .held: break
@@ -935,10 +1052,10 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(store.state, .available(12_345))
 
         store.setHeld(true)
-        XCTAssertEqual(store.state, .syncing, "never the amount read before")
+        XCTAssertEqual(store.state, .held(expected: nil), "never the amount read before")
 
         await store.syncPassFinished()
-        XCTAssertEqual(store.state, .syncing, "a pass that reads while held shows no amount")
+        XCTAssertEqual(store.state, .held(expected: nil), "a pass that reads while held shows no amount")
     }
 
     /// Held after a transfer, the card shows the balance once the transfer's own outputs are found, with Syncing:
@@ -953,13 +1070,13 @@ final class IdentityShieldedAccountTests: XCTestCase {
         await store.syncPassFinished()
 
         store.setHeld(true, missingCredits: 600)
-        XCTAssertEqual(store.state, .syncing, "never the amount read before the transfer")
+        XCTAssertEqual(store.state, .held(expected: nil), "never the amount read before the transfer")
         await waitUntil { store.state == .held(expected: 11_600) }
         XCTAssertEqual(store.state, .held(expected: 11_600))
         XCTAssertEqual(sdk.readCalls.count, 2, "the hold's start read once, without waiting for another pass")
 
         store.setHeld(true, missingCredits: 0)
-        XCTAssertEqual(store.state, .syncing, "the read from before the change was found does not count it")
+        XCTAssertEqual(store.state, .held(expected: nil), "the read from before the change was found does not count it")
         await store.syncPassFinished()
         XCTAssertEqual(store.state, .held(expected: 11_600), "the change was found: nothing left to add")
     }
@@ -975,10 +1092,10 @@ final class IdentityShieldedAccountTests: XCTestCase {
         await store.syncPassFinished()
         store.setHeld(true, missingCredits: nil)
         await waitUntil { sdk.readCalls.count == 2 }
-        XCTAssertEqual(store.state, .syncing)
+        XCTAssertEqual(store.state, .held(expected: nil))
 
         store.setHeld(true, missingCredits: 600)
-        XCTAssertEqual(store.state, .syncing, "the held read is from before the note was seen spent")
+        XCTAssertEqual(store.state, .held(expected: nil), "the held read is from before the note was seen spent")
         await store.syncPassFinished()
         XCTAssertEqual(store.state, .held(expected: 9_600))
     }
@@ -1001,9 +1118,8 @@ final class IdentityShieldedAccountTests: XCTestCase {
         store.setHeld(true, missingCredits: 600)
         sdk.releaseHeldRead()
         await early.value
-        XCTAssertEqual(store.state, .syncing, "the read started before the figure is dropped")
-
-        await store.syncPassFinished()
+        await waitUntil { sdk.readCalls.count == 4 }
+        // The read started before the figure (10 000) is dropped; the one the figure change starts answers.
         XCTAssertEqual(store.state, .held(expected: 9_600))
     }
 
@@ -1045,7 +1161,10 @@ final class IdentityShieldedAccountTests: XCTestCase {
 
             store.setHeld(true, missingCredits: 0)
 
-            XCTAssertEqual(store.state, .syncing, "\(answer)")
+            // A failed read keeps saying Unknown (AC-02); a not-read-yet answer leaves the account held.
+            let failedForGood = if case .failure(let error) = answer { error is FakeFailure } else { false }
+            let expected: IdentityShieldedState = failedForGood ? .unknown : .held(expected: nil)
+            XCTAssertEqual(store.state, expected, "\(answer)")
         }
     }
 
@@ -1063,11 +1182,11 @@ final class IdentityShieldedAccountTests: XCTestCase {
         await waitUntil { store.state == .available(9_000) }
         sdk.readResults = [.success(.noHistory), .success(.noHistory)]
         store.setHeld(true, missingCredits: 600)
-        XCTAssertEqual(store.state, .syncing, "a new hold starts with no read")
+        XCTAssertEqual(store.state, .held(expected: nil), "a new hold starts with no read")
 
         store.setScope(scopeB)
         store.setHeld(true, missingCredits: 600)
-        XCTAssertEqual(store.state, .syncing, "a new scope starts with no read")
+        XCTAssertEqual(store.state, .held(expected: nil), "a new scope starts with no read")
     }
 
     func testAHoldWhoseMissingCreditsAreUnknownShowsNoAmount() async {
@@ -1080,7 +1199,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         store.setHeld(true, missingCredits: nil)
         await waitUntil { sdk.readCalls.count == 2 }
         await store.syncPassFinished()
-        XCTAssertEqual(store.state, .syncing)
+        XCTAssertEqual(store.state, .held(expected: nil))
     }
 
     func testHoldEndReadsAgainAndShowsTheNewAmount() async {
@@ -1107,7 +1226,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         store.setScope(scopeA)
         await store.syncPassFinished()
         store.setHeld(true)
-        XCTAssertEqual(store.state, .syncing)
+        XCTAssertEqual(store.state, .held(expected: nil))
 
         store.setScope(scopeB)
         await store.syncPassFinished()
@@ -1142,7 +1261,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
 
         held = [IdentityShieldedAccountStore.accountBase: ShieldedBalanceHold(reason: .pending, since: since)]
         coordinator.evaluateShieldedHolds(trigger: "test")
-        XCTAssertEqual(store.state, .syncing)
+        XCTAssertEqual(store.state, .held(expected: nil))
 
         await waitUntil { sdk.readCalls.count == 2 }
         XCTAssertEqual(sdk.readCalls.count, 2, "the hold's start reads the identity's balance again")
