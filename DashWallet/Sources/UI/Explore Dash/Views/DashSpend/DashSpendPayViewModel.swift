@@ -109,7 +109,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
     private var merchantId: String = ""
     private var merchantUrl: String? = nil
-    private var sourceId: String?
+    private(set) var sourceId: String?
     private let providerConfiguredIsFixed: Bool?
     private(set) var amount: Decimal = 0
     private(set) var savingsFraction: Decimal = 0.0
@@ -290,29 +290,28 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         var providerIsFixed: Bool? = nil  // Local variable to store denomination type
         var providerSavingsFraction = Decimal(merchant.merchant?.toSavingsFraction() ?? 0.0)
 
-        if let giftCardProviders = merchant.merchant?.giftCardProviders {
-            for providerInfo in giftCardProviders {
-                var isMatchingProvider = false
-                if provider == .ctx && providerInfo.provider == .ctx {
-                    isMatchingProvider = true
-                }
-                #if PIGGYCARDS_ENABLED
-                if provider == .piggyCards && providerInfo.provider == .piggyCards {
-                    isMatchingProvider = true
-                }
-                #endif
+        // The same entry the details row shows for this provider.
+        let providerEntry: ExplorePointOfUse.Merchant.GiftCardProviderInfo?
+        switch provider {
+        case .ctx:
+            providerEntry = merchant.merchant?.entry(for: .ctx)
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            providerEntry = merchant.merchant?.entry(for: .piggyCards)
+        #endif
+        case .cardsRelay:
+            // TODO(MO-1187): CardsRelay ordering is not built; no entry is read, so the discount (and a range)
+            // come from the merchant and the card type is not fixed.
+            providerEntry = nil
+        }
 
-                if isMatchingProvider {
-                    // Set sourceId
-                    self.sourceId = providerInfo.sourceId
-                    // Store provider-specific denomination type
-                    providerIsFixed = providerInfo.denominationsType == DenominationType.Fixed.rawValue
-                    // Update savings fraction from the provider-specific discount
-                    providerSavingsFraction = Decimal(providerInfo.savingsPercentage) / Decimal(10000)
-                    break
-                }
-            }
-        } else {
+        if let providerInfo = providerEntry {
+            // Set sourceId
+            self.sourceId = providerInfo.sourceId
+            // Store provider-specific denomination type
+            providerIsFixed = providerInfo.denominationsType == DenominationType.Fixed.rawValue
+            // Update savings fraction from the provider-specific discount
+            providerSavingsFraction = Decimal(providerInfo.savingsPercentage) / Decimal(10000)
         }
 
         // Store initial savingsFraction

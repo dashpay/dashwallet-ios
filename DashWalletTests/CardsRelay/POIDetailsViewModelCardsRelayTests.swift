@@ -151,14 +151,15 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     private func merchant(providerIds: [String],
                           paymentMethod: ExplorePointOfUse.Merchant.PaymentMethod = .giftCard,
-                          deeplink: String? = nil) -> ExplorePointOfUse {
+                          deeplink: String? = nil,
+                          enabled: Bool? = true) -> ExplorePointOfUse {
         ExplorePointOfUse(
             id: 0, name: "Test Merchant",
             category: .merchant(ExplorePointOfUse.Merchant(
                 merchantId: "merchant-1", paymentMethod: paymentMethod, type: .online, deeplink: deeplink,
                 savingsBasisPoints: 0, denominationsType: "range", denominations: [], redeemType: "online",
                 giftCardProviders: providerIds.map {
-                    .init(providerId: $0, savingsPercentage: 0, denominationsType: "range", sourceId: nil)
+                    .init(providerId: $0, savingsPercentage: 0, denominationsType: "range", sourceId: nil, isEnabled: enabled)
                 })),
             active: true, city: nil, territory: nil,
             address1: nil, address2: nil, address3: nil, address4: nil, latitude: nil, longitude: nil,
@@ -168,13 +169,21 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     /// Built with CardsRelay selected, once the repository's values have reached the view model on main.
     private func makeViewModel(providerIds: [String] = ["cardsrelay"],
                                testnet: Bool = true,
+                               enabled: Bool? = true,
                                ctxMerchantEnabled: ((String) async throws -> Bool)? = nil) async -> POIDetailsViewModel {
-        let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay, isTestnet: { testnet },
-                                                            ctxMerchantEnabled: ctxMerchantEnabled)
-        let viewModel = POIDetailsViewModel(merchant: merchant(providerIds: providerIds), dependencies: dependencies)
+        let offered = OfferedGiftCardProviders(network: testnet ? .testnet : .mainnet, piggyCardsRestricted: false)
+        let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay,
+                                                            ctxMerchantEnabled: ctxMerchantEnabled, offered: offered)
+        let viewModel = POIDetailsViewModel(merchant: merchant(providerIds: providerIds, enabled: enabled),
+                                            dependencies: dependencies)
         viewModel.selectProvider(.cardsRelay)
         await mainQueueTurn()
         return viewModel
+    }
+
+    /// The offered snapshot of the network the test selected with `use(_:)`, PiggyCards not restricted.
+    private func offeredSnapshot() -> OfferedGiftCardProviders {
+        OfferedGiftCardProviders(network: WalletEnvironment.networkKind, piggyCardsRestricted: false)
     }
 
     /// Lets every block already queued on the main queue run, such as a repository value delivered there.
@@ -200,6 +209,29 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     }
 
     func testNoCheckOnMainnet() async {
+        let viewModel = await makeViewModel(testnet: false)
+        await viewModel.checkCardsRelaySession()
+        await mainQueueTurn()
+        XCTAssertEqual(cardsRelay.checkCalls, 0)
+    }
+
+    /// A CardsRelay row that cannot be chosen offers no sign-in, so its session is not checked either (AC-07): an
+    /// expired session must not ask to sign in again on a screen where CardsRelay cannot be chosen.
+    func testNoCheckForAMerchantWhoseCardsRelayEntryIsDisabled() async {
+        cardsRelay.checkResult = .failure(.authInvalid)
+        for mark in [false, nil] as [Bool?] {
+            let viewModel = await makeViewModel(providerIds: ["ctx", "cardsrelay"], enabled: mark)
+            await viewModel.checkCardsRelaySession()
+            await mainQueueTurn()
+            XCTAssertFalse(viewModel.showSessionExpired, "mark \(String(describing: mark))")
+        }
+        XCTAssertEqual(cardsRelay.checkCalls, 0)
+    }
+
+    /// The network comes from the opening's one offered snapshot (ADR-0002), not from a second read: a snapshot
+    /// without CardsRelay means no check even while the wallet reads testnet.
+    func testNoCheckWhenTheOpeningsSnapshotDoesNotOfferCardsRelay() async {
+        use(.testnet)
         let viewModel = await makeViewModel(testnet: false)
         await viewModel.checkCardsRelaySession()
         await mainQueueTurn()
@@ -324,8 +356,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     func testRepositoryStatePublishedOffTheMainThreadReachesTheViewModelOnMain() async {
         let subjectCTX = SubjectCTXRepository()
-        let dependencies = POIDetailsViewModel.Dependencies(ctx: subjectCTX, cardsRelay: cardsRelay,
-                                                            isTestnet: { true })
+        let dependencies = POIDetailsViewModel.Dependencies(ctx: subjectCTX, cardsRelay: cardsRelay)
         let viewModel = POIDetailsViewModel(merchant: merchant(providerIds: ["ctx"]), dependencies: dependencies)
         viewModel.selectProvider(.ctx)
         await mainQueueTurn()
@@ -424,9 +455,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertTrue(POIDetailsViewModel.isAvailable(.cardsRelay, ctxMerchantEnabled: false),
                       "a disabled CTX merchant disabled Buy for CardsRelay")
         XCTAssertTrue(POIDetailsViewModel.isAvailable(nil, ctxMerchantEnabled: false))
-        #if PIGGYCARDS_ENABLED
         XCTAssertTrue(POIDetailsViewModel.isAvailable(.piggyCards, ctxMerchantEnabled: false))
-        #endif
     }
 
     /// CTX's merchant status is asked when CTX becomes the chosen provider, not only at open (S6, AC-15).
@@ -561,7 +590,8 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         providerIds: [String],
         paymentMethod: ExplorePointOfUse.Merchant.PaymentMethod = .giftCard
     ) async -> POIDetailsViewModel {
-        let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay, isTestnet: { true })
+        let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay,
+                                                            offered: offeredSnapshot())
         let viewModel = POIDetailsViewModel(merchant: merchant(providerIds: providerIds, paymentMethod: paymentMethod),
                                             dependencies: dependencies)
         await mainQueueTurn()
@@ -660,10 +690,10 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertTrue(viewModel.providerAllowsBuy)
     }
 
-    private func deeplinkViewModel(testnet: Bool, canOpen: Bool,
+    private func deeplinkViewModel(canOpen: Bool,
                                    select provider: GiftCardProvider? = nil) async -> POIDetailsViewModel {
-        let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay, isTestnet: { testnet },
-                                                            canOpenURL: { _ in canOpen })
+        let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay,
+                                                            canOpenURL: { _ in canOpen }, offered: offeredSnapshot())
         let viewModel = POIDetailsViewModel(
             merchant: merchant(providerIds: ["cardsrelay"], deeplink: "https://example.com/gift"),
             dependencies: dependencies)
@@ -675,7 +705,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     /// With no provider left, a deeplink the pay action opens keeps Buy, as before CardsRelay.
     func testGiftCardMerchantWithADeeplinkKeepsBuyWithoutAProvider() async {
         use(.mainnet)
-        let viewModel = await deeplinkViewModel(testnet: false, canOpen: true)
+        let viewModel = await deeplinkViewModel(canOpen: true)
         XCTAssertFalse(viewModel.showsProviderBlock)
         XCTAssertTrue(viewModel.providerAllowsBuy)
         XCTAssertEqual(viewModel.deeplinkToOpen, URL(string: "https://example.com/gift"))
@@ -683,13 +713,13 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     func testADeeplinkTheAppCannotOpenKeepsBuyDisabledWithoutAProvider() async {
         use(.mainnet)
-        let viewModel = await deeplinkViewModel(testnet: false, canOpen: false)
+        let viewModel = await deeplinkViewModel(canOpen: false)
         XCTAssertNil(viewModel.deeplinkToOpen, "the pay action would fall through to a provider that is not there")
         XCTAssertFalse(viewModel.providerAllowsBuy)
     }
 
     func testADeeplinkDoesNotEnableBuyWhileSignedInToCardsRelay() async {
-        let viewModel = await deeplinkViewModel(testnet: true, canOpen: true, select: .cardsRelay)
+        let viewModel = await deeplinkViewModel(canOpen: true, select: .cardsRelay)
         XCTAssertTrue(viewModel.isUserSignedIn)
         XCTAssertFalse(viewModel.providerAllowsBuy)
     }
@@ -697,7 +727,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     func testADeeplinkDoesNotEnableBuyWhileCardsRelayRemovalIsPending() async {
         cardsRelay.email = nil
         cardsRelay.isRemovalPending = true
-        let viewModel = await deeplinkViewModel(testnet: true, canOpen: true, select: .cardsRelay)
+        let viewModel = await deeplinkViewModel(canOpen: true, select: .cardsRelay)
         XCTAssertFalse(viewModel.providerAllowsBuy)
     }
 
@@ -708,8 +738,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
                                     select provider: GiftCardProvider?,
                                     ctxRepository: (any DashSpendRepository)? = nil) async -> POIDetailsViewModel {
         let dependencies = POIDetailsViewModel.Dependencies(ctx: ctxRepository ?? ctx, cardsRelay: cardsRelay,
-                                                            isTestnet: { true },
-                                                            canOpenURL: { _ in canOpen })
+                                                            canOpenURL: { _ in canOpen }, offered: offeredSnapshot())
         let viewModel = POIDetailsViewModel(
             merchant: merchant(providerIds: ids, paymentMethod: paymentMethod, deeplink: deeplink),
             dependencies: dependencies)
@@ -859,12 +888,10 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(viewModel.destinationAfterSignIn(provider: .ctx), .payment)
     }
 
-    #if PIGGYCARDS_ENABLED
     func testSignInToPiggyCardsOpensThePaymentScreen() async {
         let viewModel = await makeViewModel()
         XCTAssertEqual(viewModel.destinationAfterSignIn(provider: .piggyCards), .payment)
     }
-    #endif
 
     // MARK: - Dialogs that cannot be presented (AC-10, AC-11)
 
@@ -1343,6 +1370,281 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         cardsRelay.isRemovalPending = false
         await mainQueueTurn()
         XCTAssertFalse(viewModel.dialogStillHolds(.signOutProblem))
+    }
+
+    // MARK: - Choice, order, Buy and the duplicate line (T9: AC-03, AC-06, AC-07, AC-09, AC-10, AC-11, AC-12)
+
+    /// One provider entry of a merchant's explore data.
+    private struct Entry {
+        var id: String
+        var percent = 0
+        var type = "min-max"
+        var isEnabled: Bool? = true
+    }
+
+    private func detailsViewModel(entries: [Entry],
+                                  offered: OfferedGiftCardProviders? = nil,
+                                  deeplink: String? = nil,
+                                  duplicateNote: CardsRelayEntryPicker.DuplicateNote? = nil,
+                                  merchantId: String = "merchant-t9") async -> POIDetailsViewModel {
+        var merchantData = ExplorePointOfUse.Merchant(
+            merchantId: merchantId, paymentMethod: .giftCard, type: .online, deeplink: deeplink,
+            savingsBasisPoints: 0, denominationsType: "range", denominations: [], redeemType: "online",
+            giftCardProviders: entries.map {
+                .init(providerId: $0.id, savingsPercentage: $0.percent, denominationsType: $0.type, sourceId: nil,
+                      isEnabled: $0.isEnabled)
+            })
+        merchantData.duplicateNote = duplicateNote
+        let point = ExplorePointOfUse(
+            id: 0, name: "Test Merchant", category: .merchant(merchantData),
+            active: true, city: nil, territory: nil,
+            address1: nil, address2: nil, address3: nil, address4: nil, latitude: nil, longitude: nil,
+            website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: nil)
+        let snapshot = offered ?? OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: false)
+        let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay,
+                                                            canOpenURL: { _ in true }, offered: snapshot)
+        let viewModel = POIDetailsViewModel(merchant: point, dependencies: dependencies)
+        await mainQueueTurn()
+        return viewModel
+    }
+
+    // AC-03: order and default
+
+    func testCardsRelayIsTheLastRowAndTheFirstChoosableRowIsChosen() async {
+        let viewModel = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5),
+                                                         Entry(id: "cardsrelay", percent: 10)])
+        XCTAssertEqual(viewModel.sortedProviders, [.ctx, .cardsRelay], "CardsRelay outranked CTX by its discount")
+        XCTAssertEqual(viewModel.selectedProvider, .ctx)
+        XCTAssertTrue(viewModel.isChoosable(.cardsRelay))
+    }
+
+    func testCTXAndPiggyCardsKeepTheirDiscountOrderAndCardsRelayIsAppendedLast() async {
+        let viewModel = await detailsViewModel(entries: [Entry(id: "cardsrelay", percent: 20),
+                                                         Entry(id: "ctx", percent: 5),
+                                                         Entry(id: "piggycards", percent: 8)])
+        XCTAssertEqual(viewModel.sortedProviders, [.piggyCards, .ctx, .cardsRelay])
+        XCTAssertEqual(viewModel.selectedProvider, .piggyCards)
+    }
+
+    func testCardsRelayIsTheDefaultOnlyWhenItIsTheOnlyChoosableProvider() async {
+        let alone = await detailsViewModel(entries: [Entry(id: "cardsrelay", percent: 10)])
+        XCTAssertEqual(alone.selectedProvider, .cardsRelay)
+        XCTAssertFalse(alone.showProviderPicker)
+
+        let restricted = OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: true)
+        let afterRestriction = await detailsViewModel(
+            entries: [Entry(id: "piggycards", percent: 8), Entry(id: "cardsrelay", percent: 10)], offered: restricted)
+        XCTAssertEqual(afterRestriction.selectedProvider, .cardsRelay)
+        XCTAssertEqual(afterRestriction.sortedProviders, [.cardsRelay])
+    }
+
+    func testTheRestrictedRegionComesFromTheInjectedSnapshotNotTheSingleton() async {
+        let restricted = OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: true)
+        let viewModel = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5), Entry(id: "piggycards", percent: 8)],
+                                               offered: restricted)
+        XCTAssertEqual(viewModel.sortedProviders, [.ctx], "PiggyCards stayed although the snapshot restricts it")
+        XCTAssertEqual(viewModel.selectedProvider, .ctx)
+    }
+
+    // AC-06: a disabled CardsRelay entry is refused by the one selection function
+
+    func testADisabledCardsRelayEntryIsARowButNeverChoosableNorTheDefault() async {
+        for mark in [false, nil] as [Bool?] {
+            let viewModel = await detailsViewModel(entries: [Entry(id: "ctx", percent: 0),
+                                                             Entry(id: "cardsrelay", percent: 10, isEnabled: mark)])
+            XCTAssertEqual(viewModel.sortedProviders, [.ctx, .cardsRelay], "mark \(String(describing: mark))")
+            XCTAssertFalse(viewModel.isChoosable(.cardsRelay), "mark \(String(describing: mark))")
+            XCTAssertTrue(viewModel.isChoosable(.ctx))
+            XCTAssertEqual(viewModel.selectedProvider, .ctx)
+        }
+    }
+
+    func testTappingADisabledCardsRelayRowKeepsTheCurrentChoice() async {
+        for mark in [false, nil] as [Bool?] {
+            let viewModel = await detailsViewModel(entries: [Entry(id: "ctx"),
+                                                             Entry(id: "cardsrelay", isEnabled: mark)])
+            viewModel.selectProvider(.cardsRelay)
+            await mainQueueTurn()
+            XCTAssertEqual(viewModel.selectedProvider, .ctx, "mark \(String(describing: mark))")
+            XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.ctx), "mark \(String(describing: mark))")
+        }
+    }
+
+    func testARestoredOrRepeatedSelectionOfADisabledCardsRelayEntryIsRefused() async {
+        let viewModel = await detailsViewModel(entries: [Entry(id: "ctx"), Entry(id: "cardsrelay", isEnabled: false)])
+        viewModel.selectProvider(.ctx)
+        viewModel.selectProvider(.cardsRelay)
+        viewModel.selectProvider(.cardsRelay)
+        XCTAssertEqual(viewModel.selectedProvider, .ctx)
+        XCTAssertFalse(viewModel.showsLoginRow && viewModel.loginRowText?.hasPrefix("CardsRelay") == true,
+                       "the disabled provider's session row was observed")
+    }
+
+    func testAnEnabledCardsRelayRowCanBeChosenAndLeft() async {
+        let viewModel = await detailsViewModel(entries: [Entry(id: "ctx"), Entry(id: "cardsrelay")])
+        viewModel.selectProvider(.cardsRelay)
+        XCTAssertEqual(viewModel.selectedProvider, .cardsRelay)
+        viewModel.selectProvider(.ctx)
+        XCTAssertEqual(viewModel.selectedProvider, .ctx)
+    }
+
+    /// One rule for every provider (owner, 2026-12-19): a CTX whose only entry is marked disabled cannot be chosen,
+    /// as a disabled CardsRelay entry; the enabled CardsRelay row is chosen instead.
+    func testACTXEntryWithAFalseMarkCannotBeChosen() async {
+        let viewModel = await detailsViewModel(entries: [Entry(id: "ctx", isEnabled: false),
+                                                         Entry(id: "cardsrelay", isEnabled: true)])
+        XCTAssertFalse(viewModel.isChoosable(.ctx))
+        XCTAssertEqual(viewModel.selectedProvider, .cardsRelay)
+        viewModel.selectProvider(.ctx)
+        XCTAssertEqual(viewModel.selectedProvider, .cardsRelay)
+    }
+
+    // AC-07: nothing chosen, Buy does nothing
+
+    func testAMerchantWhoseOnlyProviderIsADisabledCardsRelayEntryHasNothingChosenAndNoBuy() async {
+        for mark in [false, nil] as [Bool?] {
+            let viewModel = await detailsViewModel(entries: [Entry(id: "cardsrelay", isEnabled: mark)],
+                                                   deeplink: "https://example.com/gift")
+            XCTAssertTrue(viewModel.showsProviderBlock, "mark \(String(describing: mark))")
+            XCTAssertEqual(viewModel.sortedProviders, [.cardsRelay])
+            XCTAssertNil(viewModel.selectedProvider, "mark \(String(describing: mark))")
+            XCTAssertEqual(viewModel.buyAction, POIDetailsViewModel.BuyAction.none,
+                           "Buy fell back to the merchant's link or a sign-in")
+            XCTAssertFalse(viewModel.providerAllowsBuy)
+            XCTAssertFalse(viewModel.showsLoginRow)
+        }
+    }
+
+    func testADisabledOnlyMerchantOffersNoLogOutToAWalletUserSignedInToCardsRelay() async {
+        XCTAssertTrue(cardsRelay.isUserSignedIn)
+        let viewModel = await detailsViewModel(entries: [Entry(id: "cardsrelay", isEnabled: false)],
+                                               deeplink: "https://example.com/gift")
+        XCTAssertNil(viewModel.selectedProvider)
+        XCTAssertFalse(viewModel.showsLoginRow, "a Log Out row was offered with nothing chosen")
+        XCTAssertNil(viewModel.loginRowText)
+        XCTAssertEqual(viewModel.buyAction, POIDetailsViewModel.BuyAction.none)
+        XCTAssertEqual(cardsRelay.signOutCalls, 0)
+    }
+
+    func testAMerchantWhoseOtherProviderIsRestrictedIsDisabledOnlyToo() async {
+        let restricted = OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: true)
+        let viewModel = await detailsViewModel(
+            entries: [Entry(id: "piggycards", percent: 8), Entry(id: "cardsrelay", isEnabled: false)],
+            offered: restricted, deeplink: "https://example.com/gift")
+        XCTAssertEqual(viewModel.sortedProviders, [.cardsRelay])
+        XCTAssertNil(viewModel.selectedProvider)
+        XCTAssertEqual(viewModel.buyAction, POIDetailsViewModel.BuyAction.none)
+        XCTAssertFalse(viewModel.showsLoginRow)
+    }
+
+    // AC-09: Buy with CardsRelay chosen
+
+    func testBuyWithAnEnabledCardsRelayChosenOffersOnlySignInWhenSignedOutAndNothingWhenSignedIn() async {
+        cardsRelay.isUserSignedIn = false
+        cardsRelay.email = nil
+        let signedOut = await detailsViewModel(entries: [Entry(id: "cardsrelay")], deeplink: "https://example.com/gift")
+        XCTAssertEqual(signedOut.buyAction, .signIn(.cardsRelay))
+
+        cardsRelay.isUserSignedIn = true
+        let signedIn = await detailsViewModel(entries: [Entry(id: "cardsrelay")], deeplink: "https://example.com/gift")
+        XCTAssertEqual(signedIn.buyAction, POIDetailsViewModel.BuyAction.none)
+    }
+
+    func testChoosingCTXOnTheSameMerchantGivesCTXsOwnBuy() async {
+        let viewModel = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5), Entry(id: "cardsrelay")])
+        viewModel.selectProvider(.cardsRelay)
+        await mainQueueTurn()
+        XCTAssertEqual(viewModel.buyAction, POIDetailsViewModel.BuyAction.none)
+        viewModel.selectProvider(.ctx)
+        await mainQueueTurn()
+        XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.ctx))
+    }
+
+    // AC-10: mainnet
+
+    func testAMainnetSnapshotHasNoCardsRelayRowEvenWhenTheMerchantListsOne() async {
+        let mainnet = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false)
+        let withCTX = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5), Entry(id: "cardsrelay", percent: 10)],
+                                             offered: mainnet)
+        XCTAssertEqual(withCTX.sortedProviders, [.ctx])
+        XCTAssertEqual(withCTX.selectedProvider, .ctx)
+        XCTAssertFalse(withCTX.showProviderPicker)
+
+        let only = await detailsViewModel(entries: [Entry(id: "cardsrelay", percent: 10)], offered: mainnet)
+        XCTAssertFalse(only.showsProviderBlock)
+        XCTAssertNil(only.selectedProvider)
+    }
+
+    // AC-11: a merchant without CardsRelay is as on develop
+
+    func testAMerchantWithoutCardsRelayKeepsItsRowsOrderAndDefault() async {
+        let ctxOnly = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5)])
+        XCTAssertEqual(ctxOnly.sortedProviders, [.ctx])
+        XCTAssertEqual(ctxOnly.selectedProvider, .ctx)
+        XCTAssertFalse(ctxOnly.showProviderPicker)
+        let both = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5), Entry(id: "piggycards", percent: 8)])
+        XCTAssertEqual(both.sortedProviders, [.piggyCards, .ctx])
+        XCTAssertEqual(both.selectedProvider, .piggyCards)
+        XCTAssertTrue(both.showProviderPicker)
+        // No PiggyCards session in this test: Buy follows the chosen PiggyCards and asks to sign in to it.
+        XCTAssertEqual(both.buyAction, .signIn(.piggyCards))
+    }
+
+    // AC-12: one duplicate line per opening
+
+    /// Every CardsRelay line the app logger wrote while `body` ran.
+    private func capturedLines(_ body: () async -> Void) async -> [String] {
+        let capture = CapturingLogger(marker: CardsRelayLog.prefix)
+        DDLog.add(capture, with: .all)
+        defer { DDLog.remove(capture) }
+        await body()
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        DDLog.flushLog()
+        return capture.texts
+    }
+
+    func testOpeningAMerchantWithADuplicateNoteWritesExactlyOneLinePerOpening() async {
+        let note = CardsRelayEntryPicker.DuplicateNote(keptKind: .range, keptIsEnabled: false, droppedCount: 1)
+        let lines = await capturedLines {
+            _ = await detailsViewModel(entries: [Entry(id: "ctx"), Entry(id: "cardsrelay", isEnabled: false)],
+                                       duplicateNote: note, merchantId: "explore-dup-17")
+        }
+        let own = lines.filter { $0.contains("explore-dup-17") }
+        XCTAssertEqual(own.count, 1, "lines: \(lines)")
+        XCTAssertTrue(own.first?.hasPrefix(CardsRelayLog.prefix) == true, "lines: \(lines)")
+        XCTAssertTrue(own.first?.contains("kept=range") == true, "lines: \(own)")
+        XCTAssertTrue(own.first?.contains("enabled=false") == true, "lines: \(own)")
+
+        let reopened = await capturedLines {
+            _ = await detailsViewModel(entries: [Entry(id: "ctx"), Entry(id: "cardsrelay", isEnabled: false)],
+                                       duplicateNote: note, merchantId: "explore-dup-17")
+            _ = await detailsViewModel(entries: [Entry(id: "ctx"), Entry(id: "cardsrelay", isEnabled: false)],
+                                       duplicateNote: note, merchantId: "explore-dup-17")
+        }
+        XCTAssertEqual(reopened.filter { $0.contains("explore-dup-17") }.count, 2, "one line per opening")
+    }
+
+    func testTheDuplicateLineNamesTheKeptKindAndNothingAboutTheWalletUser() async {
+        let note = CardsRelayEntryPicker.DuplicateNote(keptKind: .fixed, keptIsEnabled: true, droppedCount: 2)
+        let lines = await capturedLines {
+            _ = await detailsViewModel(entries: [Entry(id: "cardsrelay", type: "fixed")], duplicateNote: note,
+                                       merchantId: "explore-dup-18")
+        }
+        let own = lines.filter { $0.contains("explore-dup-18") }
+        XCTAssertEqual(own.count, 1, "lines: \(lines)")
+        XCTAssertTrue(own.first?.contains("kept=fixed") == true, "lines: \(own)")
+        XCTAssertTrue(own.first?.contains("enabled=true") == true, "lines: \(own)")
+        for secret in ["user@example.com", "u******@example.com", "signedIn", "email"] {
+            XCTAssertFalse(own.first?.contains(secret) == true, "the line holds \(secret)")
+        }
+    }
+
+    /// Guard: no note, no line.
+    func testAMerchantWithoutADuplicateNoteWritesNoLine() async {
+        let lines = await capturedLines {
+            _ = await detailsViewModel(entries: [Entry(id: "ctx"), Entry(id: "cardsrelay")], merchantId: "explore-dup-19")
+        }
+        XCTAssertTrue(lines.filter { $0.contains("explore-dup-19") }.isEmpty, "lines: \(lines)")
     }
 }
 

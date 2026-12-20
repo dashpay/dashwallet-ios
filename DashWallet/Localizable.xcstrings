@@ -108225,6 +108225,12 @@
         }
       }
     },
+    "CardsRelay gift card" : {
+      "comment" : "Explore Dash/Filters"
+    },
+    "CardsRelay gift cards" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "Cashier instructions" : {
       "comment" : "DashSpend",
       "localizations" : {
