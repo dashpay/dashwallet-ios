@@ -324,32 +324,45 @@ class HomeViewModel: ObservableObject {
             let coordinator = PlatformAddressSyncCoordinator.shared
             Self.ownershipReloads(
                 store: coordinator.identityShielded,
-                passes: coordinator.$shieldedPassCount.eraseToAnyPublisher(),
-                walletAccounts: coordinator.$identityShieldedWalletAccounts.eraseToAnyPublisher(),
-                cache: SwiftDashSDKWalletSource.shieldedAddressOwnership)
+                events: OwnershipEvents(
+                    passes: coordinator.$shieldedPassCount.eraseToAnyPublisher(),
+                    binds: coordinator.$shieldedBindCount.eraseToAnyPublisher(),
+                    walletAccounts: coordinator.$identityShieldedWalletAccounts.eraseToAnyPublisher()),
+                cache: SwiftDashSDKWalletSource.shieldedAddressOwnership,
+                liveScope: SwiftDashSDKWalletSource.liveOwnershipScope(walletId:))
                 .sink { [weak self] in self?.txReloadRequests.send() }
                 .store(in: &cancellableBag)
         }
     }
 
-    /// One reload request at each event that can change an ownership answer History pairs by: the Identity
-    /// Shielded scope changes or its account is prepared (the store turns available; the cache asks again what it
-    /// could not answer), a sync pass completes while a question is unanswered, or the wallet's identity accounts
-    /// change.
+    /// The coordinator's events History's ownership answers follow: completed sync passes, shielded wallet binds and
+    /// the wallet's identity accounts.
+    struct OwnershipEvents {
+        let passes: AnyPublisher<Int, Never>
+        let binds: AnyPublisher<Int, Never>
+        let walletAccounts: AnyPublisher<IdentityShieldedWalletAccounts?, Never>
+    }
+
+    /// One reload request at each event that can answer an ownership question History could not answer: the
+    /// Identity Shielded scope changes or its account is prepared (the store turns available), the wallet's
+    /// identity accounts change, or the shielded wallet is bound — on each the cache asks again —; and at a
+    /// completed sync pass, which answers nothing by itself, only when the cache's recheck of its held questions
+    /// ended a hold.
     @MainActor
     static func ownershipReloads(
         store: IdentityShieldedAccountStore,
-        passes: AnyPublisher<Int, Never>,
-        walletAccounts: AnyPublisher<IdentityShieldedWalletAccounts?, Never>,
-        cache: ShieldedAddressOwnership
+        events: OwnershipEvents,
+        cache: ShieldedAddressOwnership,
+        liveScope: @escaping @MainActor (Data) -> ShieldedOwnershipScope?
     ) -> AnyPublisher<Void, Never> {
-        let prepared = historyReloads(for: store)
+        let accountsChanged = events.walletAccounts.removeDuplicates().dropFirst().map { _ in () }
+        let bound = events.binds.removeDuplicates().dropFirst().map { _ in () }
+        let answerable = historyReloads(for: store).merge(with: accountsChanged, bound)
             .handleEvents(receiveOutput: { MainActor.assumeIsolated { cache.askAgain() } })
-        let passEnded = passes.removeDuplicates().dropFirst()
-            .filter { _ in MainActor.assumeIsolated { cache.hasUnanswered } }
+        let passEnded = events.passes.removeDuplicates().dropFirst()
+            .filter { _ in MainActor.assumeIsolated { cache.recheck(liveScope: liveScope) } }
             .map { _ in () }
-        let accountsChanged = walletAccounts.removeDuplicates().dropFirst().map { _ in () }
-        return prepared.merge(with: passEnded, accountsChanged).eraseToAnyPublisher()
+        return answerable.merge(with: passEnded).eraseToAnyPublisher()
     }
 
     /// One reload request each time the store's scope changes or its balance turns available.
@@ -2251,22 +2264,21 @@ class SwiftDashSDKWalletSource: TransactionSource {
     }
 
     /// History's ownership answers for one read: one main-thread hop for every question of the read, asked of
-    /// the wallet the read is of (whether or not an identity is in scope), in the coordinator's current sync pass.
+    /// the wallet the read is of (whether or not an identity is in scope).
     static func ownershipAnswering(
         walletId: Data,
         cache: @autoclosure @escaping @MainActor () -> ShieldedAddressOwnership = shieldedAddressOwnership,
-        scope: @escaping @MainActor (Data) -> ShieldedOwnershipScope? = liveOwnershipScope(walletId:),
-        passes: @autoclosure @escaping @MainActor () -> PlatformAddressSyncCoordinator = .shared
+        scope: @escaping @MainActor (Data) -> ShieldedOwnershipScope? = liveOwnershipScope(walletId:)
     ) -> OwnershipAnswering {
         { questions in
-            onMain { cache().answer(questions, scope: scope(walletId), pass: passes().shieldedPassCount) }
+            onMain { cache().answer(questions, scope: scope(walletId)) }
         }
     }
 
     /// The wallet `walletId` on the host's running network and its manager; `nil` when the host has no manager or
     /// no running network.
     @MainActor
-    private static func liveOwnershipScope(walletId: Data) -> ShieldedOwnershipScope? {
+    static func liveOwnershipScope(walletId: Data) -> ShieldedOwnershipScope? {
         ownershipScope(
             walletId: walletId, manager: SwiftDashSDKHost.shared.manager,
             network: SwiftDashSDKHost.shared.runningNetwork)

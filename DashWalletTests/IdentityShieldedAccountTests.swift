@@ -1206,46 +1206,68 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertNil(other.active, "another wallet's read never asks this wallet's active identity")
     }
 
-    // AC-13: History reads again at each event that can answer an ownership question it could not answer.
+    // AC-13: History reads again at each event that can answer an ownership question it could not answer, and a
+    // completed pass, which answers nothing by itself, reads again only when its recheck ended a hold.
     func testHistoryReloadsWhenAnUnansweredOwnershipQuestionCanBeAnswered() async {
         final class Unbound: ShieldedAddressOwnershipSDKCalling {
             var answer: Bool?
+            private(set) var calls = 0
 
-            func isOwn(scope: ShieldedOwnershipScope, account: UInt32, address: Data) throws -> Bool? { answer }
+            func isOwn(scope: ShieldedOwnershipScope, account: UInt32, address: Data) throws -> Bool? {
+                calls += 1
+                return answer
+            }
         }
-        let sdk = FakeSDK()
-        let store = makeStore(sdk)
+        let store = makeStore(FakeSDK())
         let ownership = Unbound()
         let cache = ShieldedAddressOwnership(sdk: ownership)
         let passes = CurrentValueSubject<Int, Never>(0)
+        let binds = CurrentValueSubject<Int, Never>(0)
         let accounts = CurrentValueSubject<IdentityShieldedWalletAccounts?, Never>(nil)
-        var reloads = 0
-        let subscription = HomeViewModel.ownershipReloads(
-            store: store, passes: passes.eraseToAnyPublisher(), walletAccounts: accounts.eraseToAnyPublisher(),
-            cache: cache).sink { reloads += 1 }
         let scope = ShieldedOwnershipScope(walletId: walletId, network: "testnet",
                                            managerInstance: ObjectIdentifier(manager))
+        var reloads = 0
+        let subscription = HomeViewModel.ownershipReloads(
+            store: store,
+            events: HomeViewModel.OwnershipEvents(
+                passes: passes.eraseToAnyPublisher(), binds: binds.eraseToAnyPublisher(),
+                walletAccounts: accounts.eraseToAnyPublisher()),
+            cache: cache, liveScope: { _ in scope }
+        ).sink { reloads += 1 }
         let question = ShieldedOwnTransferPairing.OwnershipQuestion(
             account: IdentityShieldedAccountStore.accountBase, address: Data(repeating: 1, count: 43))
-        XCTAssertEqual(cache.answer([question], scope: scope, pass: 0), [:], "the account is not bound yet")
+        XCTAssertEqual(cache.answer([question], scope: scope), [:], "the account is not bound yet")
         XCTAssertEqual(reloads, 0, "subscribing alone reloads nothing")
 
-        passes.send(1)
-        XCTAssertEqual(reloads, 1, "a pass ended while a question was unanswered")
-
-        store.setScope(scopeA)
-        XCTAssertEqual(reloads, 2, "the scope changed")
+        for pass in 1...10 { passes.send(pass) }
+        XCTAssertEqual(reloads, 0, "a pass that answers nothing reads nothing again")
+        XCTAssertEqual(ownership.calls, 11, "one recheck call per pass")
         ownership.answer = true
-        XCTAssertEqual(cache.answer([question], scope: scope, pass: 1), [question: true],
-                       "an identity account prepared in the same pass is asked again")
-        XCTAssertFalse(cache.hasUnanswered)
-        passes.send(2)
-        XCTAssertEqual(reloads, 2, "nothing unanswered: a pass end reads nothing again")
+        passes.send(11)
+        XCTAssertEqual(reloads, 1, "the recheck answered: History reads again")
+        passes.send(12)
+        XCTAssertEqual(reloads, 1)
+        XCTAssertEqual(ownership.calls, 12, "nothing held: a pass asks nothing")
 
+        let other = ShieldedOwnTransferPairing.OwnershipQuestion(
+            account: IdentityShieldedAccountStore.accountBase + 1, address: Data(repeating: 2, count: 43))
+        ownership.answer = nil
+        _ = cache.answer([other], scope: scope)
+        binds.send(1)
+        XCTAssertEqual(reloads, 2, "the shielded wallet was bound")
+        XCTAssertFalse(cache.hasUnanswered, "a bind asks again what was held")
+
+        _ = cache.answer([other], scope: scope)
+        store.setScope(scopeA)
+        XCTAssertEqual(reloads, 3, "the scope changed")
+        XCTAssertFalse(cache.hasUnanswered)
+
+        _ = cache.answer([other], scope: scope)
         accounts.send(IdentityShieldedWalletAccounts(walletId: walletId, accounts: [1]))
-        XCTAssertEqual(reloads, 3, "the wallet's identity accounts changed")
+        XCTAssertEqual(reloads, 4, "the wallet's identity accounts changed")
+        XCTAssertFalse(cache.hasUnanswered)
         accounts.send(IdentityShieldedWalletAccounts(walletId: walletId, accounts: [1]))
-        XCTAssertEqual(reloads, 3)
+        XCTAssertEqual(reloads, 4)
         subscription.cancel()
     }
 

@@ -86,22 +86,22 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertEqual(sdk.calls.count, 3)
     }
 
-    func testAnErrorIsNotAskedAgainBeforeTheNextPass() {
+    func testAnErrorIsNotAskedAgainBeforeAnEventThatCanAnswerIt() {
         let sdk = FakeSDK()
         sdk.answer = { _, _ in throw Boom() }
         let cache = ShieldedAddressOwnership(sdk: sdk)
         cache.setScope(scope())
         XCTAssertNil(owns(cache, account: identity, address: addressA))
         sdk.answer = { _, _ in true }
-        XCTAssertNil(owns(cache, account: identity, address: addressA), "a rebuild in the same pass asks nothing")
-        XCTAssertNil(owns(cache, account: identity, address: addressB), "nor any other question of that pass")
+        XCTAssertNil(owns(cache, account: identity, address: addressA), "a rebuild asks nothing")
+        XCTAssertNil(owns(cache, account: identity, address: addressB), "nor any other question")
         XCTAssertEqual(sdk.calls.count, 1)
-        cache.enterPass(2)
+        cache.askAgain()
         assertOwns(owns(cache, account: identity, address: addressA), true)
         XCTAssertEqual(sdk.calls.count, 2)
     }
 
-    func testAnUnknownAnswerIsNotAskedAgainBeforeTheNextPass() {
+    func testAnUnknownAnswerIsNotAskedAgainBeforeAnEventThatCanAnswerIt() {
         let sdk = FakeSDK()
         sdk.answer = { _, _ in nil }
         let cache = ShieldedAddressOwnership(sdk: sdk)
@@ -110,12 +110,12 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         sdk.answer = { _, _ in true }
         XCTAssertNil(owns(cache, account: identity, address: addressA))
         XCTAssertEqual(sdk.calls.count, 1)
-        cache.enterPass(2)
+        cache.askAgain()
         assertOwns(owns(cache, account: identity, address: addressA), true)
     }
 
-    // «Unknown» means the SDK has not bound the account; its other addresses are not asked in that pass.
-    func testAnAccountThatAnswersUnknownIsAskedOncePerPassForAllItsAddresses() {
+    // «Unknown» means the SDK has not bound the account; its other addresses are not asked while it holds.
+    func testAnAccountThatAnswersUnknownIsAskedOnceForAllItsAddresses() {
         let sdk = FakeSDK()
         sdk.answer = { account, _ in account == self.identity ? nil : false }
         let cache = ShieldedAddressOwnership(sdk: sdk)
@@ -130,12 +130,12 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertEqual(sdk.calls.filter { $0.account == otherIdentity }.count, 2, "a bound account answers each")
         XCTAssertEqual(first.count, 2)
         _ = cache.answer(questions)
-        XCTAssertEqual(sdk.calls.filter { $0.account == identity }.count, 1, "not asked again in the same pass")
+        XCTAssertEqual(sdk.calls.filter { $0.account == identity }.count, 1, "not asked again while it holds")
 
-        cache.enterPass(2)
+        cache.askAgain()
         sdk.answer = { _, _ in false }
         _ = cache.answer(questions)
-        XCTAssertEqual(sdk.calls.filter { $0.account == identity }.count, 3, "the next pass asks each address again")
+        XCTAssertEqual(sdk.calls.filter { $0.account == identity }.count, 3, "after an event each address is asked")
     }
 
     // A failed query names its source the way every Identity Shielded line does, and the error's type and
@@ -148,15 +148,15 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         let capture = CapturingLogger(marker: "ownership query failed")
         DDLog.add(capture, with: .all)
         _ = owns(cache, account: identity, address: addressA)
-        cache.enterPass(2)  // one failing query per pass: the next pass asks Shielded
+        cache.askAgain()  // the same failure again logs nothing more
         _ = owns(cache, account: 0, address: addressA)
         DDLog.flushLog()
         DDLog.remove(capture)
-        for source in [IdentityShieldedLog.source(identity), IdentityShieldedLog.source(0)] {
-            let failed = capture.texts.filter { $0.contains("\(source) ") }
-            XCTAssertTrue(failed.contains { $0.contains("invalidHandle") }, "\(source): \(capture.texts)")
-        }
-        XCTAssertFalse(capture.texts.contains { $0.contains("raw platform text") }, "\(capture.texts)")
+        XCTAssertEqual(capture.texts.count, 1, "\(capture.texts)")
+        let line = capture.texts.first ?? ""
+        XCTAssertTrue(line.contains("\(IdentityShieldedLog.source(identity)) "), line)
+        XCTAssertTrue(line.contains("invalidHandle"), line)
+        XCTAssertFalse(line.contains("raw platform text"), line)
     }
 
     func testAReplacedOrMissingManagerIsLoggedAsSkippedNotFailed() {
@@ -168,7 +168,7 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         DDLog.add(capture, with: .all)
         _ = owns(cache, account: identity, address: addressA)
         sdk.answer = { _, _ in throw SwiftDashSDKIdentityShieldedCalls.CallError.noManager }
-        cache.enterPass(2)
+        cache.askAgain()
         _ = owns(cache, account: identity, address: addressA)
         DDLog.flushLog()
         DDLog.remove(capture)
@@ -178,30 +178,101 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertFalse(capture.texts.contains { $0.contains("failed") }, "\(capture.texts)")
     }
 
-    func testTheSamePassNumberIsNotANewPass() {
+    func testAKnownAnswerOutlivesAnEvent() {
+        let sdk = FakeSDK()
+        sdk.answer = { _, _ in true }
+        let cache = ShieldedAddressOwnership(sdk: sdk)
+        cache.setScope(scope())
+        _ = owns(cache, account: identity, address: addressA)
+        cache.askAgain()
+        XCTAssertFalse(cache.recheck(liveScope: { _ in self.scope() }), "nothing held: a pass asks nothing")
+        assertOwns(owns(cache, account: identity, address: addressA), true)
+        XCTAssertEqual(sdk.calls.count, 1)
+    }
+
+    // A sync pass answers nothing by itself: it rechecks one question per hold and asks History to read again
+    // only when a hold ended.
+    func testAPassRechecksOnlyTheHeldQuestionsAndReportsWhenAHoldEnds() {
+        let sdk = FakeSDK()
+        sdk.answer = { _, _ in nil }
+        let cache = ShieldedAddressOwnership(sdk: sdk)
+        cache.setScope(scope())
+        _ = cache.answer([Question(account: identity, address: addressA),
+                          Question(account: identity, address: addressB)])
+        XCTAssertEqual(sdk.calls.count, 1)
+        for _ in 0..<10 {
+            XCTAssertFalse(cache.recheck(liveScope: { _ in self.scope() }), "still unbound: History is not read again")
+        }
+        XCTAssertEqual(sdk.calls.count, 11, "one call per pass for the held account")
+        sdk.answer = { _, _ in true }
+        XCTAssertTrue(cache.recheck(liveScope: { _ in self.scope() }), "the account answers: History reads again")
+        XCTAssertFalse(cache.hasUnanswered)
+        XCTAssertFalse(cache.recheck(liveScope: { _ in self.scope() }))
+        XCTAssertEqual(sdk.calls.count, 12, "nothing held: no call")
+        assertOwns(owns(cache, account: identity, address: addressA), true)
+    }
+
+    func testAPersistentFailureLogsOncePerReasonAndItsEndLogsOnce() {
         let sdk = FakeSDK()
         sdk.answer = { _, _ in throw Boom() }
         let cache = ShieldedAddressOwnership(sdk: sdk)
         cache.setScope(scope())
-        cache.enterPass(1)
+        let capture = CapturingLogger(marker: "IDENTITY-SHIELDED ownership")
+        DDLog.add(capture, with: .all)
         _ = owns(cache, account: identity, address: addressA)
+        for _ in 0..<10 { XCTAssertFalse(cache.recheck(liveScope: { _ in self.scope() })) }
+        sdk.answer = { _, _ in throw PlatformWalletError.invalidHandle("raw") }
+        XCTAssertFalse(cache.recheck(liveScope: { _ in self.scope() }))
         sdk.answer = { _, _ in true }
-        cache.enterPass(1)
-        XCTAssertNil(owns(cache, account: identity, address: addressA))
-        XCTAssertEqual(sdk.calls.count, 1)
-        cache.enterPass(2)
-        assertOwns(owns(cache, account: identity, address: addressA), true)
+        XCTAssertTrue(cache.recheck(liveScope: { _ in self.scope() }))
+        DDLog.flushLog()
+        DDLog.remove(capture)
+        let failed = capture.texts.filter { $0.contains("query failed") }
+        XCTAssertEqual(failed.count, 2, "one per reason: \(capture.texts)")
+        XCTAssertEqual(capture.texts.filter { $0.contains("answered again") }.count, 1, "\(capture.texts)")
     }
 
-    func testAKnownAnswerOutlivesANewPass() {
+    func testAPassWithAnotherLiveManagerDropsTheHeldCacheAndReadsAgain() {
         let sdk = FakeSDK()
-        sdk.answer = { _, _ in true }
+        sdk.answer = { _, _ in throw SwiftDashSDKIdentityShieldedCalls.CallError.managerChanged }
         let cache = ShieldedAddressOwnership(sdk: sdk)
         cache.setScope(scope())
         _ = owns(cache, account: identity, address: addressA)
-        cache.enterPass(2)
+        let replaced = NSObject()
+        let live = ShieldedOwnershipScope(walletId: walletId, network: "testnet",
+                                          managerInstance: ObjectIdentifier(replaced))
+        XCTAssertTrue(cache.recheck(liveScope: { _ in live }))
+        XCTAssertFalse(cache.hasUnanswered)
+        sdk.answer = { _, _ in true }
+        XCTAssertEqual(cache.answer([Question(account: identity, address: addressA)], scope: live).count, 1)
+        XCTAssertEqual(sdk.calls.last?.scope, live, "asked on the new manager")
+    }
+
+    func testANonAnswerIsNeverCachedAsNotOwn() {
+        let sdk = FakeSDK()
+        sdk.answer = { _, _ in nil }
+        let cache = ShieldedAddressOwnership(sdk: sdk)
+        cache.setScope(scope())
+        XCTAssertNil(owns(cache, account: identity, address: addressA))
+        sdk.answer = { _, _ in throw Boom() }
+        cache.askAgain()
+        XCTAssertNil(owns(cache, account: identity, address: addressA))
+        sdk.answer = { _, _ in true }
+        cache.askAgain()
         assertOwns(owns(cache, account: identity, address: addressA), true)
-        XCTAssertEqual(sdk.calls.count, 1)
+    }
+
+    // An unbound account holds only its own questions; a bound account of the same read is still asked.
+    func testAnUnboundAccountHoldsOnlyItsOwnQuestions() {
+        let sdk = FakeSDK()
+        sdk.answer = { account, _ in account == self.identity ? nil : true }
+        let cache = ShieldedAddressOwnership(sdk: sdk)
+        cache.setScope(scope())
+        _ = owns(cache, account: identity, address: addressA)
+        let answers = cache.answer([Question(account: identity, address: addressB),
+                                    Question(account: otherIdentity, address: addressB)])
+        XCTAssertEqual(answers, [Question(account: otherIdentity, address: addressB): true])
+        XCTAssertEqual(sdk.calls.filter { $0.account == identity }.count, 1)
     }
 
     func testAScopeChangeAsksAFailedQuestionAgain() {
@@ -296,10 +367,10 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertEqual(cache.answer(questions), [:])
         XCTAssertEqual(sdk.calls.count, 1, "one failing read costs one call")
         _ = cache.answer(questions)
-        XCTAssertEqual(sdk.calls.count, 1, "and its rebuilds in the same pass none")
-        cache.enterPass(2)
+        XCTAssertEqual(sdk.calls.count, 1, "and its rebuilds none")
+        cache.askAgain()
         _ = cache.answer(questions)
-        XCTAssertEqual(sdk.calls.count, 2, "the next pass asks again")
+        XCTAssertEqual(sdk.calls.count, 2, "after an event it is asked again")
     }
 
     func testWithoutAScopeAReadAsksNothing() {
@@ -538,23 +609,16 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         sdk.answer = { _, _ in true }
         let cache = ShieldedAddressOwnership(sdk: sdk)
         let question = Question(account: identity, address: addressA)
-        XCTAssertEqual(cache.answer([question], scope: scope(), pass: 1), [question: true])
-        XCTAssertEqual(cache.answer([question], scope: scope(wallet: 0x72), pass: 1), [question: true])
+        XCTAssertEqual(cache.answer([question], scope: scope()), [question: true])
+        XCTAssertEqual(cache.answer([question], scope: scope(wallet: 0x72)), [question: true])
         XCTAssertEqual(sdk.calls.map(\.scope), [scope(), scope(wallet: 0x72)], "another wallet drops the cache")
-        XCTAssertEqual(cache.answer([question], scope: nil, pass: 1), [:], "no open wallet: nothing is asked")
+        XCTAssertEqual(cache.answer([question], scope: nil), [:], "no open wallet: nothing is asked")
         XCTAssertEqual(sdk.calls.count, 2)
     }
 
-    private final class NoIdentityCalls: IdentityShieldedSDKCalling {
-        func prepare(scope: IdentityShieldedScope) async throws {}
-        func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { throw Boom() }
-        func isTransientReadError(_ error: Error) -> Bool { false }
-        func mayBeLastingFailure(_ error: Error) -> Bool { false }
-    }
-
-    func testTheLiveReadAsksAFailedQuestionAgainOnTheNextSyncPass() async throws {
-        // History's production answering: the read's wallet scopes the cache, the coordinator's pass count
-        // decides when a question that failed is asked again (AC-16).
+    func testTheLiveReadAsksAFailedQuestionAgainWhenAPassRecheckEndsTheHold() throws {
+        // History's production answering: the read's wallet scopes the cache; a failed question holds until a
+        // pass's recheck answers it, and only then does History read again (AC-16).
         let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
         let context = ModelContext(container)
         insert(context, id: 0x60, account: identity, kind: .received, cmxs: [0xE0])
@@ -567,12 +631,10 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
             return account == self.identity && address == self.addressA
         }
         let cache = ShieldedAddressOwnership(sdk: sdk)
-        let passes = PlatformAddressSyncCoordinator(
-            identityShieldedStore: IdentityShieldedAccountStore(sdk: NoIdentityCalls()))
         var scopedWallets: [Data] = []
         let answering = SwiftDashSDKWalletSource.ownershipAnswering(
             walletId: walletId, cache: cache,
-            scope: { wallet in scopedWallets.append(wallet); return self.scope() }, passes: passes)
+            scope: { wallet in scopedWallets.append(wallet); return self.scope() })
         func read() -> [ShieldedActivityItem] {
             SwiftDashSDKWalletSource.fetchShieldedActivity(
                 container: container, walletId: walletId, activeIdentityAccount: nil, answering: answering)
@@ -580,11 +642,10 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
 
         XCTAssertEqual(Set(read().map(\.entryId)), [cmx(0x60), cmx(0x61)], "the question failed: the row stays for now")
         failing = false
-        XCTAssertEqual(read().count, 2, "same pass: not asked again")
+        XCTAssertEqual(read().count, 2, "held: not asked again")
         XCTAssertEqual(sdk.calls.count, 1)
-        await passes.identityShieldedSyncPassFinished()
-        XCTAssertEqual(
-            read().map(\.entryId), [cmx(0x60)], "next pass: asked again, the rejected own transfer leaves History")
+        XCTAssertTrue(cache.recheck(liveScope: { _ in self.scope() }), "the pass's recheck ends the hold")
+        XCTAssertEqual(read().map(\.entryId), [cmx(0x60)], "read again: the rejected own transfer leaves History")
         XCTAssertEqual(sdk.calls.count, 2)
         XCTAssertEqual(Set(scopedWallets), [walletId], "the cache is scoped to the wallet the read is of")
     }

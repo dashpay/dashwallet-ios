@@ -400,11 +400,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let scope = IdentityShieldedScopeResolver.scope(walletId: walletId, network: network, candidates: candidates,
                                                         managerInstance: managerInstance)
         // Recorded with or without an identity in scope: the bind scans every identity account of the wallet.
-        identityShieldedWalletAccounts = walletId.map { walletId in
+        let walletAccounts = walletId.map { walletId in
             IdentityShieldedWalletAccounts(
                 walletId: walletId,
                 accounts: candidates.filter(\.isRegistered)
                     .map { IdentityShieldedAccountStore.accountBase + $0.identityIndex }.sorted())
+        }
+        // Published only on a change: observers of the coordinator redraw on every assignment.
+        if walletAccounts != identityShieldedWalletAccounts {
+            identityShieldedWalletAccounts = walletAccounts
         }
         guard scope != identityShielded.scope else { return }
         identityShielded.setScope(scope)
@@ -428,9 +432,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// Account-0 shielded sync passes that completed a scan this process, with or without an identity in scope;
-    /// a failed pass, a skipped pass and a cooldown skip are not counted. History's ownership cache asks again
-    /// once per pass what it could not answer.
+    /// a failed pass, a skipped pass and a cooldown skip are not counted. At each completed pass History's
+    /// ownership cache rechecks the questions it holds unanswered.
     @Published private(set) var shieldedPassCount = 0
+
+    /// Shielded wallet binds that completed this process: a bind binds every identity account of the wallet, so
+    /// History's ownership cache asks again what it could not answer.
+    @Published private(set) var shieldedBindCount = 0
 
     /// Called when an account-0 shielded sync pass finished; reads the active
     /// identity's balance once its scope is known.
@@ -505,6 +513,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             let dbPath = try SwiftDashSDKHost.shared.shieldedTreeDBPath(for: network)
             try manager.configureShielded(dbPath: dbPath)
             try manager.bindShielded(walletId: walletId, resolver: shieldedResolver)
+            shieldedBindCount += 1
         }) { [self, manager] in
             let state = try await ShieldedBalanceController.readLocalSnapshot(
                 load: {
