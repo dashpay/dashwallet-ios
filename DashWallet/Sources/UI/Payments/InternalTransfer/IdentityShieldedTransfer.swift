@@ -497,7 +497,17 @@ extension IdentityShieldedTransferPlanner {
             return notRead(account, "restore incomplete")
         case .ready(let snapshot):
             guard let balance = snapshot.accounts[account] else { return notRead(account, "account missing") }
-            return balance.spendableCredits
+            // A balance as the account's own reader takes it: Shielded's restored figure is its balance (the sync
+            // owner shows it), an identity account's counts only once scanned this session (its store says
+            // Syncing before); no history is never a balance (the SDK: zero proves nothing).
+            switch balance.source {
+            case .scannedThisSession:
+                return balance.spendableCredits
+            case .restored:
+                return account == 0 ? balance.spendableCredits : notRead(account, "restored, not scanned this session")
+            case .noHistory:
+                return notRead(account, "no history")
+            }
         }
     }
 
