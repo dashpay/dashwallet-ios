@@ -129,13 +129,17 @@ struct IdentityBalanceCardsView: View {
     }
 
     private func row(title: String, value: IdentityBalanceCardValue) -> some View {
-        DashUIKit.MenuItem(title: title, accessory: accessory(for: value))
+        DashUIKit.MenuItem(title: title, accessory: Self.accessory(for: value))
     }
 
-    private func accessory(for value: IdentityBalanceCardValue) -> DashUIKit.MenuItemAccessory {
+    /// Every duff a balance holds is shown: the design system's default of 5 decimals would show a small
+    /// balance as 0.
+    static let dashFractionDigits = 8
+
+    static func accessory(for value: IdentityBalanceCardValue) -> DashUIKit.MenuItemAccessory {
         switch value {
         case .amount(let duffs):
-            return .balance(dash: Int64(clamping: duffs))
+            return .balance(dash: Int64(clamping: duffs), maximumFractionDigits: dashFractionDigits)
         case .syncing, .unknown:
             return .text(value.statusText ?? "")
         }

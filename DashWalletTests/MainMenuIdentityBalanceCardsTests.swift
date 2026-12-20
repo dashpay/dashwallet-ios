@@ -1,4 +1,5 @@
 @testable import dashpay
+import DashUIKit
 import XCTest
 
 @MainActor
@@ -215,6 +216,14 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
             identityId: id, isCurrent: { true }, previousBalance: { 5 }, refresh: { 0 }, onFailure: { _ in })
         NotificationCenter.default.removeObserver(observer)
         XCTAssertEqual(posts, 1)
+    }
+
+    func testABalanceRowShowsEveryDuff() {
+        // 300 duffs is 0.000003 DASH: the design system's default of 5 decimals would show it as 0.
+        guard case .balance(let dash, _, _, let digits) = IdentityBalanceCardsView.accessory(for: .amount(duffs: 300))
+        else { return XCTFail("an amount is a balance accessory") }
+        XCTAssertEqual(dash, 300)
+        XCTAssertEqual(digits, 8)
     }
 
     func testTheFirstReadOfAnUnchangedBalanceIsPostedOnce() async {
