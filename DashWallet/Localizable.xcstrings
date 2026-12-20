@@ -572923,6 +572923,9 @@
         }
       }
     },
+    "This balance can't be sent from here yet. Nothing was sent." : {
+      "comment" : "Shielded send refused: the source account is not spent by amount"
+    },
     "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead." : {
       "comment" : "Core drain input limit preview",
       "localizations" : {

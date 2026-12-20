@@ -1568,7 +1568,7 @@ final class InternalTransferViewModel: ObservableObject {
             shieldedSpendCeilingCredits = nil
             return
         }
-        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind)
+        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind, account: 0)
     }
 
     /// The raw numeric value the user has typed, with locale comma normalised
@@ -2583,7 +2583,7 @@ final class InternalTransferViewModel: ObservableObject {
         case .shieldedToCore, .shieldedToPlatform:
             let feeKind: PlatformWalletManager.ShieldedFeeKind =
                 route == .shieldedToCore ? .withdrawal : .unshield
-            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind, account: 0) {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice either:
                 // the slot under the amount carries errors only. A

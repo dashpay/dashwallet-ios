@@ -187,7 +187,7 @@ final class ShieldedTransferCoordinator {
     enum Funding { case coinJoinDrain }
     var newAssetLockCalls = 0
     func performAssetLock(funding: Funding) async { newAssetLockCalls += 1 }
-    func scheduleShieldedResync(manager: TestManager) {}
+    func scheduleShieldedResync(manager: TestManager?) {}
     func schedulePlatformResync() {}
     // PRODUCTION_METHODS
 }

@@ -467,6 +467,9 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         var refusal: ShieldedSpendRefusal?
         var begun: [UInt32] = []
         var ended: [Bool] = []
+        func checkShieldedSpendNow(account: UInt32, walletId: Data) throws {
+            if let refusal { throw refusal }
+        }
         func beginShieldedSpend(account: UInt32, walletId: Data) throws -> ShieldedSpendTicket {
             if let refusal { throw refusal }
             begun.append(account)

@@ -465,6 +465,8 @@ struct ShieldedSpendTicket: Equatable {
 /// The sync owner's side of a shielded spend: the one place a spend starts and ends.
 @MainActor
 protocol ShieldedSpendGate: AnyObject {
+    /// Reads the holds again and checks a spend without marking anything (a screen's last check before the PIN).
+    func checkShieldedSpendNow(account: UInt32, walletId: Data) throws
     func beginShieldedSpend(account: UInt32, walletId: Data) throws -> ShieldedSpendTicket
     func endShieldedSpend(_ ticket: ShieldedSpendTicket, sentNothing: Bool)
 }
