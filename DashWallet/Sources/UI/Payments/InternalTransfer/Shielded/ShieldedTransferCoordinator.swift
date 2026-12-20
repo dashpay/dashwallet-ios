@@ -806,7 +806,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             } catch {
                 submittedReviewIds.remove(review.id)
                 DWLogger.log("\(line) refused before authorization, \(error)")
-                return .busy
+                return (error as? ShieldedSpendRefusal).map(IdentityShieldedSendOutcome.refused) ?? .busy
             }
         }
         // A route's own outcome on this coordinator (a submitted or failed transfer) stays when the review ends.
@@ -871,7 +871,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // review stays confirmable.
             submittedReviewIds.remove(review.id)
             DWLogger.log("\(line) refused, \(refusal)")
-            return .busy
+            return .refused(refusal)
         } catch PlatformWalletError.shieldedPlanChanged {
             outcome = .planChanged
         } catch {
@@ -2986,7 +2986,11 @@ enum IdentityShieldedSendOutcome: Equatable {
     case confirmed
     case rejected
     case unknown
+    /// Another submit of this review, or another transfer, is in flight: nothing was sent for this one.
     case busy
+    /// The sync owner refused the source (held, or its holds not read yet): nothing was sent, and the review can be
+    /// confirmed again once that ends.
+    case refused(ShieldedSpendRefusal)
 }
 
 /// The host's manager behind `ShieldedSpendSDK`. Every spend carries the
