@@ -94,6 +94,11 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// The one pass-end read in flight, and whether a pass ended while it ran (it then reads once more).
     private var readTask: Task<Void, Never>?
     private var readRequested = false
+    /// Pass ends in a row that kept the last state on a busy or cancelled read or preparation. The SDK reports
+    /// a lasting failure with the same error as a busy store (dashpay/platform#7213), so after
+    /// `keptPassLimit` of them the card turns Unknown (owner, 2026-12-20).
+    private var keptPasses = 0
+    static let keptPassLimit = 3
 
     /// Asks the sync owner for a shielded sync pass; called once per scope, after its account is prepared, so a
     /// pass that starts after the identity became known scans it.
@@ -109,6 +114,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
         guard newScope != scope else { return }
         scope = newScope
         scopeEpoch &+= 1
+        keptPasses = 0
         preparedScope = nil
         state = newScope == nil ? .noIdentity : .syncing
         preparationTask?.cancel()
@@ -160,8 +166,8 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// history, Unknown when the read fails, the account is missing or the wallet is unbound. A transient error
     /// is read again (up to two more reads); when every read hit one, or the SDK cancelled the read (Clear,
     /// stop, a failed bind), the last state stays and the next pass end reads again (the SDK's contract). A
-    /// busy store during the preparation keeps the last state too. A read of an earlier scope session publishes
-    /// nothing.
+    /// busy store during the preparation keeps the last state too; `keptPassLimit` such pass ends in a row turn
+    /// the card Unknown. A read of an earlier scope session publishes nothing.
     private func readOnce() async {
         guard let passScope = scope else { return }
         let epoch = scopeEpoch
@@ -175,7 +181,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
                 // A busy store is not a refused preparation: the last state stays and the next pass end prepares
                 // again (owner, 2026-12-20).
                 if sdk.isTransientReadError(error) {
-                    Self.logKept("prepare", error)
+                    keepLastState("prepare", error, epoch: epoch)
                     return
                 }
                 Self.logFailure("prepare", reason: AppLogMessage.errorSummary(error))
@@ -202,7 +208,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
             // A busy store, and a read the SDK cancelled (Clear, stop, a failed bind: their owner applies the
             // outcome), keep the last state; the next pass end reads again (SDK contract; owner, 2026-12-20).
             if sdk.isTransientReadError(error) || error is CancellationError {
-                Self.logKept("balance read", error)
+                keepLastState("balance read", error, epoch: epoch)
                 return
             }
             Self.logFailure("balance read", reason: AppLogMessage.errorSummary(error))
@@ -226,8 +232,16 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// Why a preparation or a balance read failed: the step and the reason (the error's type and case, or the
     /// reading that is not a balance), never Platform's text or an id. The card turns Unknown, except after the
     /// early preparation, which leaves it Syncing.
-    private static func logKept(_ step: String, _ error: Error) {
-        DWLogger.log("IDENTITY-SHIELDED \(step) kept the last state reason=\(AppLogMessage.errorSummary(error))")
+    /// Keeps the last state for this pass end, or turns the card Unknown once `keptPassLimit` pass ends in a
+    /// row kept it.
+    private func keepLastState(_ step: String, _ error: Error, epoch: UInt64) {
+        keptPasses += 1
+        guard keptPasses >= Self.keptPassLimit else {
+            DWLogger.log("IDENTITY-SHIELDED \(step) kept the last state passes=\(keptPasses) reason=\(AppLogMessage.errorSummary(error))")
+            return
+        }
+        Self.logFailure(step, reason: "\(AppLogMessage.errorSummary(error)) passes=\(keptPasses)")
+        publish(.unknown, epoch: epoch)
     }
 
     private static func logFailure(_ step: String, reason: String) {
@@ -236,6 +250,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
 
     private func publish(_ newState: IdentityShieldedState, epoch: UInt64) {
         guard scopeEpoch == epoch else { return }
+        keptPasses = 0
         state = newState
     }
 }

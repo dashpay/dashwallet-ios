@@ -142,6 +142,34 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(sdk.readCalls.count, 2)
     }
 
+    func testThreePassEndsInARowThatKeptTheStateTurnTheCardUnknown() async {
+        // A lasting failure comes with the same error as a busy store: it must not keep an old amount forever.
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(1))]
+            + Array(repeating: .failure(TransientFailure()), count: 6) + [.failure(CancellationError())]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        await store.syncPassFinished()
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(1), "two pass ends keep the amount")
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .unknown, "the third in a row turns it Unknown")
+    }
+
+    func testAPublishedReadStartsTheCountOfKeptPassEndsAgain() async {
+        let sdk = FakeSDK()
+        sdk.readResults = Array(repeating: .failure(TransientFailure()), count: 6)
+            + [.success(.scannedThisSession(2))] + Array(repeating: .failure(TransientFailure()), count: 3)
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        await store.syncPassFinished()
+        await store.syncPassFinished()
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(2), "a read in between: one kept pass end after it")
+    }
+
     func testABusyStoreDuringThePassEndPreparationKeepsTheLastState() async {
         let sdk = FakeSDK()
         sdk.prepareError = TransientFailure()
