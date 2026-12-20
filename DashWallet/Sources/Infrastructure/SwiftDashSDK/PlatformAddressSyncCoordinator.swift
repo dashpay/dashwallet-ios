@@ -653,9 +653,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard !identityShieldedFirstReadLogged, identityShielded.scope == passScope else { return }
         // The NFR counts passes until a balance is read; a failed read is not one.
         switch identityShielded.state {
-        case .syncing, .noIdentity, .unknown:
+        case .syncing, .noIdentity, .unknown, .held(expected: .none):
             return
-        case .available, .held:
+        case .available, .held(expected: .some):
             identityShieldedFirstReadLogged = true
             DWLogger.log("IDENTITY-SHIELDED balance first read passes=\(identityShieldedPassesSinceKnown)")
         }
