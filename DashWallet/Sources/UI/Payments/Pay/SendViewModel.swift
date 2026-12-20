@@ -846,9 +846,7 @@ final class SendViewModel: ObservableObject {
         // `pinnedSourceMismatch`.
         let valid = validSources
         if pinnedSource == nil, !valid.isEmpty, !userPickedSource || !valid.contains(source) {
-            // A held Shielded is not offered as the source with a balance: its read is not spendable (AC-17).
-            if let preferred = valid.first(where: { balanceDuffs(of: $0) > 0 && !($0 == .shielded && isShieldedHeld) })
-                ?? valid.first,
+            if let preferred = valid.first(where: { balanceDuffs(of: $0) > 0 }) ?? valid.first,
                preferred != source {
                 setSourceWithoutClaimingUserIntent(preferred)
             }
