@@ -1152,6 +1152,36 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertEqual(model.amountText, "0.01", "kept through the hold, planned again once read (AC-17)")
     }
 
+    func testAnIdentitySourceThatStopsBeingReadDuringAShieldedHoldLosesItsAmount() async {
+        let sdk = ToggleSDK(amount: balance)
+        let store = IdentityShieldedAccountStore(sdk: sdk)
+        store.setScope(scope)
+        await store.syncPassFinished()
+        let model = identityToShielded(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+        model.applyShieldedHolds(hold(0))
+
+        sdk.amount = nil
+        await store.syncPassFinished()
+        model.applyShieldedHolds(.none)
+
+        XCTAssertEqual(model.amountText, "0", "the identity was read and is no longer: a Shielded hold does not hide that")
+    }
+
+    func testTheStoresOwnHoldKeepsTheAmountBeforeTheHoldsArePublished() async {
+        let store = await store(balance: balance)
+        let model = identityToShielded(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+
+        store.setHeld(true)
+
+        XCTAssertEqual(model.amountText, "0.01", "held, not unread: kept through the hold (AC-17)")
+        XCTAssertFalse(model.canContinue)
+        XCTAssertNotNil(model.pendingBannerText, "the form says why")
+    }
+
     func testAnOpenReviewKeepsTheAmountItWasMadeOf() async throws {
         let calls = Calls()
         let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))

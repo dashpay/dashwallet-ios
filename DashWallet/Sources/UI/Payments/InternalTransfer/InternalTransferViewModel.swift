@@ -729,7 +729,12 @@ final class InternalTransferViewModel: ObservableObject {
     var isShieldedHeld: Bool { shieldedHolds.isHeld(0) }
 
     /// The active identity's Identity Shielded is held.
-    var isIdentityShieldedHeld: Bool { identityShieldedAccountIndex.map(shieldedHolds.isHeld) ?? false }
+    /// The published hold read, or the identity store itself while it keeps its held state (it may say so before the
+    /// holds are published, and until its hold-end read lands): one predicate for the plan, the banner, Max and Continue.
+    var isIdentityShieldedHeld: Bool {
+        if case .held = identityShieldedState { return true }
+        return identityShieldedAccountIndex.map(shieldedHolds.isHeld) ?? false
+    }
 
     /// Shielded is the source of a route other than the pair (to Core, to Platform, to an identity's credits) and a
     /// transfer holds it: the same held state as the pair, and nothing is planned or priced from it (AC-17).
@@ -2971,8 +2976,10 @@ final class InternalTransferViewModel: ObservableObject {
     private var pairContext: PairContext? {
         guard let side = identityShieldedSide else { return nil }
         let source: PairSource
-        // The one published hold read decides, as for the banner, Max and Continue.
-        if isPairHeld {
+        // The source balance's own state; a hold of the other side blocks the plan (`desiredPairKey`) but says
+        // nothing about whether the source was read.
+        let isSourceHeld = side == .destination ? isShieldedHeld : isIdentityShieldedHeld
+        if isSourceHeld {
             source = .held
         } else {
             let credits: UInt64?
@@ -2997,7 +3004,7 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// The plan the form wants now; `nil` without a pair, while it is held, or before its source was ever read.
     private var desiredPairKey: PairPlanKey? {
-        guard let context = pairContext, context.source != .held, let scope = context.scope,
+        guard !isPairHeld, let context = pairContext, context.source != .held, let scope = context.scope,
               let account = context.account, let last = pairLastRead, last.scope == scope, last.account == account
         else { return nil }
         // An open review is bound to the DASH amount reviewed while the pair is still its own (side, identity, account):
@@ -3142,7 +3149,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// The source balance in credits; `nil` with no pair on screen, while it is not read, or while a balance of the
     /// pair is held.
     private var identityShieldedSourceCredits: UInt64? {
-        guard case .read(let credits) = pairContext?.source else { return nil }
+        guard !isPairHeld, case .read(let credits) = pairContext?.source else { return nil }
         return credits
     }
 
