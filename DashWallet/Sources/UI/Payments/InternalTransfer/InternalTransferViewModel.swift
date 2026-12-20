@@ -1549,7 +1549,11 @@ final class InternalTransferViewModel: ObservableObject {
         // nothing publishes that: announce it, so the screen and the amount
         // check both follow.
         CurrencyExchanger.shared
-            .observeRateChanges { [weak self] in self?.objectWillChange.send() }
+            .observeRateChanges { [weak self] in
+                self?.objectWillChange.send()
+                // The pair's request is that DASH amount: planned again for it.
+                self?.applyPairContext()
+            }
             .store(in: &cancellables)
 
         // Another wallet can hold the same total: an answer about the
@@ -2956,10 +2960,18 @@ final class InternalTransferViewModel: ObservableObject {
         }
     }
 
+    /// The same identity of the same wallet and network; a new SDK manager for it is not another identity.
+    private static func isSameIdentity(_ lhs: IdentityShieldedScope?, _ rhs: IdentityShieldedScope?) -> Bool {
+        lhs?.identityId == rhs?.identityId && lhs?.walletId == rhs?.walletId && lhs?.network == rhs?.network
+    }
+
     private var pairContext: PairContext? {
         guard let side = identityShieldedSide else { return nil }
         let source: PairSource
-        if isPairHeld {
+        // The store's own held state counts too: it may say so before the published holds do.
+        let isIdentityStoreHeld: Bool
+        if case .held = identityShieldedState { isIdentityStoreHeld = side == .source } else { isIdentityStoreHeld = false }
+        if isPairHeld || isIdentityStoreHeld {
             source = .held
         } else {
             let credits: UInt64?
@@ -3005,16 +3017,20 @@ final class InternalTransferViewModel: ObservableObject {
         if old?.side != new?.side {
             isPairMax = false
         } else if let old, let new {
-            if old.scope != new.scope {
+            if !Self.isSameIdentity(old.scope, new.scope) {
                 // Another identity: the amount was typed for the old one, on either side.
                 isPairMax = false
                 clearsAmount = true
             }
-            if old.source.isRead, !new.source.isRead {
-                // A Max planned before is a plan of notes no longer read; an unread source can move no amount.
-                // A held one keeps the amount, planned again when the hold ends (AC-17).
+            if old.source.isRead, new.source == .held {
+                // A Max planned before the hold is a plan of notes the hold changes: the amount stays as typed and is
+                // planned again when the hold ends (AC-17).
                 isPairMax = false
-                if new.side == .source, new.source == .notRead { clearsAmount = true }
+            }
+            if old.source != .notRead, new.source == .notRead, new.side == .source {
+                // An identity source no longer read (after a read or a hold) can move no amount. Shielded's unread
+                // spell keeps the amount and a Max, both planned again once it is read.
+                clearsAmount = true
             }
         }
         if clearsAmount, amountText != "0" { amountText = "0" }
@@ -3062,18 +3078,32 @@ final class InternalTransferViewModel: ObservableObject {
         while !Task.isCancelled {
             guard let key = desiredPairKey, key.isSameTransfer(as: transfer),
                   lastPairContext?.source.isRead == true else { return .failed }
-            if key == pairSlotKey {
-                switch identityShieldedPlanner.state {
-                case .result(let outcome): return outcome
-                case .idle: return .failed
-                case .planning: break
-                }
+            if key != pairSlotKey { reconcilePairPlan() }
+            switch identityShieldedPlanner.state {
+            case .result(let outcome): return outcome
+            case .idle: return .failed
+            case .planning: break
             }
-            // The next answer, once the planner holds it.
-            _ = await identityShieldedPlanner.$state.dropFirst().values.first { _ in true }
-            await Task.yield()
+            await nextPlannerChange()
         }
         return .failed
+    }
+
+    /// Returns after the planner's next state change. It subscribes in the same turn as the check before it, so no
+    /// change between the two is missed.
+    private func nextPlannerChange() async {
+        var subscription: AnyCancellable?
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var resumed = false
+            subscription = identityShieldedPlanner.$state.dropFirst().sink { _ in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume()
+            }
+        }
+        subscription?.cancel()
+        // `@Published` announces before it stores: the next turn reads the stored state.
+        await Task.yield()
     }
 
     var isIdentityShieldedPlanning: Bool {
@@ -3173,6 +3203,8 @@ final class InternalTransferViewModel: ObservableObject {
     private var identityShieldedReviewInputs: IdentityShieldedReviewInputs? {
         guard let key = pairSlotKey, key.request.amount != nil, dashDuffsUnsigned > 0,
               case let .result(.fits(plan, _, _, _, stays)) = pairPlannerState else { return nil }
+        // A sweep is reviewed once its amount is the one on screen (Max fills it on the next turn).
+        if key.request == .sweep, dashDuffsUnsigned != IdentityShieldedPlanDuffs(plan).amount { return nil }
         return IdentityShieldedReviewInputs(
             side: key.side, plan: plan, stays: stays, scope: key.scope,
             identityAccount: IdentityShieldedAccountStore.accountBase + key.scope.identityIndex, account: key.account,

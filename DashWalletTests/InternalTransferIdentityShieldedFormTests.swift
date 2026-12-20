@@ -1108,6 +1108,37 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertTrue(closes, "no balance to plan from: the review closes instead of showing a plan of the old balance")
         XCTAssertFalse(review.isStale)
     }
+    func testAMaxStaysAMaxThroughAnUnreadSpellOfShielded() async {
+        let calls = Calls()
+        let box = LedgerBox(Ledger(balance: balance, fee: fee))
+        let model = shieldedToIdentity(planner: planner(calls, box: box))
+        model.fillMaxFromWallet()
+        await waitUntil { model.canContinue }
+
+        model.applyShieldedBalanceState(.unavailable)
+        box.ledger.balance = balance / 2
+        model.applyShieldedBalanceState(.refreshed(balance / 2))
+
+        await waitUntil { calls.amounts.count >= 2 && model.canContinue }
+        XCTAssertEqual(calls.amounts.last, .sweepAll, "the Max is asked again, not its old figure")
+    }
+
+    func testANewManagerForTheSameIdentityKeepsTheAmountSentToIt() async {
+        // As the source, the identity's balance is not read again yet, so its amount goes (an unread source moves
+        // nothing); as the destination nothing of the amount depends on the manager.
+        let store = await store(balance: balance)
+        let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+        let otherManager = ManagerToken()
+
+        store.setScope(IdentityShieldedScope(
+            walletId: scope.walletId, network: scope.network, identityId: scope.identityId,
+            identityIndex: scope.identityIndex, managerInstance: ObjectIdentifier(otherManager)))
+
+        XCTAssertEqual(model.amountText, "0.01", "the same identity: the amount stays, planned once read again")
+    }
+
     func testAFreshPlanShownByTheReviewIsTheFormsPlanOnceTheReviewIsCancelled() async throws {
         let box = LedgerBox(Ledger(balance: balance, fee: fee))
         let model = shieldedToIdentity(planner: planner(Calls(), box: box))
