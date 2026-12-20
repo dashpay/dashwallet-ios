@@ -791,8 +791,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// match with the review: wallet, manager, network and the review's account pair (`.staleScope`), then the
     /// destination's default address (`.rejected` when it is missing or unreadable), then the SDK's
     /// plan-bound transfer once: `.confirmed`; `.planChanged` when the notes moved (nothing sent); `.rejected`
-    /// when the error proves nothing was sent; otherwise `.unknown`. Never retries. A `.confirmed` or
-    /// `.unknown` send schedules a shielded resync.
+    /// when the error proves nothing was sent; otherwise `.unknown`. Never retries. The send runs through the sync
+    /// owner's gate (`runShieldedSpend`), which hears every outcome and reads the balances again.
     func sendReviewedPlan(_ review: IdentityShieldedReview) async -> IdentityShieldedSendOutcome {
         let line = "Identity shielded send \(IdentityShieldedLog.source(review.sourceAccount)):"
         guard !phase.isInFlight, submittedReviewIds.insert(review.id).inserted else {

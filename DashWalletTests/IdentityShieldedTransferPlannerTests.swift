@@ -449,10 +449,11 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
 
     // MARK: - The spendable read names every snapshot state and retries a busy store
 
-    private func snapshot(_ credits: UInt64, account: UInt32 = 9) -> ShieldedLocalBalanceState {
+    private func snapshot(
+        _ credits: UInt64, account: UInt32 = 9, source: ShieldedBalanceSource = .scannedThisSession
+    ) -> ShieldedLocalBalanceState {
         .ready(ShieldedLocalBalanceSnapshot(accounts: [
-            account: ShieldedLocalAccountBalance(
-                spendableCredits: credits, lastScannedIndex: 1, source: .scannedThisSession),
+            account: ShieldedLocalAccountBalance(spendableCredits: credits, lastScannedIndex: 1, source: source),
         ]))
     }
 
@@ -483,6 +484,14 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         DDLog.flushLog()
         DDLog.remove(capture)
         return SpendableRead(credits: credits, reads: reads, pauses: pauses, lines: capture.texts)
+    }
+
+    func testAnIdentityAccountNotScannedThisSessionIsNotRead() async {
+        // The store shows Syncing for both; the SDK says a zero with no history proves nothing.
+        let noHistory = await readSpendable([.success(snapshot(0, source: .noHistory))])
+        XCTAssertNil(noHistory.credits)
+        let restored = await readSpendable([.success(snapshot(700, source: .restored))])
+        XCTAssertNil(restored.credits)
     }
 
     func testAReadySnapshotGivesTheAccountsSpendableCredits() async {
