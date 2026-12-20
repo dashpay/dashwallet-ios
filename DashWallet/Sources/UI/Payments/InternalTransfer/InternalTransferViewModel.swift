@@ -711,6 +711,9 @@ final class InternalTransferViewModel: ObservableObject {
     /// The source balance last read for an identity scope and account: an unread spell that returns the same
     /// balance is the same plan.
     private var pairLastRead: (scope: IdentityShieldedScope, account: UInt32, credits: UInt64)?
+    /// The review on screen and the plan key it was made of, while it is open.
+    private weak var openReview: IdentityShieldedReviewViewModel?
+    private var openReviewKey: PairPlanKey?
 
     /// The SDK account index of the active identity's shielded account.
     var identityShieldedAccountIndex: UInt32? { identityShieldedStore.accountIndex }
@@ -2968,10 +2971,8 @@ final class InternalTransferViewModel: ObservableObject {
     private var pairContext: PairContext? {
         guard let side = identityShieldedSide else { return nil }
         let source: PairSource
-        // The store's own held state counts too: it may say so before the published holds do.
-        let isIdentityStoreHeld: Bool
-        if case .held = identityShieldedState { isIdentityStoreHeld = side == .source } else { isIdentityStoreHeld = false }
-        if isPairHeld || isIdentityStoreHeld {
+        // The one published hold read decides, as for the banner, Max and Continue.
+        if isPairHeld {
             source = .held
         } else {
             let credits: UInt64?
@@ -2999,8 +3000,15 @@ final class InternalTransferViewModel: ObservableObject {
         guard let context = pairContext, context.source != .held, let scope = context.scope,
               let account = context.account, let last = pairLastRead, last.scope == scope, last.account == account
         else { return nil }
+        // An open review is bound to the DASH amount reviewed while the pair is still its own (side, identity, account):
+        // a rate change does not make it another transfer.
+        var request = pairRequest
+        if openReview != nil, let reviewed = openReviewKey, reviewed.side == context.side, reviewed.scope == scope,
+           reviewed.account == account {
+            request = reviewed.request
+        }
         return PairPlanKey(
-            side: context.side, scope: scope, account: account, credits: last.credits, request: pairRequest,
+            side: context.side, scope: scope, account: account, credits: last.credits, request: request,
             notesEpoch: notesEpoch)
     }
 
@@ -3027,10 +3035,12 @@ final class InternalTransferViewModel: ObservableObject {
                 // planned again when the hold ends (AC-17).
                 isPairMax = false
             }
-            if old.source != .notRead, new.source == .notRead, new.side == .source {
-                // An identity source no longer read (after a read or a hold) can move no amount. Shielded's unread
-                // spell keeps the amount and a Max, both planned again once it is read.
-                clearsAmount = true
+            if new.side == .source, old.source != .notRead, new.source == .notRead {
+                // An identity source no longer read can move no amount and no Max. A read one loses its amount; one
+                // whose hold just ended keeps it, planned again once read (AC-17). Shielded's unread spell keeps the
+                // amount and a Max, both planned again once it is read.
+                isPairMax = false
+                if old.source.isRead { clearsAmount = true }
             }
         }
         if clearsAmount, amountText != "0" { amountText = "0" }
@@ -3222,6 +3232,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard let inputs = identityShieldedReviewInputs else { return nil }
         let (side, plan, stays, scope) = (inputs.side, inputs.plan, inputs.stays, inputs.scope)
         let (identityAccount, account, key) = (inputs.identityAccount, inputs.account, inputs.key)
+        openReviewKey = key
         let direction: IdentityShieldedDirection
         let destination: UInt32
         switch side {
@@ -3232,7 +3243,7 @@ final class InternalTransferViewModel: ObservableObject {
             direction = .identityToShielded
             destination = 0
         }
-        return IdentityShieldedReviewViewModel(
+        let review = IdentityShieldedReviewViewModel(
             plan: plan, stays: stays, direction: direction, sourceAccount: account,
             destinationAccount: destination, scope: scope,
             // The notes moved: the form's one plan is made again, and the review shows it while it is still the same
@@ -3244,6 +3255,15 @@ final class InternalTransferViewModel: ObservableObject {
                 return await self.pairOutcome(sameTransferAs: key)
             },
             sender: sender)
+        openReview = review
+        return review
+    }
+
+    /// The review sheet went away (closed, cancelled or swiped down): the form's amount is its own again, at today's rate.
+    func identityShieldedReviewDidClose() {
+        openReview = nil
+        openReviewKey = nil
+        applyPairContext()
     }
 
     /// What a closed or kept review leaves the form with.

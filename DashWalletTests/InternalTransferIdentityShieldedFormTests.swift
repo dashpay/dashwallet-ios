@@ -1139,6 +1139,38 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertEqual(model.amountText, "0.01", "the same identity: the amount stays, planned once read again")
     }
 
+    func testAnAmountKeptThroughAHoldStaysWhenTheHoldEndsBeforeTheBalanceIsRead() async {
+        let store = await store(balance: balance)
+        let model = identityToShielded(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+        model.applyShieldedHolds(hold(identityAccount))
+        store.setHeld(true)
+
+        model.applyShieldedHolds(.none)
+
+        XCTAssertEqual(model.amountText, "0.01", "kept through the hold, planned again once read (AC-17)")
+    }
+
+    func testAnOpenReviewKeepsTheAmountItWasMadeOf() async throws {
+        let calls = Calls()
+        let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+        let review = try XCTUnwrap(model.makeIdentityShieldedReview(sender: OneOutcomeSender(.planChanged)))
+        let asked = calls.amounts.count
+
+        // Another DASH value for the same text (a rate change) while the sheet is up.
+        model.amountText = "0.02"
+        XCTAssertEqual(calls.amounts.count, asked, "the reviewed transfer is not planned as another one")
+        let closes = await review.confirm()
+        XCTAssertFalse(closes, "the review's fresh plan is still its own transfer")
+
+        model.identityShieldedReviewDidClose()
+        await waitUntil { calls.amounts.last == .exact(credits(ofDash: "0.02")) }
+        XCTAssertEqual(calls.amounts.last, .exact(credits(ofDash: "0.02")), "closed, the form plans its own amount")
+    }
+
     func testAFreshPlanShownByTheReviewIsTheFormsPlanOnceTheReviewIsCancelled() async throws {
         let box = LedgerBox(Ledger(balance: balance, fee: fee))
         let model = shieldedToIdentity(planner: planner(Calls(), box: box))

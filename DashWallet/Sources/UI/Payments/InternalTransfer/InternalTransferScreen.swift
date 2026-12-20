@@ -201,6 +201,7 @@ struct InternalTransferScreen: View {
             message: viewModel.identityShieldedErrorMessage ?? "")
         .onAppear { viewModel.refreshPendingForPair() }
         .sheet(item: $identityShieldedReview, onDismiss: {
+            viewModel.identityShieldedReviewDidClose()
             guard leavesAfterConfirmation else { return }
             leavesAfterConfirmation = false
             onCompleted()
