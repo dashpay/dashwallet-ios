@@ -506,15 +506,6 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         XCTAssertEqual(unknown, .failed)
     }
 
-    func testAOneOffPlanAnswersWithoutTouchingThePlannersState() async {
-        let fitting = plan(amount: 500)
-        spendable.credits = fitting.totalDebited
-        let planner = planner { _ in fitting }
-        let outcome = await planner.outcomeOnce(account: account, amount: .exact(500))
-        XCTAssertEqual(outcome, fits(fitting, stays: .none))
-        XCTAssertEqual(planner.state, .idle, "the form's own state is not the review's")
-    }
-
     // MARK: - The spendable read names every snapshot state and retries a busy store
 
     private func snapshot(

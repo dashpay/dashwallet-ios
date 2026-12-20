@@ -503,7 +503,9 @@ final class InternalTransferViewModel: ObservableObject {
             }
             guard !isApplyingMax else { return }
             clearMaxSelection()
-            planIdentityShieldedAmount()
+            // The holder's own amount: a pair Max no longer applies.
+            isPairMax = false
+            applyPairContext()
         }
     }
     @Published private(set) var isFullShieldedSweep = false
@@ -697,10 +699,18 @@ final class InternalTransferViewModel: ObservableObject {
     /// Plans the Shielded <-> Identity Shielded transfer; every figure and refusal the form
     /// shows for that pair is read off its state (ADR-0106).
     private let identityShieldedPlanner: IdentityShieldedTransferPlanner
-    /// Invalidates a Max answer still on its way when the amount or the pair changes.
-    private var identityShieldedMaxToken = 0
-    /// What the planner was last asked for; the review asks again for the same.
-    private var identityShieldedRequestedAmount: IdentityShieldedSpendAmount?
+    /// Max was chosen for the pair and the amount on screen is still its answer; the only stored part of what the pair
+    /// asks the planner for.
+    private var isPairMax = false
+    /// Counts what showed the notes moved under the plan (a changed plan at confirm, a stale review).
+    private var notesEpoch = 0
+    /// What the planner's state answers: the key it was last asked for. Only `reconcilePairPlan` asks the planner.
+    private var pairSlotKey: PairPlanKey?
+    /// The pair as the last input left it; a change from it resets what no longer applies.
+    private var lastPairContext: PairContext?
+    /// The source balance last read for an identity scope and account: an unread spell that returns the same
+    /// balance is the same plan.
+    private var pairLastRead: (scope: IdentityShieldedScope, account: UInt32, credits: UInt64)?
 
     /// The SDK account index of the active identity's shielded account.
     var identityShieldedAccountIndex: UInt32? { identityShieldedStore.accountIndex }
@@ -763,43 +773,15 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// Applies the coordinator's Shielded balance; internal so the form tests drive it.
     func applyShieldedBalanceState(_ state: ShieldedBalanceState) {
-        // A balance that goes unavailable and comes back with the same value is the same free notes.
-        let changed = state.credits.map { $0 != (shieldedBalanceState.credits ?? lastKnownShieldedCredits) } ?? false
-        if let credits = shieldedBalanceState.credits { lastKnownShieldedCredits = credits }
         shieldedBalanceState = state
         refreshShieldedSpendCeiling()
         refreshPendingForPair()
-        // Shielded's free notes changed under the pair, or its plan was cleared or failed meanwhile: plan the amount on
-        // screen against them again.
-        if identityShieldedSide == .destination, state.credits != nil, changed || !isIdentityShieldedPlanCurrent {
-            sourceFreeNotesChanged()
-        }
-    }
-
-    /// The last Shielded balance read, kept across an unavailable spell.
-    private var lastKnownShieldedCredits: UInt64?
-    /// The identity and balance the form last planned against while Identity Shielded is the source.
-    private struct IdentityShieldedPlanBasis: Equatable {
-        let scope: IdentityShieldedScope?
-        let credits: UInt64
-    }
-    private var lastIdentityShieldedBasis: IdentityShieldedPlanBasis?
-
-    /// The planner holds a plan, a refusal or a running request: a cleared or failed planner plans again.
-    private var isIdentityShieldedPlanCurrent: Bool {
-        switch identityShieldedPlanner.state {
-        case .planning, .result(.fits), .result(.refusedMissing), .result(.refusedEmptySource),
-             .result(.refusedAboveOneTransfer), .result(.refusedUnmovableRemainder):
-            return true
-        case .idle, .result(.failed):
-            return false
-        }
+        applyPairContext()
     }
 
     /// Applies the sync owner's published hold read; internal so the form tests drive it.
     func applyShieldedHolds(_ holds: ShieldedHoldState) {
         guard holds != shieldedHolds else { return }
-        let wasHeld = isPairHeld
         shieldedHolds = holds
         refreshPendingForPair()
         // A Max planned before the hold is a plan of notes the hold changes: the amount stays as typed, and is planned
@@ -807,20 +789,7 @@ final class InternalTransferViewModel: ObservableObject {
         if isShieldedSourceHeld, isFullShieldedSweep { clearMaxSelection() }
         // On the next turn: the sync owner publishes before it stores the read the ceiling checks.
         Task { @MainActor [weak self] in self?.refreshShieldedSpendCeiling() }
-        // A held pair has no plan; a pair no longer held is planned again for the amount on screen.
-        guard identityShieldedSide != nil, wasHeld != isPairHeld else { return }
-        sourceFreeNotesChanged()
-    }
-
-    /// The source's free notes changed (a published balance, a hold's end): the amount on screen is planned again
-    /// against them, and a Max asks for a sweep again instead of keeping the old one.
-    private func sourceFreeNotesChanged() {
-        guard identityShieldedSide != nil else { return }
-        if identityShieldedRequestedAmount == .sweepAll {
-            fillIdentityShieldedMax()
-        } else {
-            planIdentityShieldedAmount()
-        }
+        applyPairContext()
     }
 
     /// «Syncing» / «Unknown» while the balance is not read; `nil` otherwise.
@@ -830,7 +799,7 @@ final class InternalTransferViewModel: ObservableObject {
 
     func offersIdentityShielded(on side: IdentityShieldedEndpointOffering.Side) -> Bool {
         IdentityShieldedEndpointOffering.isOffered(
-            on: side, advancedMode: isAdvancedMode, state: identityShieldedStore.state)
+            on: side, advancedMode: isAdvancedMode, state: identityShieldedState)
     }
 
     /// Releases Identity Shielded when it is no longer offered on its side
@@ -846,42 +815,15 @@ final class InternalTransferViewModel: ObservableObject {
                 guard let self else { return }
                 self.identityShieldedState = state
                 self.refreshPendingForPair()
-                // `@Published` emits before the store holds the new value.
+                // The mirror above is the new state (`@Published` emits before the store holds it); the store's scope
+                // is already the new one (it is set before the state), so the pair's context is read whole now.
                 guard let side = self.identityShieldedSide else { return }
                 if !IdentityShieldedEndpointOffering.isOffered(
                     on: side, advancedMode: self.isAdvancedMode, state: state) {
                     self.identityShieldedSide = nil
                     return
                 }
-                // The source balance is not read any more: no amount can be moved. A held source keeps the
-                // amount on screen; it is planned again when the hold ends.
-                if self.isIdentityShieldedHeld { return }
-                switch (side, state) {
-                case (.source, .syncing), (.source, .unknown), (.source, .unresolved), (.source, .noIdentity):
-                    self.lastIdentityShieldedBasis = nil
-                    // Once the store holds the new value, so the amount's plan reads it; only while the pair's source
-                    // is still not read then.
-                    Task { @MainActor [weak self] in
-                        guard let self, self.identityShieldedSide == .source,
-                              self.identityShieldedSourceCredits == nil else { return }
-                        self.amountText = "0"
-                    }
-                case (.source, .available(let credits)):
-                    // Planned again once the store holds the new value, unless the plan on screen (or its refusal,
-                    // or the request running) is already one of this identity's same balance.
-                    let basis = IdentityShieldedPlanBasis(scope: self.identityShieldedStore.scope, credits: credits)
-                    if basis == self.lastIdentityShieldedBasis, self.isIdentityShieldedPlanCurrent { break }
-                    self.lastIdentityShieldedBasis = basis
-                    Task { @MainActor [weak self] in self?.sourceFreeNotesChanged() }
-                case (.destination, .syncing), (.destination, .unknown), (.destination, .unresolved),
-                     (.destination, .noIdentity), (.destination, .available):
-                    // The destination's state does not change a plan of Shielded's notes; the review
-                    // takes the store's scope when it opens and the coordinator checks it at confirm.
-                    break
-                // A held account returned above: its amount stays and is planned again when the hold ends.
-                case (.source, .held), (.destination, .held):
-                    break
-                }
+                self.applyPairContext()
             }
             .store(in: &cancellables)
     }
@@ -2953,46 +2895,215 @@ final class InternalTransferViewModel: ObservableObject {
         identityShieldedPlanner.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        // A sweep that settled fills the amount; on the next turn, once the planner holds its answer.
+        identityShieldedPlanner.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.applyPairMaxFill() }
+            .store(in: &cancellables)
+    }
+
+    // MARK: The pair's plan: one owner, one key
+
+    /// Whether the pair's source balance is read, not read, or held by a transfer.
+    private enum PairSource: Equatable {
+        case read(UInt64)
+        case notRead
+        case held
+
+        var isRead: Bool {
+            switch self {
+            case .read: return true
+            case .notRead, .held: return false
+            }
+        }
+    }
+
+    /// Everything the pair's plan depends on that comes from outside the form.
+    private struct PairContext: Equatable {
+        let side: IdentityShieldedEndpointOffering.Side
+        let scope: IdentityShieldedScope?
+        let account: UInt32?
+        let source: PairSource
+    }
+
+    /// What the pair asks the planner for.
+    private enum PairRequest: Equatable {
+        case remainderOnly
+        case exact(UInt64)
+        case sweep
+
+        var amount: IdentityShieldedSpendAmount? {
+            switch self {
+            case .remainderOnly: return nil
+            case .exact(let credits): return .exact(credits)
+            case .sweep: return .sweepAll
+            }
+        }
+    }
+
+    /// One plan: the planner is asked again only when this changes, or when its answer was a failure.
+    private struct PairPlanKey: Equatable {
+        let side: IdentityShieldedEndpointOffering.Side
+        let scope: IdentityShieldedScope
+        let account: UInt32
+        let credits: UInt64
+        let request: PairRequest
+        let notesEpoch: Int
+
+        /// The same transfer, whatever the balance and the notes: what a review stays bound to.
+        func isSameTransfer(as other: PairPlanKey) -> Bool {
+            side == other.side && scope == other.scope && account == other.account && request == other.request
+        }
+    }
+
+    private var pairContext: PairContext? {
+        guard let side = identityShieldedSide else { return nil }
+        let source: PairSource
+        if isPairHeld {
+            source = .held
+        } else {
+            let credits: UInt64?
+            switch side {
+            case .destination:
+                credits = shieldedBalanceState.credits
+            case .source:
+                if case .available(let available) = identityShieldedState { credits = available } else { credits = nil }
+            }
+            source = credits.map(PairSource.read) ?? .notRead
+        }
+        return PairContext(
+            side: side, scope: identityShieldedStore.scope, account: identityShieldedSourceAccount, source: source)
+    }
+
+    private var pairRequest: PairRequest {
+        if isPairMax { return .sweep }
+        guard dashDuffsUnsigned > 0 else { return .remainderOnly }
+        let (credits, overflow) = dashDuffsUnsigned.multipliedReportingOverflow(by: 1000)
+        return .exact(overflow ? UInt64.max : credits)
+    }
+
+    /// The plan the form wants now; `nil` without a pair, while it is held, or before its source was ever read.
+    private var desiredPairKey: PairPlanKey? {
+        guard let context = pairContext, context.source != .held, let scope = context.scope,
+              let account = context.account, let last = pairLastRead, last.scope == scope, last.account == account
+        else { return nil }
+        return PairPlanKey(
+            side: context.side, scope: scope, account: account, credits: last.credits, request: pairRequest,
+            notesEpoch: notesEpoch)
+    }
+
+    /// Every input of the pair goes through here: what a change of identity, side or source no longer allows is reset,
+    /// then the plan is reconciled.
+    private func applyPairContext() {
+        let new = pairContext
+        let old = lastPairContext
+        lastPairContext = new
+        if let new, case .read(let credits) = new.source, let scope = new.scope, let account = new.account {
+            pairLastRead = (scope, account, credits)
+        }
+        var clearsAmount = false
+        if old?.side != new?.side {
+            isPairMax = false
+        } else if let old, let new {
+            if old.scope != new.scope {
+                // Another identity: the amount was typed for the old one, on either side.
+                isPairMax = false
+                clearsAmount = true
+            }
+            if old.source.isRead, !new.source.isRead {
+                // A Max planned before is a plan of notes no longer read; an unread source can move no amount.
+                // A held one keeps the amount, planned again when the hold ends (AC-17).
+                isPairMax = false
+                if new.side == .source, new.source == .notRead { clearsAmount = true }
+            }
+        }
+        if clearsAmount, amountText != "0" { amountText = "0" }
+        reconcilePairPlan()
+    }
+
+    /// The only place the planner is asked: a new key, or a failure answered for the same key, asks again; no pair or
+    /// a held source clears it; an unread source keeps the plan, hidden until it is read again.
+    private func reconcilePairPlan() {
+        guard let key = desiredPairKey else {
+            if pairSlotKey != nil || identityShieldedPlanner.state != .idle {
+                pairSlotKey = nil
+                identityShieldedPlanner.clear()
+            }
+            return
+        }
+        guard lastPairContext?.source.isRead == true else { return }
+        if key == pairSlotKey, identityShieldedPlanner.state != .result(.failed) { return }
+        pairSlotKey = key
+        if let amount = key.request.amount {
+            identityShieldedPlanner.request(account: key.account, amount: amount)
+        } else {
+            identityShieldedPlanner.probeRemainder(account: key.account)
+        }
+    }
+
+    /// The planner's state when it answers the plan the form wants and the source is read; `nil` otherwise.
+    private var pairPlannerState: IdentityShieldedTransferPlanner.State? {
+        guard let key = pairSlotKey, key == desiredPairKey, lastPairContext?.source.isRead == true else { return nil }
+        return identityShieldedPlanner.state
+    }
+
+    /// A sweep that fits fills the amount on screen, while Max is still the holder's choice.
+    private func applyPairMaxFill() {
+        guard isPairMax, pairSlotKey?.request == .sweep,
+              case .result(.fits(let plan, _, _, _, _)) = pairPlannerState else { return }
+        isApplyingMax = true
+        applyMaxAmountText(IdentityShieldedPlanDuffs(plan).amount)
+        isApplyingMax = false
+    }
+
+    /// Waits for the planner's answer to the plan the form wants, while it is still the same transfer as `transfer`;
+    /// `.failed` once the transfer changed (another identity, side or amount) or its source is held or not read.
+    private func pairOutcome(sameTransferAs transfer: PairPlanKey) async -> IdentityShieldedPlanOutcome {
+        while !Task.isCancelled {
+            guard let key = desiredPairKey, key.isSameTransfer(as: transfer),
+                  lastPairContext?.source.isRead == true else { return .failed }
+            if key == pairSlotKey {
+                switch identityShieldedPlanner.state {
+                case .result(let outcome): return outcome
+                case .idle: return .failed
+                case .planning: break
+                }
+            }
+            // The next answer, once the planner holds it.
+            _ = await identityShieldedPlanner.$state.dropFirst().values.first { _ in true }
+            await Task.yield()
+        }
+        return .failed
     }
 
     var isIdentityShieldedPlanning: Bool {
-        identityShieldedSide != nil && identityShieldedPlanner.state == .planning
+        pairPlannerState == .planning
     }
 
     /// The SDK plan for the entered amount or Max; `nil` unless it fits.
     var identityShieldedPlan: IdentityShieldedSpendPlan? {
-        guard identityShieldedSide != nil,
-              case .result(.fits(let plan, _, _, _, _)) = identityShieldedPlanner.state else { return nil }
+        guard case .result(.fits(let plan, _, _, _, _)) = pairPlannerState else { return nil }
         return plan
     }
 
     /// Plain text for a plan request that failed with something other than a refusal; shown as a Toast.
     var identityShieldedErrorMessage: String? {
-        guard identityShieldedSide != nil,
-              case .result(.failed) = identityShieldedPlanner.state else { return nil }
+        guard case .result(.failed) = pairPlannerState else { return nil }
         return Self.feeEstimateUnavailableMessage
     }
 
     /// Max needs a read source balance above zero and one that is not an unmovable remainder.
     var isIdentityShieldedMaxEnabled: Bool {
-        guard identityShieldedSide != nil, let credits = identityShieldedSourceCredits, credits > 0 else {
-            return false
-        }
-        if case .result(.refusedUnmovableRemainder) = identityShieldedPlanner.state { return false }
+        guard let credits = identityShieldedSourceCredits, credits > 0 else { return false }
+        if case .result(.refusedUnmovableRemainder) = pairPlannerState { return false }
         return true
     }
 
     /// The source balance in credits; `nil` with no pair on screen, while it is not read, or while a balance of the
     /// pair is held.
     private var identityShieldedSourceCredits: UInt64? {
-        guard let side = identityShieldedSide, !isPairHeld else { return nil }
-        switch side {
-        case .destination:
-            return shieldedBalanceState.credits
-        case .source:
-            guard case .available(let credits) = identityShieldedStore.state else { return nil }
-            return credits
-        }
+        guard case .read(let credits) = pairContext?.source else { return nil }
+        return credits
     }
 
     /// The SDK account the transfer spends from: Shielded is account 0.
@@ -3005,8 +3116,8 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     private var identityShieldedValidationMessage: String? {
-        switch identityShieldedPlanner.state {
-        case .idle, .planning:
+        switch pairPlannerState {
+        case nil, .idle, .planning:
             return nil
         case .result(let outcome):
             switch outcome {
@@ -3055,21 +3166,17 @@ final class InternalTransferViewModel: ObservableObject {
         let scope: IdentityShieldedScope
         let identityAccount: UInt32
         let account: UInt32
-        let amount: IdentityShieldedSpendAmount
+        let key: PairPlanKey
     }
 
+    /// Read off the plan's own key: the scope, account and amount the plan was made for.
     private var identityShieldedReviewInputs: IdentityShieldedReviewInputs? {
-        guard let side = identityShieldedSide,
-              case let .result(.fits(plan, _, _, _, stays)) = identityShieldedPlanner.state,
-              dashDuffsUnsigned > 0,
-              let scope = identityShieldedStore.scope,
-              let identityAccount = identityShieldedAccountIndex,
-              let account = identityShieldedSourceAccount,
-              identityShieldedSourceCredits != nil,
-              let amount = identityShieldedRequestedAmount else { return nil }
+        guard let key = pairSlotKey, key.request.amount != nil, dashDuffsUnsigned > 0,
+              case let .result(.fits(plan, _, _, _, stays)) = pairPlannerState else { return nil }
         return IdentityShieldedReviewInputs(
-            side: side, plan: plan, stays: stays, scope: scope, identityAccount: identityAccount, account: account,
-            amount: amount)
+            side: key.side, plan: plan, stays: stays, scope: key.scope,
+            identityAccount: IdentityShieldedAccountStore.accountBase + key.scope.identityIndex, account: key.account,
+            key: key)
     }
 
     /// The review of the plan on screen, or `nil` unless the pair is on screen with a plan that fits, an amount
@@ -3082,8 +3189,7 @@ final class InternalTransferViewModel: ObservableObject {
     ) -> IdentityShieldedReviewViewModel? {
         guard let inputs = identityShieldedReviewInputs else { return nil }
         let (side, plan, stays, scope) = (inputs.side, inputs.plan, inputs.stays, inputs.scope)
-        let (identityAccount, account, amount) = (inputs.identityAccount, inputs.account, inputs.amount)
-        let planner = identityShieldedPlanner
+        let (identityAccount, account, key) = (inputs.identityAccount, inputs.account, inputs.key)
         let direction: IdentityShieldedDirection
         let destination: UInt32
         switch side {
@@ -3097,14 +3203,13 @@ final class InternalTransferViewModel: ObservableObject {
         return IdentityShieldedReviewViewModel(
             plan: plan, stays: stays, direction: direction, sourceAccount: account,
             destinationAccount: destination, scope: scope,
-            // Planned again only for the review's own account and scope; the balance is read again, it may have
-            // moved since the review opened. Another identity's plan is never shown under this review.
+            // The notes moved: the form's one plan is made again, and the review shows it while it is still the same
+            // transfer (identity, side, account, amount). The form shows the same plan once the review closes.
             replan: { [weak self] in
-                guard let self, self.identityShieldedSourceAccount == account,
-                      self.identityShieldedStore.scope == scope,
-                      self.identityShieldedSourceCredits != nil else { return .failed }
-                // The review's own request: the form's own plans (a pass end, a balance) never cancel or answer it.
-                return await planner.outcomeOnce(account: account, amount: amount)
+                guard let self else { return .failed }
+                self.notesEpoch &+= 1
+                self.reconcilePairPlan()
+                return await self.pairOutcome(sameTransferAs: key)
             },
             sender: sender)
     }
@@ -3129,16 +3234,16 @@ final class InternalTransferViewModel: ObservableObject {
             switch notice {
             case .done, .stillConfirming:
                 // The transfer may have moved the amount: a form the host keeps never offers it again.
-                identityShieldedPlanner.clear()
                 amountText = "0"
             case .failed, .busy:
                 break
             }
             return .leaves(notice)
         }
-        identityShieldedPlanner.clear()
-        // The input the review was made of: a Max asks for a sweep again, a typed amount is planned again.
-        sourceFreeNotesChanged()
+        // The plan reviewed is not offered again: a stale review's plan is made again; a fresh plan that no longer
+        // fits is already the form's.
+        if review.closedOnStaleScope { notesEpoch &+= 1 }
+        reconcilePairPlan()
         return .backToForm
     }
 
@@ -3146,67 +3251,21 @@ final class InternalTransferViewModel: ObservableObject {
         // Another entry: a handed-off route transfer's amount is never given back into the pair.
         endTransferHandOff()
         refreshPendingForPair()
-        // A Max chosen before is not this pair's: no route Max or Core drain stays, and no sweep is asked again.
+        // A Max chosen before is not this pair's: no route Max or Core drain stays.
         clearMaxSelection()
-        identityShieldedRequestedAmount = nil
-        // The balance the pair is planned against from now: a pass end that reads it again changes nothing.
-        if identityShieldedSide == .source, case .available(let credits) = identityShieldedStore.state {
-            lastIdentityShieldedBasis = IdentityShieldedPlanBasis(scope: identityShieldedStore.scope, credits: credits)
-        } else {
-            lastIdentityShieldedBasis = nil
-        }
-        identityShieldedMaxToken += 1
-        if identityShieldedSide == nil {
-            identityShieldedPlanner.clear()
-        } else {
-            planIdentityShieldedAmount()
-        }
+        applyPairContext()
     }
 
-    /// Asks the planner for the typed amount while the pair is on screen; a source balance not read or held asks
-    /// nothing and clears the plan or refusal shown; no amount asks only whether the source is an unmovable remainder.
-    private func planIdentityShieldedAmount() {
-        identityShieldedMaxToken += 1
-        guard identityShieldedSide != nil else { return }
-        guard let account = identityShieldedSourceAccount, identityShieldedSourceCredits != nil else {
-            identityShieldedRequestedAmount = nil
-            identityShieldedPlanner.clear()
-            return
-        }
-        // No amount yet: an unmovable remainder is named now, not after an amount or Max; no sweep is asked again.
-        guard dashDuffsUnsigned > 0 else {
-            identityShieldedRequestedAmount = nil
-            identityShieldedPlanner.probeRemainder(account: account)
-            return
-        }
-        let (credits, overflow) = dashDuffsUnsigned.multipliedReportingOverflow(by: 1000)
-        let amount = IdentityShieldedSpendAmount.exact(overflow ? UInt64.max : credits)
-        identityShieldedRequestedAmount = amount
-        identityShieldedPlanner.request(account: account, amount: amount)
-    }
-
-    /// Max asks for a sweep and fills the amount from the plan it gets, without asking again.
+    /// Max asks for a sweep; the amount is filled from the plan once it fits (`applyPairMaxFill`).
     private func fillIdentityShieldedMax() {
         clearMaxSelection()
-        identityShieldedMaxToken += 1
-        let token = identityShieldedMaxToken
-        // The balance decides, not an earlier answer: a remainder refused before is asked again once it changed.
-        guard identityShieldedSide != nil, let account = identityShieldedSourceAccount,
-              let credits = identityShieldedSourceCredits, credits > 0 else {
-            identityShieldedRequestedAmount = nil
-            identityShieldedPlanner.clear()
+        guard identityShieldedSide != nil, let credits = identityShieldedSourceCredits, credits > 0 else {
+            isPairMax = false
             return
         }
-        identityShieldedRequestedAmount = .sweepAll
-        let request = identityShieldedPlanner.request(account: account, amount: .sweepAll)
-        Task { [weak self] in
-            await request.value
-            guard let self, token == self.identityShieldedMaxToken,
-                  let plan = self.identityShieldedPlan else { return }
-            self.isApplyingMax = true
-            self.applyMaxAmountText(IdentityShieldedPlanDuffs(plan).amount)
-            self.isApplyingMax = false
-        }
+        isPairMax = true
+        reconcilePairPlan()
+        applyPairMaxFill()
     }
 
     /// Identity Max: the credit balance less the fee reserve the transition
