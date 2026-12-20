@@ -158,8 +158,9 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// Prepares the account if it is not prepared yet (a failed preparation turns the card Unknown and reads
     /// nothing), then reads its balance: Available when scanned this session, Syncing when restored or without
     /// history, Unknown when the read fails, the account is missing or the wallet is unbound. A transient error
-    /// is read again (up to two more reads) and is published as Unknown only when every read hit one; a
-    /// cancelled read publishes nothing.
+    /// is read again (up to two more reads); when every read hit one, the last state stays and the next pass
+    /// end reads again (the SDK's contract for a busy store). A read the SDK cancelled (Clear, stop, a failed
+    /// bind) is a failed read; a read of an earlier scope session publishes nothing.
     private func readOnce() async {
         guard let passScope = scope else { return }
         let epoch = scopeEpoch
@@ -185,9 +186,11 @@ final class IdentityShieldedAccountStore: ObservableObject {
                 },
                 // Retries a bind that crossed the read and a busy store lock alike: both mean a fresh read is safe.
                 isBindingChange: { [sdk] in sdk.isTransientReadError($0) })
-        } catch is CancellationError {
-            return
         } catch {
+            if sdk.isTransientReadError(error) {
+                DWLogger.log("IDENTITY-SHIELDED balance read kept the last state reason=\(AppLogMessage.errorSummary(error))")
+                return
+            }
             Self.logFailure("balance read", reason: AppLogMessage.errorSummary(error))
             publish(.unknown, epoch: epoch)
             return

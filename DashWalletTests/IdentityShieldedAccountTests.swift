@@ -1,6 +1,7 @@
 import Combine
 @testable import dashpay
 import SwiftDashSDK
+import SwiftData
 import XCTest
 
 @MainActor
@@ -117,24 +118,27 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(sdk.readCalls.count, 4)
     }
 
-    func testATransientErrorOnEveryReadShowsUnknownAfterThreeReads() async {
+    func testATransientErrorOnEveryReadKeepsTheLastStateAfterThreeReads() async {
+        // The SDK's contract for a busy store: keep the last usable balance and read again later.
         let sdk = FakeSDK()
-        sdk.readResults = Array(repeating: .failure(TransientFailure()), count: 4)
+        sdk.readResults = [.success(.scannedThisSession(1))] + Array(repeating: .failure(TransientFailure()), count: 4)
         let store = makeStore(sdk)
         store.setScope(scopeA)
         await store.syncPassFinished()
-        XCTAssertEqual(store.state, .unknown)
-        XCTAssertEqual(sdk.readCalls.count, 3)
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(1))
+        XCTAssertEqual(sdk.readCalls.count, 4, "one read, then three for the pass that hit the busy store")
     }
 
-    func testACancelledReadKeepsTheState() async {
+    func testAReadTheSDKCancelledShowsUnknown() async {
+        // Clear, a stop or a failed bind cancels the read: the balance shown before is not known any more.
         let sdk = FakeSDK()
         sdk.readResults = [.success(.scannedThisSession(1)), .failure(CancellationError())]
         let store = makeStore(sdk)
         store.setScope(scopeA)
         await store.syncPassFinished()
         await store.syncPassFinished()
-        XCTAssertEqual(store.state, .available(1))
+        XCTAssertEqual(store.state, .unknown)
         XCTAssertEqual(sdk.readCalls.count, 2)
     }
 
@@ -233,6 +237,26 @@ final class IdentityShieldedAccountTests: XCTestCase {
         await second.value
         XCTAssertEqual(sdk.readCalls.last, scopeB)
         XCTAssertEqual(store.state, .available(7))
+    }
+
+    func testTheCandidatesAreTheGivenWalletsIdentitiesOnly() throws {
+        // The scope's candidates come from the scope's own wallet, never from another wallet in the store.
+        let container = try ModelContainer(
+            for: Schema(DashModelContainer.modelTypes),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let walletA = Data(repeating: 0xA1, count: 32), walletB = Data(repeating: 0xB2, count: 32)
+        let identityA = Data(repeating: 0x1A, count: 32), identityB = Data(repeating: 0x2B, count: 32)
+        for (walletId, identityId) in [(walletA, identityA), (walletB, identityB)] {
+            let wallet = PersistentWallet(walletId: walletId, network: .testnet)
+            container.mainContext.insert(wallet)
+            let identity = PersistentIdentity(identityId: identityId, mainDpnsName: nil, network: .testnet)
+            identity.wallet = wallet
+            container.mainContext.insert(identity)
+        }
+        try container.mainContext.save()
+        let candidates = DWCurrentUserIdentityInfo.shared.identityShieldedCandidates(
+            walletId: walletA, network: .testnet, container: container)
+        XCTAssertEqual(candidates?.map(\.identityId), [identityA])
     }
 
     func testOnlyACrossedBindOrABusyStoreIsATransientReadError() {
