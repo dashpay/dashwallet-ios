@@ -1242,6 +1242,9 @@ final class InternalTransferViewModel: ObservableObject {
     func applyShieldedHolds(_ holds: ShieldedHoldState) {
         guard holds != shieldedHolds else { return }
         shieldedHolds = holds
+        // A Max planned before the hold is a plan of notes the hold changes: the amount stays as typed, and is planned
+        // again against the balance read once the hold ends.
+        if isShieldedSourceHeld, isFullShieldedSweep { clearMaxSelection() }
         Task { @MainActor [weak self] in self?.refreshShieldedSpendCeiling() }
     }
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }

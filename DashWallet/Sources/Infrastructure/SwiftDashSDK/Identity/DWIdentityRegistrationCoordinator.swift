@@ -763,7 +763,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
                 return String(localized: "Your shielded balance is still maturing. It will be ready around \(time).", comment: "DashPay")
             case .shieldedBalanceUpdating(let pending):
-                return ShieldedIdentityFundingReadiness.heldText(pending: pending)
+                // Thrown before any spend: the refusal's text says nothing was sent.
+                return ShieldedSpendRefusal.held(pending ? .pending : .awaitingScan).errorDescription
             case .shieldedPoolTooSmall(let currentNotes):
                 return String(localized: "The shared privacy pool is still growing (\(Int(currentNotes)) of \(Int(ShieldedIdentityFundingReadiness.minimumPoolNotes)) deposits). Try again once it reaches the minimum.", comment: "DashPay")
             case .noShieldedFallbackAddress:

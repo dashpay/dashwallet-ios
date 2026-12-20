@@ -72,12 +72,13 @@ final class ShieldedHeldEligibilityTests: XCTestCase {
         XCTAssertEqual(pending.state, .balanceUpdating(pending: true))
         XCTAssertEqual(
             CreateUsernameViewModel.ShieldedCostBlocker.balanceUpdating(pending: true).criterion().text, confirmingText)
+        // The create's error is a refusal before any spend: it says nothing was sent.
         XCTAssertEqual(
             DWIdentityRegistrationCoordinator.CoordinatorError.shieldedBalanceUpdating(pending: true).errorDescription,
-            confirmingText)
+            ShieldedSpendRefusal.held(.pending).errorDescription)
         XCTAssertEqual(
             DWIdentityRegistrationCoordinator.CoordinatorError.shieldedBalanceUpdating(pending: false).errorDescription,
-            updatingText)
+            ShieldedSpendRefusal.held(.awaitingScan).errorDescription)
     }
 
     /// Sync info reads Shielded's held state and expected balance from the one hold read.

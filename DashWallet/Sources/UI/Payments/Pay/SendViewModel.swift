@@ -485,6 +485,15 @@ final class SendViewModel: ObservableObject {
     func applyShieldedHolds(_ holds: ShieldedHoldState) {
         guard holds != shieldedHolds else { return }
         shieldedHolds = holds
+        // A Max planned before the hold is a plan of notes the hold changes: the amount stays as typed, and is planned
+        // again against the balance read once the hold ends.
+        if isShieldedSourceHeld, isFullShieldedSweep { clearShieldedMaxSelection() }
+        // The hold changed what Shielded may hold: a source the user did not pick is derived again.
+        if destination != nil, !userPickedSource {
+            let before = source
+            pickSourceForDestination()
+            if source != before { routeDidChange() }
+        }
         refreshShieldedSpendCeiling()
     }
 
@@ -725,6 +734,8 @@ final class SendViewModel: ObservableObject {
         pinnedSource = previewPinnedSource
         isPreviewInstance = true
         source = previewSource
+        // A preview's source is the screen's starting point, not the user's pick.
+        userPickedSource = false
         addressText = previewAddressText
         amountText = previewAmountText
         coreBalanceDuffs = previewCoreDuffs
@@ -844,16 +855,23 @@ final class SendViewModel: ObservableObject {
         // private transfer into an on-chain shield). A pinned source never
         // moves — an incompatible destination reads back as
         // `pinnedSourceMismatch`.
-        let valid = validSources
-        if pinnedSource == nil, !valid.isEmpty, !userPickedSource || !valid.contains(source) {
-            // A held Shielded keeps its place: its read is not its balance, and the held note blocks the send.
-            if let preferred = valid.first(where: { balanceDuffs(of: $0) > 0 || ($0 == .shielded && isShieldedHeld) })
-                ?? valid.first,
-               preferred != source {
-                setSourceWithoutClaimingUserIntent(preferred)
-            }
-        }
+        pickSourceForDestination()
         routeDidChange()
+    }
+
+    /// Derives the source from the destination unless the user picked one that is still legal or a source is
+    /// pinned (see `addressDidChange`). A held Shielded keeps its place while it may hold money (its expected balance
+    /// is not known or above 0): its read is not its balance, and the held note blocks the send.
+    private func pickSourceForDestination() {
+        let valid = validSources
+        guard pinnedSource == nil, !valid.isEmpty, !userPickedSource || !valid.contains(source) else { return }
+        let heldShieldedMayHoldMoney = isShieldedHeld
+            && (shieldedHolds.expectedCredits(of: 0, read: shieldedBalanceState.credits).map { $0 > 0 } ?? true)
+        if let preferred = valid.first(where: {
+            balanceDuffs(of: $0) > 0 || ($0 == .shielded && heldShieldedMayHoldMoney)
+        }) ?? valid.first, preferred != source {
+            setSourceWithoutClaimingUserIntent(preferred)
+        }
     }
 
     /// True when the entered address is valid but its type can't be paid

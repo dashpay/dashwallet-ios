@@ -155,4 +155,15 @@ final class ShieldedHeldSendAndHomeTests: XCTestCase {
         XCTAssertNil(unread.totalDuffs)
         XCTAssertFalse(unread.isTotalSyncing, "the total waits for Core first, as before")
     }
+
+    func testAShieldedAddressKeepsAHeldShieldedThatMayHoldMoneyAndMovesOnOnceItIsEmpty() {
+        let address = SendViewModel.DestinationKind.shielded(raw43: Data(repeating: 7, count: 43))
+        let model = SendViewModel.makeForPreview(source: .core, shieldedCredits: 0, destination: address)
+
+        model.applyShieldedHolds(hold(.pending))
+        XCTAssertEqual(model.source, .shielded, "its change is not found yet: no silent on-chain shield")
+
+        model.applyShieldedHolds(.none)
+        XCTAssertEqual(model.source, .core, "read empty once the hold ends: the funded source is derived again")
+    }
 }
