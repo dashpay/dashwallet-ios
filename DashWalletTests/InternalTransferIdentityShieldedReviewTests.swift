@@ -360,6 +360,19 @@ final class IdentityShieldedReviewTests: XCTestCase {
         XCTAssertNil(model.refusalText)
     }
 
+    func testARefusalNamesIdentityShieldedWhenItIsTheSource() {
+        let updating = IdentityShieldedReviewViewModel.refusalText(.held(.awaitingScan), sourceIsIdentity: true)
+        XCTAssertEqual(updating, "Nothing was sent: your Identity Shielded balance is updating. Try again in a few minutes.")
+        let loading = IdentityShieldedReviewViewModel.refusalText(.balanceNotRead, sourceIsIdentity: true)
+        XCTAssertEqual(loading, "Your Identity Shielded balance is still loading. Nothing was sent. Try again in a moment.")
+        XCTAssertEqual(
+            IdentityShieldedReviewViewModel.refusalText(.held(.pending), sourceIsIdentity: true),
+            ShieldedSpendRefusal.held(.pending).errorDescription, "a pending transfer's text names no balance")
+        XCTAssertEqual(
+            IdentityShieldedReviewViewModel.refusalText(.held(.awaitingScan), sourceIsIdentity: false),
+            ShieldedSpendRefusal.held(.awaitingScan).errorDescription)
+    }
+
     func testNoNoticeCarriesPlatformText() {
         let notices: [IdentityShieldedReviewViewModel.Notice] = [.done, .failed, .stillConfirming, .busy]
         for notice in notices {

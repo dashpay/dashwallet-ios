@@ -740,8 +740,14 @@ final class InternalTransferViewModel: ObservableObject {
         if hasPendingForPair { return ShieldedHoldReason.pending.heldBannerText }
         if isShieldedSourceHeld { return shieldedHolds.reason(of: 0)?.heldBannerText }
         guard isPairHeld else { return nil }
-        return ShieldedHoldReason.awaitingScan.heldBannerText
+        // Only the identity's account is held: the note names it, not Shielded.
+        if isShieldedHeld { return ShieldedHoldReason.awaitingScan.heldBannerText }
+        return Self.identityShieldedUpdatingText
     }
+
+    static let identityShieldedUpdatingText = String(
+        localized: "Your Identity Shielded balance is updating. This can take a few minutes.",
+        comment: "Internal Transfer: the identity's shielded balance waits for a sync, Shielded is not held")
 
     /// Marks the pair only when it is on screen and a pending transfer holds Shielded or the active identity's
     /// account; other identities' accounts and other pairs do not mark it.
@@ -763,8 +769,11 @@ final class InternalTransferViewModel: ObservableObject {
         shieldedBalanceState = state
         refreshShieldedSpendCeiling()
         refreshPendingForPair()
-        // Shielded's free notes changed under the pair: plan the amount on screen against them again.
-        if changed, identityShieldedSide == .destination { sourceFreeNotesChanged() }
+        // Shielded's free notes changed under the pair, or its plan was cleared or failed meanwhile: plan the amount on
+        // screen against them again.
+        if identityShieldedSide == .destination, state.credits != nil, changed || !isIdentityShieldedPlanCurrent {
+            sourceFreeNotesChanged()
+        }
     }
 
     /// The last Shielded balance read, kept across an unavailable spell.
@@ -850,8 +859,13 @@ final class InternalTransferViewModel: ObservableObject {
                 switch (side, state) {
                 case (.source, .syncing), (.source, .unknown), (.source, .unresolved), (.source, .noIdentity):
                     self.lastIdentityShieldedBasis = nil
-                    // Once the store holds the new value, so the amount's plan reads it.
-                    Task { @MainActor [weak self] in self?.amountText = "0" }
+                    // Once the store holds the new value, so the amount's plan reads it; only while the pair's source
+                    // is still not read then.
+                    Task { @MainActor [weak self] in
+                        guard let self, self.identityShieldedSide == .source,
+                              self.identityShieldedSourceCredits == nil else { return }
+                        self.amountText = "0"
+                    }
                 case (.source, .available(let credits)):
                     // Planned again once the store holds the new value, unless the plan on screen (or its refusal,
                     // or the request running) is already one of this identity's same balance.
@@ -3089,9 +3103,8 @@ final class InternalTransferViewModel: ObservableObject {
                 guard let self, self.identityShieldedSourceAccount == account,
                       self.identityShieldedStore.scope == scope,
                       self.identityShieldedSourceCredits != nil else { return .failed }
-                await planner.request(account: account, amount: amount).value
-                guard case .result(let outcome) = planner.state else { return .failed }
-                return outcome
+                // The review's own request: the form's own plans (a pass end, a balance) never cancel or answer it.
+                return await planner.outcomeOnce(account: account, amount: amount)
             },
             sender: sender)
     }
@@ -3112,13 +3125,26 @@ final class InternalTransferViewModel: ObservableObject {
     ) -> IdentityShieldedReviewEnd {
         guard closes else { return .stays }
         refreshPendingForPair()
-        if let notice = review.notice { return .leaves(notice) }
+        if let notice = review.notice {
+            switch notice {
+            case .done, .stillConfirming:
+                // The transfer may have moved the amount: a form the host keeps never offers it again.
+                identityShieldedPlanner.clear()
+                amountText = "0"
+            case .failed, .busy:
+                break
+            }
+            return .leaves(notice)
+        }
         identityShieldedPlanner.clear()
-        planIdentityShieldedAmount()
+        // The input the review was made of: a Max asks for a sweep again, a typed amount is planned again.
+        sourceFreeNotesChanged()
         return .backToForm
     }
 
     private func identityShieldedSideDidChange() {
+        // Another entry: a handed-off route transfer's amount is never given back into the pair.
+        endTransferHandOff()
         refreshPendingForPair()
         // A Max chosen before is not this pair's: no route Max or Core drain stays, and no sweep is asked again.
         clearMaxSelection()

@@ -180,6 +180,14 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         return task
     }
 
+    /// Plans `amount` for `account` once and answers it, leaving the planner's state alone: a review asks this way,
+    /// so the form's own requests never cancel or answer it.
+    func outcomeOnce(account: UInt32, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome {
+        let outcome = await outcome(account: account, amount: amount)
+        DWLogger.log("Identity shielded transfer review plan \(IdentityShieldedLog.source(account)): \(Self.kind(of: outcome))")
+        return outcome
+    }
+
     /// Before any amount: names an unmovable remainder (`.refusedUnmovableRemainder`) when the account's spendable
     /// credits are above zero and no larger than the smallest transfer fee; otherwise the state stays idle. Asks the
     /// SDK for no plan. An older request's answer never replaces it.
