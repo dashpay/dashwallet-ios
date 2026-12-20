@@ -375,6 +375,8 @@ final class ShieldedTransferCoordinatorAccountTests: XCTestCase {
 @MainActor
 final class RecordingSpendGate: ShieldedSpendGate {
     var refusal: ShieldedSpendRefusal?
+    /// A refusal at the spend's start only, after the check before the PIN passed.
+    var beginRefusal: ShieldedSpendRefusal?
     var onEnd: (Bool) -> Void = { _ in }
     private(set) var ends: [Bool] = []
 
@@ -383,7 +385,7 @@ final class RecordingSpendGate: ShieldedSpendGate {
     }
 
     func beginShieldedSpend(account: UInt32, walletId: Data) throws -> ShieldedSpendTicket {
-        if let refusal { throw refusal }
+        if let refusal = refusal ?? beginRefusal { throw refusal }
         return ShieldedSpendTicket(id: UUID(), account: account)
     }
 
