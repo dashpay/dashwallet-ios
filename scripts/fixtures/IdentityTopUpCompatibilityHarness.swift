@@ -187,3 +187,14 @@ struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
     func settle(sentNothing: Bool) { settlements.append(sentNothing) }
     // PRODUCTION_RUNNER
 }
+
+/// The review's notice as the runner carries it; its texts are not under test here.
+enum IdentityShieldedReviewViewModel {
+    enum Notice: Equatable {
+        case done
+        case failed
+        case stillConfirming
+        case busy
+        var message: String { "notice" }
+    }
+}

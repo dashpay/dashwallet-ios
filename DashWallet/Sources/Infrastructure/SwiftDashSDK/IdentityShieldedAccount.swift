@@ -49,6 +49,10 @@ enum IdentityShieldedScopeResolver {
 }
 
 enum IdentityShieldedState: Equatable {
+    /// The sync owner has not decided yet whether the wallet has an active identity (launch, a runtime stop, a
+    /// network switch): a balance may exist and is not known.
+    case unresolved
+    /// Decided: the wallet has no active identity.
     case noIdentity
     case syncing
     case unknown
@@ -96,8 +100,10 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// Identity Shielded is SDK shielded account `accountBase + identity index`.
     static let accountBase: UInt32 = 0x4000_0000
 
-    @Published private(set) var state: IdentityShieldedState = .noIdentity
+    @Published private(set) var state: IdentityShieldedState = .unresolved
     private(set) var scope: IdentityShieldedScope?
+    /// Whether the sync owner has decided the scope (an identity's, or none); `markUnresolved` takes it back.
+    private(set) var isResolved = false
 
     var accountIndex: UInt32? {
         scope.map { Self.accountBase + $0.identityIndex }
@@ -135,7 +141,8 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// A new scope prepares its account at once, so the next shielded sync pass scans it. A preparation the
     /// SDK refuses (before the wallet's shielded bind) changes nothing: the pass end prepares again.
     func setScope(_ newScope: IdentityShieldedScope?) {
-        guard newScope != scope else { return }
+        guard newScope != scope || !isResolved else { return }
+        isResolved = true
         reset(to: newScope)
         state = newScope == nil ? .noIdentity : .syncing
         guard let newScope else { return }
@@ -151,6 +158,15 @@ final class IdentityShieldedAccountStore: ObservableObject {
             self.preparedScope = newScope
             self.passRequest?()
         }
+    }
+
+    /// The sync owner no longer knows whether the wallet has an active identity: the scope and any hold are
+    /// dropped and the balance is not known until the scope is decided again.
+    func markUnresolved() {
+        guard isResolved else { return }
+        isResolved = false
+        reset(to: nil)
+        state = .unresolved
     }
 
     private func reset(to newScope: IdentityShieldedScope?) {
@@ -377,7 +393,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
             // still says Unknown (AC-02).
             heldRead = nil
             state = .held(expected: nil)
-        case .noIdentity, .syncing, .unknown, .held:
+        case .unresolved, .noIdentity, .syncing, .unknown, .held:
             heldRead = nil
             state = newState
         case .available:

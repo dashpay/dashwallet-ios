@@ -40,6 +40,7 @@ struct HomeBalanceView: View {
     @ObservedObject var viewModel: BalanceModel
     @ObservedObject private var platformSync = PlatformAddressSyncCoordinator.shared
     @ObservedObject private var shieldedSync = ShieldedSyncMonitor.shared
+    @ObservedObject private var identityShielded = PlatformAddressSyncCoordinator.shared.identityShielded
     @State private var opacity: Double = 0.3
     var onLongPress: () -> Void
     /// Tap on a row: opens the what-is-this-balance info sheet.
@@ -66,7 +67,8 @@ struct HomeBalanceView: View {
             platformState: platformSync.platformBalanceState,
             shieldedCredits: platformSync.shieldedBalanceState.credits,
             showsPlatformBalance: showsPlatformBalance,
-            holds: platformSync.shieldedHolds)
+            holds: platformSync.shieldedHolds,
+            identityShielded: identityShielded.state)
     }
 
     var body: some View {
@@ -266,9 +268,9 @@ struct HomeBalanceView: View {
 
 }
 
-/// Home's total: the known total, with «Syncing» under it while Shielded is held (its expected balance counted), «—»
-/// with «Syncing» while held with no expected balance, or «—» with «Balance unavailable» before the transparent
-/// balance is read. Fed by `HomeBalancePresentation`, so it previews from fixed inputs.
+/// Home's total: the known total, with «Syncing» under it while Shielded or Identity Shielded is held (its expected
+/// balance counted, or «—» when that is not known) and «Known balance» while it leaves out a balance not read yet,
+/// or «—» with «Balance unavailable» before the transparent balance is read. Fed by `HomeBalancePresentation`, so it previews from fixed inputs.
 struct HomeBalanceTotal: View {
     let balance: HomeBalancePresentation
     let fiat: (UInt64) -> String
@@ -389,6 +391,45 @@ private func homeBalancePreview(_ balance: HomeBalancePresentation, scanning: Bo
     homeBalancePreview(HomeBalancePresentation(
         transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
         showsPlatformBalance: false), scanning: true)
+}
+
+#Preview("Identity Shielded in the total") {
+    // Identity Shielded has no row: the rows add up to less than the total.
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .available(150_000_000_000)))
+}
+
+#Preview("Identity Shielded syncing") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .syncing))
+}
+
+#Preview("Identity Shielded held") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .held(expected: 150_000_000_000)))
+}
+
+#Preview("Identity Shielded held, expected balance not known") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .held(expected: nil)))
+}
+
+#Preview("Shielded held, Identity Shielded not read") {
+    // Both markers: the figure is held and leaves out a balance not read yet.
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_000_000_000,
+        showsPlatformBalance: false, isShieldedHeld: true, shieldedExpectedCredits: 78_500_000_000,
+        identityShielded: .syncing))
+}
+
+#Preview("Identity Shielded unknown") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .available(120_000_000_000), shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: true, identityShielded: .unknown))
 }
 
 #Preview("Not held") {
