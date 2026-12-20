@@ -1182,6 +1182,22 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertNotNil(model.pendingBannerText, "the form says why")
     }
 
+    func testAHoldOfTheOtherSideDropsAPairMaxAndKeepsItsFigure() async {
+        let calls = Calls()
+        let store = await store(balance: balance)
+        let model = identityToShielded(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.fillMaxFromWallet()
+        await waitUntil { model.canContinue }
+        let figure = model.amountText
+
+        model.applyShieldedHolds(hold(0))
+        model.applyShieldedHolds(.none)
+
+        await waitUntil { calls.amounts.count >= 2 && model.canContinue }
+        XCTAssertEqual(model.amountText, figure, "the amount stays as typed (AC-17)")
+        XCTAssertEqual(calls.amounts.last, .exact(credits(ofDash: figure)), "planned as the figure, not a new sweep")
+    }
+
     func testAnOpenReviewKeepsTheAmountItWasMadeOf() async throws {
         let calls = Calls()
         let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))

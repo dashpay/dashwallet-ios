@@ -708,6 +708,8 @@ final class InternalTransferViewModel: ObservableObject {
     private var pairSlotKey: PairPlanKey?
     /// The pair as the last input left it; a change from it resets what no longer applies.
     private var lastPairContext: PairContext?
+    /// Whether the pair was held at the last input.
+    private var lastPairHeld = false
     /// The source balance last read for an identity scope and account: an unread spell that returns the same
     /// balance is the same plan.
     private var pairLastRead: (scope: IdentityShieldedScope, account: UInt32, credits: UInt64)?
@@ -3025,6 +3027,11 @@ final class InternalTransferViewModel: ObservableObject {
         let new = pairContext
         let old = lastPairContext
         lastPairContext = new
+        let wasPairHeld = lastPairHeld
+        lastPairHeld = isPairHeld
+        // A hold of either side: a Max planned before is a plan the hold changes; the amount stays as typed and is
+        // planned again when the hold ends (AC-17).
+        if isPairHeld, !wasPairHeld { isPairMax = false }
         if let new, case .read(let credits) = new.source, let scope = new.scope, let account = new.account {
             pairLastRead = (scope, account, credits)
         }
@@ -3036,11 +3043,6 @@ final class InternalTransferViewModel: ObservableObject {
                 // Another identity: the amount was typed for the old one, on either side.
                 isPairMax = false
                 clearsAmount = true
-            }
-            if old.source.isRead, new.source == .held {
-                // A Max planned before the hold is a plan of notes the hold changes: the amount stays as typed and is
-                // planned again when the hold ends (AC-17).
-                isPairMax = false
             }
             if new.side == .source, old.source != .notRead, new.source == .notRead {
                 // An identity source no longer read can move no amount and no Max. A read one loses its amount; one
