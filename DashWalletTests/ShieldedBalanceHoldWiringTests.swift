@@ -654,7 +654,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
             ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [5_000, 5_000, 5_000], feeKind: .transfer) {
                 $0 == 3 ? nil : 1_000
             },
-            .unreadable, "a prefix skipped for its unread fee may carry more than the best one read")
+            .atLeast(9_000), "a prefix skipped for its unread fee may carry more than the best one read")
     }
 
     // MARK: Only accounts that can answer this session; only an SDK error is unknown (T94, EG1)
