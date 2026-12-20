@@ -183,10 +183,13 @@ enum ShieldedSweepPlanner {
 
 /// The most one shielded transition can carry from Shielded's stored notes.
 enum ShieldedSpendCeiling: Equatable {
+    /// Every fee the planner asked for was read: no amount above it fits.
     case known(UInt64)
+    /// A fee could not be read: at least this fits, and a larger amount may or may not.
+    case atLeast(UInt64)
     /// No unspent note is stored.
     case noNotes
-    /// The notes or the fee estimate could not be read.
+    /// The notes could not be read, or no fee was read for any prefix that might fit.
     case unreadable
 }
 
@@ -586,16 +589,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
         noteValues: [UInt64], feeKind: PlatformWalletManager.ShieldedFeeKind, feeForActions: (Int) -> UInt64?
     ) -> ShieldedSpendCeiling {
         guard !noteValues.isEmpty else { return .noNotes }
-        // A fee the planner asked for and could not read leaves the ceiling unknown: a prefix it skipped may fit.
+        // A fee the planner asked for and could not read: a prefix it skipped may carry more than the best one read.
         var unreadFee = false
         let best = ShieldedSweepPlanner.bestCandidate(noteValues: noteValues) { actionCount in
             let fee = feeForActions(actionCount)
             if fee == nil { unreadFee = true }
             return fee
         }
-        guard !unreadFee else { return .unreadable }
-        guard let best else { return .known(0) }
-        return .known(recipientCredits(ofSpend: best.amountCredits, feeKind: feeKind))
+        guard let best else { return unreadFee ? .unreadable : .known(0) }
+        let credits = recipientCredits(ofSpend: best.amountCredits, feeKind: feeKind)
+        return unreadFee ? .atLeast(credits) : .known(credits)
     }
 
     /// The ceiling for a screen's amount check; `nil` while it is not known (the screen falls back to its balance
@@ -605,7 +608,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     ) -> UInt64? {
         switch oneTransactionCeiling(feeKind: feeKind) {
         case .known(let credits): return credits
-        case .noNotes, .unreadable: return nil
+        case .atLeast, .noNotes, .unreadable: return nil
         }
     }
 
@@ -653,6 +656,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case .known(let ceiling):
             guard amountCredits > ceiling else { return false }
             handleFailure(CoordinatorError.shieldedAmountExceedsBundle(ceiling))
+        case .atLeast(let carried):
+            // A known prefix carries the amount: it goes. Above it the answer needs the fee that was not read.
+            guard amountCredits > carried else { return false }
+            handleFailure(CoordinatorError.shieldedBalanceUnavailable)
         case .noNotes, .unreadable:
             // No note set to carry the amount, or none that could be read: nothing is sent, the holder retries.
             handleFailure(CoordinatorError.shieldedBalanceUnavailable)
