@@ -70,6 +70,8 @@ protocol IdentityShieldedSDKCalling: AnyObject {
     func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading
     /// Whether a read error is one a fresh read would not hit: the read is retried, not published as failed.
     func isTransientReadError(_ error: Error) -> Bool
+    /// Whether a transient error may also be a lasting failure: the SDK reports both with one error.
+    func mayBeLastingFailure(_ error: Error) -> Bool
 }
 
 @MainActor
@@ -94,9 +96,9 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// The one pass-end read in flight, and whether a pass ended while it ran (it then reads once more).
     private var readTask: Task<Void, Never>?
     private var readRequested = false
-    /// Pass ends in a row that kept the last state on a busy or cancelled read or preparation. The SDK reports
-    /// a lasting failure with the same error as a busy store (dashpay/platform#7213), so after
-    /// `keptPassLimit` of them the card turns Unknown (owner, 2026-12-20).
+    /// Pass ends in a row that kept the last state on an error that may also be a lasting failure: the SDK
+    /// reports one with the same error as a busy store (dashpay/platform#7213), so after `keptPassLimit` of
+    /// them the card turns Unknown (owner, 2026-12-20). A crossed bind and a cancelled read do not count.
     private var keptPasses = 0
     static let keptPassLimit = 3
 
@@ -235,6 +237,10 @@ final class IdentityShieldedAccountStore: ObservableObject {
     /// Keeps the last state for this pass end, or turns the card Unknown once `keptPassLimit` pass ends in a
     /// row kept it.
     private func keepLastState(_ step: String, _ error: Error, epoch: UInt64) {
+        guard sdk.mayBeLastingFailure(error) else {
+            DWLogger.log("IDENTITY-SHIELDED \(step) kept the last state reason=\(AppLogMessage.errorSummary(error))")
+            return
+        }
         keptPasses += 1
         guard keptPasses >= Self.keptPassLimit else {
             DWLogger.log("IDENTITY-SHIELDED \(step) kept the last state passes=\(keptPasses) reason=\(AppLogMessage.errorSummary(error))")
@@ -317,6 +323,12 @@ final class SwiftDashSDKIdentityShieldedCalls: IdentityShieldedSDKCalling {
     /// it as a wallet operation error with no type of its own): a fresh read is safe. Everything else is final.
     func isTransientReadError(_ error: Error) -> Bool {
         if let error = error as? ShieldedLocalBalanceReadError, error == .bindingChanged { return true }
+        if let error = error as? PlatformWalletError, case .walletOperation = error { return true }
+        return false
+    }
+
+    /// The busy store's error, which also covers lasting native failures.
+    func mayBeLastingFailure(_ error: Error) -> Bool {
         if let error = error as? PlatformWalletError, case .walletOperation = error { return true }
         return false
     }

@@ -63,7 +63,8 @@ switch.
   and the next pass end reads again (the SDK's `localShieldedBalanceSnapshot` contract; owner,
   2026-12-20). Busy has no error type of its own yet (dashpay/platform#7213), so every
   `walletOperation` from the read or the preparation counts as busy; since a lasting failure comes
-  with the same error, three pass ends in a row that kept the state turn the card `unknown`.
+  with the same error, three pass ends in a row that kept the state on it turn the card `unknown`
+  (a crossed bind and a cancelled read do not count).
 - One pass-end read runs at a time, and a scope epoch drops a result of an earlier scope session,
   also after the scope went away and came back equal: a newer read is never replaced by an older one.
 

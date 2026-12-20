@@ -53,6 +53,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         }
 
         func isTransientReadError(_ error: Error) -> Bool { error is TransientFailure }
+        func mayBeLastingFailure(_ error: Error) -> Bool { error is TransientFailure }
 
         func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading {
             readCalls.append(scope)
@@ -145,8 +146,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
     func testThreePassEndsInARowThatKeptTheStateTurnTheCardUnknown() async {
         // A lasting failure comes with the same error as a busy store: it must not keep an old amount forever.
         let sdk = FakeSDK()
-        sdk.readResults = [.success(.scannedThisSession(1))]
-            + Array(repeating: .failure(TransientFailure()), count: 6) + [.failure(CancellationError())]
+        sdk.readResults = [.success(.scannedThisSession(1))] + Array(repeating: .failure(TransientFailure()), count: 9)
         let store = makeStore(sdk)
         store.setScope(scopeA)
         await store.syncPassFinished()
@@ -155,6 +155,16 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(store.state, .available(1), "two pass ends keep the amount")
         await store.syncPassFinished()
         XCTAssertEqual(store.state, .unknown, "the third in a row turns it Unknown")
+    }
+
+    func testCancelledReadsNeverTurnTheCardUnknown() async {
+        // A cancelled read is not ambiguous: its owner (Clear, stop, a failed bind) applies the outcome.
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(1))] + Array(repeating: .failure(CancellationError()), count: 4)
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        for _ in 0..<5 { await store.syncPassFinished() }
+        XCTAssertEqual(store.state, .available(1))
     }
 
     func testAPublishedReadStartsTheCountOfKeptPassEndsAgain() async {
@@ -309,6 +319,9 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertFalse(calls.isTransientReadError(CancellationError()))
         XCTAssertFalse(calls.isTransientReadError(SwiftDashSDKIdentityShieldedCalls.CallError.managerChanged))
         XCTAssertFalse(calls.isTransientReadError(FakeFailure()))
+        XCTAssertTrue(calls.mayBeLastingFailure(PlatformWalletError.walletOperation("busy")))
+        XCTAssertFalse(calls.mayBeLastingFailure(ShieldedLocalBalanceReadError.bindingChanged))
+        XCTAssertFalse(calls.mayBeLastingFailure(CancellationError()))
     }
 
     func testInitialStateIsNoIdentity() {

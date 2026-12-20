@@ -174,6 +174,7 @@ private final class PreviewIdentityShieldedSDK: IdentityShieldedSDKCalling {
     func prepare(scope: IdentityShieldedScope) async throws {}
     func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { .noHistory }
     func isTransientReadError(_ error: Error) -> Bool { false }
+    func mayBeLastingFailure(_ error: Error) -> Bool { false }
 }
 #endif
 #endif

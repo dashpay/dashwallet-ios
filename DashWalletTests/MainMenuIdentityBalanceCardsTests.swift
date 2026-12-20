@@ -15,6 +15,7 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         func prepare(scope: IdentityShieldedScope) async throws {}
 
         func isTransientReadError(_ error: Error) -> Bool { false }
+        func mayBeLastingFailure(_ error: Error) -> Bool { false }
 
         func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading {
             let result = readResults.isEmpty ? .success(.noHistory) : readResults.removeFirst()
