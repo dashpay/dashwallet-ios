@@ -40,8 +40,8 @@ enum ShieldedHoldReason: Equatable {
             String(localized: "A transfer is still confirming. Don't resend it.",
                    comment: "Internal Transfer: a submitted transfer has no settled outcome yet")
         case .awaitingScan:
-            String(localized: "Balances are updating after your last transfer. This can take a few minutes.",
-                   comment: "Internal Transfer: a balance waits for the sync that finds a transfer's notes")
+            String(localized: "Your Shielded balance is updating. This can take a few minutes.",
+                   comment: "A Shielded balance waits for a sync: a transfer's notes not found yet, or the balance not read yet")
         }
     }
 
@@ -415,7 +415,8 @@ enum ShieldedBalanceHoldPredicate {
 enum ShieldedSpendRefusal: Error, Equatable {
     /// A transfer holds the source account (or one is running from it).
     case held(ShieldedHoldReason)
-    /// The holds of the balance's wallet are not read yet (a wallet switch, a relaunch): try again.
+    /// The holds of the balance's wallet are not read yet, or the spend runs on another wallet than the balance's (a
+    /// wallet switch, a relaunch): try again.
     case balanceNotRead
 }
 
@@ -423,7 +424,9 @@ extension ShieldedSpendRefusal: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .held(let reason):
-            return reason.heldBannerText
+            let why = reason.heldBannerText
+            return String(localized: "Nothing was sent. \(why)",
+                          comment: "A shielded spend refused before sending because the balance is held; the reason follows")
         case .balanceNotRead:
             return String(
                 localized: "Your Shielded balance is still loading. Nothing was sent. Try again in a moment.",
@@ -441,7 +444,7 @@ struct ShieldedSpendTicket: Equatable {
 /// The sync owner's side of a shielded spend: the one place a spend starts and ends.
 @MainActor
 protocol ShieldedSpendGate: AnyObject {
-    func beginShieldedSpend(account: UInt32) throws -> ShieldedSpendTicket
+    func beginShieldedSpend(account: UInt32, walletId: Data) throws -> ShieldedSpendTicket
     func endShieldedSpend(_ ticket: ShieldedSpendTicket, sentNothing: Bool)
 }
 
@@ -451,13 +454,14 @@ extension PlatformAddressSyncCoordinator: ShieldedSpendGate {}
 /// Before the SDK call the sync owner reads the holds again and refuses a held or unread source
 /// (`ShieldedSpendRefusal`, nothing sent), else marks the source held. After it, on every path, it hears the
 /// outcome: nothing sent for certain (`SpendFailureProof`) drops the mark, anything else keeps it until a pass.
-/// Errors are rethrown. `gate` is the sync owner unless a test brings one.
+/// Errors are rethrown. `walletId` is the wallet the spend runs on: refused unless it is the Shielded balance's.
+/// `gate` is the sync owner unless a test brings one.
 @MainActor
 func runShieldedSpend<T>(
-    account: UInt32 = 0, gate: ShieldedSpendGate? = nil, _ spend: () async throws -> T
+    account: UInt32 = 0, walletId: Data, gate: ShieldedSpendGate? = nil, _ spend: () async throws -> T
 ) async throws -> T {
     let gate = gate ?? PlatformAddressSyncCoordinator.shared
-    let ticket = try gate.beginShieldedSpend(account: account)
+    let ticket = try gate.beginShieldedSpend(account: account, walletId: walletId)
     do {
         let value = try await spend()
         gate.endShieldedSpend(ticket, sentNothing: false)

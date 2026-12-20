@@ -89195,9 +89195,6 @@
         }
       }
     },
-    "Balances are updating after your last transfer. This can take a few minutes." : {
-      "comment" : "Internal Transfer: a balance waits for the sync that finds a transfer's notes"
-    },
     "Bank Account" : {
       "comment" : "Coinbase/Payment Methods",
       "localizations" : {
@@ -359100,6 +359097,9 @@
     },
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
+    },
+    "Nothing was sent. %@" : {
+      "comment" : "A shielded spend refused before sending because the balance is held; the reason follows"
     },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
@@ -722440,6 +722440,9 @@
           }
         }
       }
+    },
+    "Your Shielded balance is updating. This can take a few minutes." : {
+      "comment" : "A Shielded balance waits for a sync: a transfer's notes not found yet, or the balance not read yet"
     },
     "Your shielded funds are resting. They will be ready around %@ — creating your username before then links it to where the funds came from." : {
       "comment" : "Usernames",

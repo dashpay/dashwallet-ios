@@ -12,7 +12,7 @@ import XCTest
 
 @MainActor
 final class ShieldedHeldRoutesTests: XCTestCase {
-    private let updatingText = "Balances are updating after your last transfer. This can take a few minutes."
+    private let updatingText = "Your Shielded balance is updating. This can take a few minutes."
     private let confirmingText = "A transfer is still confirming. Don't resend it."
 
     private func hold(_ account: UInt32 = 0, _ reason: ShieldedHoldReason = .awaitingScan) -> ShieldedHoldState {
@@ -113,5 +113,16 @@ final class ShieldedHeldRoutesTests: XCTestCase {
             holds: .none, balance: .refreshed(1_400_000),
             noteValues: { [1_000_000, 400_000] }, feeForActions: { _ in 1_000 })
         guard case .ready = answer else { return XCTFail("\(answer)") }
+    }
+
+    func testARunningSpendOfShieldedSaysItIsStillConfirming() {
+        let running = ShieldedHoldState(held: [:], shieldedReconciling: false, spending: [0])
+        XCTAssertEqual(model(target: .core, holds: running).pendingBannerText,
+                       "A transfer is still confirming. Don't resend it.")
+    }
+
+    func testAHoldRefusalSaysNothingWasSent() {
+        let text = ShieldedSpendRefusal.held(.pending).errorDescription ?? ""
+        XCTAssertTrue(text.hasPrefix("Nothing was sent."), text)
     }
 }

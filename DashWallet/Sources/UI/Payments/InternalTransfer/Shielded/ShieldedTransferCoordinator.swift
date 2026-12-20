@@ -627,15 +627,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// Fails closed when a non-sweep amount (what the recipient receives)
-    /// needs more notes than one transition can carry. The amount screens check this too, but the guard
-    /// belongs here as well: it is the last point before authorization and
-    /// proof generation, and it covers callers that never ran that check.
     /// Refuses a spend from Shielded while it is held or its holds are not read yet (AC-17), before the PIN, for every
     /// route and amount, Max included; `runShieldedSpend` checks again right before the SDK call.
-    private func rejectIfShieldedHeld() -> Bool {
+    private func rejectIfShieldedHeld(walletId: Data) -> Bool {
         do {
-            try PlatformAddressSyncCoordinator.shared.checkShieldedSpendNow(account: 0)
+            try PlatformAddressSyncCoordinator.shared.checkShieldedSpendNow(account: 0, walletId: walletId)
             return false
         } catch {
             DWLogger.log("Shielded spend refused before authorization: \(error)")
@@ -644,6 +640,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
+    /// Fails closed when a non-sweep amount (what the recipient receives)
+    /// needs more notes than one transition can carry. The amount screens check this too, but the guard
+    /// belongs here as well: it is the last point before authorization and
+    /// proof generation, and it covers callers that never ran that check.
     private func rejectIfAboveSpendCeiling(
         _ amountCredits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind
@@ -1517,7 +1517,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        if rejectIfShieldedHeld() { return }
+        if rejectIfShieldedHeld(walletId: env.walletId) { return }
         let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .withdrawal) {
@@ -1564,7 +1564,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await runShieldedSpend {
+            try await runShieldedSpend(walletId: env.walletId) {
                 try await env.manager.shieldedWithdraw(
                     walletId: env.walletId,
                     // Per-operation Orchard spend authority (seedless shielded
@@ -1630,7 +1630,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        if rejectIfShieldedHeld() { return }
+        if rejectIfShieldedHeld(walletId: env.walletId) { return }
         let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .unshield) {
@@ -1675,7 +1675,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await runShieldedSpend {
+            try await runShieldedSpend(walletId: env.walletId) {
                 try await env.manager.shieldedUnshield(
                     walletId: env.walletId,
                     // Per-operation Orchard spend authority — see above.
@@ -1987,7 +1987,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // guard as `performWithdraw`, so a note that was spent or discovered
         // between Max and confirm fails closed instead of building a bundle
         // the pool can no longer fund exactly.
-        if rejectIfShieldedHeld() { return }
+        if rejectIfShieldedHeld(walletId: env.walletId) { return }
         let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .transfer) {
@@ -2013,7 +2013,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await runShieldedSpend {
+            try await runShieldedSpend(walletId: env.walletId) {
                 try await env.manager.shieldedTransfer(
                     walletId: env.walletId,
                     // Per-operation Orchard spend authority — see `performWithdraw`.
