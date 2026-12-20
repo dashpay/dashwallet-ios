@@ -867,7 +867,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
             outcome = .confirmed
         } catch let refusal as ShieldedSpendRefusal {
-            // The sync owner refused before the SDK call: a transfer holds the source, nothing was sent.
+            // The sync owner refused before the SDK call: a transfer holds the source, nothing was sent, and the
+            // review stays confirmable.
+            submittedReviewIds.remove(review.id)
             DWLogger.log("\(line) refused, \(refusal)")
             return .busy
         } catch PlatformWalletError.shieldedPlanChanged {

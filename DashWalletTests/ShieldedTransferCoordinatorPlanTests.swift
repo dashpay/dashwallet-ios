@@ -573,6 +573,18 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         XCTAssertEqual(sent, .confirmed, "the review was not consumed by the refusal")
     }
 
+    func testAReviewRefusedAtTheSpendsStartAfterThePINStaysConfirmable() async throws {
+        let f = try makeFixture()
+        f.gate.beginRefusal = .held(.pending)
+        let review = makeReview()
+        let refused = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(refused, .busy)
+
+        f.gate.beginRefusal = nil
+        let sent = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(sent, .confirmed, "a refusal sent nothing and does not consume the review")
+    }
+
     // MARK: - An error of another type never proves nothing was sent
 
     func testAnErrorOfAnotherTypeNeverProvesNothingWasSent() {
