@@ -645,6 +645,11 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(
             ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [500], feeKind: .transfer) { _ in 1_000 },
             .known(0), "notes below their fee carry nothing: the amount is refused as too large, not as a retry")
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [5_000], feeKind: .transfer) {
+                $0 == 1 ? 1_000 : nil
+            },
+            .unreadable, "a fee the planner asks for and cannot read is not «nothing fits»")
     }
 
     // MARK: Only accounts that can answer this session; only an SDK error is unknown (T94, EG1)

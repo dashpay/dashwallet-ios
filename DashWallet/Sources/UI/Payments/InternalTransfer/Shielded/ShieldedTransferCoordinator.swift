@@ -586,9 +586,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
         noteValues: [UInt64], feeKind: PlatformWalletManager.ShieldedFeeKind, feeForActions: (Int) -> UInt64?
     ) -> ShieldedSpendCeiling {
         guard !noteValues.isEmpty else { return .noNotes }
-        guard feeForActions(1) != nil else { return .unreadable }
-        guard let best = ShieldedSweepPlanner.bestCandidate(noteValues: noteValues, feeForActions: feeForActions)
-        else { return .known(0) }
+        // Every fee the planner asked for must have been read for «nothing fits» to mean 0.
+        var unreadFee = false
+        let best = ShieldedSweepPlanner.bestCandidate(noteValues: noteValues) { actionCount in
+            let fee = feeForActions(actionCount)
+            if fee == nil { unreadFee = true }
+            return fee
+        }
+        guard let best else { return unreadFee ? .unreadable : .known(0) }
         return .known(recipientCredits(ofSpend: best.amountCredits, feeKind: feeKind))
     }
 
