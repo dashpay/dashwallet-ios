@@ -551,6 +551,22 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(coordinator.shieldedHolds.spending, [], "nothing marked")
     }
 
+    func testASpendThatSentNothingReleasesThePendingHoldItsRowStartedWithNoPass() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        try insertHeldPayment(status: 0)
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.reason, .pending)
+
+        // The SDK refused it for certain: the row is Failed.
+        let rows = try context.fetch(FetchDescriptor<PersistentShieldedActivity>())
+        rows.forEach { $0.status = 2 }
+        try context.save()
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "offline, no pass: nothing sent holds nothing")
+    }
+
     func testASpendThatSentNothingForCertainIsReleasedWithNoPass() async throws {
         let coordinator = await readCoordinator()
         let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)

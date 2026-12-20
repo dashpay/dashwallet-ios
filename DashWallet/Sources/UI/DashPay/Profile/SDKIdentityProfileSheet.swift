@@ -674,7 +674,14 @@ final class IdentityTopUpViewModel: ObservableObject {
     }
 
     private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
-        guard canTopUp(from: source) else { return nil }
+        guard canTopUp(from: source) else {
+            // Held after the screen checked it: refused before any spend, and said so.
+            if source == .shielded, let reason = shieldedHoldReason() {
+                errorMessage = ShieldedSpendRefusal.held(reason).localizedDescription
+                failureSentNothing = true
+            }
+            return nil
+        }
         failureSentNothing = false
         spendCalled = false
         secondLegCalled = false

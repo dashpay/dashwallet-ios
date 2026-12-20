@@ -423,10 +423,14 @@ enum ShieldedSpendRefusal: Error, Equatable {
 extension ShieldedSpendRefusal: LocalizedError {
     var errorDescription: String? {
         switch self {
-        case .held(let reason):
-            let why = reason.heldBannerText
-            return String(localized: "Nothing was sent. \(why)",
-                          comment: "A shielded spend refused before sending because the balance is held; the reason follows")
+        case .held(.pending):
+            return String(
+                localized: "Nothing was sent: an earlier transfer from this balance is still confirming. Try again once it settles.",
+                comment: "A shielded spend refused before sending: an earlier transfer from the same balance has no outcome yet")
+        case .held(.awaitingScan):
+            return String(
+                localized: "Nothing was sent: your Shielded balance is updating. Try again in a few minutes.",
+                comment: "A shielded spend refused before sending: the balance waits for a sync")
         case .balanceNotRead:
             return String(
                 localized: "Your Shielded balance is still loading. Nothing was sent. Try again in a moment.",
