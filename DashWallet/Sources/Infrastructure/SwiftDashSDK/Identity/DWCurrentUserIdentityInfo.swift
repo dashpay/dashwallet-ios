@@ -133,10 +133,12 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         let mainId = Self.resolveMainIdentityId(
             identities: identities.map { ($0.identityId, $0.identityIndex) },
             mainPick: Self.mainIdentityId(walletId: walletId), pinnedIndex: Self.pinnedIdentityIndex)
-        let registration = DWIdentityRegistrationCoordinator.shared
+        let creating = SwiftDashSDKHost.shared.runningNetwork.flatMap {
+            DWIdentityRegistrationCoordinator.shared.creatingIdentityIndex(walletId: walletId, network: $0)
+        }
         return Self.identityShieldedCandidates(
             identities: identities.map { ($0.identityId, $0.identityIndex) }, mainId: mainId,
-            creatingIdentityIndex: registration.isAttemptActive ? registration.creatingIdentityIndex : nil)
+            creatingIdentityIndex: creating)
     }
 
     /// Every identity is registered except the one in the slot an attempt is creating an identity in; a name

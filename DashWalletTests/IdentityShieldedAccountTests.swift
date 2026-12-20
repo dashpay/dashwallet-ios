@@ -535,6 +535,19 @@ final class IdentityShieldedAccountTests: XCTestCase {
                      "a purchase by an existing identity creates none: the main identity stays in scope")
     }
 
+    func testTheCreatingSlotBelongsOnlyToTheAttemptsWalletAndNetwork() {
+        let mine = Data(repeating: 0x0A, count: 32), other = Data(repeating: 0x0B, count: 32)
+        func slot(active: Bool = true, walletId: Data = mine, network: Network = .testnet) -> UInt32? {
+            DWIdentityRegistrationCoordinator.creatingSlot(
+                attemptActive: active, slot: 3, attemptWalletId: mine, attemptNetwork: .testnet,
+                walletId: walletId, network: network)
+        }
+        XCTAssertEqual(slot(), 3)
+        XCTAssertNil(slot(active: false), "an ended attempt creates nothing")
+        XCTAssertNil(slot(walletId: other), "another wallet's identity in the same slot stays registered")
+        XCTAssertNil(slot(network: .mainnet), "the same wallet on another network stays registered")
+    }
+
     // MARK: Log lines
 
     func testTheActiveIdentityLogLineCarriesNoIdentifier() async {

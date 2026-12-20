@@ -537,6 +537,23 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// treats only that identity as not registered yet.
     private(set) var creatingIdentityIndex: UInt32?
 
+    /// The slot a running attempt creates an identity in, only for the wallet and network the attempt belongs to:
+    /// another wallet's identity in the same slot stays registered.
+    func creatingIdentityIndex(walletId: Data, network: Network) -> UInt32? {
+        Self.creatingSlot(
+            attemptActive: isAttemptActive, slot: creatingIdentityIndex,
+            attemptWalletId: registrationWalletId, attemptNetwork: registrationNetwork,
+            walletId: walletId, network: network)
+    }
+
+    static func creatingSlot(
+        attemptActive: Bool, slot: UInt32?, attemptWalletId: Data?, attemptNetwork: Network?,
+        walletId: Data, network: Network
+    ) -> UInt32? {
+        guard attemptActive, attemptWalletId == walletId, attemptNetwork == network else { return nil }
+        return slot
+    }
+
     /// The kinds of attempt that may create an identity.
     enum CreatingAttempt {
         case createIdentity(existingIdentityId: Data?)
