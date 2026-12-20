@@ -40,6 +40,17 @@ private struct InternalTransferToastModifier: ViewModifier {
     /// Longer: it tells the user not to send again, which must not be missed.
     private static let submittedDuration: TimeInterval = 8
 
+    /// Notices that tell the user not to send again stay up longer.
+    private static func isLongNotice(_ notice: InternalTransferRunner.Notice) -> Bool {
+        switch notice {
+        case .submitted, .identityShielded(.stillConfirming):
+            return true
+        case .started, .busy, .succeeded, .drainPending, .failed, .needsCoinConsolidation,
+             .identityShielded(.done), .identityShielded(.failed), .identityShielded(.busy):
+            return false
+        }
+    }
+
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
@@ -69,8 +80,11 @@ private struct InternalTransferToastModifier: ViewModifier {
                 set: { if $0 == nil, runner.notice?.coinConsolidationCheck != nil { runner.notice = nil } }))
             .animation(.easeInOut(duration: 0.3), value: runner.notice)
             .task(id: runner.notice) {
+                let isLong = runner.notice.map(Self.isLongNotice) == true
                 guard let remaining = runner.notice?.remainingDisplayTime(
-                    raisedAt: runner.noticeRaisedAt, now: Date(), duration: runner.notice == .submitted ? Self.submittedDuration : Self.duration)
+                    raisedAt: runner.noticeRaisedAt,
+                    now: Date(),
+                    duration: isLong ? Self.submittedDuration : Self.duration)
                 else { return }
 
                 guard remaining > 0 else {
@@ -100,6 +114,12 @@ private struct InternalTransferToastModifier: ViewModifier {
         case .busy, .drainPending, .submitted: return .warning
         case .succeeded: return .success
         case .failed, .needsCoinConsolidation: return .error
+        case .identityShielded(let outcome):
+            switch outcome {
+            case .done: return .success
+            case .failed: return .error
+            case .stillConfirming, .busy: return .warning
+            }
         }
     }
 
@@ -129,6 +149,8 @@ private struct InternalTransferToastModifier: ViewModifier {
             return reason
         case .needsCoinConsolidation:
             return AssetLockInputLimit.message
+        case .identityShielded(let outcome):
+            return outcome.message
         }
     }
 }

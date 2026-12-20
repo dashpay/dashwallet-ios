@@ -1001,6 +1001,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		A2C6E984016AD665FFEDAE8F /* ShieldedBalanceHoldWiringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B9C112E55A91DF4A0B06B76 /* ShieldedBalanceHoldWiringTests.swift */; };
 		09CD10D02ACAD531FFC80318 /* ShieldedHeldRoutesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3EC26EFFC10F6C3C30D21C8 /* ShieldedHeldRoutesTests.swift */; };
 		D8F1DDF6548D8DA54EC9B839 /* ShieldedHeldEligibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B6B1015E46ADC48DCF2428 /* ShieldedHeldEligibilityTests.swift */; };
+		481695E33E2D3CACF756F340 /* TransferPreviewExactAmountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFE15B00E2CE7D799B4D4B62 /* TransferPreviewExactAmountTests.swift */; };
 		010772844F55B61A4818A16E /* ShieldedHeldSendAndHomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8E1C0AF1629179D054D70A1 /* ShieldedHeldSendAndHomeTests.swift */; };
 		7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */; };
 		7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */; };
@@ -1334,6 +1335,10 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		C017200000000000000FA3 /* InternalTransferSummaryFigures.swift in Sources */ = {isa = PBXBuildFile; fileRef = C017200000000000000FA1 /* InternalTransferSummaryFigures.swift */; };
 		C017200000000000001102 /* TransferConfirmSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C017200000000000001101 /* TransferConfirmSummary.swift */; };
 		C017200000000000001103 /* TransferConfirmSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C017200000000000001101 /* TransferConfirmSummary.swift */; };
+		C8C8A0000000000000000011 /* IdentityShieldedReviewViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8C8A0000000000000000010 /* IdentityShieldedReviewViewModel.swift */; };
+		C8C8A0000000000000000012 /* IdentityShieldedReviewViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8C8A0000000000000000010 /* IdentityShieldedReviewViewModel.swift */; };
+		C8C8A0000000000000000021 /* IdentityShieldedReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8C8A0000000000000000020 /* IdentityShieldedReviewSheet.swift */; };
+		C8C8A0000000000000000022 /* IdentityShieldedReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8C8A0000000000000000020 /* IdentityShieldedReviewSheet.swift */; };
 		C017200000000000001142 /* InternalTransferConfirmViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C017200000000000001141 /* InternalTransferConfirmViewModel.swift */; };
 		C017200000000000001143 /* InternalTransferConfirmViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C017200000000000001141 /* InternalTransferConfirmViewModel.swift */; };
 		A1D5E1300000000000000002 /* IdentityShieldedTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D5E1300000000000000001 /* IdentityShieldedTransfer.swift */; };
@@ -2067,6 +2072,9 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		1B3E5A7C9D2F4A6B8C0D1E11 /* VotingStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3E5A7C9D2F4A6B8C0D1E12 /* VotingStoreTests.swift */; };
 		1B3E5A7C9D2F4A6B8C0D2E03 /* VoteHistoryDAOTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3E5A7C9D2F4A6B8C0D2E04 /* VoteHistoryDAOTests.swift */; };
 		1B3E5A7C9D2F4A6B8C0D2E01 /* MasternodeVoteCasterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3E5A7C9D2F4A6B8C0D2E02 /* MasternodeVoteCasterTests.swift */; };
+		C7C7A0000000000000000002 /* InternalTransferIdentityShieldedEndpointTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C7A0000000000000000001 /* InternalTransferIdentityShieldedEndpointTests.swift */; };
+		C7C7A0000000000000000004 /* InternalTransferIdentityShieldedFormTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C7A0000000000000000003 /* InternalTransferIdentityShieldedFormTests.swift */; };
+		C7C7A0000000000000000006 /* InternalTransferIdentityShieldedReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C7A0000000000000000005 /* InternalTransferIdentityShieldedReviewTests.swift */; };
 		BABA10000000000000000004 /* IdentityBalanceRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000003 /* IdentityBalanceRefreshTests.swift */; };
 		BABA10000000000000000006 /* DashPayUserLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000005 /* DashPayUserLinkTests.swift */; };
 		BABA10000000000000000008 /* DiagnosticLogExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000007 /* DiagnosticLogExporterTests.swift */; };
@@ -2218,6 +2226,8 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		C017200000000000000EA1 /* ShieldedSubmittedUnconfirmedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedSubmittedUnconfirmedView.swift; sourceTree = "<group>"; };
 		C017200000000000000FA1 /* InternalTransferSummaryFigures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InternalTransferSummaryFigures.swift; sourceTree = "<group>"; };
 		C017200000000000001101 /* TransferConfirmSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferConfirmSummary.swift; sourceTree = "<group>"; };
+		C8C8A0000000000000000010 /* IdentityShieldedReviewViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityShieldedReviewViewModel.swift; sourceTree = "<group>"; };
+		C8C8A0000000000000000020 /* IdentityShieldedReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityShieldedReviewSheet.swift; sourceTree = "<group>"; };
 		C017200000000000001141 /* InternalTransferConfirmViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InternalTransferConfirmViewModel.swift; sourceTree = "<group>"; };
 		A1D5E1300000000000000001 /* IdentityShieldedTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityShieldedTransfer.swift; sourceTree = "<group>"; };
 		C017200000000000001151 /* InternalTransferRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InternalTransferRunner.swift; sourceTree = "<group>"; };
@@ -3177,6 +3187,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		0B9C112E55A91DF4A0B06B76 /* ShieldedBalanceHoldWiringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedBalanceHoldWiringTests.swift; sourceTree = "<group>"; };
 		C3EC26EFFC10F6C3C30D21C8 /* ShieldedHeldRoutesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedHeldRoutesTests.swift; sourceTree = "<group>"; };
 		E4B6B1015E46ADC48DCF2428 /* ShieldedHeldEligibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedHeldEligibilityTests.swift; sourceTree = "<group>"; };
+		CFE15B00E2CE7D799B4D4B62 /* TransferPreviewExactAmountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferPreviewExactAmountTests.swift; sourceTree = "<group>"; };
 		A8E1C0AF1629179D054D70A1 /* ShieldedHeldSendAndHomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedHeldSendAndHomeTests.swift; sourceTree = "<group>"; };
 		7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedRecoveryTapActionTests.swift; sourceTree = "<group>"; };
 		7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSecurityTests.swift; sourceTree = "<group>"; };
@@ -3881,6 +3892,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		1B3E5A7C9D2F4A6B8C0D1E12 /* VotingStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VotingStoreTests.swift; sourceTree = "<group>"; };
 		1B3E5A7C9D2F4A6B8C0D2E04 /* VoteHistoryDAOTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoteHistoryDAOTests.swift; sourceTree = "<group>"; };
 		1B3E5A7C9D2F4A6B8C0D2E02 /* MasternodeVoteCasterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasternodeVoteCasterTests.swift; sourceTree = "<group>"; };
+		C7C7A0000000000000000001 /* InternalTransferIdentityShieldedEndpointTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InternalTransferIdentityShieldedEndpointTests.swift; sourceTree = "<group>"; };
+		C7C7A0000000000000000003 /* InternalTransferIdentityShieldedFormTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InternalTransferIdentityShieldedFormTests.swift; sourceTree = "<group>"; };
+		C7C7A0000000000000000005 /* InternalTransferIdentityShieldedReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InternalTransferIdentityShieldedReviewTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000003 /* IdentityBalanceRefreshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityBalanceRefreshTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000005 /* DashPayUserLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashPayUserLinkTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000007 /* DiagnosticLogExporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLogExporterTests.swift; sourceTree = "<group>"; };
@@ -4058,6 +4072,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				05723F61BFF76C3BB9EF3CDC /* InternalTransferConfirmSheet.swift */,
 				C017200000000000000FA1 /* InternalTransferSummaryFigures.swift */,
 				C017200000000000001101 /* TransferConfirmSummary.swift */,
+				C8C8A0000000000000000010 /* IdentityShieldedReviewViewModel.swift */,
+				C8C8A0000000000000000020 /* IdentityShieldedReviewSheet.swift */,
 				C017200000000000001141 /* InternalTransferConfirmViewModel.swift */,
 				C017200000000000001151 /* InternalTransferRunner.swift */,
 				C017200000000000001161 /* InternalTransferToastModifier.swift */,
@@ -7247,6 +7263,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				1B3E5A7C9D2F4A6B8C0D2E04 /* VoteHistoryDAOTests.swift */,
 				1B3E5A7C9D2F4A6B8C0D2E02 /* MasternodeVoteCasterTests.swift */,
 				BABA10000000000000000003 /* IdentityBalanceRefreshTests.swift */,
+				C7C7A0000000000000000001 /* InternalTransferIdentityShieldedEndpointTests.swift */,
+				C7C7A0000000000000000003 /* InternalTransferIdentityShieldedFormTests.swift */,
+				C7C7A0000000000000000005 /* InternalTransferIdentityShieldedReviewTests.swift */,
 				BABA10000000000000000005 /* DashPayUserLinkTests.swift */,
 				BABA10000000000000000007 /* DiagnosticLogExporterTests.swift */,
 				BABA10000000000000000009 /* PaymentProtocolTests.swift */,
@@ -7329,6 +7348,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				0B9C112E55A91DF4A0B06B76 /* ShieldedBalanceHoldWiringTests.swift */,
 				C3EC26EFFC10F6C3C30D21C8 /* ShieldedHeldRoutesTests.swift */,
 				E4B6B1015E46ADC48DCF2428 /* ShieldedHeldEligibilityTests.swift */,
+				CFE15B00E2CE7D799B4D4B62 /* TransferPreviewExactAmountTests.swift */,
 				A8E1C0AF1629179D054D70A1 /* ShieldedHeldSendAndHomeTests.swift */,
 				7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */,
 				7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */,
@@ -10317,6 +10337,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C6344885F1E0A6C04D3D8437 /* InternalTransferConfirmSheet.swift in Sources */,
 				C017200000000000000FA2 /* InternalTransferSummaryFigures.swift in Sources */,
 				C017200000000000001102 /* TransferConfirmSummary.swift in Sources */,
+				C8C8A0000000000000000011 /* IdentityShieldedReviewViewModel.swift in Sources */,
+				C8C8A0000000000000000021 /* IdentityShieldedReviewSheet.swift in Sources */,
 				C017200000000000001142 /* InternalTransferConfirmViewModel.swift in Sources */,
 				C017200000000000001152 /* InternalTransferRunner.swift in Sources */,
 				A1D5E1300000000000000002 /* IdentityShieldedTransfer.swift in Sources */,
@@ -10440,6 +10462,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				1B3E5A7C9D2F4A6B8C0D2E03 /* VoteHistoryDAOTests.swift in Sources */,
 				1B3E5A7C9D2F4A6B8C0D2E01 /* MasternodeVoteCasterTests.swift in Sources */,
 				BABA10000000000000000004 /* IdentityBalanceRefreshTests.swift in Sources */,
+				C7C7A0000000000000000002 /* InternalTransferIdentityShieldedEndpointTests.swift in Sources */,
+				C7C7A0000000000000000004 /* InternalTransferIdentityShieldedFormTests.swift in Sources */,
+				C7C7A0000000000000000006 /* InternalTransferIdentityShieldedReviewTests.swift in Sources */,
 				BABA10000000000000000006 /* DashPayUserLinkTests.swift in Sources */,
 				BABA10000000000000000008 /* DiagnosticLogExporterTests.swift in Sources */,
 				BABA1000000000000000000A /* PaymentProtocolTests.swift in Sources */,
@@ -10522,6 +10547,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				A2C6E984016AD665FFEDAE8F /* ShieldedBalanceHoldWiringTests.swift in Sources */,
 				09CD10D02ACAD531FFC80318 /* ShieldedHeldRoutesTests.swift in Sources */,
 				D8F1DDF6548D8DA54EC9B839 /* ShieldedHeldEligibilityTests.swift in Sources */,
+				481695E33E2D3CACF756F340 /* TransferPreviewExactAmountTests.swift in Sources */,
 				010772844F55B61A4818A16E /* ShieldedHeldSendAndHomeTests.swift in Sources */,
 				7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */,
 				7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */,
@@ -11480,6 +11506,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				E2D0F4AD56B92356C871F568 /* InternalTransferConfirmSheet.swift in Sources */,
 				C017200000000000000FA3 /* InternalTransferSummaryFigures.swift in Sources */,
 				C017200000000000001103 /* TransferConfirmSummary.swift in Sources */,
+				C8C8A0000000000000000012 /* IdentityShieldedReviewViewModel.swift in Sources */,
+				C8C8A0000000000000000022 /* IdentityShieldedReviewSheet.swift in Sources */,
 				C017200000000000001143 /* InternalTransferConfirmViewModel.swift in Sources */,
 				C017200000000000001153 /* InternalTransferRunner.swift in Sources */,
 				A1D5E1300000000000000003 /* IdentityShieldedTransfer.swift in Sources */,

@@ -324,8 +324,32 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertFalse(calls.mayBeLastingFailure(CancellationError()))
     }
 
-    func testInitialStateIsNoIdentity() {
-        XCTAssertEqual(makeStore(FakeSDK()).state, .noIdentity)
+    func testInitialStateIsUnresolved() {
+        XCTAssertEqual(makeStore(FakeSDK()).state, .unresolved)
+        XCTAssertFalse(makeStore(FakeSDK()).isResolved)
+    }
+
+    // Home's total: deciding that there is no identity publishes, even though the scope stays nil.
+    func testDecidingNoIdentityFromUnresolvedPublishes() {
+        let store = makeStore(FakeSDK())
+        store.setScope(nil)
+        XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertTrue(store.isResolved)
+    }
+
+    func testMarkUnresolvedDropsTheScopeAndTheHold() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(5))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        store.setHeld(true, missingCredits: 600)
+        store.markUnresolved()
+        XCTAssertEqual(store.state, .unresolved)
+        XCTAssertNil(store.scope)
+        XCTAssertFalse(store.isResolved)
+        store.setScope(nil)
+        XCTAssertEqual(store.state, .noIdentity, "a scope decided again publishes")
     }
 
     func testHoldStartIsHeldWithNoFigure() async {
@@ -690,11 +714,11 @@ final class IdentityShieldedAccountTests: XCTestCase {
 
     func testEveryStateCaseIsNamedExplicitly() {
         let states: [IdentityShieldedState] = [
-            .noIdentity, .syncing, .unknown, .available(1), .held(expected: 1), .held(expected: nil),
+            .unresolved, .noIdentity, .syncing, .unknown, .available(1), .held(expected: 1), .held(expected: nil),
         ]
         for state in states {
             switch state {
-            case .noIdentity, .syncing, .unknown, .available, .held: break
+            case .unresolved, .noIdentity, .syncing, .unknown, .available, .held: break
             }
         }
     }
@@ -1272,6 +1296,83 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(sdk.readCalls.count, 3, "the hold end reads the identity's balance again")
     }
 
+    // Before sync binds, the stored identities decide: none active is no identity; an active one waits.
+    func testStoredIdentitiesDecideBeforeSyncBinds() {
+        for (local, expected): ([IdentityShieldedIdentityCandidate]?, IdentityShieldedState) in [
+            ([], .noIdentity),
+            ([candidate(1, index: 0, registered: false, main: true)], .noIdentity),
+            ([candidate(1, index: 0, main: false)], .noIdentity),
+            ([candidate(1, index: 0, main: true)], .unresolved),
+            (nil, .unresolved),
+        ] {
+            let store = makeStore(FakeSDK())
+            let coordinator = PlatformAddressSyncCoordinator(
+                identityShieldedStore: store, notificationCenter: NotificationCenter(),
+                identityShieldedScopeInputs: { _ in nil }, localIdentityCandidates: { _ in local })
+            coordinator.decideNoIdentityFromStoredIdentities(trigger: "test")
+            XCTAssertEqual(store.state, expected, "\(String(describing: local))")
+            XCTAssertNil(store.scope)
+        }
+    }
+
+    // A refresh without scope inputs: the selected host wallet's stored identities decide, as at launch; without
+    // them (a switch that may still hold the previous wallet) the store stays unresolved.
+    func testARefreshWithoutInputsUsesOnlyTheSelectedHostWallet() {
+        for (local, expected): ([IdentityShieldedIdentityCandidate]?, IdentityShieldedState) in [
+            ([], .noIdentity), (nil, .unresolved), ([candidate(1, index: 0, main: true)], .unresolved),
+        ] {
+            let store = makeStore(FakeSDK())
+            let coordinator = PlatformAddressSyncCoordinator(
+                identityShieldedStore: store, notificationCenter: NotificationCenter(),
+                identityShieldedScopeInputs: { _ in nil }, localIdentityCandidates: { _ in local })
+            coordinator.decideNoIdentityFromStoredIdentities(trigger: "local-state")
+            coordinator.refreshIdentityShieldedScope(trigger: "identity-change")
+            XCTAssertEqual(store.state, expected, "a refresh before the bind keeps the local decision")
+        }
+    }
+
+    // A scope already decided is not overruled by stored identities.
+    func testStoredIdentitiesNeverOverruleADecidedScope() {
+        let store = makeStore(FakeSDK())
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
+            localIdentityCandidates: { _ in [] })
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        coordinator.decideNoIdentityFromStoredIdentities(trigger: "test")
+        XCTAssertEqual(store.scope, makeScope(identity: 1, index: 0))
+    }
+
+    // Missing inputs during a hold, then the same identity again: the store turns unresolved, then held again.
+    func testTheSameScopeResolvedAgainDuringAHoldIsHeld() async {
+        let store = makeStore(FakeSDK())
+        let since = Date(timeIntervalSince1970: 1)
+        let scope = ShieldedOwnershipScope(
+            walletId: Data(repeating: 7, count: 32), network: "testnet", managerInstance: ObjectIdentifier(manager))
+        var current: PlatformAddressSyncCoordinator.IdentityShieldedScopeInputs? =
+            inputs([candidate(1, index: 0, main: true)])
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: store, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in current },
+            shieldedHoldReading: { _ in ShieldedHoldRead(
+                scope: scope,
+                held: [IdentityShieldedAccountStore.accountBase: ShieldedBalanceHold(reason: .pending, since: since)])
+            },
+            holdLog: { _ in })
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        XCTAssertEqual(store.state, .held(expected: nil))
+
+        current = nil
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        XCTAssertEqual(store.state, .unresolved)
+        XCTAssertNil(store.scope)
+
+        current = inputs([candidate(1, index: 0, main: true)])
+        coordinator.refreshIdentityShieldedScope(trigger: "test")
+        XCTAssertEqual(store.state, .held(expected: nil))
+        XCTAssertEqual(store.scope, makeScope(identity: 1, index: 0))
+    }
+
     func testAFailedHoldReadKeepsThePublishedHolds() async throws {
         let store = makeStore(FakeSDK())
         let since = Date(timeIntervalSince1970: 1)
@@ -1456,7 +1557,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         center.post(name: SwiftDashSDKWalletState.activeWalletDidChangeNotification, object: nil)
         await waitUntil { store.scope == nil }
         XCTAssertNil(store.scope)
-        XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertEqual(store.state, .unresolved)
         XCTAssertEqual(coordinator.identityShieldedAccounts(ofWallet: walletId), [])
     }
 
@@ -1723,7 +1824,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         await coordinator.identityShieldedSyncPassFinished()
         XCTAssertTrue(sdk.readCalls.isEmpty)
         XCTAssertTrue(sdk.prepareCalls.isEmpty)
-        XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertEqual(store.state, .unresolved)
     }
 
     // AC-05: another identity becomes main -> syncing for the new one, old read dropped.
@@ -1759,7 +1860,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
                                                 managerInstance: ObjectIdentifier(manager))
         await coordinator.identityShieldedSyncPassFinished()
         coordinator.prepareForNetworkSwitch()
-        XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertEqual(store.state, .unresolved)
         XCTAssertNil(store.scope)
     }
 
@@ -1778,7 +1879,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         coordinator.resetIdentityShieldedScopeForWipe()
         sdk.releaseHeldRead()
         await pass.value
-        XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertEqual(store.state, .unresolved)
         XCTAssertNil(store.scope)
     }
 
