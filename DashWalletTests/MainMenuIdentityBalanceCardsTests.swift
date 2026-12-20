@@ -217,6 +217,24 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         XCTAssertEqual(posts, 1)
     }
 
+    func testTheFirstReadOfAnUnchangedBalanceIsPostedOnce() async {
+        // An open More shows Unknown over a stored zero until a read: the first answer changes what it shows,
+        // even when the balance itself did not change. A second identical answer changes nothing.
+        let info = DWCurrentUserIdentityInfo.shared
+        let id = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        var posts = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: Notification.Name("DWDashPayRegistrationStatusUpdatedNotification"), object: nil, queue: nil
+        ) { _ in posts += 1 }
+        _ = await info.readNetworkCredits(
+            identityId: id, isCurrent: { true }, previousBalance: { 0 }, refresh: { 0 }, onFailure: { _ in })
+        XCTAssertEqual(posts, 1, "the first answer is posted")
+        _ = await info.readNetworkCredits(
+            identityId: id, isCurrent: { true }, previousBalance: { 0 }, refresh: { 0 }, onFailure: { _ in })
+        NotificationCenter.default.removeObserver(observer)
+        XCTAssertEqual(posts, 1, "an identical answer is not posted again")
+    }
+
     func testADroppedReadRecordsNothing() async {
         let info = DWCurrentUserIdentityInfo.shared
         let id = Data((0..<32).map { _ in UInt8.random(in: 0...255) })

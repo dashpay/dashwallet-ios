@@ -399,7 +399,8 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     }
 
     /// The read `refreshBalanceFromNetwork` runs, over its wallet calls: a changed balance is published, and
-    /// every answer, an unchanged one included, is recorded as read this session.
+    /// every answer, an unchanged one included, is recorded as read this session. A read that changes what the
+    /// readers show is posted once: a changed balance, or the first answer of the session for the identity.
     @nonobjc
     func readNetworkCredits(
         identityId: Data,
@@ -408,6 +409,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         refresh: () async throws -> UInt64,
         onFailure: (Error) -> Void
     ) async -> Result<UInt64, Error> {
+        var published = false
         let result = await IdentityBalanceRefresh.run(
             isCurrent: isCurrent,
             previousBalance: previousBalance,
@@ -415,23 +417,27 @@ public final class DWCurrentUserIdentityInfo: NSObject {
             publish: { balance in
                 self.invalidate()
                 Self.logger.info("🪪 IDENT-INFO :: refreshed identity balance: \(balance, privacy: .private) credits")
-                NotificationCenter.default.post(
-                    name: Notification.Name("DWDashPayRegistrationStatusUpdatedNotification"),
-                    object: nil)
+                published = true
             },
             onFailure: onFailure)
-        recordNetworkRead(result, identityId: identityId)
+        if recordNetworkRead(result, identityId: identityId) || published {
+            NotificationCenter.default.post(
+                name: Notification.Name("DWDashPayRegistrationStatusUpdatedNotification"), object: nil)
+        }
         return result
     }
 
     /// Records what a network read answered for the identity, unchanged answers included:
     /// `IdentityBalanceRefresh.run` publishes only a change, so a zero over a stored zero
-    /// would otherwise never count as read. A failed or dropped read keeps the last answer.
+    /// would otherwise never count as read. A failed or dropped read keeps the last answer. True when the
+    /// recorded answer changed.
     @nonobjc
-    func recordNetworkRead(_ result: Result<UInt64, Error>, identityId: Data) {
-        guard case .success(let credits) = result, networkReadCredits[identityId] != credits else { return }
+    @discardableResult
+    func recordNetworkRead(_ result: Result<UInt64, Error>, identityId: Data) -> Bool {
+        guard case .success(let credits) = result, networkReadCredits[identityId] != credits else { return false }
         networkReadCredits[identityId] = credits
         invalidate()
+        return true
     }
 
     /// The credits a snapshot of the identity carries. SDK and persisted balances are cached: a successful
