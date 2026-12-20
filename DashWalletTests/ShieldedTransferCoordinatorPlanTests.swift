@@ -564,7 +564,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         f.gate.refusal = .held(.pending)
         let review = makeReview()
         let refused = await f.coordinator.sendReviewedPlan(review)
-        XCTAssertEqual(refused, .busy)
+        XCTAssertEqual(refused, .refused(.held(.pending)), "the reason comes back, nothing sent")
         XCTAssertEqual(f.auth.calls, 0, "no PIN for a refused spend")
         XCTAssertEqual(f.sdk.events, [], "nothing read or sent")
 
@@ -578,7 +578,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         f.gate.beginRefusal = .held(.pending)
         let review = makeReview()
         let refused = await f.coordinator.sendReviewedPlan(review)
-        XCTAssertEqual(refused, .busy)
+        XCTAssertEqual(refused, .refused(.held(.pending)), "the reason comes back, nothing sent")
 
         f.gate.beginRefusal = nil
         let sent = await f.coordinator.sendReviewedPlan(review)
