@@ -1108,6 +1108,50 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertTrue(closes, "no balance to plan from: the review closes instead of showing a plan of the old balance")
         XCTAssertFalse(review.isStale)
     }
+    func testAFreshPlanShownByTheReviewIsTheFormsPlanOnceTheReviewIsCancelled() async throws {
+        let box = LedgerBox(Ledger(balance: balance, fee: fee))
+        let model = shieldedToIdentity(planner: planner(Calls(), box: box))
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+        let review = try XCTUnwrap(model.makeIdentityShieldedReview(sender: OneOutcomeSender(.planChanged)))
+        box.ledger.fee = fee * 2
+
+        let closes = await review.confirm()
+
+        XCTAssertFalse(closes)
+        XCTAssertTrue(review.isStale, "the fresh plan is shown")
+        XCTAssertEqual(model.identityShieldedPlan?.fee, fee * 2, "cancelled, the form shows the same fresh plan")
+        XCTAssertNotNil(model.makeIdentityShieldedReview())
+    }
+
+    func testABalanceThatArrivesWhileTheReviewPlansAgainStillAnswersTheReview() async throws {
+        let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)))
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+        let review = try XCTUnwrap(model.makeIdentityShieldedReview(sender: OneOutcomeSender(.planChanged)))
+
+        let confirm = Task { await review.confirm() }
+        model.applyShieldedBalanceState(.refreshed(balance + 1_000_000))
+        let closes = await confirm.value
+
+        XCTAssertFalse(closes, "the same transfer's newest plan answers the review")
+        XCTAssertTrue(review.isStale)
+    }
+
+    func testAnotherIdentityClearsTheAmountTypedForTheOldOneAtOnce() async {
+        let store = await store(balance: balance)
+        let model = identityToShielded(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+
+        store.setScope(IdentityShieldedScope(
+            walletId: scope.walletId, network: scope.network, identityId: Data(repeating: 0x22, count: 32),
+            identityIndex: scope.identityIndex + 1, managerInstance: scope.managerInstance))
+
+        XCTAssertEqual(model.amountText, "0", "nothing typed for the old identity is planned from the new one")
+        XCTAssertFalse(model.canContinue)
+    }
+
     func testTheFormSendsItsReviewThroughTheSharedRunner() async throws {
         let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)))
         model.amountText = "0.01"
@@ -1154,8 +1198,10 @@ final class IdentityShieldedFormTests: XCTestCase {
         store.setScope(IdentityShieldedScope(
             walletId: scope.walletId, network: scope.network, identityId: Data(repeating: 0x22, count: 32),
             identityIndex: scope.identityIndex + 1, managerInstance: scope.managerInstance))
+        XCTAssertEqual(model.amountText, "0", "the amount was typed for the old identity")
         await store.syncPassFinished()
-        await waitUntil { model.identityShieldedSide == .destination && model.canContinue }
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
         XCTAssertEqual(model.identityShieldedSide, .destination, "the new identity is a destination again")
         let asked = calls.accounts.count
         let closes = await review.confirm()

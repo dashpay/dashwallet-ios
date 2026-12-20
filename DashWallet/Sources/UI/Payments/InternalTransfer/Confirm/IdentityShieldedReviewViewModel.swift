@@ -177,6 +177,7 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
             refusalText = Self.refusalText(refusal, sourceIsIdentity: direction == .identityToShielded)
             return false
         case .staleScope:
+            closedOnStaleScope = true
             // The wallet, network or main identity changed: a plan of the old scope is never shown again.
             // The sheet closes without a notice; the form drops this plan and plans again
             // (`InternalTransferViewModel.identityShieldedReviewEnded`).
@@ -204,6 +205,9 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
                 comment: "Identity Shielded review: the source account's hold is not read yet")
         }
     }
+
+    /// The review closed because its scope was no longer the live one: the form makes its plan again.
+    private(set) var closedOnStaleScope = false
 
     private func close(with notice: Notice) -> Bool {
         isSpent = true
