@@ -369,6 +369,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case addressFundingFeeUnavailable
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         case shieldedSweepChanged
+        /// A transfer holds the Shielded balance (the sync owner's published hold): nothing is planned or sent
+        /// from it until a sync finds the transfer's notes.
+        case shieldedBalanceHeld(ShieldedHoldReason)
         case shieldedAmountExceedsBundle(UInt64)
         case coinJoinDrainRequiresSync
         /// Another attempt is still consuming this asset lock — typically a
@@ -434,6 +437,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "Your Shielded balance changed. Close this confirmation and tap Max again.",
                     comment: "Shielded sweep changed before submit")
+            case .shieldedBalanceHeld(let reason):
+                return reason.heldBannerText
             case .shieldedAmountExceedsBundle(let ceiling):
                 let formatted = (ceiling / 1000).formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.", comment: "Shielded amount above the single-transaction ceiling")
@@ -486,13 +491,21 @@ final class ShieldedTransferCoordinator: ObservableObject {
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
         else { return .unavailable }
         let walletId = wallet.walletId
+        let context = modelContainer.mainContext
+        // A spend in flight reserves its notes before the hold it starts is published: its pending row plans
+        // nothing either.
+        let pendingDescriptor = FetchDescriptor<PersistentShieldedActivity>(
+            predicate: #Predicate { $0.walletId == walletId && $0.accountIndex == 0 && $0.status == 0 })
+        if ((try? context.fetch(pendingDescriptor)) ?? []).contains(where: { !$0.spentNullifiers.isEmpty }) {
+            return .unavailable
+        }
         let balanceCoordinator = PlatformAddressSyncCoordinator.shared
         return sweepAvailability(
             holds: balanceCoordinator.shieldedHolds, balance: balanceCoordinator.shieldedBalanceState,
             noteValues: {
                 let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
                     predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
-                return ((try? modelContainer.mainContext.fetch(noteDescriptor)) ?? [])
+                return ((try? context.fetch(noteDescriptor)) ?? [])
                     .filter { $0.accountIndex == 0 }
                     .map(\.value)
                     .sorted(by: >)
@@ -504,7 +517,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// The Max plan of Shielded (account 0) from its unspent `noteValues`: `.unavailable` while the sync owner's
     /// one published hold holds Shielded (a pending transfer, notes not scanned yet, develop's transient zero), and
-    /// then no note is read.
+    /// then no note is read; `.unavailable` too while the notes do not add up to the published balance (a sync that
+    /// found a transfer's outputs before it marked the notes it spent).
     static func sweepAvailability(
         holds: ShieldedHoldState, balance: ShieldedBalanceState, noteValues readNoteValues: () -> [UInt64],
         feeForActions: (Int) -> UInt64?
@@ -519,7 +533,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             let (sum, overflow) = partial.addingReportingOverflow(value)
             partial = overflow ? UInt64.max : sum
         }
-        guard allCredits != UInt64.max else { return .unavailable }
+        guard allCredits != UInt64.max, allCredits == balance.credits else { return .unavailable }
 
         guard let best = ShieldedSweepPlanner.bestCandidate(
             noteValues: noteValues,
@@ -582,6 +596,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// needs more notes than one transition can carry. The amount screens check this too, but the guard
     /// belongs here as well: it is the last point before authorization and
     /// proof generation, and it covers callers that never ran that check.
+    /// Refuses a spend from Shielded while a transfer holds it (AC-17): the last point before authorization and
+    /// proof generation, for every route and amount, Max included, whatever the screen checked before.
+    private func rejectIfShieldedHeld() -> Bool {
+        guard let reason = PlatformAddressSyncCoordinator.shared.shieldedHolds.reason(of: 0) else { return false }
+        DWLogger.log("Shielded spend refused: the balance is held reason=\(reason)")
+        handleFailure(CoordinatorError.shieldedBalanceHeld(reason))
+        return true
+    }
+
     private func rejectIfAboveSpendCeiling(
         _ amountCredits: UInt64,
         feeKind: PlatformWalletManager.ShieldedFeeKind
@@ -1447,6 +1470,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
+        if rejectIfShieldedHeld() { return }
         let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .withdrawal) {
@@ -1552,6 +1576,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
+        if rejectIfShieldedHeld() { return }
         let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .unshield) {
@@ -1901,6 +1926,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // guard as `performWithdraw`, so a note that was spent or discovered
         // between Max and confirm fails closed instead of building a bundle
         // the pool can no longer fund exactly.
+        if rejectIfShieldedHeld() { return }
         let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .transfer) {

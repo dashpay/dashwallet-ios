@@ -392,14 +392,27 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(lines.contains { $0.hasPrefix("SHIELDED-HOLD end") }, "the old wallet's hold did not end")
     }
 
-    func testNoScopeClearsThePublishedRead() throws {
+    func testNoWalletToReadKeepsThePublishedHolds() throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
 
+        // A runtime rebuilt for the same wallet: nothing to read for a moment, no note found.
         readWallet = nil
+        coordinator.evaluateShieldedHolds(trigger: "wallet-change")
         coordinator.evaluateShieldedHolds(trigger: "sync-start")
+
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "only a read that finds the notes ends a hold")
+    }
+
+    func testAWipeStopOrSwitchClearsThePublishedHolds() throws {
+        try insertHeldPayment()
+        let coordinator = makeCoordinator()
+        coordinator.evaluateShieldedHolds(trigger: "launch")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        coordinator.resetIdentityShieldedScopeForWipe()
 
         XCTAssertEqual(coordinator.shieldedHolds, .none)
     }

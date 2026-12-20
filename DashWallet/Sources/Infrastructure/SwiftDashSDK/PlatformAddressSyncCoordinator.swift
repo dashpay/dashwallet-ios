@@ -417,12 +417,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// the balance that counts them was read, so a check that read keeps every hold already published with its
     /// figure (`keeping`). A check that could not read keeps the holds and drops every figure, on every trigger: it
     /// cannot tell whether a newer transfer holds the account. A figure is published only beside a balance read taken
-    /// after the newest row holding the account (`ShieldedHoldFigureBaseline`).
+    /// after the newest row holding the account (`ShieldedHoldFigureBaseline`). Without a wallet to read (a runtime
+    /// rebuilt for the same wallet, no running network yet) the published holds stay: only a wipe, a stop, a
+    /// network or wallet switch (`resetIdentityShieldedScopeForWipe`) or a read of another wallet replaces them.
     func evaluateShieldedHolds(trigger: String, endsHolds: Bool = false) {
-        guard let fresh = shieldedHoldReading(self) else {
-            clearShieldedHolds()
-            return
-        }
+        guard let fresh = shieldedHoldReading(self) else { return }
         let now = holdClock()
         let previous = shieldedHoldScope == fresh.scope ? shieldedHolds.held : nil
         var read = fresh.readFailed
