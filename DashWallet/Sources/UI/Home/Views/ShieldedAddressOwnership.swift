@@ -19,8 +19,9 @@
 //  The one SDK read of "does this account own this shielded address" that
 //  History uses to pair own transfers. Its scope is the open wallet that
 //  History reads, with or without an identity. Answers are cached per scope;
-//  an unknown answer or an SDK error is kept until the next sync pass, so the
-//  rebuilds of one pass do not ask (and log) it again.
+//  an unknown answer or an SDK error is kept until the next sync pass, or until
+//  `askAgain` when the identity's account is prepared, so the rebuilds of one
+//  pass do not ask (and log) it again.
 //
 
 import Foundation
@@ -81,6 +82,17 @@ final class ShieldedAddressOwnership {
         failedThisPass = false
     }
 
+    /// Whether a question of this pass was left unanswered (an unbound account or an SDK error).
+    var hasUnanswered: Bool {
+        failedThisPass || !unboundThisPass.isEmpty
+    }
+
+    /// Asks again what this pass could not answer: an identity account was prepared since, so the SDK may now
+    /// answer for it.
+    func askAgain() {
+        startNewPass()
+    }
+
     /// One History read: its wallet's scope and its pass, then its questions.
     func answer(
         _ questions: [ShieldedOwnTransferPairing.OwnershipQuestion], scope: ShieldedOwnershipScope?, pass: Int
@@ -115,11 +127,26 @@ final class ShieldedAddressOwnership {
             } catch {
                 failedThisPass = true
                 let source = IdentityShieldedLog.source(question.account)
-                let summary = AppLogMessage.errorSummary(error)
-                DWLogger.log("IDENTITY-SHIELDED ownership query failed \(source) error=\(summary)")
+                if let reason = Self.skipReason(error) {
+                    DWLogger.log("IDENTITY-SHIELDED ownership query skipped \(source) reason=\(reason)")
+                } else {
+                    let summary = AppLogMessage.errorSummary(error)
+                    DWLogger.log("IDENTITY-SHIELDED ownership query failed \(source) error=\(summary)")
+                }
             }
         }
         return result
+    }
+
+    /// Why a query was not made: the manager the scope was set with is gone or replaced, so the next read's
+    /// scope asks again. `nil` for an SDK failure.
+    private static func skipReason(_ error: Error) -> String? {
+        guard let callError = error as? SwiftDashSDKIdentityShieldedCalls.CallError else { return nil }
+        switch callError {
+        case .managerChanged: return "manager changed"
+        case .noManager: return "no manager"
+        case .restoreIncomplete: return nil
+        }
     }
 }
 

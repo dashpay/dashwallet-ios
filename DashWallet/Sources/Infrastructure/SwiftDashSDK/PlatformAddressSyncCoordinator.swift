@@ -399,9 +399,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                                      managerInstance: ObjectIdentifier?, trigger: String = "update") {
         let scope = IdentityShieldedScopeResolver.scope(walletId: walletId, network: network, candidates: candidates,
                                                         managerInstance: managerInstance)
-        identityShieldedWalletAccounts = scope.map { scope in
-            (scope.walletId, candidates.filter(\.isRegistered)
-                .map { IdentityShieldedAccountStore.accountBase + $0.identityIndex }.sorted())
+        // Recorded with or without an identity in scope: the bind scans every identity account of the wallet.
+        identityShieldedWalletAccounts = walletId.map { walletId in
+            IdentityShieldedWalletAccounts(
+                walletId: walletId,
+                accounts: candidates.filter(\.isRegistered)
+                    .map { IdentityShieldedAccountStore.accountBase + $0.identityIndex }.sorted())
         }
         guard scope != identityShielded.scope else { return }
         identityShielded.setScope(scope)
@@ -415,9 +418,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
     }
 
-    /// The shielded accounts of the registered identities of the wallet in scope, main or not; History asks them
-    /// whether an own transfer went to or came from one of them (AC-13).
-    private var identityShieldedWalletAccounts: (walletId: Data, accounts: [UInt32])?
+    /// The shielded accounts of the registered identities of the open wallet, main or not, whether or not one is
+    /// in scope; History asks them whether an own transfer went to or came from one of them (AC-13).
+    @Published private(set) var identityShieldedWalletAccounts: IdentityShieldedWalletAccounts?
 
     func identityShieldedAccounts(ofWallet walletId: Data) -> [UInt32] {
         guard let recorded = identityShieldedWalletAccounts, recorded.walletId == walletId else { return [] }
@@ -427,7 +430,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// Account-0 shielded sync passes that completed a scan this process, with or without an identity in scope;
     /// a failed pass, a skipped pass and a cooldown skip are not counted. History's ownership cache asks again
     /// once per pass what it could not answer.
-    private(set) var shieldedPassCount = 0
+    @Published private(set) var shieldedPassCount = 0
 
     /// Called when an account-0 shielded sync pass finished; reads the active
     /// identity's balance once its scope is known.

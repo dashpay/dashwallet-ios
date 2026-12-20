@@ -314,13 +314,14 @@ final class ShieldedOwnTransferPairingTests: XCTestCase {
 
     // MARK: Row status
 
-    func testAnUnknownStatusIsNotPendingAndStaysVisible() {
+    // AC-10 (owner, 2026-12-20): an outcome not known, recovery stopped included, is pending.
+    func testAnUnknownStatusIsPendingAndStaysVisible() {
         let result = pair([
             row(id: 1, account: shielded, kind: .sent, status: .unknown, cmxs: [1]),
             row(id: 2, account: identity, kind: .received, cmxs: [1])
         ])
         XCTAssertEqual(ids(result), [cmx(1)])
-        XCTAssertEqual(ownTransfer(result.first)?.pending, false)
+        XCTAssertEqual(ownTransfer(result.first)?.pending, true)
     }
 
     // MARK: Ownership questions, asked all at once

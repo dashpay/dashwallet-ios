@@ -159,6 +159,25 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertFalse(capture.texts.contains { $0.contains("raw platform text") }, "\(capture.texts)")
     }
 
+    func testAReplacedOrMissingManagerIsLoggedAsSkippedNotFailed() {
+        let sdk = FakeSDK()
+        sdk.answer = { _, _ in throw SwiftDashSDKIdentityShieldedCalls.CallError.managerChanged }
+        let cache = ShieldedAddressOwnership(sdk: sdk)
+        cache.setScope(scope())
+        let capture = CapturingLogger(marker: "ownership query")
+        DDLog.add(capture, with: .all)
+        _ = owns(cache, account: identity, address: addressA)
+        sdk.answer = { _, _ in throw SwiftDashSDKIdentityShieldedCalls.CallError.noManager }
+        cache.enterPass(2)
+        _ = owns(cache, account: identity, address: addressA)
+        DDLog.flushLog()
+        DDLog.remove(capture)
+        XCTAssertEqual(capture.texts.filter { $0.contains("skipped") }.count, 2, "\(capture.texts)")
+        XCTAssertTrue(capture.texts.contains { $0.contains("reason=manager changed") }, "\(capture.texts)")
+        XCTAssertTrue(capture.texts.contains { $0.contains("reason=no manager") }, "\(capture.texts)")
+        XCTAssertFalse(capture.texts.contains { $0.contains("failed") }, "\(capture.texts)")
+    }
+
     func testTheSamePassNumberIsNotANewPass() {
         let sdk = FakeSDK()
         sdk.answer = { _, _ in throw Boom() }
@@ -606,7 +625,20 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertNotNil(items.first?.ownTransfer)
     }
 
-    func testAnOwnTransferWithAnUnknownStatusSaysUnknownInItsDetailsNotConfirmed() throws {
+    func testAnOwnTransferIsFilteredLikeEverySelfTransfer() throws {
+        let items = try history {
+            self.insert($0, id: 0x47, account: self.shielded, kind: .sent, cmxs: [0xC7], counterparty: self.addressA)
+            self.insert($0, id: 0x47, account: self.identity, kind: .received, cmxs: [0xC7])
+            self.insert($0, id: 0x48, account: self.shielded, kind: .sent, cmxs: [0xC8], counterparty: self.addressB)
+        }
+        let own = try XCTUnwrap(items.first { $0.ownTransfer != nil })
+        let paid = try XCTUnwrap(items.first { $0.ownTransfer == nil })
+        XCTAssertEqual(HomeViewModel.shieldedFilterCategories(of: own), [.shieldedSent, .shieldedReceived])
+        XCTAssertEqual(HomeViewModel.shieldedFilterCategories(of: paid), [.shieldedSent])
+    }
+
+    func testAnOwnTransferWithAnUnknownStatusIsPendingNotConfirmed() throws {
+        // AC-10 (owner, 2026-12-20): an outcome not known, recovery stopped included, is marked pending.
         let items = try history {
             self.insert(
                 $0, id: 0x45, account: self.shielded, kind: .sent, status: .unknown, cmxs: [0xC5],
@@ -615,7 +647,8 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         }
         let item = try XCTUnwrap(items.first)
         XCTAssertNotNil(item.ownTransfer)
-        XCTAssertEqual(item.detailsStatusText, "Unknown")
+        XCTAssertEqual(item.trailingStatusText, "Confirming")
+        XCTAssertEqual(item.detailsStatusText, "Confirming")
         let confirmed = try history {
             self.insert($0, id: 0x46, account: self.shielded, kind: .sent, cmxs: [0xC6], counterparty: self.addressA)
             self.insert($0, id: 0x46, account: self.identity, kind: .received, cmxs: [0xC6])

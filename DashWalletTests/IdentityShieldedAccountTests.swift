@@ -903,6 +903,18 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(coordinator.identityShieldedAccounts(ofWallet: walletId), [])
     }
 
+    // AC-13: the bind scans every identity account of the wallet, so History asks them with no identity in scope.
+    func testTheWalletsRegisteredIdentitiesAreRecordedWithoutAnActiveIdentity() {
+        let coordinator = makeCoordinator(makeStore(FakeSDK()))
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet",
+            candidates: [candidate(1, index: 1, main: false), candidate(2, index: 0, registered: false, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        XCTAssertNil(coordinator.identityShielded.scope, "the main identity is still being created")
+        XCTAssertEqual(coordinator.identityShieldedAccounts(ofWallet: walletId),
+                       [IdentityShieldedAccountStore.accountBase + 1])
+    }
+
     // MARK: - The production scope wiring
 
     private func inputs(
@@ -1191,6 +1203,50 @@ final class IdentityShieldedAccountTests: XCTestCase {
         let other = SwiftDashSDKWalletSource.historyIdentityAccounts(
             walletId: Data(repeating: 8, count: 32), coordinator: coordinator)
         XCTAssertEqual(other.wallet, [])
+        XCTAssertNil(other.active, "another wallet's read never asks this wallet's active identity")
+    }
+
+    // AC-13: History reads again at each event that can answer an ownership question it could not answer.
+    func testHistoryReloadsWhenAnUnansweredOwnershipQuestionCanBeAnswered() async {
+        final class Unbound: ShieldedAddressOwnershipSDKCalling {
+            var answer: Bool?
+
+            func isOwn(scope: ShieldedOwnershipScope, account: UInt32, address: Data) throws -> Bool? { answer }
+        }
+        let sdk = FakeSDK()
+        let store = makeStore(sdk)
+        let ownership = Unbound()
+        let cache = ShieldedAddressOwnership(sdk: ownership)
+        let passes = CurrentValueSubject<Int, Never>(0)
+        let accounts = CurrentValueSubject<IdentityShieldedWalletAccounts?, Never>(nil)
+        var reloads = 0
+        let subscription = HomeViewModel.ownershipReloads(
+            store: store, passes: passes.eraseToAnyPublisher(), walletAccounts: accounts.eraseToAnyPublisher(),
+            cache: cache).sink { reloads += 1 }
+        let scope = ShieldedOwnershipScope(walletId: walletId, network: "testnet",
+                                           managerInstance: ObjectIdentifier(manager))
+        let question = ShieldedOwnTransferPairing.OwnershipQuestion(
+            account: IdentityShieldedAccountStore.accountBase, address: Data(repeating: 1, count: 43))
+        XCTAssertEqual(cache.answer([question], scope: scope, pass: 0), [:], "the account is not bound yet")
+        XCTAssertEqual(reloads, 0, "subscribing alone reloads nothing")
+
+        passes.send(1)
+        XCTAssertEqual(reloads, 1, "a pass ended while a question was unanswered")
+
+        store.setScope(scopeA)
+        XCTAssertEqual(reloads, 2, "the scope changed")
+        ownership.answer = true
+        XCTAssertEqual(cache.answer([question], scope: scope, pass: 1), [question: true],
+                       "an identity account prepared in the same pass is asked again")
+        XCTAssertFalse(cache.hasUnanswered)
+        passes.send(2)
+        XCTAssertEqual(reloads, 2, "nothing unanswered: a pass end reads nothing again")
+
+        accounts.send(IdentityShieldedWalletAccounts(walletId: walletId, accounts: [1]))
+        XCTAssertEqual(reloads, 3, "the wallet's identity accounts changed")
+        accounts.send(IdentityShieldedWalletAccounts(walletId: walletId, accounts: [1]))
+        XCTAssertEqual(reloads, 3)
+        subscription.cancel()
     }
 
     // MARK: - Scope edges: a pass before the identity, a main change, a network switch, a wipe

@@ -74,7 +74,12 @@ Re-review 2026-12-03 (R3, R7):
   accepted by the owner as an exception to AC-16 (spec §5 AC-16).
 - An unknown answer or an SDK error is kept until the next sync pass (the coordinator's count of
   account-0 passes, identity or not), so the rebuilds of one pass
-  ask nothing again; a known answer is kept for the scope.
+  ask nothing again; a known answer is kept for the scope. It is asked again, and History reads
+  again, at the first event that can answer it: the identity's account is prepared (the store turns
+  available) or the scope changes, a sync pass completes while a question is unanswered, or the
+  wallet's identity accounts change (2026-12-20, #1598 self-review). The wallet's identity accounts
+  are recorded with or without an active identity: the bind scans every identity account of the
+  wallet.
 - The cache is keyed by account and address, so the Consequences' «one query per address» reads
   «one query per address and account per wallet scope»: a failed row of Shielded asks one question
   per identity account (re-review of fix round 5).

@@ -774,10 +774,16 @@ enum ShieldedOwnTransferPairing {
         case .pending, .confirmed, .unknown:
             guard let to = owned else { return plain }
             let fee = row.fee.map(ShieldedOwnTransferFee.known) ?? .notKnown
+            // An outcome not known yet is pending (AC-10): a submitted transfer, and one whose recovery was
+            // stopped without a proven outcome (owner, 2026-12-20).
+            let pending: Bool
+            switch row.status {
+            case .pending, .unknown: pending = true
+            case .confirmed, .failed: pending = false
+            }
             return ShieldedPairedRow(
                 entryId: row.entryId, accountIndex: row.accountIndex,
-                kind: .ownTransfer(
-                    from: row.accountIndex, to: to, amount: row.amount, fee: fee, pending: row.status == .pending))
+                kind: .ownTransfer(from: row.accountIndex, to: to, amount: row.amount, fee: fee, pending: pending))
         }
     }
 }

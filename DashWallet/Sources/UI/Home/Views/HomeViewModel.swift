@@ -318,14 +318,38 @@ class HomeViewModel: ObservableObject {
     }
     #endif
 
-    /// Reloads the history when the Identity Shielded scope changes or the store turns `available`: until the
-    /// identity's account is prepared its rows read as plain rows.
+    /// Reloads the history when an ownership question it could not answer may now be answered (AC-13).
     private func observeIdentityShielded() {
         MainActor.assumeIsolated {
-            Self.historyReloads(for: PlatformAddressSyncCoordinator.shared.identityShielded)
+            let coordinator = PlatformAddressSyncCoordinator.shared
+            Self.ownershipReloads(
+                store: coordinator.identityShielded,
+                passes: coordinator.$shieldedPassCount.eraseToAnyPublisher(),
+                walletAccounts: coordinator.$identityShieldedWalletAccounts.eraseToAnyPublisher(),
+                cache: SwiftDashSDKWalletSource.shieldedAddressOwnership)
                 .sink { [weak self] in self?.txReloadRequests.send() }
                 .store(in: &cancellableBag)
         }
+    }
+
+    /// One reload request at each event that can change an ownership answer History pairs by: the Identity
+    /// Shielded scope changes or its account is prepared (the store turns available; the cache asks again what it
+    /// could not answer), a sync pass completes while a question is unanswered, or the wallet's identity accounts
+    /// change.
+    @MainActor
+    static func ownershipReloads(
+        store: IdentityShieldedAccountStore,
+        passes: AnyPublisher<Int, Never>,
+        walletAccounts: AnyPublisher<IdentityShieldedWalletAccounts?, Never>,
+        cache: ShieldedAddressOwnership
+    ) -> AnyPublisher<Void, Never> {
+        let prepared = historyReloads(for: store)
+            .handleEvents(receiveOutput: { MainActor.assumeIsolated { cache.askAgain() } })
+        let passEnded = passes.removeDuplicates().dropFirst()
+            .filter { _ in MainActor.assumeIsolated { cache.hasUnanswered } }
+            .map { _ in () }
+        let accountsChanged = walletAccounts.removeDuplicates().dropFirst().map { _ in () }
+        return prepared.merge(with: passEnded, accountsChanged).eraseToAnyPublisher()
     }
 
     /// One reload request each time the store's scope changes or its balance turns available.
@@ -1573,20 +1597,24 @@ extension HomeViewModel {
         hasRewards: Bool,
         hasMasternodes: Bool
     ) -> Bool {
-        var categories: Set<TransactionFilterCategory> = []
-        switch item.direction {
-        case .incoming:
-            categories.insert(.shieldedReceived)
-        case .outgoing:
-            categories.insert(.shieldedSent)
-        case .selfTransfer:
-            categories.formUnion([.shieldedSent, .shieldedReceived])
-        }
         return passesCategoryFilter(
-            categories: categories,
+            categories: Self.shieldedFilterCategories(of: item),
             selected: selected,
             hasRewards: hasRewards,
             hasMasternodes: hasMasternodes)
+    }
+
+    /// The filter categories a shielded History item falls under. An own transfer moves money between the
+    /// wallet's own balances, like any self transfer.
+    static func shieldedFilterCategories(of item: ShieldedActivityItem) -> Set<TransactionFilterCategory> {
+        switch item.ownTransfer == nil ? item.direction : .selfTransfer {
+        case .incoming:
+            return [.shieldedReceived]
+        case .outgoing:
+            return [.shieldedSent]
+        case .selfTransfer:
+            return [.shieldedSent, .shieldedReceived]
+        }
     }
 
     /// Shared filter check for non-Core history items with precomputed
@@ -2216,7 +2244,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
     static func historyIdentityAccounts(
         walletId: Data, coordinator: PlatformAddressSyncCoordinator = .shared
     ) -> (active: UInt32?, wallet: [UInt32]) {
-        (coordinator.identityShielded.accountIndex, coordinator.identityShieldedAccounts(ofWallet: walletId))
+        // The active identity only of the wallet read: during a wallet switch the store can still hold the other's.
+        let store = coordinator.identityShielded
+        let active = store.scope?.walletId == walletId ? store.accountIndex : nil
+        return (active, coordinator.identityShieldedAccounts(ofWallet: walletId))
     }
 
     /// History's ownership answers for one read: one main-thread hop for every question of the read, asked of

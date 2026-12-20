@@ -64,6 +64,12 @@ enum IdentityShieldedBalanceReading: Equatable {
     case unbound
 }
 
+/// The shielded accounts of an open wallet's registered identities, main or not.
+struct IdentityShieldedWalletAccounts: Equatable {
+    let walletId: Data
+    let accounts: [UInt32]
+}
+
 /// The kind of source an Identity Shielded log line names: never the account number or the identity.
 enum IdentityShieldedLog {
     static func source(_ account: UInt32) -> String {
