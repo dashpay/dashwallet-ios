@@ -738,11 +738,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `feeShownAsUnknown` is what the confirmation the user approved said
     /// about the fee. A confirmation that named the classical figure is
     /// refused, before anything is signed, when the stored balances now show
-    /// credits on post-quantum addresses.
+    /// credits on post-quantum addresses or `verifiedVersion` is one at which
+    /// the network can credit them.
     public func transfer(
         destination: String,
         amount: UInt64,
-        feeShownAsUnknown: Bool
+        feeShownAsUnknown: Bool,
+        verifiedVersion: UInt32?
     ) async throws {
         guard isRunning,
               let addressWallet = platformAddressWallet,
@@ -763,7 +765,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             return sum.overflow ? .max : sum.partialValue
         }
         guard OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: feeShownAsUnknown, postQuantumCredits: postQuantumCredits)
+            feeShownAsUnknown: feeShownAsUnknown,
+            postQuantumCredits: postQuantumCredits,
+            verifiedVersion: verifiedVersion)
         else { throw SendError.balanceChangedSinceConfirmation }
 
         let signer = KeychainSigner(

@@ -1554,13 +1554,15 @@ final class SendViewModel: ObservableObject {
     private static let platformTransferFeeReserveCredits: UInt64 = 100_000_000
 
     /// What a Platform → Platform transfer must leave for its fee. With
-    /// credits on the wallet's own post-quantum addresses it is not known:
+    /// credits on the wallet's own post-quantum addresses, or on a network
+    /// that can credit them (protocol 16 or later, or unproved), it is not known:
     /// Max is then not offered, a typed amount is held to the balance only,
     /// and the SDK refuses, before it signs, an amount its own reserve does
     /// not leave room for.
     private var platformTransferReserve: OwnPlatformFunds.TransferReserve {
         OwnPlatformFunds.transferReserve(
             postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
+            verifiedVersion: verifiedProtocolVersion,
             classicalReserveCredits: Self.platformTransferFeeReserveCredits)
     }
 

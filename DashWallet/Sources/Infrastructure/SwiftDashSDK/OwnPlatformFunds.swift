@@ -69,32 +69,44 @@ enum OwnPlatformFunds {
         case unknown
     }
 
+    /// Whether a transfer may spend post-quantum addresses: the wallet holds
+    /// credits there, or the network can credit them at any moment (the
+    /// proved version is 16 or later, or not known).
+    static func transferMaySpendPostQuantum(postQuantumCredits: UInt64, verifiedVersion: UInt32?) -> Bool {
+        guard postQuantumCredits == 0, let verifiedVersion else { return true }
+        return verifiedVersion >= PlatformRecipientPolicy.postQuantumProtocolVersion
+    }
+
     /// The reserve of a transfer from a wallet holding `postQuantumCredits` on
-    /// post-quantum addresses.
+    /// post-quantum addresses, on a network proved to be at `verifiedVersion`.
     ///
     /// A post-quantum input adds an archive fee that depends on how many such
-    /// inputs the SDK selects, and the SDK has no transfer preflight, so with
-    /// any credits there the reserve is not known.
+    /// inputs the SDK selects, and the SDK has no transfer preflight, so the
+    /// reserve is not known whenever the transfer may spend such an input.
     /// TODO(pv16-transfer-preflight): ask the SDK once it reports the largest
     /// transferable amount.
     static func transferReserve(
-        postQuantumCredits: UInt64, classicalReserveCredits: UInt64
+        postQuantumCredits: UInt64, verifiedVersion: UInt32?, classicalReserveCredits: UInt64
     ) -> TransferReserve {
-        postQuantumCredits == 0 ? .known(classicalReserveCredits) : .unknown
+        transferMaySpendPostQuantum(postQuantumCredits: postQuantumCredits, verifiedVersion: verifiedVersion)
+            ? .unknown : .known(classicalReserveCredits)
     }
 
     /// Whether the fee a transfer's confirmation showed still describes the
     /// transfer about to be signed. A confirmation that named the classical
-    /// figure no longer does once any credits sit on post-quantum addresses:
-    /// the SDK may spend them, and their fee is not that figure.
-    static func transferConfirmationHolds(feeShownAsUnknown: Bool, postQuantumCredits: UInt64) -> Bool {
-        feeShownAsUnknown || postQuantumCredits == 0
+    /// figure no longer does once the transfer may spend post-quantum
+    /// addresses.
+    static func transferConfirmationHolds(
+        feeShownAsUnknown: Bool, postQuantumCredits: UInt64, verifiedVersion: UInt32?
+    ) -> Bool {
+        feeShownAsUnknown
+            || !transferMaySpendPostQuantum(postQuantumCredits: postQuantumCredits, verifiedVersion: verifiedVersion)
     }
 
     /// Shown where Max cannot be offered for a transfer.
     static let transferMaxUnavailableMessage = String(
         localized: "The fee for this transfer isn't known in advance, so the largest amount can't be filled in. Enter an amount instead.",
-        comment: "Send from Platform: Max is unavailable while part of the balance is on post-quantum addresses")
+        comment: "Send from Platform: Max is unavailable while the transfer may spend post-quantum addresses")
 
     /// Says that `credits` of the Platform balance cannot be moved to
     /// Shielded yet; `nil` when there are none.
