@@ -535063,7 +535063,7 @@
       }
     },
     "The fee for this transfer isn't known in advance, so the largest amount can't be filled in. Enter an amount instead." : {
-      "comment" : "Send from Platform: Max is unavailable while part of the balance is on post-quantum addresses"
+      "comment" : "Send from Platform: Max is unavailable while the transfer may spend post-quantum addresses"
     },
     "The final amount you receive may differ from this estimate by up to %lld%% due to price slippage." : {
       "comment" : "Dash DEX",

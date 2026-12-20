@@ -2009,7 +2009,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
             try await PlatformSendExecutor.shared.transfer(
                 destination: destination,
                 amount: amountCredits,
-                feeShownAsUnknown: feeShownAsUnknown)
+                feeShownAsUnknown: feeShownAsUnknown,
+                verifiedVersion: verifiedProtocolVersion())
         } catch {
             handlePlatformSpendError(Self.outsideRecipientError(error))
             return
