@@ -101,16 +101,35 @@ struct ShieldedHoldFigureBaseline {
     }
 }
 
-/// The one published read of the holds for the bound wallet: the predicate's held accounts, plus Shielded
-/// while the sync owner keeps develop's transient zero (`isShieldedBalanceReconciling`). Readers ask this only.
+/// The one published read of the holds for the Shielded balance's wallet and network (`scope`): the predicate's
+/// held accounts, the accounts a spend is running or waiting on (`spending`), and Shielded while the sync owner
+/// keeps develop's transient zero (`isShieldedBalanceReconciling`) or while the balance shown has not had its holds
+/// read yet (`unread`). Readers ask this only.
 struct ShieldedHoldState: Equatable {
     static let none = ShieldedHoldState(held: [:], shieldedReconciling: false)
 
     let held: [UInt32: ShieldedBalanceHold]
     let shieldedReconciling: Bool
+    /// The wallet and network the holds were read for; `nil` before a read.
+    let scope: ShieldedBalanceController.Scope?
+    /// Accounts with a spend that started and whose notes no completed pass has looked for yet.
+    let spending: Set<UInt32>
+    /// A Shielded balance is shown whose holds are not read yet (a wallet switch, a relaunch).
+    let unread: Bool
+
+    init(
+        held: [UInt32: ShieldedBalanceHold], shieldedReconciling: Bool,
+        scope: ShieldedBalanceController.Scope? = nil, spending: Set<UInt32> = [], unread: Bool = false
+    ) {
+        self.held = held
+        self.shieldedReconciling = shieldedReconciling
+        self.scope = scope
+        self.spending = spending
+        self.unread = unread
+    }
 
     func isHeld(_ account: UInt32) -> Bool {
-        held[account] != nil || (account == 0 && shieldedReconciling)
+        held[account] != nil || spending.contains(account) || (account == 0 && (shieldedReconciling || unread))
     }
 
     /// The balance `account` shows: the read one when it is not held; while held, the read one plus what the hold
@@ -120,7 +139,7 @@ struct ShieldedHoldState: Equatable {
     func expectedCredits(of account: UInt32, read: UInt64?) -> UInt64? {
         guard let read else { return nil }
         guard isHeld(account) else { return read }
-        if account == 0, shieldedReconciling { return nil }
+        if spending.contains(account) || (account == 0 && (shieldedReconciling || unread)) { return nil }
         guard let hold = held[account], let missing = hold.missingCredits else { return nil }
         let (sum, overflow) = read.addingReportingOverflow(missing)
         return overflow ? nil : sum
@@ -132,9 +151,12 @@ struct ShieldedHoldState: Equatable {
         isHeld(account) ? nil : read
     }
 
-    /// Why `account` is held, `nil` when it is not; develop's transient zero reads as awaiting a scan.
+    /// Why `account` is held, `nil` when it is not: a running spend is pending; develop's transient zero and an
+    /// unread balance read as awaiting a scan.
     func reason(of account: UInt32) -> ShieldedHoldReason? {
-        held[account]?.reason ?? (isHeld(account) ? .awaitingScan : nil)
+        if spending.contains(account) { return .pending }
+        if let reason = held[account]?.reason { return reason }
+        return isHeld(account) ? .awaitingScan : nil
     }
 }
 
@@ -389,21 +411,59 @@ enum ShieldedBalanceHoldPredicate {
     }
 }
 
-/// Runs a shielded spend made outside the transfer coordinator (the profile top-up, the identity creation from
-/// the pool) and tells the sync owner its outcome on every path: success, an unknown outcome, a rejection or any
-/// other error, which is rethrown. `outcome` is the sync owner's `shieldedSpendOutcome()` unless a test brings one.
+/// Why a shielded spend was not started. Nothing was sent.
+enum ShieldedSpendRefusal: Error, Equatable {
+    /// A transfer holds the source account (or one is running from it).
+    case held(ShieldedHoldReason)
+    /// The holds of the balance's wallet are not read yet (a wallet switch, a relaunch): try again.
+    case balanceNotRead
+}
+
+extension ShieldedSpendRefusal: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .held(let reason):
+            return reason.heldBannerText
+        case .balanceNotRead:
+            return String(
+                localized: "Your Shielded balance is still loading. Nothing was sent. Try again in a moment.",
+                comment: "A shielded spend refused: the balance's holds are not read yet")
+        }
+    }
+}
+
+/// A started shielded spend, as `beginShieldedSpend` marked it.
+struct ShieldedSpendTicket: Equatable {
+    let id: UUID
+    let account: UInt32
+}
+
+/// The sync owner's side of a shielded spend: the one place a spend starts and ends.
 @MainActor
-func reportingShieldedSpendOutcome<T>(
-    outcome: (@MainActor () -> Void)? = nil,
-    _ spend: () async throws -> T
-) async rethrows -> T {
-    let tell = outcome ?? { PlatformAddressSyncCoordinator.shared.shieldedSpendOutcome() }
+protocol ShieldedSpendGate: AnyObject {
+    func beginShieldedSpend(account: UInt32) throws -> ShieldedSpendTicket
+    func endShieldedSpend(_ ticket: ShieldedSpendTicket, sentNothing: Bool)
+}
+
+extension PlatformAddressSyncCoordinator: ShieldedSpendGate {}
+
+/// Runs every shielded spend of the app (`check_shielded_spend_outcome.py` keeps every SDK spend call inside it).
+/// Before the SDK call the sync owner reads the holds again and refuses a held or unread source
+/// (`ShieldedSpendRefusal`, nothing sent), else marks the source held. After it, on every path, it hears the
+/// outcome: nothing sent for certain (`SpendFailureProof`) drops the mark, anything else keeps it until a pass.
+/// Errors are rethrown. `gate` is the sync owner unless a test brings one.
+@MainActor
+func runShieldedSpend<T>(
+    account: UInt32 = 0, gate: ShieldedSpendGate? = nil, _ spend: () async throws -> T
+) async throws -> T {
+    let gate = gate ?? PlatformAddressSyncCoordinator.shared
+    let ticket = try gate.beginShieldedSpend(account: account)
     do {
         let value = try await spend()
-        tell()
+        gate.endShieldedSpend(ticket, sentNothing: false)
         return value
     } catch {
-        tell()
+        gate.endShieldedSpend(ticket, sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: true))
         throw error
     }
 }

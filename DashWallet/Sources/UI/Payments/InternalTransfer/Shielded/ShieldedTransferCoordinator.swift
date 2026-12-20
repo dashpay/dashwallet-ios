@@ -181,6 +181,15 @@ enum ShieldedSweepPlanner {
     }
 }
 
+/// The most one shielded transition can carry from Shielded's stored notes.
+enum ShieldedSpendCeiling: Equatable {
+    case known(UInt64)
+    /// No unspent note is stored.
+    case noNotes
+    /// The notes or the fee estimate could not be read.
+    case unreadable
+}
+
 enum ShieldedSweepAvailability: Equatable {
     case ready(ShieldedSweepPlan)
     /// No plan: Shielded is held, not read, or its notes cannot fund a sweep.
@@ -369,9 +378,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case addressFundingFeeUnavailable
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         case shieldedSweepChanged
-        /// A transfer holds the Shielded balance (the sync owner's published hold): nothing is planned or sent
-        /// from it until a sync finds the transfer's notes.
-        case shieldedBalanceHeld(ShieldedHoldReason)
         case shieldedAmountExceedsBundle(UInt64)
         case coinJoinDrainRequiresSync
         /// Another attempt is still consuming this asset lock — typically a
@@ -437,8 +443,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "Your Shielded balance changed. Close this confirmation and tap Max again.",
                     comment: "Shielded sweep changed before submit")
-            case .shieldedBalanceHeld(let reason):
-                return reason.heldBannerText
             case .shieldedAmountExceedsBundle(let ceiling):
                 let formatted = (ceiling / 1000).formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.", comment: "Shielded amount above the single-transaction ceiling")
@@ -490,29 +494,25 @@ final class ShieldedTransferCoordinator: ObservableObject {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
         else { return .unavailable }
-        let walletId = wallet.walletId
-        let context = modelContainer.mainContext
-        // A spend in flight reserves its notes before the hold it starts is published: its pending row plans
-        // nothing either.
-        let pendingDescriptor = FetchDescriptor<PersistentShieldedActivity>(
-            predicate: #Predicate { $0.walletId == walletId && $0.accountIndex == 0 && $0.status == 0 })
-        if ((try? context.fetch(pendingDescriptor)) ?? []).contains(where: { !$0.spentNullifiers.isEmpty }) {
-            return .unavailable
-        }
         let balanceCoordinator = PlatformAddressSyncCoordinator.shared
         return sweepAvailability(
             holds: balanceCoordinator.shieldedHolds, balance: balanceCoordinator.shieldedBalanceState,
             noteValues: {
-                let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
-                    predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
-                return ((try? context.fetch(noteDescriptor)) ?? [])
-                    .filter { $0.accountIndex == 0 }
-                    .map(\.value)
-                    .sorted(by: >)
+                (try? shieldedNoteValues(in: modelContainer.mainContext, walletId: wallet.walletId)) ?? []
             },
             feeForActions: { actionCount in
                 try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: feeKind, numActions: actionCount)
             })
+    }
+
+    /// Values of Shielded's (account 0) unspent notes, largest first; throws when the store cannot be read.
+    static func shieldedNoteValues(in context: ModelContext, walletId: Data) throws -> [UInt64] {
+        let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
+            predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
+        return try context.fetch(noteDescriptor)
+            .filter { $0.accountIndex == 0 }
+            .map(\.value)
+            .sorted(by: >)
     }
 
     /// The Max plan of Shielded (account 0) from its unspent `noteValues`: `.unavailable` while the sync owner's
@@ -562,19 +562,43 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 followUpCredits: followUpCredits))
     }
 
-    /// Largest amount the recipient can receive from ONE transition — the
-    /// sweep plan's payout (`recipientCredits(ofSpend:feeKind:)`), which is by
-    /// construction the best `ShieldedActionBudget` notes can do. A larger
-    /// amount needs more notes than the 20 KiB state-transition limit admits,
-    /// so it would be rejected at broadcast after the proof was built.
-    ///
-    /// `nil` while the note set is mid-reconcile — the caller then has no
-    /// note-aware bound and falls back to its balance envelope.
+    /// Largest amount the recipient can receive from ONE transition: the best
+    /// payout `ShieldedActionBudget` notes of the stored note set can carry
+    /// (`recipientCredits(ofSpend:feeKind:)`). A larger amount needs more notes
+    /// than the 20 KiB state-transition limit admits, so it would be rejected
+    /// at broadcast after the proof was built. Read from the notes and the fee
+    /// estimates only, whatever holds Shielded or Max can plan; while the notes
+    /// do not match the published balance it is an upper bound.
+    static func oneTransactionCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) -> ShieldedSpendCeiling {
+        guard let wallet = SwiftDashSDKHost.shared.wallet,
+              let modelContainer = SwiftDashSDKHost.shared.modelContainer,
+              let manager = SwiftDashSDKHost.shared.manager,
+              let noteValues = try? shieldedNoteValues(in: modelContainer.mainContext, walletId: wallet.walletId)
+        else { return .unreadable }
+        return oneTransactionCeiling(noteValues: noteValues, feeKind: feeKind) { actionCount in
+            try? manager.estimateShieldedFee(kind: feeKind, numActions: actionCount)
+        }
+    }
+
+    /// The ceiling over `noteValues`: no notes, a best candidate's payout, or unreadable without a fee estimate.
+    static func oneTransactionCeiling(
+        noteValues: [UInt64], feeKind: PlatformWalletManager.ShieldedFeeKind, feeForActions: (Int) -> UInt64?
+    ) -> ShieldedSpendCeiling {
+        guard !noteValues.isEmpty else { return .noNotes }
+        guard let best = ShieldedSweepPlanner.bestCandidate(noteValues: noteValues, feeForActions: feeForActions)
+        else { return .unreadable }
+        return .known(recipientCredits(ofSpend: best.amountCredits, feeKind: feeKind))
+    }
+
+    /// The ceiling for a screen's amount check; `nil` while it is not known (the screen falls back to its balance
+    /// envelope, and the coordinator checks again before the PIN).
     static func spendCeilingCredits(
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> UInt64? {
-        guard case .ready(let plan) = sweepAvailability(feeKind: feeKind) else { return nil }
-        return recipientCredits(ofSpend: plan.amountCredits, feeKind: feeKind)
+        switch oneTransactionCeiling(feeKind: feeKind) {
+        case .known(let credits): return credits
+        case .noNotes, .unreadable: return nil
+        }
     }
 
     /// What the recipient of a spend of `amountCredits` from the pool
@@ -596,13 +620,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// needs more notes than one transition can carry. The amount screens check this too, but the guard
     /// belongs here as well: it is the last point before authorization and
     /// proof generation, and it covers callers that never ran that check.
-    /// Refuses a spend from Shielded while a transfer holds it (AC-17): the last point before authorization and
-    /// proof generation, for every route and amount, Max included, whatever the screen checked before.
+    /// Refuses a spend from Shielded while it is held or its holds are not read yet (AC-17), before the PIN, for every
+    /// route and amount, Max included; `runShieldedSpend` checks again right before the SDK call.
     private func rejectIfShieldedHeld() -> Bool {
-        guard let reason = PlatformAddressSyncCoordinator.shared.shieldedHolds.reason(of: 0) else { return false }
-        DWLogger.log("Shielded spend refused: the balance is held reason=\(reason)")
-        handleFailure(CoordinatorError.shieldedBalanceHeld(reason))
-        return true
+        do {
+            try PlatformAddressSyncCoordinator.shared.checkShieldedSpend(account: 0)
+            return false
+        } catch {
+            DWLogger.log("Shielded spend refused before authorization: \(error)")
+            handleFailure(error)
+            return true
+        }
     }
 
     private func rejectIfAboveSpendCeiling(
@@ -613,10 +641,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
             handleFailure(CoordinatorError.shieldedBalanceUnavailable)
             return true
         }
-        guard let ceiling = Self.spendCeilingCredits(feeKind: feeKind),
-              amountCredits > ceiling
-        else { return false }
-        handleFailure(CoordinatorError.shieldedAmountExceedsBundle(ceiling))
+        switch Self.oneTransactionCeiling(feeKind: feeKind) {
+        case .known(let ceiling):
+            guard amountCredits > ceiling else { return false }
+            handleFailure(CoordinatorError.shieldedAmountExceedsBundle(ceiling))
+        case .noNotes, .unreadable:
+            // No note set to carry the amount, or none that could be read: nothing is sent, the holder retries.
+            handleFailure(CoordinatorError.shieldedBalanceUnavailable)
+        }
         return true
     }
 
@@ -1517,16 +1549,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await env.manager.shieldedWithdraw(
-                walletId: env.walletId,
-                // Per-operation Orchard spend authority (seedless shielded
-                // bind, platform #4125/#4126); the SDK holds the resolver
-                // alive across the FFI call via withExtendedLifetime.
-                resolver: MnemonicResolver(),
-                account: 0,
-                toCoreAddress: coreAddress,
-                amount: submittedAmount)
+            try await runShieldedSpend {
+                try await env.manager.shieldedWithdraw(
+                    walletId: env.walletId,
+                    // Per-operation Orchard spend authority (seedless shielded
+                    // bind, platform #4125/#4126); the SDK holds the resolver
+                    // alive across the FFI call via withExtendedLifetime.
+                    resolver: MnemonicResolver(),
+                    account: 0,
+                    toCoreAddress: coreAddress,
+                    amount: submittedAmount)
+            }
         } catch {
+            if let refusal = error as? ShieldedSpendRefusal {
+                // The sync owner refused before the SDK call: nothing was sent.
+                spendCalled = false
+                handleFailure(refusal)
+                return
+            }
             // shieldedSpendUnconfirmed means the spend may already be on
             // chain (non-retryable), so its payout can still arrive — tag
             // the destination so the incoming tx classifies as a shielded
@@ -1535,7 +1575,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             if paysOwnWallet, case PlatformWalletError.shieldedSpendUnconfirmed = error {
                 ShieldedWithdrawalStore.shared.record(address: coreAddress)
             }
-            handleSpendError(error, manager: env.manager)
+            handleSpendError(error, manager: env.manager, reportsOutcome: false)
             return
         }
 
@@ -1548,7 +1588,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
         Self.logger.info("🛡️ SHIELD-TX :: withdraw route completed")
         phase = .broadcasting
         phase = .success
-        scheduleShieldedResync(manager: env.manager)
     }
 
     /// Route 4 (reverse): shielded Orchard notes → a transparent Platform
@@ -1621,14 +1660,22 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await env.manager.shieldedUnshield(
-                walletId: env.walletId,
-                // Per-operation Orchard spend authority — see above.
-                resolver: MnemonicResolver(),
-                account: 0,
-                toPlatformAddress: platformAddress,
-                amount: submittedAmount)
+            try await runShieldedSpend {
+                try await env.manager.shieldedUnshield(
+                    walletId: env.walletId,
+                    // Per-operation Orchard spend authority — see above.
+                    resolver: MnemonicResolver(),
+                    account: 0,
+                    toPlatformAddress: platformAddress,
+                    amount: submittedAmount)
+            }
         } catch {
+            if let refusal = error as? ShieldedSpendRefusal {
+                // The sync owner refused before the SDK call: nothing was sent.
+                spendCalled = false
+                handleFailure(refusal)
+                return
+            }
             // The transition may already have credited our Platform address.
             // There is no proof height on this ambiguous path, so never invent
             // an absolute balance; let the height-aware BLAST sync reconcile it.
@@ -1636,14 +1683,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
                case PlatformWalletError.shieldedSpendUnconfirmed = error {
                 schedulePlatformResync()
             }
-            handleSpendError(error, manager: env.manager)
+            handleSpendError(error, manager: env.manager, reportsOutcome: false)
             return
         }
 
         Self.logger.info("🛡️ SHIELD-TX :: unshield route completed")
         phase = .broadcasting
         phase = .success
-        scheduleShieldedResync(manager: env.manager)
         // Refresh the Platform side after the backend accepts the transition.
         // BLAST remains the source of truth for the persisted balance.
         schedulePlatformResync()
@@ -1952,22 +1998,29 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await env.manager.shieldedTransfer(
-                walletId: env.walletId,
-                // Per-operation Orchard spend authority — see `performWithdraw`.
-                resolver: MnemonicResolver(),
-                account: 0,
-                recipientRaw43: recipientRaw43,
-                amount: submittedAmount)
+            try await runShieldedSpend {
+                try await env.manager.shieldedTransfer(
+                    walletId: env.walletId,
+                    // Per-operation Orchard spend authority — see `performWithdraw`.
+                    resolver: MnemonicResolver(),
+                    account: 0,
+                    recipientRaw43: recipientRaw43,
+                    amount: submittedAmount)
+            }
         } catch {
-            handleSpendError(error, manager: env.manager)
+            if let refusal = error as? ShieldedSpendRefusal {
+                // The sync owner refused before the SDK call: nothing was sent.
+                spendCalled = false
+                handleFailure(refusal)
+                return
+            }
+            handleSpendError(error, manager: env.manager, reportsOutcome: false)
             return
         }
 
         Self.logger.info("🛡️ SHIELD-TX :: shielded→shielded send completed")
         phase = .broadcasting
         phase = .success
-        scheduleShieldedResync(manager: env.manager)
     }
 
     /// External send: DIP-17 Platform credits → a third-party Platform
@@ -2382,7 +2435,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// must NOT re-submit (a retry risks a double-spend / wasted fee). Surface
     /// that as the distinct, non-retryable `.submittedUnconfirmed` and kick a
     /// shielded sync so the effect lands; everything else is a normal failure.
-    private func handleSpendError(_ error: Error, manager: PlatformWalletManager) {
+    /// `reportsOutcome`: false for a spend run through `runShieldedSpend`, which has told the sync owner already.
+    private func handleSpendError(_ error: Error, manager: PlatformWalletManager, reportsOutcome: Bool = true) {
         if case PlatformWalletError.shieldedSpendUnconfirmed = error {
             Self.logger.info("🛡️ SHIELD-TX :: broadcast unconfirmed — awaiting sync, retry suppressed")
             phase = .submittedUnconfirmed
@@ -2390,7 +2444,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             handlePlatformSpendError(error, resyncingShielded: false)
         }
         // Every outcome of a submitted spend, a rejection included.
-        scheduleShieldedResync(manager: manager)
+        if reportsOutcome { scheduleShieldedResync(manager: manager) }
     }
 
     /// The SDK refused the lock because its build would pay a higher miner

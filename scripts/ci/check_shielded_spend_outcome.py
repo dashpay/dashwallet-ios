@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Fail when a shielded spend in the app does not tell the sync owner its outcome.
+"""Fail when a shielded spend in the app does not run through the sync owner's spend gate.
 
 Every SDK call that spends shielded notes (the methods in SPEND_CALL) must run inside a
-`reportingShieldedSpendOutcome` block (identity-shielded T91, T95): the block
-tells the sync owner `shieldedSpendOutcome()` after the spend returns or throws,
-so the balances it touched are held, read again and released by a sync on every
-path. `ShieldedTransferCoordinator` is the one exception: its routes tell the
-sync owner through `scheduleShieldedResync` on every outcome, which its own unit
-tests check route by route.
+`runShieldedSpend` block (identity-shielded AC-17): before the call the sync owner refuses a
+held source and marks it held, and after the spend returns or throws it hears the outcome, so
+the balances it touched are held, read again and released by a sync on every path. No file is
+exempt, the transfer coordinator included.
 
 Scans the Swift files under DashWallet/Sources for calls of the spend methods
-below. Prints `<file>:<line>: <method> outside reportingShieldedSpendOutcome`
+below. Prints `<file>:<line>: <method> outside runShieldedSpend`
 per call outside a block and exits 1 on any.
 """
 import argparse
@@ -33,12 +31,12 @@ SPEND_CALL = re.compile(
     r"shieldedIdentityTopUpFromPool|sendShieldedTip|sendPrivateContactRequest|acceptPrivateContactRequest|"
     r"createPrivateDocumentEntry|shieldedTokenTransfer|shieldedTokenUnshield|shieldedTokenPurchaseFromPool)\s*\("
 )
-REPORTING = re.compile(r"\breportingShieldedSpendOutcome\b")
-ALLOWED_FILES = {"ShieldedTransferCoordinator.swift"}
+REPORTING = re.compile(r"\brunShieldedSpend\b")
+ALLOWED_FILES: set = set()
 
 
 def reporting_spans(code):
-    """Each `reportingShieldedSpendOutcome` call: its argument list, if any, and its closure."""
+    """Each `runShieldedSpend` call: its argument list, if any, and its closure."""
     for match in REPORTING.finditer(code):
         end = match.end()
         rest = re.match(r"\s*\(", code[end:])
@@ -66,7 +64,7 @@ def violations(root):
                 if any(start <= match.start() < end for start, end in spans):
                     continue
                 line = code.count("\n", 0, match.start()) + 1
-                yield "%s:%d: %s outside reportingShieldedSpendOutcome" % (
+                yield "%s:%d: %s outside runShieldedSpend" % (
                     os.path.relpath(path, root), line, match.group(1))
 
 

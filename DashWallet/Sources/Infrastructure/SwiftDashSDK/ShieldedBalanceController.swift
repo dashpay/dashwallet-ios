@@ -37,7 +37,13 @@ final class ShieldedBalanceController: ObservableObject {
     private(set) var isPrepared = false
     /// Native binding can succeed even when a local balance read times out.
     private(set) var isBound = false
-    private var scope: Scope?
+    /// The wallet and network the balance is for; `nil` when cleared. The holds of a shielded transfer belong to
+    /// this scope: a change drops them (`scopeDidChange`).
+    private(set) var scope: Scope? {
+        didSet { if oldValue != scope { scopeDidChange?(scope) } }
+    }
+    /// Told every change of `scope` (`restore` of another wallet or network, `clear`).
+    var scopeDidChange: (@MainActor (Scope?) -> Void)?
     private var owner: ObjectIdentifier?
     private var generation: UInt64 = 0
     private var revision: UInt64 = 0

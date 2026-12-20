@@ -722175,6 +722175,9 @@
         }
       }
     },
+    "Your Shielded balance is still loading. Nothing was sent. Try again in a moment." : {
+      "comment" : "A shielded spend refused: the balance's holds are not read yet"
+    },
     "Your shielded balance is still maturing. It will be ready around %@." : {
       "comment" : "DashPay",
       "localizations" : {
