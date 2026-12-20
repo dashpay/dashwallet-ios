@@ -249,6 +249,33 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertNotNil(model.identityShieldedPlan)
     }
 
+    func testAFailedPlanIsAskedAgainWhenAPassReadsTheSameBalance() async {
+        final class Flaky { var fails = true }
+        struct Transient: Error {}
+        let flaky = Flaky()
+        let ledger = Ledger(balance: balance, fee: fee)
+        let planner = IdentityShieldedTransferPlanner(
+            plan: { _, amount in
+                if flaky.fails { throw Transient() }
+                return try ledger.plan(amount)
+            },
+            smallestFee: { ledger.fee },
+            spendable: { _ in ledger.balance },
+            noteValues: { _ in ledger.notes },
+            feeForActions: { _ in ledger.fee })
+        let store = await store(balance: balance)
+        let model = identityToShielded(planner: planner, store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.identityShieldedErrorMessage != nil }
+        XCTAssertNil(model.identityShieldedPlan)
+
+        flaky.fails = false
+        await store.syncPassFinished()
+
+        await waitUntil { model.identityShieldedPlan != nil }
+        XCTAssertNotNil(model.identityShieldedPlan, "a failed plan is not a plan of this balance: it is asked again")
+    }
+
     func testAZeroAmountAsksNothing() async {
         let calls = Calls()
         let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
