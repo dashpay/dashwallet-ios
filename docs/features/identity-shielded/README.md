@@ -2,6 +2,11 @@
 
 **Owner:** romchornyi · Step 1 of shielded payments to contacts
 
+This summary covers the whole feature, which lands in three stacked pull requests: the balance on
+More and its session store (#1597), History (#1598), and Internal Transfer (#1599). ADR-0105 to
+ADR-0109 and the transfer rules below (fees, pending, «Syncing» until a transfer's notes are
+scanned) arrive with #1598 and #1599.
+
 ## Why
 
 A DashPay identity can own a shielded account of its own, separate from the wallet's Shielded
