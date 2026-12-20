@@ -99,6 +99,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// note set cannot be planned (mid-reconcile or unconfirmed notes).
     @Published private(set) var shieldedTopUpCeilingCredits: UInt64?
     @Published private(set) var isShieldedBalanceAvailable = false
+    /// A transfer holds the Shielded balance (the sync owner's published hold): no top-up from it.
+    @Published private(set) var isShieldedHeld = false
 
     /// Drives the shielded→L1 top-up; same coordinator the transfer screens
     /// use, constructed per flow.
@@ -118,6 +120,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
 
     private var balancePollTask: Task<Void, Never>?
     private var shieldedBalanceObserver: AnyCancellable?
+    private var shieldedHoldObserver: AnyCancellable?
 
     init(record: PlatformMasternode, keySource: UnbanOperatorKeySource) {
         self.record = record
@@ -131,6 +134,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
                 self?.isShieldedBalanceAvailable = state.isAvailable
             }
+        shieldedHoldObserver = PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .sink { [weak self] holds in self?.isShieldedHeld = holds.isHeld(0) }
         if let pending = PendingMasternodeUnbanStore.shared.pending(forProTxHash: record.proTxHash) {
             if let port = pending.platformP2PPort {
                 p2pPortText = String(port)
@@ -170,8 +175,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// fee on top (`ShieldedTransferCoordinator.performWithdraw`), so the
     /// offer needs a note-aware ceiling that covers the top-up.
     var canTopUp: Bool {
-        guard isShieldedBalanceAvailable, let ceiling = shieldedTopUpCeilingCredits else { return false }
-        return ceiling >= Self.topUpCredits
+        Self.canTopUp(available: isShieldedBalanceAvailable, ceilingCredits: shieldedTopUpCeilingCredits, held: isShieldedHeld)
+    }
+
+    /// Whether the top-up from Shielded can be offered: a read balance whose note-aware ceiling covers it, and no
+    /// transfer holding it.
+    static func canTopUp(available: Bool, ceilingCredits: UInt64?, held: Bool) -> Bool {
+        guard available, !held, let ceilingCredits else { return false }
+        return ceilingCredits >= topUpCredits
     }
 
     /// Refresh the funding preflight: spendable L1 balance vs the fee floor,

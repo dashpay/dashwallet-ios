@@ -56,7 +56,9 @@ struct TransferEndpointDisplay {
             return .init(
                 icon: DashIcon.Features.shield.source,
                 title: network.balanceName,
-                dashBalance: viewModel.shieldedBalanceState.credits.map { Int64($0 / 1000) })
+                // A held balance shows no amount, the one read before included (AC-17).
+                dashBalance: viewModel.isShieldedHeld
+                    ? nil : viewModel.shieldedBalanceState.credits.map { Int64($0 / 1000) })
         }
     }
 

@@ -121,6 +121,15 @@ struct InternalTransferScreen: View {
                         )
                         .padding(.horizontal, 20)
 
+                        if let pendingText = viewModel.pendingBannerText {
+                            DashUIKit.SystemMessageView(
+                                title: pendingText,
+                                icon: DashIcon.SystemMessage.timerSmall.source,
+                                backgroundColor: Color.dash.blueAlpha5
+                            )
+                            .padding(.horizontal, 20)
+                        }
+
                         if let completion = viewModel.coreDrainCompletionNotice {
                             Text(completion)
                                 .font(.footnote)
@@ -245,9 +254,9 @@ struct InternalTransferScreen: View {
             //
             // TODO(identity-max): price a top-up ceiling per funding source
             // and offer Max here too.
-            onMax: viewModel.isIdentityDestination
-                ? nil
-                : { viewModel.fillMaxFromWallet() },
+            //
+            // A held Shielded source offers no Max either.
+            onMax: viewModel.isRouteMaxEnabled ? { viewModel.fillMaxFromWallet() } : nil,
             onSwap: toggleAmountUnit,
             onCurrencyTap: toggleAmountUnit,
             onSelectInputType: selectAmountCurrency
@@ -459,6 +468,29 @@ private func transferScreenSample(
         amountText: "0.1",
         isChainSynced: false,
         isResyncingWallet: true)
+}
+
+/// A transfer holds Shielded: its card says «Syncing» with no amount, the note says the balances are updating,
+/// and neither Max nor Continue is offered.
+@available(iOS 17, *)
+#Preview("Shielded held") {
+    InternalTransferScreen(
+        viewModel: .makeForPreview(
+            source: .shielded, target: .core, amountText: "0.1",
+            shieldedHolds: ShieldedHoldState(
+                held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: Date(timeIntervalSince1970: 1_800_000_000))],
+                shieldedReconciling: false)))
+}
+
+/// The transfer that holds Shielded has no settled outcome yet: the note says it is still confirming.
+@available(iOS 17, *)
+#Preview("Shielded held · pending") {
+    InternalTransferScreen(
+        viewModel: .makeForPreview(
+            source: .shielded, target: .core, amountText: "0.1",
+            shieldedHolds: ShieldedHoldState(
+                held: [0: ShieldedBalanceHold(reason: .pending, since: Date(timeIntervalSince1970: 1_800_000_000))],
+                shieldedReconciling: false)))
 }
 
 /// Send-sheet embedding: source pinned, host draws its own title.

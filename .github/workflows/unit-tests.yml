@@ -55,6 +55,10 @@ jobs:
       # Receive raises no Receipt for it.
       - run: python3 scripts/ci/test_check_identity_top_up_announced.py
       - run: python3 scripts/ci/check_identity_top_up_announced.py
+      # Every shielded spend outside the transfer coordinator tells the sync owner its
+      # outcome, so the balances it touched are held and read again (identity-shielded T95).
+      - run: python3 scripts/ci/test_check_shielded_spend_outcome.py
+      - run: python3 scripts/ci/check_shielded_spend_outcome.py
 
   test:
     name: DashWalletTests on simulator

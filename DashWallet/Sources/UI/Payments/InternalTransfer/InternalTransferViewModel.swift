@@ -1214,6 +1214,35 @@ final class InternalTransferViewModel: ObservableObject {
     /// Real shielded balance in credits, fed by the coordinator's reconciled
     /// balance mirror. Updates whenever a shielded sync pass completes.
     @Published private(set) var shieldedBalanceState: ShieldedBalanceState = .unavailable
+
+    /// The sync owner's one published hold read: which shielded balances a transfer holds. The form reads
+    /// nothing else to tell a held balance.
+    @Published private(set) var shieldedHolds: ShieldedHoldState = .none
+
+    /// Shielded is held (by the predicate or develop's transient zero).
+    var isShieldedHeld: Bool { shieldedHolds.isHeld(0) }
+
+    /// Shielded is the source of a route (to Core, to Platform, to an identity's credits) and a transfer holds it:
+    /// nothing is planned or priced from it (AC-17).
+    var isShieldedSourceHeld: Bool { !isIdentitySource && sourceBalanceNetwork == .shielded && isShieldedHeld }
+
+    /// Whether a route offers Max: not into an identity, not from a held Shielded.
+    var isRouteMaxEnabled: Bool { !isIdentityDestination && !isShieldedSourceHeld }
+
+    /// The note on the form while its Shielded source is held (SCR-04): «still confirming» while a transfer that
+    /// holds it is pending, «updating» otherwise.
+    var pendingBannerText: String? {
+        guard isShieldedSourceHeld else { return nil }
+        return (shieldedHolds.held[0]?.reason == .pending ? ShieldedHoldReason.pending : .awaitingScan).heldBannerText
+    }
+
+    /// Applies the sync owner's published hold read; internal so the form tests drive it. The hold's end reads the
+    /// note set's ceiling again.
+    func applyShieldedHolds(_ holds: ShieldedHoldState) {
+        guard holds != shieldedHolds else { return }
+        shieldedHolds = holds
+        refreshShieldedSpendCeiling()
+    }
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
 
     /// Largest amount the pool can fund inside ONE transition — see
@@ -1387,6 +1416,11 @@ final class InternalTransferViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        shieldedHolds = PlatformAddressSyncCoordinator.shared.shieldedHolds
+        PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .sink { [weak self] holds in self?.applyShieldedHolds(holds) }
+            .store(in: &cancellables)
+
         // Eager, not deferred to the first Identity pick: the destination
         // picker lists the identity's balance alongside the other three, so
         // the number has to be there before the destination is selected.
@@ -1414,9 +1448,11 @@ final class InternalTransferViewModel: ObservableObject {
         previewPlatformCredits: UInt64,
         previewShieldedCredits: UInt64,
         previewIsChainSynced: Bool,
-        previewIsResyncingWallet: Bool
+        previewIsResyncingWallet: Bool,
+        previewShieldedHolds: ShieldedHoldState
     ) {
         isPreviewInstance = true
+        shieldedHolds = previewShieldedHolds
         source = previewSource
         sendTarget = previewTarget
         receiveSource = previewSource
@@ -1473,9 +1509,12 @@ final class InternalTransferViewModel: ObservableObject {
         platformCredits: UInt64 = 120_000_000_000,
         shieldedCredits: UInt64 = 78_500_000_000,
         isChainSynced: Bool = true,
-        isResyncingWallet: Bool = false
+        isResyncingWallet: Bool = false,
+        shieldedHolds: ShieldedHoldState? = nil,
+        shieldedReconciling: Bool = false,
+        shieldedSpendCeilingCredits: UInt64? = nil
     ) -> InternalTransferViewModel {
-        InternalTransferViewModel(
+        let model = InternalTransferViewModel(
             previewSource: source,
             previewTarget: target,
             previewSendFrom: sendFrom,
@@ -1488,7 +1527,12 @@ final class InternalTransferViewModel: ObservableObject {
             previewPlatformCredits: platformCredits,
             previewShieldedCredits: shieldedCredits,
             previewIsChainSynced: isChainSynced,
-            previewIsResyncingWallet: isResyncingWallet)
+            previewIsResyncingWallet: isResyncingWallet,
+            previewShieldedHolds: shieldedHolds
+                ?? ShieldedHoldState(held: [:], shieldedReconciling: shieldedReconciling))
+        // The note set's one-transfer ceiling, which the live form reads from SwiftData.
+        model.shieldedSpendCeilingCredits = shieldedSpendCeilingCredits
+        return model
     }
     #endif
 
@@ -1515,7 +1559,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Recomputes `shieldedSpendCeilingCredits` from the current note set.
     /// Cached rather than computed per keystroke — it reads SwiftData.
     private func refreshShieldedSpendCeiling() {
-        guard let feeKind = activeShieldedFeeKind else {
+        // A held Shielded source is not read; the hold's end reads it again.
+        guard !isShieldedSourceHeld, let feeKind = activeShieldedFeeKind else {
             shieldedSpendCeilingCredits = nil
             return
         }
@@ -1782,7 +1827,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Zero stays quiet while the user has not entered an amount; a
     /// fee-estimation failure fails closed with a generic retry.
     var amountValidationMessage: String? {
-        if coreDrainCompleted { return nil }
+        // The banner explains a held source; its balance is not checked.
+        if coreDrainCompleted || isShieldedSourceHeld { return nil }
         if isCoreShieldedDrain && !isChainSynced {
             return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription
         }
@@ -2039,7 +2085,8 @@ final class InternalTransferViewModel: ObservableObject {
                 && coreShieldedDrainConfirmation?.totalFeeCredits != nil
                 && (try? CoreShieldedDrainService.currentContext()) == coreShieldedDrainConfirmation?.context
         }
-        if hasUnavailableSourceBalance { return false }
+        // A held Shielded source plans nothing (AC-17).
+        if hasUnavailableSourceBalance || isShieldedSourceHeld { return false }
         // Gate on duffs, not raw DASH: a sub-duff amount (e.g. 1e-9 DASH)
         // renders as 0 in the confirm sheet, so it must not enable Continue —
         // otherwise the credit routes would submit a nonzero amount while the
@@ -2143,6 +2190,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// fail closed (block). A literal `0` (the asset-lock route) is NOT `nil` —
     /// that route reserves nothing from the source balance.
     private var feeReserveCredits: UInt64? {
+        // A held Shielded source is not priced.
+        if isShieldedSourceHeld { return nil }
         if isIdentitySource {
             // Charged to the identity on top of the amount, and unpriced by
             // the SDK — the conservative reserve is what bounds the spend.
@@ -2205,6 +2254,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// Continue. `nil` renders as "—".
     var confirmNetworkFeeCredits: UInt64? {
         if isCoreShieldedDrain { return coreShieldedDrainConfirmation?.totalFeeCredits }
+        if isShieldedSourceHeld { return nil }
         switch route {
         case .coreToShielded:
             // The lock charges the fee rounded UP to a whole duff — display
@@ -2455,6 +2505,11 @@ final class InternalTransferViewModel: ObservableObject {
         // amount already there: it ends the hand-off, and a cleared amount is
         // not given back over it.
         endTransferHandOff()
+        guard !isShieldedSourceHeld else {
+            // Nothing is planned from a held balance.
+            clearMaxSelection()
+            return
+        }
         if route == .coreToShielded, !isIdentitySource, !isIdentityDestination {
             clearMaxSelection()
             coreDrainMax.select()
@@ -2542,9 +2597,6 @@ final class InternalTransferViewModel: ObservableObject {
                 isFullShieldedSweep = true
                 shieldedSweepAmountCredits = recipientCredits
                 sourceDuffs = recipientCredits / 1000
-            case .waitingForConfirmation(let credits):
-                routeMaxNotice = Self.shieldedConfirmingMessage(credits)
-                sourceDuffs = 0
             case .unavailable:
                 routeMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
@@ -2976,11 +3028,6 @@ final class InternalTransferViewModel: ObservableObject {
 
     nonisolated private static func emptyBalanceMessage(_ source: ChainNetwork) -> String {
         String(localized: "Your \(source.balanceName) balance is empty.", comment: "Max pressed with no funds")
-    }
-
-    private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
-        let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
     private static func shieldedCeilingMessage(_ credits: UInt64) -> String {

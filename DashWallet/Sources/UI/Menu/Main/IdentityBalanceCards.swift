@@ -9,11 +9,13 @@ struct IdentityCreditsReading: Equatable {
     let credits: UInt64
 }
 
-/// One card's value. `.unknown` and `.syncing` carry no amount: an unknown balance is never 0.
-/// `.hidden` is a known amount the user chose not to show (Autohide Balance).
+/// One card's value. `.unknown` and `.syncing` carry no amount: an unknown balance is never 0. `.syncingAmount` is
+/// a balance held after a transfer: the expected amount, with Syncing. `.hidden` is a known amount the user chose
+/// not to show (Autohide Balance).
 enum IdentityBalanceCardValue: Equatable {
     /// The balance in credits, the SDK's own unit: a balance below one duff is not rounded to 0.
     case amount(credits: UInt64)
+    case syncingAmount(credits: UInt64)
     case hidden
     case syncing
     case unknown
@@ -26,9 +28,9 @@ enum IdentityBalanceCardValue: Equatable {
         case .hidden:
             // The concealed amount Send and Home's other balance surfaces show.
             return "***********"
-        case .syncing:
+        case .syncing, .syncingAmount:
             return String(localized: "Syncing (More identity row)", defaultValue: "Syncing",
-                          comment: "More: an identity balance row whose balance is not read yet in this session")
+                          comment: "More: an identity balance row whose balance is not read yet in this session, or is held by a transfer")
         case .unknown:
             return String(localized: "Unknown (More identity row)", defaultValue: "Unknown",
                           comment: "More: an identity balance row whose balance could not be read; never shown as zero")
@@ -95,17 +97,20 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
             shielded = .unknown
         case .available(let amount):
             shielded = .amount(credits: amount)
+        case .held(let expected):
+            shielded = .syncingAmount(credits: expected)
         }
         let hidden = isBalanceHidden()
         return IdentityBalanceCardsState(credits: Self.concealed(creditsValue(), if: hidden),
                                          shielded: Self.concealed(shielded, if: hidden))
     }
 
-    /// Autohide Balance hides an amount; a status (Syncing, Unknown) holds no amount and stays.
+    /// Autohide Balance hides an amount, an expected one included; a status (Syncing, Unknown) holds no amount and
+    /// stays.
     private static func concealed(_ value: IdentityBalanceCardValue, if hidden: Bool) -> IdentityBalanceCardValue {
         guard hidden else { return value }
         switch value {
-        case .amount:
+        case .amount, .syncingAmount:
             return .hidden
         case .hidden, .syncing, .unknown:
             return value
@@ -195,6 +200,12 @@ struct IdentityBalanceCardsView: View {
             }
             let duffs = credits / PlatformCreditsFormatter.creditsPerDuff
             return .balance(dash: Int64(clamping: duffs), maximumFractionDigits: dashFractionDigits)
+        case .syncingAmount(let credits):
+            guard credits % PlatformCreditsFormatter.creditsPerDuff == 0 else {
+                return .text("\(PlatformCreditsFormatter.dashString(credits)), \(value.statusText ?? "")")
+            }
+            let duffs = credits / PlatformCreditsFormatter.creditsPerDuff
+            return .balance(dash: Int64(clamping: duffs), fiat: value.statusText, maximumFractionDigits: dashFractionDigits)
         case .hidden, .syncing, .unknown:
             return .text(value.statusText ?? "")
         }
@@ -218,6 +229,18 @@ struct IdentityBalanceCardsView: View {
 }
 
 #Preview("Loading") {
+    IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 2_934_567_000), shielded: .syncing))
+        .padding(20)
+}
+
+#Preview("Held, expected amount") {
+    // A transfer holds Identity Shielded (AC-06, AC-17): its expected balance with Syncing.
+    IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 2_934_567_000), shielded: .syncingAmount(credits: 535_860_000)))
+        .padding(20)
+}
+
+#Preview("Held, expected amount not known") {
+    // A transfer holds Identity Shielded and no figure is known yet: Syncing, the earlier amount is not shown.
     IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 2_934_567_000), shielded: .syncing))
         .padding(20)
 }

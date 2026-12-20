@@ -653,6 +653,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         case insufficientShieldedBalance(requiredCredits: UInt64, availableCredits: UInt64)
         case shieldedBalanceImmature(readyAt: Date)
         case shieldedPoolTooSmall(currentNotes: UInt64)
+        /// A transfer holds the Shielded balance; it is read again once a sync finds the transfer's notes.
+        case shieldedBalanceUpdating(pending: Bool)
         case noShieldedFallbackAddress
         case shieldedCreateUnconfirmed
         /// A Shielded Type-20 create the network rejected after the exit left the pool.
@@ -760,6 +762,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .shieldedBalanceImmature(let readyAt):
                 let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
                 return String(localized: "Your shielded balance is still maturing. It will be ready around \(time).", comment: "DashPay")
+            case .shieldedBalanceUpdating(let pending):
+                return ShieldedIdentityFundingReadiness.heldText(pending: pending)
             case .shieldedPoolTooSmall(let currentNotes):
                 return String(localized: "The shared privacy pool is still growing (\(Int(currentNotes)) of \(Int(ShieldedIdentityFundingReadiness.minimumPoolNotes)) deposits). Try again once it reaches the minimum.", comment: "DashPay")
             case .noShieldedFallbackAddress:
@@ -1619,7 +1623,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .noWallet, .noNetwork, .noModelContainer, .noSDK, .authCancelled, .authFailed, .keyDerivation,
                  .identityRegistration, .dpnsRegistration, .availabilityCheck, .purchase,
                  .purchaseCompletedInOriginalContext, .insufficientPlatformCredits, .insufficientShieldedBalance,
-                 .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress,
+                 .shieldedBalanceImmature, .shieldedPoolTooSmall, .shieldedBalanceUpdating, .noShieldedFallbackAddress,
                  .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
                  .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
                  .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed,
@@ -3557,6 +3561,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             throw CoordinatorError.shieldedBalanceImmature(readyAt: readyAt)
         case .poolTooSmall(let current):
             throw CoordinatorError.shieldedPoolTooSmall(currentNotes: current)
+        case .balanceUpdating(let pending):
+            throw CoordinatorError.shieldedBalanceUpdating(pending: pending)
         case .ready:
             break
         }
@@ -3582,33 +3588,28 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
-            self.clearShieldedChargedFailureRecord()
-            let identityId = try await manager.shieldedIdentityCreateFromPool(
-                walletId: walletId,
-                // Per-operation Orchard spend authority (seedless
-                // shielded bind) — same pattern as the app's other
-                // shielded spends in `ShieldedTransferCoordinator`.
-                resolver: MnemonicResolver(),
-                account: 0,
-                identityIndex: Self.pinnedIdentityIndex,
-                identityPubkeys: pubkeys,
-                denomination: denomination,
-                sendToAddressOnCreationFailure: fallbackAddressBytes,
-                identitySigner: signer)
-            PlatformAddressSyncCoordinator.shared
-                .refreshShieldedBalanceAfterSpend(using: manager)
+            // The sync owner hears the outcome on every path, an error included (AC-10, AC-17).
+            let identityId = try await reportingShieldedSpendOutcome {
+                self.clearShieldedChargedFailureRecord()
+                return try await manager.shieldedIdentityCreateFromPool(
+                    walletId: walletId,
+                    // Per-operation Orchard spend authority (seedless
+                    // shielded bind) — same pattern as the app's other
+                    // shielded spends in `ShieldedTransferCoordinator`.
+                    resolver: MnemonicResolver(),
+                    account: 0,
+                    identityIndex: Self.pinnedIdentityIndex,
+                    identityPubkeys: pubkeys,
+                    denomination: denomination,
+                    sendToAddressOnCreationFailure: fallbackAddressBytes,
+                    identitySigner: signer)
+            }
             return identityId
         } catch let unconfirmed as ShieldedIdentityCreateUnconfirmedError {
             Self.logger.error("🪪 IDENT-COORD :: shielded create unconfirmed id=\(unconfirmed.identityId.map { String(format: "%02x", $0) }.joined().prefix(8), privacy: .public)…")
-            PlatformAddressSyncCoordinator.shared
-                .refreshShieldedBalanceAfterSpend(using: manager)
             throw shieldedCreateFailureError(
                 unconfirmed, chargedRecord: chargedRecord, walletId: walletId, network: network)
         } catch {
-            // Every outcome of the create refreshes the Shielded balance: a charged failure has
-            // spent the notes, and a refusal before sending has released them.
-            PlatformAddressSyncCoordinator.shared
-                .refreshShieldedBalanceAfterSpend(using: manager)
             throw shieldedCreateFailureError(
                 error, chargedRecord: chargedRecord, walletId: walletId, network: network)
         }
