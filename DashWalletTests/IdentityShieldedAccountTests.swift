@@ -130,16 +130,31 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(sdk.readCalls.count, 4, "one read, then three for the pass that hit the busy store")
     }
 
-    func testAReadTheSDKCancelledShowsUnknown() async {
-        // Clear, a stop or a failed bind cancels the read: the balance shown before is not known any more.
+    func testAReadTheSDKCancelledKeepsTheLastState() async {
+        // Clear, a stop or a failed bind cancels the read; their owner applies the outcome (SDK contract).
         let sdk = FakeSDK()
         sdk.readResults = [.success(.scannedThisSession(1)), .failure(CancellationError())]
         let store = makeStore(sdk)
         store.setScope(scopeA)
         await store.syncPassFinished()
         await store.syncPassFinished()
-        XCTAssertEqual(store.state, .unknown)
+        XCTAssertEqual(store.state, .available(1))
         XCTAssertEqual(sdk.readCalls.count, 2)
+    }
+
+    func testABusyStoreDuringThePassEndPreparationKeepsTheLastState() async {
+        let sdk = FakeSDK()
+        sdk.prepareError = TransientFailure()
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.preparation()
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .syncing, "a busy store is not a refused preparation")
+        XCTAssertTrue(sdk.readCalls.isEmpty)
+        sdk.prepareError = nil
+        sdk.readResults = [.success(.scannedThisSession(4))]
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(4), "the next pass end prepares again")
     }
 
     func testAFinalReadErrorShowsUnknownWithoutReadingAgain() async {

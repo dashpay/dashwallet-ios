@@ -58,7 +58,13 @@ switch.
   prepares again.
 - The SDK's `noHistory` source (keys bound, no completed scan) is `syncing`, not `unknown`: it is
   «not read yet in this session» (AC-02; G5). `unknown` stays for a missing account and a failed
-  read or preparation.
+  read or preparation. A busy store (read up to three times) and a read the SDK cancelled (Clear,
+  stop, a failed bind, whose owner applies the outcome) are not failed reads: the last state stays
+  and the next pass end reads again (the SDK's `localShieldedBalanceSnapshot` contract; owner,
+  2026-12-20). Busy has no error type of its own yet (dashpay/platform#7213), so every
+  `walletOperation` from the read counts as busy.
+- One pass-end read runs at a time, and a scope epoch drops a result of an earlier scope session,
+  also after the scope went away and came back equal: a newer read is never replaced by an older one.
 
 ## Links
 
