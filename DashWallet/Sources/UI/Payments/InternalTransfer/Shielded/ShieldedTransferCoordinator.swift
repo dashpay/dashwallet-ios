@@ -799,8 +799,20 @@ final class ShieldedTransferCoordinator: ObservableObject {
             DWLogger.log("\(line) refused, busy")
             return .busy
         }
+        // A held source is refused before the PIN, as every route's is (AC-17); the gate checks again at the send.
+        if let walletId = spendSDK?.walletId ?? SwiftDashSDKHost.shared.wallet?.walletId {
+            do {
+                try spendGate.checkShieldedSpendNow(account: review.sourceAccount, walletId: walletId)
+            } catch {
+                submittedReviewIds.remove(review.id)
+                DWLogger.log("\(line) refused before authorization, \(error)")
+                return .busy
+            }
+        }
+        // A route's own outcome on this coordinator (a submitted or failed transfer) stays when the review ends.
+        let routePhase = phase
         phase = .signing
-        defer { phase = .idle }
+        defer { phase = routePhase }
 
         do {
             try await authorize()
@@ -869,40 +881,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return outcome
     }
 
-    /// The errors the SDK documents as refused before anything was broadcast, with the notes released.
-    /// Every other error, `shieldedSpendUnconfirmed` and `transactionBroadcastUnconfirmed` included, leaves it
-    /// unknown whether money moved (AC-16, AC-10).
+    /// Whether a failed reviewed send proves nothing moved: Rust's class of the failure (`delivery == .notSent`), the
+    /// same proof the sync owner's gate reads for the hold (`SpendFailureProof`), never a list of error cases. Every
+    /// other error, `shieldedSpendUnconfirmed` and `transactionBroadcastUnconfirmed` included, leaves it unknown
+    /// whether money moved (AC-16, AC-10).
     static func provesNothingWasSent(_ error: Error) -> Bool {
-        guard let error = error as? PlatformWalletError else { return false }
-        // Every case is named, so a case the SDK adds does not compile until someone decides it.
-        switch error {
-        case .shieldedBroadcastFailed, .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable,
-             .shieldedSpendTooManyNotes, .networkProtocolVersionUnsupported, .transactionBroadcastRejected,
-             .assetLockFeeAboveCeiling:
-            return true
-        case .nullPointer, .invalidHandle, .invalidParameter, .invalidIdentifier, .invalidNetwork, .walletOperation,
-             .identityNotFound, .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization,
-             .deserialization, .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds,
-             .assetLockNotTracked, .assetLockAlreadyConsumed, .assetLockFundingMismatch,
-             .assetLockInsufficientFunds, .assetLockTooManyInputs, .assetLockRecipientMismatch,
-             .assetLockNotChainLocked, .invitationKeysAlreadyRegistered, .invitationClaimedByThisWallet,
-             .invitationNotReady, .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired,
-             .protocolVersionNotActive, .privateContactRequestPending, .privateContactPaymentsNotRestored,
-             .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
-             .publicContactRequestUnconfirmed, .shieldedPlanChanged, .shieldedWithdrawalAmountOutOfRange,
-             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
-             .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists,
-             .shieldedBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .shieldedInsufficientBalance,
-             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
-             .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired, .signingKeyUnavailable,
-             .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch, .notForSale,
-             .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable, .assetLockInputConflict,
-             .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal, .persisterStoreTransient,
-             .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .shieldedIdentityDebitPending,
-             .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .withdrawalAmountOutOfRange, .notFound,
-             .consensusRejection, .shieldedIdentityCreateInputsConsumed, .unknown:
-            return false
-        }
+        SpendFailureProof.sentNothing(error, afterSpendCall: true)
     }
 
     /// The live wallet, manager and network, and the review's identity account, all belong to the reviewed

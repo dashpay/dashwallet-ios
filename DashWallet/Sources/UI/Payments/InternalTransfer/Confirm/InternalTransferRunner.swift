@@ -598,7 +598,12 @@ final class InternalTransferRunner: ObservableObject {
 
     // MARK: - Route phase
 
+    /// An Identity Shielded review is being sent through the coordinator (`sendReviewedPlan`).
+    private var isSendingReview = false
+
     private func apply(_ routePhase: ShieldedTransferCoordinator.Phase) {
+        // A review's send moves the coordinator's phase too: the outcome of the route before it stays on screen.
+        guard !isSendingReview else { return }
         // Identity transfers drive `phase` directly; the coordinator is idle
         // then and must not overwrite them.
         if !isCoreDrainRecovery {
@@ -662,7 +667,11 @@ extension InternalTransferRunner {
             return .busy
         }
         isAwaitingAuthorization = true
-        defer { isAwaitingAuthorization = false }
+        isSendingReview = true
+        defer {
+            isAwaitingAuthorization = false
+            isSendingReview = false
+        }
         return await coordinator.sendReviewedPlan(review)
     }
 }
